@@ -188,8 +188,9 @@ export function sliceFields(planText, n) {
     warnings: [],
     errors: [],
   };
-  const at = lines.findIndex((l) => {
-    const m = HEADING.exec(l);
+  const heads = headingsOf(lines);
+  const at = lines.findIndex((l, i) => {
+    const m = heads[i] && HEADING.exec(l);
     return !!m && Number(m[1]) === Number(n);
   });
   if (at < 0) {

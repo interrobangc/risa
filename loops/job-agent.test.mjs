@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -48,6 +49,7 @@ const SCRIPTS = {
     "loops/session-names.mjs",
     "loops/account.mjs",
     "loops/machine.mjs",
+    "loops/message-pickup.mjs",
   ],
   extra: [
     "lib.sh",
@@ -58,6 +60,9 @@ const SCRIPTS = {
     "context-settings.json",
   ],
 };
+
+// end-session.sh runs message-pickup.mjs, which imports from backlog/ too (RISA-2843).
+const PICKUP_BACKLOG = { roots: ["loops/message-pickup.mjs"] };
 
 // The stub claude: logs its args, its CLAUDE_CONFIG_DIR and the job's environment, then
 // stays up until it is ended (end-session.sh's TERM, or the test's KILL). It runs outside
@@ -232,9 +237,11 @@ describe("risa job agent", () => {
     }
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, SCRIPTS);
+    copyBacklog(tool, PICKUP_BACKLOG);
     cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
     // The fake tool: the same loops/, its opener the case's FAKE_OPENER script.
     copyLoops(fakeTool, SCRIPTS);
+    copyBacklog(fakeTool, PICKUP_BACKLOG);
     cpSync(join(HERE, "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
     writeFileSync(join(fakeTool, "loops/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
     // A fake wrapper (a script named session.sh: `session.sh <name>` in ps) over a stub
@@ -381,6 +388,22 @@ describe("risa job agent", () => {
       env: { ...baseEnv, STUB_STATE: state, STUB_TEST_PID: String(dead) },
     });
     expect(r.status).toBe(3);
+  });
+
+  it("end-session.sh in the fixture tool drops the ended session's mailbox with no warning (RISA-2843)", () => {
+    const c = setup();
+    mkdirSync(c.sessions, { recursive: true });
+    writeFileSync(
+      join(c.sessions, "side-gone.json"),
+      JSON.stringify({ kind: "side", pid: 1, ended: "2026-01-02T03:04:05Z" }),
+    );
+    const r = runGroup("bash", [join(tool, "loops/end-session.sh"), "side-gone"], {
+      cwd: project,
+      encoding: "utf8",
+      env: c.env,
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(String(r.stderr)).toBe("");
   });
 
   it("refuses with one line where no terminal tab can open", () => {

@@ -88,6 +88,99 @@ kind=${1:?kind: prd, slice, plan or hotfix}; topic=${2:?topic}
 if ((restart || continuing)) && [[ $kind != slice ]]; then
   echo "--restart and --continue are a slice's" >&2; exit 1
 fi
+# What a new slice waited on before its worktree (the slice budget, the load gate):
+# its headless start line names them (RISA_SLICE_WAITED), so a caller that keeps only
+# the last lines (`| tail`) still reads why the start took long (RISA-2275).
+slice_waits=()
+# A new slice's progress (RISA-2288): one line on stderr as each slow step starts
+# (a slot wait, the worktree, the install, a stack, the headless start), so a
+# caller whose stdout is held (a pipe, a Bash timeout) still reads where it is.
+# Stdout keeps its lines as they were; other kinds print none.
+progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
+
+# The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
+# machine's live slices, across every repo its machine config names, reach the
+# budget (the check slots times 3, or RISA_MAX_SLICES), polling every
+# RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
+# says so. A restart (--restart) and a --continue start wait the same way (RISA-2779);
+# one whose slice holds its slot already (live, or claimed) keeps it at once, never
+# counting twice. Each poll claims (slice-budget.ts --claim): under a lock in the queue
+# folder, a slot found free gets a claim file, held until this start exits (the trap
+# gives it back; its session holds the slot by then), so of the starts racing for one
+# freed slot exactly one goes and the others keep waiting. A count that
+# can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing. Slice
+# worktrees whose session record outlived its session never count; the wait line
+# names them, so they can be removed (RISA-2378). Each poll re-counts: a slice handed
+# off whose session is idle, waiting for its merge, holds no slot (RISA-2380), so a
+# start goes ahead at the first poll below the budget. A long wait repeats its line
+# about once a minute (RISA_SLICE_WAIT_EVERY seconds, not every poll), with the
+# seconds waited, the live count and the slices holding the slots, so its caller
+# tells a wait from a hang (RISA-2487). Every wait line names the holders with their
+# ages, and the start's place among the machine's waiting starts (RISA-2722): each
+# waiter keeps a file <epoch>-<pid> in the folder beside the machine config
+# (RISA_SLICE_QUEUE overrides; machine_file always has a path, lib.sh's default, and
+# set empty the folder is .loops/.slice-queue), one whose pid is gone not counted.
+slice_slot_wait() {
+  slice_budget() {
+    local out rc=0
+    # Its stderr reaches the caller: a claim that failed says so (RISA-2779).
+    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue") || rc=$?
+    ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (dispatch/slice-budget.ts exited $rc): starting without a claim" >&2
+    echo "${out:-unread - - - -}"
+  }
+  sb_max=${RISA_SLICE_WAIT:-1800}
+  [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
+  sb_every=${RISA_SLICE_WAIT_EVERY:-60}
+  [[ $sb_every =~ ^[1-9][0-9]*$ ]] || sb_every=60
+  sb_queue=${RISA_SLICE_QUEUE-}
+  [[ -n $sb_queue ]] || sb_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
+  sb_qfile=""
+  # The claim (if any) goes back when this start ends, up or failed: the session holds the slot then.
+  trap 'node "$(dirname "$0")/dispatch/slice-budget.ts" --release "$loops/$topic-$n" --state "$sb_queue" ||
+    echo "couldn'"'"'t release slice $topic-$n'"'"'s slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2' EXIT
+  # This start's place among the waiting starts, or "" with no queue.
+  slice_queue_place() {
+    [[ -n $sb_qfile && -f $sb_qfile ]] || return 0
+    local f place=1 mine=${sb_qfile##*/}
+    for f in "$sb_queue"/*-*; do
+      [[ -f $f && ${f##*/} < $mine ]] || continue
+      if kill -0 "${f##*-}" 2> /dev/null; then place=$((place + 1)); else rm -f "$f"; fi
+    done
+    echo ", number $place in the queue"
+  }
+  sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
+  while read -r sb_state sb_count sb_budget sb_stale sb_live <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
+    sb_waited=$(($(date +%s) - sb_t0))
+    sb_holders=""
+    [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
+    if [[ -z $sb_said ]]; then
+      if [[ -n $sb_queue ]] && mkdir -p "$sb_queue" 2> /dev/null; then
+        sb_qfile="$sb_queue/$(printf '%012d' "$sb_t0")-$$"
+        echo "$topic-$n" > "$sb_qfile" 2> /dev/null || sb_qfile=""
+      fi
+      echo "The machine runs $sb_count live slices$sb_holders (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT$(slice_queue_place))…"
+      [[ -z $sb_stale || $sb_stale == - ]] ||
+        echo "Not counted, their session gone or their branch merged (stale; risa rm removes them): ${sb_stale//,/, }"
+      progress "waiting for a slice slot ($sb_count of $sb_budget live)"
+      sb_said=1 sb_last=$sb_waited
+    elif ((sb_waited - sb_last >= sb_every && sb_waited < sb_max)); then
+      echo "Still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live$sb_holders$(slice_queue_place)) before slice $topic-${n}…"
+      progress "still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live)"
+      sb_last=$sb_waited
+    fi
+    if ((sb_waited >= sb_max)); then
+      echo "Gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): starting slice $topic-$n anyway."
+      break
+    fi
+    sleep "${RISA_LOAD_POLL:-15}"
+  done
+  if [[ -n $sb_said && $sb_state != full ]]; then
+    echo "A slice slot came free ($sb_count of $sb_budget) after $(($(date +%s) - sb_t0))s: starting slice $topic-$n."
+  fi
+  [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
+  [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
+}
+
 case $kind in
   prd) name=$topic branch=$prd_prefix$topic base=${base:-$trunk} stack=${stack:-1}
     if [[ ! -e $loops/$name ]] && (($(prd_count) >= max_prds)); then
@@ -118,8 +211,16 @@ case $kind in
     # A headless slice's session on an existing worktree: --restart, or --continue.
     if ((restart)) || { ((continuing)) && [[ -e $loops/$topic-$n ]]; }; then
       [[ -e $loops/$topic-$n ]] || { echo "--restart: no worktree $loops/$topic-$n" >&2; exit 1; }
-      if ((restart)); then exec node "$slice_session" restart "$topic" "$n"; fi
+      # A restart or a --continue start takes a slot as a new slice does (RISA-2779): one
+      # already holding its slot keeps it at once; one holding none waits for one.
+      if ((restart)); then
+        slice_slot_wait
+        restart_rc=0
+        node "$slice_session" restart "$topic" "$n" || restart_rc=$?
+        exit "$restart_rc"
+      fi
       if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+        slice_slot_wait
         node "$slice_session" start "$topic" "$n" --continue || true
         exit 0
       fi
@@ -254,88 +355,8 @@ if [[ $kind == slice && -n $redo ]]; then
   model=${rerun:-$model}
 fi
 
-# What a new slice waited on before its worktree (the slice budget, the load gate):
-# its headless start line names them (RISA_SLICE_WAITED), so a caller that keeps only
-# the last lines (`| tail`) still reads why the start took long (RISA-2275).
-slice_waits=()
-# A new slice's progress (RISA-2288): one line on stderr as each slow step starts
-# (a slot wait, the worktree, the install, a stack, the headless start), so a
-# caller whose stdout is held (a pipe, a Bash timeout) still reads where it is.
-# Stdout keeps its lines as they were; other kinds print none.
-progress() { [[ $kind != slice ]] || echo "slice $topic-$n: $*…" >&2; }
-
-# The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
-# machine's live slices, across every repo its machine config names, reach the
-# budget (the check slots times 3, or RISA_MAX_SLICES), polling every
-# RISA_LOAD_POLL seconds for at most RISA_SLICE_WAIT (1800), then goes ahead and
-# says so. A restart (--restart, --continue) takes no new slot; a count that
-# can't be had, RISA_LOAD_GATE=off or RISA_LEASES=off waits for nothing. Slice
-# worktrees whose session record outlived its session never count; the wait line
-# names them, so they can be removed (RISA-2378). Each poll re-counts: a slice handed
-# off whose session is idle, waiting for its merge, holds no slot (RISA-2380), so a
-# start goes ahead at the first poll below the budget. A long wait repeats its line
-# about once a minute (RISA_SLICE_WAIT_EVERY seconds, not every poll), with the
-# seconds waited, the live count and the slices holding the slots, so its caller
-# tells a wait from a hang (RISA-2487). Every wait line names the holders with their
-# ages, and the start's place among the machine's waiting starts (RISA-2722): each
-# waiter keeps a file <epoch>-<pid> in the folder beside the machine config
-# (RISA_SLICE_QUEUE overrides; none without a machine config), one whose pid is gone
-# not counted.
-if [[ $kind == slice ]] && ! ((restart || continuing)); then
-  slice_budget() {
-    local out
-    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" 2>/dev/null || true)
-    echo "${out:-unread - - - -}"
-  }
-  sb_max=${RISA_SLICE_WAIT:-1800}
-  [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
-  sb_every=${RISA_SLICE_WAIT_EVERY:-60}
-  [[ $sb_every =~ ^[1-9][0-9]*$ ]] || sb_every=60
-  sb_queue=${RISA_SLICE_QUEUE-}
-  [[ -n $sb_queue || -z $machine_file ]] || sb_queue="$(dirname "$machine_file")/.slice-queue"
-  sb_qfile=""
-  # This start's place among the waiting starts, or "" with no queue.
-  slice_queue_place() {
-    [[ -n $sb_qfile && -f $sb_qfile ]] || return 0
-    local f place=1 mine=${sb_qfile##*/}
-    for f in "$sb_queue"/*-*; do
-      [[ -f $f && ${f##*/} < $mine ]] || continue
-      if kill -0 "${f##*-}" 2> /dev/null; then place=$((place + 1)); else rm -f "$f"; fi
-    done
-    echo ", number $place in the queue"
-  }
-  sb_t0=$(date +%s) sb_said="" sb_waited=0 sb_last=0
-  while read -r sb_state sb_count sb_budget sb_stale sb_live <<< "$(slice_budget)"; [[ $sb_state == full ]]; do
-    sb_waited=$(($(date +%s) - sb_t0))
-    sb_holders=""
-    [[ -z $sb_live || $sb_live == - ]] || sb_holders=", held by ${sb_live//,/, }"
-    if [[ -z $sb_said ]]; then
-      if [[ -n $sb_queue ]] && mkdir -p "$sb_queue" 2> /dev/null; then
-        sb_qfile="$sb_queue/$(printf '%012d' "$sb_t0")-$$"
-        echo "$topic-$n" > "$sb_qfile" 2> /dev/null || sb_qfile=""
-      fi
-      echo "The machine runs $sb_count live slices$sb_holders (budget $sb_budget; RISA_MAX_SLICES): waiting up to ${sb_max}s for a slot before slice $topic-$n (RISA_SLICE_WAIT$(slice_queue_place))…"
-      [[ -z $sb_stale || $sb_stale == - ]] ||
-        echo "Not counted, their session gone or their branch merged (stale; risa rm removes them): ${sb_stale//,/, }"
-      progress "waiting for a slice slot ($sb_count of $sb_budget live)"
-      sb_said=1 sb_last=$sb_waited
-    elif ((sb_waited - sb_last >= sb_every && sb_waited < sb_max)); then
-      echo "Still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live$sb_holders$(slice_queue_place)) before slice $topic-${n}…"
-      progress "still waiting for a slice slot after ${sb_waited}s ($sb_count of $sb_budget live)"
-      sb_last=$sb_waited
-    fi
-    if ((sb_waited >= sb_max)); then
-      echo "Gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): starting slice $topic-$n anyway."
-      break
-    fi
-    sleep "${RISA_LOAD_POLL:-15}"
-  done
-  if [[ -n $sb_said && $sb_state != full ]]; then
-    echo "A slice slot came free ($sb_count of $sb_budget) after $(($(date +%s) - sb_t0))s: starting slice $topic-$n."
-  fi
-  [[ -z $sb_qfile ]] || rm -f "$sb_qfile"
-  [[ -z $sb_said ]] || slice_waits+=("$(($(date +%s) - sb_t0))s for a slice slot")
-fi
+# The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
+[[ $kind != slice ]] || slice_slot_wait
 
 # The load gate (dispatch/load-gate.mjs): a slice waits while the machine is busy (at
 # most RISA_LOAD_WAIT, then it goes ahead); a PRD started by hand only warns.

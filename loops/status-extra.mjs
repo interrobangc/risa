@@ -747,6 +747,7 @@ export function jsonStatus(texts) {
     try {
       return JSON.parse(t);
     } catch {
+      // fallback: a part that failed or hit its bound prints no JSON; it is named in `skipped`
       return null;
     }
   });
