@@ -2,7 +2,7 @@
 // (ddd-command-router-1-3-3), a function of the command map's shape (commands.ts). Its own steps
 // are TypeScript, the arm's local functions among them: the item's reservation (a link under
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
-// exit the bash's EXIT trap ran on, and the claim. The bash library's functions it calls
+// return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
 // (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
 // the library runner (arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
 // --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
@@ -22,7 +22,6 @@ import {
   statSync,
   symlinkSync,
 } from "node:fs";
-import { constants } from "node:os";
 import { join } from "node:path";
 import type { Command, Start } from "../commands.ts";
 import { LOOPS_DIR } from "../here.ts";
@@ -130,18 +129,18 @@ function lastMatch(text: string, re: RegExp): string {
   return found;
 }
 
-/** An item's reservation: the link once taken, and the signal handlers that let it go. */
+/**
+ * An item's reservation: the link once taken. A signal ends the start by Node's default death,
+ * the link left naming a dead pid, which the next start's takeover clears.
+ */
 interface Reservation {
   path: string;
-  handlers: [NodeJS.Signals, () => void][];
 }
 
-/** release_item: the reservation's link removed, its handlers with it. */
+/** release_item: the reservation's link removed. */
 function release(res: Reservation): void {
   if (res.path) rmSync(res.path, { force: true });
   res.path = "";
-  for (const [sig, fn] of res.handlers) process.off(sig, fn);
-  res.handlers = [];
 }
 
 /**
@@ -150,12 +149,12 @@ function release(res: Reservation): void {
  * and, for an agent with no item, the urgent item filed; the permission mode; then the session
  * start here (--open with a terminal), open-session's background tab (--open without one; 67 is
  * still starting, 124 a hung iTerm2 and a headless start) or the printed start line. The item is
- * claimed once its session opens; the reservation goes on every exit but the session's start,
+ * claimed once its session opens; the reservation goes on every return and refusal but the session's start,
  * which claims first.
  */
 const hotfix: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  const res: Reservation = { path: "", handlers: [] };
+  const res: Reservation = { path: "" };
   try {
     return hotfixIn(args, h, env, start, res);
   } catch (e) {
@@ -521,15 +520,6 @@ function reserve(id: string, name: string, h: Here, env: Env, res: Reservation):
     rmdirQuiet(lock);
   }
   res.path = path;
-  // The bash's EXIT trap ran on an interrupt too: the reservation goes, and the code is the signal's.
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as NodeJS.Signals[]) {
-    const fn = (): void => {
-      release(res);
-      process.exit(128 + (constants.signals[sig] ?? 0));
-    };
-    process.on(sig, fn);
-    res.handlers.push([sig, fn]);
-  }
 }
 
 /** Each command's name (its route entry's) to its function. */
