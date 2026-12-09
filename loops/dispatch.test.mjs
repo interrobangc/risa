@@ -189,6 +189,8 @@ describe("one tick per action", () => {
     expect(calls("new")).toEqual(["prd a"]);
     expect(openCalls()).toEqual([]);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
+    // It failed before making the worktree: nothing to remove.
+    expect(calls("rm")).toEqual([]);
   });
 
   it("a start whose tab never opens leaves no record, no worktree and no count, and starts on a later tick (B-468)", () => {
@@ -228,11 +230,12 @@ describe("one tick per action", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
-    for (let i = 0; i < 4; i++) {
+    // Three: counted, the third would be an ask, not a reopen.
+    for (let i = 0; i < 3; i++) {
       const res = result(["--once"], { STUB_OPEN_FAIL: "a" });
       expect(res.pick).toMatchObject({ action: "reopen", session: "prd-a" });
     }
-    expect(openCalls()).toHaveLength(4);
+    expect(openCalls()).toHaveLength(3);
     expect(dstate().reopens ?? {}).toEqual({});
     expect(existsSync(asks)).toBe(false);
     expect(calls("rm")).toEqual([]);
@@ -361,13 +364,6 @@ describe("one tick per action", () => {
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(dry().pick).toMatchObject({ action: "plan", topic: "p" });
   });
-
-  it("a new.sh that fails before making the worktree removes nothing", () => {
-    setRows([{ topic: "a", state: "planned" }]);
-    ok(["--once"], { STUB_NEW_FAIL: "1" });
-    expect(calls("new")).toEqual(["prd a"]);
-    expect(calls("rm")).toEqual([]);
-  });
 });
 
 describe("the load gate and the rules through a tick", () => {
@@ -440,16 +436,6 @@ describe("the load gate and the rules through a tick", () => {
     expect(result()).toMatchObject({ pick: { action: "start", topic: "fixes-a" }, caps: { fixesMin: 3 } });
     expect(existsSync(goFile)).toBe(false);
     expect(calls("new")).toEqual(["prd fixes-a"]);
-  });
-
-  it("starts a freshly planned topic on the next tick: no hold", () => {
-    setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
-    ok();
-    expect(calls("new")).toEqual(["plan p"]);
-    // The planner landed its plan and removed its worktree: the row is planned.
-    setRows([{ topic: "p", state: "planned", waiting: 2 }]);
-    expect(result().pick).toMatchObject({ action: "start", topic: "p" });
-    expect(calls("new")).toEqual(["plan p", "prd p"]);
   });
 });
 

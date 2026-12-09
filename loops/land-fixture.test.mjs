@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFile
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { landTemplate, templateKey } from "./land-fixture.mjs";
+import { commit, git, landTemplate, root, templateKey, usePreparedLandRepo } from "./land-fixture.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 // A stand-in for buildTemplate: logs each build and leaves a marker naming WHO.
@@ -68,5 +68,22 @@ describe("templateKey", () => {
   it("is the same for an unchanged checkout", () => {
     expect(templateKey()).toMatch(/^[0-9a-f]{16}$/);
     expect(templateKey()).toBe(templateKey());
+  });
+});
+
+// Each test's copy is pointed at its own origin by rewriting its .git/config: a push
+// that reached the prepared copy's origin would leak into every later test of the file.
+describe("usePreparedLandRepo", () => {
+  usePreparedLandRepo(() => {
+    commit({ "web/p.ts": "p" }, "prepared");
+    git("push", "-q", "origin", "dev");
+  });
+
+  it("pushes reach the test's own origin, which starts as the prepared one", () => {
+    expect(git("remote", "get-url", "origin")).toBe(join(root, "origin.git"));
+    expect(git("ls-remote", "origin", "dev").split(/\s/)[0]).toBe(git("rev-parse", "dev"));
+    const head = commit({ "web/q.ts": "q" }, "the test's own");
+    git("push", "-q", "origin", "dev");
+    expect(git("ls-remote", "origin", "dev").split(/\s/)[0]).toBe(head);
   });
 });

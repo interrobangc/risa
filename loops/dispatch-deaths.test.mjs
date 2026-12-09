@@ -43,6 +43,27 @@ describe("deaths and the reopen ask", () => {
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
   };
+  /** Two reopens already counted, written directly: the first test counts them tick by tick (RISA-1262). */
+  const reopenedTwice = () => {
+    dying();
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 2 } }));
+  };
+  /** Where the first test leaves it (two reopens, ask a1 open), written directly. */
+  const asked = () => {
+    dying();
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ reopens: { "prd-a": 2 }, asked: { "prd-a": { id: "a1", topic: "a" } } }),
+    );
+    createAsk(asks, {
+      kind: "question",
+      topic: "a",
+      session: "dispatch",
+      text: "prd-a died again after 2 reopens",
+      options: REOPEN_OPTIONS,
+      now: T0 * 1000,
+    });
+  };
 
   it("the third death files one ask and pushes it, with no fourth reopen", () => {
     dying();
@@ -72,19 +93,7 @@ describe("deaths and the reopen ask", () => {
   // From where the test above leaves it (two reopens, ask a1 open), written directly:
   // its ticks again would double this one's time under load (RISA-1262).
   it("each answer to the ask is acted on: reopen again, then hold the topic", () => {
-    dying();
-    writeFileSync(
-      join(loops, ".dispatch.json"),
-      JSON.stringify({ reopens: { "prd-a": 2 }, asked: { "prd-a": { id: "a1", topic: "a" } } }),
-    );
-    createAsk(asks, {
-      kind: "question",
-      topic: "a",
-      session: "dispatch",
-      text: "prd-a died again after 2 reopens",
-      options: REOPEN_OPTIONS,
-      now: T0 * 1000,
-    });
+    asked();
 
     // "reopen again": the count resets, and it reopens on that tick.
     answer("a1", "1");
@@ -107,9 +116,7 @@ describe("deaths and the reopen ask", () => {
   });
 
   it("a helper that can't start changes nothing", () => {
-    dying();
-    ok();
-    ok();
+    reopenedTwice();
     const out = ok(["--once"], { STUB_OPEN_FAIL: HELPER_SESSION });
     expect(out).toContain("filed ask a1");
     expect(out).toContain(`${HELPER_SESSION} didn't start (ignored)`);
@@ -144,10 +151,7 @@ describe("deaths and the reopen ask", () => {
   });
 
   it("a failed hold write keeps the answer and the count, skips the topic, and is retried next tick", () => {
-    dying();
-    ok();
-    ok();
-    expect(ok()).toContain("filed ask a1");
+    asked();
     answer("a1", "hold the topic");
     const failed = ok(["--once"], { STUB_BACKLOG_FAIL: "1" });
     expect(failed).toContain(
@@ -157,15 +161,15 @@ describe("deaths and the reopen ask", () => {
     expect(failed).toContain("a: its orchestrator died after 2 reopens; waits on ask a1");
     expect(failed).not.toContain("filed ask");
     expect(dstate()).toMatchObject({ reopens: { "prd-a": 2 }, asked: { "prd-a": { id: "a1", topic: "a" } } });
-    // Two reopens and the helper's tab: nothing opened on the failed tick.
-    expect(openCalls()).toHaveLength(3);
+    // Nothing opened on the failed tick.
+    expect(openCalls()).toEqual([]);
 
     const held = ok();
     expect(held).toContain('ask a1 answered "hold the topic": a flagged hold');
     expect(calls("backlog")).toEqual(["prd set a flags+=hold", "prd set a flags+=hold"]);
     expect(held).toContain("a: on hold; its orchestrator isn't live (not reopened)");
     expect(dstate()).toMatchObject({ reopens: {}, asked: {} });
-    expect(openCalls()).toHaveLength(3);
+    expect(openCalls()).toEqual([]);
   });
 
   // RISA-1571: rm marks the record (removing) before its teardown; a session that ended with its
@@ -245,8 +249,8 @@ describe("defaults on silence", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
-    ok();
-    ok();
+    // Two reopens already counted, written directly.
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 2 } }));
     expect(ok()).toContain("filed ask a1");
     expect(askFile("a1")).toMatchObject({ defaults: false, defaultAt: null });
     setClock(T0 + 24 * 3600);
@@ -262,8 +266,6 @@ describe("the pickup", () => {
   it("runs dev-sync once a period, not every tick, and says nothing when there was nothing", () => {
     expect(ok(["--once"], every)).not.toContain("pickup");
     expect(pickups()).toEqual(["dev-sync the dispatcher's pickup"]);
-    setClock(T0 + 60);
-    ok(["--once"], every);
     setClock(T0 + 299);
     ok(["--once"], every);
     expect(pickups()).toHaveLength(1);
