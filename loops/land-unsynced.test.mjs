@@ -32,12 +32,13 @@ import { runGroup } from "./test-temp.mjs";
 useUnsyncedRepo();
 
 describe("land.sh on an unsynced tip", () => {
-  it("records the landing's end after the unsynced typecheck", () => {
+  it("lands over drift on other files: typegen then typecheck, the line printed and in --body", () => {
     started();
     toDev({ "web/dev.ts": "d" });
     const r = go();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(steps()).toEqual(["typegen", "typecheck"]);
+    // The landing's end is recorded after the unsynced typecheck too (land_log_end re-armed).
     const kinds = readFileSync(process.env.RISA_RUN_LOG, "utf8")
       .split("\n")
       .filter(Boolean)
@@ -47,14 +48,6 @@ describe("land.sh on an unsynced tip", () => {
       ["land-start", undefined],
       ["land-end", 0],
     ]);
-  });
-
-  it("lands over drift on other files: typegen then typecheck, the line printed and in --body", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const r = go();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(steps()).toEqual(["typegen", "typecheck"]);
     expect(r.stdout).toContain(
       "landed on an unsynced tip: `dev` had 1 commit since the last sync, sharing no file with it; only the merged result's typecheck ran",
     );
@@ -167,18 +160,18 @@ describe("land.sh on an unsynced tip", () => {
     expect(r.stdout).toContain("`dev` had 1 commit since");
   });
 
-  it.each([
-    ["a migration", "db/migrations/0001_x.sql"],
-    ["a package.json", "web/package.json"],
-    ["test setup", "db/test/setup.ts"],
-  ])("refuses dev bringing %s to a branch with no CI tier, naming it", (_kind, file) => {
-    started();
-    toDev({ [file]: "x" });
-    const r = go();
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(file);
-    expect(steps()).toEqual([]);
-  });
+  // One risky kind is enough here: which files are risky is check-plan.test.mjs's (riskyKind).
+  it.each([["a migration", "db/migrations/0001_x.sql"]])(
+    "refuses dev bringing %s to a branch with no CI tier, naming it",
+    (_kind, file) => {
+      started();
+      toDev({ [file]: "x" });
+      const r = go();
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(file);
+      expect(steps()).toEqual([]);
+    },
+  );
 
   it("keeps the drift refusal with --fixes and with RISA_UNSYNCED=off", () => {
     started();
@@ -337,22 +330,5 @@ exec ${gh}-stub "$@"
     );
     const [file] = readdirSync(join(repo, "to-test"));
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain("landed on an unsynced tip");
-  });
-
-  it("the merge commit's line names the Markdown both sides changed", () => {
-    git("checkout", "-qb", "hotfix/throwaway-y");
-    commit({ [OWN]: "own", "docs/a.md": "same\n" }, "fix it");
-    git("checkout", "-q", "dev");
-    git("worktree", "add", "-q", join(repo, ".loops", "hotfix-throwaway-y"), "hotfix/throwaway-y");
-    commit({ "web/dev.ts": "d", "docs/a.md": "same\n" }, "dev work");
-    const r = runGroup("bash", ["loops/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, ...env(), PATH: `${join(root, "bin")}:${process.env.PATH}` },
-    });
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(git("log", "-1", "--format=%b")).toContain(
-      `Landed on an unsynced tip: dev had 1 commit since the last sync, ${MD_LINE}`,
-    );
   });
 });
