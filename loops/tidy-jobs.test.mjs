@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { oldJobs, tick } from "./job-tick.mjs";
+import { oldJobs, tick } from "./dispatch/job-tick.mjs";
 import { processOf } from "./sessions.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { tempDir } from "./test-temp.mjs";
