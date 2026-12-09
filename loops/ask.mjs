@@ -53,8 +53,10 @@
 //                                     trunk; naming none, over a day old on a done or idle
 //                                     topic; marked `landed: true`), and answered or
 //                                     dismissed asks over RISA_ASK_ARCHIVE_DAYS (1) day old move to
-//                                     the archive (read-only, still found by id). Prints one line
-//                                     (--json: { expired, archived } as id lists); exit 0
+//                                     the archive (read-only, still found by id), and each question
+//                                     whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue is
+//                                     marked as needing the user (asks.mjs markOverdue). Prints one
+//                                     line (--json: { expired, archived, marked } as id lists); exit 0
 //   asks --full                       the review (RISA-1703): the listed asks, ranked, each
 //                                     report's text in full, leaving out the reports the state
 //                                     has moved past (asks.mjs movedPastWhy: the tidy's isExpired,
@@ -732,18 +734,20 @@ async function asks(argv) {
   }
   if (opts.watch) return watch(dir);
   if (opts.tidy) {
-    const { expired, archived } = tidyAsks(dir, {
+    const { expired, archived, marked } = tidyAsks(dir, {
       now: nowOf(),
       ...(await tidyFacts(factsPaths(dir).main)),
       reportDays: daysOf("RISA_ASK_REPORT_DAYS", REPORT_DAYS),
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
+      relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
     });
     const ids = (/** @type {any[]} */ l) => l.map((a) => a.id);
-    if (opts.json) console.log(JSON.stringify({ expired: ids(expired), archived: ids(archived) }, null, 2));
-    else if (!expired.length && !archived.length) console.log("Nothing to tidy.");
+    if (opts.json)
+      console.log(JSON.stringify({ expired: ids(expired), archived: ids(archived), marked }, null, 2));
+    else if (!expired.length && !archived.length && !marked.length) console.log("Nothing to tidy.");
     else
       console.log(
-        `Tidied: ${expired.length} reports expired (${ids(expired).join(", ")}), ${archived.length} asks archived (${ids(archived).join(", ")}).`,
+        `Tidied: ${expired.length} reports expired (${ids(expired).join(", ")}), ${archived.length} asks archived (${ids(archived).join(", ")}), ${marked.length} questions marked as needing you (${marked.join(", ")}).`,
       );
     return;
   }
