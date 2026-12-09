@@ -320,6 +320,22 @@ describe("open exceptions and wakes", () => {
     expect(kinds(nextSteps(woken, f2))).toEqual(["check"]);
   });
 
+  it("a stored open time-gate is passed by code with no wake, its check marked passed (RISA-2954)", () => {
+    let w = wave([1, 2]);
+    w = apply(w, { kind: "raise", case: "time-gate", slice: 1, evidence: { exit: 125, head: "a1" } });
+    const steps = nextSteps(w, f2);
+    expect(steps.map((s) => [s.kind, s.slice])).toEqual([
+      ["check", 2],
+      ["resolve", 1],
+    ]);
+    expect(steps[1]).toMatchObject({ record: true, exception: "e1", by: "pass" });
+    w = apply(w, steps[1]);
+    expect(w.exceptions[0]).toMatchObject({ case: "time-gate", state: "closed", by: "pass" });
+    expect(w.slices[0].passed.check).toBe("a1");
+    expect(w.wakes).toBe(0);
+    expect(kinds(nextSteps(w, f2))).not.toContain("wake");
+  });
+
   it("an exception waiting on an open ask gives none; answered, one wake with the answer", () => {
     let w = apply(oneOpen(), { kind: "wake", exception: "e1", slice: 1 }, { agent: "w1" });
     w = apply(w, { kind: "resolve", exception: "e1", by: "ask", ask: "a7" });
