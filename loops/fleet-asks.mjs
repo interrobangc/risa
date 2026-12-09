@@ -131,7 +131,7 @@ export const byText = (by) => {
  * ANSWERS with one entry added: the answer (or, kind `done`, the dismiss) of ask ID as
  * the project's DIGEST lists it. Pure. Throws a FleetError with one line for each
  * refusal: no digest; no such ask in it; a reply for a report; a reply for an ask the
- * digest shows answered or defaulted; an entry for the ask already waiting to be applied.
+ * digest shows answered, defaulted or settled by a triager; an entry for the ask already waiting to be applied.
  * The entry copies the ask's askedAt; applied entries older than 7 days are dropped.
  * @param {Answers} answers @param {Record<string, any> | null} digest
  * @param {{ id: string, kind: "answer" | "done", reply?: string | null, by: By, now?: number,
@@ -155,6 +155,10 @@ export function addAnswer(answers, digest, { id, kind, reply = null, by, now, pr
     if (ask.answer?.defaulted)
       throw new FleetError(
         `${name} ${id} already took its default "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
+      );
+    if (ask.answer?.settled)
+      throw new FleetError(
+        `${name} ${id} was already settled by a triager with "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
     if (ask.answer) throw new FleetError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new FleetError("an answer needs an option number or some text");

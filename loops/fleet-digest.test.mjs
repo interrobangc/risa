@@ -150,13 +150,27 @@ describe("digestOf", () => {
       defaultAt: "2026-11-29T12:20:00Z",
       answer: null,
     });
-    expect(d.asks[1].answer).toEqual({ text: "basil", at: "2026-11-29T10:30:00Z", defaulted: true });
+    expect(d.asks[1].answer).toEqual({
+      text: "basil",
+      at: "2026-11-29T10:30:00Z",
+      defaulted: true,
+      settled: false,
+    });
     expect(d.items.counts).toEqual({ triaged: 2, "in-progress": 1 });
     expect(d.items.list).toEqual([
       { id: "SAMPLE-1", type: "feature", status: "triaged", topic: "pantry", title: "Jars on the top shelf" },
       { id: "SAMPLE-2", type: "bug", status: "in-progress", topic: "garnish", title: "The basil wilts" },
       { id: "SAMPLE-3", type: "chore", status: "triaged", topic: null, title: "Sweep the kitchen" },
     ]);
+  });
+
+  it("marks a triager-settled answer settled, and a user's answer neither (RISA-3095)", () => {
+    const base = facts().asks[1];
+    const user = { ...base, id: "a9", defaulted: undefined };
+    const settled = { ...base, id: "a10", defaulted: undefined, settled: true };
+    const d = digestOf(input({ facts: facts({ asks: [user, settled] }) }));
+    expect(d.asks[0].answer).toMatchObject({ defaulted: false, settled: false });
+    expect(d.asks[1].answer).toMatchObject({ defaulted: false, settled: true });
   });
 
   it("reads an unknown usage, no account, no release and no charter as such", () => {
