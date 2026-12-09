@@ -22,6 +22,8 @@
 
 **Line limit:** `checks.lineLimit` (600). `lines:check` warns on a new code file over it or one a change pushes past, and never fails; it leaves files already over alone; `risa land` files the split. Both run only where package.json has `lines:check` (Risa's own; a project's pickup comes later).
 
+**Checks off:** `checks.off`, a list of Risa's checks the project skips (`line-limit`, `runtime-deps`, `tests-beside`, `silent-catch`); an unknown name is a config problem. `risa rules` runs the rest.
+
 **Card gate:** `planning.card` (`false`: off).
 
 **Services:** `risa doc services "Declaring and opting in"`.
