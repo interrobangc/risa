@@ -291,6 +291,7 @@
         "loops/test-db.mjs",
         "loops/test-env.mjs",
         "loops/test-global-setup.mjs",
+        "loops/test-hub.ts",
         "loops/test-limits.mjs",
         "loops/test-loops-files.mjs",
         "loops/test-progress.mjs",

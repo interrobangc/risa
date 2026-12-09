@@ -13,6 +13,7 @@ import {
   mergeTimes,
   overCeiling,
   ratchet,
+  ratchetCeiling,
   readReports,
   tierBreaches,
   tierMap,
@@ -174,6 +175,7 @@ describe("refresh", () => {
     const m = machine(root, []);
     expect(main(["refresh", "--from", dir, "--check"], m.deps)).toBe(0);
     expect(m.lines.join("\n")).toContain("200s  src/a.test.mjs");
+    expect(m.lines).toContain("per-file ceiling: 120 → 120 s");
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
   });
 
@@ -299,6 +301,16 @@ describe("tiers", () => {
       "core:unit": { ceiling: 50 },
     });
     expect(ratchet(table, totals)).toEqual(table);
+  });
+
+  it("lowers the per-file ceiling to the slowest file plus the margin", () => {
+    const table = { ceiling: 120, files: { "src/a.test.mjs": 50, "src/b.test.mjs": 20 } };
+    expect(ratchetCeiling(table).ceiling).toBe(Math.ceil(50 * (1 + TIER_MARGIN)));
+    expect(ratchetCeiling({ ceiling: 120, files: {} })).toEqual({ ceiling: 120, files: {} });
+  });
+
+  it("never raises the per-file ceiling when the slowest file grows", () => {
+    expect(ratchetCeiling({ ceiling: 120, files: { "src/a.test.mjs": 200 } }).ceiling).toBe(120);
   });
 
   it("names a tier over its ceiling with the files that grew most, and nothing for a table without tiers", () => {
