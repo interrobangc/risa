@@ -50,7 +50,10 @@ function fixture() {
     RISA_WATCH_WAKE: "off",
   };
   const watch = (/** @type {string[]} */ ...args) => {
-    const r = runGroup("node", [join(HERE, "watch.mjs"), "T", "--json", ...args], { encoding: "utf8", env });
+    const r = runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--json", ...args], {
+      encoding: "utf8",
+      env,
+    });
     return { status: r.status, out: r.status === 0 ? JSON.parse(String(r.stdout)).workers : [] };
   };
   return { git, head, handOff, watch };

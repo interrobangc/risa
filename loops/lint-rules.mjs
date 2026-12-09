@@ -675,7 +675,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/usage.test.mjs",
     "loops/watch-handback.test.mjs",
     "loops/watch-headless.test.mjs",
-    "loops/watch.test.mjs",
+    "loops/sessions/watch.test.mjs",
     "loops/workers.test.mjs",
     "release/ship-changelog.test.mjs",
     "release/ship-install.test.mjs",

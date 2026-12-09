@@ -206,7 +206,7 @@
   "loops/tooling-run.mjs": 2,
   "loops/types-link.mjs": 4,
   "loops/usage.mjs": 3,
-  "loops/watch.mjs": 13,
+  "loops/sessions/watch.ts": 13,
   "loops/workers.mjs": 11,
   "loops/workspace-steps.mjs": 14,
   "loops/workspace.mjs": 12,

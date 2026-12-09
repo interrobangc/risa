@@ -1,4 +1,4 @@
-// The watch (watch.mjs): the pure decision on fictional facts, the marks file in a
+// The watch (watch.ts): the pure decision on fictional facts, the marks file in a
 // temporary folder, and the command on a throwaway .loops (no real worktree,
 // session, ask or log).
 import { spawn, spawnSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gitInit, withOldGit } from "./git-init.mjs";
+import { gitInit, withOldGit } from "../git-init.mjs";
 import {
   decide,
   formatReading,
@@ -19,8 +19,8 @@ import {
   settingsFrom,
   watchFacts,
   writeMark,
-} from "./watch.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+} from "./watch.ts";
+import { runGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -493,7 +493,7 @@ describe("the command", () => {
     RISA_WATCH_WAKE: "off",
   });
   const watch = (...args) =>
-    spawnSync("node", [join(HERE, "watch.mjs"), "topic", ...args], { encoding: "utf8", env: env() });
+    spawnSync("node", [join(HERE, "watch.ts"), "topic", ...args], { encoding: "utf8", env: env() });
   // A slice's checkout at DIR: on its slice branch, one empty commit.
   const sliceRepo = (dir) => {
     gitInit(["-q", "-b", "slice/topic/4", dir]);
