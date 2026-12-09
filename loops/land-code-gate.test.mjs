@@ -165,7 +165,7 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.status, out(r)).not.toBe(0);
     expect(r.stdout).not.toContain("land syncs");
     expect(tipOf()).toBe(reviewed);
-    expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 2`);
+    expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
     expect(existsSync(join(root, "land-queue.json"))).toBe(false);
     expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
   });

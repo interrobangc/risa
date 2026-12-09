@@ -587,7 +587,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       notJoined(r, other);
       expect(r.stderr).toContain(`the merge with origin/dev conflicts in ${SHARED}`);
       expect(r.stderr).toContain("sync --force");
-      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 2`);
+      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
     });
 
     it("refuses a synced tip its go doesn't carry to, naming the round", () => {
@@ -602,7 +602,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       const other = joinAs("prd/throwaway-a");
       const r = landX();
       notJoined(r, other);
-      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 2`);
+      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 1`);
     });
   });
 
