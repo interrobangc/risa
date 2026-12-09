@@ -11,8 +11,8 @@
 //   quick       a local quick or slice check, its tooling step included (the
 //               local measure by default: its `modes` are the check modes it covers)
 // and any the project names (`gates.local` may name one of them the local measure).
-// The verdict: `ok` at or under the aim, `warn` past it, `fail` past the cutoff.
-// An unarmed measure's `fail` comes back as `warn`, saying "not armed". The local
+// The verdict: `ok` at or under the aim, `warn` past it or past the cutoff: a
+// breach warns and never fails (RISA-2910, as CI's tier ceilings do). The local
 // measure is judged only on a quiet machine: a 5-minute load at the start at most
 // quietLoadPerCore × the core count; any other run (a busy or unread start load) is
 // `unjudged`. The end load counts the check's own work, so it decides nothing; both
@@ -28,8 +28,8 @@
 //                              and any other name (letters, digits, `-`, `_`) is a
 //                              measure of the project's
 //   measures.<measure>.cutoff  seconds, at least the aim (gates.defaults, else 360)
-//   measures.<measure>.armed   whether a fail past the cutoff fails (gates.defaults,
-//                              else false)
+//   measures.<measure>.armed   read and checked, but a breach only warns either
+//                              way (RISA-2910; gates.defaults, else false)
 //   measures.<local>.modes     the check modes the local measure covers (quick, slice);
 //                              only the local measure has them
 //   defaults                   { aim, cutoff, armed }, each optional: what a measure
@@ -201,7 +201,7 @@ export const measureForMode = (gates, mode) => (gates.localModes.includes(mode) 
 export const SLOWEST = 10;
 
 /** @typedef {{ name: string, seconds: number }} Timed */
-/** @typedef {"ok" | "warn" | "fail" | "unjudged"} Verdict */
+/** @typedef {"ok" | "warn" | "unjudged"} Verdict */
 
 /** 6m05s. @param {number} s */
 export const clock = (s) => {
@@ -249,14 +249,13 @@ export function timeGate({
     head = `${top} (${both})`;
   }
   if (seconds <= aim) return { verdict: "ok", armed, quiet, lines: [`${head}: ok.`] };
-  const pastCutoff = seconds > cutoff;
+  // A breach warns, armed or not: the check's exit comes from its steps alone (RISA-2910).
   /** @type {Verdict} */
-  const verdict = pastCutoff && armed ? "fail" : "warn";
-  const what = pastCutoff
-    ? armed
-      ? `FAIL, ${secs(seconds - cutoff)} past the cutoff`
-      : `WARN, ${secs(seconds - cutoff)} past the cutoff, not armed`
-    : `WARN, ${secs(seconds - aim)} past the aim`;
+  const verdict = "warn";
+  const what =
+    seconds > cutoff
+      ? `WARN, ${secs(seconds - cutoff)} past the cutoff`
+      : `WARN, ${secs(seconds - aim)} past the aim`;
   const lines = [`${head}: ${what}.`];
   const byTime = (/** @type {Timed[]} */ xs) =>
     [...xs].filter((x) => x && Number.isFinite(x.seconds)).sort((a, b) => b.seconds - a.seconds);

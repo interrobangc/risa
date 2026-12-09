@@ -169,7 +169,6 @@ describe("each case of the exception list is raised", () => {
 
   it.each([
     ["red-check", () => checkEnded(1)],
-    ["time-gate", () => checkEnded(125)],
     [
       "stalled",
       () => nextSteps(wave([1]), facts({ slices: { 1: { watch: { action: "nudge", since: at(3) } } } })),
@@ -247,7 +246,6 @@ describe("each case of the exception list is raised", () => {
   it("EXCEPTIONS holds every case of the PRD's table, each with a brief", () => {
     const cases = [
       "red-check",
-      "time-gate",
       "stalled",
       "send-back",
       "conflict",
@@ -766,7 +764,7 @@ describe("Codex's fixes to wave 1", () => {
     const f = facts({ slices: { 1: ready("a1", { check: null }) } });
     w = apply(w, only(w, f), { job: "j1" });
     const newer = ready("a2", { handoff: { final: true, head: "a2", at: at(7) }, check: null });
-    for (const exit of [1, 125]) {
+    for (const exit of [1, 3]) {
       const s = only(w, { ...f, slices: { 1: newer }, jobs: { j1: { state: "ended", exit } } });
       expect(s).toMatchObject({ kind: "raise", evidence: { head: "a1" } });
       const passed = apply(apply(w, s), { kind: "resolve", exception: "e1", by: "pass" });
