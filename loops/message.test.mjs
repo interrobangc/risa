@@ -776,6 +776,81 @@ describe("message --console to a session (console-direct)", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("no inbox store");
   });
+
+  describe("a send's own git calls (RISA-2598)", () => {
+    /**
+     * A send of TEXT to studio, studio's own store route, with `git` on PATH a stub that logs
+     * each call: its result and the git calls it made (one line each).
+     * @param {ReturnType<typeof studio>} s @param {string} text
+     */
+    const counted = (s, text) => {
+      const bin = join(s.dir, "bin");
+      const log = join(s.dir, `git-${Math.random().toString(36).slice(2)}.log`);
+      if (!existsSync(join(bin, "git"))) {
+        const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+        mkdirSync(bin, { recursive: true });
+        writeFileSync(
+          join(bin, "git"),
+          `#!/bin/sh\nprintf '%s\\n' "$*" >> "$RISA_TEST_GIT_LOG"\nexec ${real} "$@"\n`,
+          { mode: 0o755 },
+        );
+      }
+      writeFileSync(log, "");
+      const r = spawnSync(process.execPath, [CLI, "message", "studio", text, "--main", s.main], {
+        encoding: "utf8",
+        env: {
+          ...s.env,
+          PATH: `${bin}:${s.env.PATH}`,
+          RISA_TEST_GIT_LOG: log,
+          RISA_SESSION: "backlog",
+          RISA_SESSION_NAME: "",
+        },
+      });
+      return { r, calls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    };
+    const fetches = (/** @type {string[]} */ calls) => calls.filter((c) => / fetch /.test(c)).length;
+
+    it("a hub send by the last fetched copy fetches nothing and reads the store in three calls", () => {
+      const s = studio(markerText(["messages"]), { prd: false });
+      const { r, calls } = counted(s, "a fictional note through the hub");
+      expect(r.status).toBe(0);
+      expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
+        { to: "studio", text: "a fictional note through the hub" },
+      ]);
+      expect(s.queue()).toEqual([]);
+      // Before: a fetch and ten reads (the homes, the files, the marker, peersOf's again).
+      expect(fetches(calls)).toBe(0);
+      expect(calls.length).toBeLessThanOrEqual(3);
+    });
+
+    it("a store send reads its facts with one fetch in seven calls, and a cutover its copy predates still reaches the hub", () => {
+      const s = studio(markerText(["claims"]), { prd: false });
+      const { r, calls } = counted(s, "a fictional note through the store");
+      expect(r.status).toBe(0);
+      expect(s.queue()).toMatchObject([{ to: "studio", text: "a fictional note through the store" }]);
+      // The facts (the last copy's tip, texts and listing; not the hub's, so a fetch and
+      // the three again), then the write's own fetch-edit-push. Before: a fetch and ten
+      // reads ahead of the write.
+      const facts = calls.findIndex((c) => / fetch /.test(c));
+      const write = calls.findIndex((c, i) => i > facts && / fetch /.test(c));
+      expect(facts).toBeGreaterThanOrEqual(0);
+      expect(write).toBeGreaterThan(facts);
+      expect(write).toBeLessThanOrEqual(7);
+      // The cutover reaches the store through another clone: this one's copy predates it.
+      storeFor(s.store.repo, { env: { ...s.env, RISA_INBOX_STORE: join(s.dir, "cutover") } }).write(
+        MARKER_FILE,
+        () => markerText(["messages"]),
+        "fixture marker",
+        { log: () => {} },
+      );
+      const later = counted(s, "a fictional note after the cutover");
+      expect(later.r.status).toBe(0);
+      expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
+        { to: "studio", text: "a fictional note after the cutover" },
+      ]);
+      expect(s.queue()).toHaveLength(1);
+    });
+  });
 });
 
 describe("message --to (direct-messaging)", () => {

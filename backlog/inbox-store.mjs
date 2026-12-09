@@ -480,6 +480,29 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       return showMany(tip(), files);
     },
     /**
+     * `readMany` and `files` from one fetch (as `read`'s) and one tip, in three git calls
+     * (the tip, the texts, the listing): a send's facts (message.mjs gather, RISA-2598).
+     * @param {string[]} files store files
+     * @param {{ fetch?: boolean }} [opts]
+     * @returns {{ texts: Record<string, string | null>, files: string[] }}
+     */
+    view(files, { fetch: doFetch = true } = {}) {
+      files.forEach(checkFile);
+      if (!existsSync(join(dir, "HEAD"))) {
+        if (!doFetch) return { texts: showMany(null, files), files: [] };
+        ensure();
+      }
+      refresh(doFetch, false);
+      const at = tip();
+      const names = at ? tryRun(["ls-tree", "--name-only", at]) : null;
+      return {
+        texts: showMany(at, files),
+        files: (names ? names.split("\n") : [])
+          .filter((n) => /\.md$/.test(n) && n.toLowerCase() !== "readme.md")
+          .sort(),
+      };
+    },
+    /**
      * The store's files at its tip (a project's inbox each: `<project>.md`), sorted; none
      * when there is no clone or branch. Fetches as `read` does; `fetch: false` lists
      * the last fetched copy with no network.

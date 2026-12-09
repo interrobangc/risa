@@ -46,24 +46,23 @@ const configOf = (dir, env) => loadConfig({ path: configIn(dir) ?? join(dir, CON
 export { storeNameOf };
 
 /**
- * The peers of the repo whose main checkout is MAIN: the machine config's, in its
- * order, then the store's others, sorted.
- * @param {string} main
- * @param {Record<string, string | undefined>} [env] where the machine config is
- *   (RISA_MACHINE_CONFIG) and the store's clones (RISA_INBOX_STORE)
- * @param {(line: string) => void} [warn] gets one line per repo left out
- * @returns {Peer[]}
+ * The machine config's repos other than MAIN's, each with its config's facts (peersOf's
+ * first part, no store read), and MAIN's own config (null: it doesn't load); null with no
+ * machine config, or one that doesn't load (one warning line).
+ * @param {string} main @param {Record<string, string | undefined>} env @param {(line: string) => void} warn
+ * @returns {{ here: { name: string, main: string, backlog: string, store: boolean }[],
+ *   ownConfig: Record<string, any> | null } | null}
  */
-export function peersOf(main, env = process.env, warn = (line) => void process.stderr.write(`${line}\n`)) {
+function machinePeers(main, env, warn) {
   let machine;
   try {
     machine = loadMachineConfig({ env });
   } catch (e) {
     if (!(e instanceof MachineConfigError)) throw e;
     warn(`peers: the machine config doesn't load, so no peers (${e.problems.join("; ")})`);
-    return [];
+    return null;
   }
-  if (!machine) return [];
+  if (!machine) return null;
   const own = repoEntry(machine, main);
   /** @type {Record<string, any> | null} */
   let ownConfig = null;
@@ -89,6 +88,31 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
       warn(`peers: ${repo.path} left out: its project config doesn't load (${e.problems.join("; ")})`);
     }
   }
+  return { here, ownConfig };
+}
+
+/**
+ * The machine config's peers alone (peersOf's with a checkout here, without their homes):
+ * no store read, so a send's facts (message.mjs gather) take them in no git call (RISA-2598).
+ * @param {string} main @param {Record<string, string | undefined>} [env]
+ * @param {(line: string) => void} [warn]
+ */
+export const repoPeers = (main, env = process.env, warn = (line) => void process.stderr.write(`${line}\n`)) =>
+  machinePeers(main, env, warn)?.here ?? [];
+
+/**
+ * The peers of the repo whose main checkout is MAIN: the machine config's, in its
+ * order, then the store's others, sorted.
+ * @param {string} main
+ * @param {Record<string, string | undefined>} [env] where the machine config is
+ *   (RISA_MACHINE_CONFIG) and the store's clones (RISA_INBOX_STORE)
+ * @param {(line: string) => void} [warn] gets one line per repo left out
+ * @returns {Peer[]}
+ */
+export function peersOf(main, env = process.env, warn = (line) => void process.stderr.write(`${line}\n`)) {
+  const repos = machinePeers(main, env, warn);
+  if (!repos) return [];
+  const { here, ownConfig } = repos;
   const repo = (ownConfig && inboxStore(ownConfig)?.repo) ?? storeProjects({ env })[0]?.repo ?? null;
   const store = repo ? storeFor(repo, { env }) : null;
   /** @type {Record<string, { machine: string }> | null} */
