@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// risa workspace: the fleet folder (workspace-steps.mjs's workspaceRoot), where every
+// risa workspace: the fleet folder (landing/workspace-steps.ts's workspaceRoot), where every
 // project's checkout lives under its configured name.
 //
 //   risa workspace migrate --dry-run   the plan: the fleet folder, each project's
@@ -64,12 +64,12 @@ import {
   readJournal,
   realish,
   runSteps,
-} from "./workspace-steps.mjs";
+} from "./landing/workspace-steps.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { configIn } from "./config.mjs";
-import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.mjs";
+import { editJsonFile, projectName, workspaceRoot } from "./landing/workspace-steps.ts";
 
 /** This release's root: the folder the running command comes from. */
 const TOOL_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -82,7 +82,7 @@ export const USAGE = `usage: risa workspace migrate [--dry-run]
   Run it from the home folder, where no project's pin applies.`;
 
 /** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {import("./workspace-steps.mjs").Plan} Plan */
+/** @typedef {import("./landing/workspace-steps.ts").Plan} Plan */
 
 /**
  * A ps command line running the watchdog: its module, or prd.sh's `watchdog` word. The module is
@@ -221,7 +221,7 @@ export function blockers({
   return out;
 }
 
-/** The Claude homes (workspace-steps.mjs's claudeHomes), with the machine config when it loads. */
+/** The Claude homes (landing/workspace-steps.ts's claudeHomes), with the machine config when it loads. */
 function claudeHomesOf(/** @type {Env} */ env) {
   /** @type {any} */
   let machine = null;
@@ -633,7 +633,7 @@ function migrateMain({ machine, env, out, err, readers, autostart }) {
   }
   if (plan.journal) out("Finishing the move a run stopped part way (its journal).");
   const stopAfter = env.RISA_WORKSPACE_STOP_AFTER || undefined;
-  /** @type {import("./workspace-steps.mjs").StepResult[]} */
+  /** @type {import("./landing/workspace-steps.ts").StepResult[]} */
   let results;
   try {
     results = runSteps(plan, {
