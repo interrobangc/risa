@@ -30,9 +30,10 @@
     "docs:headings": "node loops/docs-headings.mjs",
     "lines:check": "node loops/line-limit.mjs",
     "modules:check": "node loops/new-modules.ts",
+    "rules:check": "node loops/rule-checks.ts",
     "typecheck": "node loops/typecheck.mjs",
     "contexts": "node loops/checks/context-report.ts",
-    "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm typecheck && pnpm contexts && pnpm test"
+    "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts && pnpm test"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
