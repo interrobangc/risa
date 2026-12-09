@@ -238,12 +238,16 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         NEW_AFTER_SYMBOL.test(line.slice(span.end)) ||
         (into && INTO_GAP.test(gap)) ||
         (prevAdded && LIST_GAP.test(gap));
+      // "Add to `path` a branch in `fn`": `fn` is where it adds, so that path's symbol (RISA-3077).
+      const intoWhere = into && !added && /^[^.;!?]{0,40}$/.test(gap);
       into = false;
       prevAdded = added && IDENT.test(span.text);
       if (prevAdded && !adds.includes(symbolWord(span.text))) adds.push(symbolWord(span.text));
       // The first symbol sits close after its path (`path`'s `fn`, `path` (`fn`);
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
-      const beside = listed ? LIST_GAP.test(gap) : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
+      const beside = listed
+        ? LIST_GAP.test(gap)
+        : intoWhere || SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
         if (codeShaped(span.text) && !added && !loose.includes(span.text)) loose.push(span.text);
