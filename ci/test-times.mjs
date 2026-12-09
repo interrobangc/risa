@@ -404,8 +404,8 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   /** Writes NEXT (not with --check) and reports it, naming a per-file ceiling that changes (or would). */
   const finish = (
     /** @type {Table} */ next,
-    /** @type {Record<string, number>=} */ totals,
-    breaches = [],
+    /** @type {Record<string, number>} */ totals = {},
+    /** @type {Breach[]} */ breaches = [],
   ) => {
     if (!check) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
     const code = report(next, deps.log, totals, breaches);
