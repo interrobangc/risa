@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "./machine.mjs";
 import { servicesPath } from "./service-config.mjs";
+import { storeRoot } from "../backlog/inbox-store.mjs";
 import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 
 // A session's environment: another repo's config and a session's state.
@@ -88,15 +89,19 @@ describe("hermeticEnv", () => {
     expect(hermeticEnv(input)).not.toHaveProperty("RISA_INBOX_STORE");
   });
 
-  it("runs this test with an inbox store under the OS temp folder, never the home folder (RISA-2184)", () => {
+  it("runs this test with an inbox store under the OS temp folder, never the machine's ~/.risa/inbox-store (RISA-2184)", () => {
+    // A session's TMPDIR may itself sit in the home folder (~/.risa/tmp/<session>,
+    // RISA-2716), so the guarantee is the machine's own store, not the home folder.
     const store = process.env.RISA_INBOX_STORE;
-    const under = (root) => {
-      const rel = relative(root, store);
-      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    const within = (root, path) => {
+      const rel = relative(root, path);
+      return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
     };
+    const machineStore = storeRoot({ HOME: homedir() });
     expect(store).toBeTruthy();
-    expect(under(tmpdir())).toBe(true);
-    expect(under(homedir())).toBe(false);
+    expect(within(tmpdir(), store) && store !== tmpdir()).toBe(true);
+    expect(within(machineStore, store)).toBe(false);
+    expect(within(store, machineStore)).toBe(false);
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
