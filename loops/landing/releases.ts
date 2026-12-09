@@ -26,80 +26,94 @@
 //
 // releaseCarrying, newestRelease, safeReleases and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
-import { backlogIds } from "./config.mjs";
-import { listHubRecords, putHubRecord } from "./store/hub-kinds.ts";
-import { compareVersions } from "./link-check.mjs";
+import { backlogIds } from "../config.mjs";
+import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
+import { compareVersions } from "../link-check.mjs";
 
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";
 
-/**
- * @typedef {{ at: string, by: string }} SafeMark
- * @typedef {{ project: string, version: string, commit: string, items: string[], at?: string,
- *   safe?: SafeMark }} Release
- * @typedef {import("./store/hub-kinds.ts").HubKindOpts} HubKindOpts
- */
+export type SafeMark = { at: string; by: string };
+export type Release = {
+  project: string;
+  version: string;
+  commit: string;
+  items: string[];
+  at?: string;
+  safe?: SafeMark;
+};
+type HubKindOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
-/** The default git: ARGS run in the current folder, stdout returned. @param {string[]} args */
-const runGit = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+/** The default git: ARGS run in the current folder, stdout returned. */
+const runGit = (args: string[]): string =>
+  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 /**
  * The backlog ids named in the subjects of the commits after PREVTAG up to TAG (no PREVTAG:
  * every commit up to TAG), oldest first, each once; former-prefix ids read as current ones.
- * @param {string | null | undefined} prevTag
- * @param {string} tag
- * @param {{ git?: (args: string[]) => string, ids?: ReturnType<typeof backlogIds> }} [opts]
- * @returns {string[]}
  */
-export function itemsBetween(prevTag, tag, { git = runGit, ids = backlogIds() } = {}) {
+export function itemsBetween(
+  prevTag: string | null | undefined,
+  tag: string,
+  {
+    git = runGit,
+    ids = backlogIds(),
+  }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds> } = {},
+): string[] {
   const range = prevTag ? `${prevTag}..${tag}` : tag;
   const subjects = git(["log", "--reverse", "--format=%s", range, "--"]);
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
-  const seen = new Set();
+  const seen = new Set<string>();
   for (const subject of subjects.split("\n"))
     for (const m of subject.matchAll(find)) seen.add(ids.normalize(m[0]));
   return [...seen];
 }
 
-/** A release's hub key. @param {{ project: string, version: string }} r */
-export const releaseKey = (r) => `${r.project}@${r.version}`;
+/** A release's hub key. */
+export const releaseKey = (r: { project: string; version: string }) => `${r.project}@${r.version}`;
 
 /**
  * Write RELEASE's hub record (kind `releases`, key <project>@<version>), keeping the `safe`
  * mark of the record it replaces: it lists the records first. Throws HubDown.
- * @param {Release & HubKindOpts} args
  */
-export function putRelease({ project, version, commit, items, at, safe: _safe, ...opts }) {
+export function putRelease({
+  project,
+  version,
+  commit,
+  items,
+  at,
+  safe: _safe,
+  ...opts
+}: Release & HubKindOpts) {
   const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
   const prior = findRelease(project, version, listReleases(opts));
-  /** @type {Release} */
-  const record = { project, version, commit, items: [...items], at: when };
+  const record: Release = { project, version, commit, items: [...items], at: when };
   if (prior?.safe) record.safe = prior.safe;
   return putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });
 }
 
 /**
  * Every release record on the hub. Throws HubDown.
- * @param {HubKindOpts} [opts]
- * @returns {Release[]}
  */
-export const listReleases = (opts = {}) =>
-  listHubRecords({ kind: RELEASES_KIND, ...opts }).map((row) => row.record);
+export const listReleases = (opts: HubKindOpts = {}): Release[] =>
+  listHubRecords({ kind: RELEASES_KIND, ...opts }).map((row) => row.record as Release);
 
 /** PROJECT's release VERSION among RELEASES, or null. */
-const findRelease = (
-  /** @type {string} */ project,
-  /** @type {string} */ version,
-  /** @type {Release[]} */ releases,
-) => releases.find((r) => r.project === project && r.version === version) ?? null;
+const findRelease = (project: string, version: string, releases: Release[]) =>
+  releases.find((r) => r.project === project && r.version === version) ?? null;
 
 /**
  * Mark PROJECT's release VERSION safe: its whole hub record re-put (the hub's put replaces
  * it) with `safe: { at, by }`. Throws when the hub has no record of it, HubDown when down.
- * @param {{ project: string, version: string, by: string, at?: string } & HubKindOpts} args
- * @returns {Release} the record written
+ * Returns the record written.
  */
-export function markSafe({ project, version, by, at, ...opts }) {
+export function markSafe({
+  project,
+  version,
+  by,
+  at,
+  ...opts
+}: { project: string; version: string; by: string; at?: string } & HubKindOpts): Release {
   const found = findRelease(project, version, listReleases(opts));
   if (!found) throw new Error(`no release record for ${project}@${version}`);
   const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
@@ -110,24 +124,19 @@ export function markSafe({ project, version, by, at, ...opts }) {
 
 /**
  * PROJECT's releases with a safe mark, in RELEASES' order.
- * @param {string} project
- * @param {Release[]} releases
- * @returns {Release[]}
  */
-export const safeReleases = (project, releases) => releases.filter((r) => r.project === project && r.safe);
+export const safeReleases = (project: string, releases: Release[]): Release[] =>
+  releases.filter((r) => r.project === project && r.safe);
 
-/** Whether A's version is below B's. @param {Release} a @param {Release} b */
-const below = (a, b) => compareVersions(a.version, b.version) < 0;
+/** Whether A's version is below B's. */
+const below = (a: Release, b: Release) => compareVersions(a.version, b.version) < 0;
 
 /**
  * The lowest-versioned release whose items name ID, or null.
- * @param {string} id
- * @param {Release[]} releases
- * @returns {Release | null}
  */
-export function releaseCarrying(id, releases) {
+export function releaseCarrying(id: string, releases: Release[]): Release | null {
   const want = id.toUpperCase();
-  let found = null;
+  let found: Release | null = null;
   for (const r of releases)
     if ((r.items ?? []).some((i) => i.toUpperCase() === want) && (!found || below(r, found))) found = r;
   return found;
@@ -135,12 +144,9 @@ export function releaseCarrying(id, releases) {
 
 /**
  * PROJECT's highest-versioned release, or null.
- * @param {string} project
- * @param {Release[]} releases
- * @returns {Release | null}
  */
-export function newestRelease(project, releases) {
-  let found = null;
+export function newestRelease(project: string, releases: Release[]): Release | null {
+  let found: Release | null = null;
   for (const r of releases) if (r.project === project && (!found || below(found, r))) found = r;
   return found;
 }
@@ -148,14 +154,13 @@ export function newestRelease(project, releases) {
 /**
  * Who to tell about RELEASE: for each item it carries with a `notify` field (project names,
  * comma-separated), each named project once, in first-named order, with those items' ids.
- * @param {Release} release
- * @param {{ id: string, notify?: string }[]} items
- * @returns {{ project: string, ids: string[] }[]}
  */
-export function notices(release, items) {
+export function notices(
+  release: Release,
+  items: { id: string; notify?: string }[],
+): { project: string; ids: string[] }[] {
   const carried = new Set((release.items ?? []).map((i) => i.toUpperCase()));
-  /** @type {Map<string, string[]>} */
-  const told = new Map();
+  const told = new Map<string, string[]>();
   for (const item of items) {
     if (!item.notify || !carried.has(item.id.toUpperCase())) continue;
     for (const project of item.notify.split(",").map((p) => p.trim())) {

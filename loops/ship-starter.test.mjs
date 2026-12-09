@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { backlogIds, loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { itemsBetween } from "./releases.mjs";
+import { itemsBetween } from "./landing/releases.ts";
 import { lastShip } from "./ship.mjs";
 import { starterProblem } from "./ship-starter.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";

@@ -1,6 +1,6 @@
 // The dispatcher pause that lifts itself (chore-automation, US 5, RISA-1501):
 // `risa dispatch --pause --until RISA-n [<why>]` stores `paused.until`, and each tick, before
-// the pick, a pause whose item is in a shipped release (loops/releases.mjs) is lifted.
+// the pick, a pause whose item is in a shipped release (loops/landing/releases.ts) is lifted.
 //
 //   holdLifts(paused, releases)   the release carrying paused.until (the lowest-versioned,
 //                                 releaseCarrying), or null; null for a pause without `until`
@@ -9,8 +9,8 @@
 //
 // Both are pure; the tick in loops/dispatch.mjs reads the releases and acts.
 import { backlogIds } from "../config.mjs";
-import { releaseCarrying } from "../releases.mjs";
-import type { Release } from "../releases.mjs";
+import { releaseCarrying } from "../landing/releases.ts";
+import type { Release } from "../landing/releases.ts";
 
 /**
  * The release that lifts PAUSED, or null (no pause, no `until`, or no release carries it).

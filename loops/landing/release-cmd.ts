@@ -7,13 +7,13 @@
 //   risa release list [--project P]   one line per release, oldest first:
 //                          v<x>  shipped <at>  safe <at> by <who> | not safe
 //
-// The records live only on the hub (loops/releases.mjs): a down hub exits 2 with its line.
+// The records live only on the hub (loops/landing/releases.ts): a down hub exits 2 with its line.
 import { HubDown } from "../hub-db.mjs";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 import { isMain } from "../is-main.mjs";
 import { compareVersions } from "../link-check.mjs";
-import { listReleases, markSafe } from "../releases.mjs";
-import type { Release } from "../releases.mjs";
+import { listReleases, markSafe } from "./releases.ts";
+import type { Release } from "./releases.ts";
 
 const USAGE = "usage: risa release safe <version> [--project P] [--by WHO] | risa release list [--project P]";
 
