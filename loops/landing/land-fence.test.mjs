@@ -20,7 +20,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../live-backend.mjs";
-import { HubDown, HubOld, connect, migrate } from "../hub-db.mjs";
+import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { check, run } from "./land-fence.ts";
 import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";

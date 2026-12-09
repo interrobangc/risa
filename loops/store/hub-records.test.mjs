@@ -4,7 +4,7 @@
 import { copyFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS, recordsSchema } from "../hub-ops.mjs";
 import { listRecords, putRecord } from "./hub-records.mjs";
 import { HUB_STATE, MARKER_FILE, markerText } from "../live-backend.mjs";

@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../config-fixture.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.ts";
 import { settleRequest } from "../sessions/session-requests.ts";
 import { T0, env, loops, main, root, scripts, setClock, useDispatchRepo } from "../dispatch-fixture.mjs";

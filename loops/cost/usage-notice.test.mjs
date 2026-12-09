@@ -16,7 +16,7 @@ import {
   relayPlan,
   toPush,
 } from "../asks.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { machineProblems, noticeLinesOf } from "../machine.mjs";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
 import { testTempDir } from "../test-temp.mjs";

@@ -16,7 +16,7 @@ import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
 import { createAsk, getAsk, listAsks } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { HubDown, HubOld } from "./hub-db.mjs";
+import { HubDown, HubOld } from "./store/hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { freshHub } from "./test-hub.ts";

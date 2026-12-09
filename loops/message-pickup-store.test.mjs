@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "./live-backend.mjs";
 import {

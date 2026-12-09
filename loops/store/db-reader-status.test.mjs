@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { READER_MISSING, dbMain, readerLine } from "./db-cli.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { READER, readerStatements, schemaOwner } from "./hub-reader.ts";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 

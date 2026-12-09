@@ -18,7 +18,7 @@
 // (`messages.untaken`) instead of the queue file, creates the mailbox files the same way,
 // then stamps the ids it copied (`messages.taken`); a hub that can't serve (viaHub, the
 // claims' degraded mode) picks up nothing. The watcher reads the marker on each loop: on
-// the hub it holds one listening connection (loops/hub-db.mjs listen on `messages`) and,
+// the hub it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and,
 // as hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a
 // notification names its project, each time the listen is (re)established, and every
 // PICKUP_SEC. It listens on `store` too, and fetches the store (keeping the marker fresh) at
@@ -104,7 +104,7 @@ import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "./home.mjs";
-import { connect as connectHub } from "./hub-db.mjs";
+import { connect as connectHub } from "./store/hub-db.mjs";
 import { isMain } from "./is-main.mjs";
 import {
   MARKER_FILE,

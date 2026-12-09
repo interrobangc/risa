@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.mjs";
 import { renderState, stateView } from "./state-view.mjs";

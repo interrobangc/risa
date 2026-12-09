@@ -29,7 +29,7 @@
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "./asks.mjs";
 import { machineName } from "./home.mjs";
 import { roleOfKind } from "./host.mjs";
-import { HubDown } from "./hub-db.mjs";
+import { HubDown } from "./store/hub-db.mjs";
 import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
 import { readDisplayName } from "./session-names.mjs";
 import { defaultDir, isSessionName, readRecord } from "./sessions.mjs";

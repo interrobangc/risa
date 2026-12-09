@@ -50,15 +50,7 @@ import { parseAnswers } from "../fleet-asks.mjs";
 import { STATUS_SUFFIX, parseDigest } from "../fleet-digest.mjs";
 import { MACHINE_SUFFIX, machinesNow, parseMachineRecord } from "../fleet-machine.mjs";
 import { ANSWERS_SUFFIX } from "../fleet.mjs";
-import {
-  HubDown,
-  HubOld,
-  LOWEST_SCHEMA,
-  migrationFiles,
-  redact,
-  schemaOf,
-  versionBelow,
-} from "../hub-db.mjs";
+import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "../live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";

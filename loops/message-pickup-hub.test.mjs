@@ -21,7 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import {

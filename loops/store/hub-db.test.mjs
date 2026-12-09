@@ -1,4 +1,4 @@
-// The hub's database module and migrator (loops/hub-db.mjs), on PGlite.
+// The hub's database module and migrator (loops/store/hub-db.mjs), on PGlite.
 import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,8 +13,8 @@ import {
   schemaOf,
   versionBelow,
 } from "./hub-db.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -183,8 +183,8 @@ describe("connect", () => {
 
   it("imports with no node_modules, and connect there rejects with HubDown naming the install", () => {
     const dir = testTempDir("hub-db-bare-");
-    copyLoops(dir, { roots: ["loops/hub-db.mjs"] });
-    const script = `import("./loops/hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
+    copyLoops(dir, { roots: ["loops/store/hub-db.mjs"] });
+    const script = `import("./loops/store/hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
     const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
       cwd: dir,

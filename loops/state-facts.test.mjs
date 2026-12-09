@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.mjs";
 import { testTempDir } from "./test-temp.mjs";

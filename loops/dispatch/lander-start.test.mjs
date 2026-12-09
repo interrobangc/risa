@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as reg from "../../backlog/registry.mjs";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands } from "./lander-start.ts";
 import { readMarker, readWave, writeWave } from "./lander-store.ts";
