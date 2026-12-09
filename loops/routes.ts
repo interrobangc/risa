@@ -40,7 +40,7 @@ export interface Route {
   defaults: Default[];
   /** The command word itself is put first (before `words`). */
   passWord: boolean;
-  /** pass: fixed words put before the user's arguments, after the command word. */
+  /** pass and front: fixed words put before the user's arguments, after the command word. */
   words: string[];
   /** pass: where `--main <main checkout>` goes, around the user's arguments; "" for none. */
   main: "before" | "after" | "";
@@ -148,6 +148,7 @@ export const routes: Route[] = [
   front("service", "config", "loops/service-cli.mjs"),
   front("report", "asks", "loops/report.mjs", { help: "lines" }),
   front("workspace", "landing", "loops/workspace.mjs", { help: "lines" }),
+  front("rules", "checks", "loops/rule-checks.ts", { words: ["--project"], help: "lines" }),
   // prd.sh's case
   script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
   ts("status-watch", "commands", "loops/arms.ts"),
@@ -187,7 +188,7 @@ export const routes: Route[] = [
   }),
   script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
   script("end", "sessions", "loops/end-session.sh", { gone: true }),
-  node("bye", "sessions", "loops/bye.mjs", { help: "self", gone: true }),
+  node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
   script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/context.mjs"),
   node("session", "sessions", "loops/sessions/session-requests.ts", {

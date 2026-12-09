@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { gitInit } from "./git-init.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
-import { decide, settingsFrom, watchFacts } from "./watch.mjs";
+import { decide, settingsFrom, watchFacts } from "./sessions/watch.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -72,16 +72,23 @@ function fixture({ commit = true } = {}) {
     RISA_WATCH_POLL: "1",
   };
   const watch = () => {
-    const r = runGroup("node", [join(HERE, "watch.mjs"), "T", "--json"], { encoding: "utf8", env });
+    const r = runGroup("node", [join(HERE, "sessions", "watch.ts"), "T", "--json"], {
+      encoding: "utf8",
+      env,
+    });
     if (r.status !== 0) throw new Error(`watch: ${r.stderr}`);
     return JSON.parse(String(r.stdout)).workers;
   };
   /** `watch --wait`: its exit status and, on 0, its workers. */
   const wait = () => {
-    const r = runGroup("node", [join(HERE, "watch.mjs"), "T", "--wait", "--json", "--timeout", "3"], {
-      encoding: "utf8",
-      env,
-    });
+    const r = runGroup(
+      "node",
+      [join(HERE, "sessions", "watch.ts"), "T", "--wait", "--json", "--timeout", "3"],
+      {
+        encoding: "utf8",
+        env,
+      },
+    );
     return { status: r.status, workers: r.status === 0 ? JSON.parse(String(r.stdout)).workers : null };
   };
   return { git, head, checked, handOff, watch, wait };

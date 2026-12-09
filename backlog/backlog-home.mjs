@@ -217,6 +217,28 @@ export function backlogTexts(config, main, { fetch = true, env = process.env, hu
 }
 
 /**
+ * backlogTexts for a reader that ranks by the rows (the asks relay: ask.mjs openRows,
+ * RISA-2985): one read as backlogTexts makes; a failed read retries the backlog alone, whose
+ * failure throws, and the archive is null, WARN told why: an unreadable archive marks no topic
+ * archived, never hides the backlog's rows.
+ * @param {Record<string, any>} config a valid config
+ * @param {string} main the project's main checkout
+ * @param {HubOpts & { warn?: (line: string) => void }} [opts]
+ * @returns {{ backlog: string | null, archive: string | null }}
+ */
+export function backlogTextsOrNoArchive(config, main, { warn = (l) => console.error(l), ...opts } = {}) {
+  try {
+    return backlogTexts(config, main, opts);
+  } catch (e) {
+    const backlog = backlogText(config, main, opts);
+    warn(
+      `the backlog's archive can't be read (${e instanceof Error ? e.message : e}): no topic read as archived`,
+    );
+    return { backlog, archive: null };
+  }
+}
+
+/**
  * A git-form write that found the switch on the store's tip, stopped before any hub call
  * (WriteOpts `stopOnSwitch`): its caller sends the command through the filing queue.
  */

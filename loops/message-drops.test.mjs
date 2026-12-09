@@ -13,7 +13,7 @@ import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
-import { KEY_WAIT_MS, SESSION_KEEP_MS, checkRows, pickup } from "./message-pickup.mjs";
+import { SESSION_KEEP_MS, pickup } from "./message-pickup.mjs";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
 import { KEEP_MS, drain, entries, put } from "./outbox.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
@@ -243,14 +243,5 @@ describe("the outbox's 7-day expiry", () => {
     expect(existsSync(join(o.main, ".loops", ".messages-to"))).toBe(false);
     expect(o.lines.some((l) => l.includes(r.id) && l.includes("no notice"))).toBe(true);
     expect(dropNotice(r, "unknown name", { project: "other", machine: "beta", log: quiet })).toBeNull();
-  });
-});
-
-describe("checkRows", () => {
-  it("drops a row with no key dated past the clock skew ahead, whose wait would never end (RISA-2454)", () => {
-    const now = Date.now();
-    const ahead = { ...row(), sentAt: new Date(now + 2 * KEY_WAIT_MS).toISOString() };
-    const [check] = checkRows([ahead], { imported: new Set(), keys: {}, now });
-    expect(check).toMatch(/^unknown key/);
   });
 });

@@ -60,7 +60,8 @@ export function decide({ args, root, pin, route, nodeMajor }: Inputs): string[] 
   // An unknown word: prd.sh answers it.
   if (!route) return ["bash", tool("loops/prd.sh"), ...args];
   if (route.kind === "front") {
-    const rest = route.passWord ? args : args.slice(1);
+    // Its fixed words go after the command word, before the user's arguments.
+    const rest = [...(route.passWord ? args.slice(0, 1) : []), ...route.words, ...args.slice(1)];
     if (route.config) return ["bash", "-c", WITH_CONFIG, "risa", root, tool(route.file), ...rest];
     return ["node", tool(route.file), ...rest];
   }

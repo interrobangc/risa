@@ -638,6 +638,10 @@ describe("a clean verdict carried over dev merges", () => {
         { "loops/a.mjs": lines(1) },
       );
       expect(codeGo(store, "x", coded, "dev", repo)).toMatchObject({ ok: false });
+      // The refusal is the plain-merge step's, not another step's (RISA-2988).
+      expect(carryRefusal(repo, "dev", tip, coded, withTestTimes(docs), { overlap: true })).toMatch(
+        /^[0-9a-f]{7} isn't a plain merge of dev/,
+      );
     });
 
     // RISA-2763 (s697): the map carried in every project, not only one whose trunk has one.

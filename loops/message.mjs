@@ -43,8 +43,9 @@
 // session's);
 // a store send appends to `<project>.messages.json` through the store module. With
 // `messages` on the hub (live-backend.mjs) every send to a project that reads the hub (one
-// routed through the store; one whose backlog runs here when its own config's `inbox` is
-// that live store, this project included), and every console
+// with a checkout here, this project included, when its own config's `inbox` is a live
+// store, read from a fetch unless the last copies already say so; one routed through the
+// store with no checkout here), and every console
 // message queued for another machine is a signed envelope (envelope.mjs, the machine key
 // published to the hub once first) put in the outbox and drained to the hub (outbox.mjs;
 // queued, exit 0, while the hub can't serve). --wait
@@ -127,7 +128,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { MARKER_FILE, backendIn, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
+import { MARKER_FILE, backendIn, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -521,25 +522,41 @@ function backlogOwned(sessions, env) {
 }
 
 /**
- * Whether PROJECT, routed ROUTE, reads its mail from the hub. A store route: the store the
- * send goes through (FACTS.store) has `messages` on the hub. A local route (its backlog runs
- * here): its own config (this project's, or the peer checkout's) names an `inbox` whose
- * store has `messages` on the hub; with none (the machine's fallback store is not its) it
- * never reads the hub.
+ * Whether PROJECT, routed ROUTE, reads its mail from the hub, and why that can't be told
+ * (`unread`: its inbox store couldn't be read; null when it could). Its own config answers
+ * whenever there is a checkout of it here (this project's, a local route's, or a store-routed
+ * peer's, RISA-2441): an `inbox` whose store has `messages` on the hub; with none (the
+ * machine's fallback store is not its) it never reads the hub. With no checkout here, a store
+ * route reads the store the send goes through (FACTS.store). An `inbox` in another store than
+ * FACTS.store is read from its clone, fetched when FACTS were (RISA-2442: one fetch a send, and
+ * none while the last copies already send it to the hub, RISA-2598); unreadable, it isn't the hub.
  * @param {string} project @param {Route} route
  * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
+ * @returns {{ hub: boolean, unread: string | null }}
  */
 function readsHub(project, route, facts, env) {
-  if (route.kind === "store") return facts.messagesOnHub;
-  if (route.kind !== "local") return false;
-  const config =
+  const no = { hub: false, unread: null };
+  if (route.kind === "refused") return no;
+  const main =
     project === facts.self
-      ? facts.config
-      : loadConfig({ path: configIn(route.main) ?? join(route.main, CONFIG_NAME), env }).config;
+      ? null
+      : route.kind === "local"
+        ? route.main
+        : (facts.peers.find((p) => p.name === project)?.main ?? null);
+  if (project !== facts.self && !main) return { hub: facts.messagesOnHub, unread: null };
+  const config = main
+    ? loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config
+    : facts.config;
   const inbox = inboxStore(config);
-  if (!inbox) return false;
-  if (inbox.repo === facts.store?.repo) return facts.messagesOnHub;
-  return liveBackend(storeFor(inbox.repo, { env }), "messages") === "hub";
+  if (!inbox) return no;
+  if (inbox.repo === facts.store?.repo) return { hub: facts.messagesOnHub, unread: null };
+  try {
+    const marker = storeFor(inbox.repo, { env }).read(MARKER_FILE, { fetch: facts.fetched, strict: true });
+    return { hub: backendIn(marker, "messages") === "hub", unread: null };
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    return { hub: false, unread: `${project}'s inbox store can't be read (${e.message})` };
+  }
 }
 
 /**
@@ -549,8 +566,8 @@ function readsHub(project, route, facts, env) {
  * record's `session`: locally filed by addressedBox, by the store or the outbox carried
  * for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
  * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. With `messages` on the hub
- * every send whose recipient reads the hub (readsHub: per recipient, a local one by its own
- * config's `inbox`) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
+ * every send whose recipient reads the hub (readsHub: per recipient, by its own config's
+ * `inbox` when it has a checkout here; one whose inbox store can't be read is said on LOG) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
  * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
  * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
@@ -572,8 +589,9 @@ export function send({
 }) {
   if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
-  const { facts, project, route, hubBound } = sendFacts(main, named, env);
+  const { facts, project, route, hubBound, unread } = sendFacts(main, named, env);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
+  if (unread) (hubOpts.log ?? defaultLog)(`${unread}: sent without the hub`);
   if (resolve && to != null && route.kind === "local")
     to = resolveTo(to, {
       ...addressFacts(route.main, project === facts.self, env),
@@ -657,7 +675,8 @@ function sendFacts(main, named, env) {
   const decide = (/** @type {ReturnType<typeof gather>} */ facts) => {
     const project = named === facts.configName ? facts.self : named;
     const route = routeFor(project, facts);
-    return { facts, project, route, hubBound: readsHub(project, route, facts, env) };
+    const { hub, unread } = readsHub(project, route, facts, env);
+    return { facts, project, route, hubBound: hub, unread };
   };
   const cached = decide(gather(main, env, { fetch: false }));
   return cached.hubBound ? cached : decide(refetched(cached.facts));

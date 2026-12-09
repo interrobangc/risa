@@ -448,6 +448,31 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     expect(files(5)).toMatchObject({ status: 1, count: null });
   });
 
+  it("counts and runs no test file on a Markdown-only diff, whatever its Check field names (RISA-2949)", () => {
+    const git = (...a) => spawnSync("git", ["-C", own, ...a], { encoding: "utf8" });
+    git("checkout", "-q", "-B", "part/t/3");
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    try {
+      writeFileSync(join(own, "notes.md"), "# Notes\n");
+      git("add", "notes.md");
+      git("commit", "-q", "-m", "docs: notes");
+      expect(hook(["--files", "slice", base, "1"], {}, own, own)).toMatchObject({ status: 0, count: 0 });
+      const r = hook(["slice", base, "1"], {}, own, own);
+      expect(r.status, r.err).toBe(0);
+      expect(r.testFile).toBeNull();
+      expect(r.ran).toEqual([]);
+      // a non-Markdown file among them: the Check file counts again
+      writeFileSync(join(own, "notes.mjs"), "export {};\n");
+      git("add", "notes.mjs");
+      git("commit", "-q", "-m", "feat: notes");
+      expect(hook(["--files", "slice", base, "1"], {}, own, own)).toMatchObject({ status: 0, count: 1 });
+    } finally {
+      // the config's uncommitted stubs stay: only the two commits and their files go
+      git("reset", "-q", base);
+      for (const f of ["notes.md", "notes.mjs"]) rmSync(join(own, f), { force: true });
+    }
+  });
+
   it("starts no Vitest for a Check file outside the tooling tests, which it would find none of (RISA-1369)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/other.test.mjs" });
     expect(r.status, r.err).toBe(0);

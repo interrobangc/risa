@@ -1,10 +1,11 @@
 // The envelope (direct-messaging): the machine's ed25519 key and the signature a hub-borne
 // message record carries. The only module that builds or checks one.
 //
-//   machineKey(env)            this machine's key pair: the private key (PKCS#8 PEM) at
+//   machineKey(env, opts)      this machine's key pair: the private key (PKCS#8 PEM) at
 //                              ~/.risa/machine.key (RISA_MACHINE_KEY overrides the path),
 //                              made once (written whole, then linked in), kept 0600;
-//                              a dead maker's temp file beside it removed;
+//                              a dead maker's temp file beside it removed, only one
+//                              this host made (OPTS.alive judges a pid, for tests);
 //                              { privateKey, publicKey, path }
 //   publicKeyOf(privateKey)    the public key's text: base64 of its SPKI DER, as published
 //   envelopeBytes(record)      the signed bytes: the JSON array [id, from.project,
@@ -33,7 +34,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /** @typedef {ReturnType<typeof createPrivateKey>} PrivateKey a private key object */
@@ -79,12 +80,17 @@ function alive(pid) {
   }
 }
 
+/** This host's part of a temp file's name: its hostname, hex (a name may hold dots). */
+const hostPart = () => Buffer.from(hostname(), "utf8").toString("hex");
+
 /**
- * Remove the temp files (PATH.<pid>.<hex>.tmp) a maker killed before its unlink left
- * beside PATH; a live maker's is its own to link and remove (RISA-3019).
- * @param {string} path
+ * Remove the temp files (PATH.<host>.<pid>.<hex>.tmp) a maker on this host killed before
+ * its unlink left beside PATH; a live maker's is its own to link and remove (RISA-3019).
+ * Another host's is left alone: its pid means nothing in this pid namespace, and a folder
+ * RISA_MACHINE_KEY names may be shared (RISA-3025).
+ * @param {string} path @param {(pid: number) => boolean} isAlive
  */
-function sweepTemps(path) {
+function sweepTemps(path, isAlive) {
   const dir = dirname(path);
   const prefix = `${basename(path)}.`;
   let names;
@@ -96,8 +102,9 @@ function sweepTemps(path) {
   }
   for (const name of names) {
     if (!name.startsWith(prefix) || !name.endsWith(".tmp")) continue;
-    const [pid, hex, ...rest] = name.slice(prefix.length, -".tmp".length).split(".");
-    if (rest.length || !/^\d+$/.test(pid) || !/^[0-9a-f]+$/.test(hex) || alive(Number(pid))) continue;
+    const [host, pid, hex, ...rest] = name.slice(prefix.length, -".tmp".length).split(".");
+    if (rest.length || host !== hostPart() || !/^\d+$/.test(pid) || !/^[0-9a-f]+$/.test(hex)) continue;
+    if (isAlive(Number(pid))) continue;
     try {
       unlinkSync(join(dir, name));
     } catch (e) {
@@ -109,11 +116,12 @@ function sweepTemps(path) {
 /**
  * This machine's key pair, the file made on first use (0600; a racing maker's file kept).
  * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ alive?: (pid: number) => boolean }} [opts] whether a pid on this host is live
  * @returns {{ privateKey: PrivateKey, publicKey: string, path: string }}
  */
-export function machineKey(env = process.env) {
+export function machineKey(env = process.env, opts = {}) {
   const path = keyPath(env);
-  sweepTemps(path);
+  sweepTemps(path, opts.alive ?? alive);
   let pem;
   try {
     pem = readFileSync(path, "utf8");
@@ -123,7 +131,7 @@ export function machineKey(env = process.env) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     // Written whole to a temp file, then linked into place: a racing reader never sees a
     // half-written key, and a lost race keeps the winner's (link never replaces).
-    const temp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    const temp = `${path}.${hostPart()}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(temp, privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 });
     try {
       linkSync(temp, path);

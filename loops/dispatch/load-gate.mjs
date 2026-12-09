@@ -22,7 +22,7 @@
 //
 // RISA_LOAD_FILE stands in for the reading (tests): the file's numbers are
 // the 1, 5 and 15 minute loads (one number alone is the 5-minute load).
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
@@ -159,7 +159,14 @@ export const MIN_WORKERS = 2;
 export const workerBudget = (/** @type {number} */ cores) => Math.max(1, cores - 1);
 
 /** A claim older than this is a reused pid's, never a live run's (checks stop at 2400 s). */
-const CLAIM_MAX_MS = 3 * 3600_000;
+export const CLAIM_MAX_MS = 3 * 3600_000;
+
+/** The registry's lock (RISA-2986): a folder, its holder's {pid, at} in OWNER inside. */
+export const LOCK = "lock";
+const OWNER = "owner";
+
+/** How long a claim waits for the lock before it claims without it (said on stderr). */
+const LOCK_WAIT_MS = 10_000;
 
 /** The registry's folder: RISA_WORKERS_DIR, else ~/.risa/workers. */
 export function workersDir(env = process.env) {
@@ -189,11 +196,136 @@ const alive = (/** @type {number} */ pid) => {
   }
 };
 
+/** Removes PATH (a `.tmp` name in the registry) when it is older than CLAIM_MAX_MS at NOW. */
+function sweepTmp(path, now) {
+  try {
+    if (now - statSync(path).mtimeMs >= CLAIM_MAX_MS) rmSync(path, { recursive: true, force: true });
+  } catch {
+    // fallback: it went while we looked (its run renamed or removed it): nothing to sweep.
+  }
+}
+
+/** The lock folder's holder ({pid, at}), or null when it has none readable. */
+function lockOwner(lock) {
+  try {
+    const o = JSON.parse(readFileSync(join(lock, OWNER), "utf8"));
+    return Number.isInteger(o?.pid) && Number.isFinite(o?.at) ? o : null;
+  } catch {
+    return null; // fallback: no holder to read: the caller judges it by its folder's age
+  }
+}
+
+const sleepMs = (/** @type {number} */ ms) =>
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Takes DIR's lock for PID: a staging folder holding its owner file, renamed onto LOCK, so the
+ * lock never stands without its holder (a rename onto a folder that has one fails). A lock whose
+ * holder is dead or older than CLAIM_MAX_MS is broken (moved aside, checked, removed); a live one
+ * is waited on up to LOCK_WAIT_MS. Returns the lock's owner token, or null when it wasn't taken
+ * (the registry can't be written, or the wait ran out), said on stderr.
+ * @param {string} dir @param {number} pid @param {number} now @returns {string | null}
+ */
+function takeLock(dir, pid, now) {
+  const lock = join(dir, LOCK);
+  const token = JSON.stringify({ pid, at: now });
+  const staging = join(dir, `${pid}.lock.tmp`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    rmSync(staging, { recursive: true, force: true });
+    mkdirSync(staging);
+    writeFileSync(join(staging, OWNER), token);
+  } catch (e) {
+    console.error(`load-gate: can't lock the worker registry ${dir}: ${/** @type {Error} */ (e).message}`);
+    return null;
+  }
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      renameSync(staging, lock);
+      return token;
+    } catch (e) {
+      const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+      if (code !== "ENOTEMPTY" && code !== "EEXIST") {
+        rmSync(staging, { recursive: true, force: true });
+        console.error(
+          `load-gate: can't lock the worker registry ${dir}: ${/** @type {Error} */ (e).message}`,
+        );
+        return null;
+      }
+    }
+    if (breakStale(dir, pid, now)) continue;
+    if (Date.now() >= until) {
+      rmSync(staging, { recursive: true, force: true });
+      console.error(
+        `load-gate: the worker registry ${dir} stayed locked ${LOCK_WAIT_MS} ms; claiming without it`,
+      );
+      return null;
+    }
+    sleepMs(10);
+  }
+}
+
+/**
+ * Breaks DIR's lock when its holder is dead or past CLAIM_MAX_MS (or it has no holder and its
+ * folder is that old): moved aside first, so of two breakers one moves it; one that moved a
+ * lock taken fresh meanwhile puts it back. True when it was broken.
+ */
+function breakStale(dir, pid, now) {
+  const lock = join(dir, LOCK);
+  const owner = lockOwner(lock);
+  let age;
+  try {
+    age = owner ? now - owner.at : now - statSync(lock).mtimeMs;
+  } catch {
+    return true; // fallback: the lock went while we looked: take it on the next try
+  }
+  if (owner && alive(owner.pid) && age < CLAIM_MAX_MS) return false;
+  if (!owner && age < CLAIM_MAX_MS) return false;
+  const aside = join(dir, `${pid}.lock.stale.tmp`);
+  try {
+    rmSync(aside, { recursive: true, force: true });
+    renameSync(lock, aside);
+  } catch {
+    return true; // fallback: another run moved it first: try to take it again
+  }
+  const moved = lockOwner(aside);
+  if (moved && owner && (moved.pid !== owner.pid || moved.at !== owner.at)) {
+    try {
+      renameSync(aside, lock); // a fresh lock, taken between our read and our move: its holder's
+    } catch {
+      // fallback: a third run holds the lock now: the fresh one's holder runs unlocked
+    }
+    return false;
+  }
+  console.error(
+    `load-gate: broke the stale worker-registry lock in ${dir} (holder ${owner?.pid ?? "unknown"})`,
+  );
+  rmSync(aside, { recursive: true, force: true });
+  return true;
+}
+
+/**
+ * Releases DIR's lock when TOKEN still holds it: moved aside, then removed, so the lock folder
+ * never stands empty (a racer's rename onto an empty folder would succeed and lose its lock).
+ */
+function releaseLock(dir, token, pid) {
+  const lock = join(dir, LOCK);
+  const owner = lockOwner(lock);
+  if (!owner || JSON.stringify({ pid: owner.pid, at: owner.at }) !== token) return;
+  const aside = join(dir, `${pid}.lock.done.tmp`);
+  rmSync(aside, { recursive: true, force: true });
+  renameSync(lock, aside);
+  rmSync(aside, { recursive: true, force: true });
+}
+
 /**
  * The workers the live runs in DIR hold, but SELF's; a dead run's claim (or a stale one) is
  * removed on the way. A missing folder holds none; any other failure to read it is raised: read
  * as none, every run would size its pool alone, the overload RISA-2837 ends. A claim being
  * written (claimWorkers' temp file) is no claim yet; an unreadable one is removed, said on stderr.
+ * A temp file (or the lock's staging folder) past CLAIM_MAX_MS is a killed run's and is removed
+ * (RISA-2986); the lock folder isn't a claim.
  * @param {string} dir @param {{ self?: number, now?: number }} [opts] @returns {number}
  */
 export function workersInUse(dir, { self = process.pid, now = Date.now() } = {}) {
@@ -206,6 +338,10 @@ export function workersInUse(dir, { self = process.pid, now = Date.now() } = {})
   }
   let sum = 0;
   for (const name of names) {
+    if (name.endsWith(".tmp")) {
+      sweepTmp(join(dir, name), now);
+      continue;
+    }
     const pid = Number(name);
     if (!Number.isInteger(pid) || pid <= 0 || pid === self) continue;
     const file = join(dir, name);
@@ -229,8 +365,10 @@ export function workersInUse(dir, { self = process.pid, now = Date.now() } = {})
 
 /**
  * Claims this run's workers in DIR: OWN shared against the live runs (shareWorkers), written
- * under PID (whole: a temp file renamed over it) until the process exits. A registry that can't
- * be written leaves the share as read, said on stderr; one that can't be read is raised.
+ * under PID (whole: a temp file renamed over it) until the process exits. The read and the write
+ * hold DIR's lock (takeLock), so runs starting together each see the claims before theirs
+ * (RISA-2986). A registry that can't be written leaves the share as read, said on stderr; one
+ * that can't be read is raised.
  * @param {{ own: number | null, cores?: number, dir?: string, pid?: number, now?: number }} facts
  * @returns {{ workers: number | null, others: number }}
  */
@@ -241,18 +379,23 @@ export function claimWorkers({
   pid = process.pid,
   now = Date.now(),
 }) {
-  const others = workersInUse(dir, { self: pid, now });
-  const workers = shareWorkers({ own, others, cores });
-  const file = join(dir, String(pid));
+  const token = takeLock(dir, pid, now);
   try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(`${file}.tmp`, JSON.stringify({ workers: workers ?? workerBudget(cores), at: now }));
-    renameSync(`${file}.tmp`, file);
-    if (pid === process.pid) process.once("exit", () => rmSync(file, { force: true }));
-  } catch (e) {
-    console.error(`load-gate: can't claim test workers in ${dir}: ${/** @type {Error} */ (e).message}`);
+    const others = workersInUse(dir, { self: pid, now });
+    const workers = shareWorkers({ own, others, cores });
+    const file = join(dir, String(pid));
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify({ workers: workers ?? workerBudget(cores), at: now }));
+      renameSync(`${file}.tmp`, file);
+      if (pid === process.pid) process.once("exit", () => rmSync(file, { force: true }));
+    } catch (e) {
+      console.error(`load-gate: can't claim test workers in ${dir}: ${/** @type {Error} */ (e).message}`);
+    }
+    return { workers, others };
+  } finally {
+    if (token) releaseLock(dir, token, pid);
   }
-  return { workers, others };
 }
 
 const fmt = (n) => (n === null ? "-" : String(Math.round(n * 100) / 100));
