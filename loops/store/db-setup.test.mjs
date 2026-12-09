@@ -1,12 +1,12 @@
 // `risa db setup` (loops/store/db-setup.ts) on a fake machine, and the tools lookup and URL
-// parts (loops/pg-tools.mjs). No command is really run: RUN answers from a fictional
+// parts (loops/store/pg-tools.mjs). No command is really run: RUN answers from a fictional
 // server's state and records each call.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import { HBA_LINE, setup, setupSteps } from "./db-setup.ts";
-import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "../pg-tools.mjs";
+import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { testTempDir } from "../test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";

@@ -248,11 +248,8 @@
         "backlog/",
         "loops/hub-db.mjs",
         "loops/hub-ops.mjs",
-        "loops/hub-records.mjs",
-        "loops/hub-rotate.mjs",
         "loops/hub.mjs",
         "loops/live-backend.mjs",
-        "loops/pg-tools.mjs",
         "types/"
       ]
     },

@@ -27,7 +27,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { findPgTools, socketEnv } from "../pg-tools.mjs";
+import { findPgTools, socketEnv } from "./pg-tools.mjs";
 
 /** The pg_hba.conf line setup appends: the fleet role, its database, the tailnet, a password. */
 export const HBA_LINE = "host fleet fleet 100.64.0.0/10 scram-sha-256";
