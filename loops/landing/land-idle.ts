@@ -1,7 +1,7 @@
 // The land-idle backstop (RISA-1040): an orchestrator that landed and then sat
 // idle without rotating holds its lane. The dispatcher reports it once, then
 // runs the rotate the session skipped. Pure decision, thin gather (the
-// dispatch/dispatch-stuck.ts and finish.mjs pattern); landIdleStep in dispatch.mjs acts.
+// dispatch/dispatch-stuck.ts and landing/finish.ts pattern); landIdleStep in dispatch.mjs acts.
 //
 //   - landIdleDecide(facts, state, now): per topic one action or none, and the
 //     next state. A topic is watched when its row is standing, or flagged
@@ -12,7 +12,7 @@
 //     refused or failed rotate (run-log.mjs noRotation: its opener failed, or
 //     --self saw no start) isn't one: the lane is still held. Then, with no slice
 //     worktree of the topic, no open question for it (dispatch/dispatch-pick.mjs
-//     openQuestions, the pick's questionOf), idle by finish.mjs's idleOf (no
+//     openQuestions, the pick's questionOf), idle by finish.ts's idleOf (no
 //     call running in any heartbeat record, the last event at least the window
 //     old) and nothing runnable (a standing row: sessions/rotate.ts standingClose's
 //     reason; a `replan` row needs none):
@@ -45,14 +45,18 @@
 // Env: RISA_LAND_IDLE_MIN (10): the window.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { branchKinds } from "./config.mjs";
-import { rotationGate } from "./dispatch/dispatch-context.ts";
-import { openQuestions } from "./dispatch/dispatch-pick.mjs";
-import { idleOf } from "./finish.mjs";
-import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { parseRunLog } from "./metrics.mjs";
-import { noRotation } from "./run-log.mjs";
-import { claimedItems, standingClose } from "./sessions/rotate.ts";
+import { branchKinds } from "../config.mjs";
+import { rotationGate } from "../dispatch/dispatch-context.ts";
+import type { RotationGates } from "../dispatch/dispatch-context.ts";
+import { openQuestions } from "../dispatch/dispatch-pick.mjs";
+import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
+import { idleOf } from "./finish.ts";
+import type { Heartbeat } from "./finish.ts";
+import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { parseRunLog } from "../metrics.mjs";
+import { noRotation } from "../run-log.mjs";
+import type { SessionRecord } from "../sessions.mjs";
+import { claimedItems, standingClose } from "../sessions/rotate.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -60,41 +64,70 @@ export const LAND_IDLE_MIN = 10;
 /** The report's session in the asks queue. */
 export const LAND_IDLE_SESSION = "land-idle";
 
-/**
- * @typedef {import("./finish.mjs").Heartbeat} Heartbeat
- * @typedef {object} LandIdleTopic
- * @property {string} topic
- * @property {string[]} flags                 its row's flags
- * @property {{ name: string, started?: string | null, managed: boolean, live: boolean,
- *   heartbeats: Heartbeat[] } | null} session   its prd-<topic> record, or null
- * @property {string | null} landedAt         its last landed land-end's time
- * @property {string | null} rotatedAt        its last rotate event's time (refused and failed ones left out)
- * @property {number} [slices]                its slice worktrees
- * @property {boolean} [question]             an open question for it
- * @property {string | null} [standingWhy]    standingClose's reason (null: something runnable)
- * @property {number} [waiting]               its row's waiting (triaged) items
- * @typedef {{ topics: LandIdleTopic[], paused?: boolean, draining?: boolean, idleMin?: number,
- *   gates?: import("./dispatch/dispatch-context.ts").RotationGates }} LandIdleFacts
- * @typedef {{ landedAt: string, since?: "start", nudgedAt?: number, rotatedAt?: number, failed?: string,
- *   refusedAt?: number, gated?: string }} LandIdleEntry
- * @typedef {Record<string, LandIdleEntry>} LandIdleState
- * @typedef {{ type: "nudge" | "rotate" | "report-refused" | "gated", topic: string, session: string,
- *   landedAt: string, since: "landing" | "start", minutes: number, why: string, line?: string }} LandIdleAction
- */
+export type LandIdleTopic = {
+  topic: string;
+  /** its row's flags */
+  flags: string[];
+  /** its prd-<topic> record, or null */
+  session: {
+    name: string;
+    started?: string | null;
+    managed: boolean;
+    live: boolean;
+    heartbeats: Heartbeat[];
+  } | null;
+  /** its last landed land-end's time */
+  landedAt: string | null;
+  /** its last rotate event's time (refused and failed ones left out) */
+  rotatedAt: string | null;
+  /** its slice worktrees */
+  slices?: number;
+  /** an open question for it */
+  question?: boolean;
+  /** standingClose's reason (null: something runnable) */
+  standingWhy?: string | null;
+  /** its row's waiting (triaged) items */
+  waiting?: number;
+};
+export type LandIdleFacts = {
+  topics: LandIdleTopic[];
+  paused?: boolean;
+  draining?: boolean;
+  idleMin?: number;
+  gates?: RotationGates;
+};
+export type LandIdleEntry = {
+  landedAt: string;
+  since?: "start";
+  nudgedAt?: number;
+  rotatedAt?: number;
+  failed?: string;
+  refusedAt?: number;
+  gated?: string;
+};
+export type LandIdleState = Record<string, LandIdleEntry>;
+export type LandIdleAction = {
+  type: "nudge" | "rotate" | "report-refused" | "gated";
+  topic: string;
+  session: string;
+  landedAt: string;
+  since: "landing" | "start";
+  minutes: number;
+  why: string;
+  line?: string;
+};
 
-const ms = (/** @type {string | null | undefined} */ t) => Date.parse(t ?? "");
+const ms = (t: string | null | undefined) => Date.parse(t ?? "");
 
-/**
- * @param {LandIdleFacts} facts
- * @param {LandIdleState} state
- * @param {number} now
- * @returns {{ actions: LandIdleAction[], state: LandIdleState }}
- */
-export function landIdleDecide(facts, state, now) {
+export function landIdleDecide(
+  facts: LandIdleFacts,
+  state: LandIdleState,
+  now: number,
+): { actions: LandIdleAction[]; state: LandIdleState } {
   if (facts.paused || facts.draining) return { actions: [], state };
   const windowMs = (facts.idleMin ?? LAND_IDLE_MIN) * 60_000;
-  /** @type {LandIdleAction[]} */ const actions = [];
-  /** @type {LandIdleState} */ const next = {};
+  const actions: LandIdleAction[] = [];
+  const next: LandIdleState = {};
   for (const t of facts.topics) {
     const s = t.session;
     const name = s?.name ?? `prd-${t.topic}`;
@@ -117,8 +150,7 @@ export function landIdleDecide(facts, state, now) {
     const anchor = anchorOf(t);
     if (!anchor || !s) continue;
     const since = anchor.since;
-    /** @type {LandIdleEntry | null} */
-    let entry =
+    let entry: LandIdleEntry | null =
       prev && prev.landedAt === anchor.at && (prev.since ?? "landing") === since ? { ...prev } : null;
     const base = { topic: t.topic, session: name, landedAt: anchor.at, since };
     const replan = since === "landing" && t.flags.includes("replan") && !t.flags.includes("done");
@@ -158,10 +190,8 @@ export function landIdleDecide(facts, state, now) {
  * What a topic's idle is timed from, or null when it isn't watched: its landing, when a
  * managed live session started at or before it and no rotate came after it; else, for a
  * standing topic not flagged replan, the session's start when it has landed nothing since.
- * @param {LandIdleTopic} t
- * @returns {{ at: string, since: "landing" | "start" } | null}
  */
-function anchorOf(t) {
+function anchorOf(t: LandIdleTopic): { at: string; since: "landing" | "start" } | null {
   const s = t.session;
   const replan = t.flags.includes("replan") && !t.flags.includes("done");
   const standing = t.flags.includes("standing");
@@ -183,16 +213,18 @@ export function landIdleMin(env = process.env) {
   return env.RISA_LAND_IDLE_MIN && Number.isFinite(n) && n > 0 ? n : LAND_IDLE_MIN;
 }
 
-/**
- * The facts landIdleDecide reads. Never throws on a missing run log or heartbeat folder.
- * @param {{ main: string, env?: NodeJS.ProcessEnv, sessionsDir: string,
- *   records: { name: string, record: import("./sessions.mjs").SessionRecord, live: boolean }[],
- *   pickFacts: import("./dispatch/dispatch-pick.mjs").PickFacts & { rows: any[], asks?: any[], worktrees?: { branch: string }[] },
- *   paused?: boolean, draining?: boolean, runLog?: string,
- *   claimed?: (topic: string) => string[] }} opts
- * @returns {LandIdleFacts}
- */
-export function gatherLandIdle(opts) {
+/** The facts landIdleDecide reads. Never throws on a missing run log or heartbeat folder. */
+export function gatherLandIdle(opts: {
+  main: string;
+  env?: NodeJS.ProcessEnv;
+  sessionsDir: string;
+  records: { name: string; record: SessionRecord; live: boolean }[];
+  pickFacts: PickFacts & { rows: any[]; asks?: any[]; worktrees?: { branch: string }[] };
+  paused?: boolean;
+  draining?: boolean;
+  runLog?: string;
+  claimed?: (topic: string) => string[];
+}): LandIdleFacts {
   const { main, env = process.env, sessionsDir, records, pickFacts } = opts;
   const kinds = branchKinds();
   const rows = (pickFacts.rows ?? []).filter(
@@ -206,12 +238,11 @@ export function gatherLandIdle(opts) {
   } catch {
     /* no log yet */
   }
-  const { events } = parseRunLog(text);
+  const { events } = parseRunLog(text) as { events: Record<string, any>[]; skipped: number };
   const asks = openQuestions(pickFacts.asks ?? []);
   const heartbeatDir = heartbeatDirOf(sessionsDir);
-  const claimed = opts.claimed ?? ((/** @type {string} */ t) => claimedItems(main, t));
-  /** @type {LandIdleTopic[]} */
-  const topics = [];
+  const claimed = opts.claimed ?? ((t: string) => claimedItems(main, t));
+  const topics: LandIdleTopic[] = [];
   for (const row of rows) {
     const topic = row.topic;
     const branch = kinds.branch("prd", topic);
@@ -233,8 +264,7 @@ export function gatherLandIdle(opts) {
         }
       : null;
     const slices = (pickFacts.worktrees ?? []).filter((w) => kinds.sliceOf(w.branch)?.topic === topic).length;
-    /** @type {LandIdleTopic} */
-    const t = {
+    const t: LandIdleTopic = {
       topic,
       flags: row.flags ?? [],
       session,
@@ -258,12 +288,12 @@ export function gatherLandIdle(opts) {
  * none of its items claimed, and standingClose's reason (nothing runnable). The test
  * the land-idle backstop runs, shared with the stuck watch's ask (RISA-1124). Reads the
  * backlog through CLAIMED; never throws (unreadable: something may be runnable).
- * @param {import("./dispatch/dispatch-pick.mjs").PickFacts & { rows?: any[], worktrees?: { branch: string }[] }} pickFacts
- * @param {string} topic
- * @param {{ claimed?: (topic: string) => string[], main?: string }} opts
- * @returns {string | null}
  */
-export function standingIdleWhy(pickFacts, topic, { claimed, main = "." } = {}) {
+export function standingIdleWhy(
+  pickFacts: PickFacts & { rows?: any[]; worktrees?: { branch: string }[] },
+  topic: string,
+  { claimed, main = "." }: { claimed?: (topic: string) => string[]; main?: string } = {},
+): string | null {
   try {
     if (!(pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags?.includes("standing")) return null;
     const kinds = branchKinds();

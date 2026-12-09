@@ -49,7 +49,7 @@
 # the hand-off seen to start; failed, with its line, when the opener fails or
 # --self's wait sees no start (RISA-1168); closed; replan; refused, with its
 # line), midWave and the reason when given (RISA-1040: a landing with no
-# rotation after it shows; land-idle.mjs counts neither failed nor refused).
+# rotation after it shows; landing/land-idle.ts counts neither failed nor refused).
 #
 # Then it opens rotate-into.sh in a background terminal tab (iTerm2, else tmux) (the opener's
 # --background) and returns at once, so the calling session can say its last

@@ -22,7 +22,7 @@ import {
 } from "./dispatch-stuck.ts";
 import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
 import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
-import { standingIdleWhy } from "../land-idle.mjs";
+import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
 import { createNotice } from "../notices.mjs";

@@ -72,7 +72,6 @@
     "loops/inventory.mjs",
     "loops/job-agent.mjs",
     "loops/job.mjs",
-    "loops/land-idle.mjs",
     "loops/landed.mjs",
     "loops/message-pickup.mjs",
     "loops/message.mjs",
