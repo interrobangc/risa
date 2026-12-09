@@ -100,8 +100,11 @@
 # test files: a Markdown-only diff, or one the selection runs no tests for)
 # takes no lease and waits for none, saying so in one line: its typecheck, lint
 # and format are no full check's load, and a docs slice once queued 1m55s behind
-# full checks for a check of no tests. A `lease wait` begun mid-run sees no
-# holder. `run` drops the variable for its command, as the priority one.
+# full checks for a check of no tests. It leaves a holder's name file in
+# <dir>/.unleased/<pid>/ while it runs (its from too), cleared at its release,
+# so `lease wait` waits for it and prints its result, not an older one
+# (RISA-2949); it counts against no limit and queues no taker. `run` drops the
+# variable for its command, as the priority one.
 #
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.
 # RISA_LEASE_ROOT moves every kind (tests use a temp dir);
@@ -1102,11 +1105,11 @@ lease_other_unlock() {
 lease_mine() {
   local dir d
   dir=$(lease_dir "$1")
-  for d in "$dir"/*/ "$dir"/.waiting/*/; do
+  for d in "$dir"/*/ "$dir"/.waiting/*/ "$dir"/.unleased/*/; do
     d=${d%/}
     [[ -d $d && -f $d/name ]] || continue
     if ! lease_live "$d" "$1"; then
-      [[ $d == */.waiting/* ]] && rm -rf "$d" # a waiter that was killed
+      [[ $d == */.waiting/* || $d == */.unleased/* ]] && rm -rf "$d" # a waiter or lease-less check that was killed
       continue
     fi
     [[ $(lease_field "$d" worktree) == "$2" ]] && echo "  $(lease_line "$d")"
@@ -1115,12 +1118,12 @@ lease_mine() {
 }
 
 # lease_mine_from KIND WORKTREE → the smallest result-log offset (from) recorded
-# by WORKTREE's live leases of KIND (not its waiters), or nothing when none
-# records one (a lease taken before leases recorded it).
+# by WORKTREE's live leases of KIND and lease-less checks (not its waiters), or
+# nothing when none records one (a lease taken before leases recorded it).
 lease_mine_from() {
   local dir d f min=""
   dir=$(lease_dir "$1")
-  for d in "$dir"/*/; do
+  for d in "$dir"/*/ "$dir"/.unleased/*/; do
     d=${d%/}
     [[ -f $d/name ]] && lease_live "$d" "$1" || continue # a killed holder's lease a joiner still runs counts (RISA-1784)
     [[ $(lease_field "$d" worktree) == "$2" ]] || continue
@@ -1253,6 +1256,7 @@ lease_take() {
   if [[ $kind == check && ${RISA_LEASE_NO_TESTS:-} == 1 ]]; then
     lease_kind=$kind lease_path="" lease_n=0
     echo "The check runs no test files: it takes no check lease (RISA-2939)." >&2
+    lease_unleased_mark "$kind" "$label"
     return 0
   fi
   dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind")
@@ -1427,6 +1431,26 @@ lease_wait_beat() {
   return 0
 }
 
+# lease_unleased_mark KIND LABEL → a lease-less take's record (RISA-2949): a
+# holder's name file in <dir>/.unleased/<pid>/, with the result log's size as
+# its from, for `lease wait` (lease_mine, lease_mine_from); lease_release clears it.
+lease_unleased=""
+lease_unleased_mark() {
+  local d log
+  d=$(lease_dir "$1")/.unleased/${lease_pid:-$$}
+  mkdir -p "$d" 2>/dev/null || return 0
+  log=$(lease_result_log "$1")
+  lease_clock
+  lease_my_pstart
+  {
+    printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$1" \
+      "${lease_worktree:-$(lease_here)}" "${2//$'\n'/ } (no lease: no test files)" "${lease_pid:-$$}" \
+      "${lease_cmd-$(basename "$0")}" "$lease_my_start" "$lease_now"
+    [[ -z $log ]] || printf 'from=%s\n' "$(lease_bytes "$log")"
+  } 2>/dev/null > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name" 2>/dev/null || { rm -rf "$d"; return 0; }
+  lease_unleased=$d
+}
+
 # lease_release → drop the lease this process took, synchronously, unless it
 # was taken over (its name file names another pid). A lease whose name file
 # is missing is still ours: we made the directory and nobody else has written
@@ -1434,6 +1458,8 @@ lease_wait_beat() {
 lease_release() {
   local p=$lease_path n=$lease_n owner j=$lease_joined
   lease_waiting_clear
+  [[ -z $lease_unleased ]] || rm -rf "$lease_unleased"
+  lease_unleased=""
   [[ -n $p ]] || return 0
   # A joiner released from another process (release --pid P) has no
   # lease_joined: its record is found by its pid (RISA-1784).

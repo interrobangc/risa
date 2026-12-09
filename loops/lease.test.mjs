@@ -367,6 +367,37 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     expect(w.out).not.toMatch(/failed \(exit|old\.test/);
   });
 
+  it("waits for a check that runs no test files, which holds no lease, and prints its own result (RISA-2949)", async () => {
+    writeFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 1, { step: "unit", failed: "old.test.mjs" }));
+    const go = join(root, "no-lease-go");
+    const run = start(
+      [
+        "run",
+        "check",
+        "--worktree",
+        "wt-a",
+        "--label",
+        "pnpm check (slice)",
+        "--",
+        "sh",
+        "-c",
+        `while [ ! -f "${go}" ]; do sleep 0.05; done`,
+      ],
+      { RISA_LEASE_NO_TESTS: "1" },
+    );
+    await until(() => run.err.includes("RISA-2939"));
+    const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
+    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
+    await sleep(POLLS);
+    expect(w.child.exitCode).toBeNull();
+    appendFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 0));
+    writeFileSync(go, "");
+    expect(await run.exit).toBe(0);
+    expect(await w.exit).toBe(0);
+    expect(w.out).toContain('passed: the slice check "slice hand-off"');
+    expect(w.out).not.toMatch(/failed \(exit|old\.test/);
+  });
+
   it("says a check that vanished recorded no result, and exits 1 (not 75)", async () => {
     writeFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 0));
     const h = await hold("check", "pnpm check (quick)", wt);
