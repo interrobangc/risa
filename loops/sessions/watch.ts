@@ -40,6 +40,16 @@
 // SendMessage name (the record's), its restart line `<tool> slice <topic> <n>
 // --restart`.
 //
+// A message waiting for a handed-off headless slice (RISA-3078): once it has handed off (a
+// final hand-off in, or its _Status_ handed off or merged, or its branch merged) a live
+// headless slice idles with no wait running, and a `risa message --to slice-<topic>-<n>` lands
+// in its own mailbox (messages.mjs sessionMailbox) with nothing to wake it. Its oldest unread
+// message (undone and not shown to its session, messages.mjs isShownTo by the record's name and
+// `started`) older than RISA_WATCH_UNREAD_MIN, with no command, lease or wait running, is
+// action nudge naming its SendMessage, once per message (a `nudged` mark after the message
+// is sent gives none). An ended slice reads as before (RISA-3016). Risa itself can't wake an
+// idle session: the SendMessage is the orchestrator's.
+//
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
 // runner alive, dispatch/dispatch-stuck.ts liveJobs) counts as a running command: a slice check
@@ -90,6 +100,7 @@
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
 // RISA_WATCH_BUSY_STALE_MIN (90, no progress under a running child: a hung run),
 // RISA_WATCH_LEFT_MIN (60, a `left` mark's recheck without --until),
+// RISA_WATCH_UNREAD_MIN (10, a handed-off headless slice's unread message's age to nudge it),
 // RISA_WATCH_SLEEP_GAP (seconds, 600), RISA_WATCH_POLL (seconds, 60);
 // RISA_WATCH_WAKE=off ignores the wake time (tests).
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s).
@@ -104,6 +115,7 @@ import { isMain } from "../is-main.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
 import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "../slice-handoff.mjs";
 import { workerFacts } from "../workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../job.mjs";
@@ -136,6 +148,7 @@ export function settingsFrom(env: NodeJS.ProcessEnv = {}) {
     noProgressMin: num("RISA_WATCH_NO_PROGRESS_MIN", 45),
     busyStaleMin: num("RISA_WATCH_BUSY_STALE_MIN", 90),
     leftMin: num("RISA_WATCH_LEFT_MIN", 60),
+    unreadMin: num("RISA_WATCH_UNREAD_MIN", 10),
     sleepGapSec: num("RISA_WATCH_SLEEP_GAP", 600),
     pollSec: num("RISA_WATCH_POLL", 60),
   };
@@ -191,7 +204,8 @@ const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
  *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
- *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number
+ *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number;
+ *   `unread`: a live headless slice's oldest unread message's `sentAt` (ISO), by number
  */
 export type WatchJob = {
   id: string;
@@ -211,6 +225,7 @@ export type WatchFactsInput = {
   mergedAt?: Record<string, string>;
   jobs?: WatchJob[];
   checks?: Record<string, { head: string | null; checked: string | null }>;
+  unread?: Record<string, string>;
 };
 export function watchFacts({
   topic,
@@ -224,6 +239,7 @@ export function watchFacts({
   mergedAt = {},
   jobs = [],
   checks = {},
+  unread = {},
 }: WatchFactsInput) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
@@ -310,6 +326,8 @@ export function watchFacts({
       dirty: f.changes.length > 0,
       risky: migration ? `a changed migration (${migration})` : merging[f.name] ? "a merge under way" : null,
       openAsk: asks.find((a) => names.test(a.text ?? ""))?.id ?? null,
+      // Only a live headless slice's (RISA-3078): an ended one has no session to wake.
+      unreadSince: own ? (unread[n] ?? null) : null,
     });
   }
   return { workers, orchestrator };
@@ -452,6 +470,18 @@ export function decide({
         };
     }
 
+    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078).
+    const handedOff =
+      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const unreadAt = ms(w.unreadSince);
+    if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const unreadFor = now - unreadAt;
+      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
+      if (unreadFor >= settings.unreadMin * MIN)
+        return nudged
+          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
+          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
+    }
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
     if (w.handoffMissing) {
@@ -870,6 +900,21 @@ export function reading({
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
+  // A live headless slice's oldest unread message (RISA-3078), from its record's own mailbox.
+  const unreadMail: Record<string, string> = {};
+  for (const s of slices) {
+    const rec = records.find((r) => r.name === `slice-${s.name}` && r.live);
+    if (!rec) continue;
+    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
+    try {
+      const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
+        (m: any) => !isShownTo(m, who),
+      );
+      if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
+    } catch {
+      // fallback: no mailbox or an unreadable one reads as none unread
+    }
+  }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
@@ -890,6 +935,7 @@ export function reading({
     mergedAt,
     jobs,
     checks,
+    unread: unreadMail,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),

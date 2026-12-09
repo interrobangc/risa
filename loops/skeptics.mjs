@@ -30,8 +30,8 @@
 // since its draft's start stamp (markPlanStart), used or not, of any age.
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
-// (codeRound: 1 for the first review since the topic's last landing, 2 for a later tip
-// descending from one reviewed since then). It is never spent and has no age limit.
+// (codeRound: 2 for a tip descending from blockers recorded since the topic's last landing,
+// else 1: a tip past a go is a new wave's round 1). It is never spent and has no age limit.
 // A go or blockers code record keeps every finding the answer listed (parseFindings: level,
 // place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
@@ -701,15 +701,16 @@ const isAncestor = (repo, a, b) =>
   spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", a, b], { stdio: "ignore" }).status === 0;
 
 /**
- * The code review round TIP is on: 1 with no code record since the topic's last landing,
- * 2 when the tip descends from one reviewed since then, else 1 (a new wave's tip).
+ * The code review round TIP is on: 2 when the newest code record since the topic's last
+ * landing on a tip TIP descends from found blockers (a fix past them), else 1: no such
+ * record, or the newest was a go or override, so TIP's later code is a new wave's, reviewed
+ * whole (RISA-3079).
  * @param {string} dir @param {string} topic @param {string} tip @param {string} repo a checkout holding the tip
  * @returns {1 | 2}
  */
 export function codeRound(dir, topic, tip, repo) {
-  const tips = new Set(codeRecordsSince(dir, topic).map((r) => r.tip));
-  for (const t of tips) if (isAncestor(repo, t, tip)) return 2;
-  return 1;
+  const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
+  return last?.verdict === "blockers" ? 2 : 1;
 }
 
 /**

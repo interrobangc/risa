@@ -239,7 +239,7 @@
         "loops/headless.mjs",
         "loops/heartbeat.mjs",
         "loops/kill-guard.ts",
-        "loops/open-session.mjs",
+        "loops/sessions/open-session.ts",
         "loops/open-session.sh",
         "loops/release-cycle.mjs",
         "loops/rotate-into.sh",

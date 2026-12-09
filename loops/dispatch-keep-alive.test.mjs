@@ -157,7 +157,7 @@ describe("the keep-alive tick", () => {
     deadRecord("backlog", { kind: "backlog", model: "opus", remote: "Picard" });
     expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
     expect(keptOpens()).toEqual([["backlog", "--background"]]);
-    // The opener draws the next captain against it (open-session.mjs).
+    // The opener draws the next captain against it (sessions/open-session.ts).
     expect(JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"))).toMatchObject({
       kind: "backlog",
       managed: true,

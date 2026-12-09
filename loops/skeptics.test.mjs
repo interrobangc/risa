@@ -1006,8 +1006,8 @@ describe("a code review's round 3 (RISA-2916)", () => {
   const rounds = () => listRecords(dir).map((r) => [r.verdict, r.round]);
   const refused = (tip, round) => codeRoundRefusal(dir, "t", tip, repo, round)?.code ?? null;
 
-  it("takes a round-3 brief and go on a fix past round-2 blockers, and refuses one past none, and round 4", () => {
-    // The fixture's trunk is dev: a topic branch off it with a wave and its fixes.
+  // A throwaway repo: the fixture's trunk is dev, with a topic branch off it.
+  const initRepo = () => {
     repo = mkdtempSync(join(root, "round3-"));
     git("init", "-q", "-b", "dev");
     for (const [k, v] of [
@@ -1025,6 +1025,29 @@ describe("a code review's round 3 (RISA-2916)", () => {
     git("add", ".");
     git("commit", "-q", "-m", "init");
     git("checkout", "-q", "-b", "prd/t");
+  };
+
+  it("a tip past a go is a new round 1, and one past blockers still refuses round 1 (RISA-3079)", () => {
+    initRepo();
+    const wave1 = commit("wave1.txt");
+    const fix = commit("fix.txt");
+    const wave2 = commit("wave2.txt");
+    recordVerdict(dir, { kind: "code", verdict: "go", why: "w", topic: "t", tip: wave1, round: 1 });
+    // A later wave past a go is reviewed whole: round 1, not round 2's narrowed brief.
+    expect(refused(wave2, 1)).toBeNull();
+    expect(refused(wave2, 2)).toBe("round-mismatch");
+    expect(brief(wave2, 1)).toBe(0);
+    blockers(wave2, 1);
+    const past = commit("fix2.txt");
+    expect(refused(past, 1)).toBe("round-mismatch");
+    expect(codeRoundRefusal(dir, "t", past, repo, 1)?.message).toMatch(/--round 2/);
+    expect(refused(past, 2)).toBeNull();
+    // The fix between the go and the blocked wave is still a round 1 of its own.
+    expect(refused(fix, 1)).toBeNull();
+  });
+
+  it("takes a round-3 brief and go on a fix past round-2 blockers, and refuses one past none, and round 4", () => {
+    initRepo();
     const wave = commit("wave.txt");
     const fix1 = commit("fix1.txt");
     const fix2 = commit("fix2.txt");
