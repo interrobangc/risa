@@ -40,7 +40,8 @@ import { asksDir as mainAsksDir, stampCard, verifyCard } from "../card-gate.mjs"
 import { NO_CARD_WAIT, sectionOf } from "../card-section.mjs";
 import { loadConfig, planningStore, toolCmd } from "../config.mjs";
 import { isMain } from "../is-main.mjs";
-import { planHome, planText as savedPlanText } from "../../backlog/plan-home.mjs";
+import { formatted } from "../../backlog/plan-copy.mjs";
+import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.mjs";
 import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
@@ -194,6 +195,8 @@ export function finishPlan({
           dir,
           topic,
           unwaitedOk: () => flags.includes(NO_CARD_WAIT),
+          // The card as the saved PRD was formatted (RISA-3160): Prettier rewrites a quote's `land-*`.
+          format: (md: string) => formatted(repo, planPath(config, topic, "prd") ?? `${topic}-prd.md`, md),
         });
         if (!v.ok) return refuse(v.reason);
         card = { dir, ask: v.ask };

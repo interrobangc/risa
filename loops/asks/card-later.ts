@@ -7,8 +7,11 @@
 //     for your pick): …`) or null, PARTS its parts (bullets, else split on ";"), each
 //     { text, ids }: IDS the items it names whole, in parentheses holding only ids
 //     (`(RISA-2324)`); an id named any other way (`the model half of RISA-2325`) makes
-//     none. "none" or no field: no parts.
-//   - followOnRow(topic): the row a field naming none files into: a numbered topic's next
+//     none. "none" or no field: no parts. A dashed word is the row; WORDS, the dashless
+//     ones that could be a topic (`(mvp, held for your pick)`), which name a row only
+//     when it exists (fileLater, RISA-3154).
+//   - followOnRow(topic): the row a field naming none (nor an existing row by a dashless word)
+//     files into: a numbered topic's next
 //     number (`skeptic-placement-2` → `skeptic-placement-3`), else `<topic>-later`.
 //   - fileLater({ topic, askId, later, rows, run, queued }): files them through RUN (the backlog
 //     command: args → { status, stdout, stderr }); ROWS, the registry's rows; QUEUED, the argv
@@ -37,7 +40,7 @@ const TOPIC = /^[a-z0-9][a-z0-9-]*$/;
 const QUEUED = /^queued (f\d+):/;
 
 export type Part = { text: string; ids: string[] };
-export type Later = { row: string | null; parts: Part[] };
+export type Later = { row: string | null; parts: Part[]; words?: string[] };
 export type Run = (args: string[]) => { status: number | null; stdout: string; stderr: string };
 
 /** One part read: its words and the items it names whole. */
@@ -57,9 +60,11 @@ function partOf(raw: string): Part | null {
 export function laterOf(text: string): Later {
   const lines = text.split("\n");
   const at = lines.findIndex((l) => FIELD.test(l));
-  if (at < 0) return { row: null, parts: [] };
+  if (at < 0) return { row: null, parts: [], words: [] };
   const m = FIELD.exec(lines[at]) as RegExpExecArray;
-  const named = (m[1] ?? "").split(/[,\s]+/).find((w) => TOPIC.test(w) && /-/.test(w)) ?? null;
+  const candidates = (m[1] ?? "").split(/[,\s]+/).filter((w) => TOPIC.test(w));
+  const named = candidates.find((w) => /-/.test(w)) ?? null;
+  const words = candidates.filter((w) => !/-/.test(w));
   const body = [m[2]];
   for (const l of lines.slice(at + 1)) {
     if (!l.trim() || NEXT.test(l)) break;
@@ -68,7 +73,7 @@ export function laterOf(text: string): Later {
   const bullets = body.slice(1).filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l));
   const raws = bullets.length ? [body[0], ...bullets] : body.join(" ").split(";");
   const parts = raws.map(partOf).filter(Boolean) as Part[];
-  return { row: named, parts };
+  return { row: named, parts, words };
 }
 
 /** The row a field naming none files into. */
@@ -100,7 +105,8 @@ export function fileLater({
   queued?: string[][];
 }): { row: string | null; lines: string[]; failed: string[] } {
   if (!later.parts.length) return { row: null, lines: [], failed: [] };
-  const row = later.row ?? followOnRow(topic);
+  // A dashless word names a row only when it is one (RISA-3154): `held for your pick` names none.
+  const row = later.row ?? later.words?.find((w) => rows.some((r) => r.topic === w)) ?? followOnRow(topic);
   const lines: string[] = [];
   const failed: string[] = [];
   const err = (r: { stdout: string; stderr: string }) => `${r.stderr || r.stdout}`.trim().split("\n")[0];

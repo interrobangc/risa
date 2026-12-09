@@ -13,7 +13,7 @@ import { connect, migrate } from "../hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
 import { markerText } from "../live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
-import { findPgTools, pgEnv, urlParts } from "../pg-tools.mjs";
+import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { tenderFacts } from "../state-tender.mjs";
 import { testTempDir } from "../test-temp.mjs";
 

@@ -1,12 +1,13 @@
 // The ship's migrate step (release/ship.mjs migrateHub, fleet-state-2): called directly,
 // its command runner and schema reader injected, and once on a PGlite hub with this
 // checkout standing in for the install. No machine config is read: each case passes one.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/hub-db.mjs";
 import { runGroup, testTempDir } from "../loops/test-temp.mjs";
-import { Refusal, migrateHub, readHubSchema } from "./ship.mjs";
+import { Refusal, installFloor, migrateHub, readHubSchema } from "./ship.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const DB_CLI = join(HERE, "loops", "store", "db-cli.ts");
@@ -156,5 +157,29 @@ describe("the ship's migrate step", () => {
     expect(error).toBeInstanceOf(Refusal);
     expect(error?.message).toMatch(/schema 2, below the 3 v9\.9\.9 needs \(risa db migrate: exit 1\)/);
     expect(lines).toContain("migrate: db migrate: migration 003-messages.sql failed: boom");
+  });
+});
+
+describe("the ship's schema floor", () => {
+  /** An install dir holding hub-db.mjs files at the given `loops/`-relative folders, each exporting its floor. */
+  const install = (/** @type {Record<string, number>} */ floors) => {
+    const dir = testTempDir("ship-floor-");
+    for (const [folder, n] of Object.entries(floors)) {
+      mkdirSync(join(dir, "loops", folder), { recursive: true });
+      writeFileSync(join(dir, "loops", folder, "hub-db.mjs"), `export const LOWEST_SCHEMA = ${n};\n`);
+    }
+    return dir;
+  };
+
+  it("reads loops/store/hub-db.mjs", async () => {
+    expect(await installFloor(install({ store: 7 }))).toBe(7);
+  });
+
+  it("reads a flat loops/hub-db.mjs from an older release", async () => {
+    expect(await installFloor(install({ ".": 5 }))).toBe(5);
+  });
+
+  it("prefers the store's file when both exist", async () => {
+    expect(await installFloor(install({ store: 7, ".": 5 }))).toBe(7);
   });
 });

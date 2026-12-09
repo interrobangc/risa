@@ -20,9 +20,11 @@
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager,
 //     its answer not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the
 //     user's own are a go stays the planner's and the plan skeptic's call.
-//   - verifyCard(prdText, { dir, topic, unwaitedOk }): the PRD's `## Card` section against the
-//     asks in DIR (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason
-//     naming what to run. It writes nothing.
+//   - verifyCard(prdText, { dir, topic, unwaitedOk, format }): the PRD's `## Card` section against
+//     the asks in DIR (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason
+//     naming what to run. It writes nothing. FORMAT (Markdown to Markdown, null when it can't
+//     run: plan-copy.mjs's `formatted`, as the saved PRD was formatted) lets a quote or answer
+//     match the ask's card as Prettier rewrites it (`land-*` saved as `land-_`, RISA-3160).
 //   - stampCard(dir, ask, { topic, now }): after a verify passed: on an unanswered card,
 //     `planned: { at }`, the ask re-read under its lock (answered meanwhile with anything but
 //     exactly AS_CARDED is { ok: false, reason }); an answered one is left as it is. Either
@@ -33,7 +35,7 @@ import { join } from "node:path";
 
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
-import { NO_CARD_WAIT, oneLine, readCard, sectionOf } from "./card-section.mjs";
+import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
 import { liveHot, toolCmd } from "./config.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
@@ -158,11 +160,12 @@ const stands = (ask) => !!ask.answeredAt && String(ask.answer ?? "").trim() === 
 /**
  * Verify PRD's `## Card` section against the asks in DIR (see the header). UNWAITEDOK: whether
  * the row carries `no-card-wait`, a boolean or a function read only for a "not waited" line.
+ * FORMAT: the saved PRD's formatter, read only when the quote or answer differs from the ask's.
  * @param {string | null} prd
- * @param {{ dir: string, topic: string, unwaitedOk?: boolean | (() => boolean) }} opts
+ * @param {{ dir: string, topic: string, unwaitedOk?: boolean | (() => boolean), format?: (md: string) => string | null }} opts
  * @returns {{ ok: true, ask: any } | { ok: false, reason: string }}
  */
-export function verifyCard(prd, { dir, topic, unwaitedOk = false }) {
+export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
   const p = toolCmd.prd;
   const attach = `\`${p} card ${topic}\``;
   const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run ${attach} once it is answered`;
@@ -180,7 +183,25 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false }) {
   if (!ask) return no(`${topic}'s card names ask ${card.id}, which doesn't exist: run ${attach} again`);
   if (ask.kind !== "question")
     return no(`${topic}'s card names ${card.id}, a report, not a question: ${refile}`);
-  if (oneLine(ask.text) !== oneLine(card.text))
+  /** @type {import("./card-section.mjs").Card | null | undefined} the ask's card as FORMAT writes it */
+  let shaped;
+  const asSaved = () => {
+    if (shaped === undefined) {
+      const md = format?.(cardSection(ask, { unwaited: card.state === "not waited" }));
+      shaped = md ? readCard(md) : null;
+    }
+    return shaped;
+  };
+  /** Whether PART of the quoted card is the ask's, raw or as FORMAT writes it. */
+  const same = (/** @type {(c: any) => string} */ part) => {
+    const quoted = oneLine(part(card));
+    if (oneLine(part(ask)) === quoted) return true;
+    const saved = asSaved();
+    return saved != null && oneLine(part(saved)) === quoted;
+  };
+  const text = (/** @type {any} */ c) => c.text;
+  const answer = (/** @type {any} */ c) => c.answer ?? "";
+  if (!same(text))
     return no(`${topic}'s card quotes ${card.id} with text that isn't the ask's: run ${again} again`);
   if (card.state === "answered") {
     if (!ask.answeredAt)
@@ -189,7 +210,7 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false }) {
           ? `${topic}'s card ${card.id} was dismissed unanswered: ${refile}`
           : `${topic}'s card ${card.id} is unanswered: wait for the user's answer (\`${p} ask --wait ${card.id}\`), then run ${again}`,
       );
-    if (oneLine(ask.answer ?? "") !== oneLine(card.answer ?? ""))
+    if (!same(answer))
       return no(`${topic}'s card names an answer ${card.id} wasn't given: run ${again} again`);
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);

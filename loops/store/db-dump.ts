@@ -46,7 +46,7 @@ import { machineName } from "../home.mjs";
 import { isMain } from "../is-main.mjs";
 import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import type { Machine } from "../machine.mjs";
-import { findPgTools, pgEnv, socketEnv, urlParts } from "../pg-tools.mjs";
+import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
 
 /** How many dumps are kept. */
 export const KEEP = 7;

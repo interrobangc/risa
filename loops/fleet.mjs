@@ -121,7 +121,7 @@ import { machineName } from "./home.mjs";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "./is-main.mjs";
 import { HubDown, HubOld } from "./hub-db.mjs";
-import { dropRecord, listRecords } from "./hub-records.mjs";
+import { dropRecord, listRecords } from "./store/hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "./live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { readyCli } from "./dispatch/ready.mjs";
