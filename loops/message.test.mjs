@@ -455,6 +455,13 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     expect(listed.status).toBe(0);
     expect(listed.stdout).toContain("part 1 of 2: the fixture api moved to v2.");
     expect(listed.stdout).toContain("part 2 of 2: the sample client follows next week.");
+    // The waiter's session (RISA_SESSION backlog) needs a record: a named wait with none
+    // at its start is refused (RISA-2824). This test's process stands in, live.
+    mkdirSync(env.RISA_SESSIONS_DIR, { recursive: true });
+    writeFileSync(
+      join(env.RISA_SESSIONS_DIR, "backlog.json"),
+      JSON.stringify({ pid: process.pid, kind: "backlog" }),
+    );
     const waited = run(peer, ["messages", "--wait"], asPeer());
     expect(waited.status).toBe(0);
     expect(waited.stdout).toContain("part 1 of 2: the fixture api moved to v2.");

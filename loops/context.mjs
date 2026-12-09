@@ -1137,12 +1137,8 @@ function deliverMessages(
   if (!mail) return null;
   try {
     const stamped = new Set(
-      markShown(
-        mail.dir,
-        mail.list.map((m) => m.id),
-        who,
-        now,
-      ).map((m) => m.id),
+      // The records as listed: one another reader stamped since is left (RISA-2424).
+      markShown(mail.dir, mail.list, who, now).map((m) => m.id),
     );
     const list = mail.list.filter((m) => stamped.has(m.id));
     if (!list.length) return null;

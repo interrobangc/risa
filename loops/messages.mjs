@@ -16,6 +16,8 @@
 // on the hub as read (unsentReads, markReadSent: the pickup pushes them). A watch
 // (message.mjs waitForMessages) also stamps `shownTo`, the sessions (record name and
 // start) it has printed the message to: a later session is shown an undone one again.
+// Each stamp counts up `shown` and is a claim (stampListed, RISA-2424): of readers that
+// listed a message at one stamp, only one stamps and prints it.
 //
 // A console message (RISA-1215: `message --console`) also keeps `via: "console"` and
 // `console: { id, to, sentAt, sig }`, the signed fields as the console sent them. It is
@@ -55,6 +57,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -378,20 +381,100 @@ export function listMessages(dir, { now, done = false } = {}) {
     .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
 }
 
+// ---- shown stamps: a claim per stamp (RISA-2424) ----
+//
+// A message's shown stamps (deliveredAt, shownTo) count up in `shown`, its stamp
+// generation (a file without it: derived, stampGen). A stamp is a compare-and-set: it
+// takes the claim file `.<id>.shown-<gen>` by exclusive create, re-reads the message
+// under it, and writes only when the generation is still the one its caller listed;
+// the claim goes once the new generation is written. So of two readers that listed
+// a message at one generation, only one stamps (and prints) it: a stamp made between
+// another reader's list and its stamp makes that stamp skip it. A claim left by a
+// stamp that died before its write is taken over once CLAIM_STALE_MS old.
+
+/** How old a stamp's claim must be before another stamp takes it over (its stamper died). */
+export const CLAIM_STALE_MS = 30_000;
+
+/** A message's stamp generation: `shown`, else as many stamps as its file shows. Pure. @param {any} m */
+export const stampGen = (m) =>
+  Number.isInteger(m?.shown) ? m.shown : (m?.shownTo?.length ?? 0) || (m?.deliveredAt ? 1 : 0);
+
+const claimFile = (dir, id, gen) => join(dir, `.${id}.shown-${gen}`);
+
+/** Take a stamp's claim by exclusive create; false: another stamp holds it. */
+function takeClaim(dir, file, now) {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      writeFileSync(file, `${process.pid}\n`, { flag: "wx" });
+      return true;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+    let age;
+    try {
+      age = now - statSync(file).mtimeMs;
+    } catch (e) {
+      if (e.code === "ENOENT") continue;
+      throw e;
+    }
+    if (age < CLAIM_STALE_MS) return false;
+    // A stale claim: one taker renames it away (the rename moves it once), then retries.
+    const away = tmpName(dir);
+    try {
+      renameSync(file, away);
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+    }
+    gone(away);
+  }
+  return false;
+}
+
 /**
- * Stamp `deliveredAt` on the named messages not yet delivered; returns those
- * it stamped. @param {string} dir @param {string[]} ids @param {number} [now]
+ * Stamp the named messages with CHANGE, each only at the generation its caller listed
+ * (an entry that is a listed record: its stampGen; a bare id: the file's as read here)
+ * and only where SKIP doesn't hold; returns the records it wrote.
+ * @param {string} dir @param {(string | any)[]} listed @param {number} now
+ * @param {(m: any) => boolean} skip @param {(m: any) => object} change
  */
-export function markDelivered(dir, ids, now = Date.now()) {
-  const want = new Set(ids);
+function stampListed(dir, listed, now, skip, change) {
+  /** @type {Map<string, number | null>} */
+  const want = new Map(listed.map((x) => (typeof x === "string" ? [x, null] : [String(x?.id), stampGen(x)])));
   const stamped = [];
   for (const m of readAll(dir, now)) {
-    if (!want.has(m.id) || m.deliveredAt) continue;
-    const record = { ...m, deliveredAt: new Date(now).toISOString() };
-    rewrite(dir, record);
-    stamped.push(record);
+    if (!want.has(m.id) || skip(m)) continue;
+    const gen = want.get(m.id) ?? stampGen(m);
+    if (stampGen(m) !== gen) continue;
+    const claim = claimFile(dir, m.id, gen);
+    if (!takeClaim(dir, claim, now)) continue;
+    try {
+      // Re-read under the claim: a stamp written since the read above wins.
+      const fresh = readOne(dir, idOf(m));
+      if (!fresh || stampGen(fresh) !== gen || skip(fresh)) continue;
+      const record = { ...fresh, ...change(fresh), shown: gen + 1 };
+      rewrite(dir, record);
+      stamped.push(record);
+    } finally {
+      gone(claim);
+    }
   }
   return stamped;
+}
+
+/**
+ * Stamp `deliveredAt` on the named messages not yet delivered; returns those it stamped
+ * (a claim per stamp: of two readers crossing, one stamps; stampListed). An entry may be
+ * the record as its caller listed it: one stamped since is left.
+ * @param {string} dir @param {(string | any)[]} ids @param {number} [now]
+ */
+export function markDelivered(dir, ids, now = Date.now()) {
+  return stampListed(
+    dir,
+    ids,
+    now,
+    (m) => !!m.deliveredAt,
+    () => ({ deliveredAt: new Date(now).toISOString() }),
+  );
 }
 
 /**
@@ -432,26 +515,25 @@ export const isShownTo = (m, who) =>
 
 /**
  * Stamp the named messages shown to WHO (isShownTo): `shownTo` gains WHO, and `deliveredAt`
- * is set when not yet; returns those it stamped (one shown already is left, so two readers
- * never both print it). WHO null: markDelivered's rule.
- * @param {string} dir @param {string[]} ids @param {{ session: string, started: string } | null} who
+ * is set when not yet; returns those it stamped. A claim per stamp (stampListed, RISA-2424):
+ * an entry that is the record as its caller listed it is stamped only if no reader stamped it
+ * since, so two readers crossing never both print it; one delivered before the list (an older
+ * session's) is still stamped (RISA-1942). WHO null: markDelivered's rule.
+ * @param {string} dir @param {(string | any)[]} ids @param {{ session: string, started: string } | null} who
  * @param {number} [now]
  */
 export function markShown(dir, ids, who, now = Date.now()) {
   if (!who) return markDelivered(dir, ids, now);
-  const want = new Set(ids);
-  const stamped = [];
-  for (const m of readAll(dir, now)) {
-    if (!want.has(m.id) || isShownTo(m, who)) continue;
-    const record = {
-      ...m,
+  return stampListed(
+    dir,
+    ids,
+    now,
+    (m) => isShownTo(m, who),
+    (m) => ({
       deliveredAt: m.deliveredAt ?? new Date(now).toISOString(),
       shownTo: [...(m.shownTo ?? []), { session: who.session, started: who.started }],
-    };
-    rewrite(dir, record);
-    stamped.push(record);
-  }
-  return stamped;
+    }),
+  );
 }
 
 // ---- drop notices (direct-messaging slice 9) ----
