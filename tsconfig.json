@@ -82,7 +82,6 @@
     "loops/messages.mjs",
     "loops/metrics.mjs",
     "loops/notices.mjs",
-    "loops/open-session.mjs",
     "loops/run-group.mjs",
     "loops/run-log.mjs",
     "loops/service-landed.mjs",
