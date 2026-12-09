@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../loops/config.mjs";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
-import { archiveText, backlogText, writeBacklog } from "./backlog-home.mjs";
+import { archiveText, backlogText, backlogTextsOrNoArchive, writeBacklog } from "./backlog-home.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
 
 const IDENTITY = {
@@ -206,5 +206,18 @@ describe("the backlog's home", () => {
     expect(backlogText(on, main, { env, fetch: false })).toBe("store backlog\n");
     expect(writeBacklog(on, (t) => ({ backlog: t.backlog }), "m", { env, log: quiet })).toBeNull();
     expect(() => writeBacklog(off, () => ({}), "m", { env })).toThrow(/no inbox\.planning/);
+  });
+
+  // RISA-2985: the asks relay reads both in one call; an archive it can't read must not hide
+  // the backlog's rows.
+  it("an unreadable archive reads as none, said once, the backlog still read", () => {
+    const main = join(root, "main");
+    mkdirSync(join(main, "work/archive.md"), { recursive: true });
+    writeFileSync(join(main, "work/backlog.md"), "trunk backlog\n");
+    /** @type {string[]} */
+    const said = [];
+    const texts = backlogTextsOrNoArchive(configWith(undefined)(), main, { warn: (l) => said.push(l) });
+    expect(texts).toEqual({ backlog: "trunk backlog\n", archive: null });
+    expect(said).toHaveLength(1);
   });
 });
