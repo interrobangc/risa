@@ -71,7 +71,7 @@ import {
 } from "./hub-db.mjs";
 import { hubCall } from "../hub.mjs";
 import { isMain } from "../is-main.mjs";
-import { MARKER_FILE, parseMarker, thisMachine } from "../live-backend.mjs";
+import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { renderState, stateView } from "../state-view.mjs";
 import { URL_FILE, setup } from "./db-setup.ts";

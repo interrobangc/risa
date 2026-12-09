@@ -570,7 +570,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/lease-run.test.mjs",
     "loops/lease.test.mjs",
     "loops/lib.test.mjs",
-    "loops/live-backend.test.mjs",
+    "loops/store/live-backend.test.mjs",
     "loops/ls.test.mjs",
     "loops/machine.test.mjs",
     "loops/message-outbox.test.mjs",

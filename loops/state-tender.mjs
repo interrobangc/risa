@@ -61,7 +61,7 @@ import { OPS } from "./hub-ops.mjs";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./store/hub-rotate.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
-import { hubEnv } from "./live-backend.mjs";
+import { hubEnv } from "./store/live-backend.mjs";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
 import { scanAccounts } from "./state-accounts.mjs";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";

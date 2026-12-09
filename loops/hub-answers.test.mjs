@@ -16,7 +16,7 @@ import { digestOf, digestText, statusFileFor } from "./fleet-digest.mjs";
 import { fleetOf } from "./fleet.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
+import { HUB_STATE, MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 

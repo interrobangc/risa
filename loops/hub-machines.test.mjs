@@ -20,7 +20,7 @@ import {
 import { machineFiles } from "./fleet.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 

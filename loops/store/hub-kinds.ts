@@ -13,7 +13,7 @@
 // OPTS inject the hub call, the logger, the cache folder (viaHub's state), the clock and the
 // env; callers pass none.
 import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, viaHub } from "../live-backend.mjs";
+import { cacheDir, defaultHub, defaultLog, viaHub } from "./live-backend.mjs";
 
 export type HubKindOpts = {
   hub?: (op: string, args?: any) => any;

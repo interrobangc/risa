@@ -11,7 +11,7 @@ import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-dri
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "../hub-ops.mjs";
-import { markerText } from "../live-backend.mjs";
+import { markerText } from "./live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { tenderFacts } from "../state-tender.mjs";

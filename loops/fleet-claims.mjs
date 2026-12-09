@@ -34,7 +34,7 @@ import {
   saveClaims,
   thisMachine,
   viaHub,
-} from "./live-backend.mjs";
+} from "./store/live-backend.mjs";
 
 /** The claims file's store name. */
 export const CLAIMS_FILE = "fleet-claims.json";

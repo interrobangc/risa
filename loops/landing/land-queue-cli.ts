@@ -33,7 +33,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ConfigError, loadConfig } from "../config.mjs";
 import { isMain } from "../is-main.mjs";
-import { thisMachine } from "../live-backend.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { HOT_BY, KINDS } from "./land-queue.ts";
 import {

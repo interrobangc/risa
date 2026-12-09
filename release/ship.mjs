@@ -141,7 +141,7 @@ import {
   place,
   queueLive,
 } from "../loops/landing/land-queue-wait.ts";
-import { thisMachine } from "../loops/live-backend.mjs";
+import { thisMachine } from "../loops/store/live-backend.mjs";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
 import { storeNameOf } from "../loops/peers.mjs";
