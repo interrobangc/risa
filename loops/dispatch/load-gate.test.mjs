@@ -235,8 +235,10 @@ describe("the scripts that wait or warn", () => {
   };
   const busy = () => setLoad("9 9 9\n");
   const quiet = () => setLoad("1 1 1\n");
+  // A slice removed, and the slot claims its starts held on until it was live (RISA-2913).
   const fresh = (name) => {
     rmSync(join(loops, name), { recursive: true, force: true });
+    rmSync(join(loops, ".slice-queue", ".claims"), { recursive: true, force: true });
     git(main, "worktree", "prune");
   };
 
