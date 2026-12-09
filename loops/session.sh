@@ -326,7 +326,9 @@ fi
 # --agents after the prompt (below, once the record's command is taken) unless the args
 # carry their own. Not for --headless --resume: its saved options keep the launch's, and
 # any flag on that resume starts a copy without them (headless.mjs).
-agents_json=""
+# Node is told the .ts module's kind is no news: a copied loops/ (a test's fixture) may sit
+# under a package.json naming no type, and the warning would reach the session's stderr.
+agents_json="" skeptic_agents=(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/skeptic-agents.ts")
 if ! $resume; then
   if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
     start_line "claude-version skipped: RISA_CLAUDE_BIN ($claude_bin) is a stand-in"
@@ -334,7 +336,7 @@ if ! $resume; then
     claude_version() {
       local line
       line=$("$claude_bin" --version 2>&1) || { echo "$claude_bin --version failed: $line" >&2; return 1; }
-      node "$bin/skeptic-agents.ts" version "$line"
+      "${skeptic_agents[@]}" version "$line"
     }
     rc=0
     bounded claude-version "not starting" claude_version || rc=$?
@@ -348,7 +350,7 @@ if ! $resume; then
   done
   if ! $given_agents; then
     rc=0
-    bounded agents "not starting" node "$bin/skeptic-agents.ts" json || rc=$?
+    bounded agents "not starting" "${skeptic_agents[@]}" json || rc=$?
     ((rc != 124)) || exit 1
     ((rc == 0)) || die "session.sh: Risa's skeptic agents didn't load"
     agents_json=$bounded_out

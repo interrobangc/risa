@@ -60,12 +60,8 @@ beforeAll(() => {
   for (const f of ["tiers.json", "check-plan-rules.json", "brake-list.txt", "quarantine.txt"])
     if (existsSync(join(FIXTURE_CONFIG, "..", f)))
       copyFileSync(join(FIXTURE_CONFIG, "..", f), join(project, f));
-  // The release session.sh records for a tender (RISA-1559: release-cycle.mjs compares it); a
-  // module package as Risa's, so node runs skeptic-agents.ts without a warning.
-  writeFileSync(
-    join(project, "package.json"),
-    JSON.stringify({ name: "risa", version: "9.8.7", type: "module" }),
-  );
+  // The release session.sh records for a tender (RISA-1559: release-cycle.mjs compares it).
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "risa", version: "9.8.7" }));
   mkdirSync(join(project, "loops"));
   copyLoops(project, { roots: ROOTS, extra: EXTRA });
   cpSync(join(HERE, "prompts"), join(project, "loops/prompts"), { recursive: true });
