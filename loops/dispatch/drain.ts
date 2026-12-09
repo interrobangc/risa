@@ -390,6 +390,8 @@ export function drainStep(
           continue;
         }
         acted = true;
+        // An end or a kill: later steps read ps again (RISA-3046).
+        if (a.type !== "report") g.processes.stale();
         if (a.type === "report") {
           if (report(a.text)) {
             reported = [...reported, ...a.sessions];

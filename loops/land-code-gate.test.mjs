@@ -130,8 +130,10 @@ describe("land's code-review gate on a topic wave", () => {
 
   // RISA-2707, RISA-2711, RISA-2780: the go passed on the pre-sync tip, and a clean sync
   // that changes the topic's hunks stales it: land refuses at queue entry, before the
-  // queue's wait and the head's sync; a sync the go carries over joins and lands.
-  const hunkCase = (devLine) => {
+  // queue's wait and the head's sync; a sync the go carries over joins and lands. A sync
+  // that only shifts the hunks' context carries (RISA-2947, a2086); one that changes a
+  // reviewed +/- line doesn't.
+  const hunkCase = (...devLines) => {
     const lines = (...changed) =>
       Array.from({ length: 12 }, (_, i) => (changed.includes(i) ? `line ${i} changed` : `line ${i}`)).join(
         "\n",
@@ -146,7 +148,7 @@ describe("land's code-review gate on a topic wave", () => {
     git("worktree", "add", "-q", join(repo, ".loops", TOPIC), BRANCH);
     const reviewed = tipOf();
     record("go", reviewed);
-    commit({ "web/m.ts": lines(devLine) }, "dev work in m");
+    commit({ "web/m.ts": lines(...devLines) }, "dev work in m");
     git("push", "-q", "origin", "dev");
     const env = {
       PR_HEAD_REMOTE: "1",
@@ -159,8 +161,9 @@ describe("land's code-review gate on a topic wave", () => {
   };
 
   it("refuses at queue entry when a clean sync won't carry the go", () => {
-    // Dev's change lands within the PR's hunk context: it merges cleanly, but the diff changes.
-    const { reviewed, env } = hunkCase(3);
+    // Dev makes the PR's own change to line 1, and one beside it: the sync merges cleanly,
+    // but the PR's reviewed +/- line leaves its diff, so even its zero-context diff changes.
+    const { reviewed, env } = hunkCase(1, 3);
     const r = landOn([], env);
     expect(r.status, out(r)).not.toBe(0);
     expect(r.stdout).not.toContain("land syncs");

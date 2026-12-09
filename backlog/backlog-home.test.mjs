@@ -220,4 +220,27 @@ describe("the backlog's home", () => {
     expect(texts).toEqual({ backlog: "trunk backlog\n", archive: null });
     expect(said).toHaveLength(1);
   });
+
+  // RISA-3044: the fallback is the archive's alone; a hub that fails is asked once, its
+  // error raised, the archive not blamed.
+  it("a moved project's hub failure throws its own error after one call, nothing said", () => {
+    const env = envOf("a");
+    store("a").write("sample/backlog-on-hub.json", () => "{}\n", "switch", { log: quiet });
+    let calls = 0;
+    const hub = () => {
+      calls += 1;
+      throw new Error("hub fell over");
+    };
+    /** @type {string[]} */
+    const said = [];
+    const read = () =>
+      backlogTextsOrNoArchive(configWith({ repo: remote, planning: true })(), join(root, "main"), {
+        env,
+        hub,
+        warn: (l) => said.push(l),
+      });
+    expect(read).toThrow("hub fell over");
+    expect(calls).toBe(1);
+    expect(said).toEqual([]);
+  });
 });

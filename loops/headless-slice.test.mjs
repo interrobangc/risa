@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
@@ -95,6 +95,23 @@ describe("settingsFor a slice", () => {
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
     expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
+  });
+});
+
+describe("isHeadless and restartLine, the one copy (RISA-3103)", () => {
+  it("reads session.sh's string and a boolean as headless, anything else as not", () => {
+    expect([{ headless: "true" }, { headless: true }].map(isHeadless)).toEqual([true, true]);
+    expect([{ headless: "false" }, { headless: false }, {}, null, undefined].map(isHeadless)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("names the slice's topic and number in the restart command, under the tool given", () => {
+    expect(restartLine("t", 7, "rz")).toBe("rz slice t 7 --restart");
   });
 });
 

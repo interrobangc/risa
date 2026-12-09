@@ -24,6 +24,7 @@ import {
   carried,
   ciListPaths,
   carryRefusal,
+  carryReport,
   isCodex,
   outOfCreditsAt,
   verdict,
@@ -419,11 +420,58 @@ describe("a clean verdict carried over dev merges", () => {
     expect(codeGo(store, "x", bent, "dev", repo).ok).toBe(false);
   });
 
-  it("doesn't carry the code skeptic's go when dev's change in a shared file reaches the PR's hunk", () => {
-    const head = mergeDev({ "mine.txt": lines(3) });
-    expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBe(
-      "the PR's diff against dev changed",
+  // a2086 (RISA-2947): a clean sync merge that only shifts a reviewed hunk's context lines (m1882:
+  // main added an import beside the branch's line) carries the code go; RISA-2606 refused it.
+  it("carries the code skeptic's go past a clean sync merge that only shifts the PR's hunk context (a2086)", () => {
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: reviewed,
+      round: 1,
+    });
+    const beside = lines().replace("line 2\n", "line 2\nimport by dev\n");
+    const head = mergeDev({ "mine.txt": beside });
+    expect(carryReport(repo, "dev", reviewed, head, undefined, { overlap: true })).toMatchObject({
+      why: null,
+      context: true,
+    });
+    expect(codeGo(store, "x", head, "dev", repo)).toMatchObject({
+      ok: true,
+      line: expect.stringContaining("past a clean sync merge"),
+    });
+    // The branch's own commit after it still needs its own review.
+    const more = commit({ "mine.txt": beside.replace("line 1", "line 1 again") }, "more work");
+    expect(carryRefusal(repo, "dev", reviewed, more, undefined, { overlap: true })).toBe(
+      `${more.slice(0, 7)} isn't a merge of dev`,
     );
+    expect(codeGo(store, "x", more, "dev", repo).ok).toBe(false);
+  });
+
+  it("doesn't carry the code skeptic's go past a merge whose result changes the PR's + line (a2086)", () => {
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: reviewed,
+      round: 1,
+    });
+    git("checkout", "-q", "dev");
+    commit({ "mine.txt": lines().replace("line 2\n", "line 2\nimport by dev\n") }, "dev work");
+    git("checkout", "-q", "prd/x");
+    git("merge", "-q", "--no-ff", "--no-commit", "dev");
+    const evil = commit(
+      { "mine.txt": readFileSync(join(repo, "mine.txt"), "utf8").replace("changed", "bent") },
+      "merge dev",
+    );
+    expect(carryRefusal(repo, "dev", reviewed, evil, undefined, { overlap: true })).toMatch(
+      /isn't a plain merge of dev/,
+    );
+    expect(codeGo(store, "x", evil, "dev", repo).ok).toBe(false);
   });
 
   it("doesn't carry over a merge with a conflict resolved", () => {
@@ -475,6 +523,50 @@ describe("a clean verdict carried over dev merges", () => {
     const head = mergeDev({ "other.txt": "dev\n" });
     const v = check(pr(head, ["1".repeat(40), "completed"]));
     expect(v).toMatchObject({ state: "stale", notCarried: "1111111 isn't in this checkout" });
+  });
+
+  // RISA-3065: sync called a landed topic up to date, but land refused its go at the next tip
+  // (the reviewed tip was on the trunk, so "no code diff"); a hand merge changing nothing too.
+  describe("past the topic's own landing merge and a merge with an empty diff", () => {
+    const carry = (head, skipped = ["backlog.md"]) =>
+      carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true, lists: [], skipped });
+    // dev takes the topic (its landing merge), then BACKLOG and FILES; the branch merges dev.
+    const landThen = (files = {}) => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
+      commit({ "backlog.md": "- [ ] RISA-1 done\n", ...files }, "backlog");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      return git("rev-parse", "HEAD");
+    };
+
+    it("carries a go at the topic's tip to the next tip when dev gained only its landing merge and backlog commits", () => {
+      const head = landThen();
+      expect(carry(head)).toBeNull();
+      expect(carry(head, [])).not.toBeNull();
+    });
+
+    it("carries over a merge whose tree is the reviewed tip's", () => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev by hand", "dev");
+      const head = git("rev-parse", "HEAD");
+      expect(git("diff", "--name-only", reviewed, head)).toBe("");
+      expect(carry(head)).toBeNull();
+    });
+
+    it("refuses a merge whose tree is the reviewed tip's but drops dev's code", () => {
+      git("checkout", "-q", "dev");
+      commit({ "other.txt": "dev\n" }, "dev work");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "-s", "ours", "-m", "merge dev by hand", "dev");
+      expect(carry(git("rev-parse", "HEAD"))).not.toBeNull();
+    });
+
+    it("still refuses a merge bringing code from dev past the landing merge", () => {
+      expect(carry(landThen({ "other.txt": "dev\n" }))).toBe("the PR has no diff against dev");
+    });
   });
 
   describe("over docs commits after the approval (--docs)", () => {

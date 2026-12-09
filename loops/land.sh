@@ -239,6 +239,7 @@ queue_leave() {
   return 0
 }
 ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
+# skeptics.mjs's skepticDir, in shell (RISA-3101).
 skeptic_dir=${RISA_SKEPTIC_DIR:-$loops/.skeptic}
 while (($#)); do
   case $1 in

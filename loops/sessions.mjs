@@ -324,34 +324,49 @@ export function processTable() {
   return table;
 }
 
+/** @typedef {{ state: "running", proc: { startedMs: number } } | { state: "gone" } | { state: "unknown", cause: string }} ProcessState */
+
+/** ps with ARGS, its stdout (throws as execFileSync does). @param {string[]} args */
+const runPs = (args) => execFileSync("ps", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+/**
+ * One `ps` row's STAT and ETIME read as a process's state (RISA-3045: processProbe and
+ * processesOf share it): a zombie is `gone`; a missing stat or an unreadable etime is
+ * `unknown`; else `running`, its start NOW less the elapsed time.
+ * @param {string | undefined} stat @param {string | undefined} etime @param {number} now
+ * @returns {ProcessState}
+ */
+export function psRowState(stat, etime, now) {
+  if (!stat) return { state: "unknown", cause: "ps gave a row with no state" };
+  if (stat.startsWith("Z")) return { state: "gone" };
+  const secs = parseEtime(/** @type {string} */ (etime));
+  if (secs === null) return { state: "unknown", cause: `ps gave an unreadable elapsed time (${etime})` };
+  return { state: "running", proc: { startedMs: now - secs * 1000 } };
+}
+
 /**
  * PID's state by one `ps` read, telling a gone process from a read that failed (RISA-2803):
  * `running` with its start time; `gone` when ps finds no such pid (its exit 1 with no output)
  * or a zombie; `unknown` with the CAUSE when ps itself failed (not spawned, killed, timed out,
  * another exit) or its output can't be read. processOf is its running case (null otherwise).
- * @param {number} pid @param {number} [now]
- * @returns {{ state: "running", proc: { startedMs: number } } | { state: "gone" } | { state: "unknown", cause: string }}
+ * PS runs ps (a test's stand-in).
+ * @param {number} pid @param {number} [now] @param {(args: string[]) => string} [ps]
+ * @returns {ProcessState}
  */
-export function processProbe(pid, now = Date.now()) {
+export function processProbe(pid, now = Date.now(), ps = runPs) {
   if (!pid) return { state: "gone" };
   let out;
   try {
-    out = execFileSync("ps", ["-o", "stat=", "-o", "etime=", "-p", String(pid)], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    out = ps(["-o", "stat=", "-o", "etime=", "-p", String(pid)]).trim();
   } catch (e) {
     const err = /** @type {any} */ (e);
     if (err?.status === 1 && !String(err.stdout ?? "").trim()) return { state: "gone" };
     const how = err?.code ?? (err?.signal ? `signal ${err.signal}` : `exit ${err?.status}`);
     return { state: "unknown", cause: `ps failed (${how})` };
   }
+  if (!out) return { state: "gone" };
   const [stat, etime] = out.split(/\s+/);
-  if (!stat) return { state: "gone" };
-  if (stat.startsWith("Z")) return { state: "gone" };
-  const secs = parseEtime(etime);
-  if (secs === null) return { state: "unknown", cause: `ps gave an unreadable elapsed time (${etime})` };
-  return { state: "running", proc: { startedMs: now - secs * 1000 } };
+  return psRowState(stat, etime, now);
 }
 
 /** The process PID, with its start time, or null when it doesn't exist (or is a zombie). */
@@ -365,21 +380,18 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
  * the console polls ran one ps per record, ~200 a run): a Map of pid to its process for
  * those running; a pid missing or a zombie is absent. Null when ps fails other than by
  * missing pids (exit 1, whose stdout still lists the found ones) or a line doesn't parse:
- * the caller probes each with processOf.
- * @param {number[]} pids @param {number} [now]
+ * the caller probes each with processOf. PS runs ps, as processProbe's does.
+ * @param {number[]} pids @param {number} [now] @param {(args: string[]) => string} [ps]
  * @returns {Map<number, { startedMs: number }> | null}
  */
-export function processesOf(pids, now = Date.now()) {
+export function processesOf(pids, now = Date.now(), ps = runPs) {
   const list = [...new Set(pids.map(Number).filter((p) => Number.isInteger(p) && p > 0))];
   /** @type {Map<number, { startedMs: number }>} */
   const found = new Map();
   if (!list.length) return found;
   let out;
   try {
-    out = execFileSync("ps", ["-o", "pid=", "-o", "stat=", "-o", "etime=", "-p", list.join(",")], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    out = ps(["-o", "pid=", "-o", "stat=", "-o", "etime=", "-p", list.join(",")]);
   } catch (e) {
     const err = /** @type {any} */ (e);
     if (err?.status !== 1) return null;
@@ -388,9 +400,9 @@ export function processesOf(pids, now = Date.now()) {
   for (const line of out.split("\n")) {
     const [pid, stat, etime] = line.trim().split(/\s+/);
     if (!pid) continue;
-    const secs = parseEtime(etime);
-    if (!stat || secs === null || !Number.isInteger(Number(pid))) return null;
-    if (!stat.startsWith("Z")) found.set(Number(pid), { startedMs: now - secs * 1000 });
+    const row = psRowState(stat, etime, now);
+    if (row.state === "unknown" || !Number.isInteger(Number(pid))) return null;
+    if (row.state === "running") found.set(Number(pid), row.proc);
   }
   return found;
 }

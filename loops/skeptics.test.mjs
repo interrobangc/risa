@@ -22,6 +22,7 @@ import {
   questionHash,
   readRules,
   recordVerdict,
+  skepticDir,
   useRecord,
 } from "./skeptics.mjs";
 import { codeGo } from "./landing/land-skeptic.ts";
@@ -1088,5 +1089,15 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(brief(fix3, 3)).not.toBe(0);
     expect(record(fix3, 3)).not.toBe(0);
     expect(listRecords(dir)).toHaveLength(4);
+  });
+});
+
+describe("the default skeptic folder (RISA-3101)", () => {
+  it("is <main>/.loops/.skeptic, else RISA_SKEPTIC_DIR, and asks a lazy main only without it", () => {
+    expect(skepticDir("/x/main", {})).toBe(join("/x/main", ".loops", ".skeptic"));
+    expect(skepticDir(() => "/x/main", {})).toBe(join("/x/main", ".loops", ".skeptic"));
+    const main = vi.fn(() => "/x/main");
+    expect(skepticDir(main, { RISA_SKEPTIC_DIR: "/y/sk" })).toBe("/y/sk");
+    expect(main).not.toHaveBeenCalled();
   });
 });
