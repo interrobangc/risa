@@ -57,7 +57,15 @@ import { isLive, parseEtime, readRecords } from "../sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../slice-handoff.mjs";
 import { readBranchMerged } from "../sessions/slice-merged.ts";
-import { CLAIM_MS, claimSlot, real, refreshClaim, releaseClaim, slicePath } from "./slice-claims.ts";
+import {
+  CLAIM_MS,
+  claimSlot,
+  real,
+  refreshClaim,
+  releaseClaim,
+  slicePath,
+  type Starts,
+} from "./slice-claims.ts";
 
 /** Slices per check slot. */
 export const SLICES_PER_CHECK = 3;
@@ -375,8 +383,27 @@ const quietOf = (env: Record<string, string | undefined>) => {
 };
 
 /**
- * The live and the stale slices across REPOS, each "<repo>/.loops/<name>", and the live ones'
- * holders with their start (ms, or null).
+ * Each slice's latest start (ms) by worktree name, live or ended: its session record's
+ * `started`, or a subagent's first heartbeat in it (a claim on it is spent once it started
+ * since, RISA-2987). Pure; arguments as liveSlices.
+ */
+export function sliceStarts({ slices, records, heartbeats }: SliceArgs): Record<string, number> {
+  const out: Record<string, number> = {};
+  const later = (name: string, t: number | null) => {
+    if (t !== null && !(out[name] >= t)) out[name] = t;
+  };
+  const names = new Set(slices);
+  for (const r of records)
+    if (r.name.startsWith("slice-") && names.has(r.name.slice(6)))
+      later(r.name.slice(6), at(r.record?.started));
+  for (const h of heartbeats)
+    if (h.agent && h.worktree && names.has(h.worktree)) later(h.worktree, at(h.firstAt));
+  return out;
+}
+
+/**
+ * The live and the stale slices across REPOS, each "<repo>/.loops/<name>", the live ones'
+ * holders with their start (ms, or null), and each slice's latest start (`starts`).
  */
 export function readSlices(
   repos: string[],
@@ -387,6 +414,7 @@ export function readSlices(
   const stale: string[] = [];
   const unread: { slice: string; error: string }[] = [];
   const holders: { path: string; since: number | null }[] = [];
+  const starts: Starts = {};
   for (const main of repos) {
     const loops = join(main, ".loops");
     const slices = sliceWorktrees(loops);
@@ -418,8 +446,9 @@ export function readSlices(
       holders.push({ path: join(loops, h.name), since: h.since });
     }
     for (const name of staleSlices(args)) stale.push(join(loops, name));
+    for (const [name, t] of Object.entries(sliceStarts(args))) starts[join(loops, name)] = t;
   }
-  return { live: out, stale, holders, unread };
+  return { live: out, stale, holders, unread, starts };
 }
 
 /** The reading on this machine for the repo at MAIN. */
@@ -429,8 +458,9 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   let stale: string[] = [];
   let unread: { slice: string; error: string }[] = [];
   let holders: { path: string; since: number | null }[] = [];
+  let starts: Starts = {};
   try {
-    ({ live: slices, stale, holders, unread } = readSlices(reposOf(main, env), { now, env }));
+    ({ live: slices, stale, holders, unread, starts } = readSlices(reposOf(main, env), { now, env }));
     count = slices.length;
   } catch {
     /* unread: never full */
@@ -438,7 +468,7 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   const held = holders.map(
     (h) => `${basename(h.path)}${h.since === null ? "" : `(${sayAge(now - h.since)})`}`,
   );
-  return { ...budgetState(count, env), slices, stale, held, unread };
+  return { ...budgetState(count, env), slices, stale, held, unread, starts };
 }
 
 if (isMain(import.meta.url)) {
@@ -507,7 +537,7 @@ if (isMain(import.meta.url)) {
           slice,
           () => {
             s = readSliceBudget(main);
-            return { state: s.state, budget: s.budget, held: s.slices };
+            return { state: s.state, budget: s.budget, held: s.slices, starts: s.starts };
           },
           { holdMs: hold },
         );
