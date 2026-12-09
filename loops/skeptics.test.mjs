@@ -974,3 +974,51 @@ describe("the design kind retired", () => {
     expect(git(repo, "branch", "--list", "prd/d").stdout.trim()).not.toBe("");
   });
 });
+
+describe("a code override past a fix commit (RISA-2876)", () => {
+  const git = (cwd, ...a) => {
+    const r = spawnSync("git", ["-C", cwd, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+
+  /** A throwaway repo: the blocked tip, a fix commit on it, and an unrelated root commit. */
+  function repoWithFix() {
+    const repo = mkdtempSync(join(root, "override-"));
+    git(repo, "init", "-q", "-b", "main");
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(repo, "config", k, v);
+    const commit = (msg) => {
+      git(repo, "commit", "-q", "--allow-empty", "-m", msg);
+      return git(repo, "rev-parse", "HEAD");
+    };
+    const blocked = commit("the reviewed tip");
+    const fixed = commit("the fix");
+    git(repo, "checkout", "-q", "--orphan", "other");
+    const unrelated = commit("unrelated");
+    return { repo, blocked, fixed, unrelated };
+  }
+  const code = (over) =>
+    recordVerdict(dir, { kind: "code", verdict: "go", why: "holds up", topic: "t", round: 1, ...over });
+  const override = (tip, repo) =>
+    code({ verdict: "override", round: null, why: "RISA-77 filed urgent", tip, repo });
+
+  it("records an override on a tip descending from a round-2 blockers tip, and refuses an unrelated one", () => {
+    const { repo, blocked, fixed, unrelated } = repoWithFix();
+    code({ verdict: "blockers", round: 2, tip: blocked });
+    expect(() => override(unrelated, repo)).toThrow(SkepticError);
+    expect(override(fixed, repo)).toMatchObject({ verdict: "override", tip: fixed });
+    expect(override(blocked, null)).toMatchObject({ verdict: "override", tip: blocked });
+  });
+
+  it("refuses an override on a fix past only round-1 blockers", () => {
+    const { repo, blocked, fixed } = repoWithFix();
+    code({ verdict: "blockers", round: 1, tip: blocked });
+    expect(() => override(fixed, repo)).toThrow(SkepticError);
+    expect(listRecords(dir).map((r) => r.verdict)).toEqual(["blockers"]);
+  });
+});
