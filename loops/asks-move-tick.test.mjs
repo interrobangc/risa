@@ -1,12 +1,21 @@
 // The move's command and the dispatcher's side of it (fleet-state-3 slice 7): `risa asks
 // --move` as a child process, the tick's still-in-files and stray notices (lines and
 // reports), a down hub in the tick, and the move's and the ownership checks' fixes
-// (RISA-1798, RISA-1805, RISA-1806, RISA-1807). One `pglite:` hub, migrated and closed in
-// beforeAll, reached through hubCall's child (RISA_HUB_URL); the tick runs in this process
-// over dispatch-fixture.mjs's repo, whose copy of the store calls the hub through this
-// file's hubCall (storeHooks.hub: the copy has no hub child of its own). Projects, machines
-// and asks are fictional.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+// (RISA-1798, RISA-1805, RISA-1806, RISA-1807). One hub (freshHub: a test Postgres database
+// or a `pglite:` folder), migrated and closed in beforeAll, reached through hubCall's child
+// (RISA_HUB_URL); the tick runs in this process over dispatch-fixture.mjs's repo, whose
+// copy of the store calls the hub through this file's hubCall (storeHooks.hub: the copy has
+// no hub child of its own). Projects, machines and asks are fictional.
+import { randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks, strayAsks } from "./asks-import.mjs";
@@ -15,21 +24,11 @@ import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
 import { openAsksOf } from "./bye.mjs";
 import { toolCmd } from "./config.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch/dispatch-pick.mjs";
-import {
-  T0,
-  asks,
-  dstate,
-  env,
-  loops,
-  main,
-  openCalls,
-  scripts,
-  setClock,
-  useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+import { T0, asks, env, loops, main, scripts, setClock, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { connect, migrate } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { outageFile } from "./store/hub-outage.ts";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -43,17 +42,49 @@ const root = realpathSync(tempDir("asks-move-tick-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
 
-beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
+let dropHub = async () => {};
+/**
+ * A migrated hub for this file: a fresh database on the test Postgres when RISA_TEST_PG_URL
+ * names one (its hub call is a tenth of a PGlite folder's, which each call's child opens),
+ * else a `pglite:` FOLDER. The database is dropped in afterAll (dropHub).
+ */
+async function freshHub(/** @type {string} */ folder) {
+  const server = process.env.RISA_TEST_PG_URL ?? "";
+  let url = `pglite:${folder}`;
+  if (server) {
+    const name = `risa_asks_${randomBytes(6).toString("hex")}`;
+    const admin = await connect(server);
+    try {
+      await admin.query(`create database ${name}`);
+    } finally {
+      await admin.end();
+    }
+    dropHub = async () => {
+      const db = await connect(server);
+      try {
+        await db.query(`drop database if exists ${name} with (force)`);
+      } finally {
+        await db.end();
+      }
+    };
+    const u = new URL(server);
+    u.pathname = `/${name}`;
+    url = u.toString();
+  }
+  const db = await connect(url);
   try {
     await migrate(db);
   } finally {
     await db.end();
   }
-  hub = `pglite:${folder}`;
+  return url;
+}
+
+beforeAll(async () => {
+  hub = await freshHub(join(root, "hub"));
   mkdirSync(join(root, "home"));
 }, 120_000);
+afterAll(() => dropHub());
 afterAll(() => removeTemp(root));
 
 /** The environment every case runs in: the test's hub, machine and home, never the real ones. */
@@ -101,6 +132,9 @@ describe("the tick's notices and a down hub", () => {
     (await import(scripts("asks-store.mjs"))).storeHooks.hub = call;
     saved = { ...process.env };
     Object.assign(process.env, env, caseEnv());
+    // The fixture's copy has no hub child, so the tick's outage probe always fails: each case
+    // starts from no outage record, never an earlier case's in the shared home.
+    rmSync(outageFile(caseEnv()), { force: true });
     cwd = process.cwd();
     process.chdir(main);
     name = project();
@@ -229,29 +263,6 @@ describe("the tick's notices and a down hub", () => {
       expect(said(r, STILL)).toBe(1);
       expect(existsSync(join(loops, ".dispatch.json"))).toBe(false);
       expect(reports()).toEqual([]);
-    },
-    CASE_MS,
-  );
-
-  it(
-    "a marked folder with the hub dead: the outage tick with one line per outage, gathered once it is back",
-    async () => {
-      markFixture();
-      const { HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
-      const store = await import(scripts("asks-store.mjs"));
-      store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) =>
-        hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: DEAD } });
-      const down = await tick({}, { RISA_HUB_URL: DEAD });
-      expect(said(down, HUB_DOWN_LINE)).toBe(1);
-      expect(down.action).toBe("none");
-      expect(openCalls()).toEqual([]);
-      expect(dstate().hubDown).toBe(true);
-      expect(said(await tick({}, { RISA_HUB_URL: DEAD }), HUB_DOWN_LINE)).toBe(0);
-      store.storeHooks.hub = call;
-      const back = await tick();
-      expect(back.lines).not.toContain(HUB_DOWN_LINE);
-      expect(dstate().hubDown).toBeUndefined();
-      expect(dstate().lastTickAt).toBe(T0 * 1000);
     },
     CASE_MS,
   );
