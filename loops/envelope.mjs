@@ -4,6 +4,7 @@
 //   machineKey(env)            this machine's key pair: the private key (PKCS#8 PEM) at
 //                              ~/.risa/machine.key (RISA_MACHINE_KEY overrides the path),
 //                              made once (written whole, then linked in), kept 0600;
+//                              a dead maker's temp file beside it removed;
 //                              { privateKey, publicKey, path }
 //   publicKeyOf(privateKey)    the public key's text: base64 of its SPKI DER, as published
 //   envelopeBytes(record)      the signed bytes: the JSON array [id, from.project,
@@ -22,9 +23,18 @@ import {
   sign,
   verify,
 } from "node:crypto";
-import { chmodSync, linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /** @typedef {ReturnType<typeof createPrivateKey>} PrivateKey a private key object */
 
@@ -57,6 +67,45 @@ function parseKey(pem, file) {
   return key;
 }
 
+/** Whether PID is a live process (one we may not signal is live too). @param {number} pid */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH") return false;
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "EPERM") return true;
+    throw e;
+  }
+}
+
+/**
+ * Remove the temp files (PATH.<pid>.<hex>.tmp) a maker killed before its unlink left
+ * beside PATH; a live maker's is its own to link and remove (RISA-3019).
+ * @param {string} path
+ */
+function sweepTemps(path) {
+  const dir = dirname(path);
+  const prefix = `${basename(path)}.`;
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return; // no folder: no temp
+    throw e;
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !name.endsWith(".tmp")) continue;
+    const [pid, hex, ...rest] = name.slice(prefix.length, -".tmp".length).split(".");
+    if (rest.length || !/^\d+$/.test(pid) || !/^[0-9a-f]+$/.test(hex) || alive(Number(pid))) continue;
+    try {
+      unlinkSync(join(dir, name));
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e; // ENOENT: another sweep's
+    }
+  }
+}
+
 /**
  * This machine's key pair, the file made on first use (0600; a racing maker's file kept).
  * @param {NodeJS.ProcessEnv} [env]
@@ -64,6 +113,7 @@ function parseKey(pem, file) {
  */
 export function machineKey(env = process.env) {
   const path = keyPath(env);
+  sweepTemps(path);
   let pem;
   try {
     pem = readFileSync(path, "utf8");
@@ -79,7 +129,14 @@ export function machineKey(env = process.env) {
       linkSync(temp, path);
     } catch (w) {
       if (/** @type {NodeJS.ErrnoException} */ (w).code !== "EEXIST") {
-        unlinkSync(temp);
+        // The link's error is the one thrown; a failed cleanup rides on it as `suppressed`.
+        try {
+          unlinkSync(temp);
+        } catch (u) {
+          const link = /** @type {Error & { suppressed?: unknown }} */ (w);
+          link.suppressed = u;
+          link.message += ` (and ${temp} stayed: ${u instanceof Error ? u.message : u})`;
+        }
         throw w;
       }
     }
