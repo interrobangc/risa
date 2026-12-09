@@ -37,6 +37,7 @@ import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "./config.mjs";
 import { docBudgetArgs } from "./hooks.mjs";
 import { onPath } from "./host.mjs";
+import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.mjs";
 import { topicFolder } from "./topic-folder.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
 import {
@@ -81,7 +82,7 @@ function workOff(who: string, h: Here, env: Env): number | null {
 const ask: Command = (word, args, h, start) => {
   const env = handedOn(h);
   env.RISA_ASKS_DIR = folder(env, "RISA_ASKS_DIR", ".asks", h);
-  env.RISA_SKEPTIC_DIR = folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h);
+  env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = word === "ask" ? hereArgs(h) : [];
   return startNode(start, "ask.mjs", [word, ...args, ...here], env);
 };
@@ -89,7 +90,7 @@ const ask: Command = (word, args, h, start) => {
 /** skeptic: skeptic.mjs; `skeptic record` adds the worktree's session and topic. */
 const skeptic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  env.RISA_SKEPTIC_DIR = folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h);
+  env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = args[0] === "record" ? hereArgs(h) : [];
   return startNode(start, "skeptic.mjs", [...args, ...here], env);
 };
@@ -144,7 +145,7 @@ const metrics: Command = (_word, args, h, start) => {
       "--flake-log",
       folder(env, "RISA_BROWSER_FLAKES", ".browser-flakes.log", h),
       "--skeptic-dir",
-      folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h),
+      skepticDir(h.main, env),
       ...args,
     ],
     env,
@@ -215,7 +216,7 @@ const startTopic: Command = (_word, args, h, start) => {
   const node = onPath("node", env);
   const gate = node
     ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", name], {
-        env: { ...env, RISA_SKEPTIC_DIR: folder(env, "RISA_SKEPTIC_DIR", ".skeptic", h) },
+        env: { ...env, [SKEPTIC_DIR_VAR]: skepticDir(h.main, env) },
         stdio: ["inherit", "pipe", "inherit"],
         encoding: "utf8",
       })

@@ -2,7 +2,9 @@
 // The rule is TypeScript, so a project's lint config can't import it from node_modules;
 // instead `risa rules` loads the project's own `eslint` (never Risa's), runs it over the
 // project's code files under the project's own config, test files left out (as Risa's own
-// config leaves them), adds `risa/silent-catch` with no allowance, and runs only that rule
+// config leaves them), adds `risa-rules/silent-catch` with no allowance (a namespace of its own: a project's
+// config may define a `risa` plugin already, Risa's own does, and ESLint won't redefine one,
+// RISA-3034), and runs only that rule
 // (ESLint's `ruleFilter`; an ESLint without it runs them all, said once on stderr), keeping
 // its messages and each fatal parse error: the project's own rules stay its own check's
 // (RISA-3035).
@@ -19,7 +21,7 @@ export type LintOptions = {
   eslintFrom?: string;
 };
 
-const RULE = "risa/silent-catch";
+const RULE = "risa-rules/silent-catch";
 
 /** The ESLint Node API's parts read here. */
 type Message = { ruleId: string | null; fatal?: boolean; line?: number; message: string };
@@ -46,7 +48,7 @@ function newESLint(ESLint: ESLintClass, repo: string) {
     cwd: repo,
     ignorePatterns: ["**/*.test.*"],
     errorOnUnmatchedPattern: false,
-    overrideConfig: [{ plugins: { risa: plugin }, rules: { [RULE]: ["error", {}] } }],
+    overrideConfig: [{ plugins: { "risa-rules": plugin }, rules: { [RULE]: ["error", {}] } }],
   };
   try {
     return new ESLint({ ...options, ruleFilter: ({ ruleId }: { ruleId: string }) => ruleId === RULE });

@@ -1,6 +1,21 @@
 // The `## Card` section's text (card-gate): rendered, found, read back and replaced. Plain
 // JavaScript, so a script Node starts under node_modules reaches it (the skeptic's brief);
-// card.ts, which owns the card, re-exports it.
+// card.ts, which owns the card, re-exports it. It is also the one source of the skeptic
+// records' folder rule (skepticDir, RISA-3128): plain JavaScript with no heavy imports, so the
+// route lookup, the arms, skeptics.mjs and land.sh (a one-line node call) all read it.
+import { join } from "node:path";
+
+/** The variable that names the skeptic records' folder, and its folder under `.loops` when unset. */
+export const SKEPTIC_DIR_VAR = "RISA_SKEPTIC_DIR";
+export const SKEPTIC_FOLDER = ".skeptic";
+
+/**
+ * The skeptic records' folder: RISA_SKEPTIC_DIR when set, else `<main>/.loops/.skeptic`. MAIN is
+ * the main checkout, or a function giving it, called only with no override (RISA-3101).
+ * @param {string | (() => string)} main @param {Record<string, string | undefined>} [env]
+ */
+export const skepticDir = (main, env = process.env) =>
+  env[SKEPTIC_DIR_VAR] || join(typeof main === "function" ? main() : main, ".loops", SKEPTIC_FOLDER);
 
 /**
  * A `## Card` section as read back: the ask's id, its state, the answer the state line

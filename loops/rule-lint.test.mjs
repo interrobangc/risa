@@ -44,6 +44,15 @@ describe("projectLint", () => {
     expect(failures.map((f) => [f.path, f.why])).toEqual([["src/pick.mjs", "line 5: a silent catch"]]);
   });
 
+  it("reports its findings when the project's config already defines a risa plugin (RISA-3034)", async () => {
+    const config = `const risa = { rules: { other: { create: () => ({}) } } };
+export default [{ plugins: { risa }, rules: { "risa/other": "error" } }];
+`;
+    const dir = project({ "src/pick.mjs": SILENT }, config);
+    const failures = await projectLint(dir, { eslintFrom: RISA_ESLINT });
+    expect(failures.map((f) => [f.path, f.why])).toEqual([["src/pick.mjs", "line 4: a silent catch"]]);
+  });
+
   it("runs every rule when the project's ESLint has no ruleFilter option", async () => {
     const dir = project({ "src/pick.mjs": SILENT });
     mkdirSync(join(dir, "node_modules/eslint"), { recursive: true });
@@ -52,7 +61,7 @@ describe("projectLint", () => {
       `exports.ESLint = class {
   constructor(o) { if (o.ruleFilter) throw new Error("Invalid Options:\\n- Unknown options: ruleFilter"); }
   async lintFiles() {
-    return [{ filePath: __dirname + "/../../src/pick.mjs", messages: [{ ruleId: "risa/silent-catch", line: 4, message: "" }] }];
+    return [{ filePath: __dirname + "/../../src/pick.mjs", messages: [{ ruleId: "risa-rules/silent-catch", line: 4, message: "" }] }];
   }
 };
 `,

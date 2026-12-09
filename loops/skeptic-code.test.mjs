@@ -330,6 +330,28 @@ describe("rounds and the brief, in a repo", () => {
     expect(stat(since)).toContain(wave1);
   });
 
+  it("a round-1 brief past a go inlines only the slices merged after it; with no go, every slice since the trunk (RISA-3099)", () => {
+    const merge = (n, file) => {
+      git("checkout", "-q", "-b", `slice/t/${n}`, "merges");
+      commit(file);
+      git("checkout", "-q", "merges");
+      git("merge", "-q", "--no-ff", "-m", `Merge branch 'slice/t/${n}' into prd/t`, `slice/t/${n}`);
+      return git("rev-parse", "HEAD");
+    };
+    git("checkout", "-q", "-b", "merges", wave2);
+    const first = merge(1, "one.txt");
+    const second = merge(2, "two.txt");
+    git("checkout", "-q", "prd/t");
+    const whole = brief(second, 1);
+    expect(whole.out).toContain("## Slice 1: SLICE-ONE-HEADING");
+    expect(whole.out).toContain("## Slice 2: SLICE-TWO-HEADING");
+    code({ tip: first, round: 1, verdict: "go" });
+    const since = brief(second, 1);
+    expect(since.err).toBe("");
+    expect(since.out).toContain("## Slice 2: SLICE-TWO-HEADING");
+    expect(since.out).not.toContain("## Slice 1: SLICE-ONE-HEADING");
+  });
+
   it("round 2's brief carries the earlier round", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");
