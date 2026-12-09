@@ -110,6 +110,11 @@ const wakeUp = await Promise.all([import("../loops/live-backend.mjs"), import(".
 );
 
 /** A store that can't be cloned, fetched for a write, or pushed to. */
+/**
+ * @typedef {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number,
+ *   input?: string }} WriteOpts
+ */
+
 export class StoreError extends Error {
   /** @param {string} message */
   constructor(message) {
@@ -377,7 +382,8 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
    * @param {string[]} files
    * @param {(texts: Record<string, string | null>) => Record<string, EditedText>} edit
    * @param {string | (() => string)} message the commit message
-   * @param {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} [opts]
+   * @param {WriteOpts} [opts] `input`: the caller's own input (a note's text), printed whole
+   *   when a failed write has no edit of its own to keep
    * @returns {string | null}
    */
   const writeFiles = (files, edit, message, opts = {}) => {
@@ -425,7 +431,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
    * Saves a failed write's edit where it can be recovered: each changed file whole, at its
    * store path, in a new folder under storeRoot's UNWRITTEN, with the commit message (and
    * the files it removes) in commit-message.txt. Returns the folder, or null when it
-   * couldn't be saved: then LOG prints each file whole.
+   * couldn't be saved: then LOG prints why (the fs error) and each file whole.
    * @param {{ next: Record<string, EditedText>, changed: string[], text: string }} edit
    * @param {(line: string) => void} log
    */
@@ -448,8 +454,9 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
         `${text.replace(/\n*$/, "\n")}${removed.map((f) => `\nremoves ${f}`).join("")}`,
       );
       return at;
-    } catch {
+    } catch (e) {
       // fallback: a save that fails prints each file whole instead, so the edit is still kept.
+      log(`couldn't save the unwritten edit in ${at}: ${errorText(e)}`);
       for (const file of changed)
         log(next[file] === REMOVE ? `--- ${file}: removed` : `--- ${file}:\n${String(next[file])}`);
       return null;
@@ -464,7 +471,8 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       log = (line) => console.error(line),
       sleep = sleepSync,
       random = Math.random,
-    } = /** @type {{ log?: (line: string) => void, sleep?: (ms: number) => void, random?: () => number }} */ ({}),
+      input,
+    } = /** @type {WriteOpts} */ ({}),
   ) => {
     const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
     const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
@@ -485,29 +493,43 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       if (!changed.length) return null;
       return { next, changed, text: typeof message === "function" ? message() : message };
     };
-    /** The StoreError of a write that failed (WHAT) at git STEP: the edit saved, or printed whole. */
-    const failed = (/** @type {string} */ what) => {
+    /**
+     * The StoreError of a write that failed (WHAT) at git STEP: the edit saved, or printed
+     * whole. With no edit to keep (EDITERROR: it failed on the last fetched copy), the
+     * error says why and the caller's INPUT, when it gave one, is printed whole.
+     */
+    const failed = (/** @type {string} */ what, /** @type {unknown} */ editError = undefined) => {
       const saved = pending && saveUnwritten(pending, log);
-      const kept = !pending
-        ? ""
-        : saved
+      if (!pending && input !== undefined) log(`--- the unwritten input:\n${input}`);
+      const kept = pending
+        ? saved
           ? `; the edit is saved in ${saved} (${pending.changed.join(", ")})`
-          : "; the edit couldn't be saved, so it is printed above";
+          : "; the edit couldn't be saved, so it is printed above"
+        : editError === undefined
+          ? ""
+          : `; the edit failed on the last fetched copy too (${errorText(editError)})${
+              input === undefined ? "" : ", so the input is printed above"
+            }`;
       return new StoreError(`${what} (at git ${step}, in ${dir}); nothing was written${kept}`);
     };
     try {
       for (let tries = 1; tries <= TRIES; tries++) {
         if (!fetch({ sleep })) {
           // Offline before any edit: the edit on the last fetched copy is what to keep.
+          /** @type {unknown} */
+          let editError;
           if (!pending)
             try {
               pending = editOn(tip());
-            } catch {
-              // fallback: an edit that fails on the last fetched copy leaves nothing to keep.
-              pending = null;
+            } catch (e) {
+              // fallback: the edit's error goes into the StoreError, and the caller's input is printed.
+              editError = e;
             }
           step = "fetch";
-          throw failed(`couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}`);
+          throw failed(
+            `couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}`,
+            editError,
+          );
         }
         const base = tip();
         const made = editOn(base);
@@ -718,6 +740,9 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     writeFiles,
   };
 }
+
+/** An error's own text: its message, else itself. */
+const errorText = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
 
 /** A run killed at its timeout: says so, with the wait; else null. */
 const timedOut = (/** @type {unknown} */ e) => {
