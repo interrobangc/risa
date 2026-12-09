@@ -198,7 +198,7 @@ describe("the command", () => {
     expect(empty.lines.join("\n")).toContain("empty pair b -> a");
     const toShared = run(repoWith(MAP, files));
     expect(toShared.code).toBe(0);
-    expect(toShared.lines.join("\n")).not.toContain("shared");
+    expect(toShared.lines.join("\n")).not.toContain("unlisted pair");
   });
 
   it("exits 1 naming the file when the list is missing", () => {
