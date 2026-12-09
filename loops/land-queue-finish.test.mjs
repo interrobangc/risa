@@ -195,7 +195,7 @@ describe("land.sh's quarantine commit in the landing queue", () => {
 ${until(`grep -q "at place 1" "$R/x.out" 2>/dev/null`)}
 sleep 0.5
 [[ -e "$R/at-quarantine.json" ]] && echo "committed too soon"
-node loops/land-queue-cli.mjs leave --id ${head.id}
+node loops/landing/land-queue-cli.ts leave --id ${head.id}
 wait`,
     );
     expect(r.status, out(r)).toBe(0);
@@ -236,14 +236,14 @@ describe("land.sh's hot lane is the first admission's alone", () => {
     const r = drive(
       `(bash loops/land.sh throwaway-x -m "feat(throwaway-x): t (B-1)" --no-review --by-user --hot > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
 ${until(`grep -q "at place 0 (the head)" "$R/x.out" 2>/dev/null`)}
-node loops/land-queue-cli.mjs enter --branch prd/throwaway-o > "$R/o.id" 2> "$R/o.err" &
+node loops/landing/land-queue-cli.ts enter --branch prd/throwaway-o > "$R/o.id" 2> "$R/o.err" &
 ${until(`grep -q "at place 1" "$R/o.err" 2>/dev/null`)}
 node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" prd/throwaway-x
 ${until(`[[ -s "$R/o.id" ]]`)}
 touch "$R/gate-open"
 ${until(`grep -q "at place 1 (head: prd/throwaway-o)" "$R/x.out" 2>/dev/null`)}
 cp "$RISA_LAND_QUEUE_FILE" "$R/rejoined.json"
-node loops/land-queue-cli.mjs leave --id "$(cat "$R/o.id")"
+node loops/landing/land-queue-cli.ts leave --id "$(cat "$R/o.id")"
 wait`,
       { GATE_HOLD: join(root, "gate-open") },
     );

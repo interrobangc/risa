@@ -612,7 +612,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     beforeEach(() => {
       commit(
         {
-          "loops/land-queue-cli.mjs": `if (process.argv[2] === "enter") { process.stderr.write(${JSON.stringify(DOWN("fixture"))} + "\\n"); process.exit(75); }\n`,
+          "loops/landing/land-queue-cli.ts": `if (process.argv[2] === "enter") { process.stderr.write(${JSON.stringify(DOWN("fixture"))} + "\\n"); process.exit(75); }\n`,
         },
         "a queue command that can't reach the hub",
       );
@@ -643,7 +643,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
 ${until(`grep -q "at place 1" "$R/p.out" 2>/dev/null`)}
 sleep 0.5
 git merge-base --is-ancestor plan/throwaway-p dev && echo "merged too soon"
-node loops/land-queue-cli.mjs leave --id ${head.id}
+node loops/landing/land-queue-cli.ts leave --id ${head.id}
 wait`,
     );
     expect(r.status, out(r)).toBe(0);

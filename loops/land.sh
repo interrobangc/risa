@@ -79,7 +79,7 @@
 # branch's own files) requests one fresh run (`ci run <tier> --ref <branch> --wait`)
 # and reads the gate once more; a second refusal stands, a watcher's sync doesn't
 # reset the count, and the report says so. Infra isn't rerun here: the CI wait has.
-# The landing queue (landing-queue; land-queue-cli.mjs, landing/land-queue-wait.ts): live
+# The landing queue (landing-queue; landing/land-queue-cli.ts, landing/land-queue-wait.ts): live
 # wherever the landing check asks the hub (the project's claims are on the hub). After
 # the last refusal that tests nothing (on the PR path, after the PR and Codex's
 # verdict), the landing joins the project's queue (`enter`) and waits to be its head,
@@ -213,9 +213,9 @@ resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_re
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
-queue_cli=$land_here/land-queue-cli.mjs
+queue_cli=$land_here/landing/land-queue-cli.ts
 # queue_keep → at the landing queue's head, a merge that conflicts refuses the landing,
-# which leaves the queue; first its place is kept (land-queue-cli.mjs keep, RISA-2274):
+# which leaves the queue; first its place is kept (landing/land-queue-cli.ts keep, RISA-2274):
 # the next land of the branch within the bound joins ahead of the entries that queued
 # after it first did (behind the head then; the next entry lands meanwhile). Sets
 # queue_kept to the refusal's clause naming it and until when; outside the queue, or
@@ -1506,7 +1506,7 @@ file_splits() {
 }
 
 # queue_enter → with the queue live, join the project's landing queue and wait to be
-# its head (land-queue-cli.mjs enter; its progress on stderr), keeping the entry's id,
+# its head (landing/land-queue-cli.ts enter; its progress on stderr), keeping the entry's id,
 # with a holder in the background renewing it while this process lives; then
 # queue_head. The hub can't answer (exit 75, the fence's line): the landing exits 75,
 # unless --force --by-user, which lands without the queue (queue_skipped, for the
@@ -1538,7 +1538,7 @@ queue_join() {
     echo "$queue_skipped"
   elif ((rc)); then
     refuse_cause=queue
-    die "$branch couldn't join the landing queue (land-queue-cli.mjs enter, exit $rc): nothing landed"
+    die "$branch couldn't join the landing queue (landing/land-queue-cli.ts enter, exit $rc): nothing landed"
   fi
   # One holder an entry: a re-entry that got its entry back keeps it; a new entry (the
   # old one gone) ends the old holder and starts its own.
@@ -1553,7 +1553,7 @@ queue_join() {
   fi
 }
 # queue_place → in the landing queue, whether this landing is still its head
-# (land-queue-cli.mjs place, one renew): not, it sets queue_back to why. The hub
+# (landing/land-queue-cli.ts place, one renew): not, it sets queue_back to why. The hub
 # can't answer: nothing set (commit asks again before the merge).
 queue_place() {
   queue_back=""
