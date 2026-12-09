@@ -6,7 +6,18 @@ import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { NOTE_MAX, OPS, landingSchema } from "./hub-ops.mjs";
-import { LEASE_MS, capMs, join, keepMs, leave, noteText, order, renew, sweep } from "./land-queue.mjs";
+import {
+  KEEP_MINUTES,
+  LEASE_MS,
+  capMs,
+  join,
+  keepMs,
+  leave,
+  noteText,
+  order,
+  renew,
+  sweep,
+} from "./land-queue.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -21,10 +32,10 @@ describe("the queue's rules", () => {
   });
 
   // RISA-2274: how long a landing that left the head on a conflict keeps its place.
-  it("reads the kept place's time from RISA_LAND_QUEUE_KEEP in minutes, else 60", () => {
-    expect(keepMs({})).toBe(60 * MIN);
+  it("reads the kept place's time from RISA_LAND_QUEUE_KEEP in minutes, else KEEP_MINUTES", () => {
+    expect(keepMs({})).toBe(KEEP_MINUTES * MIN);
     expect(keepMs({ RISA_LAND_QUEUE_KEEP: "0.5" })).toBe(0.5 * MIN);
-    expect(keepMs({ RISA_LAND_QUEUE_KEEP: "never" })).toBe(60 * MIN);
+    expect(keepMs({ RISA_LAND_QUEUE_KEEP: "never" })).toBe(KEEP_MINUTES * MIN);
   });
 
   it("orders merging, then hot, then the rest, each by id", () => {
