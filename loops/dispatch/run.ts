@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../run-group.mjs";
 import { configPath, inboxStore, loadConfig } from "../config.mjs";
 import { isMain } from "../is-main.mjs";
+import { isHeadless } from "../headless.mjs";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -233,9 +234,7 @@ export const backlog = (main: string, args: string[]) =>
 
 /** The names of G's headless records (session.sh --headless writes `headless`, RISA-438). */
 export const headlessNames = (g: { records: { name: string; record: Record<string, any> }[] }) =>
-  new Set(
-    g.records.filter((r) => r.record.headless === true || r.record.headless === "true").map((r) => r.name),
-  );
+  new Set(g.records.filter((r) => isHeadless(r.record)).map((r) => r.name));
 
 /**
  * Ends session NAME and says how, for the log line: a headless one (RISA-438) through

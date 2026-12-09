@@ -65,6 +65,47 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   format_cmd=$(side_get commands.format)
   side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
 fi
+# A re-spawned agent (--continue) takes a slice slot as new.sh's starts do (RISA-2912): it
+# claims one on the slice's worktree (a side slice's in the side, counted against the side's
+# main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
+# RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
+# The queue folder is new.sh's. A missing budget module or a reading that fails stops it.
+if [[ -n $continuing ]]; then
+  budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
+  if [[ ! -f $budget_cli ]]; then
+    echo "slice $topic-$n: --continue can't take a slice slot: $budget_cli is missing (reinstall Risa)" >&2
+    exit 1
+  fi
+  sb_queue=${RISA_SLICE_QUEUE-}
+  [[ -n $sb_queue ]] || sb_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
+  sb_max=${RISA_SLICE_WAIT:-1800}
+  [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
+  sb_t0=$(date +%s) sb_said="" sb_state=""
+  while :; do
+    sb_rc=0
+    sb_line=$(node "$budget_cli" --main "${side_main:-$main}" --claim "$wt" --state "$sb_queue") || sb_rc=$?
+    if ((sb_rc != 0)); then
+      echo "slice $topic-$n: --continue couldn't read the slice budget or claim a slot (dispatch/slice-budget.ts exited $sb_rc)" >&2
+      exit 1
+    fi
+    read -r sb_state sb_count sb_budget _ sb_live <<<"$sb_line"
+    [[ $sb_state == full ]] || break
+    sb_waited=$(($(date +%s) - sb_t0))
+    if [[ -z $sb_said ]]; then
+      echo "slice $topic-$n: waiting up to ${sb_max}s for a slice slot ($sb_count of $sb_budget live, held by ${sb_live//,/, }; RISA_SLICE_WAIT) before the --continue prompt…" >&2
+      sb_said=1
+    fi
+    if ((sb_waited >= sb_max)); then
+      echo "slice $topic-$n: gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): the prompt follows anyway" >&2
+      break
+    fi
+    sleep "${RISA_LOAD_POLL:-15}"
+  done
+  [[ -z $sb_said || $sb_state == full ]] ||
+    echo "slice $topic-$n: a slice slot came free after $(($(date +%s) - sb_t0))s ($sb_count of $sb_budget)" >&2
+  [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
+    echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
+fi
 # The slice's section and what it needs from the plan and PRD; empty when the
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
@@ -105,7 +146,7 @@ if [[ $stack == yes ]]; then
   if [[ -n $side_config ]]; then port_env=$(side_get stack.portEnv); else port_env=$(config_get stack.portEnv 2>/dev/null || true); fi
   stack_line="- Your stack's slot and ports are in \`.env.loop\`${port_env:+ and \`$port_env\` (\`WEB_PORT\`)}. \`$prd_cmd serve\` runs your dev server in the background."
 else
-  stack_line="- Your worktree has no Docker stack. \`$prd_cmd check\` still runs everything it needs: integration tests use your own database on the shared test Postgres (created on first use). The dev server and browser checks need a stack: \`$prd_cmd stack up\` adds one and \`$prd_cmd stack down\` removes it when you're done (tell your orchestrator)."
+  stack_line="- Your worktree has no Docker stack. \`$prd_cmd check\` still runs everything it needs: integration tests use your own database on the shared test Postgres (created on first use). The dev server and browser checks need a stack: \`$prd_cmd stack up\` adds one (tell your orchestrator) and your hand-off's read takes it down."
 fi
 # The formatter's line, after the check's, when the config names one.
 format_line=""
@@ -168,10 +209,10 @@ $stack_line Delete any scratch scripts before you commit.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion (your handbook's _Loop rules_).
 - Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`$commit_tail. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (\`$note_cmd\`). Don't claim, land or reassign items; your orchestrator does that.
-- **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
+- **Your hand-off releases your stack:** your orchestrator's read of it takes your stack down, so leave it up; then wait: the orchestrator may send back a failure from the wave's CI run.
 $(report_rule)
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
-- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
+- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; a new hand-off line. Your orchestrator merges it again.
 EOF
 if [[ -n $continuing ]]; then
   section continue

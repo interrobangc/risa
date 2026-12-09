@@ -156,6 +156,7 @@
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
+import { isHeadless } from "./headless.mjs";
 import {
   ARCHIVE_DAYS,
   AskError,
@@ -321,7 +322,7 @@ function askerHeadless(/** @type {string} */ dir, /** @type {string | null} */ s
   if (!name) return false;
   try {
     const record = readRecord(factsPaths(dir).sessionsDir, name);
-    return record?.headless === true || record?.headless === "true";
+    return isHeadless(record);
   } catch {
     return false; // no records folder, or not a session name
   }
@@ -584,7 +585,7 @@ function gatherSessions(dir) {
       kind: record.kind,
       topic: record.topic,
       live: isLive(record, probed(record) ? procOf(record.pid) : null, now),
-      headless: record.headless === true || record.headless === "true",
+      headless: isHeadless(record),
       pid: record.pid,
     }));
   } catch {

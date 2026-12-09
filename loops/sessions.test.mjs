@@ -32,6 +32,7 @@ import {
   pendingPid,
   processLookup,
   processOf,
+  processProbe,
   processesOf,
   readPending,
   readRecord,
@@ -108,6 +109,27 @@ describe("the pure part", () => {
     const found = processesOf([process.pid, gone], now);
     expect(found?.has(gone)).toBe(false);
     expect(found?.get(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
+  });
+
+  // RISA-3045: the one-pid probe and the many-pid read parse a ps row alike.
+  it("reads each ps row the same through processProbe and processesOf", () => {
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    const rows = [
+      { stat: "Ss", etime: "05:07", state: "running", startedMs: now - 307_000 },
+      { stat: "S+", etime: "2-03:04:05", state: "running", startedMs: now - 183_845_000 },
+      { stat: "Z", etime: "00:01", state: "gone" },
+      { stat: "S", etime: "later", state: "unknown" },
+    ];
+    for (const { stat, etime, state, startedMs } of rows) {
+      const probe = processProbe(42, now, () => `${stat} ${etime}\n`);
+      const batch = processesOf([42], now, () => `   42 ${stat} ${etime}\n`);
+      expect([probe.state, batch === null ? "unknown" : batch.has(42) ? "running" : "gone"]).toEqual([
+        state,
+        state,
+      ]);
+      if (probe.state === "running")
+        expect([probe.proc.startedMs, batch?.get(42)?.startedMs]).toEqual([startedMs, startedMs]);
+    }
   });
 
   it("a lookup whose one ps fails probes each pid alone and says so once", () => {
