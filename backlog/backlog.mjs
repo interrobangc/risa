@@ -709,7 +709,7 @@ function commitContents(contents, w, readHead, commits) {
  * @param {(b: import("./format.mjs").Backlog, ctx: WriteContext) => any} change
  * With `inbox.planning` it is storeWrite's.
  * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean,
- *   requarantine?: (b: import("./format.mjs").Backlog) => string | null }} [opts]
+ *   requarantine?: (b: import("./format.mjs").Backlog) => string | null, input?: string }} [opts]
  */
 function write(tool, describe, change, opts = {}) {
   // A queueing command's first run only checks its arguments (queueCommand).
@@ -869,8 +869,9 @@ function checkTrunk() {
  * @param {(b: import("./format.mjs").Backlog, ctx: WriteContext) => any} change
  * `requarantine` (ci-file) works the list out again from the edited backlog, inside the lock.
  * A queued entry's replay (`replaying`) passes its queue number to the hub's write.
+ * `input` (a note's text) is printed whole when the store write fails with no edit to keep.
  * @param {{ lenient?: boolean, afterCommit?: (committed: boolean) => void, trunk?: boolean,
- *   requarantine?: (b: import("./format.mjs").Backlog) => string | null }} opts
+ *   requarantine?: (b: import("./format.mjs").Backlog) => string | null, input?: string }} opts
  */
 function storeWrite(tool, describe, change, opts) {
   const h = /** @type {NonNullable<typeof home>} */ (home);
@@ -930,7 +931,12 @@ function storeWrite(tool, describe, change, opts) {
           };
         },
         message,
-        { inbox: tool === "ingest" || tool === "doctor", queue: replaying?.queue, stopOnSwitch: direct },
+        {
+          inbox: tool === "ingest" || tool === "doctor",
+          queue: replaying?.queue,
+          stopOnSwitch: direct,
+          input: opts.input,
+        },
       );
     } finally {
       hubTexts = null;
@@ -2546,9 +2552,14 @@ function six(cmd, pos, opts, say) {
       const text = pos.slice(n).join(" ");
       if (!text.trim())
         throw new fmt.BacklogError(`usage: note ${fmt.IDS.prefix}n [${fmt.IDS.prefix}n…] <text…>`);
-      write("note", about(list, "note"), (b, c) => {
-        for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
-      });
+      write(
+        "note",
+        about(list, "note"),
+        (b, c) => {
+          for (const id of list) fmt.addNote(target(b, c, id, opts.archived), { text, ...ctx() });
+        },
+        { input: text },
+      );
       return say(`noted ${list.join(", ")}`);
     }
     case "claim": {

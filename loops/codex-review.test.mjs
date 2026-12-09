@@ -564,6 +564,21 @@ describe("a clean verdict carried over dev merges", () => {
       expect(carry(git("rev-parse", "HEAD"))).not.toBeNull();
     });
 
+    // RISA-3115: git failing in the same-code check left the refusal naming only the wrong cause.
+    it("names git's error in the refusal when the same-code check can't compare", () => {
+      git("checkout", "-q", "--orphan", "lone");
+      commit({ "lone.txt": "l\n" }, "unrelated trunk");
+      git("checkout", "-q", "prd/x");
+      const head = commit({ "backlog.md": "- [ ] RISA-1\n" }, "backlog");
+      const why = carryRefusal(repo, "lone", reviewed, head, undefined, {
+        overlap: true,
+        lists: [],
+        skipped: ["backlog.md"],
+      });
+      expect(why).toMatch(new RegExp(`^${head.slice(0, 7)} isn't a merge of lone \\(git couldn't check`));
+      expect(why).toContain("merge-base");
+    });
+
     it("still refuses a merge bringing code from dev past the landing merge", () => {
       expect(carry(landThen({ "other.txt": "dev\n" }))).toBe("the PR has no diff against dev");
     });

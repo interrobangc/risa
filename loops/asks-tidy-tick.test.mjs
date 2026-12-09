@@ -23,6 +23,7 @@ import {
   main,
   ok,
   scripts,
+  sessions,
   setClock,
   setRows,
   useDispatchRepo,
@@ -131,6 +132,51 @@ describe("the tick tidies the asks", () => {
     expect(out).not.toContain("filed ask");
     expect(archived("a1")).toMatchObject({ answer: "hold the topic" });
     expect(dstate().asked).toEqual({});
+  });
+});
+
+describe("the tick's needs-you mark runs on the fallback's relay clock (RISA-3086)", () => {
+  /** A record live by isLive: this test's own pid, started when it did. */
+  const live = (/** @type {string} */ name, /** @type {string} */ kind) => {
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      join(sessions, `${name}.json`),
+      JSON.stringify({
+        kind,
+        topic: kind === "backlog" ? "backlog" : "x",
+        pid: process.pid,
+        started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+      }),
+    );
+  };
+  /** A defaulting go-between question from a live tab asker (never handed over), filed 4 minutes before T0. */
+  const fourMinutesOld = () => {
+    live("backlog", "backlog");
+    live("prd-x", "prd");
+    return createAsk(asks, {
+      kind: "question",
+      topic: "x",
+      text: "Split slice 2 in two?",
+      options: ["split", "keep"],
+      recommended: "keep",
+      defaults: true,
+      session: "prd-x",
+      push: "go-between",
+      now: (T0 - 4 * 60) * 1000,
+    });
+  };
+
+  it("RISA_ASK_RELAY_MIN=3: a 4-minute-old question is marked at the tick", () => {
+    const q = fourMinutesOld();
+    expect(askFile(q.id).needsUser).not.toBe(true);
+    ok(["--once"], { ...KNOBS, RISA_ASK_RELAY_MIN: "3" });
+    expect(askFile(q.id)).toMatchObject({ needsUser: true, needsUserAt: new Date(T0 * 1000).toISOString() });
+  });
+
+  it("unset: the default 10 minutes, so not yet at 4", () => {
+    const q = fourMinutesOld();
+    ok(["--once"], { ...KNOBS, RISA_ASK_RELAY_MIN: "" });
+    expect(askFile(q.id).needsUser).not.toBe(true);
   });
 });
 

@@ -475,10 +475,26 @@ export function listAsks(dir, { all = false } = {}) {
 }
 
 /**
- * Answer a question by an option's number (1-based) or by text; returns the ask.
- * @param {string} dir @param {string} id @param {string} reply @param {{ now?: number }} [opts]
+ * The step that passes a question on to the user, for the caller's role (BY): the coordinator
+ * hands it on (`asks --to-user`), the backlog session relays it (`asks --relayed`); an
+ * unknown caller is told both (RISA-3106).
+ * @param {string} id @param {string | null | undefined} by
  */
-export function answerAsk(dir, id, reply, { now, lockWaitMs, settled } = {}) {
+const relayStep = (id, by) => {
+  const toUser = `${toolCmd.prd} asks --to-user ${id}`;
+  const relayed = `${toolCmd.prd} asks --relayed ${id}`;
+  if (by === "coordinator") return `pass it to the user with ${toUser}`;
+  if (by === "backlog") return `relay it with ${relayed}`;
+  return `pass it to the user with ${toUser} (the coordinator) or relay it with ${relayed} (the backlog session)`;
+};
+
+/**
+ * Answer a question by an option's number (1-based) or by text; returns the ask. BY: the
+ * caller's role ("coordinator", "backlog"), which names the way on in a --settled refusal.
+ * @param {string} dir @param {string} id @param {string} reply
+ * @param {{ now?: number, lockWaitMs?: number, settled?: boolean, by?: string | null }} [opts]
+ */
+export function answerAsk(dir, id, reply, { now, lockWaitMs, settled, by } = {}) {
   const text = String(reply ?? "").trim();
   return storeFor(dir).change(
     id,
@@ -502,7 +518,7 @@ export function answerAsk(dir, id, reply, { now, lockWaitMs, settled } = {}) {
       // mark existed may carry none.
       if (settled && (needsUser(ask) || ask.card === true || ask.defaults === false))
         throw new AskError(
-          `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; relay it with ${toolCmd.prd} asks --relayed ${id}`,
+          `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
         );
       return { ...ask, answer, answeredAt: nowIso(now), ...(settled ? { settled: true } : {}) };
     },
@@ -1039,7 +1055,7 @@ export const relayOverdue = (
 /**
  * The go-between's list: the awaiting questions not yet relayed and not held (heldFor: for
  * the tender, tenderMin minutes; for the coordinator, coordinatorMin), ranked (rankAsks), each
- * with `push` (true only when its urgency is now, a go-between took it with no push yet,
+ * with `needsUser` (its needs-you mark, true or false), `push` (true only when its urgency is now, a go-between took it with no push yet,
  * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
  * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
@@ -1069,7 +1085,12 @@ export function relayPlan(
     .map((a) => {
       const push =
         (a.urgency === "now" || openNotice(a)) && a.push === "go-between" && !a.pushedAt && !active;
-      return { ...a, push, pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null };
+      return {
+        ...a,
+        needsUser: needsUser(a),
+        push,
+        pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null,
+      };
     });
   const reports = ranked
     .filter((a) => a.kind === "report" && isListed(a) && !openNotice(a))
@@ -1094,6 +1115,7 @@ export function formatRelay({ questions, reports }, now = Date.now(), { reports:
       `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}, ${a.urgency ? `blocks ${a.urgency}` : "notice"}${why}, push ${a.push ? "yes" : "no"}`,
     ];
     if (a.defaults) lines[0] += `, ${countdown(a, now)}`;
+    if (needsUser(a)) lines[0] += ", needs you";
     for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
     a.options.forEach((o, i) =>
       lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
@@ -1491,6 +1513,30 @@ export function dismissAsks(dir, ids, { now, lockWaitMs } = {}) {
   return { lines, dismissed };
 }
 
+/** Who decided a decided-for-you ask, from its record (RISA-3094): a skeptic, a triager, or no one. */
+export const decidedHow = (ask) =>
+  ask.defaulted && ask.skeptic?.verdict === "decide"
+    ? "skeptic"
+    : ask.settled && !ask.defaulted
+      ? "triager"
+      : "unanswered";
+
+/** The DECIDED FOR YOU header's reason for each decidedHow. */
+const DECIDED_WHY = {
+  skeptic: "by a skeptic",
+  triager: "settled by a triager",
+  unanswered: "no answer came",
+};
+
+/**
+ * An answered ask's answer, for `asks --show`; "" when formatAsk already says it (one decided
+ * for you, RISA-3094) or it has no answer.
+ */
+export const answeredLine = (ask, now = Date.now()) =>
+  ask.answeredAt && !decidedForYou(ask)
+    ? `\n    → answered "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago`
+    : "";
+
 /**
  * The `asks` listing of asks (as listAsks or rankAsks returns them): open ones, then the
  * defaulted; a ranked question shows its urgency and reasons on its first line (a
@@ -1503,9 +1549,9 @@ export function formatAsks(asks, now = Date.now()) {
   const decided = asks.filter(decidedForYou).map(one);
   const parts = [...open];
   if (decided.length) {
-    const how = asks.some((a) => a.defaulted && a.skeptic?.verdict === "decide")
-      ? "by a skeptic, or no answer came"
-      : "no answer came";
+    const how = [...new Set(asks.filter(decidedForYou).map(decidedHow))]
+      .map((k) => DECIDED_WHY[k])
+      .join(", or ");
     parts.push(
       [`DECIDED FOR YOU (${how}; dismiss each once read: ${toolCmd.prd} asks --done <id>)`, ...decided].join(
         "\n\n",

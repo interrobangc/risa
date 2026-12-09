@@ -286,13 +286,16 @@ export function tick(
         return hubLost(e);
       }
     // The tidy (asks-relay-2): old reports and those on a done topic expire, unlisted asks
-    // move to the archive.
+    // move to the archive, and a question overdue for its relay is marked needs-you, on the
+    // same RISA_ASK_RELAY_MIN clock as the fallback below (RISA-3086).
+    const relayMin = knob(env.RISA_ASK_RELAY_MIN, RELAY_MIN);
     try {
       const { expired, archived } = tidyAsks(p.asks, {
         now,
         doneTopics: doneTopicsFor(p.main, facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
         archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
+        relayMin,
       });
       if (expired.length || archived.length) {
         out(`asks: ${expired.length} reports expired, ${archived.length} archived`);
@@ -305,7 +308,6 @@ export function tick(
     // go-between has gone, from an asker that can't push it, goes back to the dispatcher;
     // the push step sends it.
     try {
-      const relayMin = Number(env.RISA_ASK_RELAY_MIN);
       const due = fallbackPushes(
         listAsks(p.asks),
         {
@@ -318,7 +320,7 @@ export function tick(
           })),
         },
         now,
-        { relayMin: env.RISA_ASK_RELAY_MIN && relayMin >= 0 ? relayMin : RELAY_MIN },
+        { relayMin },
       );
       for (const a of due)
         if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)

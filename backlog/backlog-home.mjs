@@ -264,10 +264,11 @@ export class SwitchFound extends Error {
  *   { backlog?: string | null, archive?: string | null, inbox?: string | null }} Edit
  * @typedef {{ log?: (line: string) => void, env?: Record<string, string | undefined>,
  *   inbox?: boolean, hub?: Hub, queue?: { key: string, n: number, already?: boolean },
- *   sleep?: (ms: number) => void, stopOnSwitch?: boolean }} WriteOpts `queue` (a filing
+ *   sleep?: (ms: number) => void, stopOnSwitch?: boolean, input?: string }} WriteOpts `queue` (a filing
  *   queue's entry, backlog-queue.mjs): the hub stores its number once; a replay it had stored
  *   before sets `queue.already`. `stopOnSwitch`: a switch found on the store's tip throws
- *   SwitchFound, no hub call made
+ *   SwitchFound, no hub call made; `input` (the caller's own text): printed whole when a
+ *   failed store write has no edit to keep (inbox-store.mjs)
  */
 
 /**
