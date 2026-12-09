@@ -585,15 +585,41 @@ export function loadConfig({ path, env = process.env } = {}) {
  * Whether FILE is the config of the project the command runs in (configPath's), not
  * another fleet project's a command reads (a peer, the fleet's queue): only its own
  * config's ignored keys are told; another's are told by its own commands (RISA-3088).
+ * Own means the same repo (its common git dir), so the config of another worktree of
+ * the project's repo, or its main checkout's, is its own too (RISA-3102).
  * @param {string} file @param {Record<string, string | undefined>} env
  */
 function isOwnConfig(file, env) {
   try {
-    return real(configPath(env)) === real(file);
-  } catch {
-    // fallback: no own config found: not the command's own, so quiet
+    const own = configPath(env);
+    if (real(own) === real(file)) return true;
+    const ownRepo = repoOf(own);
+    return ownRepo !== null && ownRepo === repoOf(file);
+  } catch (e) {
+    process.stderr.write(
+      `${file}: could not tell whether it is this project's config (${e instanceof Error ? e.message : e}); its ignored keys go untold\n`,
+    );
     return false;
   }
+}
+
+/**
+ * The common git dir of the repo config FILE is in (a worktree's and its main
+ * checkout's are one), or null outside a checkout: that case is expected. No git call:
+ * the `.git` folder, or a worktree's `.git` file and its gitdir's `commondir`.
+ * @param {string} file
+ * @returns {string | null}
+ */
+function repoOf(file) {
+  const top = checkoutRoot(dirname(file));
+  if (!top) return null;
+  const dotGit = join(top, ".git");
+  if (isDir(dotGit)) return real(dotGit);
+  const line = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"));
+  if (!line?.[1]) throw new Error(`${dotGit}: no gitdir line`);
+  const gitDir = resolve(top, line[1].trim());
+  const common = join(gitDir, "commondir");
+  return real(existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir);
 }
 
 /** The config files already told their ignored keys, so a process says it once each. */
