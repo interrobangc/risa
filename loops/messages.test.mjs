@@ -552,6 +552,15 @@ describe("a wait whose session has ended", () => {
       expect(listMessages(t.box).map((m) => !!m.deliveredAt)).toEqual([true]);
     });
 
+    it("a settings file that isn't JSON is said, and the wait is refused", async () => {
+      const t = inFlight();
+      writeFileSync(join(t.sessions, ".headless", `${who.session}.settings.json`), "{ half");
+      const lines = [];
+      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { warn: (l) => lines.push(l) });
+      expect(live()).toBe(false);
+      expect(lines).toHaveLength(1);
+    });
+
     it("never adopts a record another launch wrote", async () => {
       const t = inFlight();
       const w = t.wait();
