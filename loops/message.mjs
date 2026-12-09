@@ -33,8 +33,8 @@
 // store or on the hub is filed and shows; a pass that can't reach the hub says so on stderr.
 //
 // prd.sh passes --main (the main checkout). The route is routeFor's, a pure decision
-// over the facts the send gathers: this machine's name, the homes file (fetched), the
-// machine config's peers (peers.mjs's with a checkout here, each by its store name, with
+// over the facts the send gathers: this machine's name, the homes file (fetched, unless
+// the last fetched copy sends it to the hub: sendFacts, RISA-2598), the machine config's peers (peers.mjs's with a checkout here, each by its store name, with
 // whether its main checkout has a backlog session record), this checkout's own (its
 // main, whether it has a backlog session record) and the store's project names. A
 // local send writes the peer's main checkout's mailbox, never RISA_MESSAGES_DIR (which
@@ -127,7 +127,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
+import { MARKER_FILE, backendIn, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
 import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -156,7 +156,7 @@ import {
 } from "./messages.mjs";
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
-import { peersOf, storeNameOf } from "./peers.mjs";
+import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
   isLive,
@@ -276,32 +276,69 @@ function storeRepoFor(config, env) {
 const hasBacklog = (/** @type {string} */ main) =>
   readRecords(join(main, ".loops", ".sessions")).some(({ record }) => record?.kind === "backlog");
 
-/** The facts a send routes on, and the store (null: none); ship's notify reads them too. */
-export function gather(main, env) {
+/**
+ * The store's part of a send's facts, from one view of it (inbox-store.mjs view: three git
+ * calls, the fetch first when FETCH): the homes, the store's project names (null: no store)
+ * and whether its `messages` are on the hub (the marker, live-backend.mjs backendIn).
+ * @param {ReturnType<typeof storeFor> | null} store @param {boolean} fetch
+ */
+function storeFacts(store, fetch) {
+  if (!store) return { homes: {}, storeProjects: null, messagesOnHub: false, fetched: fetch };
+  const { texts, files } = store.view([HOMES_FILE, MARKER_FILE], { fetch });
+  const homes = homesOf(texts[HOMES_FILE]);
+  const names = [...new Set([...files.map(stem), ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
+  return {
+    homes,
+    storeProjects: names,
+    messagesOnHub: backendIn(texts[MARKER_FILE], "messages") === "hub",
+    fetched: fetch,
+  };
+}
+
+/**
+ * The facts a send routes on, and the store (null: none). FETCH false reads the store's last
+ * fetched copy (no network); `fetched` says which, and `refetched` gives the facts again from
+ * a fetch. A send reads the last copy first and fetches only when its message doesn't go to
+ * the hub by it (sendFacts; RISA-2598: the fetch was half a send's time).
+ * @param {string} main @param {Record<string, string | undefined>} env
+ * @param {{ fetch?: boolean }} [opts]
+ */
+export function gather(main, env, { fetch = true } = {}) {
   const { config } = loadConfig({ env });
   const self = storeNameOf(config);
   const machine = machineName(env);
   const repo = storeRepoFor(config, env);
   const store = repo ? storeFor(repo, { env }) : null;
-  const homes = store ? homesOf(store.read(HOMES_FILE)) : {};
-  const names = store ? store.files({ fetch: false }).map(stem) : null;
-  const peers = peersOf(main, env).flatMap((p) =>
-    p.main ? [{ name: p.name, main: p.main, inbox: p.store, backlog: hasBacklog(p.main) }] : [],
-  );
-  const storeNames = names && [...new Set([...names, ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
+  const peers = repoPeers(main, env).map((p) => ({
+    name: p.name,
+    main: p.main,
+    inbox: p.store,
+    backlog: hasBacklog(p.main),
+  }));
   const own = { main, backlog: hasBacklog(main) };
   return {
     self,
     config,
     configName: config.name,
     machine,
-    homes,
     peers,
     own,
-    storeProjects: storeNames,
     store,
+    ...storeFacts(store, fetch),
   };
 }
+
+/** FACTS again, their store part from a fetch (gather's). @param {ReturnType<typeof gather>} facts */
+const refetched = (facts) => (facts.fetched ? facts : { ...facts, ...storeFacts(facts.store, true) });
+
+/**
+ * A hub-only act's facts: the last fetched copy when its marker has `messages` on the hub
+ * (a cutover never goes back), else from a fetch. @param {string} main @param {Record<string, string | undefined>} env
+ */
+const hubFacts = (main, env) => {
+  const facts = gather(main, env, { fetch: false });
+  return facts.messagesOnHub ? facts : refetched(facts);
+};
 
 /** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
 const NOT_SESSIONS = new Set(["console", "risa"]);
@@ -493,14 +530,16 @@ function backlogOwned(sessions, env) {
  * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
  */
 function readsHub(project, route, facts, env) {
-  if (route.kind === "store") return !!facts.store && liveBackend(facts.store, "messages") === "hub";
+  if (route.kind === "store") return facts.messagesOnHub;
   if (route.kind !== "local") return false;
   const config =
     project === facts.self
       ? facts.config
       : loadConfig({ path: configIn(route.main) ?? join(route.main, CONFIG_NAME), env }).config;
   const inbox = inboxStore(config);
-  return !!inbox && liveBackend(storeFor(inbox.repo, { env }), "messages") === "hub";
+  if (!inbox) return false;
+  if (inbox.repo === facts.store?.repo) return facts.messagesOnHub;
+  return liveBackend(storeFor(inbox.repo, { env }), "messages") === "hub";
 }
 
 /**
@@ -533,9 +572,7 @@ export function send({
 }) {
   if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
-  const facts = gather(main, env);
-  const project = named === facts.configName ? facts.self : named;
-  const route = routeFor(project, facts);
+  const { facts, project, route, hubBound } = sendFacts(main, named, env);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   if (resolve && to != null && route.kind === "local")
     to = resolveTo(to, {
@@ -553,7 +590,6 @@ export function send({
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
   // store's queue file. The pickup files it by its `session` (a coordinator's or a
   // backlog-owned sender's note to its own project: `backlog`, as toBacklog files it).
-  const hubBound = readsHub(project, route, facts, env);
   if (hubBound) {
     const now = hubOpts.now ?? Date.now();
     const addressed =
@@ -606,6 +642,25 @@ export function send({
     `message: ${facts.self} to ${project}`,
   );
   return `sent to ${project} through the inbox store (home: ${route.home ?? "no home yet"})`;
+}
+
+/**
+ * A send's facts to the project NAMED (its config name read as its store name), its route
+ * and whether it goes to the hub (readsHub). From the store's last fetched copy when that
+ * sends it to the hub, where the homes only name the home in the line printed: the hub
+ * carries it by project and session, whichever machine picks it up. Else (a mailbox file,
+ * the store's queue, a refusal, no copy yet, a cutover the copy predates) from a fetch, as
+ * every send was before (RISA-2598).
+ * @param {string} main @param {string} named @param {Record<string, string | undefined>} env
+ */
+function sendFacts(main, named, env) {
+  const decide = (/** @type {ReturnType<typeof gather>} */ facts) => {
+    const project = named === facts.configName ? facts.self : named;
+    const route = routeFor(project, facts);
+    return { facts, project, route, hubBound: readsHub(project, route, facts, env) };
+  };
+  const cached = decide(gather(main, env, { fetch: false }));
+  return cached.hubBound ? cached : decide(refetched(cached.facts));
 }
 
 /** The marker beside the machine key: the public key the hub was last seen to hold. @param {string} path */
@@ -763,8 +818,8 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
   let line;
   if (m.via === "console") {
-    const facts = gather(main, env);
-    if (!facts.store || liveBackend(facts.store, "messages") !== "hub")
+    const facts = hubFacts(main, env);
+    if (!facts.messagesOnHub)
       throw new MessageError(`not sent: ${beforeCutover("a reply to a console message")}`);
     const now = hubOpts.now ?? Date.now();
     const answer = {
@@ -784,7 +839,7 @@ export function reply({ main, id, text, session = null, env = process.env, ...hu
     // One of the own project's with no sending session: send would file it as a note to the
     // own project (the backlog's folder, from the coordinator: toBacklog), never to its sender
     // (RISA-2624).
-    if (!m.from?.session && project === gather(main, env).self)
+    if (!m.from?.session && project === gather(main, env, { fetch: false }).self)
       throw new MessageError(
         `not sent: ${id} names no sending session; answer it with \`${toolCmd.prd} message ${project} --to <session> "<text>"\``,
       );
@@ -838,9 +893,8 @@ export function sentList({
   stateDir,
   now,
 }) {
-  const facts = gather(main, env);
-  if (!facts.store || liveBackend(facts.store, "messages") !== "hub")
-    throw new MessageError(beforeCutover("--sent"));
+  const facts = hubFacts(main, env);
+  if (!facts.messagesOnHub) throw new MessageError(beforeCutover("--sent"));
   const dir = outbox ?? outboxDir(env);
   const call = hub ?? defaultHub(env);
   const r = viaHub(() => call("messages.sent", { project: facts.self, ...(session ? { session } : {}) }), {
@@ -1005,7 +1059,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   );
   /** @type {ReturnType<typeof gather> | null} */
   let facts = null;
-  const factsNow = () => (facts ??= gather(main, env));
+  const factsNow = () => (facts ??= hubFacts(main, env));
   const claimed = (/** @type {string} */ topic) => {
     const f = factsNow();
     return claimedElsewhere(topic, f.self, f, { env, hub: hubOpts.hub, log: hubOpts.log, now });
@@ -1046,8 +1100,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  if (liveBackend(f.store, "messages") === "hub")
-    return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env })}`;
+  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env })}`;
   const file = storeFileFor(f.self);
   f.store.write(file, (t) => appendQueue(t, message, file), `message: console to ${f.self} for ${signed.to}`);
   return `${queued}: sent to ${f.self} through the inbox store (home: ${home ?? "no home yet"})`;

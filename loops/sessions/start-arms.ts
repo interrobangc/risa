@@ -5,8 +5,8 @@
 // helpers whose answer they read (the planner's model, the captain, the prompt, the inbox
 // keeper's home, the inbox model) run as children, as the arms ran them.
 //
-// The record (loops/arms-plan.test.mjs, sample-project/arm-plan-golden.txt) holds what each
-// starts and prints to what the bash arm did.
+// loops/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
+// helpers run) to what the bash arm did.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

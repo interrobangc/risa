@@ -63,12 +63,16 @@ export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
+/** Risa's checks a project can switch off with `checks.off` (rule-checks.ts --project). */
+export const CHECK_NAMES = Object.freeze(["line-limit", "runtime-deps", "tests-beside", "silent-catch"]);
+
 /** @param {unknown} v */
 const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
 
 /**
- * The value types: what each accepts, as a test and the words an error uses.
- * @type {Record<string, { ok: (v: unknown) => boolean, want: string }>}
+ * The value types: what each accepts, as a test and the words an error uses (`named`:
+ * the error names the value too).
+ * @type {Record<string, { ok: (v: unknown) => boolean, want: string, named?: boolean }>}
  */
 const TYPES = {
   slug: {
@@ -106,6 +110,11 @@ const TYPES = {
     want: "an id prefix (capitals: B, RISA)",
   },
   flag: { ok: (v) => typeof v === "boolean", want: "true or false" },
+  check: {
+    ok: (v) => typeof v === "string" && CHECK_NAMES.includes(v),
+    want: `one of Risa's checks (${CHECK_NAMES.join(", ")})`,
+    named: true,
+  },
   count: { ok: (v) => Number.isInteger(v) && Number(v) > 0, want: "a whole number above 0" },
   version: {
     ok: (v) => typeof v === "string" && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v),
@@ -223,6 +232,8 @@ export const SHAPE = [
   // The line limit for a code file (lineLimit below; 600 when unset): lines:check fails a new
   // file over it and warns on one a change pushes past it.
   ["checks.lineLimit", "count?"],
+  // Risa's checks the project switches off (CHECK_NAMES): rule-checks.ts --project skips each.
+  ["checks.off", "check[]?"],
   // The env file a stack keeps the dev server's port in (WEB_PORT), which the slice prompt names.
   ["stack.portEnv", "path?"],
   // A worktree's check build (a production build the browser checks run on), which
@@ -364,7 +375,10 @@ export function configProblems(raw) {
         problems.push(`${key}: must be a list of at least one: ${type.want}`);
       else {
         value.forEach((v, i) => {
-          if (!type.ok(v)) problems.push(`${key}.${i}: must be ${type.want}`);
+          if (!type.ok(v))
+            problems.push(
+              `${key}.${i}: must be ${type.want}${type.named ? `, not ${JSON.stringify(v)}` : ""}`,
+            );
         });
         if (new Set(value).size !== value.length) problems.push(`${key}: lists a value twice`);
       }

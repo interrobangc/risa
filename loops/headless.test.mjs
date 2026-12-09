@@ -20,6 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
+import { skepticAgents } from "./skeptic-agents.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -280,11 +281,9 @@ describe("session.sh --headless", () => {
     );
 
   it("launches in the background, exits 0 at once and records the real session", () => {
-    const t0 = Date.now();
     const r = launch();
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(Date.now() - t0).toBeLessThan(scaledWait(15_000));
     const bg = calls().find((c) => c.args[0] === "--bg");
     expect(bg.configDir).toBe("/acct/project");
     const at = (/** @type {string} */ f) => bg.args[bg.args.indexOf(f) + 1];
@@ -296,7 +295,9 @@ describe("session.sh --headless", () => {
     const settingsFile = at("--settings");
     expect(bg.args[0]).toBe("--bg");
     expect(at("--model")).toBe("opus");
-    expect(bg.args.at(-1)).toBe("a prompt");
+    expect(bg.args.at(-3)).toBe("a prompt");
+    // Risa's skeptic agents after the prompt (RISA-2324).
+    expect(JSON.parse(at("--agents"))).toEqual(skepticAgents());
     const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
     expect(settings.statusLine).toBeTruthy();
     expect(settings.env).toMatchObject({

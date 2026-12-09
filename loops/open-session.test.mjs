@@ -1024,12 +1024,11 @@ describe("the opened session's start (RISA-1470)", () => {
 
   it("a tab that starts the session is reported opened at once, one tab", () => {
     try {
-      const t0 = Date.now();
       const r = open(["auto", "--background"], { FAKE_STARTS: "prd-auto", FAKE_SESSIONS: sessions() });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
+      expect(r.stderr).not.toMatch(/didn't start/);
       expect(calls().match(/^osascript /gm)).toHaveLength(1);
-      expect(Date.now() - t0).toBeLessThan(10_000);
     } finally {
       killStarted();
     }
@@ -1038,7 +1037,8 @@ describe("the opened session's start (RISA-1470)", () => {
   it("a tab whose session.sh is still starting (its start claim) gets no second tab, and a reopen meanwhile is refused (RISA-1961)", () => {
     const wrapper = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
     try {
-      const t0 = Date.now();
+      // The claim never becomes a session (the wrapper only sleeps): a wait for its start
+      // would end in a failure after 20s, so exit 0 is the open taking the claim at once.
       const r = open(["auto", "--background"], {
         RISA_OPEN_START_WAIT: "20",
         FAKE_CLAIMS: "prd-auto",
@@ -1048,7 +1048,6 @@ describe("the opened session's start (RISA-1470)", () => {
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toMatch(/Opened prd-auto in a new background iTerm2 tab/);
       expect(calls().match(/^osascript /gm)).toHaveLength(1);
-      expect(Date.now() - t0).toBeLessThan(10_000);
       const again = open(["auto", "--background"], { RISA_OPEN_START_WAIT: "20" });
       expect(again.status).toBe(1);
       expect(again.stderr).toMatch(
@@ -1262,10 +1261,11 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     expect(died.stderr).toMatch(/ended at once \(exit 3\)/);
     rmSync(sessions(), { recursive: true, force: true });
     killTabs();
-    const t0 = Date.now();
-    const claimed = openX("0 5 live", { env: { RISA_OPEN_START_WAIT: "20" } });
+    // The claim outlasts the start wait: an open that waited for the live record fails.
+    const claimed = openX("0 60 live", { env: { RISA_OPEN_START_WAIT: "20" } });
     expect(claimed.status, claimed.stderr).toBe(0);
-    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(existsSync(join(sessions(), "x.pending"))).toBe(true);
+    expect(existsSync(join(sessions(), "x.json"))).toBe(false);
   });
 
   it("a launcher that ran beside a session already live under the name is refused at its wait's end, never spinning", () => {

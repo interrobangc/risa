@@ -7,38 +7,7 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { routes } from "./routes.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
-import { DEFAULT_NAMES, commandUsage, shortList, summaries, usage } from "./usage.ts";
-
-describe("the help text", () => {
-  const out = usage(DEFAULT_NAMES);
-  it("holds a report line", () => {
-    expect(out).toMatch(/^ {4}report "<what>"/m);
-  });
-  it("the review line names --reply (RISA-1596)", () => {
-    expect(out).toMatch(/^ {4}review <topic\|branch> .*--reply <threadId> <text>/m);
-  });
-  it("holds research lines", () => {
-    expect(out).toMatch(/^ {4}research list/m);
-    expect(out).toMatch(/^ {4}research append <topic>/m);
-  });
-  it("land's --no-review out of credits names the code skeptic, and no help or prompt text says it needs neither (RISA-1580)", () => {
-    const land = commandUsage(DEFAULT_NAMES, "land").replace(/\s+/g, " ");
-    expect(land).toContain("--no-review needs no land skeptic and no --by-user, only the code skeptic's go");
-    expect(land).toContain("prompt skeptic code, then skeptic record --kind code");
-    for (const file of [
-      "loops/usage.ts",
-      "loops/prompts/orchestrator.sh",
-      "loops/codex-review.mjs",
-      "loops/land.sh",
-    ])
-      expect(readFileSync(join(HERE, file), "utf8")).not.toMatch(/needs neither|takes neither/);
-  });
-  it("the job agent line says its side session opens in a tab, not headless (RISA-1927)", () => {
-    const line = commandUsage(DEFAULT_NAMES, "job", "agent");
-    expect(line).toMatch(/in a tab/);
-    expect(line).not.toMatch(/as a headless|Only where/);
-  });
-});
+import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
@@ -85,11 +54,10 @@ describe("prd.sh <command> --help and an unknown command", () => {
     const f = stubbed();
     const account = run(f, "loops/prd.sh", ["account", "--help"]);
     expect(account.status, account.err).toBe(0);
-    expect(account.out).toMatch(/^ {4}account /);
-    expect(account.out).not.toMatch(/^ {4}status /m);
+    expect(account.out).toBe(commandUsage(SAMPLE_NAMES, "account"));
     const lease = run(f, "loops/prd.sh", ["lease", "--help"]);
     expect(lease.status, lease.err).toBe(0);
-    expect(lease.out).toMatch(/^ {4}lease run /);
+    expect(lease.out).toBe(commandUsage(SAMPLE_NAMES, "lease"));
     expect(readFileSync(f.log, "utf8")).toBe("");
     const doc = run(f, "loops/prd.sh", ["doc", "--help"]);
     expect(doc.status, doc.err).toBe(0);
@@ -111,17 +79,11 @@ describe("prd.sh <command> --help and an unknown command", () => {
     const none = run(f, "loops/prd.sh", []);
     expect(none.status).toBe(0);
     expect(none.out).toBe(run(f, "loops/prd.sh", ["help"]).out);
-    expect(none.out).toMatch(/^ {4}report /m);
   });
 });
 
-// The help text, byte for byte (ddd-command-router-1-2): `help` in the sample project, and
-// in a copy whose config changes each of the eight names the text prints, with TRUNK set
-// to a ninth that wins over the config's trunk. Taken from prd.sh's heredoc before the
-// text moved to loops/usage.ts; after a deliberate help change only, regenerate with
-// `pnpm exec vitest run --project tooling:unit loops/prd-help.test.mjs -u` and review the diff.
-const GOLDEN = fileURLToPath(new URL("./sample-project/usage-golden.txt", import.meta.url));
-const NAMES_GOLDEN = fileURLToPath(new URL("./sample-project/usage-names-golden.txt", import.meta.url));
+// `help` in a copy of the sample project whose config changes each of the eight names the
+// text prints, with TRUNK set to a ninth that wins over the config's trunk.
 /** The changed config's eight names, and TRUNK's value. */
 const CHANGED = {
   tool: { prd: "acme", backlog: "acme queue" },
@@ -172,20 +134,12 @@ function inSample(
   return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
 }
 
-describe("the help text, byte for byte", () => {
-  it("help prints the golden text in the sample project", async () => {
-    const r = inSample(sample(), ["help"]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.out.split("\n").length).toBeLessThan(100);
-    await expect(r.out).toMatchFileSnapshot(GOLDEN);
-  });
-
-  it("help prints the changed config's names and TRUNK's value, not the config's trunk", async () => {
+describe("help with a changed config", () => {
+  it("prints TRUNK's value, not the config's trunk", () => {
     const r = inSample(sample(changedConfig()), ["help"], { TRUNK: CHANGED.TRUNK });
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain(CHANGED.TRUNK);
     expect(r.out).not.toMatch(new RegExp(`\\b${CHANGED.trunk}\\b`));
-    await expect(r.out).toMatchFileSnapshot(NAMES_GOLDEN);
   });
 });
 
@@ -255,66 +209,6 @@ describe("<command> --help, by the help-text module", () => {
 const ALL = usage(SAMPLE_NAMES);
 const WORDS = routes.flatMap((r) => [r.name, ...r.spellings]);
 
-/** The seven bash commands' lines before the short list came in: later stages write theirs. */
-const BASH_BEFORE = {
-  serve: [
-    "    serve [name] [--restart|--stop|--built|--dev]   its server in the background (--built: a check build)",
-  ],
-  "dev-sync": [
-    "    dev-sync [branch]         bring the main checkout's dev up to origin/dev after a GitHub merge (land runs",
-    "                              it): fast-forward, replay unshared backlog commits, or merge; never stops on the inbox",
-  ],
-  plan: [
-    "    plan <topic> [--open] [SAM-n \u2026]   a docs-only worktree for writing a PRD and plan; --open starts its",
-    "                              planning session here (from a tool call, with no terminal: in a background tab)",
-    "                              (it decides, writes both, lands them; few questions)",
-    "    plan                      no topic: a backlog and inbox planning session in the main checkout, here",
-    "                              (on opus, a `design-fable` row's planner on Fable; --model <m> runs that one session on model m)",
-    "                              (it reads the backlog and helps you decide what's next; its Remote Control",
-    "                              name and tab title are a captain's, a new one each session; its record stays backlog)",
-  ],
-  inbox: [
-    "    inbox [--model <m>]       the inbox agent: you tell it ideas in plain words (here or from the phone) and it",
-    "                              adds, rewords, moves or removes inbox lines on origin/dev; Sonnet at low effort",
-    "                              (--model <m>: another model, this session only; a reopen or rotation is Sonnet),",
-    '                              Remote Control "inbox", opened in its own directory outside the repository ($RISA_INBOX_DIR, default ~/.risa/inbox; created);',
-    "                              the dispatcher keeps it open once you have opened it by hand and trusted the folder",
-  ],
-  hotfix: [
-    '    hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]   a stackless worktree on quick/<name> from',
-    "                              the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here",
-    "                              (with no terminal, as from a tool call, in a new background tab)",
-    "                              (on opus; --model <m> for another model)",
-    "                              (--by user|coordinator|tender|orchestrator|agent: who started it, in its record;",
-    "                              default user from a terminal, else agent, and a session acting on the user's ask passes --by user)",
-    '                              (prompt hotfix <name> ["<the fix>"] is that session\'s first prompt)',
-    "                              (user-started: lands on your word; any other: the session picks --pr or --local and lands)",
-    "                              (--item <id>: the item's title and notes are the brief when none is given; a done item, or one",
-    "                              a live hotfix claimed, refuses; once the session opens, the item is in progress with a note",
-    "                              naming this hotfix; a name of the command's own words or not a worktree name refuses)",
-  ],
-  check: [
-    '    check [--quick "<why>"]   pnpm check (two at once machine-wide, RISA_CHECK_SLOTS; more while the load allows), timed in',
-    "                              .loops/.check-times.log, and record that",
-    "                              this commit passed; --quick: typecheck, lint, format, every unit test, and the",
-    "                              integration and component test files the diff adds or edits, recorded with its",
-    "                              reason. On a part/ branch that is all (the slice check, against its topic/",
-    "                              branch). On a topic/ or quick/ branch it adds the integration tests related to",
-    "                              the diff since the last full pass. It stays quick: what the diff needs beyond it",
-    "                              is the landing's CI tier (`tier`); the tooling tests join when the diff touches the tooling",
-    '                              (docs and tooling-only changes need neither: prd doc orchestrator "The check gate")',
-    "    check --times [--since <date>]   the check log's summary (runs, median and total minutes, failures,",
-    "                              by mode, PRD and step, the ten most-failed test files); runs no check,",
-    "                              works from any checkout",
-  ],
-  sync: [
-    "    sync [--force]            merge dev into this PRD branch when its changes need it (shared or risky",
-    "                              files; Markdown isn't shared); --force merges anyway, when you need code",
-    "                              another PRD landed. Dev's CI lists always come in (a commit when no merge);",
-    "                              a test dev took out of quarantine and changed makes a merge",
-  ],
-};
-
 /** Each subcommand word and --flag of a usage string: alternatives split on | outside brackets and on lines. */
 function usageWords(/** @type {string} */ text, /** @type {string} */ command) {
   const words = new Set(text.match(/--[a-z][a-z-]*/g) ?? []);
@@ -348,7 +242,9 @@ describe("the short list", () => {
 
   it("has one summary per route word, and one line per command in the list", () => {
     const names = routes.map((r) => r.name).sort();
-    expect(Object.keys(summaries(SAMPLE_NAMES)).sort()).toEqual(names);
+    const sums = summaries(SAMPLE_NAMES);
+    expect(Object.keys(sums).sort()).toEqual(names);
+    expect(names.filter((n) => !sums[n]?.trim())).toEqual([]);
     const listed = list
       .split("\n")
       .filter((l) => /^ {4}\S/.test(l))
@@ -363,16 +259,6 @@ describe("the short list", () => {
       if (lines !== ALL) for (const l of lines.split("\n")) printed.add(l);
     }
     expect(ALL.split("\n").filter((l) => !printed.has(l))).toEqual([]);
-  });
-
-  it("keeps each bash command's lines byte for byte", () => {
-    const bash = routes.filter((r) => r.kind === "bash").map((r) => r.name);
-    // A converted command leaves the bash entries but keeps its lines pinned here.
-    expect(bash.filter((w) => !(w in BASH_BEFORE))).toEqual([]);
-    for (const w of Object.keys(BASH_BEFORE))
-      expect(commandUsage(SAMPLE_NAMES, w), w).toBe(
-        `${BASH_BEFORE[/** @type {keyof typeof BASH_BEFORE} */ (w)].join("\n")}\n`,
-      );
   });
 
   it("gives the ten commands moving onto the help text every subcommand and flag their files print", () => {

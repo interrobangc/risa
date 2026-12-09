@@ -56,7 +56,11 @@
 #
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.mjs permission-mode, default
-# auto); --headless --resume adds none (its saved options keep the mode).
+# auto); --headless --resume adds none (its saved options keep the mode). And it is
+# given --agents, Risa's skeptic agents (skeptic-agents.ts, RISA-2324), after the
+# prompt unless the args carry their own, once the real claude's --version passed the
+# minimum (a stand-in, RISA_CLAUDE_BIN, skips that, the trace saying so);
+# --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).
 #
 # Each start step before claude's exec (lib.sh, the permission mode, the session
 # id, the release, the names, the host's claude-session, the record) writes its
@@ -315,6 +319,45 @@ if ! $resume; then
   fi
 fi
 
+# Risa's skeptic agents (skeptic-agents.ts, RISA-2324), defined at each launch: first the
+# real claude's version against the minimum their definitions need, a claude too old (or
+# one whose version can't be read) stopping the start; a stand-in (RISA_CLAUDE_BIN: tests, a
+# wrapper) skips that, the trace saying so. Then the definitions as JSON, given as
+# --agents after the prompt (below, once the record's command is taken) unless the args
+# carry their own. Not for --headless --resume: its saved options keep the launch's, and
+# any flag on that resume starts a copy without them (headless.mjs).
+# Node is told the .ts module's kind is no news: a copied loops/ (a test's fixture) may sit
+# under a package.json naming no type, and the warning would reach the session's stderr.
+agents_json="" skeptic_agents=(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/skeptic-agents.ts")
+if ! $resume; then
+  if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
+    start_line "claude-version skipped: RISA_CLAUDE_BIN ($claude_bin) is a stand-in"
+  else
+    claude_version() {
+      local line
+      line=$("$claude_bin" --version 2>&1) || { echo "$claude_bin --version failed: $line" >&2; return 1; }
+      "${skeptic_agents[@]}" version "$line"
+    }
+    rc=0
+    bounded claude-version "not starting" claude_version || rc=$?
+    ((rc != 124)) || exit 1
+    ((rc == 0)) || die "session.sh: not starting $name: its Claude Code failed the version check (the line above)"
+    start_step claude-version
+  fi
+  given_agents=false
+  for a in "$@"; do
+    case $a in --agents | --agents=*) given_agents=true; break ;; esac
+  done
+  if ! $given_agents; then
+    rc=0
+    bounded agents "not starting" "${skeptic_agents[@]}" json || rc=$?
+    ((rc != 124)) || exit 1
+    ((rc == 0)) || die "session.sh: Risa's skeptic agents didn't load"
+    agents_json=$bounded_out
+    start_step agents
+  fi
+fi
+
 # The command as a line, each long argument (the prompt) cut short.
 command=$claude_bin
 if $headless; then command+=" --bg"; fi
@@ -322,6 +365,8 @@ for a in "$@"; do
   ((${#a} > 120)) && a="${a:0:117}..."
   command+=" $(printf %q "$a")"
 done
+# The agents go after the prompt, and out of the command line: each launch builds its own.
+[[ -z $agents_json ]] || set -- "$@" --agents "$agents_json"
 
 # The model claude was given, kept so a reopen or rotation uses the same one.
 model="" prev=""

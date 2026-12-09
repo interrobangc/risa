@@ -23,6 +23,7 @@ import { label, personaFor, poolOf, shortLabel } from "./flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "./dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./sessions/session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
+import { skepticAgents } from "./skeptic-agents.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
@@ -96,7 +97,7 @@ describe("session.sh names the session for the outside", () => {
     const r = wrap("backlog", ["--remote-control", "Janeway", "a prompt"], { RISA_TAB_TITLE: "always" });
     expect(after(r.args, "--remote-control")).toBe(shown);
     expect(after(r.args, "--name")).toBe(shown);
-    expect(r.args.at(-1)).toBe("a prompt");
+    expect(r.args.at(-3)).toBe("a prompt");
     expect(r.stdout).toContain(`\x1b]0;${shown}\x07`);
     expect(record("backlog")).toMatchObject({ kind: "backlog", remote: "Janeway" });
   });
@@ -177,6 +178,8 @@ describe("session.sh names the session for the outside", () => {
       "--name",
       `hotfix-trim (${PROJECT})`,
       "x",
+      "--agents",
+      JSON.stringify(skepticAgents()),
     ]);
     expect(
       displayName({ name: "backlog", kind: "backlog", remote: `backlog (${PROJECT})`, project: PROJECT }),
@@ -194,7 +197,7 @@ describe("session.sh names the session for the outside", () => {
 
   it("no --remote-control: neither name is added", () => {
     const r = wrap("prd-t", ["--model", "sonnet", "x"]);
-    expect(r.args.slice(-3)).toEqual(["--model", "sonnet", "x"]);
+    expect(r.args.slice(-5, -2)).toEqual(["--model", "sonnet", "x"]);
     expect(r.args).not.toContain("--name");
     expect(record("prd-t").remote).toBeUndefined();
   });

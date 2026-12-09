@@ -184,10 +184,9 @@ describe("the CLI", () => {
   });
 
   it("stops work that outlasts --timeout, exiting 1 and leaving none of its group", async () => {
-    const started = Date.now();
     const r = cli(["drop", "backlog", "--timeout", "1"], { env: { ...envA, RISA_BRIEF_HOME_STALL: "1" } });
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(2500);
+    expect(r.stderr).toMatch(/took over 1s; stopped it/);
     const pgid = Number(/process group (\d+)/.exec(r.stderr)?.[1]);
     expect(pgid).toBeGreaterThan(0);
     // The group's last members are reaped a moment after the kill.
