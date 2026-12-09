@@ -13,7 +13,17 @@ import {
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../config-fixture.mjs";
-import { recordRedo, redoCount, redoModel, redoPath, RedoRefusal, sonnetTokens } from "./slice-redo.ts";
+import {
+  codeBlockerBrief,
+  recordRedo,
+  redoBriefPath,
+  redoCount,
+  redoModel,
+  redoPath,
+  RedoRefusal,
+  sonnetTokens,
+} from "./slice-redo.ts";
+import { recordVerdict } from "../skeptics.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-limits.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
@@ -21,6 +31,20 @@ import { runGroup, tempDir } from "../test-temp.mjs";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
+
+const TIP = "a".repeat(40);
+
+/** A code review with blockers for topic t, recorded in DIR. */
+const recordBlockers = (/** @type {string} */ dir, /** @type {any[]} */ findings) =>
+  recordVerdict(dir, {
+    kind: "code",
+    verdict: "blockers",
+    why: "the rerun reapplies the bug",
+    topic: "t",
+    tip: TIP,
+    round: 1,
+    findings,
+  });
 
 describe("the rerun log", () => {
   it("records a rerun once per slice, answers opus for it, and counts lines", async () => {
@@ -50,6 +74,29 @@ describe("the rerun log", () => {
     } finally {
       err.mockRestore();
     }
+  });
+
+  it("a code-blocker brief carries the latest blockers review's findings for its slice, and refuses with none", async () => {
+    const main = tempDir("slice-redo-brief-");
+    const env = { RISA_SKEPTIC_DIR: join(main, "skeptic") };
+    await expect(codeBlockerBrief(main, "t", 3, env)).rejects.toThrow(RedoRefusal);
+    recordBlockers(env.RISA_SKEPTIC_DIR, [
+      { level: "blocker", where: "old.ts:1", slice: 3, what: "an older review's blocker" },
+    ]);
+    const review = recordBlockers(env.RISA_SKEPTIC_DIR, [
+      { level: "blocker", where: "loops/a.ts:3", slice: 3, what: "the lock is taken twice" },
+      { level: "follow-up", where: "loops/a.ts:9", slice: 3, what: "the retry never ends" },
+      { level: "blocker", where: "loops/b.ts:4", slice: 4, what: "slice four's own fault" },
+    ]);
+    const { id, text } = await codeBlockerBrief(main, "t", 3, env);
+    expect(id).toBe(review.id);
+    expect(text).toContain(review.id);
+    expect(text).toContain("the lock is taken twice");
+    expect(text).toContain("the retry never ends");
+    expect(text).not.toContain("slice four's own fault");
+    expect(text).not.toContain("an older review's blocker");
+    // A slice no finding names has nothing to fix: refused.
+    await expect(codeBlockerBrief(main, "t", 5, env)).rejects.toThrow(RedoRefusal);
   });
 
   it("a line's tokens sum only the Sonnet rows assigned to that slice", () => {
@@ -106,8 +153,12 @@ describe("slice-session.ts redo", () => {
     if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
-  const launcher = (/** @type {string[]} */ args) => {
-    const r = runGroup("node", [LAUNCHER, ...args], { cwd: main, env, encoding: "utf8" });
+  const launcher = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ over = {}) => {
+    const r = runGroup("node", [LAUNCHER, ...args], {
+      cwd: main,
+      env: { ...env, ...over },
+      encoding: "utf8",
+    });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   const modelOf = (/** @type {string} */ n) =>
@@ -143,6 +194,7 @@ describe("slice-session.ts redo", () => {
       RISA_CLAUDE_PROJECTS: join(root, "projects"),
       RISA_CLAUDE_BIN: stub,
       STUB_CALLS: calls,
+      RISA_SKEPTIC_DIR: join(root, "skeptic"),
     };
     for (const k of ["RISA_CONFIG_FOUND", "CLAUDE_CONFIG_DIR"]) delete env[k];
     git(root, "init", "-q", "-b", "dev", main);
@@ -164,6 +216,10 @@ describe("slice-session.ts redo", () => {
     writeFileSync(join(prdDir, "plans/t-plan.md"), PLAN);
     git(prdDir, "add", ".");
     git(prdDir, "commit", "-q", "-m", "docs(t): plan");
+    recordBlockers(/** @type {string} */ (env.RISA_SKEPTIC_DIR), [
+      { level: "blocker", where: "four.txt:1", slice: 4, what: "four is wrong" },
+      { level: "blocker", where: "five.txt:1", slice: 5, what: "five is wrong" },
+    ]);
   });
 
   it("on a sonnet slice keeps its work under the tag, removes worktree and branch, and modelOf turns opus", () => {
@@ -204,8 +260,20 @@ describe("slice-session.ts redo", () => {
     git(wt, "commit", "-q", "-am", "fix(t): four");
     git(prdDir, "merge", "-q", "--no-ff", "-m", "fix(t): four fixed (slice 4, RISA-1)", "slice/t/4");
     const before = git(prdDir, "rev-parse", "HEAD");
+    // No blockers recorded: the code-blocker rerun refuses and changes nothing.
+    const kept = refs();
+    const none = launcher(["redo", "t", "4", "code-blocker"], { RISA_SKEPTIC_DIR: join(main, "no-skeptic") });
+    expect(none.status, none.out).toBe(1);
+    expect(none.out).toMatch(/no code review with blockers/);
+    expect(refs()).toBe(kept);
+    expect(git(prdDir, "rev-parse", "HEAD")).toBe(before);
+    expect(redoModel(main, "t", 4, env)).toBeNull();
     const r = launcher(["redo", "t", "4", "code-blocker"]);
     expect(r.status, r.out).toBe(0);
+    // The rerun's brief: slice 4's blockers, which its fresh start leads with.
+    const brief = readFileSync(redoBriefPath(main, "t", 4, env), "utf8");
+    expect(brief).toContain("four is wrong");
+    expect(brief).not.toContain("five is wrong");
     expect(git(main, "rev-list", `${before}..prd/t`).split("\n")).toHaveLength(1);
     expect(git(main, "log", "-1", "--format=%s", "prd/t")).toBe("revert(t): slice 4 reruns on opus");
     expect(existsSync(join(prdDir, "four.txt"))).toBe(false);
