@@ -59,7 +59,7 @@ import {
   untold,
   waitMessage,
   declare,
-} from "../job-watch-rules.mjs";
+} from "./job-watch-rules.mjs";
 import { backlogMailbox, createMessage, listMessages, mailboxDir, sessionMailbox } from "../messages.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 

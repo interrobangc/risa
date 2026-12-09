@@ -80,7 +80,7 @@ import {
   writeRecord,
 } from "./job.mjs";
 import { stopLostAgent, workAlive } from "./job-agent.mjs";
-import { resultOf, untold } from "./job-watch-rules.mjs";
+import { resultOf, untold } from "./dispatch/job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The signal cut-off's file in the jobs dir: only a failed job ended after it signals. */
