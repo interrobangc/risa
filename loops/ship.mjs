@@ -41,7 +41,7 @@
 //   previousTag(tags, version)   pure: the highest v<x> tag below v<version>, or null
 //   noticeText(name, version, items)   pure: the message a waiting project gets
 //   recordPhase(version, opts)   the built-in record phase (chore-automation): with a
-//                                v<version> tag, the release's hub record (releases.mjs
+//                                v<version> tag, the release's hub record (landing/releases.ts
 //                                putRelease: the ids in the commit subjects since the
 //                                previous tag; none: the whole history), then one message
 //                                (message.mjs send) to each project an item's `notify`
@@ -92,7 +92,7 @@ import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "./config.mjs";
 import { startHook } from "./hooks.mjs";
 import { isMain } from "./is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
-import { itemsBetween, notices, putRelease } from "./releases.mjs";
+import { itemsBetween, notices, putRelease } from "./landing/releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./landing/ship-ci-wait.ts";
 import { STARTERS, starterProblem } from "./ship-starter.mjs";
 

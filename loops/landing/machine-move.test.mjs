@@ -1,12 +1,12 @@
-// The machine move (machine-move.mjs): when the link moves, the step against a temp releases
+// The machine move (machine-move.ts): when the link moves, the step against a temp releases
 // folder and link, the machine-wide lock and state, and the lock's takeover race. Fictional
 // versions; never this machine's link, releases folder or hub.
 import { existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { machineBusy } from "./machine-busy.mjs";
-import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { machineBusy } from "../machine-busy.mjs";
+import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.ts";
+import { testTempDir } from "../test-temp.mjs";
 
 const HOUR = 3_600_000;
 const T0 = 1_900_000_000_000; // a fictional "now", in ms

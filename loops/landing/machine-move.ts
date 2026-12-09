@@ -32,19 +32,20 @@
 // Off: `"followReleases": false` in the machine config, `RISA_MOVE=off` for one process; a
 // dry run (the tick doesn't call it) or no hub configured does nothing.
 //
-//   node machine-move.mjs run <releases> <version> <token> <risa>   (the job; exits as the install)
+//   node machine-move.ts run <releases> <version> <token> <risa>   (the job; exits as the install)
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hubConfigured } from "./store/hub-outage.ts";
-import { isMain } from "./is-main.mjs";
-import { start as startJob } from "./job.mjs";
-import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.mjs";
-import { machineBusy } from "./machine-busy.mjs";
-import { loadMachineConfig } from "./machine.mjs";
-import { listReleases, newestRelease } from "./releases.mjs";
-import { signalReport } from "./signal.mjs";
+import { hubConfigured } from "../store/hub-outage.ts";
+import { isMain } from "../is-main.mjs";
+import { start as startJob } from "../job.mjs";
+import { binLink, compareVersions, linkedVersion, releasesDir } from "../link-check.mjs";
+import { machineBusy } from "../machine-busy.mjs";
+import { loadMachineConfig } from "../machine.mjs";
+import { listReleases, newestRelease } from "./releases.ts";
+import type { Release } from "./releases.ts";
+import { signalReport } from "../signal.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -59,26 +60,38 @@ export const SIGNAL_AT = 3;
 /** The install's exit on a busy machine: the move is put off. */
 export const PUT_OFF_EXIT = 75;
 
-/**
- * @typedef {{ version: string, attempts: number, at: number, failures: number, putOff?: boolean }} MoveState
- */
+export type MoveState = { version: string; attempts: number; at: number; failures: number; putOff?: boolean };
 
-/** The lock folder, its takeover mutex and the state file in RELEASES. @param {string} releases */
-const lockOf = (releases) => join(releases, ".moving");
-const mutexOf = (releases) => join(releases, ".moving.takeover");
-export const stateOf = (/** @type {string} */ releases) => join(releases, ".move.json");
+/** The lock folder, its takeover mutex and the state file in RELEASES. */
+const lockOf = (releases: string) => join(releases, ".moving");
+const mutexOf = (releases: string) => join(releases, ".moving.takeover");
+export const stateOf = (releases: string) => join(releases, ".move.json");
 
 /** Whether P is inside DIR. */
-const inside = (/** @type {string} */ p, /** @type {string} */ dir) =>
-  p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+const inside = (p: string, dir: string) => p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 
 /**
  * Whether to move the link, and to what. Pure.
- * @param {{ newest: string | null, link: string | null, linked: string | null, releases: string,
- *   busy: string | null, lock: number | null, state: MoveState | null, now: number }} facts
- * @returns {{ version: string, failed: boolean } | { skip: string }}
  */
-export function moveDue({ newest, link, linked, releases, busy, lock, state, now }) {
+export function moveDue({
+  newest,
+  link,
+  linked,
+  releases,
+  busy,
+  lock,
+  state,
+  now,
+}: {
+  newest: string | null;
+  link: string | null;
+  linked: string | null;
+  releases: string;
+  busy: string | null;
+  lock: number | null;
+  state: MoveState | null;
+  now: number;
+}): { version: string; failed: boolean } | { skip: string } {
   if (!newest) return { skip: "no Risa release on the hub" };
   if (!link) return { skip: "no link" };
   if (!inside(link, releases)) return { skip: "the link isn't a release's" };
@@ -92,7 +105,7 @@ export function moveDue({ newest, link, linked, releases, busy, lock, state, now
 }
 
 /** PATH's age in ms by its mtime, or null when it's missing. */
-const ageOf = (/** @type {string} */ path) => {
+const ageOf = (path: string) => {
   try {
     return Date.now() - statSync(path).mtimeMs;
   } catch {
@@ -101,12 +114,12 @@ const ageOf = (/** @type {string} */ path) => {
 };
 
 /** Make DIR exclusively: true when this call made it. */
-const makeExclusive = (/** @type {string} */ dir) => {
+const makeExclusive = (dir: string) => {
   try {
     mkdirSync(dir);
     return true;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "EEXIST") return false;
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw e;
   }
 };
@@ -115,10 +128,12 @@ const makeExclusive = (/** @type {string} */ dir) => {
  * Take the move lock: made exclusively, its owner file naming a new token; a stale one
  * (LOCK_STALE_MS) is taken over under the takeover mutex, judged stale again inside.
  * `afterStaleCheck` is a test hook, called between judging the lock stale and the takeover.
- * @param {string} releases @param {{ afterStaleCheck?: () => void }} [opts]
- * @returns {string | null} the token, or null when another mover holds it
+ * Returns the token, or null when another mover holds it.
  */
-export function takeMoveLock(releases, { afterStaleCheck } = {}) {
+export function takeMoveLock(
+  releases: string,
+  { afterStaleCheck }: { afterStaleCheck?: () => void } = {},
+): string | null {
   const lock = lockOf(releases);
   const token = `${process.pid}-${Math.random().toString(36).slice(2)}`;
   const own = () => {
@@ -145,8 +160,8 @@ export function takeMoveLock(releases, { afterStaleCheck } = {}) {
   }
 }
 
-/** Free the move lock while TOKEN still holds it. @param {string} releases @param {string} token */
-export function freeMoveLock(releases, token) {
+/** Free the move lock while TOKEN still holds it. */
+export function freeMoveLock(releases: string, token: string) {
   const lock = lockOf(releases);
   try {
     if (readFileSync(join(lock, "owner"), "utf8") !== token) return;
@@ -156,8 +171,8 @@ export function freeMoveLock(releases, token) {
   rmSync(lock, { recursive: true, force: true });
 }
 
-/** The machine-wide state, or null. @param {string} releases @returns {MoveState | null} */
-export function readMoveState(releases) {
+/** The machine-wide state, or null. */
+export function readMoveState(releases: string): MoveState | null {
   try {
     const s = JSON.parse(readFileSync(stateOf(releases), "utf8"));
     return s && typeof s.version === "string" ? s : null;
@@ -166,8 +181,8 @@ export function readMoveState(releases) {
   }
 }
 
-/** Write the state whole (a temp file renamed over it). @param {string} releases @param {MoveState} state */
-const writeMoveState = (releases, state) => {
+/** Write the state whole (a temp file renamed over it). */
+const writeMoveState = (releases: string, state: MoveState) => {
   const file = stateOf(releases);
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
@@ -175,7 +190,7 @@ const writeMoveState = (releases, state) => {
 };
 
 /** Whether the machine config turns the move off; an unreadable one doesn't. */
-const followOff = (/** @type {NodeJS.ProcessEnv} */ env) => {
+const followOff = (env: NodeJS.ProcessEnv) => {
   try {
     return loadMachineConfig({ env })?.followReleases === false;
   } catch {
@@ -184,7 +199,7 @@ const followOff = (/** @type {NodeJS.ProcessEnv} */ env) => {
 };
 
 /** PATH resolved, or null. */
-const real = (/** @type {string} */ path) => {
+const real = (path: string) => {
   try {
     return realpathSync(path);
   } catch {
@@ -193,27 +208,24 @@ const real = (/** @type {string} */ path) => {
 };
 
 /** The default job: `risa job start --label move-v<x> -- <cmd>` from the main checkout. */
-const startDefault = (
-  /** @type {{ label: string, cmd: string[], env: NodeJS.ProcessEnv, cwd: string }} */ {
-    label,
-    cmd,
-    env,
-    cwd,
-  },
-) => startJob(["--label", label, "--", ...cmd], env, cwd);
+const startDefault = ({
+  label,
+  cmd,
+  env,
+  cwd,
+}: {
+  label: string;
+  cmd: string[];
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+}) => startJob(["--label", label, "--", ...cmd], env, cwd);
 
 /**
  * The dispatcher's move step (see the header). Never throws.
- * @param {{ main: string }} p
- * @param {{ env?: NodeJS.ProcessEnv, out?: (l: string) => void,
- *   list?: (opts: { env: NodeJS.ProcessEnv }) => import("./releases.mjs").Release[],
- *   busy?: (opts: { env: NodeJS.ProcessEnv }) => string | null,
- *   start?: (job: { label: string, cmd: string[], env: NodeJS.ProcessEnv, cwd: string }) => unknown,
- *   signal?: typeof signalReport, now?: number, afterStaleCheck?: () => void }} [opts]
- * @returns {string | null} the version a job was started for, or null
+ * Returns the version a job was started for, or null.
  */
 export function moveStep(
-  p,
+  p: { main: string },
   {
     env = process.env,
     out = () => {},
@@ -223,8 +235,17 @@ export function moveStep(
     signal = signalReport,
     now = Date.now(),
     afterStaleCheck,
+  }: {
+    env?: NodeJS.ProcessEnv;
+    out?: (l: string) => void;
+    list?: (opts: { env: NodeJS.ProcessEnv }) => Release[];
+    busy?: (opts: { env: NodeJS.ProcessEnv }) => string | null;
+    start?: (job: { label: string; cmd: string[]; env: NodeJS.ProcessEnv; cwd: string }) => unknown;
+    signal?: typeof signalReport;
+    now?: number;
+    afterStaleCheck?: () => void;
   } = {},
-) {
+): string | null {
   try {
     if (env.RISA_MOVE === "off" || followOff(env)) return null;
     if (list === listReleases && !hubConfigured(env)) return null;
@@ -233,7 +254,7 @@ export function moveStep(
     if (!link) return null;
     const releases = real(releasesDir(env));
     if (!releases || !inside(link, releases)) return null;
-    let newest;
+    let newest: string | null;
     try {
       newest = newestRelease("risa", list({ env }))?.version ?? null;
     } catch (e) {
@@ -273,7 +294,7 @@ export function moveStep(
       const jobEnv = { ...env };
       delete jobEnv.RISA_NO_LINK;
       delete jobEnv.RISA_NO_PIN;
-      const cmd = [process.execPath, join(HERE, "machine-move.mjs"), "run", releases, version, token, link];
+      const cmd = [process.execPath, join(HERE, "machine-move.ts"), "run", releases, version, token, link];
       start({ label: `move-v${version}`, cmd, env: jobEnv, cwd: p.main });
       started = true;
       out(`move: installing v${version} (the link runs ${linked ? `v${linked}` : "no release"})`);
@@ -290,11 +311,21 @@ export function moveStep(
 /**
  * The job's command: RISA's `install VERSION`, then, on its exit 75 (a busy machine), the
  * attempt marked put off (no failure counts; a later tick tries again), and the lock freed.
- * @param {{ releases: string, version: string, token: string, risa: string,
- *   install?: (risa: string, version: string) => number }} args
- * @returns {number} the install's exit
+ * Returns the install's exit.
  */
-export function runMove({ releases, version, token, risa, install = runInstall }) {
+export function runMove({
+  releases,
+  version,
+  token,
+  risa,
+  install = runInstall,
+}: {
+  releases: string;
+  version: string;
+  token: string;
+  risa: string;
+  install?: (risa: string, version: string) => number;
+}): number {
   try {
     const code = install(risa, version);
     if (code === PUT_OFF_EXIT) {
@@ -308,13 +339,13 @@ export function runMove({ releases, version, token, risa, install = runInstall }
 }
 
 /** The default install: RISA install VERSION, its output passed through. */
-const runInstall = (/** @type {string} */ risa, /** @type {string} */ version) =>
+const runInstall = (risa: string, version: string) =>
   spawnSync(risa, ["install", version], { stdio: "inherit" }).status ?? 1;
 
 if (isMain(import.meta.url)) {
   const [verb, releases, version, token, risa] = process.argv.slice(2);
   if (verb !== "run" || !risa) {
-    console.error("usage: machine-move.mjs run <releases> <version> <token> <risa>");
+    console.error("usage: machine-move.ts run <releases> <version> <token> <risa>");
     process.exit(2);
   }
   process.exit(runMove({ releases, version, token, risa }));
