@@ -183,6 +183,7 @@
     "loops/dispatch/dispatch-stuck.test.mjs": 0,
     "loops/dispatch/dispatch-tab-hung-tick.test.mjs": 8.4,
     "loops/dispatch/dispatch-tab-open.test.mjs": 1.3,
+    "loops/dispatch/facts.test.mjs": 3.9,
     "loops/dispatch/job-watch-conditions.test.mjs": 0.6,
     "loops/dispatch/job-watch-known.test.mjs": 0,
     "loops/dispatch/job-watch-run.test.mjs": 5.7,
