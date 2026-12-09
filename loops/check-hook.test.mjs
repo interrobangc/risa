@@ -744,14 +744,19 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   });
 });
 
-describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409)", () => {
+describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409, RISA-3054)", () => {
   // A sample repo setting commands.testFile and affectedTests and a quarantine list.
   // The affectedTests stub stands in for vitest related and the quarantine setup: a
   // module's test is its .test.mjs beside it; a test file the list names is skipped
   // unless RISA_QUARANTINE_RUN names it; a test run in $STUB_FAILING fails.
   const PLAN =
     "# T plan\n\n## Slice 7: names another test\n\nStack: no · Reads: a · Tests: unit · Check: src/other.test.mjs\n\n" +
-    "## Slice 8: names a quarantined test\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n";
+    "## Slice 8: names a quarantined test\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
+    "**Build (SAM-9):** fix q's flake (SAM-1).\n\n**Acceptance criteria:** SAM-2 is not this slice's.\n\n" +
+    "## Slice 9: checks with a quarantined test it doesn't fix\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
+    "**Build (SAM-9):** change p (SAM-12).\n\n" +
+    "## Slice 10: changes a quarantined test file\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
+    "**Build (SAM-10):** rewrite q's test.\n";
   const TESTS = [
     "#!/bin/sh",
     'for f in "$@"; do',
@@ -799,6 +804,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     for (const [n, file] of [
       [7, "src/m.mjs"],
       [8, "src/p.mjs"],
+      [9, "src/p.mjs"],
+      [10, "src/q.test.mjs"],
     ]) {
       git("checkout", "-q", "-B", `part/t/${n}`, base);
       writeFileSync(join(q, file), "export const changed = 2;\n");
@@ -830,6 +837,52 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     expect(r.status).toBe(1);
     expect(r.tested).toContain("src/q.test.mjs");
     expect(on(8).status).toBe(0);
+  });
+
+  it("leaves a Check file's quarantined test skipped, with a line, when the slice neither names its id nor changes it", () => {
+    const r = on(9, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.skipped).toContain("src/q.test.mjs");
+    expect(r.tested).not.toContain("src/q.test.mjs");
+    const told = r.out.split("\n").filter((l) => !/^(ran|skipped|test file):/.test(l));
+    expect(told.filter((l) => named(l).includes("src/q.test.mjs") && l.includes("SAM-1"))).toHaveLength(1);
+  });
+
+  it("runs a Check file's quarantined test when the slice changes that test file", () => {
+    const r = on(10, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.tested).toContain("src/q.test.mjs");
+  });
+
+  it("runs a Check file's quarantined test, with a line, when the slice's Build can't be read", () => {
+    // The fixture's slice-fields.mjs fails --get build and passes the rest to the real one.
+    const real = join(q, "loops/slice-fields-real.mjs");
+    const wrapper = join(q, "loops/slice-fields.mjs");
+    const text = readFileSync(wrapper, "utf8");
+    writeFileSync(real, text);
+    writeFileSync(
+      wrapper,
+      [
+        'import { spawnSync } from "node:child_process";',
+        'export * from "./slice-fields-real.mjs";',
+        "const args = process.argv.slice(2);",
+        'if (process.argv[1]?.endsWith("/slice-fields.mjs")) {',
+        '  if (args.includes("build")) process.exit(1);',
+        '  const r = spawnSync(process.execPath, [new URL("./slice-fields-real.mjs", import.meta.url).pathname, ...args], { stdio: "inherit" });',
+        "  process.exit(r.status ?? 1);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    try {
+      const r = on(9, { STUB_FAILING: "src/q.test.mjs" });
+      expect(r.status).toBe(1);
+      expect(r.tested).toContain("src/q.test.mjs");
+      expect(r.out.split("\n").filter((l) => l.includes("--get build"))).toHaveLength(1);
+    } finally {
+      writeFileSync(wrapper, text);
+      rmSync(real);
+    }
   });
 
   it("leaves a quarantined test the Check field doesn't name skipped", () => {

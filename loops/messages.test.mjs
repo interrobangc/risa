@@ -507,6 +507,70 @@ describe("a wait whose session has ended", () => {
     expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
   });
 
+  // RISA-3063: session.sh writes a headless session's record only once its agents row shows, so
+  // the session's own first wait, started before that, was refused as if it had no session.
+  describe("a headless session's first wait, before its record", () => {
+    const LAUNCH = "6a1f0c2e-4b3d-4e5f-8a7b-9c0d1e2f3a4b";
+    const inFlight = () => {
+      const t = setup({});
+      rmSync(join(t.sessions, `${who.session}.json`));
+      writeFileSync(
+        join(t.sessions, `${who.session}.pending`),
+        JSON.stringify({ pid: process.pid, started: STARTED }),
+      );
+      mkdirSync(join(t.sessions, ".headless"));
+      writeFileSync(
+        join(t.sessions, ".headless", `${who.session}.settings.json`),
+        JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
+      );
+      const env = { ...t.env, RISA_SESSION_ID: LAUNCH };
+      const live = waitedSessionLive(t.main, env, { session: who.session });
+      const landed = (launchId) => {
+        writeFileSync(
+          join(t.sessions, `${who.session}.json`),
+          JSON.stringify({ pid: process.pid, started: STARTED, launchId }),
+        );
+        rmSync(join(t.sessions, `${who.session}.pending`));
+        createMessage(t.box, { ...local("your first task"), now: Date.now() });
+      };
+      return {
+        ...t,
+        env,
+        landed,
+        wait: () => waitForMessages(t.box, env, t.main, null, null, null, null, null, live),
+      };
+    };
+
+    it("waits while its own launch is in flight, then takes its mail once the record shows", async () => {
+      const t = inFlight();
+      let settled = null;
+      const w = t.wait().then((how) => (settled = how));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(settled).toBeNull();
+      t.landed(LAUNCH);
+      expect(await w).toBe("taken");
+      expect(listMessages(t.box).map((m) => !!m.deliveredAt)).toEqual([true]);
+    });
+
+    it("a settings file that isn't JSON is said, and the wait is refused", async () => {
+      const t = inFlight();
+      writeFileSync(join(t.sessions, ".headless", `${who.session}.settings.json`), "{ half");
+      const lines = [];
+      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { warn: (l) => lines.push(l) });
+      expect(live()).toBe(false);
+      expect(lines).toHaveLength(1);
+    });
+
+    it("never adopts a record another launch wrote", async () => {
+      const t = inFlight();
+      const w = t.wait();
+      await new Promise((r) => setTimeout(r, 150));
+      t.landed("0b9e8d7c-6f5a-4b3c-9d2e-1f0a9b8c7d6e");
+      expect(await w).toBe("ended");
+      expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
+    });
+  });
+
   // RISA-2803: a failed record read or ps call read as "ended" and stopped a live session's wait.
   it("a record read that throws and a failed process read keep the wait going, each said once", async () => {
     const t = setup({ pid: process.pid, started: STARTED });
