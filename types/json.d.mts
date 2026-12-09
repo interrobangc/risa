@@ -73,6 +73,8 @@ export interface AskRow {
   relayedAt?: string | null;
   push?: "dispatcher" | "go-between" | "asker";
   pushedAt?: string;
+  needsUser?: boolean;
+  needsUserAt?: string;
   for?: "tender" | "coordinator";
   handedAt?: string;
   notice?: boolean;
