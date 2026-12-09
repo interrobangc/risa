@@ -97,7 +97,7 @@ const record = (line) => {
   writeFileSync(file, `${line}\n`);
 };
 
-const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
+const JOB = fileURLToPath(new URL("./dispatch/job.mjs", import.meta.url));
 /**
  * The project's tooling tests (the config's toolingTests) as a job in the worktree (or
  * CWD), as `risa job run` runs them (or CMD), with EXTRA in its env; then the tooling

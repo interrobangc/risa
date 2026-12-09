@@ -15,13 +15,13 @@ import { join } from "node:path";
 import { alive, removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { readRecord, readRecords, writeRecord } from "../job.mjs";
+import { readRecord, readRecords, writeRecord } from "./job.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
 import { readRunLog } from "../report.mjs";
 import { foldLabel } from "../signal.mjs";
 import { processOf } from "../sessions.mjs";
 
-const CLI = new URL("../job.mjs", import.meta.url).pathname;
+const CLI = new URL("./job.mjs", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let dir;

@@ -4,7 +4,7 @@
 // It reads `declare`'s arguments, the role table, the live, twin and untold rules, the
 // message text and the result line; see job-watch.ts for the record's fields.
 import { fileURLToPath } from "node:url";
-import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "../job.mjs";
+import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "./job.mjs";
 import { parseAt } from "./job-tick.mjs";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */

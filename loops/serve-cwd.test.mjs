@@ -46,7 +46,7 @@ beforeAll(() => {
   writeFileSync(
     join(bin, "risa"),
     `#!/usr/bin/env bash
-if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/job.mjs")} "$@"; fi
+if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/dispatch/job.mjs")} "$@"; fi
 exec bash ${join(main, "loops/prd.sh")} "$@"
 `,
     { mode: 0o755 },

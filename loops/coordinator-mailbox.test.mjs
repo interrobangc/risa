@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { tell } from "./dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "./job.mjs";
+import { newRecord, writeRecord } from "./dispatch/job.mjs";
 import { declare } from "./dispatch/job-watch-rules.mjs";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";

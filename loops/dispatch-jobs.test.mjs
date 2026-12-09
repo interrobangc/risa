@@ -1,11 +1,11 @@
 // The dispatcher's job tick (RISA-1202): dispatch.mjs on dispatch-fixture.mjs's throwaway
-// repo runs `job.mjs tick` each tick, against a temp RISA_JOBS_DIR holding short shell
+// repo runs `dispatch/job.mjs tick` each tick, against a temp RISA_JOBS_DIR holding short shell
 // commands as jobs (no Claude session).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readRecord } from "./job.mjs";
+import { readRecord } from "./dispatch/job.mjs";
 import { HERE, loops, ok, T0, until, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir } from "./test-temp.mjs";
 
@@ -17,7 +17,7 @@ useDispatchRepo();
 
 /** The repo's own job CLI, on the temp folder. */
 const job = (/** @type {string[]} */ args) => {
-  const r = spawnSync("node", [join(HERE, "job.mjs"), ...args], {
+  const r = spawnSync("node", [join(HERE, "dispatch", "job.mjs"), ...args], {
     encoding: "utf8",
     env: { ...process.env, ...extra },
   });
