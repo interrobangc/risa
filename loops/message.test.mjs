@@ -1042,6 +1042,34 @@ describe("message --to (direct-messaging)", () => {
     expect(texts(sessionMailbox(sample, "slice-gamma-3", {}))).toEqual(["for the far slice"]);
   });
 
+  it("a headless slice whose session has ended is refused naming its restart, the message kept; a live one is sent (RISA-3016)", () => {
+    const sessions = join(sample, ".loops", ".sessions");
+    const me = processOf(process.pid);
+    if (!me) throw new Error("no ps reading of the test's own process");
+    const slice = (/** @type {Record<string, unknown>} */ extra) => ({
+      pid: process.pid,
+      kind: "slice",
+      topic: "t1",
+      headless: "true",
+      started: new Date(me.startedMs).toISOString(),
+      ...extra,
+    });
+    writeFileSync(
+      join(sessions, "slice-t1-4.json"),
+      JSON.stringify(slice({ ended: new Date().toISOString() })),
+    );
+    writeFileSync(join(sessions, "slice-t1-5.json"), JSON.stringify(slice({})));
+    const ended = run(["message", "sample", "fix the lint", "--to", "slice-t1-4"]);
+    expect(ended.status).not.toBe(0);
+    expect(ended.stdout).not.toContain("sent");
+    expect(ended.stderr).toContain("slice t1 4 --restart");
+    expect(texts(sessionMailbox(sample, "slice-t1-4", {}))).toEqual(["fix the lint"]);
+    const live = run(["message", "sample", "fix the format", "--to", "slice-t1-5"]);
+    expect(live.stderr).toBe("");
+    expect(live.status).toBe(0);
+    expect(texts(sessionMailbox(sample, "slice-t1-5", {}))).toEqual(["fix the format"]);
+  });
+
   it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
     const store = storeFor(remote, { env });
     const kept = store.read(CLAIMS_FILE);
