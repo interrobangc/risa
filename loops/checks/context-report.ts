@@ -169,7 +169,7 @@ function loadPairs(root: string): string[] {
       throw new Error('expected { "allowed": ["<from> -> <to>", …] }');
     return parsed.allowed;
   } catch (err) {
-    throw new Error(`contexts: can't read ${PAIRS_PATH}: ${(err as Error).message}`);
+    throw new Error(`contexts: can't read ${PAIRS_PATH}: ${(err as Error).message}`, { cause: err });
   }
 }
 
