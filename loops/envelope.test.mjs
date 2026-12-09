@@ -1,50 +1,95 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { machineKey, publicKeyOf } from "./envelope.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
+// A test's faults for linkSync and unlinkSync; the real ones run when unset.
+const faults = vi.hoisted(() => ({ link: null, unlink: null }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = /** @type {typeof import("node:fs")} */ (await importOriginal());
+  return {
+    ...fs,
+    linkSync: (/** @type {any[]} */ ...a) => (faults.link ?? fs.linkSync)(...a),
+    unlinkSync: (/** @type {any[]} */ ...a) => (faults.unlink ?? fs.unlinkSync)(...a),
+  };
+});
+afterEach(() => {
+  faults.link = faults.unlink = null;
+});
+
 const ENVELOPE = pathToFileURL(join(import.meta.dirname, "envelope.mjs")).href;
 const RACERS = 8;
-const ROUNDS = 4; // a lost race is narrow: each round is a fresh first key
 
-// Each racer waits on the start marker, then makes the first key and prints its public key.
+// Each racer, once loaded, marks itself ready and waits until all are; then all make the
+// first key at once and print its public key (or the error). A write to the key's folder
+// pauses between creating its file and filling it until every racer has finished or
+// paused too: a reader that can see a half-written key sees it.
 const RACER = `
-import { existsSync } from "node:fs";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
+const { READY, SYNC, RACERS, RISA_MACHINE_KEY } = process.env;
+const write = fs.writeFileSync;
+const mark = (folder, name) => write(join(folder, name + "-" + process.pid), "");
+const all = (folder) => fs.readdirSync(folder).length >= Number(RACERS);
+fs.writeFileSync = (file, data, opts) => {
+  if (!String(file).startsWith(RISA_MACHINE_KEY)) return write(file, data, opts);
+  const fd = fs.openSync(file, opts?.flag ?? "w", opts?.mode ?? 0o666);
+  try {
+    mark(SYNC, "paused");
+    while (!all(SYNC)) {}
+    fs.writeSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+syncBuiltinESMExports();
 const { machineKey } = await import(process.env.ENVELOPE);
-while (!existsSync(process.env.START)) {}
+mark(READY, "ready");
+while (!all(READY)) {}
 try {
   console.log("key " + machineKey().publicKey);
 } catch (e) {
   console.log("error " + e.message);
 }
+mark(SYNC, "done");
 `;
 
 describe("machineKey", () => {
   test("racing first calls all get one whole key, no temp file left", () => {
     const dir = testTempDir("envelope-race");
     const racer = join(dir, "racer.mjs");
+    const keys = join(dir, "keys");
+    const ready = join(dir, "ready");
+    const sync = join(dir, "sync");
     writeFileSync(racer, RACER);
-    for (let round = 0; round < ROUNDS; round++) {
-      const keys = join(dir, `keys${round}`);
-      const start = join(dir, `start${round}`);
-      // Every racer is started, then the marker lets them all go at once.
-      const script = `for i in $(seq ${RACERS}); do node "$1" & done; touch "$2"; wait`;
-      const r = runGroup("bash", ["-c", script, "racers", racer, start], {
-        encoding: "utf8",
-        limit: 60,
-        env: { ...process.env, ENVELOPE, START: start, RISA_MACHINE_KEY: join(keys, "machine.key") },
-      });
-      const key = machineKey({ RISA_MACHINE_KEY: join(keys, "machine.key") });
-      expect(String(r.stdout).trim().split("\n")).toEqual(Array(RACERS).fill(`key ${key.publicKey}`));
-      expect(readFileSync(key.path, "utf8")).toMatch(
-        /^-----BEGIN PRIVATE KEY-----\n[\s\S]+-----END PRIVATE KEY-----\n$/,
-      );
-      expect(statSync(key.path).mode & 0o777).toBe(0o600);
-      expect(readdirSync(keys)).toEqual(["machine.key"]);
-    }
+    mkdirSync(ready);
+    mkdirSync(sync);
+    const script = `for i in $(seq ${RACERS}); do node "$1" & done; wait`;
+    const r = runGroup("bash", ["-c", script, "racers", racer], {
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...process.env,
+        ENVELOPE,
+        READY: ready,
+        SYNC: sync,
+        RACERS: String(RACERS),
+        RISA_MACHINE_KEY: join(keys, "machine.key"),
+      },
+    });
+    // Listed before the parent's own call, whose sweep would remove a dead racer's temp.
+    const left = readdirSync(keys);
+    const key = machineKey({ RISA_MACHINE_KEY: join(keys, "machine.key") });
+    expect(String(r.stdout).trim().split("\n")).toEqual(Array(RACERS).fill(`key ${key.publicKey}`));
+    expect(readFileSync(key.path, "utf8")).toMatch(
+      /^-----BEGIN PRIVATE KEY-----\n[\s\S]+-----END PRIVATE KEY-----\n$/,
+    );
+    expect(statSync(key.path).mode & 0o777).toBe(0o600);
+    expect(left).toEqual(["machine.key"]);
   });
 
   test("an existing key is read, not replaced", () => {
@@ -57,5 +102,44 @@ describe("machineKey", () => {
     expect(key.publicKey).toBe(publicKeyOf(privateKey));
     expect(readFileSync(path, "utf8")).toBe(pem);
     expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  test("a dead maker's temp file is gone after the next call; a live one's stays", () => {
+    const dir = testTempDir("envelope-stale");
+    const path = join(dir, "machine.key");
+    const dead = Number(runGroup("node", ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout);
+    const stale = `${path}.${dead}.0a1b2c.tmp`;
+    const live = `${path}.${process.pid}.0a1b2c.tmp`;
+    writeFileSync(stale, "half");
+    writeFileSync(live, "half");
+    machineKey({ RISA_MACHINE_KEY: path });
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(live)).toBe(true);
+    // A key already in place: the sweep runs on the read too.
+    writeFileSync(stale, "half");
+    machineKey({ RISA_MACHINE_KEY: path });
+    expect(existsSync(stale)).toBe(false);
+  });
+
+  test("a link failure other than EEXIST is the error thrown, even when the temp's unlink fails", () => {
+    const dir = testTempDir("envelope-link");
+    const path = join(dir, "machine.key");
+    const link = Object.assign(new Error("link failed"), { code: "EPERM" });
+    const unlink = Object.assign(new Error("unlink failed"), { code: "EBUSY" });
+    faults.link = () => {
+      throw link;
+    };
+    faults.unlink = () => {
+      throw unlink;
+    };
+    let thrown;
+    try {
+      machineKey({ RISA_MACHINE_KEY: path });
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBe(link);
+    expect(thrown.suppressed).toBe(unlink);
+    expect(existsSync(path)).toBe(false);
   });
 });
