@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# risa: the tool's one command. It looks the command word up in the route table
-# (loops/routes.ts, through loops/route.ts): a front command starts its file here; every
-# other `risa …` is the orchestration command (loops/prd.sh). The repo it acts on is the
-# one the current directory is in, as the machine config lists it.
+# risa: the tool's one command. It runs only what must run before Node starts, then
+# what loops/commands/launch.ts decides: the pinned release's command, a front command's
+# file from the route table (loops/routes.ts), the front door (loops/cli.ts) or the
+# orchestration command (loops/prd.sh). The repo it acts on is the one the current
+# directory is in, as the machine config lists it.
 set -euo pipefail
 # A shell left in a removed worktree (RISA-1200): run from the nearest folder still
 # there, naming the gone one, as lib.sh does (it explains), so the pin's Node starts.
@@ -35,96 +36,52 @@ fi
 # Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
 # types: every node this command starts, itself and its children, preloads the hook that
 # strips Risa's own .ts modules (loops/ts-hook.mjs explains); once per environment, so a
-# nested `risa` adds no second copy. Before the start lookup below, a .ts module; a
+# nested `risa` adds no second copy. Before the launch below, a .ts module; a
 # node_modules install is never a release, so its pin never runs another.
 if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mjs"* ]]; then
   export NODE_OPTIONS="--import \"$root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
 fi
-# The start lookup (RISA-1902, RISA-2585): one Node process (loops/route.ts --start) for the
-# pin and the route. The pin first: run from a release in a project whose risaVersion
-# names another, the pinned release runs instead (exit 4, its folder printed), or the
-# refusal naming its install line exits 2; it fails open (pin.mjs gone or broken: no pin,
-# one stderr line saying so).
-# Then the route: the word and the arguments after it go to the lookup, which decides (a
-# directly-run command asked for help comes back for prd.sh); one line, its fields split
-# on the unit separator, read and never evaluated, then a line with Node's major version.
-# An unknown word exits 3. Any other failure is most likely a Node too old to strip
-# types: nvm's Node 24 goes first on the PATH and the lookup runs once more.
-route_word=${1:-help}
-route_errf=$(mktemp "${TMPDIR:-/tmp}/risa-route.XXXXXX")
-route_rc=0
-route=$(node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
-if ((route_rc != 0 && route_rc != 2 && route_rc != 3 && route_rc != 4)); then
-  route_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
-  if [[ -n $route_dir ]]; then
-    export PATH=$route_dir:$PATH
-    route_rc=0
-    route=$(node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>"$route_errf") || route_rc=$?
+# The launch (RISA-1939): one Node process (loops/commands/launch.ts) decides what this line
+# runs: the pin first (a project whose risaVersion names another release runs that
+# release's command; a missing one prints the refusal naming its install line, exit 2;
+# a broken pin check fails open, one stderr line saying so), then `--root`, `db migrate
+# --db`, the route. Its answer is a plan, the program and its arguments each ended by a
+# NUL, read into an array and exec'd here, never run as shell code, so no process stays between
+# the caller and the command. Any failure but exit 2 is most likely a Node too old to
+# strip types: nvm's Node 24 goes first on the PATH and the launch runs once more.
+launch_outf=$(mktemp "${TMPDIR:-/tmp}/risa-launch.XXXXXX")
+launch_errf=$(mktemp "${TMPDIR:-/tmp}/risa-launch.XXXXXX")
+launch_rc=0
+node "$root/loops/commands/launch.ts" "$@" >"$launch_outf" 2>"$launch_errf" || launch_rc=$?
+if ((launch_rc != 0 && launch_rc != 2)); then
+  launch_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
+  if [[ -n $launch_dir ]]; then
+    export PATH=$launch_dir:$PATH
+    launch_rc=0
+    node "$root/loops/commands/launch.ts" "$@" >"$launch_outf" 2>"$launch_errf" || launch_rc=$?
   fi
 fi
-route_err=$(cat "$route_errf")
-rm -f "$route_errf"
-if ((route_rc == 2)); then
-  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
-  exit 2
+launch_err=$(cat "$launch_errf")
+plan=()
+if ((launch_rc == 0)); then
+  while IFS= read -r -d '' item; do plan+=("$item"); done <"$launch_outf"
 fi
-if ((route_rc == 4)); then
-  [[ ! -x $route/bin/risa ]] || exec "$route/bin/risa" "$@"
-  # The pinned folder's command isn't one to run: fail open, the lookup without the pin.
-  route_rc=0
-  route=$(RISA_NO_PIN=1 node "$root/loops/route.ts" --start "$route_word" "${@:2}" 2>/dev/null) || route_rc=$?
-fi
-# `risa --root`: the folder this command runs from, by the resolution above. A
-# dispatcher run from a release asks it between ticks where `risa` now points.
-if [[ ${1:-} == --root ]]; then
-  echo "$root"
-  exit 0
-fi
-# `risa db migrate --db <url>` (loops/store/db-cli.ts) builds a project CI's test hub database
-# from that URL alone, reading no machine config, pin store or hub, so it goes ahead of
-# the route and prd.sh (which needs a machine config): the table routes no subcommands,
-# and every other db command takes its route.
-if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
-  shift
-  exec node "$root/loops/store/db-cli.ts" "$@"
-fi
-# A front record starts its file here (the command word passed on or dropped, the
-# backlog's config loaded first, as its fields say); any other goes to the front door
-# (loops/cli.ts) with the record as `--route`, so it doesn't look it up again (an
-# argument, never a variable: a variable would reach every `risa` the command starts):
-# started here when this Node is 24 or newer, else through prd.sh, which finds one. An
-# unknown word (exit 3) goes to prd.sh with no record: it answers the word, once. Any
-# other failure prints its error and exits 1. A lookup that ran prints its stderr (a pin
-# check that failed open says so there).
-if ((route_rc == 0)) && [[ -n $route_err ]]; then printf '%s\n' "$route_err" >&2; fi
-if ((route_rc == 3)); then
-  exec bash "$root/loops/prd.sh" "$@"
-elif ((route_rc != 0)); then
-  [[ -z $route_err ]] || printf '%s\n' "$route_err" >&2
-  route_node=$(node -v 2>/dev/null || true)
-  route_major=${route_node#v}
-  route_major=${route_major%%.*}
-  if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major < 24)); then
-    echo "risa: the route lookup needs Node 24 or newer (this is $route_node)" >&2
+rm -f "$launch_outf" "$launch_errf"
+# What the launch said goes to stderr (a pin check that failed open, the pin's refusal,
+# a lookup's failure); a failure but the refusal exits 1, naming a Node too old.
+[[ -z $launch_err ]] || printf '%s\n' "$launch_err" >&2
+((launch_rc != 2)) || exit 2
+if ((launch_rc != 0)); then
+  launch_node=$(node -v 2>/dev/null || true)
+  launch_major=${launch_node#v}
+  launch_major=${launch_major%%.*}
+  if [[ $launch_major =~ ^[0-9]+$ ]] && ((launch_major < 24)); then
+    echo "risa: the route lookup needs Node 24 or newer (this is $launch_node)" >&2
   fi
   exit 1
 fi
-route_major=${route##*$'\n'}
-route=${route%%$'\n'*}
-IFS=$'\x1f' read -r _ _ route_kind _ route_file _ _ route_pass_word _ _ _ _ _ route_config <<<"$route" || true
-if [[ $route_kind == front ]]; then
-  [[ -n $route_pass_word ]] || shift
-  if [[ -n $route_config ]]; then
-    # prd.sh finds the repo through lib.sh; this file takes its config from
-    # backlog_config (the main checkout's risa.json, unless RISA_CONFIG is a pin),
-    # as lib.sh's backlog_run does for the loop scripts.
-    # shellcheck source=../loops/backlog-config.sh
-    source "$root/loops/backlog-config.sh"
-    backlog_config "$root" || exit 2
-  fi
-  exec node "$root/$route_file" "$@"
+if ((${#plan[@]} == 0)); then
+  echo "risa: the launch printed no plan" >&2
+  exit 1
 fi
-if [[ $route_major =~ ^[0-9]+$ ]] && ((route_major >= 24)); then
-  exec node "$root/loops/cli.ts" --route "$route" "$@"
-fi
-exec bash "$root/loops/prd.sh" --route "$route" "$@"
+exec "${plan[@]}"
