@@ -435,11 +435,11 @@ describe("a wait whose session has ended", () => {
   const wait = ({ main, env, box }) =>
     waitForMessages(box, env, main, null, null, who, null, null, waitedSessionLive(main, env, who));
 
-  it("exits within one poll when its record is marked ended", async () => {
+  it("exits, taking nothing, when its record is marked ended", async () => {
     const t = setup({ pid: process.pid, started: STARTED, ended: new Date().toISOString() });
-    const begun = Date.now();
+    createMessage(t.box, { ...local("for the ended slice"), now: Date.now() });
     expect(await wait(t)).toBe("ended");
-    expect(Date.now() - begun).toBeLessThan(1000);
+    expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
   });
 
   it("exits when its pid is gone or its record is gone or replaced", async () => {
