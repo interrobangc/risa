@@ -638,11 +638,12 @@ async function gatherFacts(dir) {
  */
 async function openRows(main) {
   const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../backlog/registry.mjs");
-  const { backlogTexts } = await import("../backlog/backlog-home.mjs");
+  const { backlogTextsOrNoArchive } = await import("../backlog/backlog-home.mjs");
   const { config } = loadConfig();
   // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll
-  // spent three hub-ops processes a run).
-  const { backlog: text, archive: a } = backlogTexts(config, main);
+  // spent three hub-ops processes a run). An unreadable archive: no topic read as archived (a
+  // row may then rank as blocked), said on stderr.
+  const { backlog: text, archive: a } = backlogTextsOrNoArchive(config, main);
   const reg = text === null ? null : parseRegistry(text);
   if (reg?.format !== "new") return [];
   /** @type {string[]} */
