@@ -1,5 +1,5 @@
 // The fleet folder's migrate (fleet-workspace): where every project's checkout goes, and the
-// steps that move it there. `risa workspace` (workspace.mjs) prints and runs what this
+// steps that move it there. `risa workspace` (workspace.ts) prints and runs what this
 // module plans.
 //
 // - workspaceRoot(env): the fleet folder: RISA_WORKSPACE, else <home>/git/risa-fleet.
@@ -63,7 +63,7 @@
 //   - autostart: with the job's main at the start a moved project's old path, `node <the
 //     release's autostart installer in its tool folder> install --main <to>` in to (done when the job's main is
 //     to and it is loaded as it was); else, loaded at the start, it is loaded again.
-//   - doc: WRITEDOC(root) (workspace.mjs's writeFleetDoc): `kept` on the result when the
+//   - doc: WRITEDOC(root) (workspace.ts's writeFleetDoc): `kept` on the result when the
 //     fleet folder's CLAUDE.md is the user's. No WRITEDOC: done.
 // - editJsonFile(path, edit): the one way the machine config and the services file are
 //   written: parse, EDIT (it changes the object, or returns a new one), write a temp file

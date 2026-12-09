@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
-import { FLEET_DOC_MARKER, main } from "./workspace.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
+import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A git repo at DIR with one commit; NAME: its config's name (null: no config); HOOKS: its settings' hooks. */
 function source(

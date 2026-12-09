@@ -6,7 +6,7 @@ loops/status-extra.test.mjs	the bound on each part (RISA-1031) skips a part whos
 loops/sessions.test.mjs	sessions start through the wrapper each start of the main backlog session is a new captain, its tab titled the same	RISA-2255
 loops/job-agent.test.mjs	risa job agent stop on a running agent job ends its session and reads stopped	RISA-2256
 backlog/backlog-queue.test.mjs	a refused entry whose command ran it elsewhere a command still waiting while another drains gets its own error and nobody is told	RISA-2354
-loops/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
+loops/landing/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start waits while the live slices reach the budget, naming count and budget	RISA-2471
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start goes ahead on the next poll once a live slice hands off and goes idle	RISA-2472
 loops/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485

@@ -44,16 +44,17 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jobToolOf, where } from "./dispatch/autostart.ts";
-import { lockHolder } from "./dispatch.mjs";
-import { claudeName as hostClaudeName, serviceHost } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
-import { machineBusy } from "./machine-busy.mjs";
-import { loadMachineConfig, machineConfigPath, MachineConfigError } from "./machine.mjs";
-import { servicesHere } from "./service-cli.mjs";
-import { servicesPath } from "./service-config.mjs";
-import { stateOf } from "./service-state.mjs";
-import { cwdOf as sessionCwdOf, processTable, runs } from "./sessions.mjs";
+import { jobToolOf, where } from "../dispatch/autostart.ts";
+import { lockHolder } from "../dispatch.mjs";
+import { claudeName as hostClaudeName, serviceHost } from "../host.mjs";
+import { isMain } from "../is-main.mjs";
+import { machineBusy } from "../machine-busy.mjs";
+import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../machine.mjs";
+import { servicesHere } from "../service-cli.mjs";
+import { servicesPath } from "../service-config.mjs";
+import { stateOf } from "../service-state.mjs";
+import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions.mjs";
+import type { Plan, StepResult } from "./workspace-steps.ts";
 import {
   autostartState,
   claudeHomes,
@@ -64,15 +65,15 @@ import {
   readJournal,
   realish,
   runSteps,
-} from "./landing/workspace-steps.ts";
+} from "./workspace-steps.ts";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { configIn } from "./config.mjs";
-import { editJsonFile, projectName, workspaceRoot } from "./landing/workspace-steps.ts";
+import { configIn } from "../config.mjs";
+import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.ts";
 
 /** This release's root: the folder the running command comes from. */
-const TOOL_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TOOL_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 export const USAGE = `usage: risa workspace migrate [--dry-run]
        risa workspace add <git url> [--name <name>] [--yes]
@@ -81,18 +82,17 @@ export const USAGE = `usage: risa workspace migrate [--dry-run]
   add                 clone a project, show its Claude hooks, and on your yes put it in the fleet folder and register it
   Run it from the home folder, where no project's pin applies.`;
 
-/** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {import("./landing/workspace-steps.ts").Plan} Plan */
+type Env = Record<string, string | undefined>;
 
 /**
  * A ps command line running the watchdog: its module, or prd.sh's `watchdog` word. The module is
  * known by either file: the flat one of a release before the move, the folder's after it.
  */
-const runsWatchdog = (/** @type {string} */ args) =>
+const runsWatchdog = (args: string) =>
   runs(args, "watchdog.mjs") || runs(args, "watchdog.ts") || /(^|[\s/])prd\.sh"?\s+watchdog(\s|$)/.test(args);
 
 /** The real path of P, or P. */
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -101,9 +101,9 @@ const real = (/** @type {string} */ p) => {
 };
 
 /** The autostart job's tool folder (the prd.sh it runs, its loops/ folder's parent), or null. */
-function autostartTool(/** @type {Env} */ env) {
+function autostartTool(env: Env): string | null {
   try {
-    const w = where(/** @type {NodeJS.ProcessEnv} */ (env));
+    const w = where(env as NodeJS.ProcessEnv);
     const prd = jobToolOf(w.kind, readFileSync(w.file, "utf8"));
     return prd ? dirname(dirname(prd)) : null;
   } catch {
@@ -112,9 +112,9 @@ function autostartTool(/** @type {Env} */ env) {
 }
 
 /** The loaded services of the project at DIR: { name, pid } for each with a pid. */
-function loadedServices(/** @type {string} */ dir, /** @type {Env} */ env) {
+function loadedServices(dir: string, env: Env): { name: string; pid: number | null }[] {
   try {
-    const own = /** @type {NodeJS.ProcessEnv} */ ({ ...env });
+    const own = { ...env } as NodeJS.ProcessEnv;
     delete own.RISA_CONFIG;
     const { services } = servicesHere({ env: own, cwd: dir });
     if (!services.length) return [];
@@ -122,7 +122,7 @@ function loadedServices(/** @type {string} */ dir, /** @type {Env} */ env) {
     return services
       .map((svc) => ({
         name: svc.name,
-        pid: stateOf(svc, { host: /** @type {any} */ (host), env: own }).pid,
+        pid: stateOf(svc, { host: host as any, env: own }).pid,
       }))
       .filter((s) => s.pid);
   } catch {
@@ -133,31 +133,32 @@ function loadedServices(/** @type {string} */ dir, /** @type {Env} */ env) {
 /**
  * What would refuse the real run now, besides the plan's problems: one line each, ending
  * with the command that clears it.
- * @param {{ plan: Plan, env?: Env,
- *   table?: () => Map<number, { ppid: number, args: string }>,
- *   cwdOf?: (pid: number) => string | null,
- *   claude?: string,
- *   busy?: (env: Env) => string | null,
- *   dispatcher?: (lock: string) => number | null,
- *   services?: (dir: string, env: Env) => { name: string, pid: number | null }[],
- *   toolRoot?: string,
- *   jobTool?: (env: Env) => string | null }} opts
- * @returns {string[]}
+
  */
 export function blockers({
   plan,
   env = process.env,
   table = processTable,
   cwdOf = sessionCwdOf,
-  claude = hostClaudeName(/** @type {NodeJS.ProcessEnv} */ (env)),
+  claude = hostClaudeName(env as NodeJS.ProcessEnv),
   busy = (e) => machineBusy({ env: e }),
   dispatcher = lockHolder,
   services = loadedServices,
   toolRoot = TOOL_ROOT,
   jobTool = autostartTool,
-}) {
-  /** @type {string[]} */
-  const out = [];
+}: {
+  plan: Plan;
+  env?: Env;
+  table?: () => Map<number, { ppid: number; args: string }>;
+  cwdOf?: (pid: number) => string | null;
+  claude?: string;
+  busy?: (env: Env) => string | null;
+  dispatcher?: (lock: string) => number | null;
+  services?: (dir: string, env: Env) => { name: string; pid: number | null }[];
+  toolRoot?: string;
+  jobTool?: (env: Env) => string | null;
+}): string[] {
+  const out: string[] = [];
   let procs;
   try {
     procs = table();
@@ -167,8 +168,7 @@ export function blockers({
   for (const [pid, p] of procs) {
     if (pid === process.pid) continue;
     if (runs(p.args, claude)) {
-      /** @type {string | null} */
-      let at;
+      let at: string | null;
       try {
         at = cwdOf(pid);
       } catch {
@@ -193,8 +193,7 @@ export function blockers({
         `${r.name}'s service ${s.name} is loaded (pid ${s.pid}): cd ${dir} && risa service stop ${s.name}`,
       );
   }
-  /** @type {string | null} */
-  let why;
+  let why: string | null;
   try {
     why = busy(env);
   } catch {
@@ -203,7 +202,7 @@ export function blockers({
   if (why)
     out.push(`${why.length > 160 ? `${why.slice(0, 157)}...` : why}: let it finish, then run this again`);
   const moving = plan.repos.filter((x) => x.state === "move");
-  const insideMove = (/** @type {string} */ dir) => {
+  const insideMove = (dir: string) => {
     const at = realish(dir);
     return moving.find((r) => isInside(at, realish(r.from)));
   };
@@ -222,9 +221,8 @@ export function blockers({
 }
 
 /** The Claude homes (landing/workspace-steps.ts's claudeHomes), with the machine config when it loads. */
-function claudeHomesOf(/** @type {Env} */ env) {
-  /** @type {any} */
-  let machine = null;
+function claudeHomesOf(env: Env) {
+  let machine: any = null;
   try {
     machine = loadMachineConfig({ env });
   } catch {
@@ -233,15 +231,13 @@ function claudeHomesOf(/** @type {Env} */ env) {
   return claudeHomes({ machine, env });
 }
 
-const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The files no step rewrites that name an old path (a moved project's `from`, matched
  * whole: `/x/acme` doesn't match `/x/acme-console`).
- * @param {Plan} plan @param {Env} [env]
- * @returns {string[]}
  */
-export function otherMentions(plan, env = process.env) {
+export function otherMentions(plan: Plan, env: Env = process.env): string[] {
   const moving = plan.repos.filter((r) => r.state === "move");
   if (!moving.length) return [];
   const pattern = new RegExp(moving.map((r) => `${escape(r.from)}(?![A-Za-z0-9._-])`).join("|"));
@@ -250,8 +246,7 @@ export function otherMentions(plan, env = process.env) {
   const skip = new Set(
     [machineConfigPath(env), servicesPath(env), journalPath(env)].filter(Boolean).map((p) => real(String(p))),
   );
-  /** @type {string[]} */
-  const files = [];
+  const files: string[] = [];
   try {
     for (const n of readdirSync(risaDir).sort())
       if (n.endsWith(".json") && !skip.has(real(join(risaDir, n)))) files.push(join(risaDir, n));
@@ -273,9 +268,16 @@ export function otherMentions(plan, env = process.env) {
 
 /**
  * The dry run's lines.
- * @param {{ plan: Plan, blocked: string[], mentions: string[] }} o
  */
-export function dryRunLines({ plan, blocked, mentions }) {
+export function dryRunLines({
+  plan,
+  blocked,
+  mentions,
+}: {
+  plan: Plan;
+  blocked: string[];
+  mentions: string[];
+}) {
   const lines = [`fleet folder: ${plan.root}`];
   for (const r of plan.repos)
     lines.push(
@@ -299,9 +301,8 @@ export const FLEET_DOC_MARKER = "<!-- Written by Risa (risa workspace): edits he
 
 /**
  * The fleet folder's CLAUDE.md: 9 lines, plus one per project.
- * @param {{ name: string, folder: string }[]} projects
  */
-export function fleetDoc(projects) {
+export function fleetDoc(projects: { name: string; folder: string }[]) {
   return [
     FLEET_DOC_MARKER,
     "# The fleet folder",
@@ -319,16 +320,16 @@ export function fleetDoc(projects) {
 /**
  * Write the fleet folder's CLAUDE.md for the machine config's repos inside ROOT, unless a
  * CLAUDE.md there is the user's (its first line isn't the marker): then `kept`.
- * @param {string} root
- * @param {{ machine: { repos: { path: string }[] } | null, env?: Env }} opts
- * @returns {"written" | "kept"}
  */
-export function writeFleetDoc(root, { machine, env = process.env }) {
+export function writeFleetDoc(
+  root: string,
+  { machine, env = process.env }: { machine: { repos: { path: string }[] } | null; env?: Env },
+): "written" | "kept" {
   const file = join(root, "CLAUDE.md");
   try {
     if (readFileSync(file, "utf8").split("\n", 1)[0] !== FLEET_DOC_MARKER) return "kept";
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   const realRoot = realish(root);
   const projects = (machine?.repos ?? [])
@@ -344,33 +345,32 @@ export function writeFleetDoc(root, { machine, env = process.env }) {
   return "written";
 }
 
-/** @typedef {((prompt: string) => string) | null} Ask */
+type Ask = ((prompt: string) => string) | null;
 
 /** The terminal's question: the prompt on stdout, one line read from stdin; null with no terminal. */
 function terminalAsk() {
   if (!process.stdin.isTTY) return null;
-  return (/** @type {string} */ prompt) => {
+  return (prompt: string) => {
     process.stdout.write(prompt);
     const byte = Buffer.alloc(1);
-    /** @type {number[]} */
-    const line = [];
+    const line: number[] = [];
     for (;;) {
       let n;
       try {
         n = readSync(0, byte, 0, 1, null);
       } catch (e) {
-        if (/** @type {NodeJS.ErrnoException} */ (e).code === "EAGAIN") continue;
+        if ((e as NodeJS.ErrnoException).code === "EAGAIN") continue;
         throw e;
       }
       if (n === 0 || byte[0] === 10) break;
-      line.push(/** @type {number} */ (byte[0]));
+      line.push(byte[0] as number);
     }
     return Buffer.from(line).toString("utf8");
   };
 }
 
 /** A git URL's last part, without `.git` (`git@host:o/acme.git` -> acme), or "". */
-export function urlName(/** @type {string} */ url) {
+export function urlName(url: string) {
   const last =
     url
       .replace(/[/\\]+$/, "")
@@ -380,12 +380,11 @@ export function urlName(/** @type {string} */ url) {
 }
 
 /** A name that is one plain folder name. */
-const plainName = (/** @type {string} */ n) => !!n && n !== "." && n !== ".." && !/[/\\\0]/.test(n);
+const plainName = (n: string) => !!n && n !== "." && n !== ".." && !/[/\\\0]/.test(n);
 
 /** The hooks a clone's Claude settings declare: one block per file that has them. */
-function hookLines(/** @type {string} */ dir) {
-  /** @type {string[]} */
-  const lines = [];
+function hookLines(dir: string) {
+  const lines: string[] = [];
   for (const n of ["settings.json", "settings.local.json"]) {
     const file = join(dir, ".claude", n);
     let text;
@@ -414,14 +413,13 @@ function hookLines(/** @type {string} */ dir) {
 
 /**
  * `risa workspace add`. Returns its exit code.
- * @param {string[]} args
- * @param {{ env: Env, out: (s: string) => void, err: (s: string) => void, ask: Ask }} io
  */
-function addMain(args, { env, out, err, ask }) {
-  /** @type {string | undefined} */
-  let url;
-  /** @type {string | undefined} */
-  let name;
+function addMain(
+  args: string[],
+  { env, out, err, ask }: { env: Env; out: (s: string) => void; err: (s: string) => void; ask: Ask },
+) {
+  let url: string | undefined;
+  let name: string | undefined;
   let yes = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -437,7 +435,7 @@ function addMain(args, { env, out, err, ask }) {
     err(USAGE);
     return 2;
   }
-  const fail = (/** @type {string} */ why) => (err(`risa workspace add: ${why}`), 1);
+  const fail = (why: string) => (err(`risa workspace add: ${why}`), 1);
   if (name !== undefined && !plainName(name)) return fail(`--name ${name} is not a folder name`);
   const held = urlName(url);
   if (!plainName(held)) return fail(`${url} has no last part to name a folder by: pass --name`);
@@ -463,7 +461,7 @@ function addMain(args, { env, out, err, ask }) {
   const hold = join(own, held);
   const drop = () => rmSync(own, { recursive: true, force: true });
   const clone = spawnSync("git", ["clone", url, hold], {
-    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -512,7 +510,7 @@ function addMain(args, { env, out, err, ask }) {
   }
   editJsonFile(machineFile, (m) => {
     if (!Array.isArray(m.repos)) m.repos = [];
-    if (!m.repos.some((/** @type {any} */ r) => typeof r?.path === "string" && resolve(r.path) === dest))
+    if (!m.repos.some((r: any) => typeof r?.path === "string" && resolve(r.path) === dest))
       m.repos.push({ path: dest, work: true });
   });
   out(`${project}: in ${dest}, registered in ${machineFile}`);
@@ -532,19 +530,23 @@ function addMain(args, { env, out, err, ask }) {
 
 /**
  * The command. Returns its exit code.
- * @param {string[]} argv the words after `workspace`
- * @param {{ env?: Env, out?: (s: string) => void, err?: (s: string) => void, ask?: Ask,
- *   readers?: Partial<Parameters<typeof blockers>[0]> }} [io]
+ * ARGV: the words after `workspace`.
  *   ASK: `add`'s question at the terminal (null: no terminal); READERS: blockers' readers
  */
 export function main(
-  argv,
+  argv: string[],
   {
     env = process.env,
     out = (s) => console.log(s),
     err = (s) => console.error(s),
     ask = terminalAsk(),
     readers = {},
+  }: {
+    env?: Env;
+    out?: (s: string) => void;
+    err?: (s: string) => void;
+    ask?: Ask;
+    readers?: Partial<Parameters<typeof blockers>[0]>;
   } = {},
 ) {
   const [verb, ...rest] = argv;
@@ -578,11 +580,7 @@ export function main(
 }
 
 /** The fleet folder's CLAUDE.md written, with the line for one that is the user's. */
-function writeDocFor(
-  /** @type {string} */ root,
-  /** @type {Env} */ env,
-  /** @type {(s: string) => void} */ out,
-) {
+function writeDocFor(root: string, env: Env, out: (s: string) => void) {
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
@@ -595,12 +593,12 @@ function writeDocFor(
 }
 
 /** The services the services file opts the project at DIR into, by name, or []. */
-function serviceNames(/** @type {string} */ dir, /** @type {Env} */ env) {
+function serviceNames(dir: string, env: Env): string[] {
   try {
     const file = servicesPath(env);
     const repos = file ? JSON.parse(readFileSync(file, "utf8"))?.repos : null;
     const entry = Array.isArray(repos)
-      ? repos.find((/** @type {any} */ r) => typeof r?.path === "string" && resolve(r.path) === dir)
+      ? repos.find((r: any) => typeof r?.path === "string" && resolve(r.path) === dir)
       : null;
     return entry?.services && typeof entry.services === "object" ? Object.keys(entry.services) : [];
   } catch {
@@ -608,12 +606,22 @@ function serviceNames(/** @type {string} */ dir, /** @type {Env} */ env) {
   }
 }
 
-/**
- * `risa workspace migrate`, the real run. Returns its exit code.
- * @param {{ machine: any, env: Env, out: (s: string) => void, err: (s: string) => void,
- *   readers: Partial<Parameters<typeof blockers>[0]>, autostart: () => unknown }} o
- */
-function migrateMain({ machine, env, out, err, readers, autostart }) {
+/** `risa workspace migrate`, the real run. Returns its exit code. */
+function migrateMain({
+  machine,
+  env,
+  out,
+  err,
+  readers,
+  autostart,
+}: {
+  machine: any;
+  env: Env;
+  out: (s: string) => void;
+  err: (s: string) => void;
+  readers: Partial<Parameters<typeof blockers>[0]>;
+  autostart: () => unknown;
+}) {
   const hadJournal = !!readJournal(env);
   const plan = migratePlan({ machine, env, autostart });
   const moving = plan.repos.filter((r) => r.state === "move");
@@ -633,8 +641,7 @@ function migrateMain({ machine, env, out, err, readers, autostart }) {
   }
   if (plan.journal) out("Finishing the move a run stopped part way (its journal).");
   const stopAfter = env.RISA_WORKSPACE_STOP_AFTER || undefined;
-  /** @type {import("./landing/workspace-steps.ts").StepResult[]} */
-  let results;
+  let results: StepResult[];
   try {
     results = runSteps(plan, {
       env,
@@ -644,7 +651,7 @@ function migrateMain({ machine, env, out, err, readers, autostart }) {
       writeDoc: (root) => writeDocFor(root, env, out),
     });
   } catch (e) {
-    const step = /** @type {any} */ (e)?.step ?? "a step";
+    const step = (e as any)?.step ?? "a step";
     const message = e instanceof Error ? e.message : String(e);
     err(
       `risa workspace migrate: ${step} failed: ${message.startsWith(`${step}: `) ? message.slice(step.length + 2) : message}`,
