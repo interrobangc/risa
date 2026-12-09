@@ -321,6 +321,24 @@ describe("slice-session.ts redo", () => {
     const led = prompt("4", { RISA_REDO_BRIEF_LED: "1" });
     expect(led.chose).not.toContain("redo-brief");
     expect(led.out).not.toContain(file);
+    // A failed read says so on stderr: the prompt still follows, naming no brief.
+    const cli = join(main, "loops/sessions/slice-redo.ts");
+    const saved = readFileSync(cli, "utf8");
+    writeFileSync(cli, "process.exit(2);\n");
+    try {
+      const sections = join(main, ".loops/sections-broken");
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", "4"], {
+        cwd: main,
+        env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections },
+        encoding: "utf8",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("brief exited 2");
+      expect(r.stdout).not.toContain(file);
+      expect(readFileSync(sections, "utf8").split("\n")).not.toContain("redo-brief");
+    } finally {
+      writeFileSync(cli, saved);
+    }
   });
 
   it("on an Opus slice exits 3 and changes nothing", () => {

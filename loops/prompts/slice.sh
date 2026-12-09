@@ -165,7 +165,11 @@ fi
 # start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
 redo_brief_line=""
 if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
-  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n" 2>/dev/null || true)
+  # Empty output means no brief; a failed read says so on stderr, never passing as none.
+  rb_rc=0
+  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n") || rb_rc=$?
+  ((rb_rc == 0)) ||
+    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rb_rc): the prompt names none; check $topic's rerun log before starting" >&2
   [[ -z $redo_brief ]] ||
     redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus after a code review's blockers, and that file names them. Build the slice so each is fixed."
 fi
