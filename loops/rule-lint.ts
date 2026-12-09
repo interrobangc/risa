@@ -2,8 +2,10 @@
 // The rule is TypeScript, so a project's lint config can't import it from node_modules;
 // instead `risa rules` loads the project's own `eslint` (never Risa's), runs it over the
 // project's code files under the project's own config, test files left out (as Risa's own
-// config leaves them), adds `risa/silent-catch` with no allowance, and keeps only that
-// rule's messages and each fatal parse error: the project's own rules stay its own check's.
+// config leaves them), adds `risa/silent-catch` with no allowance, and runs only that rule
+// (ESLint's `ruleFilter`; an ESLint without it runs them all, said once on stderr), keeping
+// its messages and each fatal parse error: the project's own rules stay its own check's
+// (RISA-3035).
 import { createRequire } from "node:module";
 import { join, relative, sep } from "node:path";
 import { plugin } from "./lint-silent-catch.ts";
@@ -36,6 +38,28 @@ function loadESLint(from: string): ESLintClass | string {
 }
 
 /**
+ * An ESLint over REPO that runs only the swallowed-catch rule; one that runs every rule,
+ * said on stderr, when the project's ESLint refuses `ruleFilter` (older than 9.x's option).
+ */
+function newESLint(ESLint: ESLintClass, repo: string) {
+  const options = {
+    cwd: repo,
+    ignorePatterns: ["**/*.test.*"],
+    errorOnUnmatchedPattern: false,
+    overrideConfig: [{ plugins: { risa: plugin }, rules: { [RULE]: ["error", {}] } }],
+  };
+  try {
+    return new ESLint({ ...options, ruleFilter: ({ ruleId }: { ruleId: string }) => ruleId === RULE });
+  } catch (e) {
+    if (!(e as Error).message.includes("ruleFilter")) throw e;
+    process.stderr.write(
+      "risa rules: this project's ESLint has no ruleFilter option, so all its rules run\n",
+    );
+    return new ESLint(options);
+  }
+}
+
+/**
  * The swallowed-catch rule's failures in REPO, under its own ESLint and lint config: one per
  * silent catch and per file that fails to parse; none when OFF names `silent-catch`; one
  * when no ESLint resolves or the run itself fails.
@@ -51,13 +75,7 @@ export async function projectLint(
   if (typeof ESLint === "string") return [fail(".", ESLint)];
   let results: Result[];
   try {
-    const eslint = new ESLint({
-      cwd: repo,
-      ignorePatterns: ["**/*.test.*"],
-      errorOnUnmatchedPattern: false,
-      overrideConfig: [{ plugins: { risa: plugin }, rules: { [RULE]: ["error", {}] } }],
-    });
-    results = await eslint.lintFiles(["."]);
+    results = await newESLint(ESLint, repo).lintFiles(["."]);
   } catch (e) {
     return [fail(".", `the project's ESLint could not run: ${(e as Error).message.split("\n")[0]}`)];
   }
