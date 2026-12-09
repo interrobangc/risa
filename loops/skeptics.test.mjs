@@ -1058,6 +1058,10 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(record(fix2, 4)).not.toBe(0);
     blockers(fix2, 3);
     expect(refused(fix3, 3)).toBe("round-4");
+    expect(refused(fix3, 2)).toBe("round-4");
+    expect(refused(fix2, 3)).toBe("round-4");
+    expect(brief(fix3, 2)).not.toBe(0);
+    expect(record(fix3, 2)).not.toBe(0);
     expect(brief(fix3, 3)).not.toBe(0);
     expect(record(fix3, 3)).not.toBe(0);
     expect(listRecords(dir)).toHaveLength(4);

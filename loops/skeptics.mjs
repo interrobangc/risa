@@ -716,16 +716,18 @@ export function codeRound(dir, topic, tip, repo) {
  * The refusal (a SkepticError: "round-mismatch", "round-3-unblocked" or "round-4") for a
  * --round that isn't TIP's round, or null. Round 3 is a fix past round-2
  * blockers: TIP descends from a round-2 blockers tip since the topic's last landing, and
- * from no round-3 blockers tip (that fix would be round 4, the user's call: RISA-2916).
+ * from no round-3 blockers tip. A tip at or past round-3 blockers is round 4 at any --round, the
+ * user's call (RISA-2916).
  */
 export function codeRoundRefusal(dir, topic, tip, repo, round) {
   if (Number(round) > 3) return roundError(Number(round));
+  // Round-3 blockers at TIP or below it: any further review is round 4, whatever --round says.
+  const blocked = codeRecordsSince(dir, topic).filter(
+    (r) => r.verdict === "blockers" && isAncestor(repo, r.tip, tip),
+  );
+  if (blocked.some((r) => r.round === 3)) return roundError(4);
   if (Number(round) === 3) {
-    const blocked = codeRecordsSince(dir, topic).filter(
-      (r) => r.verdict === "blockers" && r.tip !== tip && isAncestor(repo, r.tip, tip),
-    );
-    if (blocked.some((r) => r.round === 3)) return roundError(4);
-    if (blocked.some((r) => r.round === 2)) return null;
+    if (blocked.some((r) => r.round === 2 && r.tip !== tip)) return null;
     return new SkepticError(
       `${tip.slice(0, 7)} descends from no round-2 blockers tip of ${topic}'s since its last landing: round 3 follows round-2 blockers, so run it with --round ${codeRound(dir, topic, tip, repo)}`,
       "round-3-unblocked",
