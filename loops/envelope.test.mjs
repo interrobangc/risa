@@ -81,13 +81,15 @@ describe("machineKey", () => {
         RISA_MACHINE_KEY: join(keys, "machine.key"),
       },
     });
+    // Listed before the parent's own call, whose sweep would remove a dead racer's temp.
+    const left = readdirSync(keys);
     const key = machineKey({ RISA_MACHINE_KEY: join(keys, "machine.key") });
     expect(String(r.stdout).trim().split("\n")).toEqual(Array(RACERS).fill(`key ${key.publicKey}`));
     expect(readFileSync(key.path, "utf8")).toMatch(
       /^-----BEGIN PRIVATE KEY-----\n[\s\S]+-----END PRIVATE KEY-----\n$/,
     );
     expect(statSync(key.path).mode & 0o777).toBe(0o600);
-    expect(readdirSync(keys)).toEqual(["machine.key"]);
+    expect(left).toEqual(["machine.key"]);
   });
 
   test("an existing key is read, not replaced", () => {
