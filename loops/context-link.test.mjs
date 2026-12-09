@@ -46,6 +46,21 @@ describe("context-link.sh hook mode", () => {
     expect(r.out.systemMessage).toContain(FAILURE);
   });
 
+  it("keeps the failure line and names the hook on stderr when its output isn't JSON", () => {
+    const dir = testTempDir("ctx-link");
+    const hook = join(dir, "context.mjs");
+    writeFileSync(
+      hook,
+      `process.stdout.write("not json {");\nprocess.stderr.write(${JSON.stringify(FAILURE)} + "\\n");\n`,
+    );
+    const env = { ...process.env, TMPDIR: dir };
+    delete env.RISA_CONTEXT_LINK;
+    const r = runGroup("sh", [LINK, hook, "hook"], { env, input: "{}", encoding: "utf8", limit: 30 });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(String(r.stdout)).systemMessage).toContain(FAILURE);
+    expect(String(r.stderr)).toContain(hook);
+  });
+
   it("names the lost capture when TMPDIR is unwritable", () => {
     const dir = testTempDir("ctx-link");
     mkdirSync(join(dir, "hooks"));
