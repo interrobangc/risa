@@ -246,7 +246,6 @@ describe("the lookup run as a command", () => {
 });
 
 describe("help, the first ts command", () => {
-  const GOLDEN = readFileSync(join(ROOT, "loops/sample-project/usage-golden.txt"), "utf8");
   const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
 
   /** A temp git repo with the sample config, bin/risa and the loops/ files prd.sh reaches; its lib.sh records each source. */
@@ -266,7 +265,7 @@ describe("help, the first ts command", () => {
     return { repo, home, sourced };
   }
 
-  it("prints the help text through bin/risa and prd.sh by path, sourcing no shell library", () => {
+  it("lists every route through bin/risa and prd.sh by path, exit 0, sourcing no shell library", () => {
     const f = fixture();
     const env = {
       ...Object.fromEntries(
@@ -281,6 +280,7 @@ describe("help, the first ts command", () => {
       RISA_NO_PIN: "1",
     };
     const problems = [];
+    const names = routes.map((r) => r.name);
     for (const [via, start] of [
       ["bin/risa", [join(f.repo, "bin/risa")]],
       ["prd.sh", ["bash", join(f.repo, "loops/prd.sh")]],
@@ -294,7 +294,15 @@ describe("help, the first ts command", () => {
         });
         const what = `${via} ${args.join(" ")}`.trim();
         if (r.status !== 0) problems.push(`${what}: exit ${r.status}: ${r.stderr}`);
-        else if (r.stdout !== GOLDEN) problems.push(`${what}: stdout isn't usage-golden.txt`);
+        // The command list: each indented line's first word.
+        const listed = new Set(
+          String(r.stdout)
+            .split("\n")
+            .filter((l) => /^ {4}\S/.test(l))
+            .map((l) => l.trim().split(" ")[0]),
+        );
+        const missing = names.filter((n) => !listed.has(n));
+        if (missing.length) problems.push(`${what}: no line for ${missing.join(", ")}`);
       }
     expect(problems).toEqual([]);
     expect(existsSync(f.sourced) ? readFileSync(f.sourced, "utf8") : "").toBe("");

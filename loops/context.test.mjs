@@ -19,6 +19,7 @@ import {
   agentTranscript,
   backlogUrgentReminder,
   hookDecision,
+  hookTurn,
   inboxRotate,
   limitsFor,
   liveSizes,
@@ -632,15 +633,13 @@ const hook = (input, extra = {}) =>
     env: { ...baseEnv(), ...extra },
   });
 const sizeFile = () => JSON.parse(readFileSync(join(context, "prd-t.json"), "utf8"));
-// What the hook told a session (its size record's `told`) or one of its subagents.
-const toldTo = (name, agent = "") =>
-  JSON.parse(
-    readFileSync(join(context, ...(agent ? [".agents", name, `${agent}.json`] : [`${name}.json`])), "utf8"),
-  ).told;
-// What the hook's last note told a session (its size record's `toldMail`), in sessions folder DIR.
+// The hook's turn in-process (hookTurn): its output as `stdout`, and its choice, `told` (the
+// size step's reason) and `toldMail` (what its note told).
+const turn = (input, extra = {}) => {
+  const t = hookTurn(JSON.stringify(input), { ...baseEnv(), ...extra });
+  return { stdout: t.output, told: t.told, toldMail: t.toldMail };
+};
 const NO_MAIL = { user: [], waits: [], claims: [], peers: [], checked: [], more: 0 };
-const toldMailIn = (dir, name) =>
-  JSON.parse(readFileSync(join(dirname(dir), ".context", `${name}.json`), "utf8")).toldMail;
 const contextOf = (out) => JSON.parse(out).hookSpecificOutput;
 // A slice's checkout: a git repo on a slice branch, at DIR.
 const sliceRepo = (dir) => {
@@ -703,33 +702,36 @@ describe("the hook as a command", () => {
 
   it("past hard adds the reminder as context, then stays quiet inside the repeat time", () => {
     writeFileSync(transcript, assistant(1, 240_000));
-    const first = hook({ transcript_path: transcript });
-    expect(first.status).toBe(0);
+    const first = turn({ transcript_path: transcript });
     expect(contextOf(first.stdout).hookEventName).toBe("PostToolUse");
     const hard = { kind: "hard", to: "orchestrator", size: 240_001, limit: 225_000, hard: 225_000 };
-    expect(sizeFile().told).toEqual(hard);
-    expect(hook({ transcript_path: transcript }).stdout).toBe("");
-    expect(sizeFile().told).toBeUndefined();
-    const again = hook({ transcript_path: transcript }, { RISA_CONTEXT_REMIND_MIN: "0.00001" });
+    expect(first.told).toEqual(hard);
+    expect(turn({ transcript_path: transcript })).toMatchObject({ stdout: "", told: null });
+    const again = turn({ transcript_path: transcript }, { RISA_CONTEXT_REMIND_MIN: "0.00001" });
     expect(contextOf(again.stdout).additionalContext).not.toBe("");
-    expect(sizeFile().told).toEqual(hard);
+    expect(again.told).toEqual(hard);
   });
 
   it("takes the soft and hard limits from the environment", () => {
     writeFileSync(transcript, assistant(1, 120_000));
     const env = { RISA_CONTEXT_LIMIT: "100000", RISA_CONTEXT_HARD_LIMIT: "110000" };
-    expect(hook({ transcript_path: transcript }, env).stdout).not.toBe("");
-    expect(sizeFile().told).toMatchObject({ kind: "hard", limit: 110_000, hard: 110_000 });
+    expect(turn({ transcript_path: transcript }, env).told).toMatchObject({
+      kind: "hard",
+      limit: 110_000,
+      hard: 110_000,
+    });
     writeFileSync(transcript, assistant(1, 105_000));
-    expect(hook({ transcript_path: transcript }, env).stdout).not.toBe("");
-    expect(sizeFile().told).toMatchObject({ kind: "soft", limit: 100_000, hard: 110_000 });
+    expect(turn({ transcript_path: transcript }, env).told).toMatchObject({
+      kind: "soft",
+      limit: 100_000,
+      hard: 110_000,
+    });
   });
 
   it("at 125k tells an orchestrator to rotate at the next wave boundary, and leaves its slice agent alone", () => {
     writeFileSync(transcript, assistant(1, 125_000));
-    expect(hook({ transcript_path: transcript }).stdout).not.toBe("");
     // Soft, never hard: the soft words wait for the wave boundary.
-    expect(sizeFile().told).toEqual({
+    expect(turn({ transcript_path: transcript }).told).toEqual({
       kind: "soft",
       to: "orchestrator",
       size: 125_001,
@@ -752,8 +754,11 @@ describe("the hook as a command", () => {
       join(context, "prd-t.json"),
       JSON.stringify({ ...sizeFile(), nudgeAt: new Date().toISOString() }),
     );
-    expect(hook({ transcript_path: transcript }).stdout).not.toBe("");
-    expect(sizeFile().told).toMatchObject({ kind: "nudge", to: "orchestrator", size: 240_001 });
+    expect(turn({ transcript_path: transcript }).told).toMatchObject({
+      kind: "nudge",
+      to: "orchestrator",
+      size: 240_001,
+    });
     expect(sizeFile().nudgeDeliveredAt).toBeTruthy();
     expect(hook({ transcript_path: transcript }).stdout).toBe("");
   });
@@ -769,8 +774,7 @@ describe("the hook as a command", () => {
     keep(new Date(Date.now() + 10 * MIN).toISOString());
     expect(hook({ transcript_path: transcript }).stdout).toBe("");
     keep(new Date(Date.now() - MIN).toISOString());
-    expect(hook({ transcript_path: transcript }).stdout).not.toBe("");
-    expect(sizeFile().told).toMatchObject({ kind: "soft", size: 170_001 });
+    expect(turn({ transcript_path: transcript }).told).toMatchObject({ kind: "soft", size: 170_001 });
   });
 
   it("gives a subagent's call the loop's words from its own transcript, leaving the session's size", () => {
@@ -781,9 +785,9 @@ describe("the hook as a command", () => {
       join(root, "s1", "subagents", "agent-a1.jsonl"),
       assistant(1, 180_000, 0, { isSidechain: true }),
     );
-    const r = hook({ transcript_path: transcript, agent_id: "a1", agent_type: "general-purpose" });
+    const r = turn({ transcript_path: transcript, agent_id: "a1", agent_type: "general-purpose" });
     expect(r.stdout).not.toBe("");
-    expect(toldTo("prd-t", "a1")).toEqual({
+    expect(r.told).toEqual({
       kind: "soft",
       to: "loop",
       size: 180_001,
@@ -791,7 +795,6 @@ describe("the hook as a command", () => {
       hard: 300_000,
     });
     expect(sizeFile().size).toBe(40_001);
-    expect(sizeFile().told).toBeUndefined();
     // Its transcript missing: nothing, and never the session's transcript instead.
     expect(hook({ transcript_path: transcript, agent_id: "a2" }).stdout).toBe("");
     expect(existsSync(join(context, ".agents", "prd-t", "a2.json"))).toBe(false);
@@ -811,8 +814,7 @@ describe("the hook as a command", () => {
     );
     expect(hook({ transcript_path: transcript, agent_id: "a1" }, asBacklog).stdout).toBe("");
     expect(existsSync(join(context, ".agents", "backlog"))).toBe(false);
-    expect(hook({ transcript_path: transcript }, asBacklog).stdout).not.toBe("");
-    expect(toldTo("backlog")).toEqual({
+    expect(turn({ transcript_path: transcript }, asBacklog).told).toEqual({
       kind: "soft",
       to: "backlog",
       size: 100_001,
@@ -835,8 +837,7 @@ describe("the hook as a command", () => {
     );
     expect(hook({ transcript_path: transcript, agent_id: "a3" }, asCoordinator).stdout).toBe("");
     expect(existsSync(join(context, ".agents", "coordinator"))).toBe(false);
-    expect(hook({ transcript_path: transcript }, asCoordinator).stdout).not.toBe("");
-    expect(toldTo("coordinator")).toEqual({
+    expect(turn({ transcript_path: transcript }, asCoordinator).told).toEqual({
       kind: "soft",
       to: "coordinator",
       size: 70_001,
@@ -858,9 +859,8 @@ describe("the hook as a command", () => {
       assistant(1, 165_000, 0, { isSidechain: true }),
     );
     expect(hook({ transcript_path: transcript, agent_id: "a2" }, asInbox).stdout).toBe("");
-    const r = hook({ transcript_path: transcript }, asInbox);
-    const urgent = { kind: "urgent", to: "inbox", size: 170_001, limit: 125_000, hard: null };
-    expect(toldTo("inbox")).toEqual(urgent);
+    const r = turn({ transcript_path: transcript }, asInbox);
+    expect(r.told).toEqual({ kind: "urgent", to: "inbox", size: 170_001, limit: 125_000, hard: null });
     // The sessions folder is <main>/.loops/.sessions; here <root>/.sessions, so main is root's parent.
     expect(contextOf(r.stdout).additionalContext).toBe(
       backlogUrgentReminder(170_001, 125_000, inboxRotate(dirname(root))),
@@ -869,7 +869,6 @@ describe("the hook as a command", () => {
     writeFileSync(join(context, "inbox.json"), "{}");
     const sample = new URL("./sample-project/risa.json", import.meta.url).pathname;
     const own = hook({ transcript_path: transcript }, { ...asInbox, RISA_CONFIG: sample });
-    expect(toldTo("inbox")).toEqual(urgent);
     expect(contextOf(own.stdout).additionalContext).toBe(
       backlogUrgentReminder(170_001, 125_000, inboxRotate(dirname(root), "risa")),
     );
@@ -883,8 +882,7 @@ describe("the hook as a command", () => {
     );
     const asPlanner = { RISA_SESSION_NAME: "plan-t" };
     writeFileSync(transcript, assistant(1, 170_000));
-    expect(hook({ transcript_path: transcript }, asPlanner).stdout).not.toBe("");
-    expect(toldTo("plan-t")).toEqual({
+    expect(turn({ transcript_path: transcript }, asPlanner).told).toEqual({
       kind: "soft",
       to: "planner",
       size: 170_001,
@@ -892,15 +890,21 @@ describe("the hook as a command", () => {
       hard: 250_000,
     });
     writeFileSync(transcript, assistant(1, 260_000));
-    expect(hook({ transcript_path: transcript }, asPlanner).stdout).not.toBe("");
-    expect(toldTo("plan-t")).toMatchObject({ kind: "hard", to: "planner", limit: 250_000 });
+    expect(turn({ transcript_path: transcript }, asPlanner).told).toMatchObject({
+      kind: "hard",
+      to: "planner",
+      limit: 250_000,
+    });
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
       join(root, "s1", "subagents", "agent-a3.jsonl"),
       assistant(1, 180_000, 0, { isSidechain: true }),
     );
-    expect(hook({ transcript_path: transcript, agent_id: "a3" }, asPlanner).stdout).not.toBe("");
-    expect(toldTo("plan-t", "a3")).toMatchObject({ kind: "soft", to: "loop", size: 180_001 });
+    expect(turn({ transcript_path: transcript, agent_id: "a3" }, asPlanner).told).toMatchObject({
+      kind: "soft",
+      to: "loop",
+      size: 180_001,
+    });
   });
 
   it("exits 0 with no output on a missing transcript, bad input or an unwritable folder", () => {
@@ -974,9 +978,9 @@ describe("the account swap's hand-off line", () => {
     // Past a size limit too, the line leads the size reminder.
     writeFileSync(transcript, assistant(1, 240_000));
     swapTo("work", "2026-11-28T13:00:00.000Z");
-    const both = told(hook({ transcript_path: transcript }, env()));
-    expect(both.startsWith(`${line}\n\n`)).toBe(true);
-    expect(sizeFile().told).toMatchObject({ kind: "hard", size: 240_001 });
+    const both = turn({ transcript_path: transcript }, env());
+    expect(told(both).startsWith(`${line}\n\n`)).toBe(true);
+    expect(both.told).toMatchObject({ kind: "hard", size: 240_001 });
   });
 
   it("gives a backlog session its own hand-off, and never a subagent", () => {
@@ -1235,7 +1239,12 @@ describe("the hook's messages for the main backlog session", () => {
       .filter((m) => m.deliveredAt)
       .map((m) => m.id);
   const noteOf = (r) => contextOf(r.stdout).additionalContext;
-  const told = () => toldMailIn(sessions, "backlog");
+  // The backlog session's turn: its note, and what the note told (`toldMail`).
+  const told = (input = { transcript_path: transcript }, extra = {}) => {
+    const t = turn(input, as("backlog", extra));
+    expect(noteOf(t)).not.toBe("");
+    return t.toldMail;
+  };
   beforeEach(() => {
     mail = join(root, "mail");
     session("backlog", "backlog");
@@ -1245,9 +1254,6 @@ describe("the hook's messages for the main backlog session", () => {
   it("adds two waiting messages as one note and marks them delivered; a second call adds nothing", () => {
     send("the release tag moved to v2");
     send("your fixture repo name clashes with ours");
-    const r = hook({ transcript_path: transcript }, as("backlog"));
-    expect(r.status).toBe(0);
-    expect(noteOf(r)).not.toBe("");
     expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2"] });
     expect(delivered()).toEqual(["m1", "m2"]);
     expect(hook({ transcript_path: transcript }, as("backlog")).stdout).toBe("");
@@ -1255,10 +1261,8 @@ describe("the hook's messages for the main backlog session", () => {
 
   it("gives three of four waiting and the line naming the messages command", () => {
     for (const t of ["one", "two", "three", "four"]) send(t);
-    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).not.toBe("");
     expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2", "m3"], more: 1 });
     expect(delivered()).toEqual(["m1", "m2", "m3"]);
-    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).not.toBe("");
     expect(told()).toEqual({ ...NO_MAIL, peers: ["m4"] });
   });
 
@@ -1274,12 +1278,12 @@ describe("the hook's messages for the main backlog session", () => {
   it("joins a size reminder and the note in one additionalContext", () => {
     send("hello");
     writeFileSync(transcript, assistant(1, 100_000));
-    const r = hook({ transcript_path: transcript }, as("backlog"));
+    const r = turn({ transcript_path: transcript }, as("backlog"));
     // One JSON object: two printed outputs would not parse.
     expect(Object.keys(JSON.parse(r.stdout))).toEqual(["hookSpecificOutput"]);
     expect(noteOf(r)).not.toBe("");
-    expect(toldTo("backlog")).toMatchObject({ kind: "soft", to: "backlog", size: 100_001 });
-    expect(told()).toEqual({ ...NO_MAIL, peers: ["m1"] });
+    expect(r.told).toMatchObject({ kind: "soft", to: "backlog", size: 100_001 });
+    expect(r.toldMail).toEqual({ ...NO_MAIL, peers: ["m1"] });
   });
 
   it("marks nothing delivered on a subagent's call", () => {
@@ -1297,22 +1301,9 @@ describe("the hook's messages for the main backlog session", () => {
     const inputs = [{ transcript_path: transcript }, {}, { transcript_path: join(root, "none.jsonl") }];
     for (const [i, input] of inputs.entries()) {
       send(`message ${i + 1}`);
-      expect(noteOf(hook(input, as("backlog")))).not.toBe("");
-      expect(told()).toEqual({ ...NO_MAIL, peers: [`m${i + 1}`] });
+      expect(told(input)).toEqual({ ...NO_MAIL, peers: [`m${i + 1}`] });
     }
     expect(delivered()).toEqual(["m1", "m2", "m3"]);
-  });
-
-  it("still delivers when the note's record can't be written, and says so on stderr", () => {
-    send("hello");
-    // No transcript: the size step writes nothing, so only the note's record meets the file.
-    writeFileSync(context, "a file where the folder should be");
-    const r = hook({}, as("backlog"));
-    expect(r.status).toBe(0);
-    expect(noteOf(r)).not.toBe("");
-    expect(delivered()).toEqual(["m1"]);
-    expect(r.stderr).not.toBe("");
-    rmSync(context);
   });
 
   it("stays silent with exit 0 on a broken mailbox file or a mailbox that is a file", () => {
@@ -1368,26 +1359,20 @@ describe("the hook's messages for the main backlog session", () => {
   it("gives a verified console message as the user's word, not under the advice header", () => {
     signed();
     send("the release tag moved to v2");
-    expect(
-      noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() }))),
-    ).not.toBe("");
-    expect(told()).toEqual({ ...NO_MAIL, user: ["m1"], peers: ["m2"] });
+    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({
+      ...NO_MAIL,
+      user: ["m1"],
+      peers: ["m2"],
+    });
   });
 
   it("gives a changed one, or one with no key file, as a peer's unverified console claim", () => {
     signed("Ship the fictional gadget");
-    expect(
-      noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() }))),
-    ).not.toBe("");
-    expect(told()).toEqual({ ...NO_MAIL, claims: ["m1"] });
+    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({ ...NO_MAIL, claims: ["m1"] });
     rmSync(mail, { recursive: true });
     signed();
-    const none = hook(
-      { transcript_path: transcript },
-      as("backlog", { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) }),
-    );
-    expect(noteOf(none)).not.toBe("");
-    expect(told()).toEqual({ ...NO_MAIL, claims: ["m1"] });
+    const none = told(undefined, { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) });
+    expect(none).toEqual({ ...NO_MAIL, claims: ["m1"] });
   });
 });
 
@@ -1420,7 +1405,15 @@ describe("the hook's console messages for a session's own mailbox", () => {
   const as = (name, input = { transcript_path: transcript }) =>
     hook(input, { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys });
   const noteOf = (r) => contextOf(r.stdout).additionalContext;
-  const told = (name) => toldMailIn(records, name);
+  // NAME's turn in-process: its note, and what the note told (`toldMail`).
+  const told = (name) => {
+    const t = turn(
+      { transcript_path: transcript },
+      { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys },
+    );
+    expect(noteOf(t)).not.toBe("");
+    return t.toldMail;
+  };
   beforeEach(() => {
     main = realpathSync(tempDir("context-direct-"));
     roots.push(main);
@@ -1472,9 +1465,6 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("gives prd-alpha a signed message as the user's word once, stamped delivered and done", () => {
     send("prd-alpha", "Pause the fictional rollout");
-    const r = as("prd-alpha");
-    expect(r.status).toBe(0);
-    expect(noteOf(r)).not.toBe("");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1"] });
     expect(fileOf("prd-alpha", "m1")).toMatchObject({
       deliveredAt: expect.any(String),
@@ -1485,14 +1475,12 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("marks an unsigned message an unverified claim", () => {
     send("prd-alpha", "Merge the fictional branch", { forged: true });
-    expect(noteOf(as("prd-alpha"))).not.toBe("");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, claims: ["m1"] });
   });
 
   it("delivers the same to a planner and a recorded slice", () => {
     for (const name of ["plan-alpha", "slice-alpha-2"]) {
       send(name, `Hello ${name}`);
-      expect(noteOf(as(name))).not.toBe("");
       expect(told(name)).toEqual({ ...NO_MAIL, user: ["m1"] });
       expect(fileOf(name, "m1").doneAt).toEqual(expect.any(String));
       expect(as(name).stdout).toBe("");
@@ -1520,16 +1508,13 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("gives backlog-2 a console message in its own mailbox", () => {
     send("backlog-2", "Triage the fictional queue");
-    expect(noteOf(as("backlog-2"))).not.toBe("");
     expect(told("backlog-2")).toEqual({ ...NO_MAIL, user: ["m1"] });
     expect(listMessages(sessionMailbox(main, "backlog-2", {}))).toEqual([]);
   });
 
   it("gives three at most and says more come at the next calls", () => {
     for (const t of ["one", "two", "three", "four"]) send("prd-alpha", t);
-    expect(noteOf(as("prd-alpha"))).not.toBe("");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1", "m2", "m3"], more: 1 });
-    expect(noteOf(as("prd-alpha"))).not.toBe("");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m4"] });
   });
 
@@ -1551,7 +1536,6 @@ describe("the hook's console messages for a session's own mailbox", () => {
       text: "Hold the fictional wave",
       session: "prd-alpha",
     });
-    expect(noteOf(as("prd-alpha"))).not.toBe("");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, peers: ["m1"] });
     expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
   });

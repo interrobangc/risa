@@ -17,8 +17,9 @@
 # else an `Error` line) as the hook's systemMessage, once per call, so the session sees
 # why; the call still goes ahead. Claude Code reads the hook's stdout as one JSON object,
 # so beside output (the size step's reminder) the line joins that object's systemMessage
-# (RISA-2956). A capture file mktemp couldn't make says so the same way. Other stderr is
-# dropped.
+# (RISA-2956). A capture file mktemp couldn't make says so the same way. Output that
+# isn't JSON can't take the line: the line goes out alone as a systemMessage, and this
+# script's stderr names the hook (RISA-2976). Other stderr is dropped.
 #
 #   sh context-link.sh <file> <args...>   node <file or the linked one> <args...>
 h=${1:-}
@@ -49,7 +50,7 @@ else
   # The `context:` line, else the error's own line; a warning alone says nothing.
   m=$(printf '%s' "$out" | node -e '
 const fs = require("fs");
-const [file, lost] = process.argv.slice(1);
+const [file, lost, hook] = process.argv.slice(1);
 const out = fs.readFileSync(0, "utf8").trim();
 let note = "";
 if (lost) note = "risa: the context hook ran with its stderr uncaptured (no temp file under TMPDIR), so a failure would go unseen";
@@ -61,12 +62,15 @@ else {
 let obj = out ? null : {};
 try {
   if (out) obj = JSON.parse(out);
-} catch {}
+} catch (err) {
+  process.stderr.write(`risa: context-link: the output of ${hook} is not JSON (${err.message})${note ? "; the failure note goes out alone" : ""}\n`);
+  if (note) obj = {};
+}
 if (note && obj && typeof obj === "object" && !Array.isArray(obj)) {
   obj.systemMessage = obj.systemMessage ? `${obj.systemMessage}\n${note}` : note;
   process.stdout.write(JSON.stringify(obj) + "\n");
 } else if (out) process.stdout.write(out + "\n");
-' "$e" "$lost" 2> /dev/null) || m=
+' "$e" "$lost" "$h") || m=
   if [ -n "$m" ]; then
     printf '%s\n' "$m"
   elif [ -n "$out" ]; then

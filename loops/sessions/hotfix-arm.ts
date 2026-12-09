@@ -7,8 +7,8 @@
 // the library runner (arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
 // --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
 //
-// The record (loops/arms-hotfix.test.mjs, sample-project/arm-hotfix-golden.txt) holds what it
-// starts and prints to what the bash arm did.
+// loops/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
+// backlog, the reservations and the sessions records) to what the bash arm did.
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
