@@ -1,4 +1,4 @@
-// The dispatcher's finish of a landed topic: finish.mjs's pure finishPick, and
+// The dispatcher's finish of a landed topic: finish.ts's pure finishPick, and
 // finishStep through dispatch.mjs on a throwaway main checkout with these scripts
 // and the backlog tool copied in, a stub claude run under session.sh, fake
 // osascript and iTerm2, and the sessions, heartbeat, landing journals and asks in
@@ -17,11 +17,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { failedKey, finishPick } from "./finish.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
+import { failedKey, finishPick } from "./finish.ts";
+import { scaledWait } from "../test-limits.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
 const act = (topic) => ({ kind: "act", topic, why: "idle", end: [`prd-${topic}`], rm: true });
 const report = (topic, key = `${topic}\tcode\ttip`) => ({
@@ -104,7 +104,7 @@ ${TOPICS.map((t) => `| \`${t}\` | — | — | — | landed |`).join("\n")}
 `;
 
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 let root, main, loops, sessions, asks, state, env;
 /** @type {{ child: import("node:child_process").ChildProcess, pid: number }[]} */
 const started = [];

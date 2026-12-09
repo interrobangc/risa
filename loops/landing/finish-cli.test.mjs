@@ -1,4 +1,4 @@
-// pnpm prd finish (finish.mjs) against a throwaway repo and .loops with these
+// pnpm prd finish (finish.ts) against a throwaway repo and .loops with these
 // scripts and the backlog tool copied in, the stack hooks on the sample
 // project's stub, a stub claude run under session.sh, fake osascript, and the
 // sessions, heartbeat, landing journals and asks in the throwaway .loops: nothing
@@ -17,12 +17,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
+import { scaledWait } from "../test-limits.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 // The stub claude: says it's ready, records a TERM (its end) and exits on it.
@@ -61,7 +61,7 @@ let root, main, loops, sessions, asks, state, env, dispatchEnv;
 /** @type {{ child: import("node:child_process").ChildProcess, pid: number }[]} */
 const started = [];
 const finish = (args) =>
-  spawnSync(process.execPath, [join(main, "loops/finish.mjs"), ...args], {
+  spawnSync(process.execPath, [join(main, "loops/landing/finish.ts"), ...args], {
     cwd: main,
     encoding: "utf8",
     env,
