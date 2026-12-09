@@ -12,6 +12,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -622,8 +623,19 @@ describe("the stale tmp sweep (RISA-3043)", () => {
     expect(errs).toHaveLength(1);
     expect(errs[0]).toMatch(/11\.tmp: [A-Z]+$/);
     expect(readdirSync(dir)).toEqual(["11.tmp"]);
-    // a vanished one stays silent
-    expect(() => workersInUse(join(dir, "gone"))).not.toThrow();
+  });
+  it("is silent for a stale tmp that vanished under the sweep (a dangling link: its stat is ENOENT)", () => {
+    const dir = join(tempDir("risa-workers-"), "workers");
+    mkdirSync(dir);
+    symlinkSync(join(dir, "nowhere"), join(dir, "13.tmp"));
+    const errs = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((m) => void errs.push(String(m)));
+    try {
+      expect(workersInUse(dir, { self: 1 })).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errs).toEqual([]);
   });
 });
 
