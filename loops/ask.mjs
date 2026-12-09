@@ -211,15 +211,7 @@ import { coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import {
-  defaultDir,
-  isLive,
-  processOf,
-  processesOf,
-  processTable,
-  readRecord,
-  readRecords,
-} from "./sessions.mjs";
+import { defaultDir, isLive, processLookup, processTable, readRecord, readRecords } from "./sessions.mjs";
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
@@ -580,13 +572,11 @@ function gatherSessions(dir) {
   try {
     const records = readRecords(factsPaths(dir).sessionsDir);
     const probed = (/** @type {any} */ r) => !r.ended && r.pid;
-    // One ps for every record's pid (RISA-2985); a ps that fails so probes each.
-    const procs = processesOf(
+    // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
+    const procOf = processLookup(
       records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
       now,
     );
-    const procOf = (/** @type {number} */ pid) =>
-      procs ? (procs.get(Number(pid)) ?? null) : processOf(pid, now);
     return records.map(({ name, record }) => ({
       name,
       kind: record.kind,

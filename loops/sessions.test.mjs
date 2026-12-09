@@ -30,6 +30,7 @@ import {
   parseEtime,
   parseFields,
   pendingPid,
+  processLookup,
   processOf,
   processesOf,
   readPending,
@@ -104,6 +105,15 @@ describe("the pure part", () => {
     const found = processesOf([process.pid, gone], now);
     expect(found?.has(gone)).toBe(false);
     expect(found?.get(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
+  });
+
+  it("a lookup whose one ps fails probes each pid alone and says so once", () => {
+    /** @type {string[]} */
+    const said = [];
+    const now = Date.now();
+    const procOf = processLookup([process.pid], now, { batch: () => null, warn: (l) => said.push(l) });
+    expect(procOf(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
+    expect(said).toHaveLength(1);
   });
 
   it("finds the nearest ancestor running claude, as a command or an interpreter's script", () => {
