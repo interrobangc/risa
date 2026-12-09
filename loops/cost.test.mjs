@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CI_COMMAND,
   attribute,
@@ -802,6 +802,20 @@ describe("the report's size and speed numbers (RISA-2923)", () => {
       expect(tierMeasures(docs, vitest)).toEqual([expect.objectContaining(unknown)]);
     } finally {
       removeTemp(root);
+    }
+  });
+
+  it("takes a doc's over flag from docSizes, not its own comparison (RISA-2961)", async () => {
+    // Under its budget by the numbers, so only docSizes' flag can make it over.
+    const row = { name: "loop.md", bytes: 1, budget: 40, over: true };
+    vi.resetModules();
+    vi.doMock("./docs-budget.mjs", () => ({ BUDGETS: {}, docSizes: () => [row] }));
+    try {
+      const fresh = await import("./cost/ceilings.ts");
+      expect(fresh.docMeasures("docs")).toEqual([expect.objectContaining({ name: "loop.md", over: true })]);
+    } finally {
+      vi.doUnmock("./docs-budget.mjs");
+      vi.resetModules();
     }
   });
 });
