@@ -12,8 +12,6 @@
 // loops/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_FOLDER, SKEPTIC_VAR } from "./skeptic-dir.ts";
-
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "bash" | "ts";
 
@@ -135,8 +133,11 @@ const def = (name: string, dir: string): Default => ({ name, dir });
 const asksDir = def("RISA_ASKS_DIR", ".asks");
 const usageDir = def("RISA_USAGE_DIR", ".usage");
 const sessionsDir = def("RISA_SESSIONS_DIR", ".sessions");
-/** The start's side of skepticDir, from its own rule (skeptic-dir.ts, RISA-3117). */
-const skepticDir = def(SKEPTIC_VAR, SKEPTIC_FOLDER);
+/**
+ * skeptics.mjs's skepticDir, as the start sets it (RISA-3101). Not imported: skeptics.mjs's
+ * imports would load on every lookup; routes.test.mjs holds the two to one folder (RISA-3117).
+ */
+const skepticDir = def("RISA_SKEPTIC_DIR", ".skeptic");
 
 /** Every command, bin/risa's chain first, then prd.sh's case in its order. */
 export const routes: Route[] = [

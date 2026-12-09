@@ -42,7 +42,10 @@ export const RECORD_FIELDS = [
   "config",
 ] as const;
 
-/** A pass entry's variable defaults into ENV: each unset (or empty) one becomes `<loops>/<dir>`. */
+/**
+ * A pass entry's variable defaults into ENV, as the start sets them: each unset (or empty) one
+ * becomes `<loops>/<dir>`.
+ */
 export function setDefaults(
   defaults: Default[],
   env: Record<string, string | undefined>,
