@@ -7,9 +7,9 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { relativeImports } from "./test-backlog-files.mjs";
-import { runGroup } from "./test-temp.mjs";
-import { ROTATING_GRACE_MS } from "./dispatch/dispatch-pick.mjs";
+import { relativeImports } from "../test-backlog-files.mjs";
+import { runGroup } from "../test-temp.mjs";
+import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
   HELPER_SESSION,
   PICKUP_EVERY_S,
@@ -20,7 +20,7 @@ import {
   pickupEvery,
   sessionLine,
   tidyDue,
-} from "./dispatch.mjs";
+} from "../dispatch.mjs";
 import {
   git,
   root,
@@ -44,7 +44,7 @@ import {
   askFile,
   T0,
   until,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 
 useDispatchRepo();
 
@@ -652,7 +652,7 @@ describe("the automatic swap at 99% (account.mjs autoSwapDecision)", () => {
 });
 
 describe("the door", () => {
-  const here = import.meta.dirname;
+  const here = join(import.meta.dirname, "..");
 
   it("prints its help", () => {
     const r = runGroup("node", ["loops/dispatch.mjs", "--help"], { cwd: join(here, ".."), encoding: "utf8" });
@@ -697,7 +697,7 @@ describe("the door", () => {
         }
     }
     expect(used.size).toBeGreaterThan(10);
-    const names = new Set(Object.keys(await import("./dispatch.mjs")));
+    const names = new Set(Object.keys(await import("../dispatch.mjs")));
     const missing = [...used].filter(([n]) => !names.has(n)).map(([n, f]) => `${n} (${f})`);
     expect(missing, `imported from loops/dispatch.mjs but not exported:\n${missing.join("\n")}`).toEqual([]);
   });
