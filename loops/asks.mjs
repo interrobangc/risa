@@ -282,7 +282,7 @@ export function createAsk(
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
     ...(kind === "question" &&
     valid.chose == null &&
-    (card || !defaults || (push !== "go-between" && !forWhom))
+    (card || (!forWhom && (!defaults || push !== "go-between")))
       ? markNeedsUser(null, at)
       : {}),
   };

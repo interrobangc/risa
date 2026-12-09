@@ -44,7 +44,7 @@ describe("the mark at filing", () => {
     }
   });
 
-  it("leaves a defaulting go-between question, a tender's and a decided one unmarked; never a report", () => {
+  it("leaves a defaulting go-between question, a tender's (waiting or not) and a decided one unmarked; never a report", () => {
     const dir = testTempDir("needs-user-");
     const decided = q(dir, {
       chose: "left",
@@ -53,7 +53,13 @@ describe("the mark at filing", () => {
       skeptic: { id: "s1", verdict: "decide", why: "plain" },
     });
     const report = createAsk(dir, { kind: "report", topic: "demo", text: "Wave 1 landed.", now: T0 });
-    for (const a of [q(dir), q(dir, { for: "tender" }), decided, report]) {
+    for (const a of [
+      q(dir),
+      q(dir, { for: "tender" }),
+      q(dir, { for: "tender", defaults: false, recommended: null }),
+      decided,
+      report,
+    ]) {
       const stored = getAsk(dir, a.id);
       expect(needsUser(stored)).toBe(false);
       expect(stored.needsUserAt).toBeUndefined();
@@ -99,6 +105,14 @@ describe("marking a filed question", () => {
     const stored = getAsk(dir, a.id);
     expect(stored).toMatchObject({ needsUser: true, needsUserAt: iso(T0 + 4 * MIN) });
     expect(stored.for).toBeUndefined();
+  });
+
+  it("handToUser marks a tender's stall question (filed waiting) only when it hands it", () => {
+    const dir = testTempDir("needs-user-");
+    const a = q(dir, { for: "tender", defaults: false, recommended: null });
+    expect(needsUser(getAsk(dir, a.id))).toBe(false);
+    expect(handToUser(dir, a.id, { now: T0 + 30 * MIN }).handed).toBe(true);
+    expect(getAsk(dir, a.id)).toMatchObject({ needsUser: true, needsUserAt: iso(T0 + 30 * MIN) });
   });
 
   it("a marked card keeps its filing time through a relay", () => {
