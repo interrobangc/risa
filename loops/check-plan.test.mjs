@@ -724,18 +724,12 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(guardTests(["loops/x.d.ts"], tracked)).not.toContain(isMain);
   });
 
-  it("a change to a sourced prompt script selects the prompt tests, once (RISA-1404)", () => {
-    const tracked = ["loops/prompt.test.mjs", "loops/prompt-golden.test.mjs", "loops/job.test.mjs"];
-    const prompts = ["loops/prompt-golden.test.mjs", "loops/prompt.test.mjs"];
-    expect(guardTests(["loops/prompts/inbox.sh"], tracked).filter((t) => prompts.includes(t))).toEqual(
-      prompts,
-    );
-    expect(guardTests(["loops/prompt.sh"], tracked).filter((t) => prompts.includes(t))).toEqual(prompts);
+  it("a change to a sourced prompt script selects the prompt test, once (RISA-1404)", () => {
+    const tracked = ["loops/prompt.test.mjs", "loops/job.test.mjs"];
+    expect(guardTests(["loops/prompts/inbox.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
+    expect(guardTests(["loops/prompt.sh"], tracked)).toEqual(["loops/prompt.test.mjs"]);
     expect(guardTests(["loops/prompts/inbox.sh", "loops/prompt.test.mjs"], tracked)).not.toContain(
       "loops/prompt.test.mjs",
-    );
-    expect(guardTests(["loops/prompts/inbox.sh", "loops/prompt.test.mjs"], tracked)).toContain(
-      "loops/prompt-golden.test.mjs",
     );
     expect(guardTests(["loops/docs/planner.md"], tracked)).toEqual(["loops/prompt.test.mjs"]);
     expect(guardTests(["loops/job.mjs"], tracked)).toEqual([]);

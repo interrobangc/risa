@@ -484,7 +484,6 @@ export const KNOWN_EXCEPTIONS = {
     "loops/prd-front.test.mjs",
     "loops/project-check.test.mjs",
     "loops/prompt-blocked-wait.test.mjs",
-    "loops/prompt-golden.test.mjs",
     "loops/prompt-render.test.mjs",
     "loops/prompt-store.test.mjs",
     "loops/prompt-watches.test.mjs",

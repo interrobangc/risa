@@ -74,7 +74,7 @@
 # (shared.sh watches_line, RISA-1708): `backlog` for the backlog (not its --guide) and
 # the coordinator (both may read the project's mailbox), prd-<topic> for the
 # orchestrator, plan-<topic> for the planner; no other kind lists any.
-# prompt-golden.test.mjs holds every kind's output byte for byte.
+# The prompt tests check each kind's sections (prompt-render.mjs's renderSections), not its bytes.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
