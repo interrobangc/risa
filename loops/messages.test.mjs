@@ -9,12 +9,14 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLAIM_STALE_MS,
   MAX_QUEUED,
   MAX_TEXT,
   MessageError,
@@ -205,6 +207,39 @@ describe("the mailbox", () => {
     expect(listMessages(dir, { now: NOW }).every((m) => isShownTo(m, backlog) && isShownTo(m, null))).toBe(
       true,
     );
+  });
+
+  // RISA-2424: a stamp skipped only a message shown to its own WHO, so two readers that
+  // listed it before either stamped (the hook and a watch crossing) both printed it.
+  it("of two readers that listed a message before either stamped, only one stamps it; one stamped before the list still is", () => {
+    const dir = fresh();
+    const coordinator = { session: "coordinator", started: "2026-11-22T11:00:00.000Z" };
+    const backlog = { session: "backlog", started: "2026-11-22T11:30:00.000Z" };
+    createMessage(dir, local("crossing"));
+    const seenByHook = listMessages(dir, { now: NOW });
+    const seenByWatch = listMessages(dir, { now: NOW });
+    expect(markShown(dir, seenByWatch, backlog, NOW).map((m) => m.id)).toEqual(["m1"]);
+    expect(markShown(dir, seenByHook, coordinator, NOW)).toEqual([]);
+    expect(markDelivered(dir, seenByHook, NOW)).toEqual([]);
+    // A later list, after the stamp: still shown to the other session (RISA-1942).
+    expect(markShown(dir, listMessages(dir, { now: NOW }), coordinator, NOW).map((m) => m.id)).toEqual([
+      "m1",
+    ]);
+    expect(readdirSync(dir).filter((n) => /^\.m\d+\.shown-/.test(n))).toEqual([]);
+  });
+
+  it("a stamp whose claim another stamp holds skips the message; a claim left stale is taken over", () => {
+    const dir = fresh();
+    const backlog = { session: "backlog", started: "2026-11-22T11:30:00.000Z" };
+    createMessage(dir, local("held"));
+    const claim = join(dir, ".m1.shown-0");
+    writeFileSync(claim, "4242\n");
+    expect(markShown(dir, listMessages(dir, { now: NOW }), backlog, NOW)).toEqual([]);
+    expect(existsSync(claim)).toBe(true);
+    const old = (NOW - CLAIM_STALE_MS - 1000) / 1000;
+    utimesSync(claim, old, old);
+    expect(markShown(dir, listMessages(dir, { now: NOW }), backlog, NOW).map((m) => m.id)).toEqual(["m1"]);
+    expect(existsSync(claim)).toBe(false);
   });
 
   it("markDelivered stamps the named undelivered ones; markDone stamps doneAt and refuses an unknown or done id", () => {
@@ -455,6 +490,21 @@ describe("a wait whose session has ended", () => {
       JSON.stringify({ pid: process.pid, ended: new Date().toISOString() }),
     );
     expect(await w).toBe("ended");
+  });
+
+  // RISA-2824: a named wait with no record at its start adopted the first same-named record made
+  // later, and so took a later session's mail.
+  it("a named wait with no record at its start ends, never adopting a same-named record made later", async () => {
+    const t = setup({ pid: process.pid, started: STARTED });
+    rmSync(join(t.sessions, `${who.session}.json`));
+    const live = waitedSessionLive(t.main, t.env, { session: who.session });
+    writeFileSync(
+      join(t.sessions, `${who.session}.json`),
+      JSON.stringify({ pid: process.pid, started: STARTED }),
+    );
+    createMessage(t.box, { ...local("for the later session"), now: Date.now() });
+    expect(await waitForMessages(t.box, t.env, t.main, null, null, null, null, null, live)).toBe("ended");
+    expect(listMessages(t.box).map((m) => m.deliveredAt)).toEqual([null]);
   });
 
   // RISA-2803: a failed record read or ps call read as "ended" and stopped a live session's wait.

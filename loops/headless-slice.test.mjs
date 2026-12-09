@@ -49,7 +49,7 @@ fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a }) + "\\n");
 const rowFile = path.join(S, "row.json");
 const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
 if (a[0] === "--bg") {
-  const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "slice";
+  const sid = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d", id = sid.slice(0, 8), name = v("--name") ?? "slice";
   console.log("backgrounded · " + id + " · " + name);
   fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
     kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
@@ -177,7 +177,8 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
       .map((l) => JSON.parse(l));
     const bg = calls.find((c) => c.args[0] === "--bg");
     const at = (/** @type {string} */ f) => bg.args[bg.args.indexOf(f) + 1];
-    const sessionId = at("--session-id");
+    // --bg picks the session's id (RISA-3012); the env carries the launch's.
+    const sessionId = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
     const rec = JSON.parse(readFileSync(join(project, ".loops/.sessions/slice-T-2.json"), "utf8"));
     expect(rec).toMatchObject({
       kind: "slice",
@@ -195,7 +196,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     expect(settings.statusLine).toEqual(base.statusLine);
     expect(settings.env).toMatchObject({
       RISA_SESSION_NAME: "slice-T-2",
-      RISA_SESSION_ID: sessionId,
+      RISA_SESSION_ID: rec.launchId,
       RISA_CONTEXT_HOOK: join(tool, "loops/slice-context.mjs"),
     });
   });

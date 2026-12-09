@@ -50,7 +50,7 @@ export { storeNameOf };
  * first part, no store read), and MAIN's own config (null: it doesn't load); null with no
  * machine config, or one that doesn't load (one warning line).
  * @param {string} main @param {Record<string, string | undefined>} env @param {(line: string) => void} warn
- * @returns {{ here: { name: string, main: string, backlog: string, store: boolean }[],
+ * @returns {{ here: { name: string, configName: string, main: string, backlog: string, store: boolean }[],
  *   ownConfig: Record<string, any> | null } | null}
  */
 function machinePeers(main, env, warn) {
@@ -71,7 +71,7 @@ function machinePeers(main, env, warn) {
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
   }
-  /** @type {{ name: string, main: string, backlog: string, store: boolean }[]} */
+  /** @type {{ name: string, configName: string, main: string, backlog: string, store: boolean }[]} */
   const here = [];
   for (const repo of machine.repos) {
     if (repo === own) continue;
@@ -79,6 +79,7 @@ function machinePeers(main, env, warn) {
       const config = configOf(repo.path, env);
       here.push({
         name: storeNameOf(config),
+        configName: config.name,
         main: repo.path,
         backlog: config.tool.backlog,
         store: !!inboxStore(config),
@@ -92,7 +93,8 @@ function machinePeers(main, env, warn) {
 }
 
 /**
- * The machine config's peers alone (peersOf's with a checkout here, without their homes):
+ * The machine config's peers alone (peersOf's with a checkout here, without their homes, with
+ * their config's name: a send by it reaches the peer, RISA-2429):
  * no store read, so a send's facts (message.mjs gather) take them in no git call (RISA-2598).
  * @param {string} main @param {Record<string, string | undefined>} [env]
  * @param {(line: string) => void} [warn]
@@ -126,7 +128,13 @@ export function peersOf(main, env = process.env, warn = (line) => void process.s
   }
   const homeOf = (/** @type {string} */ name) => homes?.[name]?.machine ?? null;
   /** @type {Peer[]} */
-  const peers = here.map((p) => ({ ...p, home: homeOf(p.name) }));
+  const peers = here.map((p) => ({
+    name: p.name,
+    main: p.main,
+    backlog: p.backlog,
+    store: p.store,
+    home: homeOf(p.name),
+  }));
   if (!store) return peers;
   const taken = new Set([
     ...here.map((p) => p.name),
