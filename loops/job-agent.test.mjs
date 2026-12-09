@@ -447,7 +447,7 @@ describe("risa job agent", () => {
     });
     expect(call.hook).toMatch(/context\.mjs$/);
     expect(call.args).not.toContain("--bg");
-    expect(call.args.at(-1)).toBe(agentPrompt("Count the fixtures.", id));
+    expect(call.args.at(-3)).toBe(agentPrompt("Count the fixtures.", id));
     const arg = (/** @type {string} */ flag) => call.args[call.args.indexOf(flag) + 1];
     expect(arg("--model")).toBe("opus");
     expect(arg("--remote-control")).toBe("count (project)");

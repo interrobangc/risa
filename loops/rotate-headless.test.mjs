@@ -156,7 +156,7 @@ describe("rotate-into.sh, headless", () => {
     expect(launch).not.toContain("--resume");
     expect(launch.slice(1, 3)).toEqual(["--name", shown("prd-w", "prd", "prd-w")]);
     expect(launch).toContain("--settings");
-    const prompt = launch.at(-1);
+    const prompt = launch.at(-3);
     expect(prompt).toContain('You are the PRD orchestrator for "w".');
     expect(prompt).toContain("**You're taking over after an interruption**");
     expect(prompt).toContain("**Landing mode: run everything through.**");
@@ -200,7 +200,7 @@ describe("rotate-into.sh, headless", () => {
       "--remote-control",
       shown("prd-w", "prd", "prd-w"),
     ]);
-    expect(tab.at(-1)).toContain("**You're taking over after an interruption**");
+    expect(tab.at(-3)).toContain("**You're taking over after an interruption**");
     const rec = record("prd-w");
     expect(rec).toMatchObject({ managed: true, auto: true, exit: 0 });
     expect(rec.pid).not.toBe(old);

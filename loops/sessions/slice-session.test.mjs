@@ -240,7 +240,7 @@ describe("new.sh slice and slice-session.ts", () => {
     const [bg] = bgCalls();
     expect(bg.configDir).toBe(claudeHome);
     expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
-    const prompt = bg.args.at(-1);
+    const prompt = bg.args.at(-3);
     expect(prompt.startsWith("PROMPT slice t 2\n")).toBe(true);
     expect(prompt).toContain("`Hand-off: slice 2`");
     expect(record("slice-t-2")).toMatchObject({
@@ -269,7 +269,7 @@ describe("new.sh slice and slice-session.ts", () => {
     const bgAt = after.findIndex((c) => c.args[0] === "--bg");
     expect(stopAt).toBeGreaterThanOrEqual(0);
     expect(bgAt).toBeGreaterThan(stopAt);
-    expect(after[bgAt].args.at(-1).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
+    expect(after[bgAt].args.at(-3).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
     expect(existsSync(handoff)).toBe(true);
     expect(launcher(["live", "t", "2"]).status).toBe(0);
   });
@@ -287,7 +287,7 @@ describe("new.sh slice and slice-session.ts", () => {
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain("started headless: slice-t-2");
     expect(existsSync(handoff)).toBe(false);
-    expect(bgCalls().at(-1).args.at(-1).startsWith("PROMPT slice t 2\n")).toBe(true);
+    expect(bgCalls().at(-1).args.at(-3).startsWith("PROMPT slice t 2\n")).toBe(true);
     // A start while it is live refuses.
     const again = launcher(["start", "t", "2", "--continue"]);
     expect(again.status).toBe(1);
