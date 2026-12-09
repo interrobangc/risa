@@ -122,6 +122,10 @@ const UNDER_RUNTIME =
 const ADDS_INTO = /\b(?:adds?|adding|introduces?|defines?)\s+(?:to|in|into|on)\s+(?:the\s+)?$/i;
 /** "(new" after a path, or ", new" then punctuation or the line's end (not ", new `fn`"). */
 const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
+/** "(new)" or ", new" right after a symbol: not "`fn` (new test case)", which adds a case, not `fn` (RISA-3077). */
+const NEW_AFTER_SYMBOL = /^\s*(?:\(new\s*\)|,\s*new\s*(?:[;,.:)]|$))/i;
+/** The gap after "add to `path`" before the symbol it adds: no where-word ("a branch in `fn`", RISA-3077). */
+const INTO_GAP = new RegExp(String.raw`^(?:(?!${WHERE})[^.;!?]){0,40}$`, "i");
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
 /**
  * The gap between a path and the first symbol beside it: only the adjacent forms
@@ -231,8 +235,8 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       // A name the slice adds: after an adding word, or listed after one it adds (RISA-1597).
       const added =
         ADDS_BEFORE.test(line.slice(0, span.start)) ||
-        NEW_AFTER.test(line.slice(span.end)) ||
-        (into && /^[^.;!?]{0,40}$/.test(gap)) ||
+        NEW_AFTER_SYMBOL.test(line.slice(span.end)) ||
+        (into && INTO_GAP.test(gap)) ||
         (prevAdded && LIST_GAP.test(gap));
       into = false;
       prevAdded = added && IDENT.test(span.text);
