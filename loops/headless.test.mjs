@@ -20,6 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
+import { skepticAgents } from "./skeptic-agents.ts";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -294,7 +295,9 @@ describe("session.sh --headless", () => {
     const settingsFile = at("--settings");
     expect(bg.args[0]).toBe("--bg");
     expect(at("--model")).toBe("opus");
-    expect(bg.args.at(-1)).toBe("a prompt");
+    expect(bg.args.at(-3)).toBe("a prompt");
+    // Risa's skeptic agents after the prompt (RISA-2324).
+    expect(JSON.parse(at("--agents"))).toEqual(skepticAgents());
     const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
     expect(settings.statusLine).toBeTruthy();
     expect(settings.env).toMatchObject({

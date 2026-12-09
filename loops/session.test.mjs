@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { personaFor } from "./flavor.mjs";
+import { MIN_CLAUDE, skepticAgents } from "./skeptic-agents.ts";
 import { processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
@@ -568,5 +569,60 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(read("session.sh")).toMatch(
       /host\.mjs" claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
+  });
+});
+
+describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () => {
+  const args = () => readFileSync(join(state, "args"), "utf8").trimEnd().split("\n");
+  const log = () => readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
+  const start = (/** @type {string[]} */ claudeArgs, e = env) =>
+    runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", "--", ...claudeArgs], {
+      cwd: project,
+      encoding: "utf8",
+      env: e,
+    });
+
+  it("gives claude --agents after the prompt, parsing to Risa's definitions; a caller's own is kept, never doubled", () => {
+    const r = start(["--model", "opus", "a prompt"]);
+    expect(r.status).toBe(0);
+    const given = args();
+    expect(given.slice(-3, -2)).toEqual(["a prompt"]);
+    expect(given.filter((a) => a === "--agents")).toHaveLength(1);
+    expect(JSON.parse(given[given.indexOf("--agents") + 1])).toEqual(skepticAgents());
+    for (const own of [["--agents", '{"mine":{}}'], ['--agents={"mine":{}}']]) {
+      expect(start([...own, "a prompt"]).status).toBe(0);
+      expect(args().filter((a) => a === "--agents" || a.startsWith("--agents="))).toEqual([own[0]]);
+      expect(args()).toEqual(expect.arrayContaining(own));
+    }
+  });
+
+  it("with a stand-in claude (RISA_CLAUDE_BIN) skips the version check, the trace saying so", () => {
+    expect(start(["a prompt"]).status).toBe(0);
+    expect(log()).toMatch(/start: claude-version skipped: RISA_CLAUDE_BIN/);
+    expect(log()).not.toMatch(/start: claude-version \d+ms$/m);
+  });
+
+  it("the real claude's version gates the start: too old stops it, named in the trace; the minimum or later starts", () => {
+    // `claude` on PATH, no RISA_CLAUDE_BIN: the stub answering --version as CLAUDE_VERSION says.
+    const bin = join(root, "real-claude");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/usr/bin/env bash\nif [[ $1 == --version ]]; then echo "$CLAUDE_VERSION (Claude Code)"; exit 0; fi\n${STUB.split("\n").slice(1).join("\n")}`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+    const real = (/** @type {string} */ version) => {
+      const e = { ...env, PATH: `${bin}:${env.PATH}`, CLAUDE_VERSION: version };
+      delete e.RISA_CLAUDE_BIN;
+      return start(["a prompt"], e);
+    };
+    const old = real("2.1.100");
+    expect(old.status).toBe(1);
+    expect(existsSync(join(state, "args"))).toBe(false);
+    expect(log()).toMatch(/start: claude-version failed \(exit 1\)/);
+    expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
+    expect(real(MIN_CLAUDE).status).toBe(0);
+    expect(args()).toContain("--agents");
+    expect(log()).toMatch(/start: claude-version \d+ms$/m);
   });
 });
