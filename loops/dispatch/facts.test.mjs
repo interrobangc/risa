@@ -10,12 +10,15 @@ import {
   deadRecord,
   env,
   loops,
+  main,
   ok,
   root,
   scripts,
   useDispatchRepo,
 } from "../dispatch-fixture.mjs";
+import { testTempDir } from "../test-temp.mjs";
 import { tickProcesses } from "./facts.ts";
+import { landerWork, writeMarker } from "./lander-store.ts";
 
 useDispatchRepo();
 
@@ -81,5 +84,30 @@ describe("a dispatch tick", () => {
     deadRecord("prd-crust", { kind: "prd", topic: "crust", lander: "running" });
     ok();
     expect(calls("lander")).toHaveLength(2);
+  });
+});
+
+describe("the lander's work (landerWork, read by the lander tick and the dispatcher alike)", () => {
+  it("is a marker, or a prd- record marked running; nothing else", () => {
+    const at = { env: { ...process.env, RISA_LANDER_DIR: join(testTempDir("lander-work-"), "lander") } };
+    expect(landerWork([], at)).toBe(false);
+    expect(landerWork([{ name: "prd-crust", record: { lander: "open" } }], at)).toBe(false);
+    expect(landerWork([{ name: "plan-crust", record: { lander: "running" } }], at)).toBe(false);
+    expect(landerWork([{ name: "prd-crust", record: { lander: "running" } }], at)).toBe(true);
+    writeMarker("crust", { wave: 1, startedAt: new Date(T0 * 1000).toISOString() }, at);
+    expect(landerWork([], at)).toBe(true);
+  });
+
+  it("a records folder that can't be read is one line, and the lander child runs as before", async () => {
+    writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+    const notDir = join(root, "sessions-file");
+    writeFileSync(notDir, "not a folder");
+    const { landerStep, pathsOf } = await import(scripts("dispatch.mjs"));
+    const e = { ...env, RISA_SESSIONS_DIR: notDir };
+    /** @type {string[]} */
+    const out = [];
+    landerStep(pathsOf(main, e), "normal", { dryRun: false, env: e, out: (l) => out.push(l) });
+    expect(out.filter((l) => l.includes("couldn't be read"))).toHaveLength(1);
+    expect(calls("lander")).toEqual(["tick --drain normal"]);
   });
 });

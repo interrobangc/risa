@@ -177,6 +177,22 @@ export function listMarkers(opts: DirOpts = {}) {
     .filter(Boolean);
 }
 
+/** A session record the lander tick keeps: prd-<topic> marked `running` (lander.ts lostMarks). */
+export const runningMark = (name: string, record: Record<string, any> | null | undefined) =>
+  name.startsWith("prd-") && record?.lander === "running";
+
+/**
+ * Whether the lander tick has work (lander.ts tickAll, and the dispatcher's landerStep before it
+ * spawns one, RISA-3006): a marker on the machine (listMarkers), or a session record among
+ * RECORDS marked running (runningMark). A folder that can't be read throws.
+ */
+export function landerWork(
+  records: { name: string; record: Record<string, any> | null }[],
+  opts: DirOpts = {},
+) {
+  return listMarkers(opts).length > 0 || records.some((r) => runningMark(r.name, r.record));
+}
+
 /** Remove the topic's marker. */
 export function clearMarker(topic: string, opts: DirOpts = {}) {
   try {
