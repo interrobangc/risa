@@ -19,7 +19,7 @@ import { codeOf, libChild } from "../arms-checkout.ts";
 import { AGENT_MODEL } from "../arms.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
-function shellWord(text: string): string {
+export function shellWord(text: string): string {
   if (text === "") return "''";
   if ([...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) {
     const esc = (c: string): string => {
