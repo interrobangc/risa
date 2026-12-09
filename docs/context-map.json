@@ -22,6 +22,7 @@
         "loops/outbox.mjs",
         "loops/report.mjs",
         "loops/signal.mjs",
+        "loops/skeptic-agents.ts",
         "loops/skeptic.mjs",
         "loops/skeptics.mjs"
       ]
