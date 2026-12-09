@@ -4,10 +4,10 @@
 import {
   appendFileSync,
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -35,6 +35,11 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
+
+/** The prompt kinds' parts (loops/prompts/), which prompt.sh sources. */
+const PROMPTS = readdirSync(new URL("../prompts", import.meta.url))
+  .filter((f) => f.endsWith(".sh"))
+  .map((f) => `prompts/${f}`);
 
 /** A code review with blockers for topic t, recorded in DIR. */
 const recordBlockers = (/** @type {string} */ dir, /** @type {any[]} */ findings) =>
@@ -289,9 +294,8 @@ describe("slice-session.ts redo", () => {
     // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
     copyLoops(main, {
       roots: ["loops/slice-brief.mjs", "loops/cross.mjs", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prompt.sh", "lib.sh", "backlog-config.sh", ...PROMPTS],
     });
-    cpSync(new URL("../prompts", import.meta.url).pathname, join(main, "loops/prompts"), { recursive: true });
     const machine = join(main, ".loops/machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
     const prompt = (/** @type {string} */ n, /** @type {NodeJS.ProcessEnv} */ over = {}) => {
