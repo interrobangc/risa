@@ -93,7 +93,7 @@ const vitestIn =
 export function tierMeasures(root: string, vitest: VitestList = vitestIn(root)): Measure[] {
   const path = join(root, TABLE_FILE);
   if (!existsSync(path)) return [measure("tier-seconds", TABLE_FILE, null, null, `no ${TABLE_FILE}`)];
-  let table;
+  let table: { files: Record<string, number>; tiers?: Record<string, { ceiling?: number }> };
   try {
     table = readTable(path);
   } catch (e) {
