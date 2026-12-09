@@ -90,7 +90,7 @@ export function hbaLines(text: string) {
 export function hbaHas(
   file: string,
   line: string,
-): { has: boolean; unread?: undefined } | { unread: string } {
+): { has: boolean; unread?: undefined } | { has?: undefined; unread: string } {
   try {
     return { has: hbaLines(readFileSync(file, "utf8")).includes(line) };
   } catch (e) {
