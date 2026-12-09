@@ -19,7 +19,7 @@ import {
 } from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
-import { docMeasures, tierMeasures } from "./cost/ceilings.ts";
+import { ceilings, docMeasures, tierMeasures } from "./cost/ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
@@ -800,6 +800,9 @@ describe("the report's size and speed numbers (RISA-2923)", () => {
         expect.objectContaining({ ...unknown, name: "core:unit", ceiling: 20 }),
       ]);
       expect(tierMeasures(docs, vitest)).toEqual([expect.objectContaining(unknown)]);
+      // No prompt-length row: its ceilings are gone, so it would always be unknown (RISA-2955).
+      const all = ceilings(root, { docs, vitest });
+      expect(new Set(all.map((m) => m.kind))).toEqual(new Set(["doc-bytes", "tier-seconds"]));
     } finally {
       removeTemp(root);
     }
