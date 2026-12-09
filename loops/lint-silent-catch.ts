@@ -2,8 +2,9 @@
 // A catch is silent by shape: empty, or holding only `return`, a return or an assignment
 // of a plain default, `continue` or `break`. One with a `// fallback: <reason>` comment
 // inside it is deliberate. The rule's one option is the exceptions list (path from the
-// repo root → how many silent catches that file may hold), a ceiling: over it every silent
-// catch is reported; under it nothing is, so a list made before the trunk lost a catch, or
+// repo root → how many silent catches that file may hold), a ceiling: over it the file gets
+// one error naming how many it holds over (the rule can't tell which catch is new, RISA-3091),
+// an unlisted file one error per silent catch; under it nothing is reported, so a list made before the trunk lost a catch, or
 // a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
 // A listed file under its ceiling is held to its count at HEAD's merge-base with
 // origin/main, else main, too: a branch may not spend a slack main left (RISA-3056). With
@@ -140,6 +141,10 @@ const silentCatch: Rule.RuleModule = {
         "`// fallback: <reason>` inside the catch (a moved or renamed file carries its " +
         "exceptions entry to the new path at the same count; a listed file may not gain a " +
         "silent catch over its count at the trunk's merge-base)",
+      over:
+        "rule 7, fail loudly: {{found}} silent catches (lines {{lines}}), {{over}} over this file's " +
+        "allowance of {{ceiling}}. Log, rethrow or mark `// fallback: <reason>` the new one (the " +
+        "allowance is the exceptions list's count, or the count at the trunk's merge-base when lower)",
     },
     schema: [{ type: "object", additionalProperties: { type: "integer", minimum: 1 } }],
   },
@@ -155,7 +160,21 @@ const silentCatch: Rule.RuleModule = {
         let ceiling = listed;
         if (found.length && found.length <= listed)
           ceiling = Math.min(listed, countAtBase(context, context.cwd, path) ?? listed);
-        if (found.length > ceiling) for (const node of found) context.report({ node, messageId: "silent" });
+        if (found.length <= ceiling) return;
+        if (!ceiling) {
+          for (const node of found) context.report({ node, messageId: "silent" });
+          return;
+        }
+        context.report({
+          loc: found[0].loc,
+          messageId: "over",
+          data: {
+            found: String(found.length),
+            over: String(found.length - ceiling),
+            ceiling: String(ceiling),
+            lines: found.map((node) => node.loc.start.line).join(", "),
+          },
+        });
       },
     };
   },
