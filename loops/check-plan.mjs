@@ -97,6 +97,7 @@ import {
 } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { runningTopics } from "./card-gate.mjs";
+import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -1210,10 +1211,12 @@ function openSlices(planText, merged) {
  * <evidence>` line under its fields line (opusMark, RISA-2894). Only `--plan` runs
  * these, so plans that landed before a rule keep running. Pure.
  * @param {string} planText
- * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[] }} [opts]
+ * A `context:<name>` claim counts as the context's folder and modules (`map`, hotPrefixes,
+ * RISA-1908); with no map it flags nothing.
+ * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[], map?: import("./context-map.mjs").ContextMap | null }} [opts]
  * @returns {{ slice: number, text: string }[]}
  */
-export function planRules(planText, { merged = mergedSlices([planText]), running = [] } = {}) {
+export function planRules(planText, { merged = mergedSlices([planText]), running = [], map = null } = {}) {
   const out = [];
   for (const { n, body } of openSlices(planText, merged)) {
     const f = sliceFields(planText, n);
@@ -1223,7 +1226,7 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
     if (mark) out.push({ slice: n, text: mark });
     for (const file of workFiles(body))
       for (const r of running) {
-        const hot = liveHot(r.hot).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
+        const hot = hotPrefixes(liveHot(r.hot), map).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
         if (hot)
           out.push({
             slice: n,
@@ -1323,6 +1326,18 @@ export function fieldsErrorLine(/** @type {{ slice: number, text: string }} */ e
   return `error: slice ${e.slice}: ${e.text}`;
 }
 
+/** The context map of the repo holding FILE, or null with none (or a broken one: a note says so). */
+function planMap(/** @type {string} */ file) {
+  const top = spawnSync("git", ["-C", dirname(file), "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (top.status !== 0) return null;
+  try {
+    return loadMapOrNull(top.stdout.trim());
+  } catch (e) {
+    console.error(`note: the context map wasn't read (${e instanceof Error ? e.message : e})`);
+    return null;
+  }
+}
+
 /**
  * `--plan <file>`: a line on stderr per budget warning, rule broken (planRules)
  * and fields error, then how the waves were read; exit 1 on any. The running
@@ -1350,9 +1365,10 @@ function planCli(/** @type {string} */ file) {
   const own = basename(file).replace(/-plan\.md$/, "");
   const hot = runningTopics(dirname(file), own);
   if (!hot.ok) console.error(`note: the running topics' hot files weren't checked (${hot.error})`);
-  const flagged = [...warnings, ...planRules(text, { merged, running: hot.ok ? hot.running : [] })].sort(
-    (a, b) => a.slice - b.slice,
-  );
+  const flagged = [
+    ...warnings,
+    ...planRules(text, { merged, running: hot.ok ? hot.running : [], map: planMap(file) }),
+  ].sort((a, b) => a.slice - b.slice);
   for (const w of flagged) console.error(`slice ${w.slice}: ${w.text}`);
   for (const e of errors) console.error(fieldsErrorLine(e));
   const count = flagged.length + errors.length;
