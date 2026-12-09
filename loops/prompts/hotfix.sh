@@ -32,9 +32,11 @@ else
   settled="you settle on"
   start_line="Start by reading the code the fix touches, then make the fix and run it through to the landing."
   land_line="- Follow your handbook's path, open to \`rm\` ($(role_doc hotfix)), through to the end: at the landing, pick \`--local\` or \`--pr\` yourself by its run-through rule."
-  # It ends itself (RISA-2167): the user ends theirs; no one else does.
+  # It ends itself (RISA-2167): the user ends theirs; no one else does. Its own rm
+  # takes its record and mailbox (RISA-2841), so no go could reach it after one.
   close_line="
-- **When you are done** (the fix landed and the hotfix removed, or nothing left to do), check in with $told, and on its go run \`$prd_cmd bye\`."
+- **Once your \`$prd_cmd rm\` has removed this hotfix**, run \`$prd_cmd bye\` at once, checking in with no one: the removal took your mailbox, so no go would come.
+- **Done without a removal** (nothing to fix), check in with $told, and on its go run \`$prd_cmd bye\`."
 fi
 # A project whose hotfix doc is a replacement (roles.hotfix.replacement) may not carry
 # the generic path's landing rule (RISA-1728): the prompt carries it then.

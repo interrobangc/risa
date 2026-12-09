@@ -16,8 +16,7 @@
 //   refusalsToRecord(marks, requests, machine, project)   PROJECT's marks from MACHINE with no `refusedAt` whose
 //         request settled `refused`, each with `refusedAt` set (the request's doneAt)
 //   newestSafe(project, releases)   PROJECT's newest release with a safe mark, or null
-//   pinBumpBrief(newest, pin)   the requested session's brief; its golden step runs the new
-//         release's `project-check.mjs --pin-golden` (RISA-2566): no command writes the pin
+//   pinBumpBrief(newest, pin)   the requested session's brief: no command writes the pin
 //   pinRequestName(version)     `pin-v0-2-0`: the request's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //
@@ -138,12 +137,9 @@ export function pinBumpBrief(newest: string, pin: string) {
     `   changelog, \`~/.risa/releases/v${to}/CHANGELOG.md\`: a breaking change (\`!\`,`,
     "   `BREAKING CHANGE:`) names what this project must change with it.",
     `3. Set \`risaVersion\` to \`${to}\` in the project config, with any change step 2 named.`,
-    `4. \`node ~/.risa/releases/v${to}/loops/project-check.mjs --pin-golden\`: a project whose`,
-    "   config names a prompt golden has it rewritten from the new release's prompts (the line",
-    "   says so); review its diff and commit it with the pin. No golden: it does nothing.",
-    "5. Run the project's checks.",
-    "6. Commit and land as the project's rules say.",
-    `7. Report what you did (\`risa report\`), or what stopped you; then end.`,
+    "4. Run the project's checks.",
+    "5. Commit and land as the project's rules say.",
+    `6. Report what you did (\`risa report\`), or what stopped you; then end.`,
     "",
   ].join("\n");
 }

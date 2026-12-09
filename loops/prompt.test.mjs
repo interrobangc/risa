@@ -119,9 +119,13 @@ Another fix text.
 
 let root, main, loops, machineBefore;
 // The fake backlog answers `prd show` with the row's flags from FAKE_PRD_SHOW (comma-separated)
-// and fails everything else, as no backlog does: unset, the row read fails (a topic).
+// and `list` with none, and fails everything else, as no backlog does: unset, the row read fails (a topic).
 const FAKE_BACKLOG = `const [, , a, b, topic] = process.argv;
 const mode = process.env.FAKE_PRD_SHOW;
+if (a === "list") {
+  console.log("[]");
+  process.exit(0);
+}
 if (a !== "prd" || b !== "show" || mode === undefined) process.exit(1);
 console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
 `;
@@ -853,6 +857,20 @@ describe("waiting on a check", () => {
     );
     for (const out of [ok("orchestrator", "T"), ok("slice", "T", "1")])
       expect(out).not.toContain("job list --mine");
+  });
+
+  it("a restarted slice reads its mailbox before the don't-rebuild rule; a send-back to an ended headless slice restarts it (RISA-2823)", () => {
+    const cont = ok("slice", "T", "1", "--continue");
+    const mailbox = cont.indexOf("`pnpm prd messages`", cont.indexOf(CONTINUE));
+    expect(mailbox).toBeGreaterThan(-1);
+    expect(mailbox).toBeLessThan(cont.indexOf("don't rebuild"));
+    const fresh = ok("slice", "T", "1");
+    expect(fresh).not.toContain("`pnpm prd messages`");
+    expect(fresh).not.toContain("--restart");
+    const gate = ok("orchestrator", "T")
+      .split("\n")
+      .find((l) => l.startsWith("- **The wave gate is a requested CI run:**"));
+    expect(gate).toContain("`pnpm prd slice T <n> --restart`");
   });
 
   it("the orchestrator prompt spawns no agent for a headless slice and restarts it through risa slice (RISA-913)", () => {
@@ -1943,22 +1961,30 @@ describe("hotfix", () => {
       expect(text).not.toContain("PR or local?");
     });
 
-    // RISA-2167: a run-through hotfix ends itself on its starter's go; the user ends theirs.
+    // RISA-2167, RISA-2841: a run-through hotfix ends itself; once its own rm removed it
+    // (record and mailbox gone), at once with no go awaited; with no removal, on its
+    // starter's go. The user ends theirs.
     for (const [by, told] of [
       ["coordinator", "the coordinator"],
       ["agent", "the coordinator"],
       ["orchestrator", "that orchestrator"],
     ])
-      it(`one the ${by} started checks in with ${told} when done and runs bye on its go`, () => {
-        const line = started(by)
-          .split("\n")
-          .find((l) => l.startsWith("- **When you are done**"));
-        expect(line).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+      it(`one the ${by} started runs bye once removed, and checks in with ${told} only without a removal`, () => {
+        const lines = started(by).split("\n");
+        const removed = lines.find((l) =>
+          l.startsWith("- **Once your `pnpm prd rm` has removed this hotfix**"),
+        );
+        expect(removed).toContain("`pnpm prd bye`");
+        expect(removed).not.toContain(told);
+        const kept = lines.find((l) => l.startsWith("- **Done without a removal**"));
+        expect(kept).toContain(`check in with ${told}, and on its go run \`pnpm prd bye\``);
+        expect(lines.findIndex((l) => l === removed)).toBeLessThan(lines.findIndex((l) => l === kept));
       });
 
     it("one the user started, or with no record, still asks", () => {
       for (const text of [started("user"), ok("hotfix", "trim", "Trim the day summary")]) {
-        expect(text).not.toContain("**When you are done**");
+        expect(text).not.toContain("has removed this hotfix**");
+        expect(text).not.toContain("**Done without a removal**");
         expect(text).toContain('**"PR or local?"**');
         expect(text).toContain("**Ask the user before every step that takes time or changes shared state**");
         expect(text).not.toContain("**Run it through: the");

@@ -132,18 +132,25 @@ const NOT_BUILDING = new Set(["landed", "staging", "live", "dropped", "archived"
 
 /**
  * The topic's open items, from `backlog list --prd <topic> --json`: those claimed
- * or ready, never finished or unclaimed ones; [] for text that isn't the list.
+ * or ready, never finished or unclaimed ones; [] for text that isn't the list,
+ * telling `warn` why when there was text (RISA-2776).
  * @param {string} json
+ * @param {(cause: string) => void} [warn]
  * @returns {string[]}
  */
-export function topicItems(json) {
+export function topicItems(json, warn = () => {}) {
   let list;
   try {
     list = JSON.parse(json);
-  } catch {
+  } catch (e) {
+    if (String(json ?? "").trim())
+      warn(`its JSON doesn't parse: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) {
+    warn("its JSON isn't a list");
+    return [];
+  }
   return list.filter((i) => i?.id && !NOT_BUILDING.has(i.status)).map((i) => String(i.id));
 }
 
@@ -442,7 +449,9 @@ function main(argv) {
   }
   const planText = readFileSync(0, "utf8");
   if (ci >= 0) {
-    const topic = topicItems(topicJson);
+    const topic = topicItems(topicJson, (cause) =>
+      process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`),
+    );
     process.stdout.write(`${commitTail(n, commitItems(planText, n, undefined, topic), topic)}\n`);
     return 0;
   }

@@ -1,7 +1,7 @@
 // project-check.mjs, the project-data check, on the sample project: a repo with
 // every file the sample config names passes; with one thing broken, it names that
 // one thing on one line, its file first. The fixture project passes it as it is.
-// A prompt golden the config names is held to the prompts rendered on that config.
+// A config naming the retired prompt golden (paths.promptGolden) passes with no golden file.
 // The planning store's preferences doc: a temp bare repo stands in for the store, its
 // clones in the test's own folder (RISA_INBOX_STORE), so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,8 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { loadConfig } from "./config.mjs";
-import { pinGolden, projectProblems, sharedNameProblems } from "./project-check.mjs";
-import { renderPrompts } from "./prompt-render.mjs";
+import { projectProblems, sharedNameProblems } from "./project-check.mjs";
 import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
@@ -36,17 +35,8 @@ const repo = (change = {}) => {
   makeRepo(main, { files: /** @type {Record<string, string>} */ (files) });
   return main;
 };
-// The golden's case renders two prompt cases, once: every case (CASES) is seconds
-// each and past a minute under full-suite load, and prompt-golden.test.mjs already
-// holds the sample's full render to its golden (RISA-1247).
-/** @type {Map<string, string>} */
-const renders = new Map();
-const render = (/** @type {string} */ path) => {
-  if (!renders.has(path)) renders.set(path, renderPrompts(path, { cases: [["tidy"], ["bogus", "T"]] }));
-  return /** @type {string} */ (renders.get(path));
-};
 const problems = (/** @type {string} */ main) =>
-  projectProblems({ ...loadConfig({ path: join(main, "risa.json") }), render });
+  projectProblems(loadConfig({ path: join(main, "risa.json") }));
 const withPaths = (/** @type {Record<string, string>} */ paths) =>
   JSON.stringify({ ...SAMPLE, paths: { ...SAMPLE.paths, ...paths } });
 
@@ -118,51 +108,25 @@ describe("the project-data check", () => {
     ]);
   });
 
-  it("holds the prompt golden the config names to the prompts rendered on it, naming the first line that differs", () => {
-    const golden = "tools/prompt-golden.txt";
-    const main = repo({ "risa.json": withPaths({ promptGolden: golden }), [golden]: "" });
-    const rendered = render(join(main, "risa.json"));
-    writeFileSync(join(main, golden), rendered);
+  it("passes a config naming the retired prompt golden with no golden file (RISA-2879)", () => {
+    const main = repo({ "risa.json": withPaths({ promptGolden: "tools/prompt-golden.txt" }) });
     expect(problems(main)).toEqual([]);
-    const lines = rendered.split("\n");
-    lines[2] = `${lines[2]} (changed)`;
-    writeFileSync(join(main, golden), lines.join("\n"));
-    expect(problems(main)).toEqual([
-      `${golden}:3: the prompts rendered on the project's config differ from the golden ` +
-        "(after a deliberate prompt change: project-check.mjs --write-golden, then review its diff)",
-    ]);
-  }, 60_000);
-});
+  });
 
-describe("the pin bump's golden (--pin-golden, RISA-2566)", () => {
-  it("rewrites a stale golden from this release's render and names it", () => {
-    const golden = "tools/prompt-golden.txt";
-    const main = repo({
-      "risa.json": withPaths({ promptGolden: golden }),
-      [golden]: "the old release's prompts\n",
-    });
-    const loaded = loadConfig({ path: join(main, "risa.json") });
-    const line = pinGolden({ ...loaded, render });
-    expect(readFileSync(join(main, golden), "utf8")).toBe(render(join(main, "risa.json")));
-    expect(line).toContain(golden);
-    expect(problems(main)).toEqual([]);
-  }, 60_000);
-
-  it("leaves a project with no golden untouched, silently, from the command too", () => {
+  it("refuses the retired golden flags as unknown arguments (RISA-2879)", () => {
     const main = repo();
-    const before = execFileSync("git", ["status", "--porcelain"], { cwd: main, encoding: "utf8" });
-    expect(pinGolden({ ...loadConfig({ path: join(main, "risa.json") }), render })).toBeNull();
-    const r = runGroup(
-      process.execPath,
-      [fileURLToPath(new URL("./project-check.mjs", import.meta.url)), "--pin-golden"],
-      {
-        cwd: main,
-        env: { ...process.env, RISA_CONFIG: join(main, "risa.json") },
-        encoding: "utf8",
-      },
-    );
-    expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
-    expect(execFileSync("git", ["status", "--porcelain"], { cwd: main, encoding: "utf8" })).toBe(before);
+    for (const flag of ["--pin-golden", "--write-golden"]) {
+      const r = runGroup(
+        process.execPath,
+        [fileURLToPath(new URL("./project-check.mjs", import.meta.url)), flag],
+        {
+          cwd: main,
+          env: { ...process.env, RISA_CONFIG: join(main, "risa.json") },
+          encoding: "utf8",
+        },
+      );
+      expect([flag, r.status, r.stdout]).toEqual([flag, 2, ""]);
+    }
   });
 });
 
@@ -189,7 +153,7 @@ describe("the project-data check on a preferences doc the planning store holds",
     const config = JSON.stringify({ ...SAMPLE, inbox: { repo: store, planning: true } });
     const main = repo({ "handbook/taste.md": null, "risa.json": config });
     const loaded = loadConfig({ path: join(main, "risa.json") });
-    return { main, env, config: loaded.config, check: () => projectProblems({ ...loaded, render, env }) };
+    return { main, env, config: loaded.config, check: () => projectProblems({ ...loaded, env }) };
   };
 
   it("counts a fetched store copy with a never list as present, and the brief reads it", () => {

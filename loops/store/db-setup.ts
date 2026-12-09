@@ -75,17 +75,38 @@ export const realRun: Run = (cmd, args, { env = process.env, input } = {}) => {
 };
 
 /**
+ * pg_hba.conf's TEXT as lines, comments and spacing aside: the one reading of a line that the
+ * presence check (hbaHas) and the stale-line check (staleReaderLines) share. Pure.
+ */
+export function hbaLines(text: string) {
+  return text.split("\n").map((l) => l.replace(/#.*/, "").trim().split(/\s+/).join(" "));
+}
+
+/**
  * Whether pg_hba.conf at FILE has LINE (comments and spacing aside); an unreadable file
  * counts as without it, and appending says why.
  */
 export function hbaHas(file: string, line: string) {
   try {
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .some((l) => l.replace(/#.*/, "").trim().split(/\s+/).join(" ") === line);
+    return hbaLines(readFileSync(file, "utf8")).includes(line);
   } catch {
     return false;
   }
+}
+
+/**
+ * The `fleet_read` lines in pg_hba.conf's TEXT that name another database than DATABASE (an
+ * older `risa db reader` wrote the role's line for `fleet`): each as written, comments and
+ * spacing aside. A line whose database list holds DATABASE or `all` admits the right one and
+ * isn't listed. Pure; nothing here edits or removes a line.
+ */
+export function staleReaderLines(text: string, database: string) {
+  return hbaLines(text).filter((l) => {
+    const [, dbs = "", users = ""] = l.split(" ");
+    if (!users.split(",").includes("fleet_read")) return false;
+    const names = dbs.split(",");
+    return !names.includes(database) && !names.includes("all");
+  });
 }
 
 /**

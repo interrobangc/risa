@@ -68,10 +68,12 @@ function folderModules(root: string, dirs: string[]): string[] {
  */
 export function crossImports(map: ContextMap, root: string): CrossResult {
   const folders = FOLDERS.filter((d) => existsSync(join(root, d)));
-  const problems = mapProblems(map, moduleFiles(root), { folders });
+  const files = moduleFiles(root);
+  const problems = mapProblems(map, files, { folders });
   const entries = map.contexts.flatMap((c) => c.modules);
   const sources = new Set([
     ...entries.filter((m) => isCodeModule(m) && existsSync(join(root, m))),
+    ...files.filter(isCodeModule),
     ...folderModules(
       root,
       entries.filter((m) => m.endsWith("/") && folders.includes(m)),
