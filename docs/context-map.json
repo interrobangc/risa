@@ -190,7 +190,6 @@
         "loops/land-queue-cli.mjs",
         "loops/land-queue-file.mjs",
         "loops/land-queue-wait.mjs",
-        "loops/land-queue.mjs",
         "loops/land.sh",
         "loops/landed.mjs",
         "loops/link-check.mjs",

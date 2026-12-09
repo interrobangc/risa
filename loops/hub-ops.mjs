@@ -77,7 +77,7 @@
 //   raises each project's answer_seq to the file's seq (or its highest n); { imported }.
 //   Each refuses a hub below the fleet-records migration with HubOld.
 // - landing.edit({ project, edit, args, now? }): in one transaction, under a per-project
-//   advisory lock, loads PROJECT's landing_queue rows, sweeps them (loops/land-queue.mjs
+//   advisory lock, loads PROJECT's landing_queue rows, sweeps them (loops/landing/land-queue.ts
 //   sweep, the cap from capMs), runs the edit EDIT names (join, renew, commit, leave) with
 //   ARGS at NOW (an ISO time, else the clock), and writes only what changed: a row deleted
 //   for each entry gone, inserted for a new one, updated for a changed one; a
@@ -157,7 +157,7 @@ import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "./fleet-claims.mjs";
 import { COST_OPS } from "./cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
-import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./land-queue.mjs";
+import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "./landing/land-queue.ts";
 import { listFacts, publishFacts } from "./state-facts.mjs";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.

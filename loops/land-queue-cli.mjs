@@ -35,7 +35,7 @@ import { ConfigError, loadConfig } from "./config.mjs";
 import { isMain } from "./is-main.mjs";
 import { thisMachine } from "./live-backend.mjs";
 import { storeNameOf } from "./peers.mjs";
-import { HOT_BY, KINDS } from "./land-queue.mjs";
+import { HOT_BY, KINDS } from "./landing/land-queue.ts";
 import {
   QueueDown,
   QueueRefused,

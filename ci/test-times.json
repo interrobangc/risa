@@ -314,7 +314,7 @@
     "loops/land-queue-land.test.mjs": 82.3,
     "loops/land-queue-tooling.test.mjs": 37.2,
     "loops/land-queue-wait.test.mjs": 10.4,
-    "loops/land-queue.test.mjs": 4.5,
+    "loops/landing/land-queue.test.mjs": 4.5,
     "loops/land-rerun.test.mjs": 18.6,
     "loops/land-resume.test.mjs": 88.4,
     "loops/land-services.test.mjs": 13,
