@@ -2,7 +2,7 @@
 // copied in: the plain prompts, the resume and continue variants, and the
 // every-step _Status_ rule. Nothing here starts a session.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
@@ -153,7 +153,6 @@ const promptRow = (role, rowFlags, ...flags) => {
   expect(r.status).toBe(0);
   return r.stdout;
 };
-const orchestratorRow = (rowFlags, ...flags) => promptRow("orchestrator", rowFlags, ...flags);
 const planRow = (rowFlags, ...flags) => promptRow("plan", rowFlags, ...flags);
 // The backlog guide's task parts (RISA-1321), and the guide with all of them.
 const GUIDE_TASKS = ["prd", "run", "issue", "handoff", "session", "directive"];
@@ -201,351 +200,105 @@ afterAll(() => {
 const withoutChecklist = (plan) =>
   plan.replace(/^- \*\*Write to this checklist[\s\S]*?\n(?=- Write the PRD)/m, "");
 
-const EVERY_STEP = "Keep the plan's _Status_ section current **at every step**, not only at wave boundaries";
 const RESUME = "**You're taking over after an interruption**";
 const CONTINUE = "**You're continuing slice";
-const RUN_THROUGH = "**Landing mode: run everything through.**";
-const ASK_FIRST = "**Landing mode: ask first.**";
+
+// The sections a prompt chose, in order (prompt.sh's RISA_PROMPT_SECTIONS, RISA-2879): the
+// orchestrator, slice and subproject cases check which blocks a prompt printed, never their
+// words; data that drives the text (paths, branches, the plan's parts) by its value.
+let sectionsRun = 0;
+const sectioned = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const file = join(root, `sections-${++sectionsRun}`);
+  const r = runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
+    cwd: main,
+    encoding: "utf8",
+    env: { ...process.env, ...env, RISA_PROMPT_SECTIONS: file },
+  });
+  const sections = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  return { code: r.status, out: r.stdout, err: r.stderr, sections };
+};
+const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const r = sectioned(args, env);
+  expect(r.err).toBe("");
+  expect(r.code).toBe(0);
+  return r;
+};
+/** Whether section A comes before section B, both present. */
+const inOrder = (/** @type {string[]} */ sections, /** @type {string} */ a, /** @type {string} */ b) =>
+  sections.includes(a) && sections.indexOf(a) < sections.indexOf(b);
+const ORCHESTRATOR_FLAGS = [[], ["--auto"], ["--resume"], ["--resume", "--auto"]];
 
 describe("orchestrator", () => {
-  it("plain: asks for a landing mode, updates _Status_ at every step, and says nothing about resuming", () => {
-    const out = ok("orchestrator", "T");
-    expect(out).toContain('You are the PRD orchestrator for "T".');
-    expect(out).toContain("plans/T-prd.md and plans/T-plan.md");
-    expect(out).toContain(EVERY_STEP);
-    expect(out).toMatch(/a slice started .*handed off, merged .*a wave landed/);
-    expect(out).not.toContain("at every wave boundary (merged SHAs");
-    expect(out).toContain(ASK_FIRST);
-    expect(out).not.toContain(RUN_THROUGH);
-    expect(out).not.toContain(RESUME);
-    expect(out).not.toContain("**Respawn each in-flight slice**");
-    expect(out.trimEnd()).toMatch(/Record the answers in the plan's _Status_ and follow them\..*$/);
+  it("plain: attended, asks for a landing mode last, neither resumes nor runs through; reads the topic's plan and PRD", () => {
+    const { out, sections } = rendered(["orchestrator", "T"]);
+    expect(sections[0]).toBe("orchestrator");
+    expect(sections.slice(-2)).toEqual(["attended", "ask-first"]);
+    expect(sections).not.toContain("resume");
+    expect(sections).not.toContain("run-through");
+    expect(out).toContain("plans/T-prd.md");
+    expect(out).toContain("plans/T-plan.md");
   });
 
-  it("falls back to the mailbox when a check-in SendMessage fails, in every variant (RISA-1457)", () => {
-    const fallback =
-      /goes by `pnpm prd message \S+ --to <backlog\|coordinator\|session> "<text>"`.*one that fails, with any error \(`session is not active` included\), is never dropped: send the same text by that command/;
-    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toMatch(fallback);
-      expect(out).toMatch(/`pnpm prd message \S+ --to backlog "<choice and recommendation>"`/);
-    }
-    // The backlog session SendMessages the coordinator: the same rule, in its opening (role-lines).
-    expect(ok("backlog")).toMatch(fallback);
-    // The lines: the coordinator's work passes to it while it is live; holds in conversation stay.
-    const coordinatorLine =
-      ok("backlog")
-        .split("\n")
-        .find((l) => l.startsWith("- **The coordinator**")) ?? "";
-    expect(coordinatorLine).toContain("coordinating is its job, never yours");
-    expect(coordinatorLine).toContain("holds the user sets or lifts in conversation");
-    expect(coordinatorLine).toContain("check none is open on the same fault");
-    expect(ok("coordinator")).toContain("acknowledge each with the report's id");
-    expect(ok("coordinator")).toMatch(
-      /tell the backlog session in a line \(`pnpm prd message \S+ --to backlog`\) first/,
-    );
-  });
-
-  it("runs the status trim after each landing, in every variant (B-598)", () => {
-    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain("Then run `pnpm prd status-trim T`");
-      expect(out).toContain("plans/T-history.md; commit both files");
-      expect(out).toContain("Keep _Status_ under about 6 KB");
-    }
-    expect(ok("orchestrator", "fixes-x")).toContain("numbered on from `pnpm prd status-trim fixes-x --next`");
-  });
-
-  it("carries the Codex PR flow for a standing row, in every variant", () => {
-    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-      const out = orchestratorRow("standing", ...flags);
-      expect(out).not.toContain("**Review the wave's code before its tests**");
-      expect(out).toContain("**Code lands through a GitHub PR into dev, reviewed by Codex.**");
-      expect(out).toContain("`pnpm prd pr T`");
-      expect(out).toContain("run `pnpm prd review T --wait`.");
-      expect(out).toContain("push a real one off to the backlog");
-      expect(out).toContain(
-        "when `add` stops on a look-alike (exit 3), `note` the item it names if that covers the finding, or rerun with `--anyway` if it doesn't",
-      );
-      expect(out).toContain("Reply on every thread before resolving it");
-      expect(out).toContain(
-        "resolve each answered thread that is declined or current (`review --resolve <threadId>`",
-      );
-      expect(out).toContain("an outdated one stops blocking once Codex's state on the head is clean");
-      expect(out).toContain("`review --again` until clean");
-      expect(out).toContain("After about three rounds, ask the user");
-      expect(out).toContain(
-        "`--force` and `--no-review` each need an Opus land skeptic's `go` for this tip and action",
-      );
-      expect(out).toContain("on a brake or an unsynced tip `--force` needs `--by-user`");
-      expect(out).toContain("Before declining a finding");
-      expect(out).toContain('`--action "decline <thread>"`');
-      expect(out).toContain("a `no` makes it a backlog item");
-      expect(out).toContain(
-        'When Codex is out of credits (`review` exits 4 with "codex: out of credits"), `--no-review` needs no land skeptic and no `--by-user`, only the code skeptic\'s `go` for the tip: run it first (`pnpm prd prompt skeptic code --topic T --tip <the full tip> --round 1 --evidence <file>`',
-      );
-      expect(out).toContain(
-        "When the wave's diff is docs only (Markdown files, nothing else), don't run or wait for `pnpm prd review`: open the PR with `pnpm prd pr T` and land.",
-      );
-    }
-  });
-
-  it("a topic row reviews the wave's code before its tests, its PR for CI, in every variant (RISA-2207, RISA-2674, RISA-2677)", () => {
-    const fable = ["design-fable", "code-skeptic-fable", "skeptic-fable"];
-    for (const row of [
-      undefined,
-      "",
-      "design",
-      "design-fable",
-      "plan-skeptic-fable",
-      "code-skeptic-fable",
-      "skeptic-fable",
-    ]) {
-      for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-        const out = row === undefined ? ok("orchestrator", "T", ...flags) : orchestratorRow(row, ...flags);
-        const review = out.indexOf("**Review the wave's code before its tests**");
-        expect(review).toBeGreaterThan(out.indexOf("Merge finished slices"));
-        expect(review).toBeLessThan(out.indexOf("**The wave gate is a requested CI run:**"));
-        expect(out).toContain(
-          "`pnpm prd prompt skeptic code --topic T --tip <the full tip> --round <n> --evidence <file>`",
-        );
-        expect(out).toContain(`model: "${fable.includes(row ?? "") ? "fable" : "opus"}"`);
-        expect(out).toContain(
-          "`pnpm prd skeptic record --kind code --topic T --tip <the tip> --round <n> --verdict go|blockers",
-        );
-        expect(out).not.toContain('`subagent_type: "Explore"`'); // RISA-2749
-        expect(out).toContain("the fix reruns only that slice's `Check:` file, never the full tests");
-        expect(out).toContain("`--round 2` for any later review of a tip descending from a reviewed one");
-        expect(out).toContain("with the round-1 answer as `--earlier <file>`");
-        // The override comes only after the urgent item is filed.
-        const override = out.indexOf("--verdict override");
-        expect(override).toBeGreaterThan(out.indexOf("--prd fixes-urgent"));
-        expect(out).toContain("A fix for red CI moves the tip: it gets a round-2 review of that fix's diff");
-        expect(out).toContain("**Code lands through a GitHub PR into dev, for CI:**");
-        expect(out).toContain("`land` checks the code-review `go`");
-        expect(out).not.toContain("reviewed by Codex");
-        expect(out).not.toContain("review T --wait");
+  it("a standing row lands through Codex's review, a topic row reviews the wave's code first, in every variant (RISA-2207)", () => {
+    for (const flags of ORCHESTRATOR_FLAGS) {
+      const standing = rendered(["orchestrator", "T", ...flags], { FAKE_PRD_SHOW: "standing" }).sections;
+      expect(standing).toContain("standing");
+      expect(standing).not.toContain("code-review");
+      // A row read that fails counts as a topic, as land's code gate does.
+      for (const env of [{}, { FAKE_PRD_SHOW: "" }]) {
+        const topic = rendered(["orchestrator", "T", ...flags], env).sections;
+        expect(topic).toContain("code-review");
+        expect(topic).not.toContain("standing");
       }
     }
   });
 
-  it("gives the replan bar's three grounds for a topic and a standing row alike (RISA-2207)", () => {
-    for (const out of [ok("orchestrator", "T"), orchestratorRow("standing")]) {
-      const bar = out.split("\n").find((l) => l.startsWith("- **The replan bar:**")) ?? "";
-      expect(bar).toContain("a card promise can't be met as planned");
-      expect(bar).toContain(
-        "the plan's approach is wrong (the remaining slices can't be built in any amended form)",
-      );
-      expect(bar).toContain("a call is the user's");
-      expect(bar).toContain("A replan names which of the three it is.");
+  it("a topic row's code review runs on Fable only for the rows that name it (RISA-2674, RISA-2677)", () => {
+    const rows = [
+      ["design", false],
+      ["plan-skeptic-fable", false],
+      ["design-fable", true],
+      ["code-skeptic-fable", true],
+      ["skeptic-fable", true],
+    ];
+    for (const [row, fable] of rows) {
+      const { out, sections } = rendered(["orchestrator", "T"], { FAKE_PRD_SHOW: String(row) });
+      expect(sections).toContain("code-review");
+      expect(out.includes('model: "fable"')).toBe(fable);
     }
   });
 
-  it("drains, then rotates after a landing, and ends with rm then end, with and without --auto", () => {
-    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain("**One session per wave: drain, then rotate.**");
-      expect(out).toContain(
-        "After a landing and its docs (not the last one), start no new slice; once the slices in flight are merged, commit _Status_ and run `pnpm prd rotate`; with none in flight, rotate at once.",
-      );
-      expect(out).toContain("`pnpm prd rotate --mid-wave`");
-      expect(out).toContain("**past the hard context limit** (225k tokens; a hook reminds you)");
-      expect(out).toContain(
-        "**Past the soft limit** (120k tokens; a hook reminds you) rotate unasked between waves only: at the next wave boundary write _Status_ as the brief, commit it and run `pnpm prd rotate`, never `--mid-wave` for it.",
-      );
-      expect(out).not.toContain("160k");
-      expect(out).toContain('`pnpm prd rotate --mid-wave --reason "context"`');
-      expect(out).toContain('`pnpm prd context --keep "<why>"` and write the reason in _Status_');
-      expect(out).toContain("only on the user's word");
-      expect(out).toMatch(
-        /When the last wave has landed, run `pnpm prd rm T` from this worktree as your last step: once it has removed the worktree it ends this session/,
-      );
-    }
-  });
-
-  it("--auto: the run-through mode, starting the first ready wave", () => {
-    const out = ok("orchestrator", "T", "--auto");
-    expect(out).toContain(EVERY_STEP);
-    expect(out).toContain(RUN_THROUGH);
-    expect(out).toContain(
-      "You were started run-through (by the dispatcher, in the registry's order, or by hand)",
+  it("--auto runs through, never attended; attended, --resume follows _Status_ instead of asking first", () => {
+    const [, auto, resume, both] = ORCHESTRATOR_FLAGS.map(
+      (f) => rendered(["orchestrator", "T", ...f]).sections,
     );
-    expect(out).not.toContain("pnpm prd queue");
-    expect(out).not.toContain(ASK_FIRST);
-    expect(out).not.toContain(RESUME);
-    expect(out).toContain("record the landing mode in the plan's _Status_, then start the first ready wave.");
-  });
-
-  it("--auto: a landing declares its tier", () => {
-    for (const flags of [["--auto"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain('`pnpm prd land T --tier <t> -m "<subject>"`');
-      expect(out).toContain("land typechecks the merge and lands the unsynced tip");
-      expect(out).toContain("the next wave syncs as usual");
+    for (const s of [auto, both]) {
+      expect(s).toContain("run-through");
+      expect(s).not.toContain("attended");
+      expect(s).not.toContain("ask-first");
     }
+    expect(auto).not.toContain("resume");
+    expect(inOrder(both, "resume", "run-through")).toBe(true);
+    expect(inOrder(resume, "resume", "attended")).toBe(true);
+    expect(resume).not.toContain("run-through");
+    expect(resume).not.toContain("ask-first");
   });
 
-  it("--auto: questions and reports go through pnpm prd ask, only a question is pushed, never AskUserQuestion", () => {
-    for (const flags of [["--auto"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain("`pnpm prd ask --topic T --question");
-      expect(out).toContain("PushNotification tool yourself");
-      expect(out).toContain("Then run `pnpm prd ask --wait <id>` and carry on");
-      expect(out).toContain("`pnpm prd answer <id>");
-      expect(out).toContain("`pnpm prd ask --topic T --report");
-      expect(out).toContain("never pushed: no PushNotification for a report");
-      expect(out).toContain(
-        "**The only PushNotification you ever send is the line `pnpm prd ask` prints for a question, if it printed one**",
-      );
-      expect(out).toContain("with the push line `pnpm prd ask` printed, if it printed one");
-      // What silence means: --defaults with a recommendation, --waits for the never list, the tool decides.
-      expect(out).toContain("--recommend <a> --defaults` (or `--waits`, below)");
-      expect(out).toContain("Pass `--defaults` on it: if no one answers within 30 minutes, the tool takes");
-      expect(out).toContain(
-        "Pass `--waits` instead for the questions that never default: money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency (AGENTS.md: the user's approval), and compliance",
-      );
-      expect(out).toContain("The tool, never you, puts the recommendation in place of an answer");
-      expect(out).toContain("`to-test/<date>-<time>-<topic>.md`");
-      expect(out).toContain("`pnpm prd landings show <name>`");
-      expect(out).toContain("names the topic, what landed and that landing report, and stands alone");
-      expect(out).not.toContain("AskUserQuestion");
+  it("--resume --auto in either order renders the same prompt", () => {
+    const a = rendered(["orchestrator", "T", "--resume", "--auto"]);
+    const b = rendered(["orchestrator", "T", "--auto", "--resume"]);
+    expect(a.out).toBe(b.out);
+    expect(a.sections).toEqual(b.sections);
+  });
+
+  it("names this topic's slice worktrees and the backlog session by the project and the main checkout's folder", () => {
+    const { name } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    for (const flags of ORCHESTRATOR_FLAGS) {
+      const { out } = rendered(["orchestrator", "T", ...flags]);
+      expect(out).toContain(`backlog (${name})`);
+      expect(out).toContain("`main-<n>`");
     }
-    for (const flags of [[], ["--resume"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      // Attended, only a filed ask (on live) defaults; the watch's stall record names its class.
-      const rest = out.replace(/^- \*\*Watch the slice agents:\*\*.*$/m, "");
-      expect(rest.indexOf("--defaults")).toBeGreaterThan(rest.indexOf("On `live`"));
-      expect(out).toContain("AskUserQuestion");
-    }
-    // An attended planner asks in front of the user unless a go-between is live: only a filed ask defaults.
-    const attended = ok("plan", "T", "B-1");
-    expect(attended.indexOf("--defaults")).toBeGreaterThan(attended.indexOf("On `live`"));
-  });
-
-  it("carries the watch steps in every variant: mark first, confirm a stop, a stall skeptic", () => {
-    for (const flags of [[], ["--auto"], ["--resume"], ["--resume", "--auto"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      expect(out).toContain("keep one `pnpm prd watch T --wait` running.");
-      expect(out).toContain("**marking first** (`pnpm prd watch T --mark <n> <mark>`)");
-      expect(out).toMatch(/\*\*nudge:\*\* mark `nudged`, then SendMessage .*mark `replied`/);
-      expect(out).toMatch(
-        /\*\*restart:\*\* mark `restarted`, stop the agent \(TaskStop\), then run `pnpm prd watch T` until that slice reads `stopped`.*only then spawn one background agent with `pnpm prd prompt slice T <n> --continue` in the same worktree/,
-      );
-      expect(out).toContain("No stop shown means no spawn");
-      expect(out).toContain("A slice restarts once");
-      expect(out).toContain("`pnpm prd prompt skeptic stall --evidence <file>`");
-      expect(out).toContain("`pnpm prd skeptic record --kind stall --slice <n> --verdict restart|leave|ask");
-      expect(out).toContain("(`--waits` for a step on the never list: then only ask)");
-      expect(out).toContain(
-        flags.includes("--auto")
-          ? 'on ask, file it naming "slice <n>" (`pnpm prd ask … --skeptic <id>`), then mark `asked --ask <id>`'
-          : 'on ask, run `pnpm prd asks --go-between`: on `live`, file it naming "slice <n>" (`pnpm prd ask … --skeptic <id>`), then mark `asked --ask <id>`; on `none`, ask the user about "slice <n>" with AskUserQuestion, then mark `asked`',
-      );
-      expect(out).toContain("restarts nothing");
-    }
-  });
-
-  it("attended: files past the skeptic while a go-between is live, else AskUserQuestion, both landing-mode paths", () => {
-    for (const flags of [[], ["--resume"]]) {
-      const out = ok("orchestrator", "T", ...flags);
-      const para = out.split("\n").find((l) => l.startsWith("**Asking, attended.**")) ?? "";
-      const check = para.indexOf("run `pnpm prd asks --go-between`");
-      const none = para.indexOf(
-        "On `none`, ask in this tab with AskUserQuestion and send no PushNotification.",
-      );
-      const live = para.indexOf(
-        "On `live` (the backlog session relays every question to the user), use no AskUserQuestion:",
-      );
-      expect(check).toBeGreaterThan(0);
-      expect(none).toBeGreaterThan(check);
-      expect(live).toBeGreaterThan(none);
-      const filed = para.slice(live);
-      expect(filed).toContain("**A fresh skeptic reads every question first.**");
-      expect(filed).toContain(
-        '`pnpm prd ask --topic T --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below)',
-      );
-      expect(filed).toContain(
-        "send the PushNotification only for the push line it prints, if it printed one",
-      );
-      expect(filed).toContain("`pnpm prd ask --wait <id>` in the background, with no `--timeout`");
-      expect(filed).toContain("--blocks now|soon|no");
-      expect(filed).toContain("**When `--wait` exits 76**");
-      expect(filed.split("use no AskUserQuestion:")[1]).not.toContain("AskUserQuestion");
-      // The landing-mode question goes the same way, after the asking paragraph.
-      const mode = flags.length
-        ? out.indexOf("If _Status_ records no landing mode, ask the user for one (_Asking, attended_)")
-        : out.indexOf(
-            "then ask the user (_Asking, attended_: AskUserQuestion on `none`, filed asks on `live`):",
-          );
-      expect(mode).toBeGreaterThan(out.indexOf("**Asking, attended.**"));
-    }
-    expect(ok("orchestrator", "T", "--auto")).not.toContain("**Asking, attended.**");
-  });
-
-  it("--resume restarts the watch after respawning", () => {
-    const out = ok("orchestrator", "T", "--resume");
-    const respawn = out.indexOf("**Respawn each in-flight slice**");
-    expect(out.indexOf("Then start the watch again: `pnpm prd watch T --wait`")).toBeGreaterThan(respawn);
-    expect(ok("orchestrator", "T")).not.toContain("start the watch again");
-  });
-
-  it("--resume: reconcile _Status_ with git first, respawn with --continue, review handed-off slices", () => {
-    const out = ok("orchestrator", "T", "--resume");
-    expect(out).toContain(EVERY_STEP);
-    expect(out).toContain(RESUME);
-    expect(out).toContain("**Git wins over a stale line**, so correct _Status_ first");
-    expect(out).toContain(`git -C ${loops}/T-<n> status --short`);
-    expect(out).toContain("pnpm log --oneline prd/T..slice/T/<n>");
-    expect(out).toContain("pnpm log --merges --oneline dev..prd/T");
-    expect(out).toContain("ListAgents");
-    expect(out).toContain("`pnpm prd prompt slice T <n> --continue`");
-    expect(out).toContain("**A slice handed off but not merged**");
-    expect(out).toContain("git diff --stat prd/T...slice/T/<n>");
-    expect(out).toContain("**Follow the landing mode _Status_ records**");
-    // It carries on rather than starting from the first wave, and asks for a
-    // landing mode only when none is recorded.
-    expect(out).not.toContain(ASK_FIRST);
-    expect(out).not.toContain(RUN_THROUGH);
-    expect(out).not.toContain("then start the first ready wave");
-    expect(out).toContain("Start by reconciling _Status_ with git");
-    expect(out).toContain("If _Status_ records no landing mode, ask the user for one (_Asking, attended_)");
-    // The resume block comes after the standing rules.
-    expect(out.indexOf(RESUME)).toBeGreaterThan(out.indexOf(EVERY_STEP));
-  });
-
-  it("--resume --auto (either order): the resume block plus the run-through text", () => {
-    const a = ok("orchestrator", "T", "--resume", "--auto");
-    const b = ok("orchestrator", "T", "--auto", "--resume");
-    expect(a).toBe(b);
-    expect(a).toContain(RESUME);
-    expect(a).toContain(RUN_THROUGH);
-    expect(a).toContain("land each green wave yourself");
-    expect(a).not.toContain(ASK_FIRST);
-    expect(a).not.toContain("If _Status_ records no landing mode");
-    expect(a.indexOf(RESUME)).toBeLessThan(a.indexOf(RUN_THROUGH));
-    expect(a.trimEnd()).toMatch(/Start by reconciling _Status_ with git .*start the next ready wave\.$/);
-  });
-
-  it("keeps _From the user_ in _Status_ as the user's word, fresh and --resume, and finds the backlog by `backlog (<project>)`", () => {
-    const FROM_USER =
-      "_Status_ keeps a _From the user_ part, first: every directive the user gives (directly, or relayed by the backlog session) goes there as it arrives, each line a quote of the user, dated, never paraphrased";
-    for (const args of [[], ["--resume"], ["--auto"]]) {
-      const out = ok("orchestrator", "T", ...args);
-      expect(out).toContain(FROM_USER);
-      expect(out).toContain("drop a line the user has since overridden. Those lines are the user's word");
-      const checkIn =
-        out.split("\n").find((l) => l.startsWith("- **Check in with the backlog session**")) ?? "";
-      expect(checkIn).toMatch(/find it with ListAgents by `backlog \([a-z0-9-]+\)` in its name/);
-      // The folder name stays the fallback for a session started before names were qualified.
-      expect(checkIn).toMatch(/named after the main checkout's folder, `[a-z0-9-]+-<n>`/);
-      expect(checkIn).not.toContain("not its captain");
-    }
-    const resumed = ok("orchestrator", "T", "--resume");
-    const read =
-      "1. Read the plan's _Status_, its _From the user_ part first: those lines are the user's word";
-    expect(resumed).toContain(read);
-    expect(resumed.indexOf(read)).toBeLessThan(resumed.indexOf("**Git wins over a stale line**"));
-    expect(ok("orchestrator", "T")).not.toContain(read);
+    expect(rendered(["orchestrator", "T", "--resume"]).out).toContain(`${loops}/T-<n>`);
   });
 
   it("refuses an unknown flag", () => {
@@ -556,61 +309,54 @@ describe("orchestrator", () => {
 });
 
 describe("slice", () => {
-  it("plain: the fields line and no continue text", () => {
-    const out = ok("slice", "T", "1");
-    expect(out).toContain('You are the agent for slice 1 of the "T" PRD.');
+  it("plain: its fields, the slice's own section last, no continue", () => {
+    const { out, sections } = rendered(["slice", "T", "1"]);
+    expect(sections[0]).toBe("slice");
+    expect(sections.at(-1)).toBe("brief");
+    expect(sections).not.toContain("continue");
+    expect(sections).not.toContain("stack");
     expect(out).toContain("  - Stack: no\n  - Reads: docs/loops.md\n  - Tests: unit\n");
-    expect(out).toContain('Check with `pnpm prd check --quick "slice hand-off"`');
-    expect(out).toContain("never a bare `pnpm check`");
-    expect(out).not.toContain("`pnpm check` still runs everything");
-    expect(out).not.toContain(CONTINUE);
-    expect(out).toMatch(/Your orchestrator merges it again\.\n\nSlice 1, from plans\/T-plan\.md/);
-    expect(out.trimEnd()).toMatch(/----- end$/);
+    expect(out).toContain("## Slice 1: Stackless");
+    expect(out).not.toContain("## Slice 2");
   });
 
-  it("--continue: the slice prompt with its fields, then the continue text, then the slice's text", () => {
-    const plain = ok("slice", "T", "2");
-    const out = ok("slice", "T", "2", "--continue");
-    const rules = plain.slice(0, plain.indexOf("\nSlice 2, from"));
-    expect(out.startsWith(rules)).toBe(true);
-    expect(out.indexOf(CONTINUE)).toBeLessThan(out.indexOf("\nSlice 2, from"));
-    expect(out.endsWith(plain.slice(rules.length))).toBe(true);
-    expect(out).toContain("  - Stack: yes\n  - Reads: none\n  - Tests: e2e:invites\n");
-    expect(out).toContain("**You're continuing slice 2, not starting it.**");
-    expect(out).toContain("`pnpm log --oneline prd/T..HEAD`, `git status`, `git diff prd/T...HEAD`");
-    expect(out).toContain("`git diff` (what isn't)");
-    expect(out).toContain("Don't start over, and don't redo committed work.");
-    expect(out).toContain(
-      "If everything is committed and `pnpm prd check` (or `--quick`) passes, don't rebuild",
-    );
-    expect(out).toContain("write the hand-off");
+  it("--continue: the plain prompt's sections with the continue block before the slice's own section", () => {
+    const plain = rendered(["slice", "T", "2"]);
+    const cont = rendered(["slice", "T", "2", "--continue"]);
+    expect(plain.sections).toContain("stack");
+    expect(plain.sections.at(-1)).toBe("brief");
+    expect(cont.sections).toEqual([...plain.sections.slice(0, -1), "continue", "brief"]);
+    expect(cont.out).toContain("  - Stack: yes\n  - Reads: none\n  - Tests: e2e:invites\n");
+    const own = plain.out.slice(plain.out.indexOf("## Slice 2: Needs a stack"));
+    expect(own).toContain("Tests: e2e:invites");
+    expect(cont.out.endsWith(own)).toBe(true);
   });
 
   it("embeds its own section and the wave's intro, not another slice's text (a fixes plan)", () => {
-    for (const out of [ok("slice", "fixes-w", "4"), ok("slice", "fixes-w", "4", "--continue")]) {
-      expect(out).toContain("Your slice's section and what it needs from plans/fixes-w-plan.md");
-      expect(out).toContain("there's no plans/fixes-w-prd.md: the plan is the whole spec");
-      expect(out).toContain("open the whole plan only for a question they leave");
-      expect(out).not.toContain("Then read slice 4 in");
-      expect(out).toContain(
-        "----- plans/fixes-w-plan.md: Wave 2, its intro\nThe second wave's intro: slice 4 goes first.",
-      );
+    for (const { out, sections } of [
+      rendered(["slice", "fixes-w", "4"]),
+      rendered(["slice", "fixes-w", "4", "--continue"]),
+    ]) {
+      expect(sections.at(-1)).toBe("brief");
+      expect(out).toContain("plans/fixes-w-plan.md");
+      expect(out).toContain("The second wave's intro: slice 4 goes first.");
       expect(out).toContain("### Slice 4: A new fix (B-40)");
       expect(out).toContain("New fix text.");
-      expect(out).toContain("`pnpm prd doc loop`");
       for (const other of ["first wave's intro", "Old fix text", "Slice 5", "Another fix text", "| Slice |"])
         expect(out).not.toContain(other);
     }
   });
 
   it("embeds the PRD parts it cites and the whole Decisions table, not the uncited parts", () => {
-    for (const out of [ok("slice", "V", "1"), ok("slice", "V", "1", "--continue")]) {
-      expect(out).toContain("from plans/V-plan.md and plans/V-prd.md are at the end");
-      expect(out).toContain("open the whole plan or PRD only for a question they leave");
-      expect(out).toContain("----- plans/V-plan.md: _Architectural decisions_\n- **Tooling only:**");
+    for (const { out, sections } of [
+      rendered(["slice", "V", "1"]),
+      rendered(["slice", "V", "1", "--continue"]),
+    ]) {
+      expect(sections.at(-1)).toBe("brief");
+      expect(out).toContain("plans/V-prd.md");
+      expect(out).toContain("- **Tooling only:** every slice follows this.");
       expect(out).toContain("**Build:** the PRD's _The store_");
       // Every row, cited or not (RISA-1342).
-      expect(out).toContain("----- plans/V-prd.md: _Decisions_\n| Decision | Why | Source | Cost |");
       expect(out).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
       expect(out).toContain("| Briefs are short | budget | item B-9 | low |");
       expect(out).toContain("| Briefs name no model | rules | item B-10 | low |");
@@ -621,16 +367,17 @@ describe("slice", () => {
       expect(out).not.toContain("I want a brief");
       expect(out).not.toContain("Slice 2: The brief");
     }
-    const two = ok("slice", "V", "2");
+    const two = rendered(["slice", "V", "2"]).out;
     expect(two).toContain("- **The brief:** prints a short text.");
     expect(two).not.toContain("keeps one file per record");
     expect(two).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
   });
 
-  it("a slice the plan lacks falls back to reading the files", () => {
-    const out = ok("slice", "T", "9");
-    expect(out).toContain("Then read plans/T-prd.md and slice 9 in plans/T-plan.md, then the docs");
-    expect(out).not.toContain("----- end");
+  it("a slice the plan lacks embeds no section: the agent reads the files", () => {
+    const { out, sections } = rendered(["slice", "T", "9"]);
+    expect(sections).not.toContain("brief");
+    expect(out).toContain("plans/T-prd.md");
+    expect(out).toContain("plans/T-plan.md");
   });
 
   it("refuses a fixes slice the plan no longer has: status-trim moved it to the history (RISA-2546)", () => {
@@ -645,27 +392,13 @@ describe("slice", () => {
     expect(r.err).not.toContain("is not in plans/");
   });
 
-  it("names only the half of the slice check the config runs (RISA-1381)", () => {
-    const without = ok("slice", "T", "1");
-    expect(without).toContain(
-      "typecheck, lint, format, then every unit test and only the integration and component test files you added or edited (and the tooling tests",
-    );
-    expect(without).not.toContain("commands.testFile");
+  it("names the Check: field's test files only when the config runs one file (RISA-1381)", () => {
+    expect(rendered(["slice", "T", "1"]).sections).not.toContain("test-file");
     const cfg = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     cfg.commands = { ...cfg.commands, testFile: "echo test file:" };
     const file = join(root, "testfile-config.json");
     writeFileSync(file, JSON.stringify(cfg, null, 2));
-    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "slice", "T", "1"], {
-      cwd: main,
-      encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: file },
-    });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(
-      "typecheck, lint, format, then the test files your slice's `Check:` field names (`commands.testFile`) (and the tooling tests",
-    );
-    expect(r.stdout).not.toContain("every unit test");
+    expect(rendered(["slice", "T", "1"], { RISA_CONFIG: file }).sections).toContain("test-file");
   });
 
   it("refuses an unknown flag", () => {
@@ -700,14 +433,7 @@ Unlisted text.
 
 describe("slice in a subproject", () => {
   let side, machineFile;
-  const xPrompt = (/** @type {string[]} */ ...args) => {
-    const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
-      cwd: main,
-      encoding: "utf8",
-      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile },
-    });
-    return { code: r.status, out: r.stdout, err: r.stderr };
-  };
+  const xPrompt = (/** @type {string[]} */ ...args) => rendered(args, { RISA_MACHINE_CONFIG: machineFile });
 
   beforeAll(() => {
     writeFileSync(join(main, "plans/X-plan.md"), X_PLAN);
@@ -728,49 +454,44 @@ describe("slice in a subproject", () => {
     writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }, { path: side, work: true }] }));
   });
 
-  it("names the side's worktree, branches, this topic's Risa and the side's formatter", () => {
-    const r = xPrompt("slice", "X", "2");
-    expect(r.err).toBe("");
-    expect(r.code).toBe(0);
+  it("names the side's worktree, branches, this topic's Risa and the side's check and formatter", () => {
+    const { out, sections } = xPrompt("slice", "X", "2");
     const risa = join(main, "bin/risa");
-    expect(r.out).toContain(
-      `- Your worktree is ${side}/.loops/fixture-X-2, on branch task/fixture-X/2 (from feature/fixture-X).`,
-    );
-    expect(r.out).toContain(
-      `- **This slice is in side, a subproject:** run every Risa command there as \`${risa}\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release).`,
-    );
-    expect(r.out).toContain(`Check with \`${risa} check --quick "slice hand-off"\``);
-    expect(r.out).toContain("never a bare `npm run verify`");
-    expect(r.out).toContain(
-      "`npx biome format --write $(git diff --name-only --diff-filter=d feature/fixture-X)`",
-    );
-    expect(r.out).toContain(
-      `\`${risa} job run --label "slice check" --timeout 170 -- ${risa} check --quick "slice hand-off"\``,
-    );
-    expect(r.out).toContain('merge feature/fixture-X for a fix" feature/fixture-X`');
-    expect(r.out).not.toContain("pnpm prd");
-    expect(r.out).toContain("Side text.");
-    expect(r.out).toContain("`feat(fixture-X): …`, `fix(fixture-X): …`, `test(fixture-X): …`");
-    expect(r.out).toContain(`(\`(cd ${main} && pnpm backlog note B-<n> "...")\`)`);
-    const cont = xPrompt("slice", "X", "2", "--continue").out;
-    expect(cont).toContain("`pnpm log --oneline feature/fixture-X..HEAD`");
-    expect(cont).toContain(`If everything is committed and \`${risa} check\``);
+    expect(sections).toContain("side");
+    expect(sections).toContain("format");
+    expect(out).toContain(`${side}/.loops/fixture-X-2`);
+    expect(out).toContain("task/fixture-X/2");
+    expect(out).toContain("feature/fixture-X");
+    expect(out).not.toContain("prd/X");
+    expect(out).toContain(`${risa} check`);
+    expect(out).toContain(`${risa} job run`);
+    expect(out).not.toContain("pnpm prd");
+    expect(out).toContain("npm run verify");
+    expect(out).toContain("npx biome format --write");
+    expect(out).toContain("feat(fixture-X)");
+    // The slice's items live in the home's backlog: its note runs from the home's worktree.
+    expect(out).toContain(`(cd ${main} && pnpm backlog note`);
+    expect(out).toContain("Side text.");
+    const cont = xPrompt("slice", "X", "2", "--continue");
+    expect(cont.sections).toContain("continue");
+    expect(cont.out).toContain("feature/fixture-X..HEAD");
+    expect(cont.out).not.toContain("pnpm prd");
   });
 
-  it("a home slice of the same plan names the home's worktree as today", () => {
-    const r = xPrompt("slice", "X", "1");
-    expect(r.err).toBe("");
-    expect(r.out).toContain(`- Your worktree is ${loops}/X-1, on branch slice/X/1 (from prd/X).`);
-    expect(r.out).not.toContain("a subproject");
-    expect(r.out).toContain('Check with `pnpm prd check --quick "slice hand-off"`');
-    expect(r.out).toContain("--diff-filter=d prd/X)");
-    expect(r.out).toContain("`feat(X): …`, `fix(X): …`, `test(X): …`");
-    expect(r.out).toContain('(`pnpm backlog note B-<n> "..."`)');
-    expect(r.out).not.toContain("(cd ");
+  it("a home slice of the same plan names the home's worktree, branches and commands", () => {
+    const { out, sections } = xPrompt("slice", "X", "1");
+    expect(sections).not.toContain("side");
+    expect(out).toContain(`${loops}/X-1`);
+    expect(out).toContain("slice/X/1");
+    expect(out).toContain("prd/X");
+    expect(out).not.toContain("fixture-X");
+    expect(out).toContain("pnpm prd check");
+    expect(out).toContain("feat(X)");
+    expect(out).not.toContain("(cd ");
   });
 
   it("an unlisted side prints the refusal and exits 1", () => {
-    const r = xPrompt("slice", "X", "3");
+    const r = sectioned(["slice", "X", "3"], { RISA_MACHINE_CONFIG: machineFile });
     expect(r.code).toBe(1);
     expect(r.out).toBe("");
     expect(r.err).toBe(
