@@ -6,7 +6,6 @@
 // (RISA_HUB_URL); the tick runs in this process over dispatch-fixture.mjs's repo, whose
 // copy of the store calls the hub through this file's hubCall (storeHooks.hub: the copy has
 // no hub child of its own). Projects, machines and asks are fictional.
-import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -25,10 +24,10 @@ import { openAsksOf } from "./bye.mjs";
 import { toolCmd } from "./config.mjs";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch/dispatch-pick.mjs";
 import { T0, asks, env, loops, main, scripts, setClock, useDispatchRepo } from "./dispatch-fixture.mjs";
-import { connect, migrate } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { outageFile } from "./store/hub-outage.ts";
+import { freshHub } from "./test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -41,47 +40,10 @@ const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
 const root = realpathSync(tempDir("asks-move-tick-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
-
 let dropHub = async () => {};
-/**
- * A migrated hub for this file: a fresh database on the test Postgres when RISA_TEST_PG_URL
- * names one (its hub call is a tenth of a PGlite folder's, which each call's child opens),
- * else a `pglite:` FOLDER. The database is dropped in afterAll (dropHub).
- */
-async function freshHub(/** @type {string} */ folder) {
-  const server = process.env.RISA_TEST_PG_URL ?? "";
-  let url = `pglite:${folder}`;
-  if (server) {
-    const name = `risa_asks_${randomBytes(6).toString("hex")}`;
-    const admin = await connect(server);
-    try {
-      await admin.query(`create database ${name}`);
-    } finally {
-      await admin.end();
-    }
-    dropHub = async () => {
-      const db = await connect(server);
-      try {
-        await db.query(`drop database if exists ${name} with (force)`);
-      } finally {
-        await db.end();
-      }
-    };
-    const u = new URL(server);
-    u.pathname = `/${name}`;
-    url = u.toString();
-  }
-  const db = await connect(url);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  return url;
-}
 
 beforeAll(async () => {
-  hub = await freshHub(join(root, "hub"));
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
 }, 120_000);
 afterAll(() => dropHub());
