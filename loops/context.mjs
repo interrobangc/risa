@@ -34,7 +34,7 @@
 // the notes. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
 // headless; RISA-1928) never rotates and has no urgent step: past soft it heads for its result,
 // starting no new exploring; past hard it stops and writes its result at once, its second
-// line `Job failed: …` naming the limit, so its runner fails the job (job-agent.mjs
+// line `Job failed: …` naming the limit, so its runner fails the job (dispatch/job-agent.mjs
 // failedLine). The dispatcher's follow-up starts at the hard limit (the orchestrator's, for a
 // session with none of its own). A planner (kind
 // `plan`: `plan <topic> --open`, the dispatcher's), in a planner's words: past soft, head
@@ -343,15 +343,15 @@ export function sideSoftReminder(
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). A side job never rotates: head for its result, starting no new exploring, and write your final message (its first line \`Job result: ${id}\`) once the work in hand is done. If the rest won't fit before the hard limit, end at the next natural boundary with what is done and what is left. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
-/** A side agent (job ID) past hard: stop and fail the job with a line saying so (job-agent.mjs failedLine). */
+/** A side agent (job ID) past hard: stop and fail the job with a line saying so (dispatch/job-agent.mjs failedLine). */
 export function sideReminder(
   /** @type {number} */ size,
   /** @type {number} */ hard,
   /** @type {string} */ id,
 ) {
   // Loaded only now: the hook runs on every tool call, and this message is rare.
-  /** @type {typeof import("./job-agent.mjs")} */
-  const { failedLine } = require("./job-agent.mjs");
+  /** @type {typeof import("./dispatch/job-agent.mjs")} */
+  const { failedLine } = require("./dispatch/job-agent.mjs");
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
 }
 

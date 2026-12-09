@@ -37,7 +37,7 @@
 //       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
-//       <loops>/job-agent.mjs stop-hook`, the job's result writer).
+//       <loops>/dispatch/job-agent.mjs stop-hook`, the job's result writer).
 //   parseBg(text)                 the background id in `--bg`'s output, or null
 //   rowFor(rows, { bgId, sessionId, name })  the background row whose id is BGID
 //       (`--bg`'s printed id, RISA-3012), else the one with that sessionId, else
@@ -186,7 +186,7 @@ const ownStopHook = (/** @type {string} */ kind) =>
   kind === "slice"
     ? stopHook("slice-handoff.mjs")
     : kind === "side"
-      ? stopHook("job-agent.mjs", ["stop-hook"])
+      ? stopHook("dispatch/job-agent.mjs", ["stop-hook"])
       : null;
 
 /**

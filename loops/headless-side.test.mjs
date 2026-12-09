@@ -86,7 +86,7 @@ describe("settingsFor a side", () => {
     const added = s.hooks.Stop.at(-1);
     expect(resultHook(added)).toBe(true);
     expect(added.hooks[0].command).toBe(
-      `node ${JSON.stringify(join(HERE, "job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      `node ${JSON.stringify(join(HERE, "dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
     );
     expect(s.env).toMatchObject({
       RISA_JOB_ID: "x-1",

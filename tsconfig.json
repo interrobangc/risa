@@ -70,7 +70,7 @@
     "loops/hub-records.mjs",
     "loops/install.mjs",
     "loops/inventory.mjs",
-    "loops/job-agent.mjs",
+    "loops/dispatch/job-agent.mjs",
     "loops/job.mjs",
     "loops/landed.mjs",
     "loops/message-pickup.mjs",
