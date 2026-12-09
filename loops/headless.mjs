@@ -90,7 +90,15 @@ import {
   settingsFor as hostSettingsFor,
   withSettings,
 } from "./host.mjs";
-import { defaultDir, isLive, liveDirRefusal, processOf, readRecord, writeRecord } from "./sessions.mjs";
+import {
+  defaultDir,
+  headlessSettingsFile,
+  isLive,
+  liveDirRefusal,
+  processOf,
+  readRecord,
+  writeRecord,
+} from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -373,7 +381,9 @@ function launch(
   const settings = settingsFor(kind, base, env);
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
-  const file = join(dir, ".headless", `${name}.settings.json`);
+  // Before --bg: its launchId tells the session's own first wait its launch is in flight
+  // until session.sh writes the record (sessions.mjs launchInFlight, RISA-3063).
+  const file = headlessSettingsFile(dir, name);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   const named = rest.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
