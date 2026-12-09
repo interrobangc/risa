@@ -173,7 +173,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
 /** The stubs over TOOL: the real sessions module kept as sessions-real.mjs, under the stub's re-export. */
 function stubTool(/** @type {string} */ tool) {
-  renameSync(join(tool, "loops/sessions.mjs"), join(tool, "loops/sessions-real.mjs"));
+  renameSync(join(tool, "loops/sessions/sessions.mjs"), join(tool, "loops/sessions/sessions-real.mjs"));
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
     mkdirSync(dirname(join(tool, rel)), { recursive: true });
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
@@ -183,7 +183,7 @@ function stubTool(/** @type {string} */ tool) {
   stub("loops/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/dispatch/run.ts", RUN_TS);
-  stub("loops/sessions.mjs", SESSIONS_STUB);
+  stub("loops/sessions/sessions.mjs", SESSIONS_STUB);
   stub("backlog/backlog.mjs", BACKLOG_STUB);
 }
 

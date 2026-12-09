@@ -29,7 +29,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.mjs";
 import { DEFAULT_FLAVOR, ROLES, label, personaOfLabel, sessionPersona, shortLabel } from "./flavor.mjs";
-import { defaultDir, readRecord } from "./sessions.mjs";
+import { defaultDir, readRecord } from "./sessions/sessions.mjs";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
 const isMainBacklog = (/** @type {string} */ name, /** @type {string} */ kind) =>

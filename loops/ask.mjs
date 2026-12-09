@@ -217,7 +217,14 @@ import { COORDINATOR, coordinatorLiveIn } from "./coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, isLive, processLookup, processTable, readRecord, readRecords } from "./sessions.mjs";
+import {
+  defaultDir,
+  isLive,
+  processLookup,
+  processTable,
+  readRecord,
+  readRecords,
+} from "./sessions/sessions.mjs";
 import { lastPrompt } from "./heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 

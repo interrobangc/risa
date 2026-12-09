@@ -46,8 +46,8 @@ import {
   processTable,
   readRecords,
   runs,
-} from "../sessions.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+} from "../sessions/sessions.mjs";
+import type { SessionRecord } from "../sessions/sessions.mjs";
 
 export type SessionFact = {
   pid: number;

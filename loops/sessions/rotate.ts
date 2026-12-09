@@ -84,14 +84,14 @@ import { isMain } from "../is-main.mjs";
 import { branchKinds } from "../config.mjs";
 import { contextDirOf, limitsFor, sizeRecord } from "../context.mjs";
 import { runThrough } from "./open-session.ts";
-import { defaultDir, readRecord } from "../sessions.mjs";
+import { defaultDir, readRecord } from "./sessions.mjs";
 import { sliceStates } from "../landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
 import { goText, spendGo } from "../dispatch/wave-min.mjs";
 import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
 import type { WaveGo } from "../dispatch/wave-min.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+import type { SessionRecord } from "./sessions.mjs";
 
 // The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "../landed.mjs";

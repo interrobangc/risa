@@ -71,9 +71,14 @@ beforeAll(() => {
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   mkdirSync(join(main, "loops"));
   copyLoops(main, {
-    roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-      (f) => `loops/${f}`,
-    ),
+    roots: [
+      "sessions/sessions.mjs",
+      "session-names.mjs",
+      "captain.mjs",
+      "host.mjs",
+      "machine.mjs",
+      "config.mjs",
+    ].map((f) => `loops/${f}`),
     extra: ["lib.sh", "session.sh"],
   });
   env = {

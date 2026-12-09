@@ -90,7 +90,7 @@ import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
-import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
+import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "../slice-handoff.mjs";
 import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {

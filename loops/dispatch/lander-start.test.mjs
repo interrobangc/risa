@@ -19,7 +19,7 @@ import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands } from "./lander-start.ts";
 import { readMarker, readWave, writeWave } from "./lander-store.ts";
-import { claimPending, processOf, readRecord, writeRecord } from "../sessions.mjs";
+import { claimPending, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 

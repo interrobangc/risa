@@ -375,7 +375,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { collectFacts } = await import("../inventory-facts.mjs");
-  const { readRecords, isLive, processOf } = await import("../sessions.mjs");
+  const { readRecords, isLive, processOf } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);

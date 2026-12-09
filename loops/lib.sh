@@ -1215,7 +1215,7 @@ land_subject() {
     # A hotfix's item (its session record's item: prd.sh hotfix --item, or the one an
     # agent-started hotfix filed, RISA-2156), so its landing commit cites it.
     local item
-    item=$(node "$loops_lib_dir/sessions.mjs" get "hotfix-${topic//\//-}" item 2>/dev/null) || item=""
+    item=$(node "$loops_lib_dir/sessions/sessions.mjs" get "hotfix-${topic//\//-}" item 2>/dev/null) || item=""
     [[ -z $item || ", $ids, " == *", $item, "* ]] || ids=${ids:+$ids, }$item
   fi
   echo "$type($topic): land $1${ids:+ ($ids)}"

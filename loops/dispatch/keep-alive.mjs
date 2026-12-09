@@ -34,7 +34,7 @@
 // home gate, `unready`).
 import { CAPTAINS, CAPTAIN_SESSION } from "../captain.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { runs } from "../sessions.mjs";
+import { runs } from "../sessions/sessions.mjs";
 import { CLAUDE } from "../host.mjs";
 import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 

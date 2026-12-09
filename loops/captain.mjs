@@ -36,7 +36,7 @@ import {
   sessionPersona,
 } from "./flavor.mjs";
 import { loadMachineConfig } from "./machine.mjs";
-import { defaultDir, isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import { defaultDir, isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions/sessions.mjs";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -88,7 +88,7 @@ const real = (p) => {
 };
 
 /** Whether RECORD's session is running (sessions.mjs's isLive on its pid's process). */
-const recordLive = (/** @type {import("./sessions.mjs").SessionRecord} */ record) =>
+const recordLive = (/** @type {import("./sessions/sessions.mjs").SessionRecord} */ record) =>
   !!record?.pid && !record.ended && isLive(record, processOf(record.pid));
 
 /**
@@ -96,7 +96,7 @@ const recordLive = (/** @type {import("./sessions.mjs").SessionRecord} */ record
  * main backlog's admiral (its Remote Control name), a researcher's (a backlog
  * session with role researcher) the researcher role's hashed one, none for another
  * backlog session, else its role's hashed one; null for none.
- * @param {string} name @param {import("./sessions.mjs").SessionRecord} record
+ * @param {string} name @param {import("./sessions/sessions.mjs").SessionRecord} record
  */
 export function wornBy(name, record, flavor = DEFAULT_FLAVOR) {
   if (typeof record?.persona === "string" && record.persona) return record.persona;
@@ -115,7 +115,7 @@ export function wornBy(name, record, flavor = DEFAULT_FLAVOR) {
  * (wornBy), but SELF's (its records' folder and name). No machine config: none.
  * @param {{ machine?: import("./machine.mjs").Machine | null,
  *   self?: { dir: string, name: string } | null,
- *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean, flavor?: string }} [facts]
+ *   live?: (record: import("./sessions/sessions.mjs").SessionRecord) => boolean, flavor?: string }} [facts]
  *   MACHINE (default: the machine config's), LIVE (default: the record's pid is its process)
  * @returns {string[]}
  */
@@ -152,7 +152,7 @@ const ownSessions = () =>
  * one), so it stays the same for the session's life; one back on the hash clears it.
  * @param {string} role @param {string} name
  * @param {{ sessions?: string | null, machine?: import("./machine.mjs").Machine | null,
- *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean }} [facts]
+ *   live?: (record: import("./sessions/sessions.mjs").SessionRecord) => boolean }} [facts]
  *   SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
  * @returns {import("./flavor.mjs").Persona | null}
  */
@@ -166,7 +166,7 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
     flavor,
   });
   if (!held.length && !sessions) return personaFor(role, name, flavor);
-  /** @type {import("./sessions.mjs").SessionRecord | null} */
+  /** @type {import("./sessions/sessions.mjs").SessionRecord | null} */
   let record;
   try {
     record = sessions ? readRecord(sessions, name) : null;

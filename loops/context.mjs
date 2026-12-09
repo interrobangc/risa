@@ -104,7 +104,14 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
-import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import {
+  defaultDir,
+  isLive,
+  processOf,
+  processTable,
+  readRecord,
+  readRecords,
+} from "./sessions/sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import {

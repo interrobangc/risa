@@ -6,7 +6,7 @@ fix=${3:-}
 # Who started it (RISA-1562): its record's by (prd.sh hotfix --by). The user, or no
 # record, renders the ask-first session; anyone else's runs through to the landing
 # and sends its questions to the coordinator (or the orchestrator that started it).
-by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" by 2>/dev/null) || by=""
+by=$(node "$(dirname "$0")/sessions/sessions.mjs" get "hotfix-$topic" by 2>/dev/null) || by=""
 close_line=""
 if [[ -z $by || $by == user ]]; then
   section ask-first
@@ -29,7 +29,7 @@ else
 - Keep it to one contained change; if it grows into PRD work (a migration, a running PRD's hot file, parallel work), say so to $told and stop."
   # Its item (its record's, prd.sh hotfix: --item or filed for it, RISA-2156): the
   # coordinator's urgent ship finds the fix by the id in a subject.
-  item=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-$topic" item 2>/dev/null) || item=""
+  item=$(node "$(dirname "$0")/sessions/sessions.mjs" get "hotfix-$topic" item 2>/dev/null) || item=""
   [[ -z $item ]] || section item
   [[ -z $item ]] || ask_line+="
 - **Cite $item in every commit subject** (\` ($item)\` at its end), and in a landing's \`-m\` if you give one: it is this hotfix's urgent item, and a ship for it finds the fix by that id."

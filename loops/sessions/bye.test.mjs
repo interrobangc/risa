@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createAsk, dismissAsk, getAsk } from "../asks.mjs";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../notices.mjs";
-import { writeRecord } from "../sessions.mjs";
+import { writeRecord } from "./sessions.mjs";
 import "../config-fixture.mjs";
 import { BASE, scaledWait } from "../test-limits.mjs";
 import { copyBacklog } from "../test-backlog-files.mjs";
@@ -404,7 +404,7 @@ beforeAll(() => {
     STUB_CWD: main,
     STUB_MAIN: main,
     PRD_SH: scripts("prd.sh"),
-    SESSIONS_MJS: scripts("sessions.mjs"),
+    SESSIONS_MJS: scripts("sessions/sessions.mjs"),
   };
 }, scaledWait(60_000));
 afterAll(() => removeTemp(root));

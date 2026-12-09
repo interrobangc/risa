@@ -91,8 +91,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { claudeName as hostClaudeName } from "./host.mjs";
+import { isMain } from "../is-main.mjs";
+import { claudeName as hostClaudeName } from "../host.mjs";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;

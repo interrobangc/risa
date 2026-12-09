@@ -73,7 +73,7 @@ import {
   processTable,
   readRecords,
   writeRecord,
-} from "../sessions.mjs";
+} from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 
 /**

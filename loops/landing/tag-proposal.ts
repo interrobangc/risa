@@ -82,7 +82,7 @@ import {
   readRequests as readRequestsDefault,
   sessionNameOf,
 } from "../sessions/session-requests.ts";
-import { sessionsDirOf } from "../sessions.mjs";
+import { sessionsDirOf } from "../sessions/sessions.mjs";
 import { signalReport } from "../signal.mjs";
 
 /** A git runner: the args, its stdout. */

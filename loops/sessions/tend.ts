@@ -105,7 +105,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../messages.mjs";
-import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { lockPid } from "../status-extra.mjs";

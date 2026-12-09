@@ -223,9 +223,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = (words: string[], stderr: "inherit" | "ignore" = "ignore") =>
-    nodeChild("sessions.mjs", words, h.dir, env, stderr);
+    nodeChild("sessions/sessions.mjs", words, h.dir, env, stderr);
   const record = (words: string[]): boolean =>
-    shown("node", [join(LOOPS_DIR, "sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
+    shown("node", [join(LOOPS_DIR, "sessions/sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
   const backlog = (words: string[], stdout: "pipe" | "inherit" = "pipe") =>
     libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
   // `who=${by:-$(sessions get … by)}`: the record's starter; its read failing ends the command (errexit).

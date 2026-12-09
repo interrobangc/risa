@@ -67,7 +67,7 @@ import { scanAccounts } from "./state-accounts.mjs";
 import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";
 import { scanSessions } from "./fleet/state-scan.ts";
 import { activityRows } from "./sessions/activity.ts";
-import { sessionsDirOf } from "./sessions.mjs";
+import { sessionsDirOf } from "./sessions/sessions.mjs";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;

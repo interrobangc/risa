@@ -81,7 +81,15 @@ import {
   tailOf,
   workItemsLeft,
 } from "../landed.mjs";
-import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "../sessions.mjs";
+import {
+  claudeName,
+  cwdOf,
+  isLive,
+  liveIn,
+  processOf,
+  processTable,
+  readRecords,
+} from "../sessions/sessions.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 

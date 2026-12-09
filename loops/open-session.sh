@@ -147,7 +147,7 @@ else
     command=$(field fallback) how="a fresh session with the resume prompt"
     # session.sh's tab path doesn't clear the headless fields: without this the tab's
     # record would still read as headless (attached to, stopped through claude stop).
-    node "$bin/sessions.mjs" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
+    node "$bin/sessions/sessions.mjs" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
       die "open: couldn't clear $session's headless record for its tab"
   fi
 fi
@@ -167,8 +167,8 @@ tab_line() {
 
 # A refusal: its reason, and 65 (no start), 66 (ended at once) or 67 (still starting).
 refuse() { echo "$2" >&2; exit "$1"; }
-pending_of() { node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null || true; }
-live_of() { node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null || true; }
+pending_of() { node "$bin/sessions/sessions.mjs" pending "$wait_for" 2>/dev/null || true; }
+live_of() { node "$bin/sessions/sessions.mjs" live "$wait_for" 2>/dev/null || true; }
 
 # write_launcher → a new launcher for the command (the header's), its path in $launcher.
 launcher="" launches=0
@@ -250,8 +250,8 @@ started() {
       ((SECONDS < settled)) || return 0
     else
       seen=""
-      at=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || at=""
-      if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions.mjs" get "$wait_for" ended 2>/dev/null) ]]; then
+      at=$(node "$bin/sessions/sessions.mjs" get "$wait_for" started 2>/dev/null) || at=""
+      if [[ -n $at && $at != "$prior_start" && -n $(node "$bin/sessions/sessions.mjs" get "$wait_for" ended 2>/dev/null) ]]; then
         return 2
       fi
       if [[ -n $claimer ]]; then
@@ -294,9 +294,9 @@ if ((print == 0)); then
   ((start_wait > 0)) || wait_for=""
   prior="" prior_start="" prior_claim=""
   if [[ -n $wait_for ]]; then
-    prior=$(node "$bin/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
-    prior_start=$(node "$bin/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
-    prior_claim=$(node "$bin/sessions.mjs" pending "$wait_for" 2>/dev/null) || prior_claim=""
+    prior=$(node "$bin/sessions/sessions.mjs" live "$wait_for" 2>/dev/null) || prior=""
+    prior_start=$(node "$bin/sessions/sessions.mjs" get "$wait_for" started 2>/dev/null) || prior_start=""
+    prior_claim=$(node "$bin/sessions/sessions.mjs" pending "$wait_for" 2>/dev/null) || prior_claim=""
   fi
   if [[ -d $RISA_SESSIONS_DIR ]]; then
     find "$RISA_SESSIONS_DIR" -maxdepth 1 -type f \( -name '*.launch' -o -name '*.ran' -o -name '*.revoked' \) -mtime +0 -delete 2>/dev/null || true
@@ -327,7 +327,7 @@ if ((print == 0)); then
         ;;
       2)
         # It started and ended: another tab would run it again to the same end (RISA-1633).
-        code=$(node "$bin/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
+        code=$(node "$bin/sessions/sessions.mjs" get "$wait_for" exit 2>/dev/null) || code=""
         refuse 66 "open: the tab titled $tab started $wait_for, but it ended at once (exit ${code:-unknown}), and the tab closed with it. Run the command yourself to see why: $command"
         ;;
       3) refuse 65 "open: the tab ran its line, but $wait_for didn't start: no start claim or record within ${start_wait}s of its run; its process${ran_pid:+ (pid $ran_pid)} was stopped. Run the command yourself to see why: $command" ;;

@@ -83,8 +83,8 @@ import {
 const require = createRequire(import.meta.url);
 /** @returns {typeof import("../machine.mjs")} */
 const machineMod = () => require("../machine.mjs");
-/** @returns {typeof import("../sessions.mjs")} */
-const sessionsMod = () => require("../sessions.mjs");
+/** @returns {typeof import("../sessions/sessions.mjs")} */
+const sessionsMod = () => require("../sessions/sessions.mjs");
 /** @returns {typeof import("../host.mjs")} */
 const hostMod = () => require("../host.mjs");
 

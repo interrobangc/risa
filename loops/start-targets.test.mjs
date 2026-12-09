@@ -33,7 +33,7 @@ const CHECKED_OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
 code=\${STUB_OPEN_EXIT:-0}
 if [[ $code == 66 ]]; then
-  node "$(dirname "$0")/sessions.mjs" set prd-a pid=999999 started=2026-01-01T00:00:00Z ended=2026-01-01T00:00:05Z exit=1 >/dev/null
+  node "$(dirname "$0")/sessions/sessions.mjs" set prd-a pid=999999 started=2026-01-01T00:00:00Z ended=2026-01-01T00:00:05Z exit=1 >/dev/null
 fi
 exit "$code"
 `;
@@ -128,7 +128,7 @@ describe("prd.sh's plan and hotfix opens", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
       extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);

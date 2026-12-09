@@ -66,8 +66,8 @@ import {
   readRecord,
   readRecords,
   runs,
-} from "../sessions.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+} from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.mjs";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */

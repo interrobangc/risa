@@ -180,7 +180,7 @@ import {
   readRecord,
   readRecordStrict,
   readRecords,
-} from "./sessions.mjs";
+} from "./sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
 import { isHeadless, launchInFlight, restartLine } from "./headless.mjs";
 

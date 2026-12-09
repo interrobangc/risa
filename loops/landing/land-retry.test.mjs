@@ -182,7 +182,7 @@ const FINISH_LOOPS = {
     "landing/finish.ts",
     "landing/land-retry.ts",
     "ask.mjs",
-    "sessions.mjs",
+    "sessions/sessions.mjs",
     "headless.mjs",
     "message-pickup.mjs",
     "landed.mjs",

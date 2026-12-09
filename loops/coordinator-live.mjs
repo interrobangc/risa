@@ -3,7 +3,7 @@
 // hub's modules; coordinator.mjs re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
 // (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
-import { isLive, processOf, readRecord } from "./sessions.mjs";
+import { isLive, processOf, readRecord } from "./sessions/sessions.mjs";
 
 /** The coordinator's record name and kind. */
 export const COORDINATOR = "coordinator";
