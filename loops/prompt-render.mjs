@@ -1,6 +1,6 @@
 // Every prompt kind and flag (prompt.sh and its parts in prompts/), rendered on a
-// project config into one text: what the prompt goldens hold. A throwaway repo on
-// the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
+// project config into one text: what the sample's prompt golden holds. A throwaway
+// repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. The temp root, the test's pid and this tool's install (where the copied
 // scripts' store CLI runs from: RISA_TOOL_DIR, never the throwaway repo, which has
@@ -14,9 +14,9 @@
 //     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
 //     test checks a prompt's structure, never its wording
 //
-// Its users: prompt-golden.test.mjs (the sample project, against its golden) and
-// project-check.mjs (the configured project, against the golden its config names:
-// paths.promptGolden).
+// Its users are tests, all on the sample project: prompt-golden.test.mjs (against its
+// golden) and the prompt tests that check a kind's text or sections (role-prompts,
+// coordinator-prompt, prompt-rules, backlog-report-prompt, help-named).
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
