@@ -1,0 +1,283 @@
+// start-arms.ts: the glue of plan and inbox, the session starts that were prd.sh's arms
+// (ddd-command-router-1-3-3), each a function of the command map's shape (commands.ts). Their
+// own steps are TypeScript; the bash library's functions they call (work_switch,
+// backlog_id_normalize) run through the library runner (arms-checkout.ts), never copied. The
+// helpers whose answer they read (the planner's model, the captain, the prompt, the inbox
+// keeper's home, the inbox model) run as children, as the arms ran them.
+//
+// The record (loops/arms-plan.test.mjs, sample-project/arm-plan-golden.txt) holds what each
+// starts and prints to what the bash arm did.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { Command, Start } from "../commands.ts";
+import { LOOPS_DIR } from "../here.ts";
+import type { Env, Here } from "../here.ts";
+import { getValue } from "../config.mjs";
+import { child, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
+import { codeOf, libChild } from "../arms-checkout.ts";
+import { AGENT_MODEL } from "../arms.ts";
+
+/** TEXT as one word, as bash's `printf %q` writes it. */
+function shellWord(text: string): string {
+  if (text === "") return "''";
+  if ([...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) {
+    const esc = (c: string): string => {
+      if (c === "\n") return "\\n";
+      if (c === "\t") return "\\t";
+      if (c === "\r") return "\\r";
+      if (c === "\\") return "\\\\";
+      if (c === "'") return "\\'";
+      const n = c.charCodeAt(0);
+      return n < 0x20 || n === 0x7f ? `\\${n.toString(8).padStart(3, "0")}` : c;
+    };
+    return `$'${[...text].map(esc).join("")}'`;
+  }
+  const quoted = text.replace(/[^A-Za-z0-9_./:@%+,=^-]/g, (c) => `\\${c}`);
+  // A leading ~ or # would be read as a home folder or a comment.
+  return /^[~#]/.test(text) ? `\\${quoted}` : quoted;
+}
+
+/** FILE ARGS run in DIR with ENV, every stream passed on; its exit code. */
+function shown(file: string, args: string[], dir: string, env: Env): number {
+  return codeOf(spawnSync(file, args, { cwd: dir, env, stdio: "inherit" }));
+}
+
+/** Starts the script FILE (under this loops/ folder) with ARGS in DIR, as `cd DIR && exec`. */
+function startIn(start: Start, dir: string, file: string, args: string[], env: Env): number {
+  process.chdir(dir);
+  const path = join(LOOPS_DIR, file);
+  return start(path, [path, ...args], { ...env, PWD: dir }, { runs: true });
+}
+
+/** `--model <m>` or `--model=<m>` taken out of ARGS; a refusal line when it names no model. */
+function modelOpt(word: string, args: string[]): { model: string; rest: string[] } | { refused: string } {
+  const needs = `${word}: --model needs a model name (e.g. opus)`;
+  let model = "";
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (a === "--model") {
+      const next = args[i + 1] ?? "";
+      if (next === "" || next.startsWith("-")) return { refused: needs };
+      model = next;
+      i++;
+    } else if (a.startsWith("--model=")) {
+      model = a.slice("--model=".length);
+      if (model === "") return { refused: needs };
+    } else rest.push(a);
+  }
+  return { model, rest };
+}
+
+/** The config's backlog id prefix and former prefix as lib.sh sets them (`<prefix>-`; the former "" when unset). */
+function idPrefixes(h: Here): { id: string; former: string } {
+  const id = `${String(getValue(h.config, "backlog.idPrefix").value ?? "")}-`;
+  const was = getValue(h.config, "backlog.formerIdPrefix").value;
+  return { id, former: was === undefined ? "" : `${String(was)}-` };
+}
+
+/** Whether A is PREFIX followed by a digit (the arm's `"$prefix"[0-9]*`). */
+const idOf = (a: string, prefix: string): boolean =>
+  a.startsWith(prefix) && /^[0-9]/.test(a.slice(prefix.length));
+
+/**
+ * plan: the arm's steps in its order. With no topic, the backlog session in the main checkout
+ * under a new captain's name; with one, the work switch, the items, the planner's worktree,
+ * then the session start here (--open with a terminal), open-session's background tab (--open
+ * without one; 67 is still starting) or the printed start line.
+ */
+const plan: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const opt = modelOpt("plan", args);
+  if ("refused" in opt) return refuse(opt.refused);
+  let { model } = opt;
+  const rest = opt.rest;
+  const first = rest[0] ?? "";
+  if (model === "" && first !== "" && first !== "--open") {
+    const planner = nodeChild("sessions/planner-model.ts", [first, h.main], h.dir, env, "ignore");
+    model = planner.status === 0 ? planner.out : "";
+  }
+  model ||= AGENT_MODEL;
+  if (first === "" || first === "--open") {
+    if (rest.length > 1) return refuse("plan: give a topic before other arguments");
+    // Its display name is a captain's (captain.mjs), unlike the last; the record stays backlog.
+    const sessions = env.RISA_SESSIONS_DIR || `${h.loops}/.sessions`;
+    const captain = nodeChild("captain.mjs", ["next"], h.dir, { ...env, RISA_SESSIONS_DIR: sessions });
+    if (captain.status !== 0) return refuse("plan: couldn't pick the backlog session's captain");
+    const prompt = child(join(LOOPS_DIR, "prompt.sh"), ["backlog"], h.main, {
+      ...env,
+      PWD: h.main,
+      RISA_CAPTAIN: captain.out,
+    }).out;
+    const sessionArgs = ["backlog", "--kind", "backlog", "--", "--model", model, "--remote-control"];
+    return startIn(start, h.main, "session.sh", [...sessionArgs, captain.out, prompt], env);
+  }
+  const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
+  if (off.status !== 0) return off.status;
+  const topic = first;
+  let open = false;
+  const items: string[] = [];
+  const prefix = idPrefixes(h);
+  for (const a of rest.slice(1)) {
+    if (a === "--open") open = true;
+    else if (idOf(a, prefix.id) || idOf(a, prefix.former || prefix.id))
+      items.push(libChild("backlog_id_normalize", [a], h.dir, env, { read: true }).out);
+    else return refuse(`plan: unknown argument ${a}`);
+  }
+  const dir = `${h.loops}/plan-${topic}`;
+  if (!isDir(dir)) {
+    const made = shown(join(LOOPS_DIR, "new.sh"), ["plan", topic], h.dir, env);
+    if (made !== 0) return made;
+  }
+  const session = join(LOOPS_DIR, "session.sh");
+  const promptSh = join(LOOPS_DIR, "prompt.sh");
+  if (open) {
+    if (env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+      // No terminal (a tool call, RISA-1421): as hotfix --open (RISA-1418), claude here
+      // would run one turn inline and exit, so open a background tab instead.
+      // RISA_OPEN_HERE=1 keeps the session here anyway (the tests' in-place path).
+      const q = shellWord;
+      let line = `cd ${q(dir)} && ${q(session)} plan-${topic} --kind plan --topic ${q(topic)} --`;
+      line += ` --model ${q(model)} --remote-control plan-${topic}`;
+      line += ` "$(${q(promptSh)} plan ${q(topic)}`;
+      for (const a of items) line += ` ${q(a)}`;
+      line += `)"`;
+      // Its start checked (the session's name), and a claim given 45s to settle: the
+      // opener's worst case fits a tool call's 2 minutes; 67 (still starting) is a start.
+      const opener = join(LOOPS_DIR, "open-session.sh");
+      const name = `plan-${topic}`;
+      const openArgs = ["--command", line, "--title", name, "--background", "--session", name];
+      const rc = shown(opener, [...openArgs, "--claim-wait", "45"], h.dir, env);
+      if (rc === 67) {
+        put(1, `${name}: still starting: confirm ${name} in risa status\n`);
+        return 0;
+      }
+      return rc;
+    }
+    const prompt = child(promptSh, ["plan", topic, ...items], dir, { ...env, PWD: dir }).out;
+    const sessionArgs = [`plan-${topic}`, "--kind", "plan", "--topic", topic, "--", "--model", model];
+    return startIn(
+      start,
+      dir,
+      "session.sh",
+      [...sessionArgs, "--remote-control", `plan-${topic}`, prompt],
+      env,
+    );
+  }
+  const cmdLine = `cd ${dir} && ${session} plan-${topic} -- --model ${shellWord(model)} --remote-control plan-${topic} "$(${promptSh} plan ${topic} ${items.join(" ")})"`;
+  put(1, `\nStart its planning session in a new terminal (or rerun with --open):\n  ${cmdLine}\n`);
+  return 0;
+};
+
+/** Whether PATH is a folder (`[[ -d PATH ]]`). */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** A folder's real path (`cd D && pwd -P`), or "" when it can't be entered. */
+function realDir(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * inbox: the arm's steps in its order. With an inbox store, the re-run from the inbox keeper's
+ * checkout when that is another (the front door started there, RISA_INBOX_FROM marking the
+ * hop); then the inbox model, the options, the folder made and checked (outside any repository,
+ * no CLAUDE.md, CLAUDE.local.md or AGENTS.md at or above it), the prompt and the session start.
+ */
+const inbox: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  // With an inbox store (the config's inbox group) it is one session for every project on
+  // this machine, opened from the inbox keeper's main checkout (home.mjs inbox-repo), so its
+  // record, name and prompt are the same whichever project runs this. RISA_INBOX_FROM marks
+  // the hop, so it is made once; an inherited RISA_SESSIONS_DIR moves to the keeper's (RISA-1072).
+  if (!env.RISA_INBOX_FROM && getValue(h.config, "inbox.repo").value !== undefined) {
+    const keeper = nodeChild("home.mjs", ["inbox-repo"], h.dir, env);
+    if (keeper.status !== 0) return refuse("inbox: no repo in the machine config has an inbox group");
+    const home = keeper.out;
+    if (home !== "" && realDir(home) !== realDir(h.main) && realDir(home) !== "") {
+      const hop: Env = { ...env, PWD: home, RISA_INBOX_FROM: h.main };
+      if (env.RISA_SESSIONS_DIR) hop.RISA_SESSIONS_DIR = `${home}/.loops/.sessions`;
+      process.chdir(home);
+      // The front door's own Node, as prd.sh's start of it found one new enough.
+      return start(process.execPath, ["node", join(LOOPS_DIR, "cli.ts"), "inbox", ...args], hop);
+    }
+  }
+  delete env.RISA_INBOX_FROM;
+  const inboxModel = nodeChild("machine.mjs", ["inbox-model"], h.dir, env);
+  if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
+  let model = inboxModel.out;
+  let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;
+  let managed: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    const next = args[i + 1] ?? "";
+    if (a === "--model") {
+      if (next === "" || next.startsWith("-")) return refuse("inbox: --model needs a model name (e.g. opus)");
+      model = next;
+      i++;
+    } else if (a.startsWith("--model=")) {
+      model = a.slice("--model=".length);
+      if (model === "") return refuse("inbox: --model needs a model name (e.g. opus)");
+    } else if (a === "--dir") {
+      if (next === "") return refuse("inbox: --dir needs a directory");
+      dir = next;
+      i++;
+    } else if (a === "--managed") managed = ["--managed"];
+    else return refuse(`inbox: unknown argument ${a} (--model <m>, --dir <d>, --managed)`);
+  }
+  let fresh = false;
+  const at = resolve(h.dir, dir);
+  if (!isDir(at)) {
+    try {
+      mkdirSync(at, { recursive: true });
+    } catch {
+      return refuse(`inbox: can't create ${dir}`);
+    }
+    fresh = true;
+  }
+  dir = realDir(at);
+  if (dir === "") return 1;
+  const top = child("git", ["-C", dir, "rev-parse", "--show-toplevel"], h.dir, env, "ignore");
+  if (top.status === 0)
+    return refuse(
+      `inbox: ${dir} is inside the git repository ${top.out}, where AGENTS.md would load; set RISA_INBOX_DIR to a directory outside any repository`,
+    );
+  for (let d = dir; ; d = dirname(d)) {
+    for (const f of ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"])
+      if (existsSync(`${d}/${f}`))
+        return refuse(
+          `inbox: ${d}/${f} would load into the inbox session; set RISA_INBOX_DIR to a directory with none above it`,
+        );
+    if (d === "/") break;
+  }
+  if (fresh)
+    put(
+      2,
+      `Made ${dir} for the inbox session. Its first open asks whether you trust this folder: choose Yes, once.\n`,
+    );
+  // prompt_text=$(prompt.sh inbox) under errexit: its failure ends the command with its code.
+  const prompted = child(join(LOOPS_DIR, "prompt.sh"), ["inbox"], h.dir, env);
+  if (prompted.status !== 0) return prompted.status ?? 127;
+  const prompt = prompted.out;
+  const sessionArgs = ["inbox", "--kind", "inbox", ...managed, "--", "--model", model];
+  return startIn(start, dir, "session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
+    ...env,
+    RISA_MAIN: h.main,
+  });
+};
+
+/** Each command's name (its route entry's) to its function. */
+export const startArms: [string, Command][] = [
+  ["plan", plan],
+  ["inbox", inbox],
+];

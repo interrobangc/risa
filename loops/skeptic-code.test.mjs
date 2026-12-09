@@ -309,6 +309,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).not.toContain("PLAN-INTRO");
     expect(r.out).toContain("wave1.txt");
     expect(r.out).toContain("Over-testing minutiae");
+    expect(r.out).toContain("`:line` or range only"); // a list or column is refused at record (RISA-2920)
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);

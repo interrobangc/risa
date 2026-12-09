@@ -99,6 +99,11 @@ Stack: no | Reads: none | Tests: integration
 `;
 
 describe("sliceFields", () => {
+  it("reads the real slice past a fenced slice heading (RISA-2919)", () => {
+    const text = "```\n### Slice 1: example\n\nStack: no\n```\n\n## Slice 1: real\n\nStack: yes\n";
+    expect(sliceFields(text, 1).stack).toBe(true);
+  });
+
   it("reads all three fields", () => {
     const f = sliceFields(plan, 1);
     expect(f).toMatchObject({
