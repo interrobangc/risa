@@ -19,7 +19,10 @@
 // each other (RISA-1295). Its readers' fetches don't queue, so a fetch that loses a
 // race for the tracking ref's lock (git's "cannot lock ref") is tried again, FETCH_TRIES
 // times in all, FETCH_BACKOFF_MS apart and doubling, before the read or write gives up
-// (RISA-1351); any other failed fetch isn't. A remote with no
+// (RISA-1351); any other failed fetch isn't. No git call reads a pipe or prompts, and a
+// local one times out at LOCAL_TIMEOUT_MS; a write that fails once its edit ran saves the
+// edited files under storeRoot's `unwritten/` and its error names that folder, the store
+// and the git step it stopped at, so a note is never lost (RISA-3110). A remote with no
 // branch (emptied, or replaced by an empty repo) clears the ref: nothing to read,
 // and the next write starts the branch.
 //
@@ -43,9 +46,19 @@
 // Run directly, it is the store CLI (the inbox session's entry point; see CLI below).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
 // A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
@@ -74,7 +87,14 @@ export const BRANCH = "main";
 const REMOTE = "origin";
 /** The clone's copy of the store's branch: the last fetched tip. */
 export const TRACKING = `refs/remotes/${REMOTE}/${BRANCH}`;
+/** A git command that talks to the remote (NETWORK) may take this long. */
 const GIT_TIMEOUT_MS = 120_000;
+/** A local git command in the clone may take this long: none needs more than a moment. */
+export const LOCAL_TIMEOUT_MS = 30_000;
+/** The git commands that reach the remote. */
+const NETWORK = new Set(["fetch", "push", "ls-remote"]);
+/** A failed write's edited files are saved under this folder in storeRoot (RISA-3110). */
+export const UNWRITTEN = "unwritten";
 /** The store-moved wake-up's hub call may take this long. */
 export const MOVED_TIMEOUT_MS = 2_000;
 
@@ -170,7 +190,15 @@ export const storeIdOf = (repo) => {
  */
 export function storeFor(repo, { env = process.env, hub, exec = execFileSync } = {}) {
   const dir = join(storeRoot(env), cloneName(repo));
-  /** git in the clone, its output untouched (a Buffer with `raw`). */
+  let inputs = 0;
+  /**
+   * git in the clone, its output untouched (a Buffer with `raw`). No call reads a pipe:
+   * an INPUT is written to a file in the clone and given as stdin, and a call with none
+   * gets no stdin, so git never waits on a pipe to close; no prompt (GIT_TERMINAL_PROMPT)
+   * either. A local command times out at LOCAL_TIMEOUT_MS, a NETWORK one at
+   * GIT_TIMEOUT_MS (RISA-3110). STEP names the command a failure stops at.
+   */
+  let step = "";
   const run = (
     args,
     {
@@ -178,15 +206,27 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       extraEnv,
       raw = false,
     } = /** @type {{ input?: string, extraEnv?: Record<string, string>, raw?: boolean }} */ ({}),
-  ) =>
-    exec("git", ["-C", dir, ...args], {
-      encoding: raw ? undefined : "utf8",
-      input,
-      env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ["pipe", "pipe", "pipe"],
-      timeout: GIT_TIMEOUT_MS,
-    });
+  ) => {
+    step = args[0];
+    const inFile = input === undefined ? null : join(dir, `inbox-store-input-${process.pid}-${++inputs}`);
+    let fd = null;
+    try {
+      if (inFile) {
+        writeFileSync(inFile, /** @type {string} */ (input));
+        fd = openSync(inFile, "r");
+      }
+      return exec("git", ["-C", dir, ...args], {
+        encoding: raw ? undefined : "utf8",
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: [fd ?? "ignore", "pipe", "pipe"],
+        timeout: NETWORK.has(args[0]) ? GIT_TIMEOUT_MS : LOCAL_TIMEOUT_MS,
+      });
+    } finally {
+      if (fd !== null) closeSync(fd);
+      if (inFile) rmSync(inFile, { force: true });
+    }
+  };
   const tryRun = (args) => {
     try {
       return run(args).trim();
@@ -381,6 +421,40 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       // Only a wake-up: the watcher's next listen or the home's refetch sees the store.
     }
   };
+  /**
+   * Saves a failed write's edit where it can be recovered: each changed file whole, at its
+   * store path, in a new folder under storeRoot's UNWRITTEN, with the commit message (and
+   * the files it removes) in commit-message.txt. Returns the folder, or null when it
+   * couldn't be saved: then LOG prints each file whole.
+   * @param {{ next: Record<string, EditedText>, changed: string[], text: string }} edit
+   * @param {(line: string) => void} log
+   */
+  const saveUnwritten = ({ next, changed, text }, log) => {
+    const at = join(
+      storeRoot(env),
+      UNWRITTEN,
+      `${cloneName(repo)}-${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`,
+    );
+    const removed = changed.filter((f) => next[f] === REMOVE);
+    try {
+      for (const file of changed) {
+        if (next[file] === REMOVE) continue;
+        mkdirSync(dirname(join(at, file)), { recursive: true });
+        writeFileSync(join(at, file), /** @type {string} */ (next[file]));
+      }
+      mkdirSync(at, { recursive: true });
+      writeFileSync(
+        join(at, "commit-message.txt"),
+        `${text.replace(/\n*$/, "\n")}${removed.map((f) => `\nremoves ${f}`).join("")}`,
+      );
+      return at;
+    } catch {
+      // fallback: a save that fails prints each file whole instead, so the edit is still kept.
+      for (const file of changed)
+        log(next[file] === REMOVE ? `--- ${file}: removed` : `--- ${file}:\n${String(next[file])}`);
+      return null;
+    }
+  };
   /** writeFiles' fetch-edit-push loop, under the write lock. */
   const writeLocked = (
     /** @type {string[]} */ files,
@@ -396,48 +470,80 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
     const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
     let pushError = "";
+    /** The last edit, for a failed write to save. @type {{ next: Record<string, EditedText>, changed: string[], text: string } | null} */
+    let pending = null;
+    /** EDIT on BASE's files: what it changes, or null when nothing. */
+    const editOn = (/** @type {string | null} */ base) => {
+      /** @type {Record<string, string | null>} */
+      const texts = Object.fromEntries(files.map((file) => [file, show(base, file)]));
+      const next = edit({ ...texts }) ?? {};
+      const changed = files.filter((file) => {
+        const text = next[file];
+        if (text === REMOVE) return texts[file] !== null;
+        return typeof text === "string" && text !== texts[file];
+      });
+      if (!changed.length) return null;
+      return { next, changed, text: typeof message === "function" ? message() : message };
+    };
+    /** The StoreError of a write that failed (WHAT) at git STEP: the edit saved, or printed whole. */
+    const failed = (/** @type {string} */ what) => {
+      const saved = pending && saveUnwritten(pending, log);
+      const kept = !pending
+        ? ""
+        : saved
+          ? `; the edit is saved in ${saved} (${pending.changed.join(", ")})`
+          : "; the edit couldn't be saved, so it is printed above";
+      return new StoreError(`${what} (at git ${step}, in ${dir}); nothing was written${kept}`);
+    };
     try {
       for (let tries = 1; tries <= TRIES; tries++) {
-        if (!fetch({ sleep }))
-          throw new StoreError(
-            `couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}; nothing was written`,
-          );
-        const base = tip();
-        /** @type {Record<string, string | null>} */
-        const texts = Object.fromEntries(files.map((file) => [file, show(base, file)]));
-        const next = edit({ ...texts }) ?? {};
-        const changed = files.filter((file) => {
-          const text = next[file];
-          if (text === REMOVE) return texts[file] !== null;
-          return typeof text === "string" && text !== texts[file];
-        });
-        if (!changed.length) return null;
-        const extraEnv = { GIT_INDEX_FILE: tmpIndex };
-        rmSync(tmpIndex, { force: true });
-        if (base) run(["read-tree", base], { extraEnv });
-        for (const file of changed) {
-          if (next[file] === REMOVE) {
-            // Mode 0 drops the entry; --force-remove would want a work tree, and the clone is bare.
-            run(["update-index", "--index-info"], { extraEnv, input: `0 ${"0".repeat(40)}\t${file}\n` });
-            continue;
-          }
-          const blob = run(["hash-object", "-w", "--stdin"], {
-            input: /** @type {string} */ (next[file]),
-          }).trim();
-          run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
+        if (!fetch({ sleep })) {
+          // Offline before any edit: the edit on the last fetched copy is what to keep.
+          if (!pending)
+            try {
+              pending = editOn(tip());
+            } catch {
+              // fallback: an edit that fails on the last fetched copy leaves nothing to keep.
+              pending = null;
+            }
+          step = "fetch";
+          throw failed(`couldn't fetch the inbox store (${repo}): ${fetchError || "the fetch failed"}`);
         }
-        const tree = run(["write-tree"], { extraEnv }).trim();
-        const text = typeof message === "function" ? message() : message;
-        const commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
-          input: text.endsWith("\n") ? text : `${text}\n`,
-        }).trim();
+        const base = tip();
+        const made = editOn(base);
+        if (!made) return null;
+        pending = made;
+        const { next, changed, text } = made;
+        let commit;
+        try {
+          const extraEnv = { GIT_INDEX_FILE: tmpIndex };
+          rmSync(tmpIndex, { force: true });
+          if (base) run(["read-tree", base], { extraEnv });
+          for (const file of changed) {
+            if (next[file] === REMOVE) {
+              // Mode 0 drops the entry; --force-remove would want a work tree, and the clone is bare.
+              run(["update-index", "--index-info"], { extraEnv, input: `0 ${"0".repeat(40)}\t${file}\n` });
+              continue;
+            }
+            const blob = run(["hash-object", "-w", "--stdin"], {
+              input: /** @type {string} */ (next[file]),
+            }).trim();
+            run(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`], { extraEnv });
+          }
+          const tree = run(["write-tree"], { extraEnv }).trim();
+          commit = run(["commit-tree", tree, ...(base ? ["-p", base] : []), "-F", "-"], {
+            input: text.endsWith("\n") ? text : `${text}\n`,
+          }).trim();
+        } catch (e) {
+          throw failed(`the inbox store (${repo}) failed: ${timedOut(e) ?? gitError(e)}`);
+        }
         try {
           run(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]);
           tryRun(["update-ref", TRACKING, commit]);
           moved(commit);
           return commit;
         } catch (e) {
-          pushError = refusal(e);
+          pushError = timedOut(e) ?? refusal(e);
         }
         if (tries < TRIES) {
           log(`the inbox store moved; building the edit on its new tip`);
@@ -447,8 +553,9 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     } finally {
       rmSync(tmpIndex, { force: true });
     }
-    throw new StoreError(
-      `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails): ${pushError || "no error from git"}; nothing was written`,
+    step = "push";
+    throw failed(
+      `the inbox store (${repo}) refused ${TRIES} pushes (it kept moving, or the push fails): ${pushError || "no error from git"}`,
     );
   };
 
@@ -611,6 +718,12 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     writeFiles,
   };
 }
+
+/** A run killed at its timeout: says so, with the wait; else null. */
+const timedOut = (/** @type {unknown} */ e) => {
+  const err = /** @type {{ code?: string, signal?: string }} */ (e);
+  return err?.code === "ETIMEDOUT" ? `it timed out (${gitError(e)})` : null;
+};
 
 /** Git's error from a failed run: its first fatal or error line, else its first line. */
 const gitError = (/** @type {unknown} */ e) => {
