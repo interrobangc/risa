@@ -95,6 +95,14 @@
 # never does. Short waiters take it in their own queue order (lease_ahead_short),
 # and a short check says when it takes it.
 #
+# A check with no tests (RISA-2939): a check take with RISA_LEASE_NO_TESTS=1 in
+# its environment (arms-checkout.ts sets it when check-hook.sh --files counts no
+# test files: a Markdown-only diff, or one the selection runs no tests for)
+# takes no lease and waits for none, saying so in one line: its typecheck, lint
+# and format are no full check's load, and a docs slice once queued 1m55s behind
+# full checks for a check of no tests. A `lease wait` begun mid-run sees no
+# holder. `run` drops the variable for its command, as the priority one.
+#
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.
 # RISA_LEASE_ROOT moves every kind (tests use a temp dir);
 # RISA_BROWSER_LEASES moves the browser kind alone. RISA_LEASES=off
@@ -1242,6 +1250,11 @@ lease_take() {
     lease_kind=$kind lease_path="" lease_n=0
     return 0
   fi
+  if [[ $kind == check && ${RISA_LEASE_NO_TESTS:-} == 1 ]]; then
+    lease_kind=$kind lease_path="" lease_n=0
+    echo "The check runs no test files: it takes no check lease (RISA-2939)." >&2
+    return 0
+  fi
   dir=$(lease_dir "$kind") slots=$(lease_slots "$kind") poll=$(lease_poll "$kind")
   [[ -n $wait_max ]] || wait_max=$(lease_wait_max "$kind")
   after=$(lease_short_after "$kind")
@@ -1531,7 +1544,7 @@ lease_main() {
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 143' TERM
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 130' INT
       lease_take "$kind" "${label:-$*}" "$wait" || exit
-      unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT # the command's own leases take no priority, nor its time
+      unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
       "$@" <&0 &
       child=$!
       set +e

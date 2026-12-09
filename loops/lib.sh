@@ -1069,6 +1069,8 @@ load_gate_wait() {
       return 0
     fi
     sleep "$poll"
+    # A caller's step on each poll (new.sh: its slot claim's progress, RISA-2913).
+    [[ -z ${load_wait_tick-} ]] || $load_wait_tick
   done
   # Never busy: no wait (reading the load itself can cross a second).
   [[ -n $said ]] || return 0
