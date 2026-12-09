@@ -359,10 +359,11 @@ if (isMain(import.meta.url)) {
     if (parsed.weights) {
       console.log(parsed.json ? JSON.stringify(weights(), null, 2) : formatWeights());
       process.exit(0);
+    } else {
+      const { since, cutoff, dir } = parsed;
+      const now = Date.now();
+      console.log(format(tally(readUses(dir, { since }), { cutoff }), { since, cutoff, now }));
     }
-    const { since, cutoff, dir } = parsed;
-    const now = Date.now();
-    console.log(format(tally(readUses(dir, { since }), { cutoff }), { since, cutoff, now }));
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);

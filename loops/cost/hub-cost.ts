@@ -45,10 +45,12 @@ export type CostRow = {
 export type CostOpts = { env?: NodeJS.ProcessEnv; hub?: (op: string, args?: any) => any };
 
 /** The cost-rows migration's number, from the release's files (renumbered at landing). */
-export const costSchema = () => migrationFiles().find((f) => f.name === "cost-rows")?.n ?? Infinity;
+export const costSchema = () =>
+  migrationFiles().find((f: { name: string; n: number }) => f.name === "cost-rows")?.n ?? Infinity;
 
 /** The cost-kinds migration's number (kind and subagent on cost_rows), found by name. */
-export const costKindsSchema = () => migrationFiles().find((f) => f.name === "cost-kinds")?.n ?? Infinity;
+export const costKindsSchema = () =>
+  migrationFiles().find((f: { name: string; n: number }) => f.name === "cost-kinds")?.n ?? Infinity;
 
 const callOf = (opts: CostOpts) => opts.hub ?? ((op: string, a: any) => hubCall(op, a, { env: opts.env }));
 
@@ -146,7 +148,7 @@ async function putRows(db: any, a: any) {
   const rows = (Array.isArray(a?.rows) ? a.rows : []).map(rowValues);
   // Below cost-kinds a subagent mark is dropped, but a kind can't be: its row would read as
   // a topic row.
-  if (!kinds && rows.some((v) => v[KIND_AT] !== null)) throw new HubOld(schema, costKindsSchema());
+  if (!kinds && rows.some((v: unknown[]) => v[KIND_AT] !== null)) throw new HubOld(schema, costKindsSchema());
   return db.tx(async (t: any) => {
     for (const v of rows)
       await t.query(kinds ? PUT_ROW : PUT_ROW_OLD, [project, topic, ...(kinds ? v : v.slice(0, KIND_AT))]);

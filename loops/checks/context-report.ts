@@ -60,7 +60,7 @@ function folderModules(root: string, dirs: string[]): string[] {
     ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", ...dirs],
     { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
-  return out.split("\n").filter((f) => isCodeModule(f) && existsSync(join(root, f)));
+  return out.split("\n").filter((f: string) => isCodeModule(f) && existsSync(join(root, f)));
 }
 
 /**
