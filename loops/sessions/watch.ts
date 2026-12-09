@@ -116,6 +116,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../is-main.mjs";
+import { restartLine } from "../headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
 import { isLive, processOf, readRecords } from "../sessions.mjs";
@@ -304,18 +305,16 @@ export function watchFacts({
       stopped: f.headless
         ? !f.headless.live
         : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
-      headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
+      headless: own ? { name: own, restart: restartLine(topic, n) } : null,
       ended:
-        f.headless && !f.headless.live
-          ? { name: f.headless.name, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` }
-          : null,
+        f.headless && !f.headless.live ? { name: f.headless.name, restart: restartLine(topic, n) } : null,
       handoff: h,
       handoffMissing: handoffMissing
         ? {
             head,
             checked,
             restart: f.headless
-              ? `${toolCmd.prd} slice ${topic} ${n} --restart`
+              ? restartLine(topic, n)
               : `${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
           }
         : null,

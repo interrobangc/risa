@@ -2,8 +2,9 @@
 // A catch is silent by shape: empty, or holding only `return`, a return or an assignment
 // of a plain default, `continue` or `break`. One with a `// fallback: <reason>` comment
 // inside it is deliberate. The rule's one option is the exceptions list (path from the
-// repo root → how many silent catches that file may hold): over it every silent catch is
-// reported, under it the entry must come down, so the list only shrinks.
+// repo root → how many silent catches that file may hold), a ceiling: over it every silent
+// catch is reported; under it nothing is, so a list made before the trunk lost a catch, or
+// a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
 import type { Rule } from "eslint";
 import { relative, sep } from "node:path";
 
@@ -61,9 +62,6 @@ const silentCatch: Rule.RuleModule = {
         "rule 7, fail loudly: this catch drops the error. Log it, rethrow it, or mark it " +
         "`// fallback: <reason>` inside the catch (a moved or renamed file carries its " +
         "exceptions entry to the new path at the same count)",
-      lower:
-        "this file now holds {{count}} silent catches, not {{listed}}: lower its exceptions entry to {{count}}",
-      drop: "this file holds no silent catch now, not {{listed}}: remove its exceptions entry",
     },
     schema: [{ type: "object", additionalProperties: { type: "integer", minimum: 1 } }],
   },
@@ -77,15 +75,8 @@ const silentCatch: Rule.RuleModule = {
         if (context.sourceCode.getCommentsInside(node.body).some((c) => MARK.test(c.value))) return;
         found.push(node);
       },
-      "Program:exit"(program) {
-        const count = found.length;
-        if (count > listed) for (const node of found) context.report({ node, messageId: "silent" });
-        else if (count < listed)
-          context.report({
-            node: program,
-            messageId: count ? "lower" : "drop",
-            data: { count: String(count), listed: String(listed) },
-          });
+      "Program:exit"() {
+        if (found.length > listed) for (const node of found) context.report({ node, messageId: "silent" });
       },
     };
   },

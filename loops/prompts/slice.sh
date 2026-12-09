@@ -65,6 +65,47 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   format_cmd=$(side_get commands.format)
   side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
 fi
+# A re-spawned agent (--continue) takes a slice slot as new.sh's starts do (RISA-2912): it
+# claims one on the slice's worktree (a side slice's in the side, counted against the side's
+# main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
+# RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
+# The queue folder is new.sh's. A missing budget module or a reading that fails stops it.
+if [[ -n $continuing ]]; then
+  budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
+  if [[ ! -f $budget_cli ]]; then
+    echo "slice $topic-$n: --continue can't take a slice slot: $budget_cli is missing (reinstall Risa)" >&2
+    exit 1
+  fi
+  sb_queue=${RISA_SLICE_QUEUE-}
+  [[ -n $sb_queue ]] || sb_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
+  sb_max=${RISA_SLICE_WAIT:-1800}
+  [[ $sb_max =~ ^[0-9]+$ ]] || sb_max=1800
+  sb_t0=$(date +%s) sb_said="" sb_state=""
+  while :; do
+    sb_rc=0
+    sb_line=$(node "$budget_cli" --main "${side_main:-$main}" --claim "$wt" --state "$sb_queue") || sb_rc=$?
+    if ((sb_rc != 0)); then
+      echo "slice $topic-$n: --continue couldn't read the slice budget or claim a slot (dispatch/slice-budget.ts exited $sb_rc)" >&2
+      exit 1
+    fi
+    read -r sb_state sb_count sb_budget _ sb_live <<<"$sb_line"
+    [[ $sb_state == full ]] || break
+    sb_waited=$(($(date +%s) - sb_t0))
+    if [[ -z $sb_said ]]; then
+      echo "slice $topic-$n: waiting up to ${sb_max}s for a slice slot ($sb_count of $sb_budget live, held by ${sb_live//,/, }; RISA_SLICE_WAIT) before the --continue prompt…" >&2
+      sb_said=1
+    fi
+    if ((sb_waited >= sb_max)); then
+      echo "slice $topic-$n: gave up waiting for a slice slot after ${sb_waited}s (still $sb_count of $sb_budget): the prompt follows anyway" >&2
+      break
+    fi
+    sleep "${RISA_LOAD_POLL:-15}"
+  done
+  [[ -z $sb_said || $sb_state == full ]] ||
+    echo "slice $topic-$n: a slice slot came free after $(($(date +%s) - sb_t0))s ($sb_count of $sb_budget)" >&2
+  [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
+    echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
+fi
 # The slice's section and what it needs from the plan and PRD; empty when the
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
@@ -119,12 +160,22 @@ if [[ -n $test_file ]]; then
 else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
+# A code-blocker rerun's brief (sessions/slice-redo.ts redoBriefPath, RISA-3100): the
+# first thing the agent reads, while one is recorded for the slice; a headless fresh
+# start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
+redo_brief_line=""
+if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
+  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n" 2>/dev/null || true)
+  [[ -z $redo_brief ]] ||
+    redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus after a code review's blockers, and that file names them. Build the slice so each is fixed."
+fi
 [[ -z $side_line ]] || section side
+[[ -z $redo_brief_line ]] || section redo-brief
 [[ -z $test_file ]] || section test-file
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
-- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line
+- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line$redo_brief_line
 - $agents_doc (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. $read_line A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means \`$prd_cmd doc <role>\`. $agents_doc's _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 $fields
