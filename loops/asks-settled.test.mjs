@@ -51,6 +51,24 @@ describe("settling", () => {
     expect("settled" in after).toBe(false);
   });
 
+  it("names the coordinator's step in a refusal to the coordinator (RISA-3106)", () => {
+    const dir = testTempDir("settled-");
+    const a = q(dir);
+    markRelayed(dir, a.id, { now: T0 });
+    const refusal = (/** @type {string | undefined} */ by) => {
+      try {
+        answerAsk(dir, a.id, "1", { now: T0, settled: true, by });
+      } catch (e) {
+        return String(/** @type {Error} */ (e).message);
+      }
+      return "";
+    };
+    expect(refusal("coordinator")).toContain(`--to-user ${a.id}`);
+    expect(refusal("coordinator")).not.toContain("--relayed");
+    expect(refusal("backlog")).toContain(`--relayed ${a.id}`);
+    expect(refusal("backlog")).not.toContain("--to-user");
+  });
+
   it("lists a settled question until dismissed", () => {
     const dir = testTempDir("settled-");
     const a = q(dir);
