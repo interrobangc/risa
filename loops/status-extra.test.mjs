@@ -1,6 +1,5 @@
 // The dispatcher, sessions and asks parts of `pnpm prd status` (status-extra.mjs),
 // from temporary folders: no real claude, tab, dispatcher or .loops.
-import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -19,8 +18,9 @@ import { LABEL, plist } from "./dispatch/autostart.ts";
 import { codeHash, codeTarget } from "./dispatch.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { createRequest } from "./sessions/session-requests.ts";
+import { processOf } from "./sessions.mjs";
 import { scaledWait } from "./test-limits.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 import {
   againstUsual,
   boundedParts,
@@ -62,6 +62,13 @@ beforeAll(() => {
   for (const d of [sessions, asks, empty]) mkdirSync(d);
 });
 afterAll(() => removeTemp(root));
+
+/** CMD's stdout, the test failing when it exits non-zero. */
+const stdoutOf = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+  const r = runGroup(cmd, args, { encoding: "utf8" });
+  expect(r.status, String(r.stderr)).toBe(0);
+  return String(r.stdout);
+};
 
 describe("statusParts", () => {
   it("prints neither heading when there are no sessions and no asks", () => {
@@ -154,13 +161,13 @@ describe("statusParts", () => {
   });
 
   it("runs as a CLI from the two folders", () => {
-    const r = spawnSync("node", [join(HERE, "status-extra.mjs")], {
+    const r = runGroup("node", [join(HERE, "status-extra.mjs")], {
       encoding: "utf8",
       env: { ...process.env, RISA_SESSIONS_DIR: empty, RISA_ASKS_DIR: asks },
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("OPEN ASKS: 2");
-    const none = spawnSync("node", [join(HERE, "status-extra.mjs")], {
+    const none = runGroup("node", [join(HERE, "status-extra.mjs")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -180,7 +187,7 @@ describe("statusParts", () => {
     createRequest(join(base, ".requests"), { name: "beside", now: NOW });
     createRequest(named, { name: "named", now: NOW });
     const run = (extra) =>
-      spawnSync("node", [join(HERE, "status-extra.mjs")], {
+      runGroup("node", [join(HERE, "status-extra.mjs")], {
         encoding: "utf8",
         env: {
           ...process.env,
@@ -214,7 +221,7 @@ describe("the dispatcher's part", () => {
   });
   /** `pnpm prd status`'s CLI against this main checkout's .loops. */
   const cli = () =>
-    spawnSync("node", [join(HERE, "status-extra.mjs")], {
+    runGroup("node", [join(HERE, "status-extra.mjs")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -591,7 +598,7 @@ describe("the workers part", () => {
       join(lease, "name"),
       `kind=check\nworktree=topic-3\ncheck=pnpm check (slice)\npid=${process.pid}\nstarted=${Math.floor(Date.now() / 1000)}\n`,
     );
-    const out = spawnSync("node", [join(HERE, "status-extra.mjs")], {
+    const out = runGroup("node", [join(HERE, "status-extra.mjs")], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -636,12 +643,12 @@ describe("the bound on each part (RISA-1031)", () => {
   });
   const cli = (extra) => {
     const t = Date.now();
-    const r = spawnSync("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
+    const r = runGroup("node", [join(HERE, "status-extra.mjs")], { encoding: "utf8", env: env(extra) });
     return { ...r, ms: Date.now() - t };
   };
   /** A pid that was a process a moment ago and is gone now. */
   const gonePid = () =>
-    spawnSync("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+    runGroup("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
 
   /** Whether PID is a live process: gone or a zombie (killed, not yet reaped) is dead. */
   const alive = (pid) => {
@@ -650,8 +657,8 @@ describe("the bound on each part (RISA-1031)", () => {
     } catch {
       return false;
     }
-    const ps = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
-    const stat = ps.stdout.trim();
+    const ps = runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    const stat = String(ps.stdout).trim();
     return stat !== "" && !stat.startsWith("Z");
   };
 
@@ -899,8 +906,7 @@ describe("status --short (RISA-1322)", () => {
 
   describe("ls.sh --short on a fixture project", () => {
     let base, repo, env;
-    const git = (cwd, ...a) =>
-      execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+    const git = (cwd, ...a) => stdoutOf("git", ["-C", cwd, ...a]).trim();
     const BACKLOG = [
       "# Backlog tracker",
       "",
@@ -917,7 +923,7 @@ describe("status --short (RISA-1322)", () => {
     beforeAll(() => {
       base = join(root, "short-e2e");
       repo = join(base, "repo");
-      execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+      stdoutOf("git", ["init", "-q", "-b", "dev", repo]);
       for (const [k, v] of [
         ["user.email", "test@example.com"],
         ["user.name", "Test"],
@@ -966,12 +972,12 @@ describe("status --short (RISA-1322)", () => {
       };
     }, 60_000);
     const status = (/** @type {string[]} */ args) =>
-      spawnSync("bash", [join(repo, "loops", "ls.sh"), ...args], {
+      runGroup("bash", [join(repo, "loops", "ls.sh"), ...args], {
         cwd: repo,
         encoding: "utf8",
         env,
         input: "",
-        timeout: 60_000,
+        limit: 60,
       });
 
     it("prints the counts, the hold, the dispatcher's line and the stuck session, and no worktree list", () => {
@@ -1021,21 +1027,17 @@ describe("the services part (services PRD, slice 5)", () => {
     const main = join(dir, "main");
     mkdirSync(main);
     const git = (...a) =>
-      execFileSync(
-        "git",
-        [
-          "-C",
-          main,
-          "-c",
-          "user.name=Sample",
-          "-c",
-          "user.email=sample@example.com",
-          "-c",
-          "commit.gpgsign=false",
-          ...a,
-        ],
-        { encoding: "utf8" },
-      ).trim();
+      stdoutOf("git", [
+        "-C",
+        main,
+        "-c",
+        "user.name=Sample",
+        "-c",
+        "user.email=sample@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...a,
+      ]).trim();
     git("init", "-q", "-b", "main");
     git("commit", "-q", "--allow-empty", "-m", "first");
     const head = git("rev-parse", "HEAD");
@@ -1125,4 +1127,41 @@ describe("the services part (services PRD, slice 5)", () => {
     expect(ms).toBeGreaterThanOrEqual(SERVICES_HEALTH_MS - 500);
     expect(ms).toBeLessThan(SERVICES_HEALTH_MS + scaledWait(3000));
   }, 30_000);
+});
+
+describe("status --json (RISA-2904)", () => {
+  it("lists the live sessions with kind, topic and slice number, and leaves the text part as it was", async () => {
+    const dir = join(root, "json-sessions");
+    mkdirSync(dir);
+    // Live: this test's own process, started when ps says it did.
+    const started = new Date(processOf(process.pid).startedMs).toISOString();
+    const write = (name, fields) => writeFileSync(join(dir, `${name}.json`), JSON.stringify(fields));
+    write("slice-fixes-x-12", { pid: process.pid, kind: "slice", topic: "fixes-x", started });
+    write("prd-fixes-x", { pid: process.pid, kind: "prd", topic: "fixes-x", started });
+    write("slice-fixes-x-11", { pid: process.pid, kind: "slice", topic: "fixes-x", started, ended: started });
+    const env = { ...process.env, RISA_SESSIONS_DIR: dir, RISA_ASKS_DIR: join(root, "missing") };
+    const r = runGroup(process.execPath, [join(HERE, "status-extra.mjs"), "--json"], {
+      encoding: "utf8",
+      env,
+      limit: 60,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.skipped).toEqual([]);
+    expect(Array.isArray(out.workers)).toBe(true);
+    const byName = Object.fromEntries(out.sessions.map((s) => [s.name, s]));
+    expect(Object.keys(byName).sort()).toEqual(["prd-fixes-x", "slice-fixes-x-12"]);
+    expect(byName["slice-fixes-x-12"]).toMatchObject({ kind: "slice", topic: "fixes-x", slice: 12 });
+    expect(byName["prd-fixes-x"]).toMatchObject({ kind: "prd", topic: "fixes-x", slice: null });
+    expect(byName["prd-fixes-x"].context).toHaveProperty("limit");
+    // The text part: the same live rows in its table, no JSON.
+    const text = await boundedParts({ names: ["sessions"], env });
+    const rows = text.split("\n").slice(1).filter(Boolean);
+    expect(rows.map((l) => l.split(/\s+/)[0]).sort()).toEqual([
+      "prd-fixes-x",
+      "slice-fixes-x-11",
+      "slice-fixes-x-12",
+    ]);
+    expect(() => JSON.parse(text)).toThrow();
+  }, 60_000);
 });

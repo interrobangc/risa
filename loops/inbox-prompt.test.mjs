@@ -1,20 +1,22 @@
 // The inbox session's prompt (prompt.sh inbox, prompts/inbox.sh) with an inbox store:
 // one session for every project, listing the store's projects, routing each idea to
 // one and writing through the store CLI by its absolute path. Without a store it is
-// the trunk inbox's prompt, byte for byte the golden's. A temp bare repo stands in
+// the trunk inbox's prompt: its sections (prompt-render.mjs's renderSections), not the
+// store's. A temp bare repo stands in
 // for the private store; the clones, the machine config and the projects are the
 // test's own, never ~/.risa or this checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { renderSections } from "./prompt-render.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 
 const PROMPT = new URL("./prompt.sh", import.meta.url).pathname;
-const GOLDEN = new URL("./sample-project/prompt-golden.txt", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
 
 /** @type {string} */ let root;
@@ -136,36 +138,30 @@ describe("the inbox prompt with an inbox store", () => {
 });
 
 describe("the inbox prompt without an inbox store", () => {
-  it("is the trunk inbox's, as the golden holds it", () => {
-    const golden = readFileSync(GOLDEN, "utf8");
-    const want = golden.slice(golden.indexOf("===== inbox (exit 0)\n")).split("----- stderr\n")[0];
-    const at = realpathSync(tempDir("inbox-prompt-trunk-"));
-    try {
-      const main = join(at, "main");
-      makeRepo(main, { config: SAMPLE_CONFIG, files: {} });
-      const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "inbox"], {
-        cwd: main,
-        encoding: "utf8",
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          RISA_MACHINE_CONFIG: "",
-          RISA_CAPTAIN: "Nechayev",
-        },
-      });
-      expect(r.status).toBe(0);
-      expectHandOff(r.stdout, "the project's backlog session");
-      expect(`===== inbox (exit 0)\n${r.stdout.replaceAll(at, "<root>")}`).toBe(want);
-    } finally {
-      removeTemp(at);
-    }
+  /** The trunk inbox case, rendered on the sample project: its text (header off), stderr and sections. */
+  const trunk = () => {
+    const [c] = renderSections(SAMPLE_CONFIG, { cases: [["inbox"]] });
+    const m = /^===== inbox \(exit (\d+)\)\n([\s\S]*)$/.exec(c.text);
+    return { code: m ? Number(m[1]) : -1, out: m?.[2] ?? "", err: c.stderr, sections: c.sections };
+  };
+
+  it("renders exit 0 with the trunk inbox's sections, not the store's", () => {
+    const r = trunk();
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.sections).toEqual(["inbox", "flavor"]);
+    expectHandOff(r.out, "the project's backlog session");
   });
 
   it("says ingest is the backlog session's or the tender's, in the trunk variant too", () => {
-    const golden = readFileSync(GOLDEN, "utf8");
-    expect(golden).toContain(
+    expect(trunk().out).toContain(
       "Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.",
     );
+  });
+
+  it("no repo file is a prompt golden (RISA-2879)", () => {
+    const files = git(fileURLToPath(new URL("..", import.meta.url)), "ls-files").split("\n");
+    expect(files.filter((f) => f.includes("prompt-golden"))).toEqual([]);
   });
 
   it("has the backlog guide triage every inbox-status item, whoever ingested it, the tender's too", () => {

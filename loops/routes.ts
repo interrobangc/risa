@@ -104,8 +104,11 @@ const script = (name: string, context: string, file: string, facts: Facts = {}):
   file,
 });
 
-/** A bash entry: prd.sh keeps its arm. */
-const bash = (name: string, context: string, facts: Facts = {}): Route => ({
+/**
+ * A bash entry: prd.sh keeps its arm. The table holds none since hotfix moved; the front door's
+ * tests splice one into their copy (cli.test.mjs, prd-front.test.mjs), so its bash start stays tested.
+ */
+export const bash = (name: string, context: string, facts: Facts = {}): Route => ({
   ...base,
   ...facts,
   name,
@@ -194,11 +197,11 @@ export const routes: Route[] = [
   script("pr", "landing", "loops/pr.sh", { notices: true }),
   ts("tier", "checks", "loops/arms.ts"),
   ts("dev-sync", "commands", "loops/arms-checkout.ts"),
-  bash("plan", "sessions", { gone: true }),
-  bash("inbox", "sessions"),
+  ts("plan", "sessions", "loops/sessions/start-arms.ts", { gone: true }),
+  ts("inbox", "sessions", "loops/sessions/start-arms.ts"),
   ts("slice", "commands", "loops/arms.ts", { notices: true }),
   node("home", "fleet", "loops/home.mjs"),
-  bash("hotfix", "sessions", { gone: true }),
+  ts("hotfix", "sessions", "loops/sessions/hotfix-arm.ts", { gone: true }),
   ts("start", "commands", "loops/arms.ts", { gone: true }),
   ts("check", "checks", "loops/arms-checkout.ts", { notices: true }),
   ts("sync", "commands", "loops/arms-checkout.ts", { notices: true }),

@@ -1,7 +1,7 @@
 // `risa db setup` (loops/store/db-setup.ts) on a fake machine, and the tools lookup and URL
 // parts (loops/pg-tools.mjs). No command is really run: RUN answers from a fictional
 // server's state and records each call.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
@@ -194,6 +194,28 @@ describe("setup", () => {
       expect(m.calls.filter(writes)).toEqual([]);
       expect(m.lines).toEqual([]);
     }
+  });
+
+  it("refuses on an unreadable pg_hba.conf, naming it, and changes nothing", () => {
+    const m = machine();
+    // A folder where the file is: unreadable as a file for any user, root included.
+    rmSync(m.hbaFile);
+    mkdirSync(m.hbaFile);
+    /** @type {string[]} */
+    const errs = [];
+    expect(setup({ ...m.opts, err: (l) => void errs.push(l) })).toBe(1);
+    expect(errs.length).toBe(1);
+    expect(errs[0]).toContain(m.hbaFile);
+    expect(m.calls.filter(writes)).toEqual([]);
+    expect(m.lines).toEqual([]);
+    expect(statSync(m.hbaFile).isDirectory()).toBe(true);
+  });
+
+  it("a missing pg_hba.conf counts as without the line, as before", () => {
+    const m = machine();
+    rmSync(m.hbaFile);
+    expect(setup({ ...m.opts, dryRun: true })).toBe(0);
+    expect(m.lines.some((l) => l.startsWith("would: ") && l.includes(HBA_LINE))).toBe(true);
   });
 
   it("refuses with no tools, naming the install", () => {

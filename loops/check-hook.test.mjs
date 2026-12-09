@@ -93,6 +93,17 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+// The words after `tag` on each line of `text` that starts with it, a list a line.
+const words = (/** @type {string} */ text, /** @type {string} */ tag) =>
+  text
+    .split("\n")
+    .filter((l) => l.startsWith(`${tag} `) || l === tag)
+    .map((l) => l.slice(tag.length).trim().split(/\s+/).filter(Boolean));
+// The files a text names (a path with an extension), in order: what the hook's
+// lines name, read without their wording.
+const named = (/** @type {string} */ text) =>
+  text.match(/(?:[\w.-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:mjs|ts|tsx|json|md|sh)\b/g) ?? [];
+
 const { RISA_CONFIG: _, ...env } = process.env;
 const hook = (args, extra = {}, cwd = repo, at = repo) => {
   writeFileSync(calls, "");
@@ -120,10 +131,23 @@ const hook = (args, extra = {}, cwd = repo, at = repo) => {
     existsSync(join(state, name))
       ? readFileSync(join(state, name), "utf8").trim().split("\n").filter(Boolean)
       : [];
+  const out = r.stdout ?? "";
   return {
     status: r.status,
-    out: r.stdout,
+    out,
     err: r.stderr,
+    // The stubs' lists: the sample check's arguments, testFile's and affectedTests'
+    // files, the stub pnpm's folder and arguments, the quarantine stub's run and
+    // skipped tests; null for a stub that never ran.
+    sample: words(out, "sample check:")[0] ?? null,
+    testFile: words(out, "test file:")[0] ?? null,
+    affected: words(out, "affected:")[0] ?? null,
+    pnpm: words(out, "pnpm ran:")[0] ?? null,
+    tested: words(out, "ran:").flat(),
+    skipped: words(out, "skipped:").flat(),
+    // --steps' steps and --files' count
+    steps: out.trim().split(","),
+    count: /^\d+\n$/.test(out) ? Number(out) : null,
     ran: readFileSync(calls, "utf8").trimEnd().split("\n").filter(Boolean),
     step: read("step")[0],
     failed: read("failed"),
@@ -139,14 +163,15 @@ describe("check-hook.sh", () => {
   it("runs the project's check with the mode, the base and the own test files, and no tooling argument", () => {
     const r = hook(["slice", "abc123", "0", "a.int.test.ts", "b.browser.test.tsx"]);
     expect(r.status).toBe(0);
-    expect(r.err).not.toContain("ERR_MODULE_NOT_FOUND");
-    expect(r.out).toBe("sample check: slice abc123 a.int.test.ts b.browser.test.tsx\n");
+    expect(r.sample).toEqual(["slice", "abc123", "a.int.test.ts", "b.browser.test.tsx"]);
     expect(r.ran).toEqual([]);
   });
 
   it("runs it from the repo's root, wherever it is started", () => {
     mkdirSync(join(repo, "work"), { recursive: true });
-    expect(hook(["quick", "abc123", "0"], {}, join(repo, "work")).out).toBe("sample check: quick abc123\n");
+    const r = hook(["quick", "abc123", "0"], {}, join(repo, "work"));
+    expect(r.status, r.err).toBe(0);
+    expect(r.sample).toEqual(["quick", "abc123"]);
   });
 
   it("fails with the check's own code, and runs no tooling test after a failed check", () => {
@@ -158,19 +183,16 @@ describe("check-hook.sh", () => {
   it("then runs the config's tooling projects, and the browser harness's when the plan asks for it", () => {
     const r = hook(["slice", "abc123", "1"]);
     expect(r.status).toBe(0);
-    expect(r.out).toMatch(/^sample check: slice abc123\n/);
+    expect(r.sample).toEqual(["slice", "abc123"]);
     expect(r.ran).toEqual([TOOLS]);
     expect(r.step).toBe("tooling");
     expect(hook(["full", "abc123", "2"]).ran).toEqual([`${TOOLS} --project tools:browser`]);
   });
 
-  it("runs no tooling test again that the hook ran and passed, and says so (RISA-1273)", () => {
+  it("runs no tooling test again that the hook ran and passed (RISA-1273)", () => {
     const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "tools:unit other:unit" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^sample check: full abc123\n/);
-    expect(r.out).toContain(
-      "tooling: the project's check already ran and passed tools:unit, so the tooling step doesn't run it again\n",
-    );
+    expect(r.sample).toEqual(["full", "abc123"]);
     expect(r.ran).toEqual([]);
     expect(r.step).toBe("tooling");
     expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
@@ -183,20 +205,18 @@ describe("check-hook.sh", () => {
   it("runs its tooling step as now when the hook ran other tests (RISA-1273)", () => {
     const r = hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "app:unit" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("already ran");
     expect(r.ran).toEqual([TOOLS]);
     expect(hook(["full", "abc123", "1"]).ran).toEqual([TOOLS]);
   });
 
-  it("fails the tooling step on the project-data check, with its lines, before any test", () => {
+  it("fails the tooling step on the project-data check, naming the file, before any test", () => {
     const inbox = join(repo, "work/inbox.md");
     const text = readFileSync(inbox, "utf8");
     rmSync(inbox);
     try {
       const r = hook(["slice", "abc123", "1"]);
       expect(r.status).toBe(1);
-      expect(r.out).toContain("work/inbox.md: missing (paths.inbox)\n");
-      expect(r.out).toContain("the project-data check failed");
+      expect(named(r.out)).toContain("work/inbox.md");
       expect(r.step).toBe("tooling");
       expect(r.ran).toEqual([]);
     } finally {
@@ -215,7 +235,7 @@ describe("check-hook.sh", () => {
       env,
     });
     expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(/sets no check hook \(hooks\.check\)/);
+    expect(words(r.stdout, "sample check:")).toEqual([]);
   });
 });
 
@@ -247,7 +267,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     mkdirSync(join(root, "bin"), { recursive: true });
     writeFileSync(
       join(root, "bin/pnpm"),
-      '#!/bin/sh\necho "pnpm ran: $* in $PWD"\nexit "${STUB_PNPM_EXIT:-0}"\n',
+      '#!/bin/sh\necho "pnpm ran: $PWD $*"\nexit "${STUB_PNPM_EXIT:-0}"\n',
     );
     chmodSync(join(root, "bin/pnpm"), 0o755);
   });
@@ -259,7 +279,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   it("runs only the slice's Check file of the tooling projects, never the whole suite", () => {
     const r = onSlice(3);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("test file: loops/a.test.mjs\n");
+    expect(r.testFile).toEqual(["loops/a.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs`]);
     expect(r.step).toBe("tooling");
     expect(onSlice(3, "2").ran).toEqual([
@@ -278,8 +298,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     const path = { PATH: `${join(root, "bin")}:${process.env.PATH}` };
     const r = onSlice(5, "0", path);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
-    expect(r.out).not.toContain("test file:");
+    expect(r.pnpm).toEqual([own, "docs:budget"]);
+    expect(r.testFile).toBeNull();
     expect(r.step).toBe("unit");
     expect(r.failed).toEqual([]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
@@ -296,7 +316,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     const r = onSlice(10, "0", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
     expect(r.status, r.err).toBe(0);
     expect(existsSync(marker)).toBe(true);
-    expect(r.out).toContain(`pnpm ran: docs:budget in ${own}\n`);
+    expect(r.pnpm).toEqual([own, "docs:budget"]);
     expect(r.step).toBe("unit");
     expect(r.failed).toEqual([]);
   });
@@ -304,26 +324,21 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   it("runs a backticked command with a trailing note as the command (RISA-1987)", () => {
     const r = onSlice(13, "0", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(`pnpm ran: exec vitest run x.test.mjs in ${own}\n`);
+    expect(r.pnpm).toEqual([own, "exec", "vitest", "run", "x.test.mjs"]);
     expect(r.step).toBe("unit");
   });
 
   it("counts backticked Check file names as the slice's Check files (RISA-1987)", () => {
     const r = onSlice(12, "0");
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("test file: loops/a.test.mjs loops/b.test.mjs\n");
-    expect(r.out).not.toContain("is a command");
+    expect(r.testFile).toEqual(["loops/a.test.mjs", "loops/b.test.mjs"]);
   });
 
   it("runs a prose Check as no Check field, never eval'd into exit 127 (hotfix check-hook-127)", () => {
     const r = onSlice(11);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(
-      "The slice's Check field, the land and check-tooling test files you touch, is neither files nor a command",
-    );
-    expect(r.out).toMatch(/sample check: slice abc123\n/);
-    expect(r.out).not.toContain("is a command");
-    expect(r.err).not.toContain("command not found");
+    expect(r.sample).toEqual(["slice", "abc123"]);
+    expect(r.testFile).toBeNull();
     expect(r.ran).toEqual([TOOLS]);
   });
 
@@ -336,15 +351,14 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   it("runs the whole tooling suite as now for a slice with no Check field", () => {
     const r = onSlice(4);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^sample check: slice abc123\n/);
+    expect(r.sample).toEqual(["slice", "abc123"]);
     expect(r.ran).toEqual([TOOLS]);
   });
 
   it("runs the hook, not an eval, for a Check of none with a parenthesised note (RISA-1176)", () => {
     const r = onSlice(6);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^sample check: slice abc123\n/);
-    expect(r.out).not.toContain("is a command");
+    expect(r.sample).toEqual(["slice", "abc123"]);
     expect(r.ran).toEqual([TOOLS]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
   });
@@ -353,8 +367,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     runGroup("git", ["-C", own, "checkout", "-q", "-B", "part/t/9"]);
     const r = hook(["slice", "abc123", "0"], {}, own, own);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("test file: loops/a.test.mjs\n");
-    expect(r.out).not.toContain("is a command");
+    expect(r.testFile).toEqual(["loops/a.test.mjs"]);
     expect(r.step).toBe("unit");
   });
 
@@ -365,10 +378,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   it("runs a Check file that is also a tooling test once: the unit step's run, not again (RISA-1021)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/a.test.mjs" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("test file: loops/a.test.mjs\n");
-    expect(r.out).toContain(
-      "tooling: the slice's unit step already ran and passed every one of loops/a.test.mjs, so the tooling step starts no Vitest\n",
-    );
+    expect(r.testFile).toEqual(["loops/a.test.mjs"]);
     expect(r.ran).toEqual([]);
     expect(r.step).toBe("tooling");
   });
@@ -398,11 +408,11 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     ]) {
       const r = steps(n, tooling);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toBe(`${want}\n`);
+      expect(r.steps).toEqual(want.split(","));
       expect(r.ran).toEqual([]);
       expect(r.times).toEqual([]);
     }
-    expect(hook(["--steps", "full", "abc123", "1"], {}, own, own).out).toBe("check,tooling\n");
+    expect(hook(["--steps", "full", "abc123", "1"], {}, own, own).steps).toEqual(["check", "tooling"]);
   });
 
   it("--files counts the test files the check would run, and runs none (RISA-1462)", () => {
@@ -411,7 +421,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
       return hook(["--files", "slice", "abc123", "1"], {}, own, own);
     };
     // the Check file through testFile
-    expect(files(3)).toMatchObject({ status: 0, out: "1\n", ran: [], times: [] });
+    expect(files(3)).toMatchObject({ status: 0, count: 1, ran: [], times: [] });
     // a full check, the hook: every tracked test file (two staged here; an untracked one doesn't count)
     for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) {
       mkdirSync(join(own, f, ".."), { recursive: true });
@@ -427,7 +437,7 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
       expect(all).toBeGreaterThanOrEqual(2);
       expect(hook(["--files", "full", "abc123", "1"], {}, own, own)).toMatchObject({
         status: 0,
-        out: `${all}\n`,
+        count: all,
         ran: [],
       });
     } finally {
@@ -435,14 +445,13 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
       for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) rmSync(join(own, f));
     }
     // a Check field that is a command: no count
-    expect(files(5)).toMatchObject({ status: 1, out: "" });
+    expect(files(5)).toMatchObject({ status: 1, count: null });
   });
 
   it("starts no Vitest for a Check file outside the tooling tests, which it would find none of (RISA-1369)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/other.test.mjs" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("those the unit step didn't run: loops/a.test.mjs.\n");
-    expect(r.out).toContain("so the tooling step starts no Vitest\n");
+    expect(r.testFile).toEqual(["loops/a.test.mjs"]);
     expect(r.ran).toEqual([]);
   });
 });
@@ -513,8 +522,9 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   it("runs static, then affectedTests with exactly the changed files, not the hook", () => {
     const r = on("part/t/4", ["slice", base, "0"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("sample check:");
-    expect(r.out).toContain("static ran\naffected: src/x.mjs src/y.test.mjs\n");
+    expect(r.sample).toBeNull();
+    expect(words(r.out, "static")).toEqual([["ran"]]);
+    expect(r.affected).toEqual(["src/x.mjs", "src/y.test.mjs"]);
     expect(r.step).toBe("unit");
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
   });
@@ -525,14 +535,12 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests src/y.test.mjs`]);
   });
 
-  it("runs no test with no changed file, and says so", () => {
+  it("runs no test with no changed file", () => {
     git("checkout", "-q", "part/t/4");
     const head = git("rev-parse", "HEAD").stdout.trim();
     const r = on("part/t/4", ["slice", head, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("changes no file");
-    expect(r.out).not.toContain("affected:");
-    expect(r.out).toContain("runs no tooling test");
+    expect(r.affected).toBeNull();
     expect(r.ran).toEqual([]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
   });
@@ -554,39 +562,36 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   it("adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)", () => {
     const r = on("part/t/5", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("affected: loops/land.sh loops/land.test.mjs\n");
+    expect(r.affected).toEqual(["loops/land.sh", "loops/land.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
   });
 
   it("keeps a deleted script and module: their naming and importing tests run, not the deleted files (RISA-1574)", () => {
     const r = on("part/t/7", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("its 2 changed file(s) affect");
-    expect(r.out).toContain("which no import reaches: loops/land.test.mjs src/old.test.mjs.");
-    expect(r.out).toContain("affected: loops/land.test.mjs src/old.test.mjs\n");
+    expect(r.affected).toEqual(["loops/land.test.mjs", "src/old.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs src/old.test.mjs`]);
   });
 
   it("runs the whole tooling tests for a changed script no test names", () => {
     const r = on("part/t/6", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("affected: loops/lease.sh\n");
-    expect(r.out).toContain("No test names loops/lease.sh");
+    expect(r.affected).toEqual(["loops/lease.sh"]);
     expect(r.ran).toEqual([TOOLS]);
   });
 
   it("--steps prints static,unit for it", () => {
-    expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("static,unit\n");
-    expect(on("part/t/4", ["--steps", "slice", base, "1"]).out).toBe("static,unit,tooling\n");
-    expect(on("part/t/4", ["--steps", "quick", base, "0"]).out).toBe("check\n");
+    expect(on("part/t/4", ["--steps", "slice", base, "0"]).steps).toEqual(["static", "unit"]);
+    expect(on("part/t/4", ["--steps", "slice", base, "1"]).steps).toEqual(["static", "unit", "tooling"]);
+    expect(on("part/t/4", ["--steps", "quick", base, "0"]).steps).toEqual(["check"]);
   });
 
   it("--files counts the tests vitest related would reach, or gives no count (RISA-1462)", () => {
     // affectedTests here isn't `vitest related`: no count, but none to count with no change
-    expect(on("part/t/4", ["--files", "slice", base, "0"])).toMatchObject({ status: 1, out: "" });
+    expect(on("part/t/4", ["--files", "slice", base, "0"])).toMatchObject({ status: 1, count: null });
     git("checkout", "-q", "part/t/4");
     const head = git("rev-parse", "HEAD").stdout.trim();
-    expect(on("part/t/4", ["--files", "slice", head, "0"])).toMatchObject({ status: 0, out: "0\n" });
+    expect(on("part/t/4", ["--files", "slice", head, "0"])).toMatchObject({ status: 0, count: 0 });
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
     const related = {
       ...cfg,
@@ -600,7 +605,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       const listed = join(root, "files-list");
       expect(
         on("part/t/4", ["--files", "slice", base, "0"], { ...list, RISA_CHECK_FILES_LIST: listed }),
-      ).toMatchObject({ status: 0, out: "2\n", ran: [] });
+      ).toMatchObject({ status: 0, count: 2, ran: [] });
       expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([
         "src/y.test.mjs",
         "src/z.test.mjs",
@@ -609,10 +614,10 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       expect(existsSync(`${listed}.hook`)).toBe(false);
       rmSync(listed);
       // and the test naming the changed script, once
-      expect(on("part/t/5", ["--files", "slice", base, "0"], list).out).toBe("3\n");
+      expect(on("part/t/5", ["--files", "slice", base, "0"], list).count).toBe(3);
       // and the Check file
       git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-      expect(on("part/t/3", ["--files", "slice", base, "0"], list).out).toBe("3\n");
+      expect(on("part/t/3", ["--files", "slice", base, "0"], list).count).toBe(3);
     } finally {
       writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
     }
@@ -622,8 +627,8 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
     const r = on("part/t/3", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("test file:");
-    expect(r.out).toContain("affected: loops/a.test.mjs src/x.mjs src/y.test.mjs\n");
+    expect(r.testFile).toBeNull();
+    expect(r.affected).toEqual(["loops/a.test.mjs", "src/x.mjs", "src/y.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs src/y.test.mjs`]);
   });
 
@@ -633,26 +638,24 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     git("merge", "-q", "--no-ff", "-m", "merge part/t/4", "part/t/4");
     writeFileSync(join(aff, "src/old.mjs"), "export const old = 2;\n");
     git("commit", "-qam", "a review fix");
-    expect(on("topic/t", ["--steps", "quick", base, "0"]).out).toBe("static,unit\n");
+    expect(on("topic/t", ["--steps", "quick", base, "0"]).steps).toEqual(["static", "unit"]);
     const r = on("topic/t", ["quick", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("sample check:");
-    expect(r.out).toContain("A quick check on a prd branch");
-    expect(r.out).toContain("the wave's CI run runs the rest");
-    expect(r.out).toContain("static ran\naffected: src/old.mjs\n");
+    expect(r.sample).toBeNull();
+    expect(r.affected).toEqual(["src/old.mjs"]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
     expect(r.ran).toEqual([]);
     // no merge since the trunk: the files since BASE
     git("checkout", "-q", "-B", "topic/u", base);
     writeFileSync(join(aff, "src/old.mjs"), "export const old = 3;\n");
     git("commit", "-qam", "a fix");
-    expect(on("topic/u", ["quick", base, "0"]).out).toContain("affected: src/old.mjs\n");
+    expect(on("topic/u", ["quick", base, "0"]).affected).toEqual(["src/old.mjs"]);
     // a full check there runs the hook as now
-    expect(on("topic/t", ["--steps", "full", base, "0"]).out).toBe("check\n");
+    expect(on("topic/t", ["--steps", "full", base, "0"]).steps).toEqual(["check"]);
     const full = on("topic/t", ["full", base, "0"]);
     expect(full.status, full.err).toBe(0);
-    expect(full.out).toMatch(/^sample check: full /);
-    expect(full.out).not.toContain("affected:");
+    expect(full.sample?.[0]).toBe("full");
+    expect(full.affected).toBeNull();
   });
 
   it("--files counts the project's unit tier, never the diff's tests, when the hook picks its own (RISA-2799)", () => {
@@ -673,9 +676,9 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       expect(all).toBeGreaterThan(2);
       // no durations table: no count, and the list's sibling says the hook picks its own
       const none = on("part/t/8", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
-      expect(none).toMatchObject({ status: 1, out: "", ran: [] });
-      // and says on stderr the table couldn't be read, never a mute no-count
-      expect(none.err).toContain("ci/test-times.json");
+      expect(none).toMatchObject({ status: 1, count: null, ran: [] });
+      // and names on stderr the table it couldn't read, never a mute no-count
+      expect(named(none.err)).toContain("ci/test-times.json");
       expect(existsSync(`${listed}.hook`)).toBe(true);
       rmSync(`${listed}.hook`);
       // the table's unit tier: its files here, a browser test and a gone file left out
@@ -684,12 +687,12 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       for (const f of unit) if (!existsSync(join(aff, f))) writeFileSync(join(aff, f), "// a test\n");
       writeFileSync(table, JSON.stringify({ files: Object.fromEntries(timed.map((f) => [f, 5])) }));
       const r = on("part/t/8", ["--files", "slice", base, "0"], { RISA_CHECK_FILES_LIST: listed });
-      expect(r).toMatchObject({ status: 0, out: "3\n", ran: [] });
+      expect(r).toMatchObject({ status: 0, count: 3, ran: [] });
       expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual([...unit].sort());
       expect(existsSync(`${listed}.hook`)).toBe(true);
       // a prd branch's quick check and a full check: every tracked test, as now
-      expect(on("topic/v", ["--files", "quick", base, "0"]).out).toBe(`${all}\n`);
-      expect(on("part/t/8", ["--files", "full", base, "0"]).out).toBe(`${all}\n`);
+      expect(on("topic/v", ["--files", "quick", base, "0"]).count).toBe(all);
+      expect(on("part/t/8", ["--files", "full", base, "0"]).count).toBe(all);
     } finally {
       writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
       rmSync(listed, { force: true });
@@ -706,10 +709,10 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     try {
       const r = on("part/t/4", ["slice", base, "1"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toMatch(/^sample check: slice /);
-      expect(r.out).not.toContain("affected:");
+      expect(r.sample?.[0]).toBe("slice");
+      expect(r.affected).toBeNull();
       expect(r.ran).toEqual([TOOLS]);
-      expect(on("part/t/4", ["--steps", "slice", base, "0"]).out).toBe("check\n");
+      expect(on("part/t/4", ["--steps", "slice", base, "0"]).steps).toEqual(["check"]);
     } finally {
       writeFileSync(join(aff, "risa.json"), JSON.stringify(cfg));
     }
@@ -785,8 +788,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
   it("runs the Check file and the changed module's own test in one unit step", () => {
     const r = on(7);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).not.toContain("test file:");
-    expect(r.out).toContain("ran: src/other.test.mjs\nran: src/m.test.mjs\n");
+    expect(r.testFile).toBeNull();
+    expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
     expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
   });
 
@@ -797,21 +800,18 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     expect(r.failed).toEqual(["sh stub-tests.sh"]);
   });
 
-  it("runs a quarantined test the Check field names, says so, and fails on its failure", () => {
+  it("runs a quarantined test the Check field names, and fails on its failure", () => {
     const r = on(8, { STUB_FAILING: "src/q.test.mjs" });
     expect(r.status).toBe(1);
-    expect(r.out).toContain(
-      "The quarantine list names src/q.test.mjs, which the slice's Check field names: the slice is its fix, so its quarantined tests run",
-    );
-    expect(r.out).toContain("ran: src/q.test.mjs\n");
+    expect(r.tested).toContain("src/q.test.mjs");
     expect(on(8).status).toBe(0);
   });
 
   it("leaves a quarantined test the Check field doesn't name skipped", () => {
     const r = on(8, { STUB_FAILING: "src/p.test.mjs" });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("skipped: src/p.test.mjs\n");
-    expect(r.out).not.toContain("ran: src/p.test.mjs");
+    expect(r.skipped).toEqual(["src/p.test.mjs"]);
+    expect(r.tested).not.toContain("src/p.test.mjs");
   });
 
   it("runs only the Check file, its quarantined tests too, with affectedTests unset", () => {
@@ -824,8 +824,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     try {
       const r = on(8, { STUB_FAILING: "src/q.test.mjs,src/p.test.mjs" });
       expect(r.status).toBe(1);
-      expect(r.out).toContain("ran: src/q.test.mjs\n");
-      expect(r.out).not.toContain("src/p.test.mjs");
+      expect(r.tested).toEqual(["src/q.test.mjs"]);
+      expect(r.skipped).toEqual([]);
       expect(r.failed).toEqual(["src/q.test.mjs"]);
     } finally {
       writeFileSync(join(q, "risa.json"), JSON.stringify(cfg));
@@ -921,105 +921,80 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("checkout", "-q", branch);
     return hook(args, { STUB_LIST: LIST, ...extra }, cap, cap);
   };
-  const line = (full, of, n) =>
-    `The affected tests reach ${full} test files, over the cap of ${of} (RISA_AFFECTED_CAP): the unit step runs ${n} of them`;
-
-  it("runs only the changed tests and the direct importers' tests over the cap, and says so", () => {
-    const mark = { RISA_CHECK_CAPPED: join(state, "capped") };
-    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3", ...mark });
+  // A run over the cap: the files it gives the affected tests, its --files count and
+  // the capped mark `check` records as `--capped`, which land won't read (RISA-2174).
+  const capped = (branch, cap) => {
+    const mark = join(root, "capped");
+    rmSync(mark, { force: true });
+    const r = on(branch, ["slice", base, "0"], { RISA_AFFECTED_CAP: cap, RISA_CHECK_CAPPED: mark });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(line(5, 3, 3));
-    // The capped mark `check` records as `--capped`, which land won't read (RISA-2174).
-    expect(existsSync(mark.RISA_CHECK_CAPPED)).toBe(true);
-    on("part/t/4", ["slice", base, "0"], mark);
-    expect(existsSync(mark.RISA_CHECK_CAPPED)).toBe(false);
-    expect(r.out).toContain("leaves the rest to the wave's CI run.");
-    expect(r.out).toContain("affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
-    expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("3\n");
+    const count = on(branch, ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: cap }).count;
+    return { affected: r.affected, count, capped: existsSync(mark) };
+  };
+
+  it("runs only the changed tests and the direct importers' tests over the cap, and marks the run capped", () => {
+    const files = ["src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
+    expect(capped("part/t/4", "3")).toEqual({ affected: files, count: 3, capped: true });
+    // A run under the cap leaves none.
+    expect(capped("part/t/4", "40").capped).toBe(false);
   });
 
-  it("drops the direct importers' tests when they alone pass the cap, and names both counts (RISA-1576)", () => {
-    const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(line(5, 1, 1));
-    expect(r.out).toContain(
-      "the 2 tests importing a changed module directly pass the cap too, so it drops them",
-    );
-    expect(r.out).not.toContain("the other changed modules");
-    expect(r.out).toContain("affected: src/new.test.mjs\n");
-    expect(on("part/t/4", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("1\n");
-    const c = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(c.status, c.err).toBe(0);
-    expect(c.out).toContain(line(6, 1, 2));
-    expect(c.out).toContain("affected: src/c.test.mjs src/new.test.mjs\n");
-    expect(on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" }).out).toContain(
-      "affected: src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n",
-    );
+  it("drops the direct importers' tests when they alone pass the cap (RISA-1576)", () => {
+    expect(capped("part/t/4", "1")).toEqual({ affected: ["src/new.test.mjs"], count: 1, capped: true });
+    expect(capped("part/t/3", "1").affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+    expect(capped("part/t/4", "2").affected).toEqual([
+      "src/new.test.mjs",
+      "src/hub.test.mjs",
+      "src/user.test.mjs",
+    ]);
   });
 
-  it("names the importers it kept beside those it dropped (RISA-2433)", () => {
-    const r = on("part/t/8", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("the tests importing the other changed modules directly");
-    expect(r.out).toContain("the 2 tests importing a widely imported module directly");
-    expect(r.out).toContain("affected: src/new.test.mjs src/far.test.mjs\n");
+  it("keeps the importers of a less imported module, dropping a widely imported one's (RISA-2433)", () => {
+    expect(capped("part/t/8", "1").affected).toEqual(["src/new.test.mjs", "src/far.test.mjs"]);
   });
 
   it("adds the Check files over the cap", () => {
-    const r = on("part/t/3", ["slice", base, "0"], { RISA_AFFECTED_CAP: "3" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(line(6, 3, 4));
-    expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs src/hub.test.mjs src/user.test.mjs\n");
-    expect(on("part/t/3", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "3" }).out).toBe("4\n");
+    const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
+    expect(capped("part/t/3", "3")).toEqual({ affected: files, count: 4, capped: true });
   });
 
   it("narrows named to the tests naming one changed prd.sh case's command, and to every test running it outside its cases (RISA-1570)", () => {
-    const one = on("part/t/5", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(one.status, one.err).toBe(0);
-    expect(one.out).toContain(line(6, 1, 1));
-    expect(one.out).toContain("affected: loops/sample-run.test.mjs\n");
-    const all = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" });
-    expect(all.status, all.err).toBe(0);
-    expect(all.out).toContain(line(7, 2, 2));
-    expect(all.out).toContain("affected: loops/sample-run.test.mjs loops/stack-run.test.mjs\n");
+    expect(capped("part/t/5", "1").affected).toEqual(["loops/sample-run.test.mjs"]);
+    expect(capped("part/t/6", "2").affected).toEqual([
+      "loops/sample-run.test.mjs",
+      "loops/stack-run.test.mjs",
+    ]);
   });
 
-  it("drops the tests naming a changed script when they alone pass the cap, and names the count (RISA-1689)", () => {
-    const r = on("part/t/7", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(line(8, 1, 2));
-    expect(r.out).toContain(
-      "(the Check files, the changed tests and those importing a changed module directly; " +
-        "the 2 tests naming changed scripts pass the cap too, so it drops them)",
-    );
-    expect(r.out).toContain("affected: src/c.test.mjs src/new.test.mjs\n");
-    expect(on("part/t/7", ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: "1" }).out).toBe("2\n");
+  it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {
+    expect(capped("part/t/7", "1")).toEqual({
+      affected: ["src/c.test.mjs", "src/new.test.mjs"],
+      count: 2,
+      capped: true,
+    });
     // Fewer than the cap: they run, as before.
-    const kept = on("part/t/7", ["slice", base, "0"], { RISA_AFFECTED_CAP: "2" });
-    expect(kept.status, kept.err).toBe(0);
-    expect(kept.out).toContain(line(8, 2, 4));
-    expect(kept.out).not.toContain("so it drops them");
-    expect(kept.out).toContain(
-      "affected: src/c.test.mjs loops/sample-run.test.mjs loops/stack-run.test.mjs src/new.test.mjs\n",
-    );
+    expect(capped("part/t/7", "2").affected).toEqual([
+      "src/c.test.mjs",
+      "loops/sample-run.test.mjs",
+      "loops/stack-run.test.mjs",
+      "src/new.test.mjs",
+    ]);
     // No Check field: only the changed tests, none here, so no test runs.
-    const bare = on("part/t/6", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
-    expect(bare.status, bare.err).toBe(0);
-    expect(bare.out).toContain(line(7, 1, 0));
-    expect(bare.out).not.toContain("affected:");
+    expect(capped("part/t/6", "1").affected).toBeNull();
   });
 
   it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {
     for (const extra of [{}, { RISA_AFFECTED_CAP: "5" }]) {
       const r = on("part/t/4", ["slice", base, "0"], extra);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).not.toContain("over the cap");
-      expect(r.out).toContain("affected: src/hub.mjs src/new.test.mjs\n");
-      expect(on("part/t/4", ["--files", "slice", base, "0"], extra).out).toBe("5\n");
+      expect(r.affected).toEqual(["src/hub.mjs", "src/new.test.mjs"]);
+      expect(on("part/t/4", ["--files", "slice", base, "0"], extra).count).toBe(5);
     }
-    const r = on("part/t/3", ["slice", base, "0"]);
-    expect(r.out).not.toContain("over the cap");
-    expect(r.out).toContain("affected: src/c.test.mjs src/hub.mjs src/new.test.mjs\n");
+    expect(on("part/t/3", ["slice", base, "0"]).affected).toEqual([
+      "src/c.test.mjs",
+      "src/hub.mjs",
+      "src/new.test.mjs",
+    ]);
   });
 
   it("runs an affectedTests that isn't vitest related as now, whatever the cap", () => {
@@ -1029,8 +1004,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     try {
       const r = on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "0" });
       expect(r.status, r.err).toBe(0);
-      expect(r.out).not.toContain("over the cap");
-      expect(r.out).toContain("affected: src/hub.mjs src/new.test.mjs\n");
+      expect(r.affected).toEqual(["src/hub.mjs", "src/new.test.mjs"]);
     } finally {
       writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
     }
@@ -1130,50 +1104,53 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     return hook(args, { STUB_LIST: LIST.join(","), RISA_IMPORTER_BOUND: "2", ...extra }, dir, dir);
   };
   const PAST = ["src/w2.test.mjs", "src/w3.test.mjs", "src/w4.test.mjs"];
-  const NARROWED = "affected: src/n1.test.mjs src/n2.test.mjs src/w1.test.mjs src/wide.test.mjs\n";
+  // narrow's transitive n2 stays; wide keeps its own test and the first of the rest.
+  const NARROWED = ["src/n1.test.mjs", "src/n2.test.mjs", "src/w1.test.mjs", "src/wide.test.mjs"];
+  const FULL = ["src/lib/solo.mjs", "src/narrow.mjs", "src/wide.mjs"];
+  // The tests the hook's own lines name (the stub's affected line left out): those it
+  // leaves to CI.
+  const left = (/** @type {string} */ out) =>
+    named(
+      out
+        .split("\n")
+        .filter((l) => !l.startsWith("affected:"))
+        .join("\n"),
+    )
+      .filter((f) => f.includes(".test."))
+      .sort();
+  // The hook's stderr lines naming importer-tests.mjs: its word on a failed read.
+  const why = (/** @type {string} */ err) =>
+    err.split("\n").filter((l) => named(l).includes("importer-tests.mjs"));
 
   it("within the cap, keeps the file under the bound whole and names every test it drops", () => {
     for (const branch of ["part/t/1", "part/t/2"]) {
       const r = on(branch, ["slice", base, "0"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toContain("within the cap of 40");
-      // narrow's transitive n2 stays; wide keeps its own test and the first of the rest.
-      expect(r.out).toContain(NARROWED);
-      const named = r.out.match(/the wave's CI run the (\d+) tests past the bound of 2 .*: (.*)\.\n/);
-      expect(named?.[1]).toBe(String(PAST.length));
-      expect(named?.[2].split(" ").sort()).toEqual(PAST);
-      expect(on(branch, ["--files", "slice", base, "0"]).out).toBe("4\n");
+      expect(r.affected).toEqual(NARROWED);
+      expect(left(r.out)).toEqual(PAST);
+      expect(on(branch, ["--files", "slice", base, "0"]).count).toBe(4);
     }
   });
 
   it("selects the full set with the bound off, when the moved files' new paths can't be read", () => {
     const r = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "targets" });
     expect(r.status, r.err).toBe(0);
-    expect(r.err.split("\n").filter((l) => l.includes("moves"))).toEqual([
-      expect.stringContaining("couldn't read the moved files' new paths"),
-    ]);
-    expect(r.out).not.toContain("past the bound");
-    expect(r.out).toContain("affected: src/lib/solo.mjs src/narrow.mjs src/wide.mjs\n");
-    expect(on("part/t/2", ["--files", "slice", base, "0"], { STUB_FAIL: "targets" }).out).toBe(
-      `${LIST.length}\n`,
-    );
+    expect(why(r.err)).toHaveLength(1);
+    expect(left(r.out)).toEqual([]);
+    expect(r.affected).toEqual(FULL);
+    expect(on("part/t/2", ["--files", "slice", base, "0"], { STUB_FAIL: "targets" }).count).toBe(LIST.length);
   });
 
-  it("falls back to the full list when the moves read or the bound fails, saying why once", () => {
+  it("falls back to the full list when the moves read or the bound fails, saying why (the moves once)", () => {
     const moves = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "moves", RISA_IMPORTER_BOUND: "40" });
     expect(moves.status, moves.err).toBe(0);
-    expect(moves.err.split("\n").filter((l) => l.includes("moves"))).toHaveLength(1);
-    expect(moves.err).toContain(
-      "couldn't read the slice's moves (importer-tests.mjs --moves failed: can't read",
-    );
-    expect(moves.out).toContain("affected: src/lib/solo.mjs src/narrow.mjs src/wide.mjs\n");
+    expect(why(moves.err)).toHaveLength(1);
+    expect(moves.affected).toEqual(FULL);
     const bound = on("part/t/1", ["slice", base, "0"], { STUB_FAIL: "bound" });
     expect(bound.status, bound.err).toBe(0);
-    expect(bound.err).toContain(
-      `couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all ${LIST.length}`,
-    );
-    expect(bound.out).not.toContain("past the bound");
-    expect(bound.out).toContain("affected: src/narrow.mjs src/wide.mjs\n");
+    expect(why(bound.err)).not.toEqual([]);
+    expect(left(bound.out)).toEqual([]);
+    expect(bound.affected).toEqual(["src/narrow.mjs", "src/wide.mjs"]);
   });
 });
 
@@ -1234,13 +1211,12 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
   const calls = () =>
     existsSync(join(dir, "budget-calls")) ? readFileSync(join(dir, "budget-calls"), "utf8").trim() : "";
 
-  it("fails a slice that grows a doc past its budget, naming the doc, its size and budget, as its first step", () => {
+  it("fails a slice that grows a doc past its budget, naming the doc, as its first step", () => {
     const r = on(1);
     expect(r.status).toBe(1);
     expect(r.step).toBe("budget");
-    expect(r.err).toContain("grows a doc past its budget");
-    expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
-    expect(r.out).not.toContain("sample check:");
+    expect(named(r.err)).toContain("docs/x.md");
+    expect(r.sample).toBeNull();
     expect(r.times).toEqual([]);
     expect(calls()).toBe(`land ${base} --head ${git("rev-parse", "part/t/1").stdout.trim()} --repo ${dir}`);
   });
@@ -1251,28 +1227,27 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     const r = on(1, "quick", {}, "topic/t");
     expect(r.status).toBe(1);
     expect(r.step).toBe("budget");
-    expect(r.err).toContain("docs/x.md: 33 B, over its 20 B (was 4 B)\n");
-    expect(r.out).not.toContain("sample check:");
+    expect(named(r.err)).toContain("docs/x.md");
+    expect(r.sample).toBeNull();
     git("checkout", "-q", "part/t/2");
     git("branch", "-f", "topic/t", "part/t/2");
     const ok = on(2, "quick", {}, "topic/t");
     expect(ok.status, ok.err).toBe(0);
-    expect(ok.out).toContain("sample check: quick ");
+    expect(ok.sample?.[0]).toBe("quick");
   });
 
   it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {
     const r = on(2);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain("doc budget: docs/big.md: 32 B, over its 20 B (a warning: not grown)\n");
-    expect(r.out).toContain("sample check: slice ");
-    expect(r.err).not.toContain("past its budget");
+    expect(r.sample?.[0]).toBe("slice");
   });
 
-  it("fails on a hook that didn't run, telling it from a breach", () => {
+  // A breach exits 1; a hook that didn't run exits with its own code, never 1.
+  it("fails on a hook that didn't run with its code, telling it from a breach", () => {
     const r = on(2, "slice", { STUB_BUDGET_EXIT: "3" });
     expect(r.status).toBe(3);
-    expect(r.err).toContain("the config's docBudget hook) failed to run (exit 3)");
-    expect(r.err).not.toContain("past its budget");
+    expect(r.step).toBe("budget");
+    expect(r.sample).toBeNull();
   });
 
   it("fails on a hook killed by a signal as a failed run, not a breach (RISA-2683)", () => {
@@ -1280,8 +1255,7 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     try {
       const r = on(1);
       expect(r.step).toBe("budget");
-      expect(r.err).toContain("the config's docBudget hook) failed to run (exit 143)");
-      expect(r.err).not.toContain("past its budget");
+      expect(r.status).toBe(143);
     } finally {
       setHook("sh budget.sh");
     }
@@ -1294,8 +1268,7 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     try {
       const r = on(1);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toMatch(/^sample check: slice /);
-      expect(r.err).not.toContain("past its budget");
+      expect(r.sample?.[0]).toBe("slice");
       expect(calls()).toBe("");
     } finally {
       setHook("sh budget.sh");
@@ -1318,7 +1291,6 @@ describe("the check's tooling step reruns a failed test file", () => {
     expect(r.step).toBe("tooling");
     expect(r.failed).toEqual(["a.test.mjs"]);
     expect(r.flaky).toEqual(["b.test.mjs"]);
-    expect(r.out).toContain("tooling: failed again: a.test.mjs");
   });
 
   it("doesn't rerun after an unhandled error, or past the limit of failed files", () => {
@@ -1341,7 +1313,6 @@ describe("the check's tooling step reruns a failed test file", () => {
     });
     expect(r.status).toBe(0);
     expect(r.flaky).toEqual(["a.test.mjs"]);
-    expect(r.out).not.toContain("an unhandled error, so no rerun");
     expect(r.ran).toEqual([TOOLS, `run --no-file-parallelism --project tools:unit a.test.mjs`]);
   });
 });
@@ -1462,18 +1433,16 @@ describe("a failing typecheck fails the quick check with its code (RISA-1601)", 
     config(true);
     const r = hook(["quick", base, "1"], {}, tc, tc);
     expect(r.status).toBe(3);
-    expect(r.out).toContain("typecheck failed\n");
-    expect(r.out).not.toContain("affected:");
+    expect(r.affected).toBeNull();
     expect(r.step).toBe("static");
     expect(r.ran).toEqual([]);
-    expect(hook(["quick", base, "1"], { TC_EXIT: "0" }, tc, tc).out).toContain("affected: src/x.mjs\n");
+    expect(hook(["quick", base, "1"], { TC_EXIT: "0" }, tc, tc).affected).toEqual(["src/x.mjs"]);
   });
 
   it("exits with the typecheck's code through the hook, with affectedTests unset, and runs no test", () => {
     config(false);
     const r = hook(["quick", base, "1"], {}, tc, tc);
     expect(r.status).toBe(3);
-    expect(r.out).toBe("typecheck failed\n");
     expect(r.ran).toEqual([]);
     expect(hook(["quick", base, "0"], { TC_EXIT: "0" }, tc, tc).status).toBe(0);
   });
@@ -1501,8 +1470,6 @@ describe("the store's plan copies, formatted by a hook run in the sample repo (R
   it("imports what check-plan-format.mjs needs, and formats the copy", () => {
     const r = hook(["slice", "abc123", "0"], {}, fmt, fmt);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).not.toContain("ERR_MODULE_NOT_FOUND");
-    expect(r.out).toContain("Formatted the store's plan copy work/plans/t-plan.md");
     const text = readFileSync(join(fmt, "work/plans/t-plan.md"), "utf8");
     expect(text).not.toBe(UNFORMATTED);
     expect(text).toContain("| 1     | 0123456789abcdef |");

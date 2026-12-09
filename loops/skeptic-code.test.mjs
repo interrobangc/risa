@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { markLanded } from "./landing/land-skeptic.ts";
 import {
+  FINDING_LEVELS,
   codeBriefRefusal,
   codeRound,
   formatRecords,
@@ -59,7 +60,7 @@ describe("the code record", () => {
     expect(code({ findings }).findings).toHaveLength(3);
     expect(formatRecords(listRecords(dir))).toContain("@aaaaaaa (2 follow-ups, 1 test-pruning): go");
     const blocker = parseFindings(
-      "blockers\nblocker in the why line is not a finding\nblocker loops/c.mjs:4 swallowed failure",
+      "blockers\nthe blocker in the why line is not a finding\nblocker loops/c.mjs:4 swallowed failure",
     );
     expect(blocker).toHaveLength(1);
     expect(parseFindings("go\nwhy\n1. follow-up loops/a.mjs:3 numbered")).toHaveLength(1);
@@ -69,6 +70,24 @@ describe("the code record", () => {
     expect(() => code({ findings: blocker })).toThrow(/record blockers/);
     expect(() => code({ verdict: "blockers", findings: findings })).toThrow(/at least one blocker/);
     expect(code({ verdict: "blockers", findings: blocker }).findings).toEqual(blocker);
+  });
+
+  it("stops on a line opening with a level word that isn't a finding, the why line too (RISA-2755)", () => {
+    const why = /why line never opens with a level word/;
+    expect(() => parseFindings("go\nfollow-up loops/a.mjs:3")).toThrow(/: follow-up loops\/a\.mjs:3$/);
+    expect(() => parseFindings("go\nfollow-up only: one thing")).toThrow(why);
+    const past = () => parseFindings("go\nwhy\nfollow-up only: one thing");
+    expect(past).toThrow(/don't read as/);
+    expect(past).not.toThrow(why);
+    expect(() => parseFindings("go\nwhy\nBlockers from round 1 are fixed")).toThrow(/don't read as/);
+    for (const level of FINDING_LEVELS)
+      for (const word of [level, `${level}s`, level.replaceAll("-", " ")])
+        expect(() => parseFindings(`go\nwhy\n${word} nothing`)).toThrow(/don't read as/);
+    for (const near of ["test-prune loops/a.mjs:3 x", "test pruned loops/a.mjs:3 x", "followups a.mjs:1 x"])
+      expect(() => parseFindings(`go\nwhy\n${near}`)).toThrow(/don't read as/);
+    const places = ["bin/risa", "`a.mjs`:3", "a.mjs:3-9", "`.gitignore`", "a.mjs:3:"];
+    const read = parseFindings(["go", "why", ...places.map((p) => `follow-up ${p} x`)].join("\n"));
+    expect(read.map((f) => f.where)).toEqual(["bin/risa", "a.mjs:3", "a.mjs:3-9", ".gitignore", "a.mjs:3"]);
   });
 
   it("reads a finding's optional slice, and refuses a blocker with none when the brief listed slices (RISA-2117)", () => {
@@ -86,8 +105,8 @@ describe("the code record", () => {
 
   it.each([
     ["a short tip", { tip: "abc1234" }, /full tip/],
-    ["no round", { round: null }, /--round 1 or 2/],
-    ["round 3", { round: 3 }, /--round 1 or 2/],
+    ["no round", { round: null }, expect.objectContaining({ code: "round" })],
+    ["round 4", { round: 4 }, expect.objectContaining({ code: "round-4" })],
   ])("refuses %s and records nothing", (_, over, error) => {
     expect(() => code(over)).toThrow(error);
     expect(listRecords(dir)).toEqual([]);
@@ -290,6 +309,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).not.toContain("PLAN-INTRO");
     expect(r.out).toContain("wave1.txt");
     expect(r.out).toContain("Over-testing minutiae");
+    expect(r.out).toContain("`:line` or range only"); // a list or column is refused at record (RISA-2920)
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);

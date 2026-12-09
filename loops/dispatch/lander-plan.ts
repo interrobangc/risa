@@ -356,7 +356,6 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
     // The head the check ran on, not the newest hand-off's: a pass on the raise passes that head.
     const ran = rec.head ?? head;
     if (exit === 0) return { steps: [{ ...step, head: ran, record: true, ended: { exit } }] };
-    if (exit === 125) return { steps: [raise("time-gate", n, { exit, head: ran }, { jobKey: key })] };
     return { steps: [raise("red-check", n, { exit, head: ran }, { jobKey: key })] };
   }
 
@@ -374,11 +373,20 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
 
 // ---- the exceptions ---------------------------------------------------------------
 
+/** A case no longer raised, still read in a stored wave: passed by code (RISA-2954). */
+const STORED_TIME_GATE = "time-gate";
+
 /** The steps for the open exceptions: a wake each with none live, or a hand-back asked for. */
 function exceptionSteps(wave: Wave, facts: Facts) {
   const steps: Step[] = [];
   let wakes = wave.wakes;
   for (const ex of openOf(wave)) {
+    // A time-gate exception from before a time breach stopped failing a check (RISA-2910) is
+    // passed by code, no wake: none is raised now (RISA-2954).
+    if (ex.case === STORED_TIME_GATE) {
+      steps.push({ kind: "resolve", record: true, exception: ex.id, slice: ex.slice, by: "pass" });
+      continue;
+    }
     let answered = null;
     if (ex.ask) {
       const ask = facts.asks?.[ex.ask];
@@ -936,7 +944,7 @@ function resolve(w: Wave, step: Step, at: string) {
       close();
       deadMovesOn(ex, slice);
       if (slice && head) {
-        if (ex.case === "red-check" || ex.case === "time-gate") slice.passed.check = head;
+        if (ex.case === "red-check" || ex.case === STORED_TIME_GATE) slice.passed.check = head;
         if (ex.case === "judgment-path") slice.passed.judgment = head;
         if (ex.case === "send-back") slice.passed.review = head;
       }

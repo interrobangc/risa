@@ -8,6 +8,8 @@
 import type { Env, Here } from "./here.ts";
 import { arms } from "./arms.ts";
 import { checkoutArms } from "./arms-checkout.ts";
+import { startArms } from "./sessions/start-arms.ts";
+import { hotfixArms } from "./sessions/hotfix-arm.ts";
 import { help } from "./usage.ts";
 
 /** The front door's start: replaces the process with FILE, ARGV (its first: the program's name) and ENV. */
@@ -21,4 +23,6 @@ export const commands: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["help", help],
   ...arms,
   ...checkoutArms,
+  ...startArms,
+  ...hotfixArms,
 ]);

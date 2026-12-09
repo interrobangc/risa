@@ -74,7 +74,7 @@
 # (shared.sh watches_line, RISA-1708): `backlog` for the backlog (not its --guide) and
 # the coordinator (both may read the project's mailbox), prd-<topic> for the
 # orchestrator, plan-<topic> for the planner; no other kind lists any.
-# prompt-golden.test.mjs holds every kind's output byte for byte.
+# The prompt tests check each kind's sections (prompt-render.mjs's renderSections), not its bytes.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -104,7 +104,7 @@ flavor_end() {
   fi
   if ((rc == 0)) && [[ -n $flavor_role && -n $flavor_name ]]; then
     line=$(node "$(dirname "$0")/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
-    [[ -z $line ]] || printf '%s\n' "$line"
+    [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
   exit "$rc"
 }
@@ -112,6 +112,7 @@ trap flavor_end EXIT
 prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
+section "$kind"
 case $kind in
   backlog | inbox | recover | tidy | tender | coordinator | researcher | task)
     # shellcheck disable=SC1090

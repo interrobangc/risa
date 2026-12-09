@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CI_COMMAND,
   attribute,
@@ -19,6 +19,7 @@ import {
 } from "./cost.mjs";
 import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
+import { ceilings, docMeasures, tierMeasures } from "./cost/ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
@@ -765,5 +766,59 @@ describe("collect with a range skips transcripts last written before it (RISA-16
     const got = collect(main, "p", { topic: "keep", until: "2026-11-24", env, hub });
     expect(got.files).toBe(3);
     expect(ids(got)).toEqual(["n1", "n2"]);
+  });
+});
+
+describe("the report's size and speed numbers (RISA-2923)", () => {
+  it("lists a doc over budget and a tier under its ceiling, and an unreadable source as unknown", () => {
+    const root = tempDir("cost-ceilings-");
+    try {
+      const docs = join(root, "docs");
+      mkdirSync(docs);
+      mkdirSync(join(root, "ci"));
+      writeFileSync(join(docs, "loop.md"), "x".repeat(50));
+      writeFileSync(
+        join(root, "ci/test-times.json"),
+        JSON.stringify({
+          ceiling: 120,
+          tiers: { "core:unit": { ceiling: 20 } },
+          files: { "ci/a.test.mjs": 7 },
+        }),
+      );
+      const list = JSON.stringify([{ file: join(root, "ci/a.test.mjs"), projectName: "core:unit" }]);
+      const vitest = () => ({ ok: true, out: list });
+      expect(docMeasures(docs, { "loop.md": 40 })).toEqual([
+        { kind: "doc-bytes", name: "loop.md", value: 50, ceiling: 40, over: true },
+      ]);
+      expect(tierMeasures(root, vitest)).toEqual([
+        { kind: "tier-seconds", name: "core:unit", value: 7, ceiling: 20, over: false },
+      ]);
+      // Unreadable: no docs folder, a failing tier map, no table.
+      const unknown = { value: null, over: null, why: expect.any(String) };
+      expect(docMeasures(join(root, "gone"))).toEqual([expect.objectContaining(unknown)]);
+      expect(tierMeasures(root, () => ({ ok: false, out: "" }))).toEqual([
+        expect.objectContaining({ ...unknown, name: "core:unit", ceiling: 20 }),
+      ]);
+      expect(tierMeasures(docs, vitest)).toEqual([expect.objectContaining(unknown)]);
+      // No prompt-length row: its ceilings are gone, so it would always be unknown (RISA-2955).
+      const all = ceilings(root, { docs, vitest });
+      expect(new Set(all.map((m) => m.kind))).toEqual(new Set(["doc-bytes", "tier-seconds"]));
+    } finally {
+      removeTemp(root);
+    }
+  });
+
+  it("takes a doc's over flag from docSizes, not its own comparison (RISA-2961)", async () => {
+    // Under its budget by the numbers, so only docSizes' flag can make it over.
+    const row = { name: "loop.md", bytes: 1, budget: 40, over: true };
+    vi.resetModules();
+    vi.doMock("./docs-budget.mjs", () => ({ BUDGETS: {}, docSizes: () => [row] }));
+    try {
+      const fresh = await import("./cost/ceilings.ts");
+      expect(fresh.docMeasures("docs")).toEqual([expect.objectContaining({ name: "loop.md", over: true })]);
+    } finally {
+      vi.doUnmock("./docs-budget.mjs");
+      vi.resetModules();
+    }
   });
 });

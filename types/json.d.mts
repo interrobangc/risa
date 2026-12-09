@@ -4,7 +4,7 @@
 // field required; one another project's pinned release may have written (an ask) requires
 // only its core.
 //
-// Style (loops/test-type-fields.mjs reads this file as text for the drift tests): exported
+// Style (loops/test-support/test-type-fields.mjs reads this file as text for the drift tests): exported
 // interfaces and object type aliases only, one field per line, nested object types written
 // inline, `}` alone on its line closing each.
 

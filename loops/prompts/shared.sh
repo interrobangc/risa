@@ -12,6 +12,13 @@
 # are called (prd_cmd, backlog_cmd), the project's commands, its agents doc, plans,
 # docs and backlog files, and each role's doc (role_doc). lib.sh gives the rest:
 # the trunk, the branch prefixes, backlog_id_prefix and project_name.
+# section NAME → when RISA_PROMPT_SECTIONS names a file, appends NAME to it (one per
+# line); otherwise nothing. Called before each optional block a prompt prints, so a
+# test reads which blocks a prompt chose without reading its words (RISA-2879). It
+# never prints: the prompt's text is the same with the variable set or unset.
+section() {
+  [[ -z ${RISA_PROMPT_SECTIONS:-} ]] || printf '%s\n' "$1" >>"$RISA_PROMPT_SECTIONS"
+}
 prd_cmd=$(tool_command prd)
 backlog_cmd=$(tool_command backlog)
 check_cmd=$(project_command check)
@@ -33,12 +40,21 @@ prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
 # orchestrator use it; the planner and the backlog word theirs their own way.
 prefs_read="the preferences"
 [[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
-[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+prefs_source=prefs-doc
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || {
+  prefs_source=prefs-store
+  prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
+}
 # prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
 # with a newline before it; none with no preferences doc configured.
 prefs_line=""
 [[ -z $prefs_doc ]] || prefs_line="
 - Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
+# prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
+# prefs-store when it names `prefs show`; none with no line.
+prefs_section() {
+  [[ -z $prefs_line ]] || section "$prefs_source"
+}
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
@@ -58,6 +74,7 @@ role_file() {
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_rule() {
   if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
+    section fix-topics-own
     echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog "Fix topics") names ($plans_dir/fixes-rules.md)."
   else
     echo "\`fixes-bug\` (wrong behaviour or data), \`fixes-perf\` (speed and load), \`fixes-ui\` (look, layout, wording, flow), \`fixes-tooling\` (scripts, checks, tests, flakes) or \`fixes-nit\` (a small tidy users won't notice); one that fits two takes the first that applies in that order, a tie-break for triage only ($plans_dir/fixes-rules.md)."
@@ -95,8 +112,10 @@ mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait
 # report_rule prints it as its second line, and the backlog's prompt carries it too, so
 # every session's prompt does.
 tmp_rule="- **Temp files go under \`\$TMPDIR\` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to \`/tmp\` or \`/private/tmp\` straight, where a write stops on a permission prompt nobody sees."
-# A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks.
+# A message of just "bye" (prd bye, bye.mjs): the hand-over check, after the role doc's own checks;
+# its section is bye.
 bye_line() {
+  section bye
   echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
 }
 # The override rule (session-roles): a session the user tells to do one of the
@@ -118,6 +137,7 @@ role_brief() {
   local text standing="It is context, not the user's word."
   text=$(cat "$2" 2>/dev/null) || die "prompt: can't read the brief $2"
   [[ -n ${text//[[:space:]]/} ]] || die "prompt: the brief $2 is empty"
+  section brief
   ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" ||
     standing="It is context, not the user's word, except its _From the user_ lines, which quote the user: carry them out as theirs."
   printf '## Brief for this %s session\n\nThe session that asked for this one wrote this for you. %s\n\n%s\n\n---\n\n' "$1" "$standing" "$text"
@@ -137,6 +157,7 @@ watches_line() {
   local waits id cond note
   waits=$(node "$loops_lib_dir/dispatch/job-watch.ts" told "$1" 2>/dev/null) || return 0
   [[ -n $waits ]] || return 0
+  section watches
   echo "- **Waits that will tell this session** (you or an earlier session declared them): run each one's \`job wait\` in the background (\`run_in_background\`), so its end wakes you; its message comes to you too."
   while IFS=$'\t' read -r id cond note; do
     [[ -n $id ]] || continue

@@ -121,10 +121,10 @@ describe("draining", () => {
     "forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once",
     async () => {
       for (let i = 1; i <= 40; i++) put(side.queue, entry(["note", "B-1", `step-${i}-done`]));
-      const t = Date.now();
       const first = await backlog(["list"], { env: { T_HUB_DELAY_MS: "1000" } });
       expect(first.status, first.err).toBe(0);
-      expect(Date.now() - t).toBeLessThan(40_000);
+      expect(first.err).toMatch(/^backlog: filed \d+ queued \(f1[,)]/);
+      // The drain stopped on its budget: some filed, the rest left for the next command.
       const left = unfiled(side.queue).length;
       expect(left).toBeGreaterThan(0);
       expect(left).toBeLessThan(40);

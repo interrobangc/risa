@@ -455,34 +455,13 @@ export function loopHardReminder(/** @type {number} */ size) {
   return `Context watch: this agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(LOOP_HARD)} (\`${toolCmd.prd} context\` shows your orchestrator's size, not yours). Hand off now: commit any changes you were asked to make, start no check, and write your hand-off as your final message, with your size, which checks did not run and any unfinished fix. If this is a slice, tell your orchestrator to continue it with a fresh \`--continue\` agent.`;
 }
 
-/** A subagent's reminder for its size, or null; updates its record. */
-function loopMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
-  if (size <= LOOP_SOFT) {
-    for (const k of ["firstOverAt", "remindedAt", "remindedSize"]) delete record[k];
-    return null;
-  }
-  record.firstOverAt ??= at;
-  if (size <= LOOP_HARD && record.remindedSize !== undefined && size < record.remindedSize + LOOP_REPEAT) {
-    // Shrunk between the limits: the next reminder counts from here.
-    record.remindedSize = Math.min(record.remindedSize, size);
-    return null;
-  }
-  record.remindedAt = at;
-  record.remindedSize = size;
-  return size > LOOP_HARD ? loopHardReminder(size) : loopSoftReminder(size);
-}
-
-/** A soft reminder for SIZE, or null inside the repeat; updates the record's size mark. */
-function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
-  if (record.remindedSize !== undefined && size < record.remindedSize + SOFT_REPEAT) {
-    // Shrunk since the last reminder: the next one counts from here.
-    record.remindedSize = Math.min(record.remindedSize, size);
-    return false;
-  }
-  record.remindedAt = at;
-  record.remindedSize = size;
-  return true;
-}
+/**
+ * Why the hook speaks: `kind` the step (`soft`, `urgent`, `hard`, or `nudge`, the
+ * dispatcher's second notice), `to` whose words, `size` the size, `limit` the limit passed
+ * (a backlog or inbox nudge's: the urgent one when past it, else the soft one) and `hard` the
+ * hard limit its words name (none for a backlog or inbox session).
+ * @typedef {{ kind: "soft" | "urgent" | "hard" | "nudge", to: "loop" | "orchestrator" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator", size: number, limit: number, hard: number | null }} Reason
+ */
 
 /**
  * What the hook does with a new size. Pure. `limit` is the soft limit, `urgent` the urgent
@@ -498,18 +477,89 @@ function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** 
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `swap`: the account swap this session must hear of (its `at`, the hand-off line), or
  *   null; its line leads the message once, until another swap's `at`
- * @returns {{ record: any, message: string | null }}
+ * @returns {{ record: any, reason: Reason | null, message: string | null }}
  */
 export function hookDecision(
   current,
   /** @type {Parameters<typeof sizeDecision>[1] & { swap?: { at: string, line: string | (() => string) } | null }} */ facts,
 ) {
-  const d = sizeDecision(current, facts);
+  const { record, reason } = sizeDecision(current, facts);
+  const message = reasonMessage(reason, facts);
   const swap = facts.loop ? null : facts.swap;
-  if (!swap || d.record.swapToldAt === swap.at) return d;
-  d.record.swapToldAt = swap.at;
+  if (!swap || record.swapToldAt === swap.at) return { record, reason, message };
+  record.swapToldAt = swap.at;
   const line = typeof swap.line === "function" ? swap.line() : swap.line;
-  return { record: d.record, message: [line, d.message].filter(Boolean).join("\n\n") };
+  return { record, reason, message: [line, message].filter(Boolean).join("\n\n") };
+}
+
+/**
+ * A reason's words, or null for none. A planner's store flag is read only here.
+ * @param {Reason | null} reason @param {Parameters<typeof sizeDecision>[1]} facts
+ */
+function reasonMessage(reason, { limit: soft, urgent, inbox = "", side = "", plan = null }) {
+  if (!reason) return null;
+  const { kind, to, size, limit } = reason;
+  const hard = /** @type {number} */ (reason.hard);
+  if (to === "loop") return kind === "hard" ? loopHardReminder(size) : loopSoftReminder(size);
+  if (to === "backlog" || to === "inbox") {
+    if (kind === "nudge") return backlogNudge(size, soft, urgent, inbox);
+    return kind === "urgent"
+      ? backlogUrgentReminder(size, limit, inbox)
+      : backlogReminder(size, limit, inbox);
+  }
+  if (to === "tender")
+    return kind === "soft" ? tenderSoftReminder(size, limit, hard) : tenderReminder(size, hard);
+  if (to === "side")
+    return kind === "soft" ? sideSoftReminder(size, limit, hard, side) : sideReminder(size, hard, side);
+  if (to === "coordinator") {
+    if (kind === "soft") return coordinatorSoftReminder(size, limit, hard);
+    return kind === "urgent" ? coordinatorUrgentReminder(size, limit, hard) : coordinatorReminder(size, hard);
+  }
+  if (to === "planner" && plan) {
+    const store = plan.store?.() ?? false;
+    if (kind === "soft") return plannerSoftReminder(size, limit, hard, plan.topic, store);
+    if (kind === "urgent") return plannerUrgentReminder(size, limit, hard, plan.topic, store);
+    return plannerReminder(size, hard, plan.topic, store);
+  }
+  if (kind === "soft") return orchestratorSoftReminder(size, limit, hard);
+  if (kind === "urgent") return orchestratorUrgentReminder(size, limit, hard);
+  return kind === "nudge" ? orchestratorNudge(size, hard) : orchestratorReminder(size, hard);
+}
+
+/** A subagent's reason for its size, or null; updates its record. */
+function loopReason(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+  if (size <= LOOP_SOFT) {
+    for (const k of ["firstOverAt", "remindedAt", "remindedSize"]) delete record[k];
+    return null;
+  }
+  record.firstOverAt ??= at;
+  if (size <= LOOP_HARD && record.remindedSize !== undefined && size < record.remindedSize + LOOP_REPEAT) {
+    // Shrunk between the limits: the next reminder counts from here.
+    record.remindedSize = Math.min(record.remindedSize, size);
+    return null;
+  }
+  record.remindedAt = at;
+  record.remindedSize = size;
+  const over = size > LOOP_HARD;
+  return /** @type {Reason} */ ({
+    kind: over ? "hard" : "soft",
+    to: "loop",
+    size,
+    limit: over ? LOOP_HARD : LOOP_SOFT,
+    hard: LOOP_HARD,
+  });
+}
+
+/** A soft reminder for SIZE, or null inside the repeat; updates the record's size mark. */
+function softMessage(/** @type {any} */ record, /** @type {number} */ size, /** @type {string} */ at) {
+  if (record.remindedSize !== undefined && size < record.remindedSize + SOFT_REPEAT) {
+    // Shrunk since the last reminder: the next one counts from here.
+    record.remindedSize = Math.min(record.remindedSize, size);
+    return false;
+  }
+  record.remindedAt = at;
+  record.remindedSize = size;
+  return true;
 }
 
 /**
@@ -517,7 +567,7 @@ export function hookDecision(
  * @param {any} current
  * @param {{ pid: number, size: number, now: number, limit: number, urgent?: number, hard?: number, remindMs: number,
  *   loop?: boolean, backlog?: boolean, inbox?: string, tender?: boolean, coordinator?: boolean, side?: string, plan?: { topic: string, store?: () => boolean } | null }} facts
- * @returns {{ record: any, message: string | null }}
+ * @returns {{ record: any, reason: Reason | null }}
  */
 function sizeDecision(
   current,
@@ -541,7 +591,8 @@ function sizeDecision(
   const at = new Date(now).toISOString();
   const record = { ...(current?.pid === pid ? current : {}), pid, size, readAt: at };
   if (record.keep && !(Date.parse(record.keep.until) > now)) delete record.keep;
-  if (loop) return { record, message: loopMessage(record, size, at) };
+  if (loop) return { record, reason: loopReason(record, size, at) };
+  const quiet = { record, reason: null };
   if (size <= limit) {
     for (const k of [
       "firstOverAt",
@@ -553,10 +604,28 @@ function sizeDecision(
       "nudgeDeliveredAt",
     ])
       delete record[k];
-    return { record, message: null };
+    return quiet;
   }
   // A backlog or inbox session: no hard limit of its own; it asks the user.
   const asks = backlog || Boolean(inbox);
+  /** @type {Reason["to"]} */
+  const to = asks
+    ? inbox
+      ? "inbox"
+      : "backlog"
+    : tender
+      ? "tender"
+      : side
+        ? "side"
+        : coordinator
+          ? "coordinator"
+          : plan
+            ? "planner"
+            : "orchestrator";
+  const say = (/** @type {Reason["kind"]} */ kind, /** @type {number} */ passed) => ({
+    record,
+    reason: /** @type {Reason} */ ({ kind, to, size, limit: passed, hard: asks ? null : hard }),
+  });
   record.firstOverAt ??= at;
   // The dispatcher's follow-up watches the hard limit, for a backlog or inbox session too.
   const overHard = size > Math.max(hard, limit);
@@ -566,58 +635,26 @@ function sizeDecision(
   const overUrgent = !tender && !side && urgent !== undefined && size > urgent;
   if (overUrgent) record.urgentOverAt ??= at;
   else delete record.urgentOverAt;
-  if (record.keep) return { record, message: null };
+  if (record.keep) return quiet;
   if (record.nudgeAt && !record.nudgeDeliveredAt) {
     record.nudgeDeliveredAt = at;
     record.remindedAt = at;
-    if (asks) return { record, message: backlogNudge(size, limit, overUrgent ? urgent : undefined, inbox) };
-    if (tender) return { record, message: tenderReminder(size, hard) };
-    if (side) return { record, message: sideReminder(size, hard, side) };
-    if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-    if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
-    return { record, message: orchestratorNudge(size, hard) };
+    return say("nudge", asks ? (overUrgent ? /** @type {number} */ (urgent) : limit) : hard);
   }
   // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
   // own): at the crossing, then every remindMs.
   if (overUrgent && (asks || !overHard)) {
     const crossed = record.urgentOverAt === at;
-    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
-      return { record, message: null };
+    if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;
     record.remindedAt = at;
-    const u = /** @type {number} */ (urgent);
-    if (asks) return { record, message: backlogUrgentReminder(size, u, inbox) };
-    if (coordinator) return { record, message: coordinatorUrgentReminder(size, u, hard) };
-    if (plan)
-      return { record, message: plannerUrgentReminder(size, u, hard, plan.topic, plan.store?.() ?? false) };
-    return { record, message: orchestratorUrgentReminder(size, u, hard) };
+    return say("urgent", /** @type {number} */ (urgent));
   }
-  if (asks)
-    return { record, message: softMessage(record, size, at) ? backlogReminder(size, limit, inbox) : null };
-  if (!overHard)
-    return {
-      record,
-      message: !softMessage(record, size, at)
-        ? null
-        : tender
-          ? tenderSoftReminder(size, limit, hard)
-          : side
-            ? sideSoftReminder(size, limit, hard, side)
-            : coordinator
-              ? coordinatorSoftReminder(size, limit, hard)
-              : plan
-                ? plannerSoftReminder(size, limit, hard, plan.topic, plan.store?.() ?? false)
-                : orchestratorSoftReminder(size, limit, hard),
-    };
+  if (asks || !overHard) return softMessage(record, size, at) ? say("soft", limit) : quiet;
   // Past hard: at the crossing, then every remindMs.
   const crossed = record.hardOverAt === at;
-  if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs)
-    return { record, message: null };
+  if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;
   record.remindedAt = at;
-  if (tender) return { record, message: tenderReminder(size, hard) };
-  if (side) return { record, message: sideReminder(size, hard, side) };
-  if (coordinator) return { record, message: coordinatorReminder(size, hard) };
-  if (plan) return { record, message: plannerReminder(size, hard, plan.topic, plan.store?.() ?? false) };
-  return { record, message: orchestratorReminder(size, hard) };
+  return say("hard", hard);
 }
 
 const readJson = (/** @type {string} */ file) => {
@@ -768,9 +805,9 @@ function localWaitOf(main, env) {
  * @param {number} [now] @param {Buffer | null} [key] the console key (readConsoleKey's)
  */
 export function messagesNote(list, more, now = Date.now(), key = null, isWait = noWait, done = false) {
-  const waits = list.filter((m) => isWait(m));
-  const user = list.filter((m) => !isWait(m) && speakerOf(m, key) === "user");
-  const peers = list.filter((m) => !isWait(m) && speakerOf(m, key) !== "user");
+  const { waits, user } = groupsOf(list, key, isWait, false);
+  // A claim is listed among the peers' advice, marked so, in the list's order.
+  const peers = list.filter((m) => !waits.includes(m) && !user.includes(m));
   const userLines = user.map(
     (m) => `- ${m.id} from the user (console), ${age(m.sentAt, now)} ago: ${m.text}`,
   );
@@ -807,6 +844,49 @@ export function messagesNote(list, more, now = Date.now(), key = null, isWait = 
   ].join("\n");
 }
 
+/**
+ * The headings a note puts LIST's messages under: `user` (a console message that verifies
+ * under KEY), `waits` (a local wait's), `claims` (an unverified console claim; for a
+ * session's note, also any other mail naming no project) and `peers` (another project's or
+ * session's). SESSION: sessionNote's split, else messagesNote's. Pure.
+ * @param {any[]} list @param {Buffer | null} key @param {(m: any) => boolean} isWait @param {boolean} session
+ */
+function groupsOf(list, key, isWait, session) {
+  /** @type {{ user: any[], waits: any[], claims: any[], peers: any[] }} */
+  const g = { user: [], waits: [], claims: [], peers: [] };
+  for (const m of list) {
+    if (isWait(m)) g.waits.push(m);
+    else if (session && isPeerMail(m)) g.peers.push(m);
+    else {
+      const speaker = speakerOf(m, key);
+      if (speaker === "user") g.user.push(m);
+      else if (speaker === "claim" || session) g.claims.push(m);
+      else g.peers.push(m);
+    }
+  }
+  return g;
+}
+
+/**
+ * What a note (messagesNote, or sessionNote with SESSION) tells of LIST: each heading's
+ * message ids, the peers' whose signature was checked at pickup (`checked`, a session's
+ * note only) and how many more wait. Pure; the hook's turn returns it (hookTurn `toldMail`).
+ * @param {any[]} list @param {number} more @param {Buffer | null} [key]
+ * @param {(m: any) => boolean} [isWait] @param {boolean} [session]
+ */
+export function noteGroups(list, more, key = null, isWait = noWait, session = false) {
+  const g = groupsOf(list, key, isWait, session);
+  const ids = (/** @type {any[]} */ ms) => ms.map((m) => m.id);
+  return {
+    user: ids(g.user),
+    waits: ids(g.waits),
+    claims: ids(g.claims),
+    peers: ids(g.peers),
+    checked: session ? ids(g.peers.filter((m) => m.verified === true)) : [],
+    more: Math.max(0, more),
+  };
+}
+
 /** How a session answers a peer's message (message.mjs reply): linked to it, the original done once sent. */
 const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
@@ -819,11 +899,7 @@ const replyLine = () =>
  * @param {number} more how many more wait @param {number} [now] @param {Buffer | null} [key]
  */
 export function sessionNote(list, more, now = Date.now(), key = null, isWait = noWait) {
-  const waits = list.filter((m) => isWait(m));
-  const peers = list.filter((m) => !isWait(m) && isPeerMail(m));
-  const rest = list.filter((m) => !isWait(m) && !isPeerMail(m));
-  const user = rest.filter((m) => speakerOf(m, key) === "user");
-  const claims = rest.filter((m) => speakerOf(m, key) !== "user");
+  const { waits, user, claims, peers } = groupsOf(list, key, isWait, true);
   const consoleMail = waits.length + user.length + claims.length > 0;
   return [
     ...(user.length
@@ -1000,7 +1076,7 @@ function ownSessionMessages(
   }
 }
 
-/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have), or null. */
+/** Stamp the messages delivered and shown to WHO (markShown; and done, for a session's own or the backlog's folder); the note for those this call stamped (another reader may have) and what it tells (noteGroups), or null. */
 function deliverMessages(
   /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
@@ -1018,7 +1094,9 @@ function deliverMessages(
     );
     const list = mail.list.filter((m) => stamped.has(m.id));
     if (!list.length) return null;
-    if (!mail.session && !mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait);
+    const groups = noteGroups(list, mail.more, mail.key, mail.isWait, Boolean(mail.session));
+    if (!mail.session && !mail.done)
+      return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait), groups };
     for (const m of list) {
       try {
         markDone(mail.dir, m.id, now);
@@ -1026,8 +1104,8 @@ function deliverMessages(
         /* another reader finished it */
       }
     }
-    if (mail.done) return messagesNote(list, mail.more, now, mail.key, mail.isWait, true);
-    return sessionNote(list, mail.more, now, mail.key, mail.isWait);
+    if (mail.done) return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait, true), groups };
+    return { note: sessionNote(list, mail.more, now, mail.key, mail.isWait), groups };
   } catch {
     return null;
   }
@@ -1037,16 +1115,29 @@ function deliverMessages(
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+  return hookTurn(raw, env, now).output;
+}
+
+/**
+ * The hook's turn: its `output` (runHook's), `told` the size step's reason when it spoke
+ * of the size (hookDecision's; for a subagent's call, the subagent's), else null, and
+ * `toldMail` what its note told (noteGroups), else null. Nothing of the choice is kept
+ * in the session's record. Throws on anything unreadable.
+ * @param {string} raw @param {NodeJS.ProcessEnv} [env] @param {number} [now]
+ * @returns {{ output: string, told: Reason | null, toldMail: ReturnType<typeof noteGroups> | null }}
+ */
+export function hookTurn(raw, env = process.env, now = Date.now()) {
+  const quiet = { output: "", told: null, toldMail: null };
   const denied = killDenial(raw);
-  if (denied) return denied;
+  if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
-  if (!name || !sessions) return "";
+  if (!name || !sessions) return quiet;
   const session = readRecord(sessions, name);
-  if (!session) return "";
+  if (!session) return quiet;
   const input = JSON.parse(raw);
   const pid = sessionPidFor(env, session, input);
-  if (!pid) return "";
+  if (!pid) return quiet;
   try {
     recordHeartbeat(input, env, now, session);
   } catch {
@@ -1065,29 +1156,33 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
   }
   // Only a finished call is sized; the other events are the heartbeat's alone.
   const c = claudeInput(input);
-  if (!c) return "";
-  if (c.event !== null && c.event !== "PostToolUse") return "";
+  if (!c) return quiet;
+  if (c.event !== null && c.event !== "PostToolUse") return quiet;
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
   const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who);
-  /** @type {string | null} */
-  let reminder = null;
+  /** @type {{ message: string | null, reason: Reason | null }} */
+  let size = { message: null, reason: null };
   try {
-    reminder = sizeReminder(input, c, session, name, pid, sessions, env, now);
+    size = sizeReminder(input, c, session, name, pid, sessions, env, now);
   } catch (e) {
     if (!mail) throw e;
   }
-  const additionalContext = [reminder, deliverMessages(mail, now, who)].filter(Boolean).join("\n\n");
-  if (!additionalContext) return "";
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+  const note = deliverMessages(mail, now, who);
+  const choice = { told: size.reason, toldMail: note?.groups ?? null };
+  const additionalContext = [size.message, note?.note].filter(Boolean).join("\n\n");
+  if (!additionalContext) return { ...choice, output: "" };
+  const output = JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } });
+  return { ...choice, output };
 }
 
 /**
  * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
  * or "" (RISA-2850). The guard runs as its own process: a module backlog.mjs reaches
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails
- * allows the call and says so on stderr.
+ * allows the call and says so on stderr, which context-link.sh shows the session as
+ * the hook's systemMessage (RISA-2928).
  * @param {string} raw
  */
 function killDenial(raw) {
@@ -1128,7 +1223,10 @@ function killDenial(raw) {
   });
 }
 
-/** The size step: the reminder for this call, or null. */
+/**
+ * The size step: the reminder for this call and its reason, each null when quiet.
+ * @returns {{ message: string | null, reason: Reason | null }}
+ */
 function sizeReminder(
   /** @type {any} */ input,
   /** @type {any} */ c,
@@ -1147,19 +1245,19 @@ function sizeReminder(
   const coordinator = session.kind === "coordinator";
   // A side agent's job id: its session's name, side-<id>.
   const side = session.kind === "side" ? name.replace(/^side-/, "") : "";
-  if (loop && (backlog || inbox || tender || coordinator)) return null;
+  if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
   const planTopic = session.topic || name.replace(/^plan-/, "");
   const plan = session.kind === "plan" ? { topic: planTopic, store: () => storeTopic(planTopic, env) } : null;
   const transcript = loop ? agentTranscript(input) : c.transcript;
-  if (typeof transcript !== "string") return null;
+  if (typeof transcript !== "string") return { message: null, reason: null };
   const size = readSize(transcript, { agent: loop });
-  if (size === null) return null;
+  if (size === null) return { message: null, reason: null };
   const swap = loop ? null : swapNotice(session, name, sessions, env, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
   const limits = limitsFor(session.kind, { env });
-  /** @type {string | null} */
-  let message = null;
+  /** @type {{ message: string | null, reason: Reason | null }} */
+  let said = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.
     if (!loop && current && current.pid !== pid)
@@ -1182,10 +1280,10 @@ function sizeReminder(
       plan,
       swap,
     });
-    message = d.message;
+    said = { message: d.message, reason: d.reason };
     return d.record;
   });
-  return message;
+  return said;
 }
 
 /**

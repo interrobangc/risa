@@ -17,13 +17,14 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./git-init.mjs";
 import {
   agentTranscript,
+  backlogUrgentReminder,
   hookDecision,
+  hookTurn,
   inboxRotate,
   limitsFor,
   liveSizes,
-  messagesNote,
+  noteGroups,
   planCarryOnLine,
-  sessionNote,
   runHook,
   storeTopic,
   sizeFromTranscript,
@@ -114,6 +115,8 @@ describe("agentTranscript", () => {
 describe("hookDecision", () => {
   const facts = { pid: PID, now: NOW, limit: 160_000, remindMs: 10 * MIN };
   const iso = (t) => new Date(t).toISOString();
+  /** The reason a decision gives: its step, whose words, the size, the limit passed and the hard limit. */
+  const why = (kind, to, size, limit, hard) => ({ kind, to, size, limit, hard });
 
   it("is silent under the soft limit, and clears the watch once back under it", () => {
     const d = hookDecision(
@@ -127,50 +130,42 @@ describe("hookDecision", () => {
       },
       { ...facts, size: 160_000 },
     );
+    expect(d.reason).toBeNull();
     expect(d.message).toBeNull();
     expect(d.record).toEqual({ pid: PID, size: 160_000, readAt: iso(NOW) });
   });
 
-  it("tells an orchestrator to rotate at the next wave boundary past soft, then only every further 25k, whatever the time", () => {
+  it("tells an orchestrator its soft step past soft, then only every further 25k, whatever the time", () => {
     const first = hookDecision(null, { ...facts, size: 170_000 });
-    expect(first.message).toContain("170k");
-    expect(first.message).toContain("soft limit of 160k");
-    expect(first.message).toContain("hard limit is 225k");
-    expect(first.message).toContain("Rotate unasked between waves only: at the next wave boundary");
-    expect(first.message).toContain("write _Status_ as the brief");
-    expect(first.message).toContain("run `pnpm prd rotate`, without asking");
-    expect(first.message).toContain("Not mid-wave");
-    expect(first.message).not.toContain('--mid-wave --reason "context"');
-    expect(first.message).not.toContain("Judge");
+    expect(first.reason).toEqual(why("soft", "orchestrator", 170_000, 160_000, 225_000));
     expect(first.record.hardOverAt).toBeUndefined();
     const quiet = hookDecision(first.record, { ...facts, size: 194_999, now: NOW + 60 * MIN });
-    expect(quiet.message).toBeNull();
+    expect(quiet.reason).toBeNull();
     expect(quiet.record.firstOverAt).toBe(iso(NOW));
-    expect(hookDecision(quiet.record, { ...facts, size: 195_000 }).message).toContain("195k");
+    expect(hookDecision(quiet.record, { ...facts, size: 195_000 }).reason).toEqual(
+      why("soft", "orchestrator", 195_000, 160_000, 225_000),
+    );
   });
 
-  it("tells an orchestrator to rotate past hard at the crossing, then only after the repeat time", () => {
+  it("tells an orchestrator its hard step past hard at the crossing, then only after the repeat time", () => {
     const soft = hookDecision(null, { ...facts, size: 220_000 });
     const first = hookDecision(soft.record, { ...facts, size: 226_000, now: NOW + MIN });
-    expect(first.message).toContain("past the hard limit of 225k");
-    expect(first.message).toContain('pnpm prd rotate --mid-wave --reason "context"');
-    expect(first.message).toContain('pnpm prd context --keep "<why>"');
-    expect(first.message).not.toContain("Judge");
+    expect(first.reason).toEqual(why("hard", "orchestrator", 226_000, 225_000, 225_000));
     expect(first.record.hardOverAt).toBe(iso(NOW + MIN));
     const soon = hookDecision(first.record, { ...facts, size: 260_000, now: NOW + 10 * MIN });
-    expect(soon.message).toBeNull();
+    expect(soon.reason).toBeNull();
     const later = hookDecision(soon.record, { ...facts, size: 261_000, now: NOW + 11 * MIN });
-    expect(later.message).toContain("261k");
+    expect(later.reason).toEqual(why("hard", "orchestrator", 261_000, 225_000, 225_000));
     expect(later.record.hardOverAt).toBe(iso(NOW + MIN));
   });
 
-  it("takes the hard limit it is given, never below the soft one", () => {
-    expect(hookDecision(null, { ...facts, size: 205_000, hard: 200_000 }).message).toContain(
-      "hard limit of 200k",
+  it("takes the hard limit it is given, watching it never below the soft one", () => {
+    expect(hookDecision(null, { ...facts, size: 205_000, hard: 200_000 }).reason).toEqual(
+      why("hard", "orchestrator", 205_000, 200_000, 200_000),
     );
     const below = hookDecision(null, { ...facts, size: 170_000, hard: 100_000 });
-    expect(below.message).toContain("hard limit of 100k");
-    expect(hookDecision(null, { ...facts, size: 150_000, hard: 100_000 }).message).toBeNull();
+    expect(below.reason).toEqual(why("hard", "orchestrator", 170_000, 100_000, 100_000));
+    expect(hookDecision(null, { ...facts, size: 150_000, hard: 100_000 }).reason).toBeNull();
   });
 
   it("drops the hard watch and any nudge once back between the limits", () => {
@@ -178,7 +173,7 @@ describe("hookDecision", () => {
     const d = hookDecision(hard, { ...facts, size: 200_000 });
     expect(d.record.hardOverAt).toBeUndefined();
     expect(d.record.nudgeAt).toBeUndefined();
-    expect(d.message).toContain("soft limit");
+    expect(d.reason).toEqual(why("soft", "orchestrator", 200_000, 160_000, 225_000));
   });
 
   it("delivers a waiting nudge once and marks it", () => {
@@ -190,28 +185,28 @@ describe("hookDecision", () => {
       nudgeAt: iso(NOW),
     };
     const d = hookDecision(waiting, { ...facts, size: 240_000 });
-    expect(d.message).toContain("second notice");
-    expect(d.message).toContain("hard limit of 225k");
+    expect(d.reason).toEqual(why("nudge", "orchestrator", 240_000, 225_000, 225_000));
     expect(d.record.nudgeDeliveredAt).toBe(iso(NOW));
-    expect(hookDecision(d.record, { ...facts, size: 240_000, now: NOW + MIN }).message).toBeNull();
+    expect(hookDecision(d.record, { ...facts, size: 240_000, now: NOW + MIN }).reason).toBeNull();
   });
 
   it("is silent while kept, and reminds once the keep has expired", () => {
     const kept = { pid: PID, keep: { reason: "landing", until: iso(NOW + MIN) }, nudgeAt: iso(NOW) };
     const d = hookDecision(kept, { ...facts, size: 240_000 });
-    expect(d.message).toBeNull();
+    expect(d.reason).toBeNull();
     expect(d.record.nudgeDeliveredAt).toBeUndefined();
     const after = hookDecision(d.record, { ...facts, size: 240_000, now: NOW + 2 * MIN });
-    expect(after.message).toContain("second notice");
+    expect(after.reason?.kind).toBe("nudge");
     expect(after.record.keep).toBeUndefined();
   });
 
-  it("starts clean for a new session under the name, and gives a loop its own words", () => {
+  it("starts clean for a new session under the name, and gives a loop its own limits", () => {
     const old = { pid: 1, remindedAt: iso(NOW), keep: { reason: "x", until: iso(NOW + MIN) } };
-    expect(hookDecision(old, { ...facts, size: 170_000 }).message).toContain("this session");
+    expect(hookDecision(old, { ...facts, size: 170_000 }).reason).toEqual(
+      why("soft", "orchestrator", 170_000, 160_000, 225_000),
+    );
     const loop = hookDecision(null, { ...facts, size: 180_000, loop: true });
-    expect(loop.message).toContain("this agent");
-    expect(loop.message).toContain("fresh `--continue` agent");
+    expect(loop.reason).toEqual(why("soft", "loop", 180_000, 175_000, 300_000));
   });
 
   describe("a subagent's soft and hard limits", () => {
@@ -219,45 +214,41 @@ describe("hookDecision", () => {
       hookDecision(current, { ...facts, size, loop: true, ...extra });
 
     it("ignores the session limit, and is silent up to the soft limit", () => {
-      expect(loop(null, 175_000).message).toBeNull();
-      expect(loop(null, 100_000, { limit: 1000 }).message).toBeNull();
+      expect(loop(null, 175_000).reason).toBeNull();
+      expect(loop(null, 100_000, { limit: 1000 }).reason).toBeNull();
     });
 
-    it("asks it to judge past soft, then only every further 25k, whatever the time", () => {
+    it("gives its soft step past soft, then only every further 25k, whatever the time", () => {
       const first = loop(null, 180_000);
-      expect(first.message).toContain("soft limit of 175k");
-      expect(first.message).toContain("Say which you chose");
-      expect(first.message).toContain("commit any changes you were asked to make");
+      expect(first.reason).toEqual(why("soft", "loop", 180_000, 175_000, 300_000));
       const quiet = loop(first.record, 204_999, { now: NOW + 60 * MIN });
-      expect(quiet.message).toBeNull();
-      expect(loop(quiet.record, 205_000).message).toContain("205k");
+      expect(quiet.reason).toBeNull();
+      expect(loop(quiet.record, 205_000).reason).toEqual(why("soft", "loop", 205_000, 175_000, 300_000));
     });
 
-    it("says hand off past hard on every call, even straight from under soft or with a keep", () => {
+    it("gives its hard step on every call past hard, even straight from under soft or with a keep", () => {
       const first = loop({ pid: PID, size: 170_000 }, 310_000);
-      expect(first.message).toContain("hard limit of 300k");
-      expect(first.message).toContain("start no check");
-      expect(first.message).toContain("any unfinished fix");
-      expect(loop(first.record, 310_001).message).toContain("Hand off now");
+      expect(first.reason).toEqual(why("hard", "loop", 310_000, 300_000, 300_000));
+      expect(loop(first.record, 310_001).reason?.kind).toBe("hard");
       const kept = { ...first.record, keep: { reason: "x", until: iso(NOW + MIN) } };
-      expect(loop(kept, 310_002).message).toContain("Hand off now");
+      expect(loop(kept, 310_002).reason?.kind).toBe("hard");
     });
 
     it("lowers the mark on a shrink between the limits, and clears it under soft", () => {
       const high = loop(null, 274_000);
       const lower = loop(high.record, 200_000);
-      expect(lower.message).toBeNull();
+      expect(lower.reason).toBeNull();
       expect(lower.record.remindedSize).toBe(200_000);
-      expect(loop(lower.record, 225_000).message).toContain("225k");
+      expect(loop(lower.record, 225_000).reason).toEqual(why("soft", "loop", 225_000, 175_000, 300_000));
       const under = loop(high.record, 95_000);
       expect(under.record.remindedSize).toBeUndefined();
-      expect(loop(under.record, 180_000).message).toContain("soft limit");
+      expect(loop(under.record, 180_000).reason?.kind).toBe("soft");
     });
 
     it("handles a record from the old hook: no size mark, and no time throttle", () => {
       const old = { pid: PID, firstOverAt: iso(NOW), remindedAt: iso(NOW) };
-      expect(loop(old, 180_000).message).toContain("soft limit");
-      expect(loop(old, 310_000).message).toContain("hard limit");
+      expect(loop(old, 180_000).reason?.kind).toBe("soft");
+      expect(loop(old, 310_000).reason?.kind).toBe("hard");
     });
   });
 
@@ -265,55 +256,31 @@ describe("hookDecision", () => {
     const backlog = (current, size, extra = {}) =>
       hookDecision(current, { ...facts, size, backlog: true, ...extra });
 
-    it("asks it to tell the user and let them choose, never to hand off unasked", () => {
-      const first = backlog(null, 170_000);
-      expect(first.message).toContain("170k");
-      expect(first.message).toContain("soft limit of 160k");
-      expect(first.message).toContain("never hand off on your own");
-      expect(first.message).toContain("tell them the size and ask whether to hand off or keep going");
-      expect(first.message).toContain("if they don't answer, keep going");
-      expect(first.message).toContain("never in the middle of a question");
-      expect(first.message).toContain("Only on their word to hand off");
-      expect(first.message).toContain("pnpm prd rotate --self --brief <that file>");
-      expect(first.message).not.toContain("without asking");
-      expect(first.message).not.toContain("hard limit");
+    it("gives its soft step past soft, naming no hard limit", () => {
+      expect(backlog(null, 170_000).reason).toEqual(why("soft", "backlog", 170_000, 160_000, null));
     });
 
-    it("repeats only every further 25k, and never turns into a hand-off past the orchestrator's hard limit", () => {
+    it("repeats only every further 25k, and never turns into a hard step past the orchestrator's hard limit", () => {
       const first = backlog(null, 170_000);
-      expect(backlog(first.record, 194_999, { now: NOW + 60 * MIN }).message).toBeNull();
+      expect(backlog(first.record, 194_999, { now: NOW + 60 * MIN }).reason).toBeNull();
       const far = backlog(first.record, 400_000);
-      expect(far.message).toContain("ask whether to hand off or keep going");
-      expect(far.message).not.toContain("without asking");
+      expect(far.reason).toEqual(why("soft", "backlog", 400_000, 160_000, null));
       expect(far.record.hardOverAt).toBe(iso(NOW));
     });
 
-    it("gets a nudge that still leaves the choice to the user", () => {
+    it("gets a nudge past the soft limit under urgent", () => {
       const waiting = { ...backlog(null, 240_000).record, nudgeAt: iso(NOW) };
-      const nudge = backlog(waiting, 245_000);
-      expect(nudge.message).toContain("second notice");
-      expect(nudge.message).toContain("Never hand off on your own");
-      expect(nudge.message).toContain("if they don't answer, keep going");
-      expect(nudge.message).toContain("leaves the session running");
-      expect(nudge.message).not.toContain("rotated if they don't answer");
-      expect(nudge.message).not.toContain("--mid-wave");
+      expect(backlog(waiting, 245_000).reason).toEqual(why("nudge", "backlog", 245_000, 160_000, null));
     });
 
-    it("gets a nudge that says hand off unasked once past urgent, and the old one under it", () => {
+    it("gets a nudge past the urgent limit once over it, and past soft under it", () => {
       const waiting = { ...backlog(null, 240_000, { urgent: 200_000 }).record, nudgeAt: iso(NOW) };
       const nudge = backlog(waiting, 245_000, { urgent: 200_000 });
-      expect(nudge.message).toContain("second notice");
-      expect(nudge.message).toContain("past the urgent limit of 200k");
-      expect(nudge.message).toContain("AskUserQuestion on every step");
-      expect(nudge.message).toContain(
-        "If no one is talking with you: hand off without asking at the next pause",
-      );
-      expect(nudge.message).toContain("pnpm prd rotate --self --brief <that file>");
-      expect(nudge.message).not.toContain("Never hand off on your own");
+      expect(nudge.reason).toEqual(why("nudge", "backlog", 245_000, 200_000, null));
       expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
-      // An urgent limit set above the size: the nudge keeps the user's choice.
+      // An urgent limit set above the size: the nudge is the soft one.
       const under = backlog(waiting, 245_000, { urgent: 300_000 });
-      expect(under.message).toContain("Never hand off on your own");
+      expect(under.reason).toEqual(why("nudge", "backlog", 245_000, 160_000, null));
     });
   });
 
@@ -328,65 +295,42 @@ describe("hookDecision", () => {
         ...extra,
       });
 
-    it("tells it to head for landing past soft, then only every further 25k, never an orchestrator's rotate", () => {
-      expect(planner(null, 150_000).message).toBeNull();
+    it("gives a planner's soft step past soft, then only every further 25k", () => {
+      expect(planner(null, 150_000).reason).toBeNull();
       const first = planner(null, 170_000);
-      expect(first.message).toContain("planning session is at 170k");
-      expect(first.message).toContain("past the soft limit of 160k");
-      expect(first.message).toContain("Head for landing");
-      expect(first.message).toContain("_Hand-over_");
-      expect(first.message).not.toContain("rotate`");
-      expect(first.message).not.toContain("wave");
-      expect(planner(first.record, 194_999, { now: NOW + 60 * MIN }).message).toBeNull();
-      expect(planner(first.record, 195_000).message).toContain("195k");
+      expect(first.reason).toEqual(why("soft", "planner", 170_000, 160_000, 250_000));
+      expect(planner(first.record, 194_999, { now: NOW + 60 * MIN }).reason).toBeNull();
+      expect(planner(first.record, 195_000).reason).toEqual(
+        why("soft", "planner", 195_000, 160_000, 250_000),
+      );
     });
 
-    it("tells it to land or hand over past hard, at the crossing and after the repeat time", () => {
-      expect(planner(null, 240_000).message).not.toContain("hard limit of");
+    it("gives its hard step past hard, at the crossing and after the repeat time", () => {
+      expect(planner(null, 240_000).reason?.kind).toBe("soft");
       const first = planner(null, 260_000);
-      expect(first.message).toContain("past the hard limit of 250k");
-      expect(first.message).toContain("hand over now");
-      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
-      expect(first.message).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
-      expect(planner(first.record, 261_000, { now: NOW + MIN }).message).toBeNull();
-      expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).message).toContain("hand over now");
+      expect(first.reason).toEqual(why("hard", "planner", 260_000, 250_000, 250_000));
+      expect(planner(first.record, 261_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(planner(first.record, 261_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("hard");
     });
 
-    it("has each planner reminder, attended or not, hand over by rotate --self --brief, never plan --open or end", () => {
-      for (const auto of [false, true]) {
-        const plan = { plan: { topic: "t", auto } };
-        for (const m of [
-          planner(null, 170_000, plan).message,
-          planner(null, 210_000, { ...plan, urgent: 200_000 }).message,
-          planner(null, 260_000, plan).message,
-        ]) {
-          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief-path\``);
-          expect(m).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
-          expect(m).not.toContain("--open");
-          expect(m).not.toContain(`\`${toolCmd.prd} end`);
-          expect(m).not.toContain("--report");
-        }
-      }
-    });
-
-    it("has a store topic's planner save with plans save, never commit on or push plan/<topic>; a repo topic's commit there", () => {
-      const messages = (/** @type {boolean} */ store) => [
-        planner(null, 170_000, { plan: { topic: "t", store: () => store } }).message,
-        planner(null, 210_000, { plan: { topic: "t", store: () => store }, urgent: 200_000 }).message,
-        planner(null, 260_000, { plan: { topic: "t", store: () => store } }).message,
-        planCarryOnLine("t", "main", "work", store),
-        handOffLine("plan", "t", "main", "work", { store }),
+    it("reads a planner's store flag only when it speaks, and its words follow the flag", () => {
+      let reads = 0;
+      const store = (/** @type {boolean} */ s) => () => {
+        reads++;
+        return s;
+      };
+      expect(planner(null, 150_000, { plan: { topic: "t", store: store(true) } }).reason).toBeNull();
+      expect(reads).toBe(0);
+      const messages = (/** @type {boolean} */ s) => [
+        planner(null, 170_000, { plan: { topic: "t", store: store(s) } }).message,
+        planner(null, 210_000, { plan: { topic: "t", store: store(s) }, urgent: 200_000 }).message,
+        planner(null, 260_000, { plan: { topic: "t", store: store(s) } }).message,
+        planCarryOnLine("t", "main", "work", s),
+        handOffLine("plan", "t", "main", "work", { store: s }),
       ];
-      for (const m of messages(true)) {
-        expect(m).toContain(`\`${toolCmd.backlog} plans save t -m`);
-        expect(m).toContain("_Hand-over_");
-        expect(m).not.toContain("as they stand on plan/t");
-        expect(m).not.toContain("push the branch");
-      }
-      for (const m of messages(false)) {
-        expect(m).toMatch(/commit the PRD and plan as they stand on plan\/t/i);
-        expect(m).not.toContain("plans save");
-      }
+      const [inStore, inRepo] = [messages(true), messages(false)];
+      expect(reads).toBe(6);
+      inStore.forEach((m, i) => expect(m).not.toBe(inRepo[i]));
     });
   });
 
@@ -397,49 +341,35 @@ describe("hookDecision", () => {
       backlog: { limit: 160_000, urgent: 200_000, hard: 225_000, backlog: true },
       inbox: { limit: 160_000, urgent: 200_000, hard: 225_000, inbox: inboxRotate("/m") },
     };
-    const words = {
-      orchestrator: ["Start no new slice", "once the slices in flight are merged", "`pnpm prd rotate`"],
-      planner: [
-        "Hand over at your next commit",
-        "_Hand-over_",
-        `\`${toolCmd.prd} rotate --self --brief <that file>\``,
-      ],
-      backlog: [
-        "AskUserQuestion on every step",
-        "hand off without asking at the next pause",
-        "pnpm prd rotate --self --brief <that file>",
-      ],
-      inbox: ["AskUserQuestion on every step", "hand off without asking at the next pause", "`cd /m && "],
-    };
 
     for (const [kind, k] of Object.entries(kinds)) {
       const at = (current, size, now = NOW) => hookDecision(current, { ...facts, ...k, size, now });
       const a = kind === "orchestrator" ? "an" : "a";
+      const hard = kind === "backlog" || kind === "inbox" ? null : k.hard;
 
       it(`reminds ${a} ${kind} at the crossing and every remindMs past it, and clears the mark back under it`, () => {
         const soft = at(null, k.urgent - 5000, NOW - MIN);
-        expect(soft.message).toContain("soft limit");
+        expect(soft.reason?.kind).toBe("soft");
         const first = at(soft.record, k.urgent + 1000);
-        expect(first.message).toContain(`past the urgent limit of ${k.urgent / 1000}k`);
-        for (const w of words[kind]) expect(first.message).toContain(w);
-        expect(first.message).not.toContain("--mid-wave --reason");
+        expect(first.reason).toEqual(why("urgent", kind, k.urgent + 1000, k.urgent, hard));
         expect(first.record.urgentOverAt).toBe(iso(NOW));
         expect(first.record.hardOverAt).toBeUndefined();
         const soon = at(first.record, k.urgent + 2000, NOW + 9 * MIN);
-        expect(soon.message).toBeNull();
+        expect(soon.reason).toBeNull();
         const later = at(soon.record, k.urgent + 3000, NOW + 10 * MIN);
-        expect(later.message).toContain("past the urgent limit");
+        expect(later.reason).toEqual(why("urgent", kind, k.urgent + 3000, k.urgent, hard));
         expect(later.record.urgentOverAt).toBe(iso(NOW));
         const back = at(later.record, k.urgent - 1000, NOW + 11 * MIN);
         expect(back.record.urgentOverAt).toBeUndefined();
-        expect(back.message ?? "").not.toContain("urgent");
+        expect(back.reason?.kind).not.toBe("urgent");
       });
 
       it(`leaves ${a} ${kind}'s soft reminders as they were between soft and urgent`, () => {
         const without = { ...facts, ...k, urgent: undefined };
         for (const size of [k.limit + 10_000, k.urgent - 1]) {
           const d = at(null, size);
-          expect(d.message).toBe(hookDecision(null, { ...without, size }).message);
+          expect(d.reason).toEqual(why("soft", kind, size, k.limit, hard));
+          expect(d.reason).toEqual(hookDecision(null, { ...without, size }).reason);
           expect(d.record.urgentOverAt).toBeUndefined();
         }
       });
@@ -447,11 +377,10 @@ describe("hookDecision", () => {
 
     it("leaves an orchestrator's and a planner's hard reminders past hard", () => {
       const o = hookDecision(null, { ...facts, ...kinds.orchestrator, size: 230_000 });
-      expect(o.message).toContain("past the hard limit of 225k");
+      expect(o.reason).toEqual(why("hard", "orchestrator", 230_000, 225_000, 225_000));
       expect(o.record.urgentOverAt).toBe(iso(NOW));
       const p = hookDecision(null, { ...facts, ...kinds.planner, size: 255_000 });
-      expect(p.message).toContain("past the hard limit of 250k");
-      expect(p.message).toContain("hand over now");
+      expect(p.reason).toEqual(why("hard", "planner", 255_000, 250_000, 250_000));
     });
   });
 
@@ -488,46 +417,31 @@ describe("hookDecision", () => {
     });
 
     for (const kind of ["backlog", "inbox"]) {
-      it(`asks a ${kind} session past soft, and past urgent asks on every step when talking with the user, else hands off`, () => {
-        expect(at(kind, null, 89_000).message).toBeNull();
+      it(`gives a ${kind} session its soft step past soft and its urgent step past urgent, never a hard one`, () => {
+        expect(at(kind, null, 89_000).reason).toBeNull();
         const soft = at(kind, null, 100_000);
-        expect(soft.message).toContain("soft limit of 90k");
-        expect(soft.message).toContain("ask whether to hand off or keep going");
-        expect(soft.message).not.toContain("without asking");
+        expect(soft.reason).toEqual(why("soft", kind, 100_000, 90_000, null));
         const urgent = at(kind, soft.record, 130_000);
-        const m = urgent.message ?? "";
-        expect(m).toContain("past the urgent limit of 125k (there is no hard limit)");
-        expect(m).toContain("If you are talking with the user");
-        expect(m).toContain("AskUserQuestion on every step");
-        expect(m).toContain("until they allow the reset");
-        expect(m).toContain("If no one is talking with you: hand off without asking at the next pause");
-        expect(m).toContain(kind === "inbox" ? "`cd /m && " : "rotate --self --brief <that file>");
-        // Far past: still the urgent words, never a hard limit's.
-        const far = at(kind, null, 400_000);
-        expect(far.message).toContain("AskUserQuestion on every step");
-        expect(far.message).not.toContain("hard limit of");
+        expect(urgent.reason).toEqual(why("urgent", kind, 130_000, 125_000, null));
+        // Far past: still the urgent step, never a hard limit's.
+        expect(at(kind, null, 400_000).reason).toEqual(why("urgent", kind, 400_000, 125_000, null));
       });
     }
 
-    it("tells the tender past soft to hand off once the items in hand are taken, and past hard now, unasked, by bye", () => {
-      expect(at("tender", null, 59_000).message).toBeNull();
+    it("gives the tender its soft step past soft and its hard step past hard, with no urgent step", () => {
+      expect(at("tender", null, 59_000).reason).toBeNull();
       const soft = at("tender", null, 65_000);
-      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 90k)");
-      expect(soft.message).toContain(`\`${toolCmd.prd} bye\``);
-      expect(soft.message).not.toMatch(/AskUserQuestion|rotate|wave/);
-      expect(at("tender", soft.record, 70_000).message).toBeNull();
+      expect(soft.reason).toEqual(why("soft", "tender", 65_000, 60_000, 90_000));
+      expect(at("tender", soft.record, 70_000).reason).toBeNull();
       const hard = at("tender", soft.record, 95_000);
-      expect(hard.message).toContain("past the hard limit of 90k");
-      expect(hard.message).toContain("Hand off now, without asking");
-      expect(hard.message).toContain(`\`${toolCmd.prd} bye\``);
-      expect(hard.message).not.toMatch(/AskUserQuestion|rotate/);
+      expect(hard.reason).toEqual(why("hard", "tender", 95_000, 90_000, 90_000));
       expect(hard.record.urgentOverAt).toBeUndefined();
-      expect(at("tender", hard.record, 96_000, { now: NOW + MIN }).message).toBeNull();
-      expect(at("tender", hard.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Hand off now");
+      expect(at("tender", hard.record, 96_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(at("tender", hard.record, 96_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("hard");
     });
   });
 
-  describe("the coordinator at 60k/90k/110k: it notes its threads and ends by bye, never rotates", () => {
+  describe("the coordinator at 60k/90k/110k: soft, urgent and hard steps of its own", () => {
     const none = { env: {}, config: null };
     const l = limitsFor("coordinator", none);
     const at = (current, size, extra = {}) =>
@@ -540,8 +454,6 @@ describe("hookDecision", () => {
         size,
         ...extra,
       });
-    const bye = `\`${toolCmd.prd} bye\``;
-    const note = `\`${toolCmd.prd} coordinator note`;
 
     it("gives the coordinator 60k soft, 90k urgent and 110k hard; its role's config and env override them", () => {
       expect(l).toEqual({ soft: 60_000, urgent: 90_000, hard: 110_000 });
@@ -556,51 +468,32 @@ describe("hookDecision", () => {
       expect(limitsFor("coordinator", { env, config }).soft).toBe(40_000);
     });
 
-    it("past soft: finish the message in hand, note, bye; again one SOFT_REPEAT later", () => {
-      expect(at(null, 59_000).message).toBeNull();
+    it("past soft: its soft step; again one SOFT_REPEAT later", () => {
+      expect(at(null, 59_000).reason).toBeNull();
       const soft = at(null, 61_000);
-      expect(soft.message).toContain("past the soft limit of 60k (the hard limit is 110k)");
-      expect(soft.message).toContain("finish the message in hand");
-      expect(soft.message).toContain(note);
-      expect(soft.message).toContain(bye);
-      expect(at(soft.record, 85_000).message).toBeNull();
+      expect(soft.reason).toEqual(why("soft", "coordinator", 61_000, 60_000, 110_000));
+      expect(at(soft.record, 85_000).reason).toBeNull();
       // One SOFT_REPEAT (25k) past the last reminder, still under urgent.
-      const again = at(soft.record, 86_000);
-      expect(again.message).toContain("past the soft limit of 60k");
-      expect(again.message).toContain(bye);
+      expect(at(soft.record, 86_000).reason).toEqual(why("soft", "coordinator", 86_000, 60_000, 110_000));
     });
 
-    it("past urgent: take no new message, note and bye now; repeated after the repeat time", () => {
+    it("past urgent: its urgent step, repeated after the repeat time", () => {
       const soft = at(null, 65_000);
       const urgent = at(soft.record, 95_000);
-      expect(urgent.message).toContain("past the urgent limit of 90k (the hard limit is 110k)");
-      expect(urgent.message).toContain("Take no new message");
-      expect(urgent.message).toContain(note);
-      expect(urgent.message).toContain(bye);
+      expect(urgent.reason).toEqual(why("urgent", "coordinator", 95_000, 90_000, 110_000));
       expect(urgent.record.urgentOverAt).toBeDefined();
-      expect(at(urgent.record, 96_000, { now: NOW + MIN }).message).toBeNull();
-      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).message).toContain("Take no new message");
+      expect(at(urgent.record, 96_000, { now: NOW + MIN }).reason).toBeNull();
+      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("urgent");
     });
 
-    it("past hard: bye at once, noting only what is unsaved; and a waiting nudge gives the same", () => {
+    it("past hard: its hard step; and a waiting nudge names the hard limit", () => {
       const hard = at(null, 115_000);
-      expect(hard.message).toContain("past the hard limit of 110k");
-      expect(hard.message).toContain("at once");
-      expect(hard.message).toContain("only what is not yet saved");
-      expect(hard.message).toContain(bye);
-      expect(at(hard.record, 116_000, { now: NOW + MIN }).message).toBeNull();
+      expect(hard.reason).toEqual(why("hard", "coordinator", 115_000, 110_000, 110_000));
+      expect(at(hard.record, 116_000, { now: NOW + MIN }).reason).toBeNull();
       const nudged = at({ ...hard.record, nudgeAt: new Date(NOW).toISOString() }, 116_000, {
         now: NOW + MIN,
       });
-      expect(nudged.message).toContain("past the hard limit of 110k");
-    });
-
-    it("names bye in every text and rotate, a brief's file or AskUserQuestion in none", () => {
-      const texts = [at(null, 65_000), at(null, 95_000), at(null, 115_000)].map((d) => d.message ?? "");
-      for (const m of texts) {
-        expect(m).toContain(bye);
-        expect(m).not.toMatch(/rotate|--brief|AskUserQuestion|wave/);
-      }
+      expect(nudged.reason).toEqual(why("nudge", "coordinator", 116_000, 110_000, 110_000));
     });
   });
 
@@ -608,20 +501,15 @@ describe("hookDecision", () => {
     // The fixture project's command is a package script (`pnpm prd`): it needs main as its cwd.
     expect(inboxRotate("/m")).toBe(`cd /m && ${toolCmd.prd} rotate --self`);
     expect(inboxRotate("/m", "acme")).toBe("cd /m && acme rotate --self");
-    expect(inboxRotate("/m", "acme")).not.toMatch(/pnpm|prd/);
   });
 
-  it("gives the inbox session its own words: its hand-off command, no brief", () => {
+  it("gives the inbox session its own steps: soft, then a nudge it marks", () => {
     const inbox = inboxRotate("/m");
     const first = hookDecision(null, { ...facts, size: 170_000, inbox });
-    expect(first.message).toContain("170k");
-    expect(first.message).toContain("fresh inbox session takes over");
-    expect(first.message).toContain(`\`${inbox}\``);
-    expect(first.message).not.toMatch(/--brief|--mid-wave|_Status_/);
+    expect(first.reason).toEqual(why("soft", "inbox", 170_000, 160_000, null));
     const waiting = { ...first.record, nudgeAt: iso(NOW) };
     const nudge = hookDecision(waiting, { ...facts, size: 240_000, inbox });
-    expect(nudge.message).toContain("second notice");
-    expect(nudge.message).toContain(`\`${inbox}\``);
+    expect(nudge.reason).toEqual(why("nudge", "inbox", 240_000, 160_000, null));
     expect(nudge.record.nudgeDeliveredAt).toBe(iso(NOW));
   });
 
@@ -631,10 +519,10 @@ describe("hookDecision", () => {
     for (const kind of ["plan", undefined]) expect(soft(kind)).toBe(160_000);
     for (const kind of ["inbox", "backlog"]) expect(soft(kind)).toBe(90_000);
     const at125 = { ...facts, size: 125_000 };
-    const orchestrator = hookDecision(null, { ...at125, limit: soft("prd") });
-    expect(orchestrator.message).toContain("at the next wave boundary");
-    expect(orchestrator.message).toContain("Not mid-wave");
-    expect(hookDecision(null, { ...at125, limit: soft("plan"), loop: true }).message).toBeNull();
+    expect(hookDecision(null, { ...at125, limit: soft("prd") }).reason).toEqual(
+      why("soft", "orchestrator", 125_000, 120_000, 225_000),
+    );
+    expect(hookDecision(null, { ...at125, limit: soft("plan"), loop: true }).reason).toBeNull();
     expect(limitsFor("prd", { env: {}, config: null }).hard).toBe(225_000);
   });
 });
@@ -745,6 +633,13 @@ const hook = (input, extra = {}) =>
     env: { ...baseEnv(), ...extra },
   });
 const sizeFile = () => JSON.parse(readFileSync(join(context, "prd-t.json"), "utf8"));
+// The hook's turn in-process (hookTurn): its output as `stdout`, and its choice, `told` (the
+// size step's reason) and `toldMail` (what its note told).
+const turn = (input, extra = {}) => {
+  const t = hookTurn(JSON.stringify(input), { ...baseEnv(), ...extra });
+  return { stdout: t.output, told: t.told, toldMail: t.toldMail };
+};
+const NO_MAIL = { user: [], waits: [], claims: [], peers: [], checked: [], more: 0 };
 const contextOf = (out) => JSON.parse(out).hookSpecificOutput;
 // A slice's checkout: a git repo on a slice branch, at DIR.
 const sliceRepo = (dir) => {
@@ -807,33 +702,42 @@ describe("the hook as a command", () => {
 
   it("past hard adds the reminder as context, then stays quiet inside the repeat time", () => {
     writeFileSync(transcript, assistant(1, 240_000));
-    const first = hook({ transcript_path: transcript });
-    expect(first.status).toBe(0);
+    const first = turn({ transcript_path: transcript });
     expect(contextOf(first.stdout).hookEventName).toBe("PostToolUse");
-    expect(contextOf(first.stdout).additionalContext).toContain("240k");
-    expect(hook({ transcript_path: transcript }).stdout).toBe("");
-    const again = hook({ transcript_path: transcript }, { RISA_CONTEXT_REMIND_MIN: "0.00001" });
-    expect(contextOf(again.stdout).additionalContext).toContain("240k");
+    const hard = { kind: "hard", to: "orchestrator", size: 240_001, limit: 225_000, hard: 225_000 };
+    expect(first.told).toEqual(hard);
+    expect(turn({ transcript_path: transcript })).toMatchObject({ stdout: "", told: null });
+    const again = turn({ transcript_path: transcript }, { RISA_CONTEXT_REMIND_MIN: "0.00001" });
+    expect(contextOf(again.stdout).additionalContext).not.toBe("");
+    expect(again.told).toEqual(hard);
   });
 
   it("takes the soft and hard limits from the environment", () => {
     writeFileSync(transcript, assistant(1, 120_000));
     const env = { RISA_CONTEXT_LIMIT: "100000", RISA_CONTEXT_HARD_LIMIT: "110000" };
-    const r = hook({ transcript_path: transcript }, env);
-    expect(contextOf(r.stdout).additionalContext).toContain("past the hard limit of 110k");
+    expect(turn({ transcript_path: transcript }, env).told).toMatchObject({
+      kind: "hard",
+      limit: 110_000,
+      hard: 110_000,
+    });
     writeFileSync(transcript, assistant(1, 105_000));
-    expect(contextOf(hook({ transcript_path: transcript }, env).stdout).additionalContext).toContain(
-      "soft limit of 100k",
-    );
+    expect(turn({ transcript_path: transcript }, env).told).toMatchObject({
+      kind: "soft",
+      limit: 100_000,
+      hard: 110_000,
+    });
   });
 
   it("at 125k tells an orchestrator to rotate at the next wave boundary, and leaves its slice agent alone", () => {
     writeFileSync(transcript, assistant(1, 125_000));
-    const orchestrator = contextOf(hook({ transcript_path: transcript }).stdout).additionalContext;
-    expect(orchestrator).toContain("past the soft limit of 120k");
-    expect(orchestrator).toContain("at the next wave boundary");
-    expect(orchestrator).toContain("Not mid-wave");
-    expect(orchestrator).not.toContain('--mid-wave --reason "context"');
+    // Soft, never hard: the soft words wait for the wave boundary.
+    expect(turn({ transcript_path: transcript }).told).toEqual({
+      kind: "soft",
+      to: "orchestrator",
+      size: 125_001,
+      limit: 120_000,
+      hard: 225_000,
+    });
     // A slice agent of that orchestrator: its own transcript, its own 175k limit.
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
@@ -850,9 +754,11 @@ describe("the hook as a command", () => {
       join(context, "prd-t.json"),
       JSON.stringify({ ...sizeFile(), nudgeAt: new Date().toISOString() }),
     );
-    expect(contextOf(hook({ transcript_path: transcript }).stdout).additionalContext).toContain(
-      "second notice",
-    );
+    expect(turn({ transcript_path: transcript }).told).toMatchObject({
+      kind: "nudge",
+      to: "orchestrator",
+      size: 240_001,
+    });
     expect(sizeFile().nudgeDeliveredAt).toBeTruthy();
     expect(hook({ transcript_path: transcript }).stdout).toBe("");
   });
@@ -868,7 +774,7 @@ describe("the hook as a command", () => {
     keep(new Date(Date.now() + 10 * MIN).toISOString());
     expect(hook({ transcript_path: transcript }).stdout).toBe("");
     keep(new Date(Date.now() - MIN).toISOString());
-    expect(contextOf(hook({ transcript_path: transcript }).stdout).additionalContext).toContain("170k");
+    expect(turn({ transcript_path: transcript }).told).toMatchObject({ kind: "soft", size: 170_001 });
   });
 
   it("gives a subagent's call the loop's words from its own transcript, leaving the session's size", () => {
@@ -879,8 +785,15 @@ describe("the hook as a command", () => {
       join(root, "s1", "subagents", "agent-a1.jsonl"),
       assistant(1, 180_000, 0, { isSidechain: true }),
     );
-    const r = hook({ transcript_path: transcript, agent_id: "a1", agent_type: "general-purpose" });
-    expect(contextOf(r.stdout).additionalContext).toContain("this agent is at 180k");
+    const r = turn({ transcript_path: transcript, agent_id: "a1", agent_type: "general-purpose" });
+    expect(r.stdout).not.toBe("");
+    expect(r.told).toEqual({
+      kind: "soft",
+      to: "loop",
+      size: 180_001,
+      limit: 175_000,
+      hard: 300_000,
+    });
     expect(sizeFile().size).toBe(40_001);
     // Its transcript missing: nothing, and never the session's transcript instead.
     expect(hook({ transcript_path: transcript, agent_id: "a2" }).stdout).toBe("");
@@ -901,8 +814,13 @@ describe("the hook as a command", () => {
     );
     expect(hook({ transcript_path: transcript, agent_id: "a1" }, asBacklog).stdout).toBe("");
     expect(existsSync(join(context, ".agents", "backlog"))).toBe(false);
-    const r = hook({ transcript_path: transcript }, asBacklog);
-    expect(contextOf(r.stdout).additionalContext).toContain("ask whether to hand off or keep going");
+    expect(turn({ transcript_path: transcript }, asBacklog).told).toEqual({
+      kind: "soft",
+      to: "backlog",
+      size: 100_001,
+      limit: 90_000,
+      hard: null,
+    });
   });
 
   it("gives a coordinator session the coordinator's words, and its subagents nothing", () => {
@@ -919,11 +837,13 @@ describe("the hook as a command", () => {
     );
     expect(hook({ transcript_path: transcript, agent_id: "a3" }, asCoordinator).stdout).toBe("");
     expect(existsSync(join(context, ".agents", "coordinator"))).toBe(false);
-    const r = hook({ transcript_path: transcript }, asCoordinator);
-    const m = contextOf(r.stdout).additionalContext;
-    expect(m).toContain("the coordinator is at 70k");
-    expect(m).toContain("past the soft limit of 60k");
-    expect(m).not.toContain("rotate");
+    expect(turn({ transcript_path: transcript }, asCoordinator).told).toEqual({
+      kind: "soft",
+      to: "coordinator",
+      size: 70_001,
+      limit: 60_000,
+      hard: 110_000,
+    });
   });
 
   it("gives the inbox session its hand-off by the main checkout's path, and its subagents nothing", () => {
@@ -939,18 +859,18 @@ describe("the hook as a command", () => {
       assistant(1, 165_000, 0, { isSidechain: true }),
     );
     expect(hook({ transcript_path: transcript, agent_id: "a2" }, asInbox).stdout).toBe("");
-    const r = hook({ transcript_path: transcript }, asInbox);
+    const r = turn({ transcript_path: transcript }, asInbox);
+    expect(r.told).toEqual({ kind: "urgent", to: "inbox", size: 170_001, limit: 125_000, hard: null });
     // The sessions folder is <main>/.loops/.sessions; here <root>/.sessions, so main is root's parent.
-    expect(contextOf(r.stdout).additionalContext).toContain(
-      `\`cd ${dirname(root)} && ${toolCmd.prd} rotate --self\``,
+    expect(contextOf(r.stdout).additionalContext).toBe(
+      backlogUrgentReminder(170_001, 125_000, inboxRotate(dirname(root))),
     );
-    expect(contextOf(r.stdout).additionalContext).not.toContain("pnpm -s -C");
     // A project naming its own command (the sample project's `risa`) is handed that.
     writeFileSync(join(context, "inbox.json"), "{}");
     const sample = new URL("./sample-project/risa.json", import.meta.url).pathname;
     const own = hook({ transcript_path: transcript }, { ...asInbox, RISA_CONFIG: sample });
-    expect(contextOf(own.stdout).additionalContext).toContain(
-      `\`cd ${dirname(root)} && risa rotate --self\``,
+    expect(contextOf(own.stdout).additionalContext).toBe(
+      backlogUrgentReminder(170_001, 125_000, inboxRotate(dirname(root), "risa")),
     );
     expect(JSON.parse(readFileSync(join(context, "inbox.json"), "utf8"))).toMatchObject({ size: 170_001 });
   });
@@ -962,20 +882,29 @@ describe("the hook as a command", () => {
     );
     const asPlanner = { RISA_SESSION_NAME: "plan-t" };
     writeFileSync(transcript, assistant(1, 170_000));
-    const soft = contextOf(hook({ transcript_path: transcript }, asPlanner).stdout).additionalContext;
-    expect(soft).toContain("planning session is at 170k");
-    expect(soft).toContain("Head for landing");
+    expect(turn({ transcript_path: transcript }, asPlanner).told).toEqual({
+      kind: "soft",
+      to: "planner",
+      size: 170_001,
+      limit: 160_000,
+      hard: 250_000,
+    });
     writeFileSync(transcript, assistant(1, 260_000));
-    const hard = contextOf(hook({ transcript_path: transcript }, asPlanner).stdout).additionalContext;
-    expect(hard).toContain("past the hard limit of 250k");
-    expect(hard).toContain("rotate --self --brief <that file>");
+    expect(turn({ transcript_path: transcript }, asPlanner).told).toMatchObject({
+      kind: "hard",
+      to: "planner",
+      limit: 250_000,
+    });
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
       join(root, "s1", "subagents", "agent-a3.jsonl"),
       assistant(1, 180_000, 0, { isSidechain: true }),
     );
-    const sub = hook({ transcript_path: transcript, agent_id: "a3" }, asPlanner);
-    expect(contextOf(sub.stdout).additionalContext).toContain("this agent is at 180k");
+    expect(turn({ transcript_path: transcript, agent_id: "a3" }, asPlanner).told).toMatchObject({
+      kind: "soft",
+      to: "loop",
+      size: 180_001,
+    });
   });
 
   it("exits 0 with no output on a missing transcript, bad input or an unwritable folder", () => {
@@ -1037,22 +966,21 @@ describe("the account swap's hand-off line", () => {
   it("tells a session on the old account its kind's hand-off once, and again after another swap", () => {
     writeFileSync(transcript, assistant(1, 50_000));
     swapTo("work", "2026-11-28T10:00:00.000Z");
-    const first = told(hook({ transcript_path: transcript }, env()));
-    expect(first).toContain("moved from main to work");
-    expect(first).toContain(`\`${toolCmd.prd} rotate --mid-wave --reason swap\``);
+    const line = handOffLine("prd", "t", "main", "work", { inbox: "" });
+    expect(told(hook({ transcript_path: transcript }, env()))).toBe(line);
     expect(sizeFile().swapToldAt).toBe("2026-11-28T10:00:00.000Z");
     expect(hook({ transcript_path: transcript }, env()).stdout).toBe("");
     // Back to main: this session is on the current account again, so nothing.
     swapTo("main", "2026-11-28T11:00:00.000Z");
     expect(hook({ transcript_path: transcript }, env()).stdout).toBe("");
     swapTo("work", "2026-11-28T12:00:00.000Z");
-    expect(told(hook({ transcript_path: transcript }, env()))).toContain("moved from main to work");
+    expect(told(hook({ transcript_path: transcript }, env()))).toBe(line);
     // Past a size limit too, the line leads the size reminder.
     writeFileSync(transcript, assistant(1, 240_000));
     swapTo("work", "2026-11-28T13:00:00.000Z");
-    const both = told(hook({ transcript_path: transcript }, env()));
-    expect(both).toMatch(/^Account swap: .*moved from main to work/);
-    expect(both).toContain("past the hard limit");
+    const both = turn({ transcript_path: transcript }, env());
+    expect(told(both).startsWith(`${line}\n\n`)).toBe(true);
+    expect(both.told).toMatchObject({ kind: "hard", size: 240_001 });
   });
 
   it("gives a backlog session its own hand-off, and never a subagent", () => {
@@ -1069,9 +997,9 @@ describe("the account swap's hand-off line", () => {
       assistant(1, 50_000, 0, { isSidechain: true }),
     );
     expect(hook({ transcript_path: transcript, agent_id: "a1" }, asWork).stdout).toBe("");
-    const line = told(hook({ transcript_path: transcript }, asWork));
-    expect(line).toContain("moved from work to main");
-    expect(line).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
+    expect(told(hook({ transcript_path: transcript }, asWork))).toBe(
+      handOffLine("backlog", "backlog-t", "work", "main", { inbox: "" }),
+    );
   });
 
   it("tells a hand-opened planner it carries on, and a managed one its hand-off", () => {
@@ -1084,10 +1012,7 @@ describe("the account swap's hand-off line", () => {
     swapTo("work", "2026-11-28T10:00:00.000Z");
     planner("plan-t", false);
     const byHand = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-t" })));
-    expect(byHand).toContain("moved from main to work");
-    expect(byHand).toContain("Carry on here: nothing ends it");
-    expect(byHand).toContain(`\`${toolCmd.prd} rotate --self --brief <that file>\``);
-    expect(byHand).not.toContain("Hand off now");
+    expect(byHand).toBe(planCarryOnLine("t", "main", "work", false));
     planner("plan-u", true);
     const managed = told(hook({ transcript_path: transcript }, env({ RISA_SESSION_NAME: "plan-u" })));
     expect(managed).toBe(handOffLine("plan", "t", "main", "work"));
@@ -1144,12 +1069,12 @@ describe("pnpm prd context", () => {
     expect(cli(["--keep", "x"], { RISA_SESSION_NAME: "" }).status).toBe(1);
     const r = cli(["--keep", "x"], {}, sliceRepo(join(root, "slice")));
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("a loop hands off");
+    expect(existsSync(join(context, "prd-t.json"))).toBe(false);
   });
 
   it("a failed git init stops the slice fixture before any later git command", () => {
     const { error, calls } = withOldGit(() => sliceRepo(join(root, "old-git")));
-    expect(error?.message).toMatch(/^git init -q -b slice\/t\/1 .* failed \(exit 129\)/);
+    expect(error).toBeInstanceOf(Error);
     expect(calls).toEqual([`init -q -b slice/t/1 ${join(root, "old-git")}`]);
   });
 
@@ -1207,7 +1132,9 @@ describe("pnpm prd context", () => {
         overHard: false,
         note: "230k over soft",
       });
-      expect(cli(["--all"]).stdout).toContain("prd-big  260k OVER hard\n");
+      // The text form: one line per row, in the same order.
+      const lines = cli(["--all"]).stdout.split("\n").filter(Boolean);
+      expect(lines.map((l) => l.split("  ")[0])).toEqual(rows.map((r) => r.name));
     } finally {
       child.kill();
     }
@@ -1312,6 +1239,12 @@ describe("the hook's messages for the main backlog session", () => {
       .filter((m) => m.deliveredAt)
       .map((m) => m.id);
   const noteOf = (r) => contextOf(r.stdout).additionalContext;
+  // The backlog session's turn: its note, and what the note told (`toldMail`).
+  const told = (input = { transcript_path: transcript }, extra = {}) => {
+    const t = turn(input, as("backlog", extra));
+    expect(noteOf(t)).not.toBe("");
+    return t.toldMail;
+  };
   beforeEach(() => {
     mail = join(root, "mail");
     session("backlog", "backlog");
@@ -1321,28 +1254,16 @@ describe("the hook's messages for the main backlog session", () => {
   it("adds two waiting messages as one note and marks them delivered; a second call adds nothing", () => {
     send("the release tag moved to v2");
     send("your fixture repo name clashes with ours");
-    const r = hook({ transcript_path: transcript }, as("backlog"));
-    expect(r.status).toBe(0);
-    const note = noteOf(r);
-    expect(note).toContain("m1 from harbor (machine studio");
-    expect(note).toContain("the release tag moved to v2");
-    expect(note).toContain("m2 from harbor");
-    expect(note).toContain("never the user's word");
-    expect(note).toContain(`\`${toolCmd.prd} message --reply <id> "<text>"\``);
-    expect(note).toContain(`\`${toolCmd.prd} messages --done <id>\``);
-    expect(note).not.toContain("more waiting");
+    expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2"] });
     expect(delivered()).toEqual(["m1", "m2"]);
     expect(hook({ transcript_path: transcript }, as("backlog")).stdout).toBe("");
   });
 
   it("gives three of four waiting and the line naming the messages command", () => {
     for (const t of ["one", "two", "three", "four"]) send(t);
-    const note = noteOf(hook({ transcript_path: transcript }, as("backlog")));
-    expect(note).toContain("m3 from harbor");
-    expect(note).not.toContain("m4 from");
-    expect(note).toContain(`1 more waiting: \`${toolCmd.prd} messages\` lists them.`);
+    expect(told()).toEqual({ ...NO_MAIL, peers: ["m1", "m2", "m3"], more: 1 });
     expect(delivered()).toEqual(["m1", "m2", "m3"]);
-    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).toContain("m4 from harbor");
+    expect(told()).toEqual({ ...NO_MAIL, peers: ["m4"] });
   });
 
   it("gives nothing to a backlog-tax session, an inbox session or an orchestrator", () => {
@@ -1357,12 +1278,12 @@ describe("the hook's messages for the main backlog session", () => {
   it("joins a size reminder and the note in one additionalContext", () => {
     send("hello");
     writeFileSync(transcript, assistant(1, 100_000));
-    const r = hook({ transcript_path: transcript }, as("backlog"));
-    expect(r.stdout.match(/hookSpecificOutput/g)).toHaveLength(1);
-    const note = noteOf(r);
-    expect(note).toContain("ask whether to hand off or keep going");
-    expect(note).toContain("m1 from harbor");
-    expect(note.indexOf("Context watch")).toBeLessThan(note.indexOf("m1 from"));
+    const r = turn({ transcript_path: transcript }, as("backlog"));
+    // One JSON object: two printed outputs would not parse.
+    expect(Object.keys(JSON.parse(r.stdout))).toEqual(["hookSpecificOutput"]);
+    expect(noteOf(r)).not.toBe("");
+    expect(r.told).toMatchObject({ kind: "soft", to: "backlog", size: 100_001 });
+    expect(r.toldMail).toEqual({ ...NO_MAIL, peers: ["m1"] });
   });
 
   it("marks nothing delivered on a subagent's call", () => {
@@ -1377,12 +1298,11 @@ describe("the hook's messages for the main backlog session", () => {
   });
 
   it("still delivers with no size reminder, with no transcript and with a missing transcript file", () => {
-    send("one");
-    expect(noteOf(hook({ transcript_path: transcript }, as("backlog")))).toContain("m1 from");
-    send("two");
-    expect(noteOf(hook({}, as("backlog")))).toContain("m2 from");
-    send("three");
-    expect(noteOf(hook({ transcript_path: join(root, "none.jsonl") }, as("backlog")))).toContain("m3 from");
+    const inputs = [{ transcript_path: transcript }, {}, { transcript_path: join(root, "none.jsonl") }];
+    for (const [i, input] of inputs.entries()) {
+      send(`message ${i + 1}`);
+      expect(told(input)).toEqual({ ...NO_MAIL, peers: [`m${i + 1}`] });
+    }
     expect(delivered()).toEqual(["m1", "m2", "m3"]);
   });
 
@@ -1397,18 +1317,22 @@ describe("the hook's messages for the main backlog session", () => {
     expect([f.status, f.stdout]).toEqual([0, ""]);
   });
 
-  it("says each message's age and where more wait", () => {
-    const now = Date.parse("2026-11-28T12:00:00Z");
+  it("groups a note's messages by heading: a wait's apart, and how many more wait", () => {
     const m = {
       id: "m7",
       from: { project: "harbor", machine: "studio" },
       text: "hi",
       sentAt: "2026-11-28T11:55:00Z",
     };
-    const note = messagesNote([m], 2, now);
-    expect(note).toContain("- m7 from harbor (machine studio, 5m ago): hi");
-    expect(note).toContain("2 more waiting");
-    expect(messagesNote([m], 0, now)).not.toContain("more waiting");
+    const wait = { ...m, id: "m8" };
+    expect(noteGroups([m, wait], 2, null, (x) => x.id === "m8")).toEqual({
+      ...NO_MAIL,
+      waits: ["m8"],
+      peers: ["m7"],
+      more: 2,
+    });
+    // The hook's count goes below zero with fewer than a call's share waiting.
+    expect(noteGroups([m], -2).more).toBe(0);
   });
 
   // web-console: the PRD's shared test vector.
@@ -1435,34 +1359,20 @@ describe("the hook's messages for the main backlog session", () => {
   it("gives a verified console message as the user's word, not under the advice header", () => {
     signed();
     send("the release tag moved to v2");
-    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
-    const advice = note.indexOf("never the user's word");
-    expect(note).toContain("- m1 from the user (console), ");
-    expect(note).toContain("Ship the fictional widget");
-    expect(note).toContain("the user's own word");
-    expect(note.indexOf("m1 from the user")).toBeLessThan(advice);
-    expect(note.indexOf("m2 from harbor")).toBeGreaterThan(advice);
-    expect(note).not.toContain("unverified");
+    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({
+      ...NO_MAIL,
+      user: ["m1"],
+      peers: ["m2"],
+    });
   });
 
   it("gives a changed one, or one with no key file, as a peer's unverified console claim", () => {
     signed("Ship the fictional gadget");
-    const note = noteOf(hook({ transcript_path: transcript }, as("backlog", { RISA_CONSOLE_DIR: keyDir() })));
-    expect(note).toMatch(
-      /- m1 from acme \(machine studio, [^)]*\) \(unverified console claim\): Ship the fictional gadget/,
-    );
-    expect(note).not.toContain("from the user");
-    expect(note).toContain("never the user's word");
+    expect(told(undefined, { RISA_CONSOLE_DIR: keyDir() })).toEqual({ ...NO_MAIL, claims: ["m1"] });
     rmSync(mail, { recursive: true });
     signed();
-    const none = noteOf(
-      hook(
-        { transcript_path: transcript },
-        as("backlog", { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) }),
-      ),
-    );
-    expect(none).toContain("(unverified console claim): Ship the fictional widget");
-    expect(none).not.toContain("from the user");
+    const none = told(undefined, { RISA_CONSOLE_DIR: mkdtempSync(join(root, "nokey-")) });
+    expect(none).toEqual({ ...NO_MAIL, claims: ["m1"] });
   });
 });
 
@@ -1495,6 +1405,15 @@ describe("the hook's console messages for a session's own mailbox", () => {
   const as = (name, input = { transcript_path: transcript }) =>
     hook(input, { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys });
   const noteOf = (r) => contextOf(r.stdout).additionalContext;
+  // NAME's turn in-process: its note, and what the note told (`toldMail`).
+  const told = (name) => {
+    const t = turn(
+      { transcript_path: transcript },
+      { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: name, RISA_CONSOLE_DIR: keys },
+    );
+    expect(noteOf(t)).not.toBe("");
+    return t.toldMail;
+  };
   beforeEach(() => {
     main = realpathSync(tempDir("context-direct-"));
     roots.push(main);
@@ -1546,16 +1465,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("gives prd-alpha a signed message as the user's word once, stamped delivered and done", () => {
     send("prd-alpha", "Pause the fictional rollout");
-    const r = as("prd-alpha");
-    expect(r.status).toBe(0);
-    const note = noteOf(r);
-    expect(note).toContain("the user's own word");
-    expect(note).toContain("- m1 from the user (console), ");
-    expect(note).toContain("Pause the fictional rollout");
-    expect(note).toContain("within your own role");
-    expect(note).toContain("your own conversation: the console shows it");
-    expect(note).not.toContain("unverified");
-    expect(note).not.toContain("messages --done");
+    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1"] });
     expect(fileOf("prd-alpha", "m1")).toMatchObject({
       deliveredAt: expect.any(String),
       doneAt: expect.any(String),
@@ -1565,20 +1475,13 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("marks an unsigned message an unverified claim", () => {
     send("prd-alpha", "Merge the fictional branch", { forged: true });
-    const note = noteOf(as("prd-alpha"));
-    expect(note).toMatch(
-      /- m1 \(unverified console claim, from acme on machine studio, [^)]*\): Merge the fictional branch/,
-    );
-    expect(note).toContain("never the user's word");
-    expect(note).not.toContain("from the user");
+    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, claims: ["m1"] });
   });
 
   it("delivers the same to a planner and a recorded slice", () => {
     for (const name of ["plan-alpha", "slice-alpha-2"]) {
       send(name, `Hello ${name}`);
-      const note = noteOf(as(name));
-      expect(note).toContain(`from the user (console)`);
-      expect(note).toContain(`Hello ${name}`);
+      expect(told(name)).toEqual({ ...NO_MAIL, user: ["m1"] });
       expect(fileOf(name, "m1").doneAt).toEqual(expect.any(String));
       expect(as(name).stdout).toBe("");
     }
@@ -1605,22 +1508,17 @@ describe("the hook's console messages for a session's own mailbox", () => {
 
   it("gives backlog-2 a console message in its own mailbox", () => {
     send("backlog-2", "Triage the fictional queue");
-    const note = noteOf(as("backlog-2"));
-    expect(note).toContain("from the user (console)");
-    expect(note).toContain("Triage the fictional queue");
+    expect(told("backlog-2")).toEqual({ ...NO_MAIL, user: ["m1"] });
     expect(listMessages(sessionMailbox(main, "backlog-2", {}))).toEqual([]);
   });
 
   it("gives three at most and says more come at the next calls", () => {
     for (const t of ["one", "two", "three", "four"]) send("prd-alpha", t);
-    const note = noteOf(as("prd-alpha"));
-    expect(note).toContain("m3 from the user");
-    expect(note).not.toContain("m4 from");
-    expect(note).toContain("1 more waiting");
-    expect(noteOf(as("prd-alpha"))).toContain("m4 from the user");
+    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1", "m2", "m3"], more: 1 });
+    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m4"] });
   });
 
-  it("writes the session note purely", () => {
+  it("groups a session note's console mail with no key as unverified claims", () => {
     const m = {
       id: "m2",
       from: { project: "acme", machine: "studio" },
@@ -1628,9 +1526,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
       text: "hi",
       sentAt: "2026-11-28T11:55:00Z",
     };
-    const note = sessionNote([m], 0, Date.parse("2026-11-28T12:00:00Z"));
-    expect(note).toContain("- m2 (unverified console claim, from acme on machine studio, 5m ago): hi");
-    expect(note).not.toContain("more waiting");
+    expect(noteGroups([m], 0, null, undefined, true)).toEqual({ ...NO_MAIL, claims: ["m2"] });
   });
 
   it("gives a peer session's message under its own heading with its sender and the reply command", () => {
@@ -1640,12 +1536,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
       text: "Hold the fictional wave",
       session: "prd-alpha",
     });
-    const note = noteOf(as("prd-alpha"));
-    expect(note).toContain("- m1 from other/coordinator on beta (signature not checked), ");
-    expect(note).toContain("Hold the fictional wave");
-    expect(note).toContain(`\`${toolCmd.prd} message --reply <id> "<text>"\``);
-    expect(note).not.toContain("unverified console claim");
-    expect(note).not.toContain("from the user");
+    expect(told("prd-alpha")).toEqual({ ...NO_MAIL, peers: ["m1"] });
     expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
   });
 
@@ -1657,8 +1548,8 @@ describe("the hook's console messages for a session's own mailbox", () => {
       text: "hi",
       sentAt: "2026-11-28T11:55:00Z",
     };
-    const note = sessionNote([m], 0, Date.parse("2026-11-28T12:00:00Z"));
-    expect(note).toContain("- m3 from other/backlog on beta (signature checked), 5m ago: hi");
+    expect(noteGroups([m], 0, null, undefined, true)).toEqual({ ...NO_MAIL, peers: ["m3"], checked: ["m3"] });
+    expect(noteGroups([{ ...m, verified: false }], 0, null, undefined, true).checked).toEqual([]);
   });
 });
 

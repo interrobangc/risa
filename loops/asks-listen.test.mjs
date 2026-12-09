@@ -106,11 +106,13 @@ describe("asksWaiter", () => {
     const f = fakeDb();
     const w = asksWaiter({ project: PROJECT, env: ENV, connect: async () => f });
     expect(await w.next(5000)).toBe("listening");
-    const t0 = Date.now();
-    const pending = w.next(30_000);
+    let ended = "";
+    const pending = w.next(30_000).then((r) => (ended = r));
     await w.close();
-    expect(await pending).toBe("timeout");
-    expect(Date.now() - t0).toBeLessThan(5000);
+    // Settled by the close, not its 30 s: a turn after close() it has ended.
+    await new Promise((r) => setImmediate(r));
+    expect(ended).toBe("timeout");
+    await pending;
     expect(f.stopped).toBe(true);
     expect(f.ended).toBe(true);
     expect(await w.next(30_000)).toBe("timeout");

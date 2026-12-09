@@ -99,6 +99,11 @@ Stack: no | Reads: none | Tests: integration
 `;
 
 describe("sliceFields", () => {
+  it("reads the real slice past a fenced slice heading (RISA-2919)", () => {
+    const text = "```\n### Slice 1: example\n\nStack: no\n```\n\n## Slice 1: real\n\nStack: yes\n";
+    expect(sliceFields(text, 1).stack).toBe(true);
+  });
+
   it("reads all three fields", () => {
     const f = sliceFields(plan, 1);
     expect(f).toMatchObject({
@@ -286,6 +291,12 @@ describe("sliceSections", () => {
       [1, "x\n\n#### Notes\n\ny"],
       [2, "z"],
     ]);
+  });
+
+  it("takes no fenced line as a slice's end or start (RISA-2754)", () => {
+    const fenced = ["````\n```\n## x\n````", "~~~\n```\n## x\n~~~", "```\n### Slice 9: y\n```"];
+    const text = fenced.map((f, i) => `## Slice ${i + 1}: a\n\n${f}\n`).join("\n");
+    expect(sliceSections(text).map((s) => [s.n, s.body.trim()])).toEqual(fenced.map((f, i) => [i + 1, f]));
   });
 });
 

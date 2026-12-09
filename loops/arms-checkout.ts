@@ -7,9 +7,9 @@
 // landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_lists,
 // trunk_unquarantined, trunk_drift, trunk_list_taken, unsynced_safe, relink_types) run as children.
 //
-// The records (loops/arms-checkout.test.mjs, loops/arms-check.test.mjs and
-// loops/arms-sync.test.mjs, their golden files under sample-project/) hold what each starts and
-// prints to what the bash arm did.
+// loops/arms-checkout.test.mjs, loops/arms-check.test.mjs and loops/arms-sync.test.mjs hold what
+// each starts and does (the hooks and helpers run, the record and served files written, where the
+// trunk or the branch went), as data.
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -64,7 +64,7 @@ export function startLib(start: Start, fn: string, args: string[], env: Env, lib
 }
 
 /** A child's exit code as bash gives it: its own, 128 + a signal's number, or 127 when it didn't run. */
-function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
+export function codeOf(r: { error?: Error; status: number | null; signal: NodeJS.Signals | null }): number {
   if (r.error) return 127;
   if (r.status !== null) return r.status;
   return 128 + (r.signal ? (constants.signals[r.signal] ?? 0) : 0);

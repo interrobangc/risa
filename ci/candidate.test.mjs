@@ -1,14 +1,14 @@
 // `pnpm prd ci candidate` on temp repositories: origin is a local bare repository
 // and gh is a fixture, so no test can reach GitHub or the real remote.
-import { spawnSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyFixture, removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { gitInit, withOldGit } from "../loops/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
+import { EXIT, exitFor } from "./ci-io.mjs";
 
 const HELD = {
   number: 115,
@@ -40,7 +40,7 @@ const gitEnv = () => {
 /** @type {any} */ let verdict;
 
 const run = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv() });
+  const r = runGroup("git", args, { cwd, encoding: "utf8", env: gitEnv() });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 };
 const git = (/** @type {string[]} */ ...commands) => {
@@ -86,7 +86,7 @@ const deps = {
   findVerdict: () => ({ verdict, run: null }),
   deleteRef: () => true,
   verdictLines: (/** @type {any} */ v) => [`verdict: ${v.kind}`],
-  exitFor: (/** @type {string} */ kind) => (kind === "green" ? 0 : 5),
+  exitFor,
 };
 const candidate = (/** @type {string[]} */ ...argv) => runCandidate(argv, /** @type {any} */ (io()), deps);
 const remoteTip = (/** @type {string} */ branch) => git(["rev-parse", `refs/remotes/origin/${branch}`]);
@@ -326,6 +326,14 @@ describe("candidate status", () => {
     expect(lines).toContain(`commit: ${remoteTip(BRANCH).slice(0, 8)}`);
     expect(lines).toContain(`base: dev ${dev.slice(0, 8)}`);
     expect(lines).toContain("verdict: green");
+  });
+
+  it("reads a stored time verdict as green and a failure as failed (RISA-2926)", async () => {
+    await candidate("cut");
+    verdict = { kind: "time" };
+    expect(await candidate("status")).toBe(EXIT.green);
+    verdict = { kind: "file" };
+    expect(await candidate("status")).toBe(EXIT.file);
   });
 
   it("reads no verdict as unknown", async () => {

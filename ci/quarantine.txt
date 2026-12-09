@@ -7,7 +7,6 @@ loops/sessions.test.mjs	sessions start through the wrapper each start of the mai
 loops/job-agent.test.mjs	risa job agent stop on a running agent job ends its session and reads stopped	RISA-2256
 backlog/backlog-queue.test.mjs	a refused entry whose command ran it elsewhere a command still waiting while another drains gets its own error and nobody is told	RISA-2354
 loops/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
-backlog/backlog-queue-faults.test.mjs	draining forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once	RISA-2448
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start waits while the live slices reach the budget, naming count and budget	RISA-2471
 loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start goes ahead on the next poll once a live slice hands off and goes idle	RISA-2472
 loops/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485
@@ -19,5 +18,6 @@ backlog/backlog-hub.test.mjs	ingest on a moved project files the store inbox's l
 backlog/backlog-frozen.test.mjs	a project with no switch file makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)	RISA-2768
 loops/dispatch/dispatch-stuck-tick.test.mjs	the stuck tick a tick gap resets the clocks: the stall counts again from the wake	RISA-2805
 loops/rotate-into.test.mjs	rotate-into.sh carries the record's model over, and passes opus when none was recorded (RISA-1109)	RISA-2858
-loops/job.test.mjs	risa job reads lost once its runner is killed, and wait exits 1	RISA-2874
 loops/dispatch.test.mjs	the load gate and the rules through a tick starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)	RISA-2897
+loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)	RISA-2968
+release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978

@@ -36,6 +36,7 @@
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
 // `anchors` (anchors.mjs) warns on each.
 import { readFileSync } from "node:fs";
+import { headingsOf } from "./doc.mjs";
 import { isMain } from "./is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];
@@ -187,8 +188,9 @@ export function sliceFields(planText, n) {
     warnings: [],
     errors: [],
   };
-  const at = lines.findIndex((l) => {
-    const m = HEADING.exec(l);
+  const heads = headingsOf(lines);
+  const at = lines.findIndex((l, i) => {
+    const m = heads[i] && HEADING.exec(l);
     return !!m && Number(m[1]) === Number(n);
   });
   if (at < 0) {
@@ -283,21 +285,18 @@ export function lineAnchors(/** @type {string} */ text) {
 
 /**
  * Each slice's heading number and body (the heading to the next heading of its
- * level or above), in plan order.
+ * level or above), in plan order. A fenced line is no heading (RISA-2754).
  */
 export function sliceSections(/** @type {string} */ planText) {
   const lines = planText.split(/\r?\n/);
+  const heads = headingsOf(lines);
   const out = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = HEADING.exec(lines[i]);
+    const head = heads[i];
+    const m = head && HEADING.exec(lines[i]);
     if (!m) continue;
-    const level = /^#+/.exec(lines[i])[0].length;
-    const ends = (/** @type {string} */ l) => {
-      const h = /^(#+)\s/.exec(l);
-      return !!h && h[1].length <= level;
-    };
     let j = i + 1;
-    while (j < lines.length && !ends(lines[j])) j++;
+    while (j < lines.length && !(heads[j] && heads[j].level <= head.level)) j++;
     out.push({ n: Number(m[1]), heading: lines[i], body: lines.slice(i + 1, j).join("\n") });
     i = j - 1;
   }

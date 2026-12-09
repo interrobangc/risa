@@ -1,6 +1,6 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
-// each `risa <word> [<word>]` in the rendered prompt record (sample-project/prompt-golden.txt),
-// the coordinator prompt rendered for the sample config, loops/docs/*.md and docs/*.md. Each
+// each `risa <word> [<word>]` in every prompt case rendered for the sample config
+// (prompt-render.mjs's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
@@ -51,8 +51,10 @@ const EXCEPTIONS = /** @type {Record<string, string>} */ ({
     "dispatch keeps its own help, which lacks --cap; the coordinator prompt keeps it (RISA-2286)",
 });
 
-const GOLDEN = readFileSync(join(HERE, "loops/sample-project/prompt-golden.txt"), "utf8");
-const COORDINATOR = renderPrompts(SAMPLE_CONFIG, { cases: [["coordinator"]] });
+/** Every prompt case rendered for the sample config, each under its `===== <args> (exit n)` line. */
+const RENDERED = renderPrompts(SAMPLE_CONFIG);
+const CASE_TEXTS = RENDERED.split(/^(?====== )/m);
+const COORDINATOR = CASE_TEXTS.filter((s) => /^===== coordinator\b/.test(s)).join("");
 const DOCS = ["loops/docs", "docs"].flatMap((d) =>
   readdirSync(join(HERE, d))
     .filter((f) => f.endsWith(".md"))
@@ -74,11 +76,11 @@ const BRIEFED = (() => {
     removeTemp(dir);
   }
 })();
-/** The eleven trimmed prompts' rendered text: the record's cases for seven kinds, the coordinator's, the task's and the researcher's. */
+/** The eleven trimmed prompts' rendered text: the rendered cases for eight kinds, the coordinator's, the task's and the researcher's. */
 const ELEVEN =
-  GOLDEN.split(/^(?====== )/m)
-    .filter((s) => /^===== (backlog|orchestrator|tender|plan|slice|hotfix|recover|tidy)\b/.test(s))
-    .join("") +
+  CASE_TEXTS.filter((s) =>
+    /^===== (backlog|orchestrator|tender|plan|slice|hotfix|recover|tidy)\b/.test(s),
+  ).join("") +
   COORDINATOR +
   BRIEFED;
 
@@ -209,7 +211,7 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
   }
 };
 
-const { words, lines } = named([GOLDEN, COORDINATOR, BRIEFED, ...DOCS]);
+const { words, lines } = named([RENDERED, BRIEFED, ...DOCS]);
 const FLAGS = flags();
 /** Help lines a route answers, split by where help comes from (`install`: bin/risa's own). */
 const known = [...lines].filter((l) => ROUTE_OF.has(l.split(" ")[0]) || l.split(" ")[0] === "install");

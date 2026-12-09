@@ -39,6 +39,24 @@ export const BUDGETS = {
 };
 
 /**
+ * Each role doc in a folder (`*.md`, sorted): its bytes, its budget (undefined when it
+ * has none) and whether it is over. Reads only.
+ * @param {string} dir the folder of role docs
+ * @param {Record<string, number>} [budgets]
+ * @returns {{ name: string, bytes: number, budget: number | undefined, over: boolean }[]}
+ */
+export function docSizes(dir, budgets = BUDGETS) {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((name) => {
+      const bytes = statSync(join(dir, name)).size;
+      const budget = budgets[name];
+      return { name, bytes, budget, over: budget !== undefined && bytes > budget };
+    });
+}
+
+/**
  * The over-budget lines for the role docs in a folder: each doc over its budget, and
  * each doc with no budget at all. Reads only; prints nothing.
  * @param {string} dir the folder of role docs
@@ -47,13 +65,9 @@ export const BUDGETS = {
  */
 export function overBudget(dir, shown = dir) {
   const over = [];
-  for (const name of readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
-    .sort()) {
-    const bytes = statSync(join(dir, name)).size;
-    const budget = BUDGETS[/** @type {keyof typeof BUDGETS} */ (name)];
+  for (const { name, bytes, budget, over: isOver } of docSizes(dir)) {
     if (budget === undefined) over.push(`${shown}/${name}: no budget (add one to loops/docs-budget.mjs)`);
-    else if (bytes > budget) over.push(`${shown}/${name}: ${bytes} B, over its ${budget} B`);
+    else if (isOver) over.push(`${shown}/${name}: ${bytes} B, over its ${budget} B`);
   }
   return over;
 }

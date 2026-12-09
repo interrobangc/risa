@@ -2,22 +2,19 @@
 // the dispatcher, land and the login job run it: `bash loops/prd.sh <arguments>` in a temp git
 // repo with the sample project's config and the loops/ files prd.sh reaches (copyLoops), every
 // pass entry's file and the notice board a stub, lib.sh logging each source, and a stub arm
-// for hotfix put first in prd.sh's command case. A pass command must start as the
-// route record (sample-project/route-golden.txt) says, in the bash the test started; a bash
-// command must reach its arm once, as typed, with the RISA_* variables the bash file gave it
-// before the front door (sample-project/prd-arm-env-golden.txt, written from it).
+// for hotfix put first in prd.sh's command case. A pass command must start as its route
+// (loops/routes.ts) says, in the bash the test started; a bash command must reach its arm
+// once, as typed, with the RISA_* variables the bash file gave it before the front door.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
+import { startLines } from "./test-support/start-lines.ts";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
-const GOLDEN = fileURLToPath(new URL("./sample-project/route-golden.txt", import.meta.url));
-const ARM_GOLDEN = fileURLToPath(new URL("./sample-project/prd-arm-env-golden.txt", import.meta.url));
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
 const GROUP = 8;
@@ -195,18 +192,6 @@ function runAll(f, /** @type {string[][]} */ runs) {
   return results;
 }
 
-/** The route record's sections: "<word> <args>" → the stub's lines. */
-function goldenSections() {
-  const sections = new Map();
-  for (const part of readFileSync(GOLDEN, "utf8")
-    .split(/^===== risa /m)
-    .slice(1)) {
-    const nl = part.indexOf("\n");
-    sections.set(part.slice(0, nl).replace(/ \(exit \d+\)$/, ""), part.slice(nl + 1));
-  }
-  return sections;
-}
-
 /** A stub log as lines ([] when nothing wrote it). */
 const logOf = (/** @type {string} */ log) =>
   existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
@@ -223,20 +208,21 @@ function stubNode(/** @type {string} */ dir, /** @type {string} */ script) {
 }
 
 describe("prd.sh run by path, through the front door", () => {
-  it("every pass entry starts as the route record says, in the bash the caller started", () => {
+  it("every pass entry starts as its route says, in the bash the caller started", () => {
     const f = fixture();
-    const sections = goldenSections();
     const runs = PASS.map((r) => [r.name, ...ARGS]);
     const results = runAll(f, runs);
     runs.forEach((args, i) => {
       const r = results[i];
       expect(r.status, `${args.join(" ")}: ${r.err}`).toBe(0);
-      expect(r.out.replaceAll(f.root, "<root>"), args.join(" ")).toBe(sections.get(args.join(" ")));
+      expect(r.out.replaceAll(f.root, "<root>"), args.join(" ")).toBe(
+        startLines(PASS[i], PASS[i].name, ARGS),
+      );
       expect(r.log, args.join(" ")).toContainEqual(expect.stringMatching(new RegExp(` ${r.pid}$`)));
     });
   }, 120_000);
 
-  it("a bash command reaches its arm once, as typed, with the variables the bash file gave it", async () => {
+  it("a bash command reaches its arm once, as typed, with the variables the bash file gave it", () => {
     const f = fixture();
     const log = join(f.root, "stub.log");
     const args = ["hotfix", "a b", "--by=beta", ""];
@@ -277,13 +263,26 @@ describe("prd.sh run by path, through the front door", () => {
       },
       { name: "an installed copy", cwd: f.repo, prd: join(release, "loops", "prd.sh") },
     ];
-    const blocks = cases.map((c) => {
+    // Every case finds the main checkout; one that inherits RISA_MAIN or a found RISA_CONFIG
+    // gets this checkout's config, never the other folder's.
+    const plain = { RISA_MACHINE_CONFIG: "", RISA_MAIN: f.repo, RISA_NO_PIN: "1" };
+    const config = join(f.repo, "risa.json");
+    const withConfig = { ...plain, RISA_CONFIG: config, RISA_CONFIG_FOUND: config };
+    const want = [plain, plain, withConfig, withConfig, plain];
+    cases.forEach((c, i) => {
       const out = run(f, ["hotfix", "x"], { cwd: c.cwd, env: c.env ?? {}, prd: c.prd });
       expect(out.status, `${c.name}: ${out.err}`).toBe(0);
-      const vars = out.out.split("\n").filter((l) => l.startsWith("env RISA_"));
-      return `===== ${c.name}\n${vars.join("\n").replaceAll(f.root, "<root>")}\n`;
+      const vars = Object.fromEntries(
+        out.out
+          .split("\n")
+          .filter((l) => l.startsWith("env RISA_"))
+          .map((l) => {
+            const at = l.indexOf("=");
+            return [l.slice("env ".length, at), l.slice(at + 1)];
+          }),
+      );
+      expect(vars, c.name).toEqual(want[i]);
     });
-    await expect(blocks.join("")).toMatchFileSnapshot(ARM_GOLDEN);
   }, 60_000);
 
   it("a bash on PATH that starts the real one as a child: one pass through the front door, the arm once", () => {

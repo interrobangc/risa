@@ -14,9 +14,6 @@
 //                                prints the word's record (lookup), exit 0; an unknown word
 //                                prints one line on stderr naming the nearest command,
 //                                exit 3; no word: usage, exit 2
-//   node loops/route.ts --start <word> [<argument>…]
-//                                bin/risa's: the pin first (startLookup), then the lookup,
-//                                its record followed by a line with Node's major version
 import { isMain } from "./is-main.mjs";
 import { routes } from "./routes.ts";
 import type { Default, Route } from "./routes.ts";
@@ -199,60 +196,16 @@ export function unknownLine(word: string, table: Route[] = routes): string {
   return `risa: unknown command '${word}'${near ? ` (nearest: ${near})` : ""}; risa help lists them`;
 }
 
-/** The exit code of `--start` when the pin names another release to run (its folder on stdout). */
-export const PIN_RUN = 4;
-
-/**
- * bin/risa's start (RISA-2585): the pin (pin.mjs's pinTarget) and the lookup in this one
- * process, where they were two Node starts. The pin goes first, as it did: another release
- * to run prints its folder, exit PIN_RUN; a missing pinned release prints the refusal on
- * stderr, exit 2; any other failure of the pin (pin.mjs gone or broken) fails open, to the
- * lookup, with one stderr line naming it. Then the lookup as without `--start`, with a second line: this Node's major
- * version, so bin/risa starts the front door itself when it is 24 or newer, with no
- * `node -v` of its own and no prd.sh in between.
- */
-async function startLookup(word: string, rest: string[]): Promise<void> {
-  try {
-    const { join, dirname } = await import("node:path");
-    const { fileURLToPath } = await import("node:url");
-    const { pinTarget } = await import("./pin.mjs");
-    const t = pinTarget({ toolRoot: join(dirname(fileURLToPath(import.meta.url)), ".."), command: word });
-    if (t.kind === "run") {
-      process.stdout.write(`${t.root}\n`);
-      process.exit(PIN_RUN);
-    }
-    if (t.kind === "missing") {
-      process.stderr.write(`${t.line}\n`);
-      process.exit(2);
-    }
-  } catch (e) {
-    // Fails open: no pin followed, said in one line (bin/risa prints it).
-    const why = (e instanceof Error ? e.message : String(e)).split("\n")[0];
-    process.stderr.write(`risa: the pin check failed (${why}): running this release\n`);
+if (isMain(import.meta.url)) {
+  const [word, ...rest] = process.argv.slice(2);
+  if (word === undefined) {
+    process.stderr.write("usage: node loops/route.ts <word> [<argument>…]\n");
+    process.exit(2);
   }
   const route = lookup(word, rest);
   if (!route) {
     process.stderr.write(`${unknownLine(word)}\n`);
     process.exit(3);
   }
-  process.stdout.write(`${recordOf(route)}\n${process.versions.node.split(".")[0]}\n`);
-}
-
-if (isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const start = argv[0] === "--start";
-  const [word, ...rest] = start ? argv.slice(1) : argv;
-  if (word === undefined) {
-    process.stderr.write("usage: node loops/route.ts [--start] <word> [<argument>…]\n");
-    process.exit(2);
-  }
-  if (start) await startLookup(word, rest);
-  else {
-    const route = lookup(word, rest);
-    if (!route) {
-      process.stderr.write(`${unknownLine(word)}\n`);
-      process.exit(3);
-    }
-    process.stdout.write(`${recordOf(route)}\n`);
-  }
+  process.stdout.write(`${recordOf(route)}\n`);
 }

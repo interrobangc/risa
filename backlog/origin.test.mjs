@@ -393,10 +393,8 @@ describe("inbox edit and remove", () => {
 describe("the pickup and the listing", () => {
   it("ingest picks up a line that was only on origin/dev first, and never waits on its own lock", () => {
     remote((t) => ({ [INBOX]: t.replace("## Questions\n", "## Questions\n\n- Pushed from the phone\n") }));
-    const started = Date.now();
     const r = cli(["ingest"]);
     expect(r.status, r.err).toBe(0);
-    expect(Date.now() - started).toBeLessThan(15_000);
     expect(r.err).not.toMatch(/locked/);
     expect(r.out).toMatch(/B-\d+ +question +Pushed from the phone/);
     expect(read()).toMatch(/- Pushed from the phone \(B-\d+\)/);

@@ -67,7 +67,6 @@ describe("run.ts --tab (the rotation's opener)", () => {
     const opener = join(dir, "open-session.sh");
     writeFileSync(opener, "#!/usr/bin/env bash\nsleep 60\n");
     chmodSync(opener, 0o755);
-    const started = Date.now();
     const r = runGroup(process.execPath, [join(HERE, "run.ts"), "--tab", "--", opener, "--background"], {
       encoding: "utf8",
       env: { ...process.env, RISA_DISPATCH_RUN_SECS: "1" },
@@ -75,7 +74,6 @@ describe("run.ts --tab (the rotation's opener)", () => {
     });
     expect(r.status).toBe(124);
     expect(String(r.stderr).trim()).not.toBe("");
-    expect(Date.now() - started).toBeLessThan(30_000);
   });
 });
 

@@ -2,8 +2,9 @@
 // heredoc, a command's lines of it for `<command> --help`, and the short list `risa help`
 // prints (RISA-1955): the text's headings and a line per command (summaries), in the
 // text's order. The text prints eight configured names (Names); nothing else in it varies.
-// Help that changes changes here; loops/prd-help.test.mjs holds the short list to its
-// golden files and every line of the text to the list or some command's lines, and
+// Help that changes changes here; loops/prd-help.test.mjs holds the short list to the
+// route table (a summary per route) and every line of the text to the list or some
+// command's lines, and
 // prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
@@ -58,6 +59,8 @@ export function usage(n: Names): string {
     status --short            only the counts (PRD worktrees of the cap, slices in flight, sessions live), the
                               holds, the dispatcher's line and anything stuck or dead (a stuck session, a check
                               over its usual time, a RISA: flag)
+    status --json             one JSON object: the live recorded sessions (kind, topic, slice number, context size
+                              and limits) and the workers (age, usual time, state)
     status-watch [seconds]    status, redrawn every few seconds (default 5) until Ctrl-C
     watch [topic] [--json] [--wait [--timeout <s>]]   each slice agent's state (ok, slow, quiet, no-progress,
                               stopped, unknown) and the next action (none, nudge, restart, skeptic); --wait

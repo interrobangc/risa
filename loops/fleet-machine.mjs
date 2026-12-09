@@ -30,11 +30,13 @@
 // step writes the record as the `records` row of kind `machine` keyed by the machine
 // (hub-records.mjs putRecord), with no store commit; a hub that can't serve is the failed
 // write's line, the state unchanged. machinesNow reads the rows (listRecords) and filters
-// them as the files; a hub that can't serve throws HubDown (no fallback). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
+// them as the files; a hub that can't serve throws HubDown (no fallback). Before that
+// cutover, a step given MIRROR (the dispatcher's) puts the row on a configured hub too
+// after the store write (hub-records.mjs mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
 // naming the file.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { listRecords, putRecord } from "./hub-records.mjs";
+import { listRecords, mirrorLines, putRecord } from "./hub-records.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 
 /** The record's format version. */
@@ -165,11 +167,24 @@ export function machineDue(state, record, now) {
  *   opts?: { log?: (l: string) => void }) => string | null,
  *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, machine: string,
  *   state?: MachineState, build: () => MachineRecord, now: number, dryRun?: boolean,
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
- *   hub, env, log: the hub call, its env and the hub's log line (hub-records.mjs), defaulted
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void,
+ *   mirror?: boolean }} opts
+ *   hub, env, log: the hub call, its env and the hub's log line (hub-records.mjs), defaulted;
+ *   mirror: before the cutover, put the row on a configured hub too (mirrorLines)
  * @returns {{ lines: string[], state: MachineState }}
  */
-export function machineStep({ store, machine, state = {}, build, now, dryRun = false, hub, env, log }) {
+export function machineStep({
+  store,
+  machine,
+  state = {},
+  build,
+  now,
+  dryRun = false,
+  hub,
+  env,
+  log,
+  mirror = false,
+}) {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < CHANGED_MS) return { lines: [], state };
   const record = build();
@@ -180,16 +195,17 @@ export function machineStep({ store, machine, state = {}, build, now, dryRun = f
   const what = `${file} (${why})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
   let where = "";
+  const row = {
+    store,
+    markerKind: MARKER_KIND,
+    kind: RECORD_KIND,
+    key: machine,
+    record,
+    at: record.at,
+    ...hubOpts({ hub, env, log }),
+  };
   try {
-    const put = putRecord({
-      store,
-      markerKind: MARKER_KIND,
-      kind: RECORD_KIND,
-      key: machine,
-      record,
-      at: record.at,
-      ...hubOpts({ hub, env, log }),
-    });
+    const put = putRecord(row);
     if ("backend" in put)
       store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
     else where = " on the hub";
@@ -201,7 +217,9 @@ export function machineStep({ store, machine, state = {}, build, now, dryRun = f
       state,
     };
   }
-  return { lines: [`fleet: wrote ${what}${where}`], state: { at: now, hash: machineHash(record) } };
+  const lines = [`fleet: wrote ${what}${where}`];
+  if (!where && mirror) lines.push(...mirrorLines(row, file));
+  return { lines, state: { at: now, hash: machineHash(record) } };
 }
 
 /** The hub options given, without the ones left unset (hub-records.mjs defaults them). */

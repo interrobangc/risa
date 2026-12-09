@@ -1,29 +1,48 @@
-// The record of what plan and inbox start and print (ddd-command-router-1-3-3 slice 1, US 5):
-// written from prd.sh's plan and inbox arms before either moved to TypeScript, and compared byte
-// for byte from then on (sample-project/arm-plan-golden.txt). The harness, its temp project and
+// What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
+// (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp project and
 // markers are arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.mjs and machine.mjs are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
-// config per case (RISA_MACHINE_CONFIG), and the block holds their effect, the folders and model
-// the start was given. The inbox re-run from the keeper's checkout holds the final session start
-// and the folder it ran in, never the hop's own program.
-//
-// A deliberate change to what plan or inbox starts or prints updates this record in the same
-// change (`pnpm exec vitest run loops/arms-plan.test.mjs -u`).
+// config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
+// the exit code, the session started (session.sh run here, open-session.sh given its command, or
+// the command printed for the user: its folder, name, model, flags and prompt), the helpers it ran
+// and where, the project each start was told (RISA_MAIN) and the variables the case is about. The
+// inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
+// the hop's own program. No output is compared as text.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, git, installed, nvmrc, record } from "./arms-record.ts";
+import { SAMPLE, git, installed, launches, nvmrc, runs } from "./arms-record.ts";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 
-const GOLDEN = fileURLToPath(new URL("./sample-project/arm-plan-golden.txt", import.meta.url));
-
 /** @typedef {import("./arms-record.ts").Project} Project */
 /** @typedef {import("./arms-record.ts").Case} Case */
+/** @typedef {import("./arms-record.ts").Seen} Seen */
+/**
+ * What a case does: its exit code; the session started ([how, folder, name, model], folders from
+ * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order
+ * ([file under loops/, folder]); the variables every start was given (RISA_MAIN the repo's unless
+ * named); the tool folder its programs ran from (the repo's unless named); the folder every start
+ * put first on PATH ("" for PATH as given), checked only when named.
+ * @typedef {{ code: number, launch?: [string, string, string, string], flags?: string[], prompt?: string[], ran?: [string, string][], env?: Record<string, string>, tool?: string, first?: string }} Want
+ * @typedef {Case & { want: Want }} PlanCase
+ */
+
+const PLAN_P = "repo/.loops/plan-p";
+const RELEASE = "home/.risa/releases/v9.9.9";
+/** @type {[string, string]} */
+const RAN_CAPTAIN = ["captain.mjs", "repo"];
+/** @type {[string, string]} */
+const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
+/** @type {[string, string]} */
+const RAN_MODEL = ["sessions/planner-model.ts", "repo"];
+/** @type {[string, string]} */
+const RAN_NEW = ["new.sh", "repo"];
+/** @type {[string, string]} */
+const RAN_INBOX_PROMPT = ["prompt.sh", "repo"];
 
 /** The lines a bash stub prints: its file, arguments, folder, variables, CDPATH, PATH. */
 const SHELL_LINES = `stub_lines() {
@@ -101,8 +120,8 @@ function stubTool(/** @type {string} */ tool) {
 }
 
 /** C with the stubs put in its tool after its own setup. */
-const stubbed = (/** @type {Case} */ c) =>
-  /** @type {Case} */ ({
+const stubbed = (/** @type {PlanCase} */ c) =>
+  /** @type {PlanCase} */ ({
     ...c,
     setup: (f) => {
       c.setup?.(f);
@@ -171,90 +190,275 @@ const formerIds = (/** @type {any} */ c) => {
   c.backlog.formerIdPrefix = "OLD";
 };
 
-/** @type {Case[]} */
+/** @type {PlanCase[]} */
 const PLAN = [
-  { name: "no topic: the backlog session", args: ["plan"] },
-  { name: "no topic, --open", args: ["plan", "--open"] },
-  { name: "no topic, --model", args: ["plan", "--model", "sonnet"] },
-  { name: "no topic, more after --open", args: ["plan", "--open", "p"] },
-  { name: "no topic, the captain failing", args: ["plan"], env: () => ({ STUB_CAPTAIN: "fail" }) },
+  {
+    name: "no topic: the backlog session",
+    want: { code: 0, launch: ["session", "repo", "backlog", "opus"], ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT] },
+    args: ["plan"],
+  },
+  {
+    name: "no topic, --open",
+    want: { code: 0, launch: ["session", "repo", "backlog", "opus"], ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT] },
+    args: ["plan", "--open"],
+  },
+  {
+    name: "no topic, --model",
+    want: {
+      code: 0,
+      launch: ["session", "repo", "backlog", "sonnet"],
+      ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
+    },
+    args: ["plan", "--model", "sonnet"],
+  },
+  { name: "no topic, more after --open", want: { code: 1 }, args: ["plan", "--open", "p"] },
+  {
+    name: "no topic, the captain failing",
+    want: { code: 1, ran: [RAN_CAPTAIN] },
+    args: ["plan"],
+    env: () => ({ STUB_CAPTAIN: "fail" }),
+  },
   {
     name: "no topic, a sessions folder inherited",
+    want: {
+      code: 0,
+      launch: ["session", "repo", "backlog", "opus"],
+      ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
+      env: { RISA_SESSIONS_DIR: "<root>/s" },
+    },
     args: ["plan"],
     env: (f) => ({ RISA_SESSIONS_DIR: join(f.root, "s") }),
   },
-  { name: "a topic, its folder made", args: ["plan", "p"] },
-  { name: "a topic, its folder there", args: ["plan", "p"], setup: planDir },
-  { name: "items in both id forms", args: ["plan", "p", "SAM-12", "OLD-7"], config: formerIds },
-  { name: "--model, apart", args: ["plan", "p", "--model", "haiku"] },
-  { name: "--model=, joined, before the topic", args: ["plan", "--model=sonnet", "p"] },
-  { name: "--model with no name", args: ["plan", "p", "--model"] },
-  { name: "--model followed by a flag", args: ["plan", "p", "--model", "--open"] },
-  { name: "--model= empty", args: ["plan", "p", "--model="] },
-  { name: "the planner's model failing", args: ["plan", "p"], env: () => ({ STUB_PLANNER: "fail" }) },
+  {
+    name: "a topic, its folder made",
+    want: {
+      code: 0,
+      launch: ["hint", PLAN_P, "plan-p", "fable"],
+      prompt: ["plan", "p"],
+      ran: [RAN_MODEL, RAN_NEW],
+    },
+    args: ["plan", "p"],
+  },
+  {
+    name: "a topic, its folder there",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL] },
+    args: ["plan", "p"],
+    setup: planDir,
+  },
+  {
+    name: "items in both id forms",
+    want: {
+      code: 0,
+      launch: ["hint", PLAN_P, "plan-p", "fable"],
+      prompt: ["plan", "p", "SAM-12", "SAM-7"],
+      ran: [RAN_MODEL, RAN_NEW],
+    },
+    args: ["plan", "p", "SAM-12", "OLD-7"],
+    config: formerIds,
+  },
+  {
+    name: "--model, apart",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "haiku"], ran: [RAN_NEW] },
+    args: ["plan", "p", "--model", "haiku"],
+  },
+  {
+    name: "--model=, joined, before the topic",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "sonnet"], ran: [RAN_NEW] },
+    args: ["plan", "--model=sonnet", "p"],
+  },
+  { name: "--model with no name", want: { code: 1 }, args: ["plan", "p", "--model"] },
+  { name: "--model followed by a flag", want: { code: 1 }, args: ["plan", "p", "--model", "--open"] },
+  { name: "--model= empty", want: { code: 1 }, args: ["plan", "p", "--model="] },
+  {
+    name: "the planner's model failing",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "opus"], ran: [RAN_MODEL, RAN_NEW] },
+    args: ["plan", "p"],
+    env: () => ({ STUB_PLANNER: "fail" }),
+  },
   {
     name: "the planner's model on a row",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable-design"], ran: [RAN_MODEL, RAN_NEW] },
     args: ["plan", "p"],
     env: () => ({ STUB_PLANNER: "fable-design" }),
   },
-  { name: "an unknown argument", args: ["plan", "p", "--fast"] },
+  { name: "an unknown argument", want: { code: 1 }, args: ["plan", "p", "--fast"] },
   {
     name: "--open with a terminal stand-in",
+    want: {
+      code: 0,
+      launch: ["session", PLAN_P, "plan-p", "fable"],
+      flags: ["--kind", "plan", "--topic", "p"],
+      prompt: ["plan", "p", "SAM-3"],
+      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      env: { RISA_OPEN_HERE: "1" },
+    },
     args: ["plan", "p", "SAM-3", "--open"],
     env: () => ({ RISA_OPEN_HERE: "1" }),
   },
-  { name: "--open headless", args: ["plan", "p", "--open", "SAM-3"] },
+  {
+    name: "--open headless",
+    want: {
+      code: 0,
+      launch: ["open", PLAN_P, "plan-p", "fable"],
+      flags: ["--kind", "plan", "--topic", "p"],
+      prompt: ["plan", "p", "SAM-3"],
+      ran: [RAN_MODEL, RAN_NEW],
+    },
+    args: ["plan", "p", "--open", "SAM-3"],
+  },
   {
     name: "--open headless, still starting",
+    want: {
+      code: 0,
+      launch: ["open", PLAN_P, "plan-p", "fable"],
+      prompt: ["plan", "p"],
+      ran: [RAN_MODEL, RAN_NEW],
+    },
     args: ["plan", "p", "--open"],
     env: () => ({ STUB_OPEN_EXIT: "67" }),
   },
   {
     name: "--open headless, the open failing",
+    want: { code: 3, launch: ["open", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW] },
     args: ["plan", "p", "--open"],
     env: () => ({ STUB_OPEN_EXIT: "3" }),
   },
   {
     name: "the work switch off",
+    want: { code: 3, ran: [RAN_MODEL] },
     args: ["plan", "p"],
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
   {
     name: "the work switch on",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW] },
     args: ["plan", "p"],
     env: machine((f) => [{ path: f.repo, work: true }]),
   },
-  { name: "in a topic's worktree", args: ["plan", "p"], at: "wt" },
-  { name: "no topic, in a topic's worktree", args: ["plan"], at: "wt" },
-  { name: "in a subfolder", args: ["plan", "p"], at: "sub/dir" },
-  { name: "an installed copy", args: ["plan", "p", "--open"], ...installed },
-  { name: "an .nvmrc naming a Node not installed", args: ["plan", "p"], setup: nvmrc("19") },
+  {
+    name: "in a topic's worktree",
+    want: {
+      code: 0,
+      launch: ["hint", PLAN_P, "plan-p", "fable"],
+      ran: [
+        ["sessions/planner-model.ts", "repo/.loops/t"],
+        ["new.sh", "repo/.loops/t"],
+      ],
+    },
+    args: ["plan", "p"],
+    at: "wt",
+  },
+  {
+    name: "no topic, in a topic's worktree",
+    want: {
+      code: 0,
+      launch: ["session", "repo", "backlog", "opus"],
+      ran: [["captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
+    },
+    args: ["plan"],
+    at: "wt",
+  },
+  {
+    name: "in a subfolder",
+    want: {
+      code: 0,
+      launch: ["hint", PLAN_P, "plan-p", "fable"],
+      ran: [
+        ["sessions/planner-model.ts", "repo/sub/dir"],
+        ["new.sh", "repo/sub/dir"],
+      ],
+    },
+    args: ["plan", "p"],
+    at: "sub/dir",
+  },
+  {
+    name: "an installed copy",
+    want: { code: 0, launch: ["open", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], tool: RELEASE },
+    args: ["plan", "p", "--open"],
+    ...installed,
+  },
+  {
+    name: "an .nvmrc naming a Node not installed",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], first: "" },
+    args: ["plan", "p"],
+    setup: nvmrc("19"),
+  },
 ];
 
-/** @type {Case[]} */
+/** @type {PlanCase[]} */
 const INBOX = [
-  { name: "a fresh folder", args: ["inbox"] },
-  { name: "its folder there", args: ["inbox"], setup: kept, env: keptEnv },
-  { name: "--model, apart", args: ["inbox", "--model", "opus"], setup: kept, env: keptEnv },
-  { name: "--model=, joined", args: ["inbox", "--model=haiku"], setup: kept, env: keptEnv },
-  { name: "--model with no name", args: ["inbox", "--model"], setup: kept, env: keptEnv },
-  { name: "--model followed by a flag", args: ["inbox", "--model", "--managed"], setup: kept, env: keptEnv },
-  { name: "--model= empty", args: ["inbox", "--model="], setup: kept, env: keptEnv },
-  { name: "--dir and --managed", args: ["inbox", "--dir", "in box", "--managed"], at: "outside" },
-  { name: "--dir with no folder", args: ["inbox", "--dir"] },
-  { name: "an unknown argument", args: ["inbox", "--open"], setup: kept, env: keptEnv },
-  { name: "a folder inside a git repo", args: ["inbox", "--dir", "sub/in"] },
-  { name: "a folder under a CLAUDE.md", args: ["inbox"], ...under("CLAUDE.md") },
-  { name: "a folder under a CLAUDE.local.md", args: ["inbox"], ...under("CLAUDE.local.md") },
-  { name: "a folder under an AGENTS.md", args: ["inbox"], ...under("AGENTS.md") },
+  {
+    name: "a fresh folder",
+    want: { code: 0, launch: ["session", "home/.risa/inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
+    args: ["inbox"],
+  },
+  {
+    name: "its folder there",
+    want: {
+      code: 0,
+      launch: ["session", "inbox", "inbox", "sonnet"],
+      flags: ["--kind", "inbox"],
+      ran: [RAN_INBOX_PROMPT],
+    },
+    args: ["inbox"],
+    setup: kept,
+    env: keptEnv,
+  },
+  {
+    name: "--model, apart",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "opus"], ran: [RAN_INBOX_PROMPT] },
+    args: ["inbox", "--model", "opus"],
+    setup: kept,
+    env: keptEnv,
+  },
+  {
+    name: "--model=, joined",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
+    args: ["inbox", "--model=haiku"],
+    setup: kept,
+    env: keptEnv,
+  },
+  { name: "--model with no name", want: { code: 1 }, args: ["inbox", "--model"], setup: kept, env: keptEnv },
+  {
+    name: "--model followed by a flag",
+    want: { code: 1 },
+    args: ["inbox", "--model", "--managed"],
+    setup: kept,
+    env: keptEnv,
+  },
+  { name: "--model= empty", want: { code: 1 }, args: ["inbox", "--model="], setup: kept, env: keptEnv },
+  {
+    name: "--dir and --managed",
+    want: {
+      code: 0,
+      launch: ["session", "outside/in box", "inbox", "sonnet"],
+      flags: ["--kind", "inbox", "--managed"],
+      ran: [["prompt.sh", "outside"]],
+    },
+    args: ["inbox", "--dir", "in box", "--managed"],
+    at: "outside",
+  },
+  { name: "--dir with no folder", want: { code: 1 }, args: ["inbox", "--dir"] },
+  { name: "an unknown argument", want: { code: 1 }, args: ["inbox", "--open"], setup: kept, env: keptEnv },
+  { name: "a folder inside a git repo", want: { code: 1 }, args: ["inbox", "--dir", "sub/in"] },
+  { name: "a folder under a CLAUDE.md", want: { code: 1 }, args: ["inbox"], ...under("CLAUDE.md") },
+  {
+    name: "a folder under a CLAUDE.local.md",
+    want: { code: 1 },
+    args: ["inbox"],
+    ...under("CLAUDE.local.md"),
+  },
+  { name: "a folder under an AGENTS.md", want: { code: 1 }, args: ["inbox"], ...under("AGENTS.md") },
   {
     name: "the machine config's inbox model",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
     args: ["inbox"],
     setup: kept,
     env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "haiku" })(f) }),
   },
   {
     name: "the machine config not loading",
+    want: { code: 2 },
     args: ["inbox"],
     setup: (f) => {
       kept(f);
@@ -264,6 +468,7 @@ const INBOX = [
   },
   {
     name: "an inbox group, no machine config",
+    want: { code: 1 },
     args: ["inbox"],
     config: inboxGroup,
     setup: kept,
@@ -271,6 +476,7 @@ const INBOX = [
   },
   {
     name: "an inbox group, this repo the keeper",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
     args: ["inbox"],
     config: inboxGroup,
     setup: kept,
@@ -278,6 +484,12 @@ const INBOX = [
   },
   {
     name: "the re-run from the keeper's checkout",
+    want: {
+      code: 0,
+      launch: ["session", "inbox", "inbox", "opus"],
+      ran: [["prompt.sh", "keeper"]],
+      env: { RISA_MAIN: "<root>/keeper" },
+    },
     args: ["inbox", "--model", "opus"],
     config: inboxGroup,
     setup: (f) => {
@@ -291,6 +503,12 @@ const INBOX = [
   },
   {
     name: "the re-run, a sessions folder inherited",
+    want: {
+      code: 0,
+      launch: ["session", "inbox", "inbox", "sonnet"],
+      ran: [["prompt.sh", "keeper"]],
+      env: { RISA_MAIN: "<root>/keeper", RISA_SESSIONS_DIR: "<root>/keeper/.loops/.sessions" },
+    },
     args: ["inbox"],
     config: inboxGroup,
     setup: (f) => {
@@ -305,6 +523,7 @@ const INBOX = [
   },
   {
     name: "the keeper's work switch off: the first with inbox on",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
     args: ["inbox"],
     config: inboxGroup,
     setup: (f) => {
@@ -316,10 +535,30 @@ const INBOX = [
       ...machine((g) => [{ path: join(g.root, "keeper"), work: false }, { path: g.repo }])(f),
     }),
   },
-  { name: "in a topic's worktree", args: ["inbox"], at: "wt", setup: kept, env: keptEnv },
-  { name: "in a subfolder", args: ["inbox"], at: "sub/dir", setup: kept, env: keptEnv },
+  {
+    name: "in a topic's worktree",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [["prompt.sh", "repo/.loops/t"]] },
+    args: ["inbox"],
+    at: "wt",
+    setup: kept,
+    env: keptEnv,
+  },
+  {
+    name: "in a subfolder",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [["prompt.sh", "repo/sub/dir"]] },
+    args: ["inbox"],
+    at: "sub/dir",
+    setup: kept,
+    env: keptEnv,
+  },
   {
     name: "an installed copy",
+    want: {
+      code: 0,
+      launch: ["session", "inbox", "inbox", "sonnet"],
+      ran: [RAN_INBOX_PROMPT],
+      tool: RELEASE,
+    },
     args: ["inbox"],
     ...installed,
     setup: (f) => {
@@ -330,6 +569,7 @@ const INBOX = [
   },
   {
     name: "an .nvmrc naming a Node not installed",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT], first: "" },
     args: ["inbox"],
     setup: (f) => {
       nvmrc("19")(f);
@@ -339,15 +579,43 @@ const INBOX = [
   },
 ];
 
-describe("the record of plan and inbox", () => {
-  it("each starts and prints as the record says, through both doors", async () => {
-    /** @type {[string, Case][]} */
-    const cases = [
-      ...PLAN.map((c) => /** @type {[string, Case]} */ (["plan", stubbed(c)])),
-      ...INBOX.map((c) => /** @type {[string, Case]} */ (["inbox", stubbed(c)])),
-    ];
-    const { blocks, differ } = await record(cases);
+/** A folder under <root> as a want names it. */
+const rel = (/** @type {string} */ p) => p.replace(/^<root>\/?/, "");
+
+/** Checks one door's run SEEN of case C against its want. */
+function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
+  const w = c.want;
+  const tool = `<root>/${w.tool ?? "repo"}/`;
+  const at = `${c.name}: `;
+  expect(seen.code, `${at}exit code (stderr: ${seen.err})`).toBe(w.code);
+  const got = launches(seen);
+  expect(
+    got.map((l) => [l.how, rel(l.dir), l.name, l.model]),
+    `${at}the session started`,
+  ).toEqual(w.launch ? [w.launch] : []);
+  if (w.launch) expect(got[0].script, `${at}session.sh's tool`).toBe(`${tool}loops/session.sh`);
+  if (w.flags) expect(got[0].flags, `${at}the session's flags`).toEqual(w.flags);
+  if (w.prompt) expect(got[0].prompt, `${at}the prompt's arguments`).toEqual(w.prompt);
+  expect(
+    seen.logged.map((s) => [s.file.replace(`${tool}loops/`, ""), rel(s.pwd)]),
+    `${at}the helpers run`,
+  ).toEqual(w.ran ?? []);
+  const env = { RISA_MAIN: "<root>/repo", ...w.env };
+  for (const s of [...seen.started, ...seen.logged]) {
+    expect(s.file.startsWith(tool), `${at}${s.file} from the tool`).toBe(true);
+    expect(s.cdpath, `${at}${s.file}: CDPATH unset`).toBe(false);
+    for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
+    if (w.first !== undefined) expect(s.first, `${at}${s.file}: PATH's first folder`).toBe(w.first);
+  }
+}
+
+describe("what plan and inbox start", () => {
+  it("each case starts what it should, the same through both doors", async () => {
+    const cases = [...PLAN.map(stubbed), ...INBOX.map(stubbed)];
+    const { seen, differ } = await runs(
+      cases.map((c, i) => /** @type {[string, Case]} */ ([i < PLAN.length ? "plan" : "inbox", c])),
+    );
     expect(differ).toEqual([]);
-    await expect(blocks.join("\n")).toMatchFileSnapshot(GOLDEN);
+    cases.forEach((c, i) => check(c, seen[i]));
   }, 150_000);
 });

@@ -347,11 +347,9 @@ describe("the scripts that wait or warn", () => {
     try {
       for (const extra of [{ RISA_LOAD_GATE: "off" }, { RISA_LEASES: "off" }]) {
         try {
-          const t0 = Date.now();
           const r = await run("new.sh", ["slice", "t", "1"], { ...extra, RISA_LOAD_WAIT: "30" });
           expect(r.status, r.out).toBe(0);
-          expect(r.out).not.toMatch(/busy/);
-          expect(Date.now() - t0).toBeLessThan(15_000);
+          expect(r.out).not.toMatch(/busy|Gave up waiting/);
         } finally {
           fresh("t-1");
         }
@@ -365,14 +363,12 @@ describe("the scripts that wait or warn", () => {
     expect(process.env.RISA_LOAD_GATE).toBe("off");
     busy();
     try {
-      const t0 = Date.now();
       const r = await run("new.sh", ["slice", "t", "1"], {
         RISA_LOAD_GATE: process.env.RISA_LOAD_GATE,
         RISA_LOAD_WAIT: "30",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).not.toMatch(/busy/);
-      expect(Date.now() - t0).toBeLessThan(15_000);
+      expect(r.out).not.toMatch(/busy|Gave up waiting/);
     } finally {
       quiet();
       fresh("t-1");

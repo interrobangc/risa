@@ -169,7 +169,6 @@ describe("each case of the exception list is raised", () => {
 
   it.each([
     ["red-check", () => checkEnded(1)],
-    ["time-gate", () => checkEnded(125)],
     [
       "stalled",
       () => nextSteps(wave([1]), facts({ slices: { 1: { watch: { action: "nudge", since: at(3) } } } })),
@@ -247,7 +246,6 @@ describe("each case of the exception list is raised", () => {
   it("EXCEPTIONS holds every case of the PRD's table, each with a brief", () => {
     const cases = [
       "red-check",
-      "time-gate",
       "stalled",
       "send-back",
       "conflict",
@@ -320,6 +318,22 @@ describe("open exceptions and wakes", () => {
     ]);
     const woken = apply(w, steps[1], { agent: "w1" });
     expect(kinds(nextSteps(woken, f2))).toEqual(["check"]);
+  });
+
+  it("a stored open time-gate is passed by code with no wake, its check marked passed (RISA-2954)", () => {
+    let w = wave([1, 2]);
+    w = apply(w, { kind: "raise", case: "time-gate", slice: 1, evidence: { exit: 125, head: "a1" } });
+    const steps = nextSteps(w, f2);
+    expect(steps.map((s) => [s.kind, s.slice])).toEqual([
+      ["check", 2],
+      ["resolve", 1],
+    ]);
+    expect(steps[1]).toMatchObject({ record: true, exception: "e1", by: "pass" });
+    w = apply(w, steps[1]);
+    expect(w.exceptions[0]).toMatchObject({ case: "time-gate", state: "closed", by: "pass" });
+    expect(w.slices[0].passed.check).toBe("a1");
+    expect(w.wakes).toBe(0);
+    expect(kinds(nextSteps(w, f2))).not.toContain("wake");
   });
 
   it("an exception waiting on an open ask gives none; answered, one wake with the answer", () => {
@@ -766,7 +780,7 @@ describe("Codex's fixes to wave 1", () => {
     const f = facts({ slices: { 1: ready("a1", { check: null }) } });
     w = apply(w, only(w, f), { job: "j1" });
     const newer = ready("a2", { handoff: { final: true, head: "a2", at: at(7) }, check: null });
-    for (const exit of [1, 125]) {
+    for (const exit of [1, 3]) {
       const s = only(w, { ...f, slices: { 1: newer }, jobs: { j1: { state: "ended", exit } } });
       expect(s).toMatchObject({ kind: "raise", evidence: { head: "a1" } });
       const passed = apply(apply(w, s), { kind: "resolve", exception: "e1", by: "pass" });

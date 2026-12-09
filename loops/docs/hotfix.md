@@ -4,8 +4,8 @@ One contained fix in its own worktree, outside the PRD rules and cap: `.loops/ho
 
 **The path**, open to `rm`, in order:
 
-1. **Open:** `{{prd}} hotfix <name>`, then work only in the worktree (absolute paths). `--open "<the fix>"` starts a fresh session (a background tab; `RISA_OPEN_HERE=1`: in place); `{{prd}} open hotfix-<name>` resumes it.
-2. **Read the item** (`{{backlog}} show <id>`, if any) and the code it touches. `{{prd}} hotfix <name> --item <id>` at the open briefs from it and claims it (in progress, a note naming the hotfix); a done item, or one a live hotfix holds, refuses.
+1. **Open:** `{{prd}} hotfix <name>`, then work only in the worktree (absolute paths). `--open "<the fix>"` starts a fresh session (a background tab; `RISA_OPEN_HERE=1`: in place), recorded with its Claude session id: `{{prd}} open hotfix-<name>` resumes it.
+2. **Read the item** (`{{backlog}} show <id>`, if any) and the code it touches. `--item <id>` at the open briefs from it and claims it (in progress, a note naming the hotfix); a done item, or one a live hotfix holds, refuses.
 3. **Fix it with a named test:** the tests it changes or covers, typecheck, lint, format; first update tests asserting a changed shape.
 4. **Commit** on `{{hotfix}}<name>` (Conventional Commits; `fix(<area>): …` by default).
 5. **The CI tier**, no local quick check first: `{{prd}} tier` proposes it and why; `{{prd}} ci run <tier> --wait` runs it. Tier none (docs, tooling only) needs just the tooling tests (`{{prd}} doc orchestrator "The check gate"`).
