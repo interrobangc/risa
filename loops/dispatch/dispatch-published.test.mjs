@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parse, render } from "../backlog/format.mjs";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { publishedPlan } from "./dispatch.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { parse, render } from "../../backlog/format.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { publishedPlan } from "../dispatch.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
