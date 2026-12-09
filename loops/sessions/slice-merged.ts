@@ -1,5 +1,5 @@
 // Whether a slice's branch is merged into its topic's prd branch: the one reading the watch
-// (watch.mjs readBranchesMerged) and the slice budget (dispatch/slice-budget.ts) share
+// (sessions/watch.ts readBranchesMerged) and the slice budget (dispatch/slice-budget.ts) share
 // (RISA-2577), so the two never disagree.
 import { execFileSync } from "node:child_process";
 

@@ -351,7 +351,7 @@ const PROGRAM = {
   skeptic: "skeptic.mjs",
   notice: "notice.mjs",
   notices: "notice.mjs",
-  watch: "watch.mjs",
+  watch: "sessions/watch.ts",
   "status-trim": "store/status-trim.ts",
   anchors: "anchors.mjs",
   metrics: "metrics.mjs",

@@ -249,7 +249,7 @@
         "loops/sessions.mjs",
         "loops/slice-context.mjs",
         "loops/slice-handoff.mjs",
-        "loops/watch.mjs"
+        "loops/sessions/watch.ts"
       ]
     },
     {
