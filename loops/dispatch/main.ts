@@ -5,8 +5,8 @@
 // why it passed every other topic over.
 //
 //   dispatch [--every <seconds>]   tick every SECONDS (default 60) until stopped
-//   dispatch --once                one tick, then exit
-//   dispatch --dry-run             one tick's pick, printed: writes and opens nothing
+//   dispatch --once [--json]       one tick, then exit; --json prints its result as fields
+//   dispatch --dry-run [--json]    one tick's pick, printed: writes and opens nothing
 //   dispatch --pause [<why>]       the running dispatcher (and any later one) does nothing
 //   dispatch --pause --until <id> [<why>]   the same, lifted by the first tick that finds ID in a
 //                                           shipped release (the hub's `releases` records): it
@@ -345,6 +345,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     every: number;
     once: boolean;
     dryRun: boolean;
+    json: boolean;
     pause: string | null;
     until: string | null;
     resume: boolean;
@@ -364,6 +365,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     every: 60,
     once: false,
     dryRun: false,
+    json: false,
     pause: null,
     until: null,
     resume: false,
@@ -387,6 +389,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
       o.everySet = true;
     } else if (a === "--once") o.once = true;
     else if (a === "--dry-run") o.dryRun = true;
+    else if (a === "--json") o.json = true;
     else if (a === "--pause") o.pause = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
     else if (a === "--until") {
       const id = untilId(argv[i + 1], ids ?? undefined);
@@ -431,10 +434,11 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     else if (a === "-h" || a === "--help") o.help = true;
     else
       throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
+        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
       );
   }
   if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
+  if (o.json && !o.once && !o.dryRun) throw new Error("--json goes with --once or --dry-run");
   if ((o.by !== null || o.why !== null) && o.waveGo === null)
     throw new Error("--by and --why go with --wave-go");
   if (o.waveGo !== null && o.why !== "none" && (o.by === null || o.why === null))
@@ -685,7 +689,8 @@ async function main() {
   }
   await loadHome();
   if (o.dryRun) {
-    tick(p, { dryRun: true });
+    const t = tick(p, { dryRun: true, ...(o.json ? { say: () => {} } : {}) });
+    if (o.json) console.log(JSON.stringify(t.summary ?? null));
     return;
   }
 
@@ -820,7 +825,8 @@ async function main() {
       const text = t.lines.join("\n");
       if (o.once || t.acted || text !== last) {
         log(t.lines, now);
-        console.log(`${stamp(now)} ${quiet.join("\n")}`);
+        if (o.json) console.log(JSON.stringify(t.summary ?? null));
+        else console.log(`${stamp(now)} ${quiet.join("\n")}`);
       }
       last = text;
     },
