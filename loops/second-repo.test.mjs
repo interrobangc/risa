@@ -4,7 +4,7 @@
 // checkout's bin/risa, as a project that installs Risa would. Offline and hermetic:
 // a bare origin, a temp machine config listing the repo (RISA_MACHINE_CONFIG), a
 // temp HOME (no ~/.risa), no RISA_CONFIG or CLAUDE_CONFIG_DIR, a `gh` stub that
-// knows the repo's trunk and prefixes (second-repo-gh.sh), a claude stub that
+// knows the repo's trunk and prefixes (test-support/second-repo-gh.sh), a claude stub that
 // opens nothing (RISA_CLAUDE_BIN), and the land seam (RISA_PR_THROWAWAY: the
 // topic has "throwaway" in its name), which stops before the merge.
 //
@@ -144,7 +144,7 @@ beforeEach(() => {
   origin = join(root, "origin.git");
   mkdirSync(join(root, "bin"));
   mkdirSync(join(root, "home"));
-  copyFileSync(join(LOOPS, "second-repo-gh.sh"), join(root, "bin", "gh"));
+  copyFileSync(join(LOOPS, "test-support", "second-repo-gh.sh"), join(root, "bin", "gh"));
   writeFileSync(join(root, "bin", "claude-stub"), '#!/bin/sh\necho "no session in this test" >&2\nexit 1\n');
   for (const f of ["gh", "claude-stub"]) chmodSync(join(root, "bin", f), 0o755);
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo, work: true }] }));

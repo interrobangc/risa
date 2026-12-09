@@ -1,19 +1,19 @@
 // The JSON types (types/json.d.mts) against what the real builders make: a row activityRows
 // builds over a seeded temp sessions folder, and asks rankAsks ranks from a seeded temp store,
-// read with declaredFields (test-type-fields.mjs), which is tested here on a built file too.
+// read with declaredFields (test-support/test-type-fields.mjs), which is tested here on a built file too.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { activityRows } from "./sessions/activity.ts";
 import { createAsk, handToCoordinator, listAsks, markPushed, markRelayed, rankAsks } from "./asks.mjs";
-import { declaredFields, fieldDrift } from "./test-type-fields.mjs";
+import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const JSON_TYPES = new URL("../types/json.d.mts", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const LIVE = 4242;
 const at = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();
-const required = (/** @type {import("./test-type-fields.mjs").Fields} */ fields) =>
+const required = (/** @type {import("./test-support/test-type-fields.mjs").Fields} */ fields) =>
   Object.keys(fields).filter((k) => !fields[k].optional);
 
 describe("ActivityRow", () => {
@@ -66,7 +66,7 @@ describe("ActivityRow", () => {
     for (const list of ["commands", "subagents", "jobs"]) expect(row[list].length).toBeGreaterThan(0);
     const { ActivityRow } = declaredFields(JSON_TYPES);
     expect(fieldDrift("ActivityRow", ActivityRow, row)).toEqual([]);
-    const optional = (/** @type {import("./test-type-fields.mjs").Fields} */ fields) =>
+    const optional = (/** @type {import("./test-support/test-type-fields.mjs").Fields} */ fields) =>
       Object.entries(fields).flatMap(([k, f]) => [
         ...(f.optional ? [k] : []),
         ...(f.fields ? optional(f.fields).map((n) => `${k}.${n}`) : []),
