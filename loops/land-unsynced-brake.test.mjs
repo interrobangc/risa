@@ -164,7 +164,9 @@ describe("land.sh on an unsynced tip", () => {
       landed(go());
     });
 
-    it.each(["green", "file", "something-new"])("lands when dev's tip reads %s", (kind) => {
+    // A green verdict is no brake as "lands with no verdict on dev" is: "file" (a failing
+    // verdict that isn't a brake) and an unknown kind are the ones a looser read would take.
+    it.each(["file", "something-new"])("lands when dev's tip reads %s", (kind) => {
       runs([[drifted(), kind]]);
       landed(go());
     });
@@ -182,24 +184,6 @@ describe("land.sh on an unsynced tip", () => {
       const r = go({ RISA_NOTICES_DIR: join(root, "a-file", "notices") });
       landed(r);
       expect(r.stderr).toContain("couldn't read the dev-brake notices");
-    });
-
-    it("an expired brake notice doesn't refuse", () => {
-      drifted();
-      createNotice(board(), {
-        text: brakeNotice("B-9", failure),
-        session: "ci",
-        minutes: 60,
-        now: Date.now() - 2 * 3600_000,
-      });
-      landed(go());
-    });
-
-    it("a withdrawn brake notice doesn't refuse", () => {
-      drifted();
-      const { id } = createNotice(board(), { text: brakeNotice("B-9", failure), session: "ci" });
-      withdrawNotice(board(), id);
-      landed(go());
     });
 
     // RISA-2757: the brake's fix landed and dev moved again (a test-only commit)

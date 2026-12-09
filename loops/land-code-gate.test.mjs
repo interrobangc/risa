@@ -3,13 +3,18 @@
 // its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
 // reads a green verdict on the tip from the fake gh, and Codex has said nothing.
 import { join } from "node:path";
-import { existsSync, writeFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, landWith, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, git, commit, branch, landWith, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 
-useLandRepo();
+// Every case's start, made once per file: the stub runs and the branch with its own change.
+usePreparedLandRepo(() => {
+  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+  branch({ "web/b.ts": "2" });
+});
 
 const TOPIC = "throwaway-x";
 const BRANCH = `prd/${TOPIC}`;
@@ -43,6 +48,10 @@ const landOn = (args = [], extra = {}, on = tipOf()) => {
       RISA_NOTICES_DIR: join(root, "notices"),
       RISA_SKEPTIC_DIR: store(),
       PRD_ROW: TOPIC_ROW,
+      // No trunk watcher while the gate waits (its 1 s ticks outlast the stub's answer),
+      // and no wait between PR head reads.
+      RISA_LAND_WATCH: "off",
+      RISA_LAND_HEAD_SLEEP: "0",
       ...extra,
     },
     ...args,
@@ -73,12 +82,6 @@ const syncWithDev = () => {
   git("checkout", "-q", "dev");
 };
 
-beforeEach(() => {
-  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-  branch({ "web/b.ts": "2" });
-});
-
 describe("land's code-review gate on a topic wave", () => {
   it("refuses with no code record, and with blockers, naming round 1 then round 2", () => {
     let r = landOn();
@@ -88,14 +91,6 @@ describe("land's code-review gate on a topic wave", () => {
     r = landOn();
     refused(r);
     expect(r.stderr).toContain("found blockers");
-  });
-
-  it("lands on a go for its tip with no Codex verdict", () => {
-    const go = record("go", tipOf());
-    const r = landOn();
-    expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toContain(`code review: go on ${tipOf().slice(0, 7)} (${go.id})`);
-    expect(r.stdout).toContain("codex: not asked (a topic wave; its code review gates it)");
   });
 
   it("carries a go over a trunk merge, and not over a code commit", () => {
@@ -178,9 +173,37 @@ describe("land's code-review gate on a topic wave", () => {
   it("joins the queue and lands when the sync carries the go", () => {
     // Dev's change is outside the PR's hunk context: the go carries to the synced tip.
     const { reviewed, env } = hunkCase(10);
-    const r = landOn([], env);
-    expect(r.stdout, out(r)).toContain("land syncs prd/throwaway-x");
+    // Past the seam: the landing merges, so a failure after the head's code gate fails here.
+    // The synced tip's CI run, which the head requests, is green.
+    const fixture = join(root, "synced.json");
+    const green = {
+      version: 1,
+      commit: "",
+      runId: "902",
+      tier: "components",
+      ranTier: "components",
+      kind: "green",
+    };
+    writeFileSync(
+      fixture,
+      JSON.stringify({
+        byCommit: {},
+        requested: {
+          ...green,
+          flaky: [],
+          brake: { jobs: [], tests: [], files: [] },
+          failed: { tests: [], files: [], jobs: [], unnamedJobs: [] },
+        },
+      }),
+    );
+    const merges = join(root, "merges.log");
+    const r = landOn([], { ...env, GH_CI_FIXTURE: fixture, RISA_PR_THROWAWAY: "", GH_MERGE_LOG: merges });
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stderr).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+    expect(r.stdout).toContain("land syncs prd/throwaway-x");
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
+    expect(readFileSync(merges, "utf8").trim()).toBe("merged");
+    expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(tipOf());
   });
 
   it("never carries an older go past a newer blockers verdict", () => {

@@ -124,32 +124,8 @@ exec ${JSON.stringify(realGit)} "$@"
     });
   });
 
-  it("sync skips a merge dev's changes don't need, and --force merges them", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const before = inWt("rev-parse", "HEAD");
-    const skip = syncIt();
-    expect(skip.status, skip.stdout + skip.stderr).toBe(0);
-    expect(skip.stdout).toContain("needs no merge");
-    expect(inWt("rev-parse", "HEAD")).toBe(before);
-    const forced = syncIt("--force");
-    expect(forced.status, forced.stdout + forced.stderr).toBe(0);
-    expect(forced.stdout).toContain("Merged dev into prd/throwaway-x");
-  });
-
-  // RISA-1592: a fully landed branch has no file of its own, so the skip left it at
-  // its stale tip and the next slice branched from there.
-  it("sync fast-forwards a fully landed branch to dev, with no merge commit", () => {
-    started();
-    git("merge", "-q", "--no-ff", "-m", "land", "prd/throwaway-x");
-    toDev({ "web/dev.ts": "d" });
-    const r = syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("fast-forwarded it to dev");
-    expect(r.stdout).not.toContain("needs no merge");
-    expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
-  });
-
+  // The plain skip, --force and the fast-forward of a fully landed branch (RISA-1592)
+  // are arms-sync.test.mjs's cases, run through both doors.
   it("sync merges when dev brings something risky", () => {
     started();
     toDev({ "eslint.config.js": "export default [];" });
@@ -160,17 +136,7 @@ exec ${JSON.stringify(realGit)} "$@"
 
   // RISA-1287: the fixture config's quarantine list is quarantine.txt.
   const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
-  it("sync merges when dev un-quarantines a test and changes its file", () => {
-    commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
-    started();
-    toDev({ "quarantine.txt": "", "web/flaky.test.ts": "fixed" });
-    const r = syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("dev took web/flaky.test.ts out of quarantine");
-    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
-    expect(inWt("show", "HEAD:web/flaky.test.ts")).toBe("fixed");
-  });
-
+  // A test taken out of quarantine and changed merges: arms-sync.test.mjs's case.
   it("sync still skips the merge when dev only adds a quarantine line", () => {
     commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
     started();
@@ -216,16 +182,7 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
   });
 
-  it("sync merges over a quarantine list an earlier skip-merge sync took", () => {
-    takeList();
-    toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
-    const r = syncIt("--force");
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
-    expect(r.stdout + r.stderr).not.toContain("CONFLICT");
-    expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
-    expect(inWt("status", "--porcelain")).toBe("");
-  });
+  // --force over a list an earlier skip-merge sync took is arms-sync.test.mjs's case.
 
   it("sync still stops on a list the branch edited itself", () => {
     commit({ "quarantine.txt": QUARANTINED }, "quarantine a flake");
