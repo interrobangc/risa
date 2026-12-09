@@ -45,6 +45,7 @@ import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GUARD_TESTS, guardTests, helpTests, isDocsFile, prdTests, runsScript } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
+import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
 import { isMain } from "./is-main.mjs";
 import {
@@ -73,8 +74,6 @@ export { unhandledError } from "./tooling-run.mjs";
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A module: its tests import it. */
 const MODULE = /\.[cm]?[jt]sx?$/;
-/** The durations table: the cheapest tests a config change runs (RISA-2396). */
-const TIMES = "ci/test-times.json";
 /** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
 /**
@@ -294,12 +293,11 @@ export function repoDiffTests(root, base, list) {
  */
 function testSeconds(root) {
   try {
-    const files = JSON.parse(readFileSync(join(root, TIMES), "utf8")).files;
-    if (files && typeof files === "object" && !Array.isArray(files)) return files;
+    return /** @type {Record<string, number>} */ (readTableFiles(root));
   } catch {
     // fallback: an unreadable table: said below, and the first tests by name
   }
-  console.log(`tooling: can't read ${TIMES}, so the config change's capped tests are the first by name`);
+  console.log(`tooling: can't read ${TABLE_FILE}, so the config change's capped tests are the first by name`);
   return {};
 }
 
@@ -610,7 +608,7 @@ if (isMain(import.meta.url)) {
         // A capped run (RISA-2396): land's tier-none tooling gate won't take its pass for the tests.
         if (process.env.RISA_CHECK_CAPPED) writeFileSync(process.env.RISA_CHECK_CAPPED, "");
         console.log(
-          `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step runs the cheapest by ${TIMES}, ${CONFIG_CAP} at most, and leaves the other ${picked.left.length} test files to the wave's CI run`,
+          `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves the other ${picked.left.length} to the wave's CI run`,
         );
       }
     }
