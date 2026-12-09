@@ -347,7 +347,7 @@ function brief(argv) {
   process.stdout.write(
     opts.parts
       ? `${JSON.stringify(
-          parts.map(({ text, ...chose }) => chose),
+          parts.map(({ text: _text, ...chose }) => chose),
           null,
           2,
         )}\n`
