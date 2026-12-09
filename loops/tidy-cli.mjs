@@ -24,7 +24,7 @@
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
 // RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
-// and lost 3; this sets one for all; job-tick.mjs oldJobs). The landed topics come from landed.mjs and
+// and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landed.mjs and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
@@ -66,7 +66,7 @@ import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
-import { oldJobFiles } from "./job-tick.mjs";
+import { oldJobFiles } from "./dispatch/job-tick.mjs";
 import { workAlive } from "./job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
 import { binLink, machineRepos, releasesDir } from "./link-check.mjs";
@@ -202,7 +202,7 @@ export function collectQuarantineDone(/** @type {string} */ main) {
 }
 
 /**
- * The ended jobs past their state's keep in the jobs dir, each with its files (job-tick.mjs
+ * The ended jobs past their state's keep in the jobs dir, each with its files (dispatch/job-tick.mjs
  * oldJobFiles, which each job tick also prunes); none when the folder can't be found.
  * @param {string} main @param {Record<string, string | undefined>} env @param {number} now
  */

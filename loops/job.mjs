@@ -65,7 +65,7 @@
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
 //                                          record's `checkout`, exactly); rm.sh runs both
 //   risa job tick [--drain <state>] [--dry-run]
-//                                          (job-tick.mjs) re-arms a waiting job whose runner is
+//                                          (dispatch/job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one (a
 //                                          lost agent job's side session stopped first); one
 //                                          line an action (the dispatcher runs it each tick);
@@ -116,7 +116,7 @@ import { constants } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAgent, stopLostAgent, stopSide, superviseAgent } from "./job-agent.mjs";
-import { parseAt, tick } from "./job-tick.mjs";
+import { parseAt, tick } from "./dispatch/job-tick.mjs";
 import { declare, live as liveWait, sameWatch, told } from "./dispatch/job-watch-rules.mjs";
 const require = createRequire(import.meta.url);
 /**
@@ -823,7 +823,7 @@ export function wait(args, env, cwd, out, err) {
       // A last look: the runner may have written its result as it went.
       const again = readRecord(dir, id);
       if (again && !LIVE_STATES.includes(again.state)) continue;
-      // A wait's lost runner is the tick's to restart (job-tick.mjs): keep waiting.
+      // A wait's lost runner is the tick's to restart (dispatch/job-tick.mjs): keep waiting.
       if (record?.watch && !record.watch.stopAsked) {
         if (!restarting) err(`job ${id}: its runner is gone; the dispatcher restarts it`);
         restarting = true;
