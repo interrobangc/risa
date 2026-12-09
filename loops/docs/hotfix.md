@@ -19,6 +19,6 @@ One contained fix in its own worktree, outside the PRD rules and cap: `.loops/ho
 - **Run-through** (any other): with no `--item`, files an urgent item its commits cite; runs every step itself; questions past its code, design too, to its starter, never the user; `--force` or `--no-review` needs a land skeptic's go (`--skeptic <id>`); `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
 - **Either**, told to do the backlog session's or coordinator's job, talks it over first.
 
-- **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`) and wait.
+- **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`, run by a `risa-skeptic` agent) and wait.
 - Background agents: in its worktree only.
 - **Bye:** just 'bye' runs `{{prd}} bye`; an unlanded fix it lists stays only on the user's word.
