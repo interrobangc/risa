@@ -1,6 +1,8 @@
 import js from "@eslint/js";
 import globals from "globals";
 import { createRequire, stripTypeScriptTypes } from "node:module";
+import { plugin as silentCatch } from "./loops/lint-silent-catch.ts";
+import silentCatches from "./loops/silent-catches.json" with { type: "json" };
 import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/lint-rules.mjs";
 
 // No *.test.ts: tests stay .mjs (AGENTS.md).
@@ -55,6 +57,14 @@ export default [
     files: TEST_FILES,
     plugins: { risa },
     rules: { "risa/run-group": "error", "risa/fixture-copy": "error" },
+  },
+  // Rule 7: loops/silent-catches.json lists today's silent catches, a count that only shrinks.
+  // Its files never meet TEST_FILES, so `risa` here and above never name two plugins for one file.
+  {
+    files: ["**/*.mjs", "**/*.ts"],
+    ignores: TEST_FILES,
+    plugins: { risa: silentCatch },
+    rules: { "risa/silent-catch": ["error", silentCatches] },
   },
   ...Object.entries(KNOWN_EXCEPTIONS)
     .filter(([, paths]) => paths.length > 0)
