@@ -2,7 +2,6 @@
 // steps read it, read again after a step ends a session (RISA-3046), and no lander tick child
 // with no marker and no running mark. On
 // dispatch-fixture.mjs's throwaway repo, with a stand-in ps and lander.ts. All fictional.
-import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -24,7 +23,7 @@ import {
   state,
   useDispatchRepo,
 } from "../dispatch-fixture.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-temp.mjs";
 import { tickProcesses } from "./facts.ts";
 import { landerWork, writeMarker } from "./lander-store.ts";
 
@@ -78,61 +77,57 @@ describe("a dispatch tick", () => {
     // A stand-in rotate.sh: records its arguments (where the real one ends the session). The step
     // runs it in this process's env, so its folder is written in.
     writeFileSync(scripts("rotate.sh"), `#!/usr/bin/env bash\necho "$*" >> "${state}/rotate.calls"\n`);
-    const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
-    try {
-      const pid = child.pid;
-      mkdirSync(sessions, { recursive: true });
-      const record = {
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
+    const pid = child.pid;
+    mkdirSync(sessions, { recursive: true });
+    const record = {
+      pid,
+      kind: "prd",
+      topic: "x",
+      managed: true,
+      auto: true,
+      started: new Date().toISOString(),
+    };
+    writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
+    const iso = new Date((T0 - 40 * 60) * 1000).toISOString();
+    mkdirSync(join(loops, ".heartbeat", "prd-x"), { recursive: true });
+    writeFileSync(
+      join(loops, ".heartbeat", "prd-x", "session.json"),
+      JSON.stringify({
+        session: "prd-x",
         pid,
-        kind: "prd",
-        topic: "x",
-        managed: true,
-        auto: true,
-        started: new Date().toISOString(),
-      };
-      writeFileSync(join(sessions, "prd-x.json"), JSON.stringify(record));
-      const iso = new Date((T0 - 40 * 60) * 1000).toISOString();
-      mkdirSync(join(loops, ".heartbeat", "prd-x"), { recursive: true });
-      writeFileSync(
-        join(loops, ".heartbeat", "prd-x", "session.json"),
-        JSON.stringify({
-          session: "prd-x",
-          pid,
-          agent: null,
-          lastStart: iso,
-          lastEnd: iso,
-          stoppedAt: null,
-          running: {},
-        }),
-      );
-      // The first tick asks; "rotate it now" makes the next stuck step rotate prd-x.
-      ok();
-      const [asked] = readdirSync(asks).map((f) => askFile(f.replace(/\.json$/, "")));
-      answer(asked.id, "rotate it now");
-      setClock(T0 + 60);
+        agent: null,
+        lastStart: iso,
+        lastEnd: iso,
+        stoppedAt: null,
+        running: {},
+      }),
+    );
+    // The first tick asks; "rotate it now" makes the next stuck step rotate prd-x.
+    ok();
+    const [asked] = readdirSync(asks).map((f) => askFile(f.replace(/\.json$/, "")));
+    answer(asked.id, "rotate it now");
+    setClock(T0 + 60);
 
-      const { pathsOf } = await import(scripts("dispatch.mjs"));
-      const { gather, tickProcesses } = await import(scripts("dispatch/facts.ts"));
-      const { processLines, stuckStep } = await import(scripts("dispatch/steps.ts"));
-      // The table as ps would show it: prd-x's claude until its rotation ends it.
-      let reads = 0;
-      const ps = () => {
-        reads++;
-        const rotated = existsSync(join(state, "rotate.calls"));
-        return new Map(rotated ? [] : [[pid, { ppid: 1, args: "claude --remote-control prd-x" }]]);
-      };
-      const p = pathsOf(main, env);
-      const g = { ...gather(p, env, { backlog: false }), processes: tickProcesses(ps) };
-      const out = [];
-      expect(stuckStep(p, g, { dryRun: false, env, out: (l) => out.push(l), every: 60 })).toBe(true);
-      expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
-      // The keep-alive's read (RISA_PROCESS_FILE unset, as on a machine): the table without prd-x.
-      expect(processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes)).toEqual([]);
-      processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes);
-      expect(reads).toBe(2);
-    } finally {
-      process.kill(-child.pid, "SIGKILL");
-    }
+    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const { gather, tickProcesses } = await import(scripts("dispatch/facts.ts"));
+    const { processLines, stuckStep } = await import(scripts("dispatch/steps.ts"));
+    // The table as ps would show it: prd-x's claude until its rotation ends it.
+    let reads = 0;
+    const ps = () => {
+      reads++;
+      const rotated = existsSync(join(state, "rotate.calls"));
+      return new Map(rotated ? [] : [[pid, { ppid: 1, args: "claude --remote-control prd-x" }]]);
+    };
+    const p = pathsOf(main, env);
+    const g = { ...gather(p, env, { backlog: false }), processes: tickProcesses(ps) };
+    const out = [];
+    expect(stuckStep(p, g, { dryRun: false, env, out: (l) => out.push(l), every: 60 })).toBe(true);
+    expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
+    // The keep-alive's read (RISA_PROCESS_FILE unset, as on a machine): the table without prd-x.
+    expect(processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes)).toEqual([]);
+    processLines({ ...env, RISA_PROCESS_FILE: "" }, g.processes);
+    expect(reads).toBe(2);
   });
 
   it("spawns no lander child with no marker and no running mark; one with a marker or a mark", () => {
