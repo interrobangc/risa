@@ -67,6 +67,19 @@ if ((launch_rc == 0)); then
   while IFS= read -r -d '' item; do plan+=("$item"); done <"$launch_outf"
 fi
 rm -f "$launch_outf" "$launch_errf"
+# A launch that failed (not the pin's refusal) still answers the two lines that need no
+# lookup, as they did before the launch: `risa --root`, this folder; `risa db migrate
+# --db <url>`, the database tool (loops/store/db-cli.ts), which reads no machine config.
+if ((launch_rc != 0 && launch_rc != 2)); then
+  if [[ ${1:-} == --root ]]; then
+    echo "$root"
+    exit 0
+  fi
+  if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
+    shift
+    exec node "$root/loops/store/db-cli.ts" "$@"
+  fi
+fi
 # What the launch said goes to stderr (a pin check that failed open, the pin's refusal,
 # a lookup's failure); a failure but the refusal exits 1, naming a Node too old.
 [[ -z $launch_err ]] || printf '%s\n' "$launch_err" >&2
