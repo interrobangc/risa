@@ -158,7 +158,7 @@ describe("scaledWait", () => {
 
   // RISA-994: their waits failed under load on fixed clocks.
   it.each([
-    "land-unsynced-fixture.mjs",
+    "test-support/land-unsynced-fixture.mjs",
     "sessions/rotate.test.mjs",
     "rotate-standing.test.mjs",
     "rotate-into.test.mjs",

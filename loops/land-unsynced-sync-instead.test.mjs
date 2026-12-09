@@ -1,5 +1,5 @@
 // land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
-// syncs; land-unsynced-fixture.mjs).
+// syncs; test-support/land-unsynced-fixture.mjs).
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import {
   started,
   atTip,
   useUnsyncedRepo,
-} from "./land-unsynced-fixture.mjs";
+} from "./test-support/land-unsynced-fixture.mjs";
 
 useUnsyncedRepo();
 

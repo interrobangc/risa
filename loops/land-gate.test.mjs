@@ -1,5 +1,5 @@
 // land.sh's CI gate (land.test.mjs has the rest; land-gate-brake.test.mjs its dev brake and
-// its refusals before the CI wait): the shared helpers are land-gate-fixture.mjs's.
+// its refusals before the CI wait): the shared helpers are test-support/land-gate-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import {
   gateHelpers,
   gateTip,
   prepareGateRepo,
-} from "./land-gate-fixture.mjs";
+} from "./test-support/land-gate-fixture.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
