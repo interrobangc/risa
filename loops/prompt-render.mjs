@@ -9,12 +9,24 @@
 //
 //   renderPrompts(config, { cases, env })   the config's path → the rendered text:
 //     CASES, else the ones given; ENV added to the shells' (RISA_INBOX_STORE…)
+//   renderSections(config, { cases, env })   each case's { text, sections }: its
+//     part of that text, and the names of the blocks the prompt chose, in order
+//     (prompts/shared.sh's section, through RISA_PROMPT_SECTIONS; RISA-2879), so a
+//     test checks a prompt's structure, never its wording
 //
 // Its users: prompt-golden.test.mjs (the sample project, against its golden) and
 // project-check.mjs (the configured project, against the golden its config names:
 // paths.promptGolden).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,7 +124,29 @@ export const CASES = [
  * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
  * @returns {string}
  */
-export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
+export function renderPrompts(config, opts = {}) {
+  return renderCases(config, opts, false)
+    .map((c) => c.text)
+    .join("");
+}
+
+/**
+ * Each case's text and the sections its prompt chose, in order, on the config at `config`.
+ * @param {string} config the config's path
+ * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
+ * @returns {{ text: string, sections: string[] }[]}
+ */
+export function renderSections(config, opts = {}) {
+  return renderCases(config, opts, true);
+}
+
+/**
+ * @param {string} config
+ * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} opts
+ * @param {boolean} withSections whether the shells get RISA_PROMPT_SECTIONS
+ * @returns {{ text: string, sections: string[] }[]}
+ */
+function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
   // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
   const root = realpathSync(mkdtempSync(join(tmpdir(), `prompt-render-rt${process.pid}-`)));
   // Only what git and the shells need: no tool knob, RISA_CONFIG or machine path
@@ -155,18 +189,19 @@ export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
     writeFileSync(join(root, "brief.md"), "What's in hand: one PRD.\n");
     writeFileSync(join(root, "empty.md"), "  \n");
 
-    const run = (/** @type {(string | { dispatcher: boolean })[]} */ cased) => {
+    const run = (/** @type {(string | { dispatcher: boolean })[]} */ cased, /** @type {number} */ i) => {
       const args = cased.map((a) => (typeof a === "string" ? a.replace("<id>", `${backlog.idPrefix}-`) : a));
       const last = args.at(-1);
       const opts = typeof last === "object" ? last : { dispatcher: false };
       const argv = args.flatMap((a) => (typeof a === "string" ? [a.replace("<root>", root)] : []));
       const lock = join(main, ".loops/.dispatch.lock");
+      const sectionsFile = join(root, `sections-${i}`);
       if (opts.dispatcher) writeFileSync(lock, `${process.pid}\n`);
       try {
         const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...argv], {
           cwd: main,
           encoding: "utf8",
-          env,
+          env: withSections ? { ...env, RISA_PROMPT_SECTIONS: sectionsFile } : env,
         });
         const norm = (/** @type {string} */ s) =>
           s
@@ -174,12 +209,16 @@ export function renderPrompts(config, { cases = CASES, env: extra = {} } = {}) {
             .replaceAll(TOOL_DIR, "<risa>")
             .replaceAll(`pid ${process.pid})`, "pid <pid>)");
         const label = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
-        return `===== ${label} (exit ${r.status})\n${norm(r.stdout)}----- stderr\n${norm(r.stderr)}`;
+        const text = `===== ${label} (exit ${r.status})\n${norm(r.stdout)}----- stderr\n${norm(r.stderr)}`;
+        const sections = existsSync(sectionsFile)
+          ? readFileSync(sectionsFile, "utf8").split("\n").filter(Boolean)
+          : [];
+        return { text, sections };
       } finally {
         rmSync(lock, { force: true });
       }
     };
-    return cases.map(run).join("");
+    return cases.map(run);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

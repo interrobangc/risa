@@ -119,6 +119,7 @@ if [[ -n $test_file ]]; then
 else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
+[[ -z $side_line ]] || section side
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
@@ -128,10 +129,13 @@ You are the agent for slice $n of the "$topic" PRD.
 $fields
 EOF
 if [[ -n $warnings ]]; then
+  section fields-warning
   cat <<EOF
 - The plan's fields for slice $n are incomplete ($warnings), so the defaults apply: no stack and nothing extra to read. If that looks wrong, ask your orchestrator.
 EOF
 fi
+[[ $stack != yes ]] || section stack
+[[ -z $format_line ]] || section format
 cat <<EOF
 
 **Commands** (your most used):
@@ -159,6 +163,7 @@ $(report_rule)
 - **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
 EOF
 if [[ -n $continuing ]]; then
+  section continue
   cat <<EOF
 
 **You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost, or it ended after its hand-off and was restarted for a message. Before writing any code:
@@ -170,5 +175,6 @@ if [[ -n $continuing ]]; then
 EOF
 fi
 if [[ -n $brief ]]; then
+  section brief
   printf '\nSlice %s, from %s:\n\n%s\n' "$n" "$from" "$brief"
 fi
