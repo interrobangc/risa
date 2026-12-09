@@ -612,6 +612,15 @@ release_slot() {
   return 0
 }
 
+# leased_by NAME → true when NAME holds a slot lease.
+leased_by() {
+  local d
+  for d in "$leases"/*/; do
+    [[ -f $d/name && $(cat "$d/name") == "$1" ]] && return 0
+  done
+  return 1
+}
+
 # prd_count → how many PRD integration worktrees exist.
 prd_count() {
   local d n=0

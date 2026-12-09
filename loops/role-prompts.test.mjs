@@ -69,6 +69,12 @@ describe("the ask format rule", () => {
     }
   });
 
+  // RISA-3108: auto mode denies a slice agent's `stack down`; the hand-off's read runs it.
+  it("asks no slice agent to run stack down", () => {
+    expect(outs.get("slice")).toMatch(/\(exit 0\)/);
+    expect(outs.get("slice")).not.toMatch(/stack down`/);
+  });
+
   // RISA-2222: the dialog covers the text above it, so the explanation is its own
   // message and the reply still ends with a self-contained AskUserQuestion that pings.
   it("sends the explanation in its own message before the AskUserQuestion", () => {

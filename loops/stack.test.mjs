@@ -22,6 +22,7 @@ import { loadConfig } from "./config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, STUB_HOOK_COPY, stubHookConfig } from "./config-fixture.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
+import { stackDownAtHandoff } from "./sessions/handoff-stack.ts";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -713,13 +714,25 @@ describe("a slice's place in its wave", () => {
     ok("rm.sh", ["t-6", "--force"]);
   });
 
-  it("a hand-off leaves no stack up, and stack up takes it again for a fix", () => {
+  it("a hand-off's read takes its stack down, quiet with none, and stack up takes it again for a fix (RISA-3108)", () => {
     ok("new.sh", ["--stack", "slice", "t", "7"]);
     const dir = join(loops, "t-7");
     expect(stack(dir)).toMatch(/^slot=[0-9]/m);
-    ok("stack.sh", ["down"], { cwd: dir });
+    const leased = leases().length;
+    const atHandoff = () =>
+      stackDownAtHandoff(main, "t", "7", { stackSh: join(main, "loops", "stack.sh"), env });
+    expect(atHandoff()).toEqual({ said: expect.stringMatching(/Stack down for t-7/), failed: false });
+    expect(calls()).toMatch(/^stack down t-7 --base prd\/t$/m);
     expect(stack(dir)).toBeNull();
-    expect(ok("stack.sh", ["down"], { cwd: dir })).toMatch(/has no stack/);
+    expect(leases()).toHaveLength(leased - 1);
+    // None up: no word and no hook call; a slice with no worktree, the same.
+    rmSync(log, { force: true });
+    expect(atHandoff()).toEqual({ said: "", failed: false });
+    expect(stackDownAtHandoff(main, "t", "99", { stackSh: join(main, "loops", "stack.sh"), env })).toEqual({
+      said: "",
+      failed: false,
+    });
+    expect(calls()).not.toMatch(/^stack down/m);
     expect(ok("stack.sh", ["up"], { cwd: dir })).toMatch(/Stack up for t-7/);
     ok("stack.sh", ["down"], { cwd: dir });
     ok("rm.sh", ["t-7", "--force"]);

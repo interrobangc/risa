@@ -15,7 +15,8 @@
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
-// `head` and text (exit 1 with none). A final one whose `head` is already in
+// `head` and text (exit 1 with none), and takes a final one's slice stack down
+// (handoff-stack.ts, RISA-3108). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
 // and that was raised already, or whose branch merged (below), is a re-send and wakes no
 // one (action none, `hand-off of <short head> already merged`; RISA-1443). One newer than
@@ -125,6 +126,7 @@ import { workerFacts } from "../workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
+import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
 import { branchKinds, toolCmd } from "../config.mjs";
 
@@ -1046,7 +1048,8 @@ async function main(argv: string[]) {
   if (handoff !== null) {
     const n = /^(?:.*-)?(\d+)$/.exec(handoff)?.[1];
     if (!n) usage(`--handoff takes a slice number, not ${handoff || "nothing"}`);
-    const h = readHandoff(dirname(dirname(env.RISA_SESSIONS_DIR ?? "")), topic, String(n));
+    const mainDir = dirname(dirname(env.RISA_SESSIONS_DIR ?? ""));
+    const h = readHandoff(mainDir, topic, String(n));
     if (!h) {
       console.error(`watch: ${topic}-${n} has no hand-off`);
       return 1;
@@ -1054,6 +1057,11 @@ async function main(argv: string[]) {
     process.stdout.write(
       `hand-off of ${topic}-${n}${h.final === true ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`,
     );
+    // A final hand-off releases the slice's stack (RISA-3108): quiet with none.
+    if (h.final === true) {
+      const down = stackDownAtHandoff(mainDir, topic, String(n));
+      if (down.said) (down.failed ? console.error : console.log)(`\n${down.said}`);
+    }
     // Read is raised: --wait won't return on it again.
     if (h.final === true && h.at) {
       const prev = readState(watchDir, topic) ?? {};
