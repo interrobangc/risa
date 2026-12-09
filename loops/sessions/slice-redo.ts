@@ -23,7 +23,7 @@
 //       (brief-<n>.md): written by slice-session.ts redo, read by its fresh start
 //   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.mjs, loaded only
 //       here): the topic's latest code review with blockers since its last landing
-//       (skeptics.mjs codeRecordsSince; RISA_SKEPTIC_DIR, else <main>/.loops/.skeptic), its
+//       (skeptics.mjs codeRecordsSince, in its skepticDir), its
 //       findings naming slice N (all of them when none names a slice), as the thing to fix,
 //       with the review id (RISA-3092). None recorded, or none naming slice N: RedoRefusal.
 //
@@ -125,8 +125,8 @@ export async function codeBlockerBrief(
   n: number | string,
   env: Env = process.env,
 ): Promise<{ id: string; text: string }> {
-  const { codeRecordsSince } = await import("../skeptics.mjs");
-  const dir = env.RISA_SKEPTIC_DIR || join(main, ".loops", ".skeptic");
+  const { codeRecordsSince, skepticDir } = await import("../skeptics.mjs");
+  const dir = skepticDir(main, env);
   const slice = Number(n);
   const review = codeRecordsSince(dir, topic).findLast((r: { verdict?: string }) => r.verdict === "blockers");
   if (!review)
