@@ -70,6 +70,13 @@ describe("decide", () => {
       "word",
       "-x",
     ]);
+    expect(plan({ args, route: route("front", { passWord: true, words: ["--w"] }) })).toEqual([
+      "node",
+      "/tool/loops/x.mjs",
+      "word",
+      "--w",
+      "-x",
+    ]);
   });
 
   it("starts any other route at the front door on Node 24, through prd.sh on 22", () => {
