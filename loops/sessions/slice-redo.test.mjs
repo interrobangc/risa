@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -26,6 +27,7 @@ import {
 import { recordVerdict } from "../skeptics.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-limits.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -33,6 +35,11 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
+
+/** The prompt kinds' parts (loops/prompts/), which prompt.sh sources. */
+const PROMPTS = readdirSync(new URL("../prompts", import.meta.url))
+  .filter((f) => f.endsWith(".sh"))
+  .map((f) => `prompts/${f}`);
 
 /** A code review with blockers for topic t, recorded in DIR. */
 const recordBlockers = (/** @type {string} */ dir, /** @type {any[]} */ findings) =>
@@ -280,6 +287,58 @@ describe("slice-session.ts redo", () => {
     expect(git(main, "diff", "--stat", "dev", "prd/t", "--", ".", ":!plans")).toBe("");
     expect(git(main, "show", "sonnet-attempt/t/4:four.txt")).toBe("four, fixed");
     expect(existsSync(wt)).toBe(false);
+  });
+
+  // Runs after slice 4's code-blocker rerun, which records its brief; slice 2's rerun records none.
+  it("the slice prompt names a recorded code-blocker brief as its first read, and none without one", () => {
+    // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
+    copyLoops(main, {
+      roots: ["loops/slice-brief.mjs", "loops/cross.mjs", "loops/sessions/slice-redo.ts"],
+      extra: ["prompt.sh", "lib.sh", "backlog-config.sh", ...PROMPTS],
+    });
+    const machine = join(main, ".loops/machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
+    const prompt = (/** @type {string} */ n, /** @type {NodeJS.ProcessEnv} */ over = {}) => {
+      const sections = join(main, `.loops/sections-${n}-${Object.keys(over).length}`);
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", n], {
+        cwd: main,
+        env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections, ...over },
+        encoding: "utf8",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      const chose = existsSync(sections) ? readFileSync(sections, "utf8").split("\n") : [];
+      return { out: r.stdout, chose };
+    };
+    const file = redoBriefPath(main, "t", 4, env);
+    const four = prompt("4");
+    expect(four.chose).toContain("redo-brief");
+    const at = four.out.indexOf(file);
+    expect(at).toBeGreaterThan(-1);
+    // Before every other read the prompt names.
+    expect(at).toBeLessThan(four.out.indexOf("AGENTS.md"));
+    expect(prompt("2").chose).not.toContain("redo-brief");
+    // A headless start that leads with the brief's text doesn't name the file it then drops.
+    const led = prompt("4", { RISA_REDO_BRIEF_LED: "1" });
+    expect(led.chose).not.toContain("redo-brief");
+    expect(led.out).not.toContain(file);
+    // A failed read says so on stderr: the prompt still follows, naming no brief.
+    const cli = join(main, "loops/sessions/slice-redo.ts");
+    const saved = readFileSync(cli, "utf8");
+    writeFileSync(cli, "process.exit(2);\n");
+    try {
+      const sections = join(main, ".loops/sections-broken");
+      const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", "4"], {
+        cwd: main,
+        env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections },
+        encoding: "utf8",
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("brief exited 2");
+      expect(r.stdout).not.toContain(file);
+      expect(readFileSync(sections, "utf8").split("\n")).not.toContain("redo-brief");
+    } finally {
+      writeFileSync(cli, saved);
+    }
   });
 
   it("on an Opus slice exits 3 and changes nothing", () => {

@@ -100,6 +100,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
+import { isHeadless } from "../headless.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "../captain.mjs";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
@@ -207,9 +208,8 @@ export function carryOnPrompt(
   return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`), and carry on in your recorded landing mode.`;
 }
 
-/** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). */
-export const isHeadless = (record: Record<string, unknown> | null | undefined) =>
-  record?.headless === true || record?.headless === "true";
+/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). */
+export { isHeadless };
 
 /**
  * A headless record's facts: whether its session is live, the config folder the

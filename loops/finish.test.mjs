@@ -5,7 +5,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.mjs";
-import { slicesLeft } from "./landed.mjs";
+import { planLeft, slicesLeft } from "./landed.mjs";
 import { liveIn } from "./sessions.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
 
@@ -268,5 +268,57 @@ describe("landedWithCode", () => {
     const out = landedWithCode(repo, ["code", "docs", "never", "none"], "dev");
     expect(Object.keys(out)).toEqual(["code"]);
     expect(out.code.sha).toBe(git("rev-parse", "dev~1"));
+  });
+
+  // RISA-3097: status-trim moved slices 3 and 4's rows to the history (its old tables
+  // still say 'not started'), so the live table's top row (1) left their headings unlisted.
+  it("reads a slice a landing brought the trunk as done, whatever the live table lacks", () => {
+    git("checkout", "-q", "-b", "prd/hist", "dev");
+    writeFileSync(
+      join(repo, "hist-history.md"),
+      "| Slice | State |\n| 3 | not started |\n| 4 | not started |\n",
+    );
+    git("add", "hist-history.md");
+    git("commit", "-q", "-m", "docs(hist): status-trim");
+    for (const n of [3, 4]) {
+      git("checkout", "-q", "-b", `slice/hist/${n}`, "prd/hist");
+      commit(`s${n}.mjs`, `feat(hist): work (slice ${n}, RISA-9)`);
+      git("checkout", "-q", "prd/hist");
+      git("merge", "-q", "--no-ff", "-m", `feat(hist): work (slice ${n}, RISA-9)`, `slice/hist/${n}`);
+    }
+    git("checkout", "-q", "dev");
+    git("merge", "-q", "--no-ff", "-m", "feat(hist): land", "prd/hist");
+    const plan = (rows, top = 4) =>
+      `# Plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n${rows}\n\n` +
+      Array.from({ length: top }, (_, i) => `## Slice ${i + 1}: S${i + 1}\n\nBody.\n`).join("\n");
+    const landed = "| 1 | 1 | landed | a |";
+    expect(slicesLeft(plan(landed))).toEqual(["2", "3", "4"]);
+    expect(planLeft(repo, "prd/hist", "dev", plan(landed))).toEqual(["2"]);
+    expect(planLeft(repo, "prd/hist", "dev", plan(`${landed}\n| 2 | 2 | landed | b |`))).toEqual([]);
+    // A slice listed and never merged still blocks.
+    expect(planLeft(repo, "prd/hist", "dev", plan(`${landed}\n| 2 | 2 | not started | |`))).toEqual(["2"]);
+
+    // Slice 5 merged, a redo reverted it (slice-session.ts revertMerges), and a wave landed
+    // before its rerun merged: still left; the rerun's merge, landed, finishes it.
+    const five = `${landed}\n| 2 | 2 | landed | b |\n| 5 | 3 | running | |`;
+    const slice5 = (msg) => {
+      git("checkout", "-q", "-B", "slice/hist/5", "prd/hist");
+      commit("s5.mjs", msg);
+      git("checkout", "-q", "prd/hist");
+      git("merge", "-q", "--no-ff", "-m", `feat(hist): five (slice 5, RISA-9)`, "slice/hist/5");
+    };
+    const land = () => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "feat(hist): land", "prd/hist");
+    };
+    git("checkout", "-q", "prd/hist");
+    slice5("feat(hist): five (slice 5, RISA-9)");
+    commit("s5.mjs", "revert(hist): slice 5 reruns on opus");
+    land();
+    expect(planLeft(repo, "prd/hist", "dev", plan(five, 5))).toEqual(["5"]);
+    git("checkout", "-q", "prd/hist");
+    slice5("feat(hist): five again (slice 5, RISA-9)");
+    land();
+    expect(planLeft(repo, "prd/hist", "dev", plan(five, 5))).toEqual([]);
   });
 });

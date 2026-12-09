@@ -146,7 +146,7 @@ if [[ $stack == yes ]]; then
   if [[ -n $side_config ]]; then port_env=$(side_get stack.portEnv); else port_env=$(config_get stack.portEnv 2>/dev/null || true); fi
   stack_line="- Your stack's slot and ports are in \`.env.loop\`${port_env:+ and \`$port_env\` (\`WEB_PORT\`)}. \`$prd_cmd serve\` runs your dev server in the background."
 else
-  stack_line="- Your worktree has no Docker stack. \`$prd_cmd check\` still runs everything it needs: integration tests use your own database on the shared test Postgres (created on first use). The dev server and browser checks need a stack: \`$prd_cmd stack up\` adds one and \`$prd_cmd stack down\` removes it when you're done (tell your orchestrator)."
+  stack_line="- Your worktree has no Docker stack. \`$prd_cmd check\` still runs everything it needs: integration tests use your own database on the shared test Postgres (created on first use). The dev server and browser checks need a stack: \`$prd_cmd stack up\` adds one (tell your orchestrator) and your hand-off's read takes it down."
 fi
 # The formatter's line, after the check's, when the config names one.
 format_line=""
@@ -160,12 +160,26 @@ if [[ -n $test_file ]]; then
 else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
+# A code-blocker rerun's brief (sessions/slice-redo.ts redoBriefPath, RISA-3100): the
+# first thing the agent reads, while one is recorded for the slice; a headless fresh
+# start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
+redo_brief_line=""
+if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
+  # Empty output means no brief; a failed read says so on stderr, never passing as none.
+  rb_rc=0
+  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n") || rb_rc=$?
+  ((rb_rc == 0)) ||
+    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rb_rc): the prompt names none; check $topic's rerun log before starting" >&2
+  [[ -z $redo_brief ]] ||
+    redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus after a code review's blockers, and that file names them. Build the slice so each is fixed."
+fi
 [[ -z $side_line ]] || section side
+[[ -z $redo_brief_line ]] || section redo-brief
 [[ -z $test_file ]] || section test-file
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
-- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line
+- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line$redo_brief_line
 - $agents_doc (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. $read_line A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means \`$prd_cmd doc <role>\`. $agents_doc's _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 $fields
@@ -199,10 +213,10 @@ $stack_line Delete any scratch scripts before you commit.
 - **Past about 10 reads into unfamiliar code, hand the exploration to one Explore helper** and take back only its conclusion (your handbook's _Loop rules_).
 - Commit subjects are Conventional Commits with the topic as scope: \`feat($scope): …\`, \`fix($scope): …\`, \`test($scope): …\`$commit_tail. The commit-msg hook refuses anything else.
 - You may update your backlog items' notes (\`$note_cmd\`). Don't claim, land or reassign items; your orchestrator does that.
-- **Your hand-off releases your stack:** run \`$prd_cmd stack down\` before your final message (with no stack it does nothing), then wait: the orchestrator may send back a failure from the wave's CI run.
+- **Your hand-off releases your stack:** your orchestrator's read of it takes your stack down, so leave it up; then wait: the orchestrator may send back a failure from the wave's CI run.
 $(report_rule)
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
-- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; \`$prd_cmd stack down\`; a new hand-off line. Your orchestrator merges it again.
+- **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; a new hand-off line. Your orchestrator merges it again.
 EOF
 if [[ -n $continuing ]]; then
   section continue

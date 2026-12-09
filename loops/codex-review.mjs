@@ -58,7 +58,7 @@
 //     clean verdict may carry over dev merges.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { CI_LIST_KEYS, getValue, loadConfig } from "./config.mjs";
+import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "./config.mjs";
 import { TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { isMain } from "./is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
@@ -350,6 +350,32 @@ export function ciListPaths(
 }
 
 /**
+ * The files sync's drift test skips (CONFIG's DRIFT_SKIP_KEYS, the loaded config by
+ * default: the backlog's files and CI's lists), the same keys lib.sh's trunk_drift reads.
+ * None when no config loads, saying so on stderr: no file is skipped then.
+ * @returns {string[]}
+ */
+export function driftSkipped(
+  config,
+  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
+) {
+  let c = config;
+  if (!c)
+    try {
+      c = loadConfig().config;
+    } catch (e) {
+      warn(
+        `codex-review: no backlog files carry a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+      );
+      return [];
+    }
+  return DRIFT_SKIP_KEYS.flatMap((key) => {
+    const v = getValue(c, key).value;
+    return typeof v === "string" && v ? [v] : [];
+  });
+}
+
+/**
  * Why a clean verdict on reviewedSha does not carry to headSha, or null when
  * it does (the three rules in the header). repo is a checkout that has both
  * commits; trunk is dev's ref there. Anything git can't answer is a refusal.
@@ -360,15 +386,26 @@ export function ciListPaths(
  * long as rules 1 and 2 hold (plain merges, the PR's diff the same patch). The
  * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
  * Codex's verdict keeps rule 3.
+ * Where those refuse, a head whose tree is the reviewed one's but for docs and the files
+ * sync's drift test skips (SKIPPED: driftSkipped; a CI list only in a copy taken from the
+ * trunk) still carries, whatever its commits: the topic's own landing merge and backlog commits brought
+ * in, or a hand merge changing nothing (RISA-3065).
  * @param {string} repo
  * @param {string} trunk
  * @param {string} reviewedSha
  * @param {string} headSha
  * @param {string} docs
- * @param {{ overlap?: boolean, lists?: string[] }} [opts]
+ * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
  */
-export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
-  return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists }).why;
+export function carryRefusal(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  { overlap = false, lists, skipped } = {},
+) {
+  return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists, skipped }).why;
 }
 
 /**
@@ -379,10 +416,17 @@ export function carryRefusal(repo, trunk, reviewedSha, headSha, docs, { overlap 
  * @param {string} reviewedSha
  * @param {string} headSha
  * @param {string} docs
- * @param {{ overlap?: boolean, lists?: string[] }} [opts]
+ * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
  */
-export function carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap = false, lists } = {}) {
-  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists);
+export function carryReport(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  { overlap = false, lists, skipped } = {},
+) {
+  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists, skipped);
 }
 
 /**
@@ -443,7 +487,16 @@ const CHANGELOG = "CHANGELOG.md";
  * is code. context is whether rule 2 held only on the zero-context diff: a clean
  * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
  */
-function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, lists = ciListPaths()) {
+function carryCheck(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  overlap = false,
+  lists = ciListPaths(),
+  skipped = driftSkipped(),
+) {
   const run = (args, input) =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
@@ -461,7 +514,21 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, li
     }
   };
   const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false, context: false };
-  const refuse = (why) => ({ why, ...counts, lists: [...new Set(counts.lists)] });
+  // Set once both commits are known and the head builds on the reviewed one.
+  let sameCode = () => false;
+  const carries = () => {
+    try {
+      return sameCode();
+    } catch {
+      // fallback: git couldn't compare: the refusal stands
+      return false;
+    }
+  };
+  const refuse = (why) => ({
+    why: why && carries() ? null : why,
+    ...counts,
+    lists: [...new Set(counts.lists)],
+  });
   const listSet = new Set(lists);
   const blob = (rev, file) =>
     ok("cat-file", "-e", `${rev}:${file}`) ? git("rev-parse", `${rev}:${file}`) : "";
@@ -494,6 +561,34 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, li
       return refuse(`the head doesn't build on ${short(reviewedSha)}`);
     const names = (from, to) =>
       run(["diff", "--name-only", "--no-renames", "-z", from, to]).split("\0").filter(Boolean);
+
+    // Last of all, a head whose code is the reviewed code carries: only docs and files sync's
+    // drift test skips (the backlog's; a CI list in the trunk's copy) differ, as after the
+    // topic's own landing merge and backlog commits, or a hand merge with an empty diff
+    // (RISA-3065).
+    sameCode = () => {
+      if (reviewedSha === headSha) return false;
+      const skip = new Set(skipped);
+      const changed = names(reviewedSha, headSha);
+      const reviewed = (file) =>
+        !code(file) || (skip.has(file) && (!listSet.has(file) || taken(headSha, file)));
+      if (!changed.every(reviewed)) return false;
+      // The trunk side merged in since the review must hold no code either, as sync's drift
+      // test asks of it: a merge resolving a conflict back to the reviewed side drops the
+      // trunk's code, though the head's tree is the reviewed one's.
+      const trunkWas = git("merge-base", reviewedSha, trunk);
+      const trunkNow = git("merge-base", headSha, trunk);
+      if (!names(trunkWas, trunkNow).every((file) => !code(file) || skip.has(file))) return false;
+      Object.assign(counts, {
+        merges: 0,
+        docs: 0,
+        lists: changed.filter((file) => listSet.has(file)),
+        map: false,
+        context: false,
+      });
+      noteMap(changed);
+      return true;
+    };
 
     // 1. Only plain merges of dev since the review (and, with docs, docs commits).
     const since = git("rev-list", "--parents", `${reviewedSha}..${headSha}`, "--not", trunk)

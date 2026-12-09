@@ -525,6 +525,50 @@ describe("a clean verdict carried over dev merges", () => {
     expect(v).toMatchObject({ state: "stale", notCarried: "1111111 isn't in this checkout" });
   });
 
+  // RISA-3065: sync called a landed topic up to date, but land refused its go at the next tip
+  // (the reviewed tip was on the trunk, so "no code diff"); a hand merge changing nothing too.
+  describe("past the topic's own landing merge and a merge with an empty diff", () => {
+    const carry = (head, skipped = ["backlog.md"]) =>
+      carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true, lists: [], skipped });
+    // dev takes the topic (its landing merge), then BACKLOG and FILES; the branch merges dev.
+    const landThen = (files = {}) => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
+      commit({ "backlog.md": "- [ ] RISA-1 done\n", ...files }, "backlog");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      return git("rev-parse", "HEAD");
+    };
+
+    it("carries a go at the topic's tip to the next tip when dev gained only its landing merge and backlog commits", () => {
+      const head = landThen();
+      expect(carry(head)).toBeNull();
+      expect(carry(head, [])).not.toBeNull();
+    });
+
+    it("carries over a merge whose tree is the reviewed tip's", () => {
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev by hand", "dev");
+      const head = git("rev-parse", "HEAD");
+      expect(git("diff", "--name-only", reviewed, head)).toBe("");
+      expect(carry(head)).toBeNull();
+    });
+
+    it("refuses a merge whose tree is the reviewed tip's but drops dev's code", () => {
+      git("checkout", "-q", "dev");
+      commit({ "other.txt": "dev\n" }, "dev work");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "-s", "ours", "-m", "merge dev by hand", "dev");
+      expect(carry(git("rev-parse", "HEAD"))).not.toBeNull();
+    });
+
+    it("still refuses a merge bringing code from dev past the landing merge", () => {
+      expect(carry(landThen({ "other.txt": "dev\n" }))).toBe("the PR has no diff against dev");
+    });
+  });
+
   describe("over docs commits after the approval (--docs)", () => {
     const docs = "\\.md$"; // lib.sh's docs_re
     const checkDocs = (json) => carried(json, { repo, trunk: "dev", docs });
