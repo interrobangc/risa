@@ -330,6 +330,9 @@ const asRead = ({ ask, archived }) => (archived ? { ...ask, archived: true } : a
  */
 export const fromHere = (ask, machine = thisMachine()) => ask.machine == null || ask.machine === machine;
 
+/** Decided for the user, not by them: defaulted after no answer, or settled by a triager. */
+export const decidedForYou = (ask) => ask?.defaulted === true || ask?.settled === true;
+
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask) => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;
 
@@ -362,7 +365,7 @@ export const holdsTopic = (ask) => awaitsAnswer(ask) && !(ask.card === true && a
  * or a late card (isLateCard), so it is listed, reaches the dispatcher and is not archived.
  */
 export const isListed = (ask) =>
-  (!ask.doneAt && (ask.kind === "report" || !ask.answeredAt || ask.defaulted === true)) || isLateCard(ask);
+  (!ask.doneAt && (ask.kind === "report" || !ask.answeredAt || decidedForYou(ask))) || isLateCard(ask);
 
 /** An awaiting question that may default and whose time has come. */
 export const isDue = (ask, now = Date.now()) =>
@@ -475,7 +478,7 @@ export function listAsks(dir, { all = false } = {}) {
  * Answer a question by an option's number (1-based) or by text; returns the ask.
  * @param {string} dir @param {string} id @param {string} reply @param {{ now?: number }} [opts]
  */
-export function answerAsk(dir, id, reply, { now, lockWaitMs } = {}) {
+export function answerAsk(dir, id, reply, { now, lockWaitMs, settled } = {}) {
   const text = String(reply ?? "").trim();
   return storeFor(dir).change(
     id,
@@ -495,7 +498,11 @@ export function answerAsk(dir, id, reply, { now, lockWaitMs } = {}) {
       if (!text) throw new AskError("an answer needs a number or some text");
       const answer =
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
-      return { ...ask, answer, answeredAt: nowIso(now) };
+      if (settled && needsUser(ask))
+        throw new AskError(
+          `${id} is marked as needing the user: it can't be settled; relay it with ${toolCmd.prd} asks --relayed ${id}`,
+        );
+      return { ...ask, answer, answeredAt: nowIso(now), ...(settled ? { settled: true } : {}) };
     },
     { lockWaitMs },
   );
@@ -1316,10 +1323,10 @@ export function countdown(ask, now = Date.now()) {
 /** One line on what waits on the user (`asks --short`): open questions oldest first, then counts. */
 export function formatAsksShort(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
-  const decided = asks.filter((a) => a.defaulted).length;
-  const reports = asks.filter((a) => !a.defaulted && a.kind === "report").length;
+  const decided = asks.filter(decidedForYou).length;
+  const reports = asks.filter((a) => !decidedForYou(a) && a.kind === "report").length;
   const questions = asks
-    .filter((a) => !a.defaulted && a.kind !== "report")
+    .filter((a) => !decidedForYou(a) && a.kind !== "report")
     .sort((x, y) => Date.parse(x.askedAt) - Date.parse(y.askedAt))
     .map((a) => `${a.id} ${a.topic} ${age(a.askedAt, now)}`);
   const open = questions.length
@@ -1351,6 +1358,10 @@ export function formatAsk(a, now = Date.now()) {
   else if (a.defaulted && a.skeptic?.verdict === "decide")
     lines.push(
       `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
+    );
+  else if (a.settled && !a.defaulted)
+    lines.push(
+      `    → a triager settled it with "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`,
     );
   else if (a.defaulted)
     lines.push(
@@ -1486,8 +1497,8 @@ export function dismissAsks(dir, ids, { now, lockWaitMs } = {}) {
 export function formatAsks(asks, now = Date.now()) {
   if (!asks.length) return "No open asks.";
   const one = (a) => formatAsk(a, now);
-  const open = asks.filter((a) => !a.defaulted).map(one);
-  const decided = asks.filter((a) => a.defaulted).map(one);
+  const open = asks.filter((a) => !decidedForYou(a)).map(one);
+  const decided = asks.filter(decidedForYou).map(one);
   const parts = [...open];
   if (decided.length) {
     const how = asks.some((a) => a.defaulted && a.skeptic?.verdict === "decide")

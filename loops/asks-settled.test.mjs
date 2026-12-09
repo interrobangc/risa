@@ -1,0 +1,90 @@
+// Settled questions (asks.mjs): a triager's answer, refused on a marked question, listed as
+// decided for you until dismissed. Fictional data.
+import { describe, expect, it } from "vitest";
+import {
+  answerAsk,
+  createAsk,
+  decidedForYou,
+  dismissAsk,
+  formatAsks,
+  formatAsksShort,
+  getAsk,
+  isListed,
+  settleAsk,
+  markRelayed,
+} from "./asks.mjs";
+import { asksPart } from "./status-extra.mjs";
+import { testTempDir } from "./test-temp.mjs";
+
+const T0 = Date.parse("2026-01-05T10:00:00Z");
+const q = (/** @type {string} */ dir, extra = {}) =>
+  createAsk(dir, {
+    kind: "question",
+    topic: "demo",
+    text: "Which way?",
+    options: ["left", "right"],
+    recommended: "left",
+    defaults: true,
+    push: "go-between",
+    now: T0,
+    ...extra,
+  });
+
+describe("settling", () => {
+  it("writes settled on an unmarked question, and none without the option", () => {
+    const dir = testTempDir("settled-");
+    const a = q(dir);
+    const b = q(dir);
+    answerAsk(dir, a.id, "1", { now: T0, settled: true });
+    answerAsk(dir, b.id, "1", { now: T0 });
+    expect(getAsk(dir, a.id).settled).toBe(true);
+    expect("settled" in getAsk(dir, b.id)).toBe(false);
+  });
+
+  it("refuses a marked question and writes nothing", () => {
+    const dir = testTempDir("settled-");
+    const a = q(dir);
+    markRelayed(dir, a.id, { now: T0 });
+    expect(() => answerAsk(dir, a.id, "1", { now: T0, settled: true })).toThrow();
+    const after = getAsk(dir, a.id);
+    expect(after.answeredAt).toBeFalsy();
+    expect("settled" in after).toBe(false);
+  });
+
+  it("lists a settled question until dismissed", () => {
+    const dir = testTempDir("settled-");
+    const a = q(dir);
+    answerAsk(dir, a.id, "1", { now: T0, settled: true });
+    expect(isListed(getAsk(dir, a.id))).toBe(true);
+    dismissAsk(dir, a.id, { now: T0 });
+    expect(isListed(getAsk(dir, a.id))).toBe(false);
+  });
+});
+
+describe("decided for you", () => {
+  it("covers a settled and a defaulted question in every listing", () => {
+    const dir = testTempDir("settled-");
+    const s = q(dir);
+    const d = q(dir);
+    answerAsk(dir, s.id, "1", { now: T0, settled: true });
+    settleAsk(dir, d.id, { now: T0 + 3_600_000_000 });
+    const both = [getAsk(dir, s.id), getAsk(dir, d.id)];
+    expect(both.every(decidedForYou)).toBe(true);
+    const nums = (formatAsksShort(both, T0).match(/\d+/g) ?? []).map(Number);
+    expect(nums).toContain(2);
+    expect(formatAsksShort(both, T0)).toMatch(/No open questions/);
+    const [open, group] = formatAsks(both, T0).split(/DECIDED FOR YOU/);
+    expect(open).not.toContain(s.id);
+    expect(group).toContain(s.id);
+    expect(group).toContain(d.id);
+  });
+
+  it("counts both in the status part", () => {
+    const dir = testTempDir("settled-");
+    const s = q(dir);
+    const d = q(dir);
+    answerAsk(dir, s.id, "1", { now: T0, settled: true });
+    settleAsk(dir, d.id, { now: T0 + 3_600_000_000 });
+    expect(asksPart(dir, { now: T0 })).toMatch(/2 decided for you/);
+  });
+});
