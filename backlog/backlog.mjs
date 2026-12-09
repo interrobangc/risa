@@ -227,7 +227,13 @@ import {
   toolCmd,
 } from "../loops/config.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
-import { MAP_PATH, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.mjs";
+import {
+  MAP_PATH,
+  hasContextClaim,
+  hotPrefixes,
+  loadMapOrNull,
+  unknownAreas,
+} from "../loops/context-map.mjs";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -1898,7 +1904,7 @@ const repoMap = () => (contextMap === undefined ? (contextMap = loadMapOrNull(ma
  */
 function refuseUnknownAreas(pairs) {
   const hot = pairs.filter((p) => p.startsWith("hot=")).flatMap((p) => reg.parseList(p.slice(4)));
-  if (!hot.some((h) => h.startsWith("context:"))) return;
+  if (!hasContextClaim(hot)) return;
   const map = repoMap();
   const bad = unknownAreas(hot, map);
   if (!bad.length) return;
@@ -1938,7 +1944,7 @@ function prd(pos, opts) {
         // A row written before RISA-2806 may still hold a path no topic holds: left out.
         hot: liveHot(r.hot),
         // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-        hotPaths: liveHot(hotPrefixes(r.hot, r.hot.some((h) => h.startsWith("context:")) ? repoMap() : null)),
+        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null)),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),
