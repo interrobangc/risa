@@ -395,6 +395,24 @@ export function processesOf(pids, now = Date.now()) {
   return found;
 }
 
+/**
+ * A lookup of PIDS's processes: processesOf's one ps call, else, when it fails, processOf on
+ * each pid asked, WARN told once (a fallback leaves a trace).
+ * @param {number[]} pids @param {number} [now]
+ * @param {{ batch?: typeof processesOf, warn?: (line: string) => void }} [deps]
+ * @returns {(pid: number) => { startedMs: number } | null}
+ */
+export function processLookup(
+  pids,
+  now = Date.now(),
+  { batch = processesOf, warn = (l) => console.error(l) } = {},
+) {
+  const procs = batch(pids, now);
+  if (procs) return (pid) => procs.get(Number(pid)) ?? null;
+  warn(`sessions: one ps for ${pids.length} pids failed: each probed alone`);
+  return (pid) => processOf(pid, now);
+}
+
 /** The name claude's processes show (the host layer's). */
 export const claudeName = () => hostClaudeName();
 
