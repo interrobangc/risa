@@ -38,6 +38,27 @@ import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
 
+export type ProcessTable = Map<number, { ppid: number; args: string }>;
+
+/**
+ * One tick's process table (RISA-3006): READ (`ps -A`, sessions.mjs processTable) on the first
+ * call, the same table after, so a tick runs ps -A once however many steps read it, and none
+ * when no step does. A failed read throws the same error on every call.
+ */
+export function tickProcesses(read: () => ProcessTable = processTable): () => ProcessTable {
+  let got: { table: ProcessTable } | { error: unknown } | null = null;
+  return () => {
+    if (!got)
+      try {
+        got = { table: read() };
+      } catch (error) {
+        got = { error };
+      }
+    if ("error" in got) throw got.error;
+    return got.table;
+  };
+}
+
 /**
  * The earlier sessions a launch of SESSION supersedes (RISA-1249): its record's pid while
  * the record is live, and every live claude under `session.sh <session>` working in this
@@ -103,12 +124,13 @@ export function endSuperseded(
   env: NodeJS.ProcessEnv,
   session: string,
   out: (l: string) => void,
+  processes: () => ProcessTable = processTable,
 ) {
   const record = readRecord(p.sessions, session);
   const live = !!record && isLive(record, processOf(record.pid ?? 0));
-  let table: Map<number, { ppid: number; args: string }> = new Map();
+  let table: ProcessTable = new Map();
   try {
-    table = processTable();
+    table = processes();
   } catch {
     /* ps refused: the record alone */
   }
@@ -364,6 +386,8 @@ export function gather(
     state,
     records,
     gate,
+    // The tick's one process table, read when a step first asks (tickProcesses).
+    processes: tickProcesses(),
     standing: memory.runs,
     facts: {
       parked: memory.parked,
