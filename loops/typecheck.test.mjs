@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { judge, parseErrors } from "./typecheck.mjs";
+import { judge, judgeStrict, parseErrors } from "./typecheck.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const TYPECHECK = new URL("./typecheck.mjs", import.meta.url).pathname;
@@ -35,6 +35,39 @@ describe("judge", () => {
       failing: ["a.mjs"],
       stale: ["clean.mjs", "gone.mjs"],
     });
+  });
+});
+
+describe("judgeStrict", () => {
+  const ctx = (/** @type {string} */ p) =>
+    p.startsWith("loops/a/") ? "a" : p.startsWith("loops/b/") ? "b" : undefined;
+  const err = (/** @type {string} */ p) => [p, [`${p}(1,1): error TS7006: x`]];
+  const errs = (/** @type {string[]} */ ...ps) =>
+    new Map(ps.map((p) => /** @type {[string, string[]]} */ (err(p))));
+
+  it("fails a strict error in a listed context's .ts file, naming it", () => {
+    expect(judgeStrict(errs("loops/a/x.ts"), ["a"], ctx, ["a", "b"])).toEqual({
+      failing: ["loops/a/x.ts"],
+      unmarked: [],
+      unknown: [],
+    });
+  });
+
+  it("passes the same error in an .mjs file or an unlisted context", () => {
+    expect(judgeStrict(errs("loops/a/x.mjs"), ["a"], ctx, ["a"]).failing).toEqual([]);
+    expect(judgeStrict(errs("loops/b/y.ts"), ["a"], ctx, ["a", "b"])).toEqual({
+      failing: [],
+      unmarked: [],
+      unknown: [],
+    });
+  });
+
+  it("names an unlisted context with no strict error in its .ts files to add", () => {
+    expect(judgeStrict(errs("loops/a/x.mjs"), [], ctx, ["a", "b"]).unmarked).toEqual(["a", "b"]);
+  });
+
+  it("fails a listed name the map doesn't define", () => {
+    expect(judgeStrict(new Map(), ["gone"], ctx, ["a"]).unknown).toEqual(["gone"]);
   });
 });
 
