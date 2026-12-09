@@ -138,6 +138,9 @@ export function fleetStep(
     build,
     now,
     dryRun,
+    // Before the digests cutover, the row goes on the hub too, for the console (RISA-2933).
+    env,
+    mirror: true,
   });
   if (!dryRun && r.state !== g.state.fleet) updateState(p.state, (s) => void (s.fleet = r.state));
   return r.lines;
@@ -325,7 +328,17 @@ export function machineTick(
       projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
     });
   };
-  const r = machineStep({ store: target.store, machine, state: g.state.machine, build, now, dryRun });
+  // Before the machines cutover, the row goes on the hub too, for the console (RISA-2933).
+  const r = machineStep({
+    store: target.store,
+    machine,
+    state: g.state.machine,
+    build,
+    now,
+    dryRun,
+    env,
+    mirror: true,
+  });
   if (!dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
   return r.lines;
 }

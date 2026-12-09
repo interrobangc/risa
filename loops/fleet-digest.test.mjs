@@ -25,6 +25,9 @@ import {
   statusFileFor,
 } from "./fleet-digest.mjs";
 import { basisOf } from "./fleet-brief.mjs";
+import { machineRecordOf, machineStep } from "./fleet-machine.mjs";
+import { HubDown } from "./hub-db.mjs";
+import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { formatFleet } from "./fleet.mjs";
 import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
 import { tempDir, removeTemp } from "./test-temp.mjs";
@@ -467,6 +470,98 @@ describe("digestStep against a temp bare store", () => {
       expect.stringMatching(/^fleet: couldn't write sample\.status\.json \(.*\); tried again next due tick$/),
     ]);
     expect(r.state).toBe(old);
+  });
+});
+
+describe("the dispatcher's steps before the digests and machines cutover (RISA-2933)", () => {
+  /** @type {string} */ let root;
+  /** @type {ReturnType<typeof storeFor>} */ let store;
+  /** @type {ReturnType<typeof storeFor>} */ let reader;
+  let homes = 0;
+
+  beforeAll(() => {
+    root = realpathSync(tempDir("fleet-mirror-"));
+    const remote = join(root, "store.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
+    reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
+    // The marker as the fleet's store has it: claims and messages moved, digests and machines not.
+    store.write(MARKER_FILE, () => markerText(["claims", "messages"]), "marker", { log: () => {} });
+  });
+  afterAll(() => removeTemp(root));
+
+  /** A hub URL (its own HOME, so its own hub state file) and a fake hub keeping its rows. */
+  const hubAt = (/** @type {string} */ url, { down = false } = {}) => {
+    /** @type {Map<string, any>} */
+    const rows = new Map();
+    const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+      if (down) throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
+      if (op !== "records.put") throw new Error(`unexpected hub call ${op}`);
+      rows.set(`${a.kind}/${a.key}`, a.record);
+      return { written: true };
+    };
+    const env = { HOME: join(root, `home-${++homes}`), RISA_HUB_URL: url };
+    /** @type {string[]} */
+    const logged = [];
+    return {
+      rows,
+      opts: { hub, env, log: (/** @type {string} */ l) => logged.push(l), mirror: true },
+      logged,
+    };
+  };
+  const steps = (/** @type {Record<string, any>} */ opts, /** @type {number} */ ms) => {
+    const now = NOW + ms;
+    const digest = digestStep({
+      store,
+      project: "sample",
+      build: () => digestOf(input({ now })),
+      now,
+      ...opts,
+    });
+    const machine = machineStep({
+      store,
+      machine: "mac-a",
+      now,
+      build: () =>
+        machineRecordOf({
+          machine: "mac-a",
+          now,
+          load: { load: 1, cores: 8, busy: false },
+          lanes: { cap: 3, running: 1 },
+          accounts: [],
+          tags: [],
+          projects: [],
+        }),
+      ...opts,
+    });
+    return { digest, machine, now };
+  };
+
+  it("with a hub, writes the store files and the digest and machine rows on the hub", () => {
+    const h = hubAt("postgres://fleet@hub.example.invalid/fleet");
+    const { digest, machine, now } = steps(h.opts, 0);
+    const at = new Date(now).toISOString();
+    expect(h.rows.get("digest/sample")).toMatchObject({ project: "sample", at });
+    expect(h.rows.get("machine/mac-a")).toMatchObject({ machine: "mac-a", at });
+    expect(parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "s").at).toBe(at);
+    expect(JSON.parse(/** @type {string} */ (reader.read("mac-a.machine.json"))).at).toBe(at);
+    expect([digest.state.at, machine.state.at]).toEqual([now, now]);
+  });
+
+  it("with the hub down, the store files are the records and the state moves on", () => {
+    const h = hubAt("postgres://fleet@127.0.0.1:1/fleet", { down: true });
+    const { digest, machine, now } = steps(h.opts, HEARTBEAT_MS);
+    const at = new Date(now).toISOString();
+    expect(parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "s").at).toBe(at);
+    expect(JSON.parse(/** @type {string} */ (reader.read("mac-a.machine.json"))).at).toBe(at);
+    expect([digest.state.at, machine.state.at]).toEqual([now, now]);
+    expect(h.logged).toHaveLength(1);
+  });
+
+  it("with no hub configured, nothing is put on one", () => {
+    const h = hubAt("");
+    steps(h.opts, 2 * HEARTBEAT_MS);
+    expect(h.rows.size).toBe(0);
   });
 });
 
