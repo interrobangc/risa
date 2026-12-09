@@ -57,7 +57,7 @@ describe("judgeStrict", () => {
     expect(judgeStrict(errs("loops/a/x.mjs"), ["a"], ctx, ["a"]).failing).toEqual([]);
     expect(judgeStrict(errs("loops/b/y.ts"), ["a"], ctx, ["a", "b"])).toEqual({
       failing: [],
-      unmarked: ["a"],
+      unmarked: [],
       unknown: [],
     });
   });
