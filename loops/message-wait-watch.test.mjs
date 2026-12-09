@@ -1,5 +1,6 @@
 // `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a child
-// waiting with a 60 s interval prints a message made in its mailbox within 3 s; with
+// waiting with a 60 s interval prints a message made in its mailbox and exits, inside its
+// 15 s run limit, so only the watch can have woken it (RISA-2884: no elapsed bound); with
 // the watch made to throw (a preload replacing fs.watch) the interval still finds one;
 // a message already undelivered when the wait starts is printed at once. Each child
 // runs through runGroup on a temp mailbox; nothing reads ~/.risa or a real checkout. The
@@ -68,19 +69,17 @@ function setup(poll) {
 }
 
 // The waiter starts in the background; a second later a node child makes a message
-// in its mailbox and prints the time; once the waiter exits, the time again.
+// in its mailbox; the script ends once the waiter exits, printing its exit code.
 const CREATE = `import { createMessage } from ${JSON.stringify(MESSAGES)};
-createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });
-console.log("made " + Date.now());`;
+createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });`;
 const SCRIPT = `node $WAIT_PRELOAD "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
 w=$!
 sleep 1
 node --input-type=module -e "$WAIT_CREATE"
 wait $w
-echo "exit $?"
-node -p '"done " + Date.now()'`;
+echo "exit $?"`;
 
-/** Runs the script with ENV (and a preload, when given); returns its stdout, failing on a timeout. */
+/** Runs the script with ENV (and a preload, when given); returns its stdout, failing on its run limit. */
 function waitAndSend(env, preload = "") {
   const r = runGroup("bash", ["-c", SCRIPT], {
     encoding: "utf8",
@@ -92,8 +91,6 @@ function waitAndSend(env, preload = "") {
   return String(r.stdout);
 }
 
-const timeOf = (out, word) => Number(out.match(new RegExp(`^${word} (\\d+)$`, "m"))?.[1]);
-
 describe("messages --wait", () => {
   it("wakes on a message made in the mailbox, well before a 60 s interval", () => {
     const { box, sessions, env } = setup(60_000);
@@ -101,7 +98,6 @@ describe("messages --wait", () => {
     const out = waitAndSend(env);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(out).toMatch(/^exit 0$/m);
-    expect(timeOf(out, "done") - timeOf(out, "made")).toBeLessThan(3000);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
 
@@ -127,7 +123,6 @@ syncBuiltinESMExports();
     const { root, box, sessions, env } = setup(60_000);
     liveRecord(sessions, "coordinator", "coordinator");
     createMessage(box, { from, to: "lighthouse", text: "already here" });
-    const started = Date.now();
     const r = runGroup("node", [CLI, "messages", "--wait", "--main", root], {
       encoding: "utf8",
       limit: 15,
@@ -135,7 +130,6 @@ syncBuiltinESMExports();
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
-    expect(Date.now() - started).toBeLessThan(10_000);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
 });

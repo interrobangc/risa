@@ -1,7 +1,7 @@
 # Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
 release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub one short of the queue's migration from the release worktree, then merges back	RISA-1745
 loops/job-tick.test.mjs	risa job --at and tick re-arms nothing while the command's group lives, and reports it once	RISA-1849
-loops/open-session.test.mjs	the opened session's start (RISA-1470) hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)	RISA-1989
+loops/sessions/open-session.test.mjs	the opened session's start (RISA-1470) hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)	RISA-1989
 loops/status-extra.test.mjs	the bound on each part (RISA-1031) skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so	RISA-2021
 loops/sessions.test.mjs	sessions start through the wrapper each start of the main backlog session is a new captain, its tab titled the same	RISA-2255
 loops/job-agent.test.mjs	risa job agent stop on a running agent job ends its session and reads stopped	RISA-2256
@@ -21,3 +21,7 @@ loops/rotate-into.test.mjs	rotate-into.sh carries the record's model over, and p
 loops/dispatch.test.mjs	the load gate and the rules through a tick starts a fixes topic at the wave minimum: 3 by default, RISA_FIXES_MIN, or --wave-min over both (RISA-1658)	RISA-2897
 loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)	RISA-2968
 release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978
+loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) waits for a check that runs no test files, which holds no lease, and prints its own result (RISA-2949)	RISA-3080
+loops/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081
+backlog/backlog-queue.test.mjs	the queue's entries a drain that files an entry right after its link leaves it filed once, under the number put returns	RISA-3104
+loops/sessions/slice-session.test.mjs	new.sh slice and slice-session.ts a dead slice's record and a merged slice hold no slot; live ones do, and a full wait names them	RISA-3109

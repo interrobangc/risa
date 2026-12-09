@@ -19,7 +19,8 @@ function release(/** @type {string} */ root, /** @type {string} */ tag, /** @typ
   mkdirSync(join(dir, "loops"), { recursive: true });
   writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n", { mode: 0o755 });
   copyFileSync(join(HERE, "context-link.sh"), join(dir, "loops", "context-link.sh"));
-  for (const f of ["context.mjs", "slice-context.mjs", "usage.mjs"])
+  mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
+  for (const f of ["context.mjs", "sessions/slice-context.ts", "usage.mjs"])
     writeFileSync(
       join(dir, "loops", f),
       `import { appendFileSync, readFileSync } from "node:fs";\n` +
@@ -74,13 +75,13 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     expect(run(hookCommand, env, '{"n":2}').status).toBe(0);
     expect(run(statusCommand, env).status).toBe(0);
     // A slice's hook keeps its own file name in the new release.
-    const slice = { ...env, RISA_CONTEXT_HOOK: join(a, "loops", "slice-context.mjs") };
+    const slice = { ...env, RISA_CONTEXT_HOOK: join(a, "loops", "sessions", "slice-context.ts") };
     expect(run(hookCommand, slice, '{"n":3}').status).toBe(0);
     expect(logOf(log)).toEqual([
       'v0.5.4 context.mjs hook {"n":1}',
       'v0.5.6 context.mjs hook {"n":2}',
       "v0.5.6 usage.mjs statusline {}",
-      'v0.5.6 slice-context.mjs hook {"n":3}',
+      'v0.5.6 sessions/slice-context.ts hook {"n":3}',
     ]);
   });
 

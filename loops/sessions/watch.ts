@@ -15,7 +15,8 @@
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
-// `head` and text (exit 1 with none). A final one whose `head` is already in
+// `head` and text (exit 1 with none), and takes a final one's slice stack down
+// (handoff-stack.ts, RISA-3108). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
 // and that was raised already, or whose branch merged (below), is a re-send and wakes no
 // one (action none, `hand-off of <short head> already merged`; RISA-1443). One newer than
@@ -39,6 +40,19 @@
 // (with a final hand-off in, quiet is left alone). Its nudge line names the
 // SendMessage name (the record's), its restart line `<tool> slice <topic> <n>
 // --restart`.
+//
+// A message waiting for a handed-off headless slice (RISA-3078): once it has handed off (a
+// final hand-off in, or its _Status_ handed off or merged, or its branch merged) a live
+// headless slice idles with no wait running, and a `risa message --to slice-<topic>-<n>` lands
+// in its own mailbox (messages.mjs sessionMailbox) with nothing to wake it. Its oldest unread
+// message (undone and not shown to its session, messages.mjs isShownTo by the record's name and
+// `started`) older than RISA_WATCH_UNREAD_MIN, with no command, lease or wait running, is
+// action nudge naming its SendMessage, once per message (a `nudged` mark after the message
+// is sent gives none). Risa itself can't wake an idle session: the SendMessage is the
+// orchestrator's. A headless slice whose session is gone (its record not live: `ended`, or its
+// pid gone without it) reads stopped, never unknown (RISA-3016); handed off with a message
+// unread in its mailbox it is action restart naming `<tool> slice <topic> <n> --restart` (its
+// mailbox is read once it restarts), once per message (a `restarted` mark after it: none).
 //
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
@@ -90,6 +104,7 @@
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
 // RISA_WATCH_BUSY_STALE_MIN (90, no progress under a running child: a hung run),
 // RISA_WATCH_LEFT_MIN (60, a `left` mark's recheck without --until),
+// RISA_WATCH_UNREAD_MIN (10, a handed-off headless slice's unread message's age to nudge it),
 // RISA_WATCH_SLEEP_GAP (seconds, 600), RISA_WATCH_POLL (seconds, 60);
 // RISA_WATCH_WAKE=off ignores the wake time (tests).
 // `--wait` exits 0 with the actions once there is one, 75 at --timeout (14400 s).
@@ -101,14 +116,17 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../is-main.mjs";
+import { restartLine } from "../headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
 import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "../slice-handoff.mjs";
 import { workerFacts } from "../workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
+import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
 import { branchKinds, toolCmd } from "../config.mjs";
 
@@ -136,6 +154,7 @@ export function settingsFrom(env: NodeJS.ProcessEnv = {}) {
     noProgressMin: num("RISA_WATCH_NO_PROGRESS_MIN", 45),
     busyStaleMin: num("RISA_WATCH_BUSY_STALE_MIN", 90),
     leftMin: num("RISA_WATCH_LEFT_MIN", 60),
+    unreadMin: num("RISA_WATCH_UNREAD_MIN", 10),
     sleepGapSec: num("RISA_WATCH_SLEEP_GAP", 600),
     pollSec: num("RISA_WATCH_POLL", 60),
   };
@@ -191,7 +210,8 @@ const isMigration = (p: string) => /(^|\/)(migrations|drizzle)\//.test(p);
  *   `branchesMerged`: whether each slice's branch tip is merged into its PRD branch, by number;
  *   `mergedAt`: when each slice's branch last merged into its PRD branch (ISO), by number;
  *   `jobs`: the job records, each one's state read (dispatch/dispatch-stuck.ts liveJobs);
- *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number
+ *   `checks`: each slice worktree's HEAD and the commit its passing check record names, by number;
+ *   `unread`: a live headless slice's oldest unread message's `sentAt` (ISO), by number
  */
 export type WatchJob = {
   id: string;
@@ -211,6 +231,7 @@ export type WatchFactsInput = {
   mergedAt?: Record<string, string>;
   jobs?: WatchJob[];
   checks?: Record<string, { head: string | null; checked: string | null }>;
+  unread?: Record<string, string>;
 };
 export function watchFacts({
   topic,
@@ -224,6 +245,7 @@ export function watchFacts({
   mergedAt = {},
   jobs = [],
   checks = {},
+  unread = {},
 }: WatchFactsInput) {
   const re = new RegExp(`^${escapeRe(topic)}-(\\d+)$`);
   const workers = [];
@@ -278,18 +300,21 @@ export function watchFacts({
       n,
       name: f.name,
       status: plan[n] ?? null,
-      unknown: f.unknown,
+      // A headless slice whose session is gone has ended, its `ended` written or not (RISA-3016).
+      unknown: f.headless && !f.headless.live ? false : f.unknown,
       stopped: f.headless
-        ? f.stopped
+        ? !f.headless.live
         : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
-      headless: own ? { name: own, restart: `${toolCmd.prd} slice ${topic} ${n} --restart` } : null,
+      headless: own ? { name: own, restart: restartLine(topic, n) } : null,
+      ended:
+        f.headless && !f.headless.live ? { name: f.headless.name, restart: restartLine(topic, n) } : null,
       handoff: h,
       handoffMissing: handoffMissing
         ? {
             head,
             checked,
             restart: f.headless
-              ? `${toolCmd.prd} slice ${topic} ${n} --restart`
+              ? restartLine(topic, n)
               : `${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
           }
         : null,
@@ -310,6 +335,8 @@ export function watchFacts({
       dirty: f.changes.length > 0,
       risky: migration ? `a changed migration (${migration})` : merging[f.name] ? "a merge under way" : null,
       openAsk: asks.find((a) => names.test(a.text ?? ""))?.id ?? null,
+      // A headless slice's (RISA-3078): a live one's to wake, an ended one's to restart (RISA-3016).
+      unreadSince: f.headless ? (unread[n] ?? null) : null,
     });
   }
   return { workers, orchestrator };
@@ -370,7 +397,12 @@ export function decide({
           : "handoff missing: its headless session ended with no hand-off",
       };
     else if (w.unknown) s = { state: "unknown", since: null, reason: "no heartbeat names it" };
-    else if (w.stopped) s = { state: "stopped", since: last, reason: "its stop is recorded" };
+    else if (w.stopped)
+      s = {
+        state: "stopped",
+        since: last,
+        reason: w.ended ? "its headless session has ended" : "its stop is recorded",
+      };
     else if (w.wait)
       // A wait it declared (RISA-1708): a known wait, ahead of the busy and no-progress rules.
       s = { state: "ok", since: null, reason: `waiting on wait ${w.wait.id} (${w.wait.condition})` };
@@ -423,14 +455,14 @@ export function decide({
 
     // A final hand-off newer than the one last raised comes before anything else.
     const h = w.handoff;
+    let resend = false;
     if (h?.final === true) {
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
       const fresh = hAt !== null && (before === null || hAt > before);
       // A re-send (RISA-1443): its head is in the PRD branch and it was raised already or its
       // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
-      if (w.handoffMerged && (w.branchMerged || !fresh))
-        return result("none", `hand-off of ${String(h.head ?? "?").slice(0, 7)} already merged`);
+      resend = w.handoffMerged && (w.branchMerged || !fresh);
       // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
       // Acted on: raised or read, the branch merged, or a mark set after the slice's first
       // final hand-off (RISA-2666; a nudge while it worked is no act on a hand-off).
@@ -445,12 +477,38 @@ export function decide({
       // doesn't, as its interim stops can't be told from it.
       const ownLine = h.via === "handback" || isFinal(h.text, w.n);
       const interim = !ownLine && hAt !== null && hAt > acted && Number.isFinite(acted);
-      if (fresh && !interim)
+      if (!resend && fresh && !interim)
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
         };
     }
+
+    // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
+    // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
+    const handedOff =
+      h?.final === true || w.branchMerged || Boolean(w.status && /handed off|merged/i.test(w.status));
+    const unreadAt = ms(w.unreadSince);
+    if (w.headless && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const unreadFor = now - unreadAt;
+      const nudged = (marks[w.n] ?? []).some((m) => m.mark === "nudged" && (ms(m.at) ?? 0) >= unreadAt);
+      if (unreadFor >= settings.unreadMin * MIN)
+        return nudged
+          ? result("none", `nudged for its message unread ${ago(unreadFor)}`)
+          : result("nudge", `handed off and idle, a message unread for ${ago(unreadFor)}`);
+    }
+    // A handed-off headless slice whose session has ended, a message unread in its mailbox
+    // (RISA-3016): nothing reads it until it restarts, so restart it, once per message.
+    if (w.ended && handedOff && unreadAt !== null && !busy.length && !w.wait) {
+      const restarted = (marks[w.n] ?? []).some((m) => m.mark === "restarted" && (ms(m.at) ?? 0) >= unreadAt);
+      return restarted
+        ? result("none", "restart under way for its unread message")
+        : result(
+            "restart",
+            `restart with ${w.ended.restart}: a message unread for ${ago(now - unreadAt)} waits in its mailbox, read once it restarts`,
+          );
+    }
+    if (resend) return result("none", `hand-off of ${String(h?.head ?? "?").slice(0, 7)} already merged`);
 
     if (w.status && /handed off|merged/i.test(w.status)) return result("none", `_Status_: ${w.status}`);
     if (w.branchMerged) return result("none", "its branch is merged into the PRD branch");
@@ -870,6 +928,19 @@ export function reading({
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
+  // A headless slice's oldest unread message (RISA-3078), from its record's own mailbox: live
+  // or ended (RISA-3016; watchFacts reads it only for a headless one).
+  const unreadMail: Record<string, string> = {};
+  for (const s of slices) {
+    const rec = records.find((r) => r.name === `slice-${s.name}`);
+    if (!rec) continue;
+    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
+    // A missing mailbox lists none (messages.mjs); any other failure fails the reading (rule 7).
+    const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
+      (m: any) => !isShownTo(m, who),
+    );
+    if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
+  }
   // The jobs (job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
@@ -890,6 +961,7 @@ export function reading({
     mergedAt,
     jobs,
     checks,
+    unread: unreadMail,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
@@ -976,7 +1048,8 @@ async function main(argv: string[]) {
   if (handoff !== null) {
     const n = /^(?:.*-)?(\d+)$/.exec(handoff)?.[1];
     if (!n) usage(`--handoff takes a slice number, not ${handoff || "nothing"}`);
-    const h = readHandoff(dirname(dirname(env.RISA_SESSIONS_DIR ?? "")), topic, String(n));
+    const mainDir = dirname(dirname(env.RISA_SESSIONS_DIR ?? ""));
+    const h = readHandoff(mainDir, topic, String(n));
     if (!h) {
       console.error(`watch: ${topic}-${n} has no hand-off`);
       return 1;
@@ -984,6 +1057,11 @@ async function main(argv: string[]) {
     process.stdout.write(
       `hand-off of ${topic}-${n}${h.final === true ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`,
     );
+    // A final hand-off releases the slice's stack (RISA-3108): quiet with none.
+    if (h.final === true) {
+      const down = stackDownAtHandoff(mainDir, topic, String(n));
+      if (down.said) (down.failed ? console.error : console.log)(`\n${down.said}`);
+    }
     // Read is raised: --wait won't return on it again.
     if (h.final === true && h.at) {
       const prev = readState(watchDir, topic) ?? {};

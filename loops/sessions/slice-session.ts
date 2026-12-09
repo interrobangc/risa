@@ -66,6 +66,11 @@
 //       from then on. An Opus slice, or one already rerun: prints that there is nothing
 //       to rerun, exits 3 and changes nothing. A failure exits 1. --plan <file> reads the
 //       planned model from FILE: a side's slice, whose plan is the home's (RISA-2877).
+//       A code-blocker rerun first reads the review's blockers for the slice
+//       (slice-redo.ts codeBlockerBrief; none recorded: it refuses, exit 1, before any
+//       change) and writes them to its brief file (redoBriefPath), which its line names;
+//       the fresh start leads its prompt with that brief and removes it once started
+//       (RISA-3092).
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -80,6 +85,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
+import { isHeadless } from "../headless.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
@@ -87,7 +93,14 @@ import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { isLive, processOf, readRecord, readRecords, writeRecord } from "../sessions.mjs";
 import { handoffPath } from "../slice-handoff.mjs";
 import { mergedSlices } from "../skeptics.mjs";
-import { REDO_WHYS, recordRedo, redoModel } from "./slice-redo.ts";
+import {
+  codeBlockerBrief,
+  REDO_WHYS,
+  recordRedo,
+  redoBriefPath,
+  RedoRefusal,
+  redoModel,
+} from "./slice-redo.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -183,9 +196,8 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
-export const isHeadless = (record: Record<string, any> | null | undefined) =>
-  record?.headless === true || record?.headless === "true";
+/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). Pure. */
+export { isHeadless };
 
 /**
  * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
@@ -322,7 +334,10 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
   if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
   const draft = draftPath(w.main, w.name);
-  let brief = null;
+  let brief: string | null = null;
+  // A code-blocker rerun's brief (slice-redo.ts redoBriefPath): a fresh start leads with it.
+  const redoBrief = redoBriefPath(w.main, topic, n);
+  let fromRedo = false;
   // Where the brief came from: the local draft (put back on a failed start) or the store (dropped once started).
   let fromDraft = false;
   let fromStore = false;
@@ -347,15 +362,26 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
       fromStore = brief !== null;
     }
   }
+  if (!opts.continuing && existsSync(redoBrief)) {
+    const text = readFileSync(redoBrief, "utf8");
+    brief = brief ? `${text.trim()}\n\n${brief.trim()}\n` : text;
+    fromRedo = true;
+  }
   if (!opts.continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
     // A brief left from an earlier attempt never leads a later prompt.
     dropStored(w.main, w.name, "left there, a fresh start never reads it");
   }
+  // A brief this start leads with isn't named again: it goes once the session starts.
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
-    { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: w.worktree,
+      env: fromRedo ? { ...process.env, RISA_REDO_BRIEF_LED: "1" } : process.env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
@@ -395,6 +421,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
     }
     throw new Failure(lastLine(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}`);
   }
+  if (fromRedo) rmSync(redoBrief, { force: true });
   // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
   if (opts.continuing && !opts.brief && (fromStore || fromDraft))
     dropStored(w.main, w.name, "left there, only a --continue start under 24 hours reads it");
@@ -547,6 +574,16 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
   const planned = plan ? planFileModel(plan, n) : prdPlanModel(w, prd, topic, n);
   if (!/sonnet/i.test(planned))
     throw new NothingToRerun(`slice ${n} of ${topic} runs on ${planned}: nothing to rerun`);
+  // A code-blocker rerun's brief: the review's blockers, read before any change.
+  let blockers: Awaited<ReturnType<typeof codeBlockerBrief>> | null = null;
+  if (why === "code-blocker") {
+    try {
+      blockers = await codeBlockerBrief(w.main, topic, n);
+    } catch (e) {
+      if (e instanceof RedoRefusal) throw new Failure(e.message);
+      throw e;
+    }
+  }
   const tag = `sonnet-attempt/${topic}/${n}`;
   stopHeadless(w);
   // The Sonnet attempt, uncommitted work included, kept under the tag.
@@ -573,10 +610,20 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
   if (tip) git(w.main, "branch", "-D", slice);
   const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
   await recordRedo(w.main, topic, n, why);
+  const briefFile = redoBriefPath(w.main, topic, n);
+  if (blockers) {
+    mkdirSync(dirname(briefFile), { recursive: true });
+    writeFileSync(briefFile, blockers.text);
+  }
   return [
     `slice ${n} of ${topic} reruns on opus (${why})`,
     kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
     ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
+    ...(blockers
+      ? [
+          `its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it, the slice prompt names it)`,
+        ]
+      : []),
     `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
   ].join("; ");
 }

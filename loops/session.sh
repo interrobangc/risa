@@ -378,7 +378,7 @@ for a in "$@"; do
 done
 
 # The Claude conversation's id, kept so a reopen resumes that one by id
-# (open-session.mjs) rather than by --continue (RISA-1186): a hotfix started
+# (sessions/open-session.ts) rather than by --continue (RISA-1186): a hotfix started
 # from inside another claude session (`hotfix --open` from a backlog session)
 # inherited that session's child-session environment, and its saved transcript,
 # though in the worktree's projects folder, was one --continue didn't pick (that
@@ -513,7 +513,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # The coordinator goes the same way. Where it runs goes too: the host records that folder
 # trusted in that account's .claude.json first (host.mjs trustFolder, RISA-2675), so no
 # session Risa opens in a new worktree waits on Claude Code's trust dialog; every launcher
-# (open-session.mjs, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
+# (sessions/open-session.ts, the dispatcher's starts, prd.sh, rotate-into.sh) comes through here.
 # A failed write is one stderr line, and the start goes on.
 host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog

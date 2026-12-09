@@ -119,10 +119,15 @@
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
-// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824),
+// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824, unless
+// its own headless launch is still in flight: it waits for that record, RISA-3063),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
+//
+// A CLI `--to` naming a headless slice whose record here isn't live (ended, or its pid gone),
+// its topic claimed by no other machine, is refused naming `<tool> slice <topic> <n> --restart`;
+// the message is kept in its own mailbox, which the restarted session reads (RISA-3016).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
@@ -177,6 +182,7 @@ import {
   readRecords,
 } from "./sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
+import { isHeadless, launchInFlight, restartLine } from "./headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -185,6 +191,15 @@ export const WAIT_ENDED_EXIT = 3;
 export const POLL_MS = 1000;
 /** --wait's fallback read, in ms, while the mailbox folder is watched. */
 export const WATCH_POLL_MS = 15_000;
+
+/**
+ * The longest, in ms from the wait's start, a named wait with no record goes on for while its
+ * own headless launch is in flight (waitedSessionLive, RISA-3063): a bound on its signal, never
+ * a sleep. Time, not passes: every mailbox change runs a pass, so a busy mailbox spent a pass
+ * count in seconds (RISA-3073). The launch's end bounds it first: its wrapper writes the
+ * record, or exits, within the row wait.
+ */
+export const PENDING_MS = 120_000;
 
 /**
  * @typedef {{ name: string, configName?: string, main: string, inbox: boolean, backlog: boolean }} RoutePeer a
@@ -383,9 +398,13 @@ const TO_FORMS = "backlog, coordinator, a live session's name, orchestrator:<top
  * names here), TOPICS (a thunk: the registry is read only when asked; it throws when it
  * can't be) and ELSEWHERE (asked last; it throws when the claims can't be read).
  * @param {string} to
- * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean }} facts
+ * ENDED (RISA-3016) gives a name's restart command when it is a headless slice whose record
+ * here has ended (not live): a name not live elsewhere either is refused by an EndedSliceError
+ * naming that command, never the "no live session" line.
+ * @param {{ live: Set<string>, topics: () => Set<string>, elsewhere?: (name: string) => boolean,
+ *   ended?: (name: string) => string | null }} facts
  */
-export function resolveTo(to, { live, topics, elsewhere = () => false }) {
+export function resolveTo(to, { live, topics, elsewhere = () => false, ended = () => null }) {
   const name = to.startsWith(ORCHESTRATOR) ? `prd-${to.slice(ORCHESTRATOR.length)}` : to;
   if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
   /** @type {Set<string>} */
@@ -407,6 +426,8 @@ export function resolveTo(to, { live, topics, elsewhere = () => false }) {
   } catch (e) {
     noClaims = e;
   }
+  const restart = ended(name);
+  if (restart) throw new EndedSliceError(name, restart);
   const why = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
   if (noClaims)
     throw new MessageError(
@@ -422,26 +443,47 @@ export function resolveTo(to, { live, topics, elsewhere = () => false }) {
 }
 
 /**
+ * resolveTo's refusal of a headless slice whose session has ended (RISA-3016): its name
+ * (SESSION) and its RESTART command. send files the message in its mailbox first, read once it restarts.
+ */
+export class EndedSliceError extends MessageError {
+  /** @param {string} name @param {string} restart */
+  constructor(name, restart) {
+    super(`${name} has ended: restart it with ${restart}`);
+    this.session = name;
+    this.restart = restart;
+  }
+}
+
+/**
  * The live record names in the sessions folder of the project whose main checkout is MAIN
- * (OWN: this project's, so RISA_SESSIONS_DIR counts), and its registry topics (cost.mjs
- * registryTopics' way, by its own config; a read error thrown, for resolveTo to name).
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (cost.mjs
+ * registryTopics' way, by its own config; a read error thrown, for resolveTo to name), and
+ * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
+ * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
  * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
  */
 function addressFacts(main, own, env) {
   const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
   const now = Date.now();
-  const live = new Set(
-    readRecords(sessions)
-      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0), now))
-      .map(({ name }) => name),
-  );
+  const records = readRecords(sessions).map(({ name, record }) => ({
+    name,
+    record,
+    live: isLive(record, processOf(record.pid ?? 0), now),
+  }));
+  const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
+  const ended = (/** @type {string} */ name) => {
+    const r = records.find((x) => x.name === name && !x.live);
+    const m = /^slice-(.+)-(\d+)$/.exec(name);
+    return r && isHeadless(r.record) && m ? restartLine(r.record.topic || m[1], m[2]) : null;
+  };
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
     const text = backlogText(config, main, { env });
     const reg = text === null ? null : parseRegistry(text);
     return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
   };
-  return { live, topics };
+  return { live, topics, ended };
 }
 
 /**
@@ -588,8 +630,20 @@ function readsHub(project, route, facts, env) {
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number,
  *   queued?: () => void }} args
  *   QUEUED is called once a hub-bound message is in the outbox (reply's, RISA-2455).
+ * @returns {string}
  */
-export function send({
+export function send(args) {
+  return sendResult(args).line;
+}
+
+/**
+ * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
+ * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
+ * recipient's home machine (this one for a mailbox; null with none yet) (RISA-2879).
+ * @param {Parameters<typeof send>[0]} args
+ * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null }}
+ */
+export function sendResult({
   main,
   project: named,
   text,
@@ -608,18 +662,30 @@ export function send({
   // file can be told, and the sender's store is one it never reads (RISA-3039).
   if (unread && route.kind === "store") throw new MessageError(`not sent: ${unread}`);
   if (unread) (hubOpts.log ?? defaultLog)(`${unread}: sent without the hub`);
-  if (resolve && to != null && route.kind === "local")
-    to = resolveTo(to, {
-      ...addressFacts(route.main, project === facts.self, env),
-      elsewhere: (name) =>
-        liveElsewhere(name, project, facts, {
-          env,
-          hub: hubOpts.hub,
-          log: hubOpts.log,
-          now: hubOpts.now ?? Date.now(),
-        }),
-    });
   const from = { project: facts.self, machine: facts.machine, session };
+  if (resolve && to != null && route.kind === "local") {
+    try {
+      to = resolveTo(to, {
+        ...addressFacts(route.main, project === facts.self, env),
+        elsewhere: (name) =>
+          liveElsewhere(name, project, facts, {
+            env,
+            hub: hubOpts.hub,
+            log: hubOpts.log,
+            now: hubOpts.now ?? Date.now(),
+          }),
+      });
+    } catch (e) {
+      // A headless slice that has ended (RISA-3016): its mailbox is read once it restarts, so
+      // the message is kept there, and the send is refused naming the restart.
+      if (!(e instanceof EndedSliceError)) throw e;
+      const dir = sessionMailbox(route.main, e.session, env);
+      const m = createMessage(dir, { from, to: project, text, session: e.session, inReplyTo });
+      throw new MessageError(
+        `not delivered: ${e.session}'s session has ended; ${m.id} is kept in its mailbox, read once it restarts: ${e.restart}`,
+      );
+    }
+  }
   // On the hub every send whose recipient reads the hub is a signed envelope through the
   // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
   // store's queue file. The pickup files it by its `session` (a coordinator's or a
@@ -638,12 +704,16 @@ export function send({
       ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    return sendViaHub(message, home, { ...hubOpts, now, env });
+    return { line: sendViaHub(message, home, { ...hubOpts, now, env }), route: "outbox", home };
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
     const m = createMessage(dir, { from, to: project, text, session: to, inReplyTo });
-    return `sent ${m.id} to ${project} --to ${to} (this machine)`;
+    return {
+      line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
+      route: "mailbox",
+      home: facts.machine,
+    };
   }
   if (route.kind === "local") {
     // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
@@ -657,7 +727,7 @@ export function send({
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return `sent ${m.id} to ${project} (this machine)`;
+    return { line: `sent ${m.id} to ${project} (this machine)`, route: "mailbox", home: facts.machine };
   }
   const file = storeFileFor(project);
   const now = hubOpts.now ?? Date.now();
@@ -675,7 +745,12 @@ export function send({
   const store = repo ? storeFor(repo, { env }) : /** @type {NonNullable<typeof facts.store>} */ (facts.store);
   store.write(file, (t) => appendQueue(t, message, file), `message: ${facts.self} to ${project}`);
   const where = repo ? `${project}'s inbox store` : "the inbox store";
-  return `sent to ${project} through ${where} (home: ${route.home ?? "no home yet"})`;
+  const home = route.home ?? null;
+  return {
+    line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
+    route: "store",
+    home,
+  };
 }
 
 /**
@@ -1507,19 +1582,32 @@ export function namelessTest(name) {
  * `started`, the record's own as first read (at the wait's start, else the first pass whose
  * read succeeds), so a caller with no `started` still stops with its session (RISA-2788);
  * a caller with a name but no record at that read is refused: the wait ends at once, so it
- * never adopts a same-named record made later (RISA-2824). Only a record missing, ended,
+ * never adopts a same-named record made later (RISA-2824). Except a headless session's own
+ * first wait, which may start before session.sh writes its record (RISA-3063): while its
+ * launch is in flight (headless.mjs launchInFlight: the start claim live and the launch's
+ * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
+ * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
+ * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
  * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
- * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void }} [deps]
+ * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
  * @returns {(() => boolean) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
   if (!who?.session) return null;
-  const { read = readRecordStrict, probe = processProbe, warn = (l) => console.error(l) } = deps;
+  const {
+    read = readRecordStrict,
+    probe = processProbe,
+    warn = (l) => console.error(l),
+    inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
+    now: clock = Date.now,
+  } = deps;
   const sessions = sessionsDirOf(main, env);
+  const launchId = env.RISA_SESSION_ID || "";
   const said = new Set();
   const note = (/** @type {string} */ cause) => {
     if (said.has(cause)) return;
@@ -1537,22 +1625,46 @@ export function waitedSessionLive(main, env, who, deps = {}) {
   };
   // The record the wait is for, by its `started` (null: a record with none), fixed by the
   // first read that succeeds: no record then is no session to wait for, and the wait ends
-  // at once, never adopting a same-named record made later (RISA-2824).
+  // at once, never adopting a same-named record made later (RISA-2824). Unless the wait's
+  // own headless launch is in flight (RISA-3063): then only the record with its launchId is
+  // adopted, the launch gone without one ends it, and so does PENDING_MS from the start without.
   /** @type {string | null | undefined} */
   let started = who.started || undefined;
   let none = false;
+  let pending = false;
+  const deadline = clock() + PENDING_MS;
+  const ours = (/** @type {any} */ record) => !!launchId && record?.launchId === launchId;
+  /** Fixes `started` from GOT where it isn't yet; returns the record now read, or null. */
   const fix = (/** @type {{ record: any } | null} */ got) => {
-    if (!got || started !== undefined) return;
-    if (got.record) started = got.record.started ?? null;
-    else none = true;
+    if (!got) return null;
+    if (started !== undefined) return got.record;
+    if (got.record) {
+      if (pending && !ours(got.record)) none = true;
+      else started = got.record.started ?? null;
+      return got.record;
+    }
+    if (launchId && clock() < deadline && inFlight(sessions, who.session, launchId)) {
+      pending = true;
+      return null;
+    }
+    // Its launch may have written the record and dropped its claim since the read above.
+    const again = launchId ? readIt() : null;
+    if (again?.record && ours(again.record)) {
+      started = again.record.started ?? null;
+      return again.record;
+    }
+    none = true;
+    return null;
   };
   if (started === undefined) fix(readIt());
   return () => {
     if (none) return false;
     const got = readIt();
     if (!got) return true;
-    fix(got);
-    const { record } = got;
+    const record = fix(got);
+    if (none) return false;
+    // Its own launch still in flight: no record yet to read (RISA-3063).
+    if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
     const now = Date.now();

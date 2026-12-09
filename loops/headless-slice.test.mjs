@@ -17,8 +17,9 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./headless.mjs";
 import { machineProblems } from "./machine.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -83,7 +84,7 @@ describe("settingsFor a slice", () => {
     const added = s.hooks.Stop.at(-1);
     expect(handoffHook(added)).toBe(true);
     expect(added.hooks[0].command).toMatch(/^node ".*\/slice-handoff\.mjs" .*\|\| true$/);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "slice-context.mjs"));
+    expect(s.env.RISA_CONTEXT_HOOK).toBe(join(HERE, "sessions", "slice-context.ts"));
     expect(s.env).toMatchObject({ RISA_SESSION_NAME: "slice-T-2", RISA_SESSION_PID: "" });
     // The base itself is left as it was.
     expect(base.hooks.Stop.some(handoffHook)).toBe(false);
@@ -94,6 +95,23 @@ describe("settingsFor a slice", () => {
     expect(s.hooks).toEqual(base.hooks);
     expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
     expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
+  });
+});
+
+describe("isHeadless and restartLine, the one copy (RISA-3103)", () => {
+  it("reads session.sh's string and a boolean as headless, anything else as not", () => {
+    expect([{ headless: "true" }, { headless: true }].map(isHeadless)).toEqual([true, true]);
+    expect([{ headless: "false" }, { headless: false }, {}, null, undefined].map(isHeadless)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("names the slice's topic and number in the restart command, under the tool given", () => {
+    expect(restartLine("t", 7, "rz")).toBe("rz slice t 7 --restart");
   });
 });
 
@@ -197,7 +215,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     expect(settings.env).toMatchObject({
       RISA_SESSION_NAME: "slice-T-2",
       RISA_SESSION_ID: rec.launchId,
-      RISA_CONTEXT_HOOK: join(tool, "loops/slice-context.mjs"),
+      RISA_CONTEXT_HOOK: join(tool, "loops/sessions/slice-context.ts"),
     });
   });
 });
@@ -293,6 +311,7 @@ describe("new.sh slice --redo", () => {
       RISA_HEADLESS_WAIT: "2",
       STUB_STATE: state,
       STUB_PID: String(sleeper.pid),
+      RISA_SKEPTIC_DIR: join(root, "skeptic"),
     };
     for (const k of ["RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR", "RISA_CROSS_HOME"])
       delete runEnv[k];
@@ -333,10 +352,27 @@ describe("new.sh slice --redo", () => {
     const wt = join(main, ".loops/t-2");
     commitIn(wt, "two.txt");
     git(main, "merge", "-q", "--no-ff", "-m", "feat(t): two (slice 2, RISA-1)", "slice/t/2");
+    recordVerdict(/** @type {string} */ (runEnv.RISA_SKEPTIC_DIR), {
+      kind: "code",
+      verdict: "blockers",
+      why: "two is wrong",
+      topic: "t",
+      tip: "a".repeat(40),
+      round: 1,
+      findings: [{ level: "blocker", where: "two.txt:1", slice: 2, what: "two keeps the sonnet text" }],
+    });
     const r = newSh(["2", "--redo", "code-blocker"]);
     expect(r.status, r.out).toBe(0);
     expect(r.stdout).toContain("started headless: slice-t-2");
     expect(bgModels()).toEqual(["sonnet", "opus"]);
+    // The rerun's prompt leads with the review's blocker for slice 2 (RISA-3092).
+    const started = readFileSync(join(state, "calls"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l).args)
+      .filter((a) => a[0] === "--bg")
+      .at(-1);
+    expect(started.join(" ")).toContain("two keeps the sonnet text");
     // Fresh: the revert is on prd/t, and the new worktree has neither the attempt's file nor its commit.
     expect(existsSync(join(wt, "two.txt"))).toBe(false);
     expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "prd/t"));

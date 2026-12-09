@@ -91,6 +91,74 @@ describe("the loader", () => {
     expect(cli(["get", "paths.promptGolden"], { RISA_CONFIG: file }).status).toBe(1);
   });
 
+  it("tells an ignored key only for the command's own config, never another fleet project's (RISA-3088)", () => {
+    const fleet = join(tmp, "fleet-3088");
+    const own = join(fleet, "sample-app", CONFIG_NAME);
+    const other = join(fleet, "sample-peer", CONFIG_NAME);
+    mkdirSync(dirname(own), { recursive: true });
+    mkdirSync(dirname(other), { recursive: true });
+    writeFileSync(own, JSON.stringify(changed(() => {})));
+    writeFileSync(other, JSON.stringify(changed((c) => (c.paths.promptGolden = "tools/prompt-golden.txt"))));
+    const load = (config, path) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+           loadConfig(${path ? `{ path: ${JSON.stringify(path)} }` : ""});`,
+        ],
+        { encoding: "utf8", env: env({ RISA_CONFIG: config }) },
+      );
+    const peer = load(own, other);
+    expect(peer.status).toBe(0);
+    expect(peer.stderr).toBe("");
+    const self = load(other);
+    expect(self.status).toBe(0);
+    expect(self.stderr).toContain(`${other}: paths.promptGolden is ignored`);
+    expect(load(other, other).stderr).toContain("paths.promptGolden");
+  });
+
+  it("tells the own repo's ignored key by explicit path from another worktree, and traces a failed own-config check (RISA-3102)", () => {
+    const fleet = join(tmp, "fleet-3102");
+    const main = join(fleet, "sample-app");
+    const peer = join(fleet, "sample-peer");
+    const worktree = join(fleet, "sample-app-wt");
+    const golden = JSON.stringify(changed((c) => (c.paths.promptGolden = "tools/prompt-golden.txt")));
+    for (const dir of [main, peer]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, CONFIG_NAME), golden);
+      const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
+      git("init", "-q");
+      git("add", CONFIG_NAME);
+      git("-c", "user.name=Sample", "-c", "user.email=sample@example.test", "commit", "-qm", "sample");
+    }
+    execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "wt", worktree], { stdio: "ignore" });
+    const load = (path) =>
+      spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+           loadConfig({ path: ${JSON.stringify(path)} });`,
+        ],
+        { cwd: worktree, encoding: "utf8", env: env({ RISA_CONFIG: join(worktree, CONFIG_NAME) }) },
+      );
+    const ownMain = join(main, CONFIG_NAME);
+    const self = load(ownMain);
+    expect(self.status).toBe(0);
+    expect(self.stderr).toContain(`${ownMain}: paths.promptGolden is ignored`);
+    expect(load(join(peer, CONFIG_NAME)).stderr).toBe("");
+    // An unreadable `.git` file is no expected not-a-repo case: one line, still quiet on the key.
+    rmSync(join(peer, ".git"), { recursive: true, force: true });
+    writeFileSync(join(peer, ".git"), "not a gitdir line\n");
+    const broken = load(join(peer, CONFIG_NAME));
+    expect(broken.status).toBe(0);
+    expect(broken.stderr.trim().split("\n")).toHaveLength(1);
+    expect(broken.stderr).not.toContain("paths.promptGolden is ignored");
+  });
+
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
     expect(configPath({})).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");

@@ -14,7 +14,10 @@
 //         ends), or one with a slash whose first part is a top-level entry
 //         (`loops/`);
 //       - each backticked symbol beside a path (`path` `fn`, `path` (`fn`),
-//         `path`: `fn`, `fn2`) is found in that file (a plain text search).
+//         `path`: `fn`, `fn2`, `path`'s `fn`) is found in that file (a plain
+//         text search). Only these adjacent forms: a word between them ("`x.mjs`
+//         skips anything under `node_modules`") makes the second a prose word,
+//         no symbol of the path (RISA-3075).
 //     A path the slice creates is marked so: "a new `x.mjs`", "adds `x.mjs`",
 //     "`x.mjs` (new)", "`x.mjs`, new;" (not ", new `fn`"); so is one its code
 //     writes or makes ("writes `landed.json`", "makes `x.json`", or "`x.json` …
@@ -37,7 +40,7 @@
 //     before it, or one that climbs above the repo, it is a warning (its base
 //     can't be pinned), never a repo-root path (RISA-2161).
 //     A symbol after a moving preposition ("`x.mjs` off `checkJsSkip`": from,
-//     to, into, out of) is no symbol of that path, which moves in or out of it;
+//     to, into, out of) is no symbol of that path, a word lying between them;
 //     one missing from its file passes when `tsconfig.json` on <ref> holds it
 //     (a config key, RISA-2161); a slice merely naming `tsconfig.json` exempts
 //     nothing else. Line-number
@@ -54,7 +57,10 @@
 //     mention in the slice: one up to 40 characters after an adding word (new,
 //     add, gains, defines, …; no preposition between: "add a check to `fn`"
 //     reads `fn`) and the list after it ("new columns `a`, `b` on `x.ts`",
-//     "`x.ts`: add `a`, `b`", "a new group `g` in `x.ts`", RISA-1597).
+//     "`x.ts`: add `a`, `b`", "a new group `g` in `x.ts`", RISA-1597), the one
+//     after a path added to ("add to `tsconfig.json` a `key`"), and one
+//     marked new after it as a path is ("`x.json` `key` (new)", "`key`, new;",
+//     RISA-3075).
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
 //     files, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
@@ -112,15 +118,31 @@ const ADDS_BEFORE = new RegExp(
  */
 const UNDER_RUNTIME =
   /^(?:(?!\.\s)[^;]){0,80}?\b(?:under|into)\s+`(?:[^`]*<[^`>]+>|~|\$|\.loops\/|\.risa\/)/i;
+/** An adding word with where it adds, just before a path: "add to `tsconfig.json` a `key`" (RISA-3075). */
+const ADDS_INTO = /\b(?:adds?|adding|introduces?|defines?)\s+(?:to|in|into|on)\s+(?:the\s+)?$/i;
 /** "(new" after a path, or ", new" then punctuation or the line's end (not ", new `fn`"). */
 const NEW_AFTER = /^\s*(?:\(new\b|,\s*new\s*(?:[;,.:)]|$))/i;
+/** "(new)" or ", new" right after a symbol: not "`fn` (new test case)", which adds a case, not `fn` (RISA-3077). */
+const NEW_AFTER_SYMBOL = /^\s*(?:\(new\s*\)|,\s*new\s*(?:[;,.:)]|$))/i;
+/** The gap after "add to `path`" before the symbol it adds: no where-word ("a branch in `fn`", RISA-3077). */
+const INTO_GAP = new RegExp(String.raw`^(?:(?!${WHERE})[^.;!?]){0,40}$`, "i");
+/**
+ * The gap after "add to `path`" before where it adds: words with no where-word, then
+ * in/inside/of ("a branch in `fn`", RISA-3077); any other wording ("a call to `fn`")
+ * makes the symbol no anchor of that path (RISA-3090).
+ */
+const INTO_WHERE_GAP = new RegExp(
+  String.raw`^(?=[^.;!?]{0,40}$)(?:(?!${WHERE})[^.;!?]){0,40}?\b(?:in|inside|of)(?:\s+the)?\s*$`,
+  "i",
+);
 const LIST_GAP = /^\s*(?:,|and|or|,\s*and|,\s*or|\/)?\s*$/;
-/** The gap between a path and the first symbol beside it: short, no sentence end, closing bracket or comma. */
-const SYMBOL_GAP = /^[^.;!?),]{0,24}$/;
-/** A first symbol's gap starting with a conjunction ("`path` and `fn`") is a clause, not a list. */
-const CONJUNCTION_GAP = /^\s*(?:and|or|but|while|where|which|then)\b/i;
-/** A first symbol's gap that moves the path in or out of it ("`x.mjs` off `checkJsSkip`"): a container, not a symbol (RISA-2161). */
-const MOVING_GAP = /^\s*(?:off|from|to|into|onto|out\s+of)\s*$/i;
+/**
+ * The gap between a path and the first symbol beside it: only the adjacent forms
+ * (`path` `fn`, `path` (`fn`), `path`: `fn`, `path`'s `fn`); any word between
+ * them ("`x.mjs` skips anything under `node_modules`", "`x.mjs` off `checkJsSkip`",
+ * "`x.mjs` and `fn`") makes it a prose word, no symbol of the path (RISA-3075).
+ */
+const SYMBOL_GAP = /^\s*(?:['’]s)?\s*[:(]?\s*$/;
 /** A module-relative path: `../x.mjs`, `./x.mjs`, `../../backlog/` (RISA-2161). */
 const RELATIVE = /^(?:\.\.?\/)+[^\s<>*{}$?[\]:"'|\\]*$/;
 /** Words that look like identifiers but name no symbol. */
@@ -161,12 +183,13 @@ export function resolveRelative(/** @type {string} */ text, /** @type {string | 
 /**
  * A slice body's anchors: { paths: [{ path, isNew, rel? }], unpinned: string[], symbols: [{ path, symbol }], loose: string[],
  * adds: string[] }: `adds` holds the names the slice says it adds (their last names, RISA-1597).
- * A symbol belongs to the path it follows on the same line, across short gaps
- * (`path` plus `fn`, `path` (`fn`, `fn2`)); a code-shaped identifier beside no
+ * A symbol belongs to the path it follows on the same line, only adjacent
+ * (`path` `fn`, `path` (`fn`, `fn2`), `path`'s `fn`, RISA-3075); a code-shaped identifier beside no
  * path, and not after an adding word ("add `newThing`"), is loose (RISA-1447).
  * A symbol after an adding word (within 40 characters, no preposition between:
  * "new columns `a`", "`x.ts`: add `a`", "gains a new group `g`"), or listed
- * after one ("`a`, `b` and `c`"), is added: not a symbol, not loose, and in `adds`.
+ * after one ("`a`, `b` and `c`"), or marked new after it ("`a` (new)", RISA-3075), is
+ * added: not a symbol, not loose, and in `adds`.
  */
 export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */ tops) {
   const paths = [];
@@ -188,6 +211,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
     let prevEnd = 0;
     let prevNew = false;
     let prevAdded = false; // the span before was a symbol the slice adds
+    let into = false; // the span before was a path after "add to": the next one is added there
     for (const span of codeSpans(line)) {
       const gap = line.slice(prevEnd, span.start);
       prevEnd = span.end;
@@ -198,6 +222,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
         owner = null;
         prevNew = false;
         prevAdded = false;
+        into = false;
         continue;
       }
       if (path) {
@@ -209,6 +234,7 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
           (prevNew && LIST_GAP.test(gap));
         paths.push(rel ? { path, isNew, rel: span.text } : { path, isNew });
         owner = isNew ? null : path;
+        into = ADDS_INTO.test(line.slice(0, span.start));
         listed = 0;
         prevNew = isNew;
         prevAdded = false;
@@ -216,16 +242,21 @@ export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */
       }
       prevNew = false;
       // A name the slice adds: after an adding word, or listed after one it adds (RISA-1597).
-      const added = ADDS_BEFORE.test(line.slice(0, span.start)) || (prevAdded && LIST_GAP.test(gap));
+      const added =
+        ADDS_BEFORE.test(line.slice(0, span.start)) ||
+        NEW_AFTER_SYMBOL.test(line.slice(span.end)) ||
+        (into && INTO_GAP.test(gap)) ||
+        (prevAdded && LIST_GAP.test(gap));
+      // "Add to `path` a branch in `fn`": `fn` is where it adds, so that path's symbol (RISA-3077).
+      const intoWhere = into && !added && INTO_WHERE_GAP.test(gap);
+      into = false;
       prevAdded = added && IDENT.test(span.text);
       if (prevAdded && !adds.includes(symbolWord(span.text))) adds.push(symbolWord(span.text));
       // The first symbol sits close after its path (`path`'s `fn`, `path` (`fn`);
       // more follow as a list (`fn`, `fn2` and `fn3`); anything else ends it.
       const beside = listed
         ? LIST_GAP.test(gap)
-        : SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, "")) &&
-          !CONJUNCTION_GAP.test(gap) &&
-          !MOVING_GAP.test(gap);
+        : intoWhere || SYMBOL_GAP.test(gap.replace(/\bnew\s*$/i, ""));
       if (!owner || !beside || !IDENT.test(span.text) || NOT_SYMBOLS.has(span.text)) {
         owner = null;
         if (codeShaped(span.text) && !added && !loose.includes(span.text)) loose.push(span.text);

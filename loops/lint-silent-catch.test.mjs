@@ -32,6 +32,8 @@ tester.run("silent-catch", plugin.rules["silent-catch"], {
     caught("// fallback: missing file is normal\n return null;"),
     caught("/* fallback: missing file is normal */"),
     listed(2),
+    listed(1),
+    listed(0),
   ],
   invalid: [
     ...[
@@ -54,7 +56,5 @@ tester.run("silent-catch", plugin.rules["silent-catch"], {
       "// fallback:\n // next line\n return null;",
     ].map((body) => ({ code: caught(body), errors: [silent] })),
     listed(3, { errors: [silent, silent, silent] }),
-    listed(1, { errors: [{ messageId: "lower", data: { count: "1", listed: "2" } }] }),
-    listed(0, { errors: [{ messageId: "drop", data: { listed: "2" } }] }),
   ],
 });

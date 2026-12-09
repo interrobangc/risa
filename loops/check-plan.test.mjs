@@ -1229,6 +1229,19 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
   });
 
+  it("reads a context claim through the map, and a path claim as before (RISA-1908)", () => {
+    const map = { contexts: [{ name: "web", modules: ["web/b.js"] }] };
+    const claim = [{ topic: "beta", hot: ["context:web"] }];
+    const plan = budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js", ["`web/b.js`"]));
+    const flagged = planRules(plan, { running: claim, map: /** @type {any} */ (map) });
+    expect(flagged.map((f) => f.slice)).toEqual([1]);
+    expect(flagged[0].text).toContain("names web/b.js, under beta's hot files (web/b.js)");
+    expect(planRules(plan, { running: claim, map: null })).toEqual([]);
+    expect(planRules(plan, { running: claim })).toEqual([]);
+    const path = [{ topic: "beta", hot: ["web/b"] }];
+    expect(planRules(plan, { running: path, map: null }).map((f) => f.slice)).toEqual([1]);
+  });
+
   it("doesn't count a hot file named only in a sentence keeping the slice out of it", () => {
     const docsHot = [{ topic: "usage-aware-drain", hot: ["loops/docs"] }];
     // fixes-perf's slice 3, its Build's last sentence as the plan has it.

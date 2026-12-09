@@ -44,8 +44,9 @@ import { listReleases } from "../releases.mjs";
 import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
 import { moveStep } from "../machine-move.mjs";
 import { claudeName } from "../host.mjs";
+import { isHeadless } from "../headless.mjs";
 import { topicFolder } from "../topic-folder.mjs";
-import { inboxDirOf, inboxUntrusted } from "../open-session.mjs";
+import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
@@ -313,7 +314,7 @@ export function tick(
             kind: r.record.kind,
             topic: r.record.topic,
             live: r.live,
-            headless: r.record.headless === true || r.record.headless === "true",
+            headless: isHeadless(r.record),
           })),
         },
         now,
@@ -1350,7 +1351,7 @@ export function tick(
       // A dead headless record comes back headless here, no tab (open-session.sh): the tab hold
       // never waits it, and its launch counts toward the hung mark only when it fell back to a tab.
       const rec = readRecord(p.sessions, session) as { headless?: unknown } | null;
-      const headless = rec?.headless === true || rec?.headless === "true";
+      const headless = isHeadless(rec);
       const args = [join(bin, "open-session.sh"), choice.worktree as string, "--background"];
       let r: TabResult;
       if (headless) {

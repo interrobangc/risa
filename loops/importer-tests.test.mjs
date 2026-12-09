@@ -37,6 +37,53 @@ describe("importerTests", () => {
   });
 });
 
+// Fixture tests copying modules at runtime (RISA-3085), and one copying none.
+const FIXTURES = [
+  {
+    file: "loops/ls.test.mjs",
+    text: 'import { copyBacklog } from "./test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
+  },
+  {
+    file: "loops/pin.test.mjs",
+    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/pin.mjs"] });\n',
+  },
+  {
+    file: "loops/arms.test.mjs",
+    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, ["loops/arms.ts"]);\n',
+  },
+  {
+    file: "loops/computed.test.mjs",
+    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: [`loops/${name}.mjs`] });\ncopyLoops(dir, ROOTS);\n',
+  },
+  { file: "loops/other.test.mjs", text: 'import { x } from "./x.mjs";\n' },
+];
+
+describe("importerTests on fixture copies (RISA-3085)", () => {
+  it("picks a test calling copyBacklog for a change to backlog/backlog.mjs", () => {
+    expect(importerTests(["backlog/backlog.mjs"], FIXTURES)).toEqual(["loops/ls.test.mjs"]);
+  });
+
+  it("picks a test calling copyLoops for a change to an entry point it names literally", () => {
+    expect(importerTests(["loops/pin.mjs"], FIXTURES)).toEqual(["loops/pin.test.mjs"]);
+    expect(importerTests(["loops/arms.ts"], FIXTURES)).toEqual(["loops/arms.test.mjs"]);
+  });
+
+  it("counts a computed entry point as none", () => {
+    expect(importerTests(["loops/computed.mjs"], FIXTURES)).toEqual([]);
+    expect(importerTests(["loops/dispatch.mjs"], FIXTURES)).toEqual([]);
+  });
+
+  it("reads no copy from a function's definition", () => {
+    const def = [
+      {
+        file: "loops/t.mjs",
+        text: 'export function copyBacklog(repo, { roots = ["loops/a.mjs"] } = {}) {}\n',
+      },
+    ];
+    expect(importerTests(["backlog/backlog.mjs", "loops/a.mjs"], def)).toEqual([]);
+  });
+});
+
 // A hub with its own test and five more importing it, and a module two tests import.
 const HUB = [
   { file: "src/hub.test.mjs", text: 'import { h } from "./hub.mjs";\n' },

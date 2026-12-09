@@ -11,24 +11,25 @@
 // pid). A helper's call (an input with `agent_id`) feeds the heartbeat and is never
 // sized here. It never fails the call: any error exits 0 with no output.
 //
-//   node slice-context.mjs hook        the hook (stdin: the hook input)
-//   node slice-context.mjs <args...>   any other subcommand: context.mjs <args...>
+//   node slice-context.ts hook         the hook (stdin: the hook input)
+//   node slice-context.ts <args...>    any other subcommand: context.mjs <args...>
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "./is-main.mjs";
-import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
-import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { claudeInput } from "./host.mjs";
-import { readRecord } from "./sessions.mjs";
-import { toolCmd } from "./config.mjs";
+import { isMain } from "../is-main.mjs";
+import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "../context.mjs";
+import { recordHeartbeat, sessionPidFor } from "../heartbeat.mjs";
+import { claudeInput } from "../host.mjs";
+import { isHeadless } from "../headless.mjs";
+import { readRecord } from "../sessions.mjs";
+import { toolCmd } from "../config.mjs";
 
 // hookDecision's loop limits (context.mjs LOOP_SOFT, LOOP_HARD), for the reminder's words.
 const SOFT = 175_000;
 const HARD = 300_000;
 
 /** The headless slice's reminder for SIZE: past hard, rotate now; else judge at the next boundary. Pure. */
-export function sliceReminder(/** @type {number} */ size) {
+export function sliceReminder(size: number) {
   const rotate = `\`${toolCmd.prd} rotate --self --brief <file>\``;
   if (size > HARD)
     return `Context watch: this slice is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(HARD)}. Rotate now: commit what you have, start no check, write a brief for your fresh session (what is done, what is left, any unfinished fix, which checks did not run) to a file, then run ${rotate} with it. Your next session continues this slice from that brief.`;
@@ -36,11 +37,11 @@ export function sliceReminder(/** @type {number} */ size) {
 }
 
 /** True for a headless slice's session record. Pure. */
-export const isHeadlessSlice = (/** @type {any} */ record) =>
-  Boolean(record) && record.kind === "slice" && (record.headless === true || record.headless === "true");
+export const isHeadlessSlice = (record: any) =>
+  Boolean(record) && record.kind === "slice" && isHeadless(record);
 
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
-export function runSliceHook(/** @type {string} */ raw, env = process.env, now = Date.now()) {
+export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, now = Date.now()) {
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !sessions) return "";
@@ -48,11 +49,11 @@ export function runSliceHook(/** @type {string} */ raw, env = process.env, now =
   if (!isHeadlessSlice(session)) return "";
   const input = JSON.parse(raw);
   const c = claudeInput(input);
-  if (!c || !c.sessionId || c.sessionId !== /** @type {any} */ (session).sessionId) return "";
+  if (!c || !c.sessionId || c.sessionId !== (session as any).sessionId) return "";
   const pid = sessionPidFor(env, session, input);
   if (!pid) return "";
   try {
-    recordHeartbeat(input, env, now, /** @type {any} */ (session));
+    recordHeartbeat(input, env, now, session as any);
   } catch {
     /* the heartbeat never hurts the size watch */
   }
@@ -63,8 +64,7 @@ export function runSliceHook(/** @type {string} */ raw, env = process.env, now =
   const size = readSize(c.transcript);
   if (size === null) return "";
   const dir = contextDirOf(sessions);
-  /** @type {string | null} */
-  let message = null;
+  let message: string | null = null;
   updateRecord(join(dir, `${name}.json`), () => {
     const d = hookDecision(sizeRecord(dir, name, pid), {
       pid,
@@ -95,7 +95,7 @@ if (isMain(import.meta.url)) {
     }
     process.exit(0);
   }
-  const r = spawnSync(process.execPath, [new URL("./context.mjs", import.meta.url).pathname, ...args], {
+  const r = spawnSync(process.execPath, [new URL("../context.mjs", import.meta.url).pathname, ...args], {
     stdio: "inherit",
   });
   process.exit(r.status ?? 1);
