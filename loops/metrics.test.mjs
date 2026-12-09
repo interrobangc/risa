@@ -57,7 +57,7 @@ const WHY_CAUSES = {
   ci: [
     "the unit gate refused prd/garden (red): nothing landed",
     "the unit gate refused prd/garden (no verdict): nothing landed",
-    "the cross-repo gate (cross-gate.mjs) failed (exit 2)",
+    "the cross-repo gate (landing/cross-gate.ts) failed (exit 2)",
     "couldn't read prd/garden's changed files for its tooling tests: nothing landed",
     "check-plan.mjs couldn't read prd/garden's changed files for its tooling tests: nothing landed",
     "the config sets neither commands.toolingTests nor commands.check, for prd/garden's tooling tests: nothing landed",

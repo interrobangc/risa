@@ -1,4 +1,4 @@
-// land.sh's cross-repo gates (cross-gate.mjs), on the land fixture's throwaway
+// land.sh's cross-repo gates (landing/cross-gate.ts), on the land fixture's throwaway
 // repo (land-fixture.mjs). The home gate: the fixture repo as the tool's own
 // (`tool.self`), its prd/ branch carrying a plan with a slice in `side`, a second
 // throwaway repo the temp machine config lists. The side gate: the fixture repo as
