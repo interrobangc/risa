@@ -84,8 +84,18 @@ fi
 # topic's one open item (the main checkout's backlog, a side's slice included), or,
 # naming none, to ask the orchestrator; never an id the slice's text only mentions
 # (slice-brief.mjs --commit, RISA-2002, RISA-2644).
-topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>/dev/null || true)
-commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" 2>/dev/null || true)
+# Either step failing still writes the brief, without items, but says why on
+# stderr (RISA-2776).
+topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
+if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topic_items_err"); then
+  # Node's error line, not its stack; else the whole stderr on one line; else the exit.
+  cause=$(grep -m1 -E '^[A-Za-z]*Error:' "$topic_items_err" || true)
+  [[ -n $cause ]] || cause=$(tr '\n' ' ' <"$topic_items_err" | sed 's/  */ /g; s/^ //; s/ $//')
+  echo "slice: couldn't read $topic's backlog items: ${cause:-backlog list failed}" >&2
+  topic_items=""
+fi
+rm -f "$topic_items_err"
+commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
 # Once the worktree exists, what it really has wins (new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
@@ -151,7 +161,8 @@ EOF
 if [[ -n $continuing ]]; then
   cat <<EOF
 
-**You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost. Before writing any code:
+**You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost, or it ended after its hand-off and was restarted for a message. Before writing any code:
+- **Mailbox first:** run \`$prd_cmd messages\` (your undone messages). An undone fix request there (a CI failure, a review blocker sent after the hand-off) is the work: run the fix request steps above before anything else, then mark it done (\`$prd_cmd messages --done <id>\`). The bullets below are for a slice with no such message.
 - **Jobs first:** run \`$prd_cmd job list --mine\` before running any check again. Re-attach to a \`running\` one (a check the earlier agent started) with \`$prd_cmd job wait <id> --timeout 170\` in the foreground (a Bash timeout of 200000 ms; again on each 75); read an ended one's result with \`$prd_cmd job show <id>\`.
 - Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
 - Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work.

@@ -15,24 +15,18 @@
 //     store's last fetched copy (no fetch) is checked instead, and none there (or a
 //     store that can't be read: CI's case) skips the doc's checks
 //   each measure of the gates' data runs through the time gate (time-gate.mjs)
-//   the prompt golden the config names (paths.promptGolden) matches the prompts
-//     rendered on the project's config (prompt-render.mjs)
 //   the shared names (config.mjs's sharedNames: the lock, the markers, the launchd
 //     label, the CI status context) come from a name they can carry, and lib.sh
 //     builds the same ones in bash
 //
-//   node project-check.mjs                 the configured project (RISA_CONFIG, else risa.json)
-//   node project-check.mjs --write-golden  rewrite that golden from the prompts rendered
-//                                          now, after a deliberate prompt change (review its diff)
-//   node project-check.mjs --pin-golden    the pin bump's step (RISA-2566, landing/pin-bump.ts's
-//                                          brief, run from the new release): rewrite the golden
-//                                          the config names, with one line saying so; none: nothing
+//   node project-check.mjs   the configured project (RISA_CONFIG, else risa.json); it takes
+//                            no arguments (the prompt golden and its flags are gone, RISA-2879)
 //
 // Exit 0 with one `project-check: ok` line; 1 with the lines and a count; 2 for a
 // config that doesn't load or an unknown argument. `pnpm test:tooling` and the check's tooling step run it
 // first (tooling-tests.mjs, check-tooling.mjs).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
@@ -40,7 +34,6 @@ import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.mjs";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config.mjs";
 import { DocError, roleDoc } from "./doc.mjs";
-import { renderPrompts } from "./prompt-render.mjs";
 import { SkepticError, prefsHomeModule, readRules, storeModule } from "./skeptics.mjs";
 import { timeGate } from "./time-gate.mjs";
 
@@ -115,20 +108,13 @@ const listLines = (text) =>
 /**
  * What is wrong with the project's own data: one line per problem, none when it all loads.
  * @param {{ config: Record<string, any>, root: string, path?: string,
- *   render?: (path: string) => string, env?: Record<string, string | undefined> }} project
- *   a loaded config (its path, for the prompt golden's render: the root's config, in
- *   either form (configIn), when left out; both forms there throw its ConfigError);
- *   RENDER renders the prompts on a config's path (renderPrompts, else one the caller
- *   has cached); ENV finds the planning store's clones (RISA_INBOX_STORE)
+ *   env?: Record<string, string | undefined> }} project
+ *   a loaded config (its path, for lib.sh's shared names: the root's config, in either
+ *   form (configIn), when left out; both forms there throw its ConfigError); ENV finds
+ *   the planning store's clones (RISA_INBOX_STORE)
  * @returns {string[]}
  */
-export function projectProblems({
-  config,
-  root,
-  path = configIn(root) ?? root,
-  render = renderPrompts,
-  env = process.env,
-}) {
+export function projectProblems({ config, root, path = configIn(root) ?? root, env = process.env }) {
   /** @type {string[]} */
   const problems = [];
   const paths = config.paths ?? {};
@@ -269,39 +255,9 @@ export function projectProblems({
     }
   }
 
-  // The prompt golden: every prompt rendered on the project's config, byte for byte.
-  if (paths.promptGolden && exists(paths.promptGolden)) {
-    const golden = readFileSync(join(root, paths.promptGolden), "utf8");
-    const rendered = render(path);
-    if (rendered !== golden) {
-      const at = [...rendered].findIndex((c, i) => c !== golden[i]);
-      const line = rendered
-        .slice(0, at < 0 ? Math.min(rendered.length, golden.length) : at)
-        .split("\n").length;
-      problems.push(
-        `${paths.promptGolden}:${line}: the prompts rendered on the project's config differ from the golden ` +
-          "(after a deliberate prompt change: project-check.mjs --write-golden, then review its diff)",
-      );
-    }
-  }
   // The shared names other worktrees, the watchdog and GitHub share.
   problems.push(...sharedNameProblems(config, bashSharedNames(path, root)));
   return problems.map((p) => (p.startsWith("/") ? rel(p) : p));
-}
-
-/**
- * The pin bump's golden (RISA-2566): when the config names a prompt golden
- * (paths.promptGolden), it rewritten from RENDER (this release's prompts) and the line
- * saying so for review with the pin; else null, nothing written.
- * @param {{ config: Record<string, any>, root: string, path: string,
- *   render?: (path: string) => string }} project
- * @returns {string | null}
- */
-export function pinGolden({ config, root, path, render = renderPrompts }) {
-  const golden = config.paths?.promptGolden;
-  if (!golden) return null;
-  writeFileSync(join(root, golden), render(path));
-  return `project-check: rewrote ${golden} from this release's prompts: review its diff and commit it with the pin`;
 }
 
 const isMain = () => {
@@ -314,26 +270,13 @@ const isMain = () => {
 
 if (isMain()) {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length && !["--write-golden", "--pin-golden"].includes(args[0]))) {
-    console.error("usage: project-check.mjs [--write-golden | --pin-golden] (the configured project)");
+  if (args.length) {
+    console.error(
+      `project-check: unknown argument ${args[0]}; usage: project-check.mjs (the configured project)`,
+    );
     process.exit(2);
   }
   const project = loadConfigOrExit("project-check");
-  if (args[0] === "--pin-golden") {
-    const line = pinGolden(project);
-    if (line) console.log(line);
-    process.exit(0);
-  }
-  if (args.length) {
-    const golden = project.config.paths?.promptGolden;
-    if (!golden) {
-      console.error("project-check: the config names no prompt golden (paths.promptGolden)");
-      process.exit(2);
-    }
-    writeFileSync(join(project.root, golden), renderPrompts(project.path));
-    console.log(`project-check: wrote ${golden}`);
-    process.exit(0);
-  }
   const problems = projectProblems(project);
   if (!problems.length) console.log("project-check: ok");
   else {

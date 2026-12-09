@@ -55,8 +55,12 @@ const repoAt = (/** @type {string} */ dir) => {
   // The scripts, the config reader, pin.mjs and the backlog CLI: status-extra.mjs and
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
-  // pin.mjs and what it imports, with every script.
-  copyLoops(dir, { roots: ["loops/pin.mjs"], extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")) });
+  // pin.mjs and what it imports, with every script, not the modules they run (shell: false).
+  copyLoops(dir, {
+    roots: ["loops/pin.mjs"],
+    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    shell: false,
+  });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {
     recursive: true,
     filter: (src) => !/\.test\.mjs$/.test(src),

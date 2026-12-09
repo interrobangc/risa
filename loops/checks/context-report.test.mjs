@@ -75,6 +75,19 @@ describe("crossImports", () => {
     expect(r.unmapped).toEqual(["loops/new.mjs"]);
     expect(r.missing).toEqual([]);
   });
+  it("reads a module in a context's own folder with no entry, both ways (RISA-2881)", () => {
+    const map = mapOf({ dispatch: [], b: ["loops/b.mjs"] });
+    const repo = repoWith(map, {
+      "loops/dispatch/d.mjs": 'import { b } from "../b.mjs";',
+      "loops/b.mjs": 'import { d } from "./dispatch/d.mjs";',
+    });
+    const r = crossImports(map, repo);
+    expect(r.edges).toEqual([
+      { from: "loops/b.mjs", to: "loops/dispatch/d.mjs", fromContext: "b", toContext: "dispatch" },
+      { from: "loops/dispatch/d.mjs", to: "loops/b.mjs", fromContext: "dispatch", toContext: "b" },
+    ]);
+    expect(r.unmapped).toEqual([]);
+  });
 });
 
 describe("reportLines", () => {
