@@ -1,4 +1,4 @@
-// Opening, ending and reopening a headless session (RISA-438): open-session.mjs's
+// Opening, ending and reopening a headless session (RISA-438): sessions/open-session.ts's
 // choice for a headless record, and open-session.sh and end-session.sh against a
 // stub claude answering `--bg`, `agents --json` and `stop` as the spike saw
 // Claude Code 2.1.332 do (headless.test.mjs has the same stub), a fake osascript
