@@ -1,33 +1,43 @@
-// The doc budget's hook form on a throwaway repo whose trunk already holds a role doc
-// over its budget: every overrun is a warning naming its bytes and budget, and the
-// hook exits 0, whether the branch leaves it alone, grows it, grows another doc past
-// its budget or adds a doc with no budget (RISA-2885). A slice check's static step leaves the
-// plain, base-less form to the full gate (RISA-1751).
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// The doc budget, as a module (overBudget), as a plain script and as the docBudget hook
+// on a throwaway repo whose trunk already holds a role doc over its budget: every
+// overrun is a warning and the hook exits 0, whether the branch leaves it alone, grows
+// it, grows another doc past its budget or adds a doc with no budget (RISA-2885). The
+// cases check outcomes, the exit code and which files a run flags, never wording. A
+// slice check's static step leaves the plain, base-less form to the full gate (RISA-1751).
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BUDGETS } from "./docs-budget.mjs";
+import { BUDGETS, overBudget } from "./docs-budget.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./docs-budget.mjs", import.meta.url));
+const DOCS = fileURLToPath(new URL("./docs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ENV = {
   ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "T",
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "T",
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
 
+/** The docs a run flags: each line's leading path, up to its colon. */
+const flagged = (/** @type {string | string[]} */ out) =>
+  (Array.isArray(out) ? out : out.split("\n"))
+    .filter((line) => /^\S+\.md: /.test(line))
+    .map((line) => line.slice(0, line.indexOf(":")));
+
 /** Git in REPO through a process group of its own; a failure throws. */
-const git = (repo, ...args) => {
+const git = (/** @type {string} */ repo, /** @type {string[]} */ ...args) => {
   const r = runGroup("git", ["-C", repo, ...args], { encoding: "utf8", env: ENV, limit: 30 });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr ?? "").trim()}`);
   return String(r.stdout ?? "").trim();
 };
 
-/** A repo on `main` whose loops/docs/loop.md is over its budget. */
+/** A repo on `main` whose loops/docs/loop.md is over its budget and hub.md within. */
 const overRepo = () => {
   const repo = testTempDir("risa-docs-budget-");
   git(repo, "init", "-q", "-b", "main");
@@ -40,7 +50,11 @@ const overRepo = () => {
 };
 
 /** A branch NAME off main with FILES (path -> content) committed. */
-const branch = (repo, name, files) => {
+const branch = (
+  /** @type {string} */ repo,
+  /** @type {string} */ name,
+  /** @type {Record<string, string>} */ files,
+) => {
   git(repo, "checkout", "-q", "-b", name, "main");
   for (const [path, content] of Object.entries(files)) writeFileSync(join(repo, path), content);
   git(repo, "add", "-A");
@@ -48,51 +62,101 @@ const branch = (repo, name, files) => {
   git(repo, "checkout", "-q", "main");
 };
 
-const land = (repo, head) =>
-  runGroup("node", [SCRIPT, "land", "main", "--head", head, "--repo", repo], { encoding: "utf8", limit: 60 });
+const land = (/** @type {string} */ repo, /** @type {string} */ head) =>
+  runGroup("node", [SCRIPT, "land", "main", "--head", head, "--repo", repo], {
+    cwd: ROOT,
+    env: ENV,
+    encoding: "utf8",
+    limit: 60,
+  });
+
+describe("overBudget", () => {
+  it("flags a doc over its budget and a doc with no budget, and nothing else", () => {
+    const dir = testTempDir("risa-docs-budget-");
+    writeFileSync(join(dir, "machinery.md"), "x".repeat(BUDGETS["machinery.md"] + 1));
+    writeFileSync(join(dir, "inbox.md"), "within");
+    writeFileSync(join(dir, "stray.md"), "no budget");
+    writeFileSync(join(dir, "notes.txt"), "not a doc");
+    expect(flagged(overBudget(dir, "docs"))).toEqual(["docs/machinery.md", "docs/stray.md"]);
+  });
+
+  it("flags none in loops/docs", () => {
+    expect(overBudget(DOCS)).toEqual([]);
+  });
+});
+
+describe("docs-budget.mjs as a script", () => {
+  /** A copy of the script beside its own docs folder, holding the given docs. */
+  const script = (/** @type {Record<string, string>} */ docs) => {
+    const dir = testTempDir("risa-docs-budget-");
+    copyFileSync(SCRIPT, join(dir, "docs-budget.mjs"));
+    mkdirSync(join(dir, "docs"));
+    for (const [name, text] of Object.entries(docs)) writeFileSync(join(dir, "docs", name), text);
+    return runGroup("node", [join(dir, "docs-budget.mjs")], { cwd: dir, encoding: "utf8", limit: 30 });
+  };
+
+  it("flags an over-budget doc and exits 0, and flags nothing within (RISA-2885)", () => {
+    const over = script({ "orchestration.md": "x".repeat(BUDGETS["orchestration.md"] + 1) });
+    expect(over.status).toBe(0);
+    expect(flagged(String(over.stdout))).toEqual(["loops/docs/orchestration.md"]);
+    const within = script({ "orchestration.md": "within" });
+    expect(within.status).toBe(0);
+    expect(flagged(String(within.stdout))).toEqual([]);
+  });
+});
 
 describe("docs-budget.mjs land", () => {
-  it("passes a branch that leaves the trunk's overrun alone, with a warning", () => {
+  it("passes a branch that leaves the trunk's overrun alone or shrinks it, flagging only that doc", () => {
     const repo = overRepo();
     branch(repo, "leaves", { "notes.txt": "other work\n" });
-    const r = land(repo, "leaves");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("loops/docs/loop.md");
-    expect(r.stdout).toContain("doesn't grow it");
+    branch(repo, "shrinks", { "loops/docs/loop.md": "x".repeat(BUDGETS["loop.md"] + 50) });
+    for (const head of ["leaves", "shrinks"]) {
+      const r = land(repo, head);
+      expect(r.status).toBe(0);
+      expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
+    }
   });
 
-  it("warns of a branch that grows the over-budget doc, and passes it", () => {
+  it("passes a branch that grows the over-budget doc, flagging it", () => {
     const repo = overRepo();
-    const bytes = BUDGETS["loop.md"] + 200;
-    branch(repo, "grows", { "loops/docs/loop.md": "x".repeat(bytes) });
+    branch(repo, "grows", { "loops/docs/loop.md": "x".repeat(BUDGETS["loop.md"] + 200) });
     const r = land(repo, "grows");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`loops/docs/loop.md: ${bytes} B, over its ${BUDGETS["loop.md"]} B`);
-    expect(r.stdout).toContain("the branch grows it");
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
   });
 
-  it("warns of a branch that grows another doc past its budget, and passes it", () => {
+  it("passes a branch that grows another doc past its budget, flagging both", () => {
     const repo = overRepo();
-    const bytes = BUDGETS["hub.md"] + 1;
-    branch(repo, "another", { "loops/docs/hub.md": "y".repeat(bytes) });
+    branch(repo, "another", { "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 1) });
     const r = land(repo, "another");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`loops/docs/hub.md: ${bytes} B, over its ${BUDGETS["hub.md"]} B`);
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/hub.md", "loops/docs/loop.md"]);
   });
 
-  it("warns of a doc with no budget, and passes it", () => {
+  it("passes a branch adding a doc with no budget, flagging it", () => {
     const repo = overRepo();
     branch(repo, "unbudgeted", { "loops/docs/new-role.md": "z".repeat(40) });
     const r = land(repo, "unbudgeted");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("loops/docs/new-role.md: 40 B, no budget");
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md", "loops/docs/new-role.md"]);
+  });
+
+  it("takes the head's own budgets, so a branch may raise one and grow the doc", () => {
+    const repo = overRepo();
+    const raised = { ...BUDGETS, "hub.md": BUDGETS["hub.md"] + 100 };
+    branch(repo, "raises", {
+      "loops/docs-budget.mjs": `export const BUDGETS = ${JSON.stringify(raised)};\n`,
+      "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50),
+    });
+    const r = land(repo, "raises");
+    expect(r.status).toBe(0);
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
   });
 
   it("exits 2 when git can't read the head", () => {
     const repo = overRepo();
     const r = land(repo, "no-such-branch");
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("can't read no-such-branch");
   });
 });
 
