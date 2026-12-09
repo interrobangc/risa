@@ -29,6 +29,7 @@
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { loadScale } from "./check-budget.mjs";
+import { MIN_WORKERS, workerBudget } from "./dispatch/load-gate.mjs";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });
 /** The test scale's steepness against the check budget's, and its cap. */
@@ -111,6 +112,6 @@ export function checkSlots(env = process.env) {
 export function testWorkers({ load = null, cores = availableParallelism(), slots = checkSlots() } = {}) {
   const scale = loadScale(load);
   if (slots <= 1 && scale <= 1) return null;
-  const share = Math.max(2, Math.floor(Math.max(1, cores - 1) / Math.max(1, slots)));
-  return Math.max(2, Math.round(share / scale));
+  const share = Math.max(MIN_WORKERS, Math.floor(workerBudget(cores) / Math.max(1, slots)));
+  return Math.max(MIN_WORKERS, Math.round(share / scale));
 }

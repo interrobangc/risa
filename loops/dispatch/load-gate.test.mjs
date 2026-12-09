@@ -27,6 +27,7 @@ import {
   readLoadGate,
   sayGate,
   stateOf,
+  workersInUse,
 } from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
@@ -628,5 +629,19 @@ describe("claimWorkers", () => {
     await reaped;
     expect(claimWorkers({ own: 7, cores: 16, dir, pid: sleeper().pid }).workers).toBe(7);
     expect(readdirSync(dir)).toHaveLength(1);
+  });
+
+  it("raises a registry it can't read, skips a claim being written and removes an unreadable one", () => {
+    const root = tempDir("risa-workers-");
+    const file = join(root, "not-a-dir");
+    writeFileSync(file, "");
+    expect(() => workersInUse(file)).toThrow(/ENOTDIR/);
+    expect(workersInUse(join(root, "missing"))).toBe(0);
+    const dir = join(root, "workers");
+    mkdirSync(dir);
+    writeFileSync(join(dir, `${process.ppid}.tmp`), "{");
+    writeFileSync(join(dir, String(process.ppid)), "{");
+    expect(workersInUse(dir)).toBe(0);
+    expect(readdirSync(dir)).toEqual([`${process.ppid}.tmp`]);
   });
 });
