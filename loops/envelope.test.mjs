@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -104,20 +105,23 @@ describe("machineKey", () => {
     expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 
-  test("a dead maker's temp file is gone after the next call; a live one's stays", () => {
+  test("a dead maker's temp file of this host is gone after the next call; a live one's and another host's stay", () => {
     const dir = testTempDir("envelope-stale");
     const path = join(dir, "machine.key");
-    const dead = Number(runGroup("node", ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout);
-    const stale = `${path}.${dead}.0a1b2c.tmp`;
-    const live = `${path}.${process.pid}.0a1b2c.tmp`;
-    writeFileSync(stale, "half");
-    writeFileSync(live, "half");
-    machineKey({ RISA_MACHINE_KEY: path });
+    const here = Buffer.from(hostname(), "utf8").toString("hex");
+    const there = Buffer.from(`${hostname()}-other`, "utf8").toString("hex");
+    const stale = `${path}.${here}.1001.0a1b2c.tmp`;
+    const live = `${path}.${here}.1002.0a1b2c.tmp`;
+    const other = `${path}.${there}.1001.0a1b2c.tmp`;
+    const alive = (/** @type {number} */ pid) => pid === 1002;
+    for (const file of [stale, live, other]) writeFileSync(file, "half");
+    machineKey({ RISA_MACHINE_KEY: path }, { alive });
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(live)).toBe(true);
+    expect(existsSync(other)).toBe(true);
     // A key already in place: the sweep runs on the read too.
     writeFileSync(stale, "half");
-    machineKey({ RISA_MACHINE_KEY: path });
+    machineKey({ RISA_MACHINE_KEY: path }, { alive });
     expect(existsSync(stale)).toBe(false);
   });
 
