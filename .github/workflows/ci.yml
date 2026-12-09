@@ -99,7 +99,7 @@ jobs:
           log="$RUNNER_TEMP/ci-reports/static/static.log"
           mkdir -p "$(dirname "$log")"
           set +e
-          (pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm typecheck && pnpm contexts) 2>&1 | tee "$log"
+          (pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts) 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
           echo "static checks exit code: $code" >> "$log"
           exit "$code"
