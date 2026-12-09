@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
@@ -20,9 +20,14 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL(".", import.meta.url).pathname;
 /** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
 const SCRIPTS = {
-  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-    (f) => `loops/${f}`,
-  ),
+  roots: [
+    "sessions/sessions.mjs",
+    "sessions/session-names.mjs",
+    "sessions/captain.mjs",
+    "host.mjs",
+    "machine.mjs",
+    "config.mjs",
+  ].map((f) => `loops/${f}`),
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "4d2a6c1e-8b3f-4e7a-9c5d-2f1e0a9b8c7d";

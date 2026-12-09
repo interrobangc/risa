@@ -140,7 +140,7 @@ echo "$?" > "$STUB_STATE/code"
       "config.mjs",
       "run-log.mjs",
       "is-main.mjs",
-      "sessions.mjs",
+      "sessions/sessions.mjs",
       "host.mjs",
       "cost.mjs",
     ]
@@ -520,7 +520,7 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
           STUB_STATE: stubState(),
           STUB_CWD: cwd,
           STUB_RECORD: record ?? "",
-          SESSIONS_MJS: join(main, "loops/sessions.mjs"),
+          SESSIONS_MJS: join(main, "loops/sessions/sessions.mjs"),
           RM_SH: join(main, "loops/rm.sh"),
         },
       });

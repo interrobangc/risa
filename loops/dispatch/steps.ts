@@ -4,8 +4,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toPush } from "../asks.mjs";
-import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../captain.mjs";
-import { sessionLabel } from "../session-names.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
+import { sessionLabel } from "../sessions/session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
@@ -41,7 +41,7 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { isLive, processOf, processTable, readPending, readRecords } from "../sessions.mjs";
+import { isLive, processOf, processTable, readPending, readRecords } from "../sessions/sessions.mjs";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";

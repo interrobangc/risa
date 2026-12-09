@@ -36,7 +36,7 @@ wait_secs=${RISA_END_WAIT:-10}
 # checked NAME → "<pid> <how>" for NAME's record, once its pid checks out (exit 4: it has ended).
 checked() {
   local out rc=0
-  out=$(node "$bin/sessions.mjs" target "$1") || rc=$?
+  out=$(node "$bin/sessions/sessions.mjs" target "$1") || rc=$?
   ((rc == 0)) || return "$rc"
   case $out in
     *" record") echo "${out%% *} its record" ;;
@@ -47,7 +47,7 @@ checked() {
 # headless NAME → whether NAME's record is a headless session's.
 headless() {
   node -e 'const r = JSON.parse(process.argv[1] || "{}"); process.exit(r.headless === true || r.headless === "true" ? 0 : 1)' \
-    "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)"
+    "$(node "$bin/sessions/sessions.mjs" get "$1" 2>/dev/null || true)"
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -59,7 +59,7 @@ drop_mailbox() {
 }
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
-  node "$bin/sessions.mjs" live "$1" > /dev/null 2>&1 || {
+  node "$bin/sessions/sessions.mjs" live "$1" > /dev/null 2>&1 || {
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
     exit 0
@@ -74,7 +74,7 @@ case ${1:-} in -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;
 name=${1:-}
 
 if [[ -n $name ]]; then
-  [[ -n $(node "$bin/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
+  [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
   ! headless "$name" || stop_headless "$name"
   rc=0
   found=$(checked "$name") || rc=$?
@@ -93,7 +93,7 @@ else
       "$plan_prefix"* | "$hotfix_prefix"*) session=$here ;;
     esac
   fi
-  found=$(node "$bin/sessions.mjs" self ${session:+"$session"}) ||
+  found=$(node "$bin/sessions/sessions.mjs" self ${session:+"$session"}) ||
     die "end: no session to end: no live record${session:+ for $session}, and this shell isn't under a claude process"
   pid=${found%% *}
   if [[ ${found#* } == record ]]; then
@@ -103,7 +103,7 @@ else
     pid=${found%% *} how=${found#* }
   else
     # The ancestor may be a headless session whose record names its pid.
-    caller=$(node "$bin/sessions.mjs" caller 2>/dev/null || true)
+    caller=$(node "$bin/sessions/sessions.mjs" caller 2>/dev/null || true)
     if [[ -n $caller ]] && headless "${caller%%$'\t'*}"; then stop_headless "${caller%%$'\t'*}"; fi
     name="this shell's claude" how="the calling shell's ancestor"
   fi

@@ -84,7 +84,7 @@ flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
   hotfix)
-    flavor_by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
+    flavor_by=$(node "$(dirname "$0")/sessions/sessions.mjs" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
     [[ -n $flavor_by && $flavor_by != user ]] || flavor_role=hotfix flavor_name=hotfix-${2:-}
     ;;
   inbox) flavor_role=inbox flavor_name=inbox ;;

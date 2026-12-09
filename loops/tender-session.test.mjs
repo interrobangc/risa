@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
@@ -35,11 +35,11 @@ const HERE = new URL(".", import.meta.url).pathname;
 // it names (copyLoops adds what they import).
 const ROOTS = [
   "config.mjs",
-  "sessions.mjs",
+  "sessions/sessions.mjs",
   "host.mjs",
-  "captain.mjs",
+  "sessions/captain.mjs",
   "machine.mjs",
-  "session-names.mjs",
+  "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash

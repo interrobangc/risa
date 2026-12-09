@@ -50,7 +50,7 @@ import {
   versionParts,
 } from "./link-check.mjs";
 import { workSwitch } from "./machine.mjs";
-import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions.mjs";
+import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions/sessions.mjs";
 
 /** The kinds a new release cycles. */
 export const CYCLED_KINDS = [TENDER_KIND, COORDINATOR_KIND];

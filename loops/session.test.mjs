@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { personaFor } from "./flavor.mjs";
 import { MIN_CLAUDE, skepticAgents } from "./skeptic-agents.ts";
-import { processOf, writeRecord } from "./sessions.mjs";
+import { processOf, writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
@@ -350,7 +350,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     cpSync(join(HERE, "prompts"), join(held, "loops/prompts"), { recursive: true });
     const mark = join(state, "names-entered");
     writeFileSync(
-      join(held, "loops/session-names.mjs"),
+      join(held, "loops/sessions/session-names.mjs"),
       `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(mark)}, "");\nsetInterval(() => {}, 1 << 30);\n`,
     );
     const r = runGroup(
@@ -378,7 +378,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     copyLoops(broken, SESSION_SH);
     cpSync(join(HERE, "prompts"), join(broken, "loops/prompts"), { recursive: true });
     writeFileSync(
-      join(broken, "loops/session-names.mjs"),
+      join(broken, "loops/sessions/session-names.mjs"),
       `console.error("names: the flavor file is gone");\nprocess.exit(1);\n`,
     );
     const r = runGroup(
@@ -402,7 +402,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     mkdirSync(join(mute, "loops"));
     copyLoops(mute, SESSION_SH);
     cpSync(join(HERE, "prompts"), join(mute, "loops/prompts"), { recursive: true });
-    writeFileSync(join(mute, "loops/session-names.mjs"), "");
+    writeFileSync(join(mute, "loops/sessions/session-names.mjs"), "");
     const r = runGroup(
       "bash",
       [join(mute, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],

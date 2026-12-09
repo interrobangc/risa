@@ -44,7 +44,7 @@
 //   as does sync with IMPORTED.
 // - facts.publish, facts.list: the machines' facts (loops/state-facts.mjs publishFacts,
 //   listFacts).
-// - notes.add({ project, text }): files one coordinator note (agent-roles: loops/coordinator.mjs)
+// - notes.add({ project, text }): files one coordinator note (agent-roles: loops/sessions/coordinator.mjs)
 //   and returns its id; refuses an empty text or one over NOTE_MAX characters.
 // - notes.list({ project }): PROJECT's notes, oldest first: [{ id, text, at }].
 // - notes.done({ project, ids }): deletes PROJECT's notes of IDS; returns how many.

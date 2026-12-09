@@ -104,7 +104,14 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "./host.mjs";
-import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import {
+  defaultDir,
+  isLive,
+  processOf,
+  processTable,
+  readRecord,
+  readRecords,
+} from "./sessions/sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import {
@@ -121,8 +128,8 @@ import {
   sessionMailbox,
   speakerOf,
 } from "./messages.mjs";
-import { machineFlavor } from "./captain.mjs";
-import { sessionLabel } from "./session-names.mjs";
+import { machineFlavor } from "./sessions/captain.mjs";
+import { sessionLabel } from "./sessions/session-names.mjs";
 
 const require = createRequire(import.meta.url);
 /** This module's folder (loops/): the kill guard beside it. */
@@ -955,10 +962,10 @@ const isMail = (/** @type {any} */ m) => typeof m?.id === "string" && typeof m?.
  * waiting), as slice-handoff.mjs is; a copy of the scripts without it has none.
  */
 function coordinatorLiveAt(/** @type {string} */ sessions, /** @type {number} */ now) {
-  /** @type {typeof import("./coordinator-live.mjs")} */
+  /** @type {typeof import("./sessions/coordinator-live.mjs")} */
   let mod;
   try {
-    mod = require("./coordinator-live.mjs");
+    mod = require("./sessions/coordinator-live.mjs");
   } catch {
     return false;
   }

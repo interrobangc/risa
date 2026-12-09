@@ -19,7 +19,7 @@ import { readRecord, readRecords, writeRecord } from "./job.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
 import { readRunLog } from "../report.mjs";
 import { foldLabel } from "../signal.mjs";
-import { processOf } from "../sessions.mjs";
+import { processOf } from "../sessions/sessions.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 

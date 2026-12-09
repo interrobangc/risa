@@ -30,13 +30,13 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
-    "loops/sessions.mjs",
+    "loops/sessions/sessions.mjs",
     "loops/headless.mjs",
     "loops/host.mjs",
     "loops/is-main.mjs",
-    "loops/captain.mjs",
+    "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],

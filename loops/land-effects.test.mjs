@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { sampleFoldersConfig } from "./config-fixture.mjs";
 import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { writeRecord } from "./sessions.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
 import { runGroup } from "./test-temp.mjs";
 
 useLandRepo();

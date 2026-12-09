@@ -134,7 +134,7 @@ fi
 
 [[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
-sessions() { node "$bin/sessions.mjs" "$@"; }
+sessions() { node "$bin/sessions/sessions.mjs" "$@"; }
 field() { node -e 'const r = JSON.parse(process.argv[1] || "{}"); const v = r[process.argv[2]]; process.stdout.write(v === undefined ? "" : String(v))' "$1" "$2"; }
 
 before=$(sessions get "$name" 2>/dev/null || true)
@@ -266,7 +266,7 @@ if [[ $kind == backlog ]]; then
   model=$(field "$before" model) remote=$(field "$before" remote)
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
-    remote=${captain:-$(node "$bin/captain.mjs" next 2>/dev/null || echo backlog)}
+    remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
   fi
   # The prompt names the captain (prompts/backlog.sh); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote

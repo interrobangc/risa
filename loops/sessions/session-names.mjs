@@ -28,7 +28,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.mjs";
-import { DEFAULT_FLAVOR, ROLES, label, personaOfLabel, sessionPersona, shortLabel } from "./flavor.mjs";
+import { DEFAULT_FLAVOR, ROLES, label, personaOfLabel, sessionPersona, shortLabel } from "../flavor.mjs";
 import { defaultDir, readRecord } from "./sessions.mjs";
 
 /** Whether NAME, KIND is the main backlog session (its record name and kind). */
@@ -41,7 +41,7 @@ const isMainBacklog = (/** @type {string} */ name, /** @type {string} */ kind) =
  * the persona (null without one, or a label FLAVOR doesn't know); null for a name
  * that isn't qualified.
  * @param {string} display
- * @returns {{ name: string, project: string, persona: import("./flavor.mjs").Persona | null } | null}
+ * @returns {{ name: string, project: string, persona: import("../flavor.mjs").Persona | null } | null}
  */
 export function readDisplayName(display, flavor = DEFAULT_FLAVOR) {
   const old = /^(.+) \(([^()]+)\) · (.+)$/.exec(display);
@@ -78,7 +78,7 @@ const personaRole = (/** @type {string} */ kind, /** @type {string | null | unde
  * ROLE), else the role's hashed one (captain.mjs's machinePersona): a researcher's
  * (a backlog session with role researcher) the researcher role's.
  * @param {{ name: string, kind: string, remote?: string | null, by?: string | null, role?: string | null }} session
- * @returns {import("./flavor.mjs").Persona | null}
+ * @returns {import("../flavor.mjs").Persona | null}
  */
 export function personaOf({ name, kind, remote, by, role }, flavor = DEFAULT_FLAVOR) {
   if (!userFacing(kind, by, role)) return null;
@@ -117,7 +117,7 @@ export const displayName = (
 export function startName({ name, kind, remote, project, by, role }, flavor = DEFAULT_FLAVOR) {
   const tag = ` (${project})`;
   const worn = personaRole(kind, role);
-  const keep = (/** @type {import("./flavor.mjs").Persona | null | undefined} */ p) =>
+  const keep = (/** @type {import("../flavor.mjs").Persona | null | undefined} */ p) =>
     ROLES.includes(worn) ? (keptPersona(worn, name, p, flavor) ?? "") : "";
   // The new order ends with the project; the old one carries it before ` · `.
   if (remote.endsWith(tag) || remote.includes(`${tag} · `))

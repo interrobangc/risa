@@ -17,16 +17,16 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "../config.mjs";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
-import { label, personaFor, poolOf, shortLabel } from "./flavor.mjs";
-import { hasRemoteControl, remoteNamesOf } from "./dispatch/keep-alive.mjs";
-import { backlogRemoteOf } from "./sessions/session-requests.ts";
+import { label, personaFor, poolOf, shortLabel } from "../flavor.mjs";
+import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
+import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
-import { skepticAgents } from "./skeptic-agents.ts";
-import { recordVerdict } from "./skeptics.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { skepticAgents } from "../skeptic-agents.ts";
+import { recordVerdict } from "../skeptics.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
@@ -71,9 +71,14 @@ beforeAll(() => {
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
   mkdirSync(join(main, "loops"));
   copyLoops(main, {
-    roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-      (f) => `loops/${f}`,
-    ),
+    roots: [
+      "sessions/sessions.mjs",
+      "sessions/session-names.mjs",
+      "sessions/captain.mjs",
+      "host.mjs",
+      "machine.mjs",
+      "config.mjs",
+    ].map((f) => `loops/${f}`),
     extra: ["lib.sh", "session.sh"],
   });
   env = {
@@ -420,7 +425,7 @@ describe("a pushed question carries the asking session's label", () => {
     const r = spawnSync(
       "node",
       [
-        join(HERE, "ask.mjs"),
+        join(HERE, "..", "ask.mjs"),
         "ask",
         "--topic",
         "demo",
@@ -498,7 +503,7 @@ describe("a pushed question carries the asking session's label", () => {
   it("no label for the dispatcher's own asks", () => {
     const r = spawnSync(
       "node",
-      [join(HERE, "ask.mjs"), "ask", "--topic", "demo", "--question", Q, "--session", "dispatch"],
+      [join(HERE, "..", "ask.mjs"), "ask", "--topic", "demo", "--question", Q, "--session", "dispatch"],
       {
         encoding: "utf8",
         env: {

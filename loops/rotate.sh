@@ -129,13 +129,13 @@ refuse() {
 # session.sh's draw will; the draw itself is session.sh's, unchanged.
 shown() {
   local d
-  d=$(node "$bin/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
+  d=$(node "$bin/sessions/session-names.mjs" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
   [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
 }
 # record_remote NAME → the Remote Control name NAME's record keeps, or "".
 record_remote() {
   node -e 'try { const r = JSON.parse(process.argv[1]); if (typeof r.remote === "string") process.stdout.write(r.remote) } catch {}' \
-    "$(node "$bin/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
+    "$(node "$bin/sessions/sessions.mjs" get "$1" 2>/dev/null || true)" 2>/dev/null || true
 }
 
 # detach LINE LOG → LINE run by bash in its own process session (a stop of this session's
@@ -261,7 +261,7 @@ slice_caller() {
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
     const { sessionPidFor } = await import(`${bin}/heartbeat.mjs`);
-    const { defaultDir, readRecord } = await import(`${bin}/sessions.mjs`);
+    const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.mjs`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });
     if (!pid || record?.kind !== "slice") process.exit(1);
@@ -294,7 +294,7 @@ if [[ -n $self ]]; then
     caller=$(slice_caller "${branch#"$slice_prefix"}") ||
       die "rotate --self: refused on a slice branch: this shell carries its orchestrator's session (hand off to your orchestrator)"
   else
-    caller=$(node "$bin/sessions.mjs" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
+    caller=$(node "$bin/sessions/sessions.mjs" caller 2>&1) || die "rotate --self: $caller (only a recorded session rotates itself)"
   fi
   IFS=$'\t' read -r self_name self_kind self_pid self_topic <<<"$caller"
   log_name=$self_name
@@ -321,7 +321,7 @@ if [[ -n $self ]]; then
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a backlog session"
       # The record's role (session-roles, RISA-2082): a task is one short known run and never
       # rotates; a researcher reopens as a backlog session does, rotate-into carrying its role.
-      self_role=$(node "$bin/sessions.mjs" get "$self_name" role 2>/dev/null) || self_role=""
+      self_role=$(node "$bin/sessions/sessions.mjs" get "$self_name" role 2>/dev/null) || self_role=""
       [[ $self_role != task ]] ||
         refuse "rotate --self: $self_name is a task session, which never rotates (one short known run, like a hotfix): finish the step in flight, tell the coordinator what is left (with none live, $prd_cmd ask --report), and end with $prd_cmd bye; nothing was ended"
       if [[ -n $brief_path ]]; then
@@ -339,7 +339,7 @@ if [[ -n $self ]]; then
       title=""
       if [[ $self_name == backlog ]]; then
         # The main backlog session's next one is a new captain (captain.mjs): its Remote Control name and tab title.
-        title=$(node "$bin/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
+        title=$(node "$bin/sessions/captain.mjs" next) || refuse "rotate --self: couldn't pick the next captain; nothing was ended"
         line+=" --captain $title"
       fi
       # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.
@@ -386,7 +386,7 @@ if [[ -n $self ]]; then
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" plan "${remote:-$self_name}")
       # A run-through planner asks no one: with no tab it may start headless (tab_hung).
-      [[ $(node "$bin/sessions.mjs" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
+      [[ $(node "$bin/sessions/sessions.mjs" get "$self_name" auto 2>/dev/null) != true ]] || unattended=1
       echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a new planner of $self_topic opens$as (a fresh session, not a resume)."
       handoff "$line" "$self_name" "$self_name" "$self_pid" "$as"
       ;;
@@ -473,9 +473,9 @@ if [[ -n $slices && -z $mid_wave ]]; then
 fi
 
 # The record's live pid; the ancestor only from the topic's own worktree.
-if pid=$(node "$bin/sessions.mjs" live "$name" 2>/dev/null); then
+if pid=$(node "$bin/sessions/sessions.mjs" live "$name" 2>/dev/null); then
   how="its record"
-elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions.mjs" self 2>/dev/null); then
+elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions/sessions.mjs" self 2>/dev/null); then
   pid=${found%% *} how="the calling shell's ancestor claude"
 elif [[ $here_topic == "$topic" ]]; then
   refuse "rotate: no session to end: no live record $name, and this shell isn't under a claude process"
@@ -558,7 +558,7 @@ line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
 # them) asks no one: with no tab it may start headless (tab_hung).
-[[ $(node "$bin/sessions.mjs" get "$name" auto 2>/dev/null) != true ]] || unattended=1
+[[ $(node "$bin/sessions/sessions.mjs" get "$name" auto 2>/dev/null) != true ]] || unattended=1
 [[ -n $unattended ]] || ! node "$bin/sessions/rotate.ts" run-through "$dir/$plan" > /dev/null 2>&1 || unattended=1
 # rotate-into.sh opens an orchestrator under its own name.
 as=$(shown "$name" prd "$name")

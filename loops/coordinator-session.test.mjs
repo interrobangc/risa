@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
@@ -31,12 +31,12 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config.mjs",
-  "loops/sessions.mjs",
+  "loops/sessions/sessions.mjs",
   "loops/host.mjs",
   "loops/is-main.mjs",
-  "loops/captain.mjs",
+  "loops/sessions/captain.mjs",
   "loops/flavor.mjs",
-  "loops/session-names.mjs",
+  "loops/sessions/session-names.mjs",
   "loops/machine.mjs",
 ];
 const SCRIPT_EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];

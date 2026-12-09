@@ -18,8 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { namesOf } from "./flavor.mjs";
+import { loadConfig } from "../config.mjs";
+import { namesOf } from "../flavor.mjs";
 import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,
@@ -44,7 +44,7 @@ import {
   wrapperName,
   writeRecord,
 } from "./sessions.mjs";
-import "./config-fixture.mjs";
+import "../config-fixture.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -56,11 +56,11 @@ const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
 );
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { skepticAgents } from "./skeptic-agents.ts";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { skepticAgents } from "../skeptic-agents.ts";
+import { copyLoops } from "../test-loops-files.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -429,10 +429,10 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
-      "sessions.mjs",
+      "sessions/sessions.mjs",
       "message-pickup.mjs",
-      "session-names.mjs",
-      "captain.mjs",
+      "sessions/session-names.mjs",
+      "sessions/captain.mjs",
       "host.mjs",
       "machine.mjs",
       "config.mjs",
@@ -448,7 +448,7 @@ beforeAll(() => {
       "inbox-settings.json",
     ],
   });
-  cpSync(join(HERE, "prompts"), scripts("prompts"), { recursive: true });
+  cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
   mkdirSync(join(main, "backlog"));
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);
@@ -467,7 +467,7 @@ beforeAll(() => {
     RISA_SESSIONS_DIR: "",
     RISA_END_WAIT: "",
     STUB_STATE: state,
-    SESSIONS_MJS: scripts("sessions.mjs"),
+    SESSIONS_MJS: scripts("sessions/sessions.mjs"),
     PRD_SH: scripts("prd.sh"),
   };
 }, scaledWait(60_000));
@@ -714,7 +714,8 @@ describe("liveness", () => {
   it("is live while the session runs, ended after, and never for a reused pid", async () => {
     const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
-    const node = (args) => spawnSync("node", [scripts("sessions.mjs"), ...args], { encoding: "utf8", env });
+    const node = (args) =>
+      spawnSync("node", [scripts("sessions/sessions.mjs"), ...args], { encoding: "utf8", env });
     expect(node(["live", "prd-t"]).stdout.trim()).toBe(String(stubPid()));
     process.kill(stubPid(), "SIGTERM");
     await s.done;
@@ -784,7 +785,7 @@ describe("liveness", () => {
   it("finds the ancestor claude from a shell under the stub, and none from one that isn't", () => {
     expect(spawnSync(stub, [], { encoding: "utf8", env: { ...env, STUB_MODE: "ancestor" } }).status).toBe(0);
     expect(readFileSync(join(state, "ancestor"), "utf8")).toBe(`${stubPid()}\nexit 0\n`);
-    const r = spawnSync("node", [scripts("sessions.mjs"), "ancestor"], { encoding: "utf8", env });
+    const r = spawnSync("node", [scripts("sessions/sessions.mjs"), "ancestor"], { encoding: "utf8", env });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
   });
@@ -1200,8 +1201,8 @@ describe("the inbox session", () => {
   });
 
   it("the settings file holds the context hook, low effort and fast mode off, and nothing else", () => {
-    const own = JSON.parse(readFileSync(join(HERE, "inbox-settings.json"), "utf8"));
-    const context = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
+    const own = JSON.parse(readFileSync(join(HERE, "..", "inbox-settings.json"), "utf8"));
+    const context = JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8"));
     expect(own).toEqual({ ...context, fastMode: false, effortLevel: "low" });
   });
 

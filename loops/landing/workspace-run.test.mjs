@@ -24,7 +24,7 @@ import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { folderTrusted, hasConversation, projectFolder } from "../host.mjs";
 import { loadMachineConfig } from "../machine.mjs";
-import { processTable } from "../sessions.mjs";
+import { processTable } from "../sessions/sessions.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";

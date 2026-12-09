@@ -130,7 +130,7 @@ import {
 } from "./messages.mjs";
 import { queueSigned } from "./message.mjs";
 import { OUTBOX, drain } from "./outbox.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
 
 /** Seconds between polls of the store's head. */
 export const WATCH_SEC = 2;
