@@ -690,13 +690,11 @@ describe("plan and backlog", () => {
 // From here on the same rule (RISA-2879): which blocks a prompt chose, and the data it
 // carries by value (paths, branches, the commands a session runs), never its words.
 describe("inbox", () => {
-  it("runs its commands on the main checkout, carries no optional block and stays short", () => {
+  it("runs its commands on the main checkout, carries no optional block", () => {
     const { out, sections } = rendered(["inbox"]);
     expect(sections).toEqual(["inbox"]);
     for (const cmd of ["backlog inbox add", "prd report", "prd bye"])
       expect(out, cmd).toContain(`pnpm -s -C ${main} ${cmd}`);
-    // Under a fixed size, the main checkout's path (a test's temporary one) counted as one word.
-    expect(out.replaceAll(main, "<main>").length).toBeLessThan(3200);
   });
 
   it("refuses a topic", () => {
