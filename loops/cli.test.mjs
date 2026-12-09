@@ -3,7 +3,7 @@
 // (copyLoops), every pass entry's file, prd.sh and the notice board stubs that print their
 // path, arguments and RISA_* variables, and (with STUB_LOG set) log their process id, the
 // blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`. Every pass
-// entry must start as the route record (sample-project/route-golden.txt) says, replacing
+// entry must start as its route (loops/routes.ts) says, replacing
 // the front door's process; a bash entry gets prd.sh with the arguments and environment
 // as received.
 import {
@@ -19,7 +19,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
@@ -28,7 +27,6 @@ import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
-const GOLDEN = fileURLToPath(new URL("./sample-project/route-golden.txt", import.meta.url));
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
 const GROUP = 8;
@@ -223,16 +221,32 @@ function runAll(f, /** @type {string[][]} */ runs) {
   return results;
 }
 
-/** The route record's sections: "<word> <args>" → the stub's lines. */
-function goldenSections() {
-  const sections = new Map();
-  for (const part of readFileSync(GOLDEN, "utf8")
-    .split(/^===== risa /m)
-    .slice(1)) {
-    const nl = part.indexOf("\n");
-    sections.set(part.slice(0, nl).replace(/ \(exit \d+\)$/, ""), part.slice(nl + 1));
-  }
-  return sections;
+/**
+ * What pass entry R's stub prints when started as WORD with ARGS, from the route table: its
+ * file, the command word (passWord), its fixed words, --main around the arguments, and the
+ * RISA_* variables sorted (the test's own, RISA_MAIN, and the entry's defaults), the temp
+ * root written <root>.
+ */
+function startLines(
+  /** @type {import("./routes.ts").Route} */ r,
+  /** @type {string} */ word,
+  /** @type {string[]} */ args,
+) {
+  const main = "<root>/repo";
+  const argv = [
+    ...(r.passWord ? [word] : []),
+    ...r.words,
+    ...(r.main === "before" ? ["--main", main] : []),
+    ...args,
+    ...(r.main === "after" ? ["--main", main] : []),
+  ];
+  const env = [
+    "RISA_MACHINE_CONFIG=",
+    `RISA_MAIN=${main}`,
+    "RISA_NO_PIN=1",
+    ...r.defaults.map((d) => `${d.name}=${main}/.loops/${d.dir}`),
+  ].sort();
+  return `${[`file ${r.file}`, ...argv.map((a) => `arg ${a}`), ...env.map((e) => `env ${e}`)].join("\n")}\n`;
 }
 
 /** F's stub log as lines ([] when nothing wrote it). */
@@ -240,23 +254,22 @@ const logOf = (/** @type {string} */ log) =>
   existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
 
 describe("the front door's pass starts", () => {
-  it("every pass entry, under each spelling, with and without a route handed in, starts as the route record says", () => {
+  it("every pass entry, under each spelling, with and without a route handed in, starts as its route says", () => {
     const f = fixture();
-    const sections = goldenSections();
-    /** @type {{ key: string, args: string[] }[]} */
+    /** @type {{ want: string, args: string[] }[]} */
     const runs = [];
     for (const r of PASS)
       for (const word of [r.name, ...r.spellings]) {
-        runs.push({ key: `${word} ${ARGS.join(" ")}`, args: [word, ...ARGS] });
-        runs.push({ key: `${word} ${ARGS.join(" ")}`, args: ["--route", recordOf(r), word, ...ARGS] });
+        const want = startLines(r, word, ARGS);
+        runs.push({ want, args: [word, ...ARGS] });
+        runs.push({ want, args: ["--route", recordOf(r), word, ...ARGS] });
       }
     const results = runAll(
       f,
       runs.map((r) => r.args),
     );
     runs.forEach((run, i) => {
-      const want = sections.get(run.key);
-      expect(want, run.key).toBeDefined();
+      const want = run.want;
       expect(results[i].status, `${run.args.join(" ")}: ${results[i].err}`).toBe(0);
       expect(results[i].out, run.args.join(" ")).toBe(want);
     });

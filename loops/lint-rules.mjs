@@ -613,7 +613,6 @@ export const KNOWN_EXCEPTIONS = {
     "loops/rm-ledger.test.mjs",
     "loops/rotate-headless.test.mjs",
     "loops/rotate-slice-self.test.mjs",
-    "loops/route-golden.test.mjs",
     "loops/second-repo.test.mjs",
     "loops/session-headless-resume.test.mjs",
     "loops/session-memory.test.mjs",
