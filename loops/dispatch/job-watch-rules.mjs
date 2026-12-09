@@ -1,14 +1,14 @@
-// The pure rules of a wait (RISA-1708), apart from dispatch/job-watch.ts so the job modules
+// The pure rules of a wait (RISA-1708), apart from job-watch.ts so the job modules
 // (job.mjs, job-tick.mjs) can import them and still run alone: this module imports only
-// those two (job-agent.test.mjs, dispatch-fixture.mjs). dispatch/job-watch.ts re-exports it.
+// those two (job-agent.test.mjs, dispatch-fixture.mjs). job-watch.ts re-exports it.
 // It reads `declare`'s arguments, the role table, the live, twin and untold rules, the
-// message text and the result line; see dispatch/job-watch.ts for the record's fields.
+// message text and the result line; see job-watch.ts for the record's fields.
 import { fileURLToPath } from "node:url";
-import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "./job.mjs";
-import { parseAt } from "./job-tick.mjs";
+import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "../job.mjs";
+import { parseAt } from "../job-tick.mjs";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */
-const SELF = fileURLToPath(new URL("./dispatch/job-watch.ts", import.meta.url));
+const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));
 /** The line a met poll prints; the tell reads the result after it. */
 export const RESULT_PREFIX = "wait met: ";
 /** The longest result and note a message carries. */
