@@ -297,6 +297,25 @@ function rewrite(dir, record) {
 }
 
 /**
+ * Write a new message's temp file in DIR, making DIR again and writing once more when it has
+ * gone (RISA-2800): the mailbox sweep (message-pickup.mjs sweepMailboxes, or end-session's
+ * dropEmptyMailbox) may remove an ended session's empty folder after createMessage's mkdir.
+ * The retry is on the write side because both removers take a folder of any age, and an old
+ * empty folder's mkdir changes nothing a sweep could read; once the temp file is in, the
+ * folder isn't empty and no sweep takes it.
+ * @param {string} dir @param {string} tmp @param {string} body
+ */
+function writeTmp(dir, tmp, body) {
+  try {
+    writeFileSync(tmp, body);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(tmp, body);
+  }
+}
+
+/**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
  * `via`, `console`, `session`, `inReplyTo`, `hubId` and `verified` are kept when given (a
@@ -333,7 +352,7 @@ export function createMessage(
   for (;;) {
     const record = { id: `m${n}`, ...base };
     const tmp = tmpName(dir);
-    writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+    writeTmp(dir, tmp, JSON.stringify(record, null, 2) + "\n");
     try {
       linkSync(tmp, join(dir, `${record.id}.json`));
     } catch (e) {

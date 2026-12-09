@@ -1,15 +1,18 @@
 // The slice budget's pure reading (slice-budget.ts): the budget, the full/ok/off state,
 // and which slice worktrees count live, stale or finished (moved from load-gate.test.mjs,
 // RISA-2403). The scripts that wait on it stay in load-gate.test.mjs.
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 import {
   budgetState,
+  claimSlot,
   isDevServer,
   isMailWait,
   isMergedSlice,
   liveSlices,
+  releaseClaim,
   sayBudget,
   sliceBudget,
   staleSlices,
@@ -227,6 +230,63 @@ describe("the slice budget", () => {
     const args = { slices: ["f-1", "f-2", "f-3", "f-4", "f-5"], records: [], heartbeats, now };
     expect(liveSlices(args)).toEqual(["f-1", "f-3", "f-4"]);
     expect(liveSlices({ ...args, quietMs: 120 * 60_000 })).toEqual(["f-1", "f-2", "f-3", "f-4", "f-5"]);
+  });
+
+  // RISA-2779: a restart took no slot check, so a machine ran past its budget.
+  it("at a full budget, a restart of a slice holding no slot waits; one holding its slot doesn't", () => {
+    const dir = testTempDir("slice-claim-");
+    const loops = join(dir, ".loops");
+    const read = () => ({ state: "full", budget: 2, held: [join(loops, "h-1"), join(loops, "h-2")] });
+    expect(claimSlot(dir, join(loops, "h-3"), read).state).toBe("full");
+    // A slice holding its slot keeps it, and its claim never counts it twice.
+    const held = claimSlot(dir, join(loops, "h-2"), read);
+    expect(held).toMatchObject({ state: "held", count: 2 });
+    expect(claimSlot(dir, join(loops, "h-2"), read)).toMatchObject({ state: "held", count: 2 });
+    // Its session stopped for the restart: its claim still holds the slot, so h-3 still waits.
+    const gap = () => ({ state: "ok", budget: 2, held: [join(loops, "h-1")] });
+    expect(claimSlot(dir, join(loops, "h-3"), gap).state).toBe("full");
+    releaseClaim(dir, join(loops, "h-2"));
+    expect(claimSlot(dir, join(loops, "h-3"), gap).state).toBe("ok");
+  });
+
+  // RISA-2779: when a slot came free every waiter started at once.
+  it("of two waiters racing for one freed slot, exactly one takes it", async () => {
+    const dir = testTempDir("slice-race-");
+    const loops = join(dir, ".loops");
+    const go = join(dir, "go");
+    const mod = new URL("./slice-budget.ts", import.meta.url).href;
+    // Each waiter spins until the go file appears, then claims; its reading takes 300ms, so
+    // without the lock both read one free slot.
+    const racer = (name) =>
+      spawnGroup(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import { existsSync, writeFileSync } from "node:fs";
+           const { claimSlot } = await import(${JSON.stringify(mod)});
+           writeFileSync(${JSON.stringify(join(dir, "ready-"))} + ${JSON.stringify(name)}, "");
+           while (!existsSync(${JSON.stringify(go)})) await new Promise((r) => setTimeout(r, 5));
+           const read = () => {
+             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+             return { state: "ok", budget: 2, held: [${JSON.stringify(join(loops, "r-1"))}] };
+           };
+           console.log(claimSlot(${JSON.stringify(dir)}, ${JSON.stringify(join(loops, name))}, read).state);`,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+    const out = (child) =>
+      new Promise((done) => {
+        let text = "";
+        child.stdout.on("data", (d) => (text += d));
+        child.on("close", () => done(text.trim()));
+      });
+    const racers = [racer("r-2"), racer("r-3")];
+    const results = racers.map(out);
+    const ready = () => ["r-2", "r-3"].every((n) => existsSync(join(dir, `ready-${n}`)));
+    while (!ready()) await new Promise((r) => setTimeout(r, 5));
+    writeFileSync(go, "");
+    expect((await Promise.all(results)).sort()).toEqual(["full", "ok"]);
   });
 
   it("reads a mail wait only bare, after set-up", () => {
