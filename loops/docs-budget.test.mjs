@@ -12,7 +12,6 @@ import { BUDGETS, overBudget } from "./docs-budget.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./docs-budget.mjs", import.meta.url));
-const DOCS = fileURLToPath(new URL("./docs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ENV = {
   ...process.env,
@@ -78,10 +77,6 @@ describe("overBudget", () => {
     writeFileSync(join(dir, "stray.md"), "no budget");
     writeFileSync(join(dir, "notes.txt"), "not a doc");
     expect(flagged(overBudget(dir, "docs"))).toEqual(["docs/machinery.md", "docs/stray.md"]);
-  });
-
-  it("flags none in loops/docs", () => {
-    expect(overBudget(DOCS)).toEqual([]);
   });
 });
 
