@@ -24,7 +24,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The load gate
 
-Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting ≤ `RISA_LOAD_WAIT` (600 s), but not a check that queued for its lease; start warns, dispatch waits. Unread: idle. `RISA_LOAD_GATE=off`.
+Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting ≤ `RISA_LOAD_WAIT` (600 s); start warns, dispatch waits. Unread: idle. `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 
