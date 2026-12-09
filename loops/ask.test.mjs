@@ -980,7 +980,7 @@ describe("the go-between (asks-relay)", () => {
     expect(relay().questions.map((q) => q.id)).toEqual(["a2", "a3"]);
     const text = raw(["asks", "--relay"]).stdout;
     expect(text).toMatch(
-      /^a2 {2}demo {2}\d+s ago, prd-demo, blocks now \(its session has ended\), push no\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)/,
+      /^a2 {2}demo {2}\d+s ago, prd-demo, blocks now \(its session has ended\), push no, needs you\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)/,
     );
     expect(text).toMatch(/\nreports: 1 \(0 stale\): .+ asks --relay --reports to read them\n?$/);
     expect(text).not.toContain("REPORTS (");
