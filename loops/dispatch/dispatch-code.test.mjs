@@ -5,7 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { codeHash, mainCheckout, lockHolder, runLoop, staleCode } from "./dispatch.mjs";
+import { codeHash, mainCheckout, lockHolder, runLoop, staleCode } from "../dispatch.mjs";
 import {
   HERE,
   main,
@@ -18,10 +18,10 @@ import {
   setRows,
   until,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "../dispatch-fixture.mjs";
+import { tempDir } from "../test-temp.mjs";
 import { createHash } from "node:crypto";
-import { copyLoopsFolders } from "./test-loops-files.mjs";
+import { copyLoopsFolders } from "../test-loops-files.mjs";
 
 useDispatchRepo();
 

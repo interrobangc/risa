@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, run, takeLock } from "./dispatch.mjs";
+import { TAKEOVER_STALE_MS, TIDY_EVERY_MS, lockHolder, run, takeLock } from "../dispatch.mjs";
 import {
   main,
   loops,
@@ -31,8 +31,8 @@ import {
   T0,
   until,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "../dispatch-fixture.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 useDispatchRepo();
 

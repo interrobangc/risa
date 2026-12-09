@@ -14,10 +14,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createRequest, requestLine } from "./sessions/session-requests.ts";
-import { loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { launchBin, sessionLine, sh } from "./dispatch.mjs";
+import { createRequest, requestLine } from "../sessions/session-requests.ts";
+import { loadConfig } from "../config.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { launchBin, sessionLine, sh } from "../dispatch.mjs";
 import {
   HERE,
   root,
@@ -33,9 +33,9 @@ import {
   deadRecord,
   useDispatchRepo,
   CLAUDE,
-} from "./dispatch-fixture.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+} from "../dispatch-fixture.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
 useDispatchRepo();
 
