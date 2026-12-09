@@ -714,6 +714,20 @@ export function codeRound(dir, topic, tip, repo) {
 }
 
 /**
+ * Where TIP's round-1 code brief starts: the tip of the newest code record since the topic's
+ * last landing on a tip TIP descends from, when that record was a go on another tip not yet
+ * on the trunk (TRUNK, a ref in REPO); else null, and the brief starts from the trunk
+ * (RISA-3089). Code past a go already has its go: only the code since is reviewed.
+ * @param {string} dir @param {string} topic @param {string} tip @param {string} repo
+ * @param {string | undefined} trunk @returns {string | null}
+ */
+export function codeBriefBase(dir, topic, tip, repo, trunk) {
+  const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
+  if (last?.verdict !== "go" || last.tip === tip) return null;
+  return trunk != null && isAncestor(repo, last.tip, trunk) ? null : last.tip;
+}
+
+/**
  * The refusal (a SkepticError: "round-mismatch", "round-3-unblocked" or "round-4") for a
  * --round that isn't TIP's round, or null. Round 3 is a fix past round-2
  * blockers: TIP descends from a round-2 blockers tip since the topic's last landing, and
@@ -941,7 +955,7 @@ Answer **restart** only when the agent is really stuck and a fresh \`--continue\
 
 **A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
   code: (r, { code }) =>
-    `You review a topic wave's merged code: the diff from the trunk to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+    `You review a topic wave's merged code: the diff from ${code.from ? `\`${code.from}\`, the tip of its last go (the code up to it already has its go)` : "the trunk"} to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
 ${
   code.round >= 2
@@ -1130,14 +1144,15 @@ export const joinParts = (parts) => parts.map((p) => p.text).join("");
  * @param {"ask" | "land" | "plan" | "stall" | "hard" | "code"} kind
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
- *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, mergeSubjects?: string[] | null,
+ *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, from?: string | null, mergeSubjects?: string[] | null,
  *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer
  *     (a code review's round 2 or 3: the last round's blockers)
  *   code.hot: the running topics' hot files (card-gate.mjs's runningTopics), for item 8
- *   code: a code brief's tip, round, the diff's --stat from the trunk and the subjects of
+ *   code: a code brief's tip, round, the diff's --stat from the trunk (from `from`, the last go's
+ *     tip, when set: codeBriefBase) and the subjects of
  *     the merges in trunk..tip (the slices the brief inlines, RISA-2808; null: git couldn't read them)
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
@@ -1344,7 +1359,11 @@ ${allNote}${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
 
 `,
     },
-    { part: "diff", text: `## The diff\n\n${code.diffStat?.trim() || "(no diff stat)"}\n\n` },
+    {
+      part: "diff",
+      from: code.from ?? null,
+      text: `## The diff\n\n${code.from ? `From \`${code.from}\` (the last go) to \`${code.tip}\`:\n\n` : ""}${code.diffStat?.trim() || "(no diff stat)"}\n\n`,
+    },
     { part: "what-to-ask", text: `## What is worth asking\n\n${rules.whatToAsk}\n` },
     commandmentsBlock(principles),
     {
