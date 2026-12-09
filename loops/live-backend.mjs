@@ -87,6 +87,7 @@ export function backendIn(text, kind) {
   try {
     return parseMarker(text ?? null).kinds.includes(kind) ? "hub" : "git";
   } catch {
+    // fallback: a marker that can't be parsed names no hub kind, as liveBackend reads it
     return "git";
   }
 }
