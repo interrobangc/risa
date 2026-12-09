@@ -290,18 +290,25 @@ export function planHolds(plan: string, edit: PlanEdit) {
   return Boolean(fields?.split("·").some((p) => p.trim() === `${edit.field}: ${edit.value}`));
 }
 
+/** Where a skipped plan-edit check says so. */
+type Warn = (line: string) => void;
+const stderrLine: Warn = (line) => void process.stderr.write(`${line}\n`);
+
 /**
  * The one line saying a task's plan edit is already in its plan, or null: BRIEF names
- * no edit that reads, the plan can't be read, or it lacks the edit.
+ * no edit that reads, the plan can't be read (WARN gets one line naming why), or it lacks the edit.
  */
-export function heldEditLine(brief: string, readPlan: PlanReader) {
+export function heldEditLine(brief: string, readPlan: PlanReader, warn: Warn = stderrLine) {
   const edit = planEditOf(brief);
   if (!edit) return null;
   let plan: string | null;
   try {
     plan = readPlan(edit.topic);
-  } catch {
-    // fallback: an unreadable plan files the task as before
+  } catch (e) {
+    // fallback: an unreadable plan files the task as before, saying the check never ran
+    warn(
+      `Plan-edit check skipped: ${edit.topic}'s plan could not be read (${oneLine(e instanceof Error ? e.message : String(e))}); the task is filed as before.`,
+    );
     return null;
   }
   if (plan === null || !planHolds(plan, edit)) return null;
@@ -318,32 +325,32 @@ export function fileRequest(
   dir: string,
   opts: Parameters<typeof createRequest>[1],
   readPlan?: PlanReader,
+  warn: Warn = stderrLine,
 ): { request: SessionRequest } | { held: string } {
   if (opts.role === "task" && opts.brief && readPlan) {
-    const held = heldEditLine(readFileSync(opts.brief, "utf8"), readPlan);
+    const held = heldEditLine(readFileSync(opts.brief, "utf8"), readPlan, warn);
     if (held) return { held };
   }
   return { request: createRequest(dir, opts) };
 }
 
-/** Reads a topic's plan through the project's config (plan-home.mjs planText: the store's current copy for a store topic); null on any failure. */
+/**
+ * Reads a topic's plan through the project's config (plan-home.mjs planText: the store's
+ * current copy for a store topic). A failure (no config that loads, an unreachable store,
+ * a git error) throws from the reader, so heldEditLine names it and files the task as before.
+ */
 async function configPlanReader(): Promise<PlanReader> {
   try {
     const { loadConfig } = await import("../config.mjs");
     const { planText } = await import("../../backlog/plan-home.mjs");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();
-    return (topic) => {
-      try {
-        return planText(config, main, topic, "plan");
-      } catch {
-        // fallback: a plan that can't be read (no store, no copy) files the task as before
-        return null;
-      }
+    return (topic) => planText(config, main, topic, "plan");
+  } catch (e) {
+    // fallback: no config that loads, so every read throws its error for heldEditLine to name
+    return () => {
+      throw e;
     };
-  } catch {
-    // fallback: no config that loads, so no plan to check: the task is filed as before
-    return () => null;
   }
 }
 

@@ -293,6 +293,24 @@ describe("a plan-edit task (RISA-3098)", () => {
       expect(task(line).request, line).toMatchObject({ role: "task", state: "pending" });
     expect(readRequests(dir)).toHaveLength(5);
   });
+
+  it("files the task when the plan can't be read, with one line naming the failure", () => {
+    const brief = join(root, "plan-edit.md");
+    writeFileSync(brief, "Steps:\n\n- Plan edit: tides slice 11, Model: opus\n");
+    const lines = [];
+    const r = fileRequest(
+      dir,
+      { name: "tides-slice11", role: "task", brief },
+      () => {
+        throw new Error("the planning store is unreachable");
+      },
+      (line) => lines.push(line),
+    );
+    expect(r.request).toMatchObject({ role: "task", state: "pending" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("tides");
+    expect(lines[0]).toContain("the planning store is unreachable");
+  });
 });
 
 describe("the decision", () => {
