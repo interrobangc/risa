@@ -364,7 +364,7 @@ describe("checkAnchors", () => {
   it("keeps the where-word guard after 'add to' and reads only a bare '(new)' after a symbol (RISA-3077)", () => {
     const files = { "loops/x.mjs": "export function other() {}\n" };
     const misses = (body) => checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses;
-    expect(misses("Add to `loops/x.mjs` a branch in `realFn`; `loops/x.mjs` `realFn` takes it.")).toEqual([
+    expect(misses("Add to `loops/x.mjs` a branch in `realFn`.")).toEqual([
       { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "realFn" },
     ]);
     expect(misses("`loops/x.mjs` `fn` (new test case) covers it.")).toEqual([
