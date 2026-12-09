@@ -157,6 +157,8 @@ export interface FleetDigest {
       text: string | null;
       at: string;
       defaulted: boolean;
+      /** A triager settled it (RISA-3095); absent from an older release's digest. */
+      settled?: boolean;
     } | null;
   }[];
   items?: {
