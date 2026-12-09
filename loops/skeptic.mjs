@@ -26,6 +26,8 @@
 //                                                          a topic wave's code review: the card, the
 //                                                          merged slices' sections whole (else all), git diff --stat <trunk>...<tip>
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
+//   brief … --parts                                        the brief's parts as JSON (briefParts: each
+//                                                          part's name and what it chose, no text)
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
 //   gate <topic>                                           exit 0: the design review is retired, so
@@ -53,13 +55,14 @@ import {
   codeRoundRefusal,
   codeSlices,
   blockerLines,
+  briefParts,
   formatRecords,
+  joinParts,
   listRecords,
   parseFindings,
   planChecklist,
   readRules,
   recordVerdict,
-  skepticBrief,
 } from "./skeptics.mjs";
 
 const fail = (msg) => {
@@ -142,7 +145,7 @@ function record(argv) {
     fail("a plan verdict's --pass is 1 or 2: there is no third pass");
   if (opts.kind === "code" && topic && opts.round != null && /^[0-9a-f]{40}$/.test(opts.tip ?? "")) {
     const refused = codeRoundRefusal(dirOf(), topic, opts.tip, repoHere(), opts.round);
-    if (refused) fail(`${refused}; nothing recorded`);
+    if (refused) fail(`${refused.message}; nothing recorded`);
   }
   const round = opts.kind === "code" && opts.round != null ? Number(opts.round) : null;
   if (opts.findings != null && opts.kind !== "code") fail("--findings is a code verdict's");
@@ -269,7 +272,7 @@ function codePart(opts, config) {
   if (!/^[1-9][0-9]*$/.test(opts.round ?? "")) fail("a code brief names its round: --round 1, 2 or 3");
   const repo = repoHere();
   const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip, repo, opts.round);
-  if (refused) fail(refused);
+  if (refused) fail(refused.message);
   if (opts.round === "2") {
     const third = codeBriefRefusal(dirOf(), opts.topic);
     if (third) fail(third);
@@ -298,7 +301,7 @@ function commandments(config, root) {
 }
 
 function brief(argv) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"]);
+  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["parts"]);
   if (rest.length !== 1)
     fail(
       `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
@@ -335,8 +338,22 @@ function brief(argv) {
         ? { topic: opts.topic, text: null }
         : undefined;
   const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
+  const parts = briefParts(rest[0], {
+    evidence,
+    rules: readRules(root, config),
+    plan,
+    earlier,
+    code,
+    principles,
+  });
   process.stdout.write(
-    skepticBrief(rest[0], { evidence, rules: readRules(root, config), plan, earlier, code, principles }),
+    opts.parts
+      ? `${JSON.stringify(
+          parts.map(({ text: _text, ...chose }) => chose),
+          null,
+          2,
+        )}\n`
+      : joinParts(parts),
   );
 }
 

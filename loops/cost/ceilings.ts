@@ -37,25 +37,27 @@ const measure = (
   value: number | null,
   ceiling: number | null,
   why = "",
+  over: boolean | null = value === null || ceiling === null ? null : value > ceiling,
 ) => ({
   kind,
   name,
   value,
   ceiling,
-  over: value === null || ceiling === null ? null : value > ceiling,
+  over,
   ...(why ? { why } : {}),
 });
 
-/** Each role doc in DIR against BUDGETS (docs-budget.mjs's docSizes); an unreadable folder is one unknown measure. */
+/** Each role doc in DIR against BUDGETS, over as docs-budget.mjs's docSizes says; an unreadable folder is one unknown measure. */
 export function docMeasures(dir: string = DOCS, budgets: Record<string, number> = BUDGETS): Measure[] {
   try {
-    return docSizes(dir, budgets).map(({ name, bytes, budget }) =>
+    return docSizes(dir, budgets).map(({ name, bytes, budget, over }) =>
       measure(
         "doc-bytes",
         name,
         bytes,
         budget ?? null,
         budget === undefined ? "no budget in loops/docs-budget.mjs" : "",
+        budget === undefined ? null : over,
       ),
     );
   } catch (e) {
