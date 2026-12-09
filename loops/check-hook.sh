@@ -665,15 +665,24 @@ if own=$(slice_check); then
     # A quarantined test the Check field names runs only when the slice is its
     # fix (RISA-1409, RISA-3054): its Build names the entry's id, or the slice
     # changes the test file. The projects' quarantine setups (loops/test-quarantine.mjs
-    # here) skip none of RISA_QUARANTINE_RUN's files' tests.
+    # here) skip none of RISA_QUARANTINE_RUN's files' tests. A failed read of
+    # the Build or the slice's changes runs them all, as before RISA-3054: a
+    # failed read never skips a test.
     held=() kept=()
     q_entries=$(quarantined "${own_files[@]}")
     if [[ -n $q_entries ]]; then
-      q_build=$(slice_get build) || q_build=""
-      q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null | slice_own_changes "$top" "$base" 2> /dev/null) || q_changed=""
+      q_failed=""
+      q_build=$(slice_get build) || q_failed="the slice's Build (slice-fields.mjs --get build)"
+      if ! q_changed=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") ||
+        ! q_changed=$(slice_own_changes "$top" "$base" <<< "$q_changed"); then
+        q_failed+="${q_failed:+ and }the slice's changes against $base"
+      fi
+      if [[ -n $q_failed ]]; then
+        echo "The check can't read $q_failed, so it can't tell which quarantined tests the slice fixes: every quarantined test of its Check files runs, and their failure fails the check."
+      fi
       while IFS=$'\t' read -r f _ id; do
         [[ -n $f && " ${held[*]} " != *" $f "* ]] || continue
-        if grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
+        if [[ -n $q_failed ]] || grep -qxF -- "$f" <<< "$q_changed" || fixes_id "$id" "$q_build"; then held+=("$f"); fi
       done <<< "$q_entries"
       while IFS=$'\t' read -r f _ id; do
         [[ -z $f || " ${held[*]} " == *" $f "* ]] || kept+=("$f ($id)")
