@@ -366,6 +366,12 @@ ci_lists=()
 while IFS= read -r _k; do
   _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
 done < <(config_get _ciListKeys)
+# The files trunk_drift skips: config.mjs's DRIFT_SKIP_KEYS, from dump's _driftSkipKeys
+# lines; land's carry check reads the same keys (codex-review's driftSkipped, RISA-3065).
+drift_skipped=()
+while IFS= read -r _k; do
+  _b=$(config_get "$_k" 2>/dev/null) && [[ -n $_b ]] && drift_skipped+=("$_b")
+done < <(config_get _driftSkipKeys)
 unset _b _k
 # Backlog ids are <idPrefix>-<n> (config.mjs's backlogIds builds the rest from the
 # same value): backlog_id_prefix is "B-" here.
@@ -979,11 +985,11 @@ node_is() {
 }
 
 # trunk_drift BRANCH [REF] → the files dev (or REF) changed since BRANCH last
-# merged it, other than the backlog files and CI's two lists (backlog and
+# merged it, other than the backlog files and CI's two lists (drift_skipped: backlog and
 # the ci command's commit those onto dev, and they never affect a branch's code).
 # Empty means BRANCH is up to date with dev.
 trunk_drift() {
-  git -C "$main" diff --name-only "$1...${2:-$trunk}" | not_files "${backlog_files[@]}" ${ci_lists[@]+"${ci_lists[@]}"}
+  git -C "$main" diff --name-only "$1...${2:-$trunk}" | not_files ${drift_skipped[@]+"${drift_skipped[@]}"}
 }
 
 # trunk_lists BRANCH [REF] → CI's two lists that dev (or REF) changed since
