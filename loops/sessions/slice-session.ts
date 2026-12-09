@@ -85,6 +85,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
+import { isHeadless } from "../headless.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
@@ -195,9 +196,8 @@ export function stampAccount(
 /** Where the slice's hand-off file is (the hand-off writer's). Pure. */
 export { handoffPath };
 
-/** Whether RECORD is a headless session's (session.sh writes the string "true"). Pure. */
-export const isHeadless = (record: Record<string, any> | null | undefined) =>
-  record?.headless === true || record?.headless === "true";
+/** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). Pure. */
+export { isHeadless };
 
 /**
  * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
