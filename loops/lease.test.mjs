@@ -689,6 +689,75 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
   });
 });
 
+describe("a check that queued for its lease meets no load gate (RISA-2611)", SLOW, () => {
+  const CHECK_RUN = new URL("./check-run.sh", import.meta.url).pathname;
+  // A busy machine: check-run.sh's gate (on here; vitest's config turns it off) waits RISA_LOAD_WAIT.
+  const setup = (name) => {
+    const at = join(root, name);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "load"), "9 9 9\n");
+    return {
+      at,
+      extra: {
+        [ROOT_VAR]: join(at, "leases"),
+        RISA_LOAD_FILE: join(at, "load"),
+        RISA_LOAD_GATE: "on",
+        RISA_LOAD_BUSY: "4",
+        RISA_LOAD_WAIT: "1",
+        RISA_LOAD_POLL: "0.2",
+        RISA_CHECK_POLL: "0.02",
+      },
+    };
+  };
+  // A slice check as check runs it: check-run.sh under `lease.sh run check`, its command
+  // writing its label to ORDER as it starts.
+  const check = (label, order, extra) =>
+    start(
+      [
+        "run",
+        "check",
+        "--label",
+        label,
+        "--",
+        CHECK_RUN,
+        "slice",
+        label,
+        "--",
+        "sh",
+        "-c",
+        `echo "${label}" >> "${order}"`,
+      ],
+      extra,
+    );
+  const BUSY = /machine is busy/;
+
+  it("pays the gate with a free lease, as before", async () => {
+    const { at, extra } = setup("gate-free");
+    const lone = check("lone", join(at, "order"), extra);
+    expect(await lone.exit).toBe(0);
+    expect(lone.out).toMatch(BUSY);
+  });
+
+  it("skips it for the queued checks of 8 on 2 leases, the landing's first", async () => {
+    const { at, extra } = setup("gate-queued");
+    const order = join(at, "order");
+    const held = await holdAll("check", ["one", "two"], extra);
+    const slices = [3, 4, 5, 6, 7, 8].map((n) => check(`slice ${n}`, order, extra));
+    await until(() => slices.every((p) => p.err.includes("Expected wait")));
+    const land = check("landing", order, { ...extra, [PRIORITY_VAR]: "1" });
+    await until(() => land.err.includes("waiting as a landing's check"));
+    for (const h of held) h.child.stdin.end();
+    const codes = await Promise.all([...slices, land].map((p) => p.exit));
+    expect(codes.every((c) => c === 0)).toBe(true);
+    for (const p of [...slices, land]) {
+      expect(p.out).not.toMatch(BUSY);
+      expect(p.out).toMatch(/queued for its lease and took a slot another check freed: no load gate wait/);
+    }
+    expect(readFileSync(order, "utf8").split("\n")[0]).toBe("landing");
+    await Promise.all(held.map((h) => h.exit));
+  });
+});
+
 describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
   it("gives the freed slots to the waiters in the order they queued, whatever their poll's phase", async () => {
     const extra = { RISA_FIFO_SLOTS: "1" };
@@ -954,13 +1023,14 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
 });
 
 describe(
-  "under load: the wait counts slowed holders and the load gate, and a short lease run takes the short slot (RISA-1844, RISA-1842)",
+  "under load: the wait counts slowed holders, and a short lease run takes the short slot (RISA-1844, RISA-1842)",
   SLOW,
   () => {
     const LEASE_RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
 
-    it("counts a holder past its usual time slowed by the load over the cores, then the load gate's wait", async () => {
-      // 4 cores at load 9: usual times count 2.25 times; a 5-minute load over 8 gates a check for RISA_LOAD_WAIT.
+    it("counts a holder past its usual time slowed by the load over the cores, and no load gate after its turn", async () => {
+      // 4 cores at load 9: usual times count 2.25 times; a 5-minute load over 8 would gate a check
+      // for RISA_LOAD_WAIT, but a queued one meets no gate (RISA-2611).
       const extra = {
         [ROOT_VAR]: join(root, "load-wait", "leases"),
         RISA_LEASE_LOAD: "9",
@@ -980,9 +1050,9 @@ describe(
       );
       const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "600" });
       await until(() => waiter.err.includes("Expected wait"));
-      // 75 s left plus 120 s of the load gate: about 3m15s (a second or two may pass).
+      // 75 s left, no load gate after it: about 1m15s (a second or two may pass).
       expect(waiter.err).toMatch(/over its usual 1m40s, 1m1\ds left at this load/);
-      expect(waiter.err).toMatch(/Expected wait: about 3m1\ds \(.*2\.25x.*2m00s of the load gate/);
+      expect(waiter.err).toMatch(/Expected wait: about 1m1\ds \([^)]*2\.25x[^)]*\)\.\n/);
       for (const h of [...held, waiter]) h.child.stdin.end();
       await Promise.all([...held, waiter].map((h) => h.exit));
     });

@@ -539,6 +539,43 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.stderr).toMatch(/printed nothing for 1s/);
     expect(lastRun(log)).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
   });
+
+  // Nor is it budget (RISA-3066): a stubbed take beats its seconds waited while
+  // the fake clock runs 9 s past a 5 s budget, then a 2 s step passes; the same
+  // wait with a step that runs on past the budget is still stopped.
+  const waitedThen = (clock, step) =>
+    [0, 3, 6, 9]
+      .map(
+        (n) => `echo "$$ browser ${n}" > ${inState("lease-wait")}; ${tick(clock, 2000000000 + n)}; sleep 0.1`,
+      )
+      .join("; ") + `; ${step}`;
+
+  it("leaves time queued for a browser lease out of the budget, and says so", () => {
+    const clock = fakeClock("clock-lease-budget");
+    const cmd = waitedThen(clock, `echo short step; ${tick(clock, 2000000011)}; sleep 0.1`);
+    const r = run("slice", "waited for a lease", cmd, {
+      clock,
+      RISA_CHECK_LIMIT: "5",
+      RISA_CHECK_SILENCE: "100",
+    });
+    expect(r.stderr).not.toMatch(/stopped/);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/Waited 0m09s for a browser lease/);
+    expect(lastRun()).toMatchObject({ reason: "waited for a lease", exit: 0, breach: "", seconds: 2 });
+  });
+
+  it("still stops a step past its budget after a lease wait", () => {
+    const clock = fakeClock("clock-lease-hung");
+    const cmd = waitedThen(clock, ticking(clock));
+    const r = run("slice", "waited then hung", cmd, {
+      clock,
+      RISA_CHECK_LIMIT: "5",
+      RISA_CHECK_SILENCE: "100",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    expect(r.status).toBe(124);
+    expect(lastRun()).toMatchObject({ reason: "waited then hung", breach: "budget" });
+  });
 });
 
 describe("check-run.sh load reading", () => {
