@@ -725,10 +725,13 @@ export function codeRound(dir, topic, tip, repo) {
  * @returns {1 | 2 | 3 | 4}
  */
 export function codeNextRound(dir, topic, tip, repo) {
-  const blocked = codeRecordsSince(dir, topic).filter((r) => r.verdict === "blockers");
-  const below = blocked.filter((r) => isAncestor(repo, r.tip, tip));
-  if (below.some((r) => r.round === 3)) return 4;
-  if (blocked.filter((r) => r.round === 2).length >= 2 && below.some((r) => r.round === 2)) return 3;
+  // Read from the refusals themselves, never a copy of their rules: round 4 is what
+  // codeRoundRefusal refuses at any --round; round 3 once codeBriefRefusal refuses round 2.
+  if (codeRoundRefusal(dir, topic, tip, repo, 1)?.code === "round-4") return 4;
+  const below2 = codeRecordsSince(dir, topic).some(
+    (r) => r.verdict === "blockers" && r.round === 2 && isAncestor(repo, r.tip, tip),
+  );
+  if (codeBriefRefusal(dir, topic) && below2) return 3;
   return codeRound(dir, topic, tip, repo);
 }
 
