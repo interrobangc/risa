@@ -693,6 +693,20 @@ export function flatten(config) {
  */
 export const CI_LIST_KEYS = Object.freeze(["paths.brakeList", "paths.quarantine"]);
 
+/**
+ * The config keys naming the files sync's drift test skips (lib.sh's trunk_drift): the
+ * backlog's files, which backlog commits change on the trunk, and CI's lists. The one copy:
+ * lib.sh reads it from `dump` (its `_driftSkipKeys` lines), and land's carry check
+ * (codex-review's driftSkipped) treats a change to these alone as sync does: nothing to
+ * review (RISA-3065).
+ */
+export const DRIFT_SKIP_KEYS = Object.freeze([
+  "paths.backlog",
+  "paths.inbox",
+  "paths.archive",
+  ...CI_LIST_KEYS,
+]);
+
 export function getValue(config, key) {
   if (!shapeOf(key)) return { known: false };
   let at = config;
@@ -964,10 +978,12 @@ if (isMain()) {
   }
   if (verb === "dump") {
     // _path: the config's own file, for lib.sh's stack_hook; _root: the repo root its
-    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key).
+    // paths start from; _ciListKeys: CI_LIST_KEYS, for lib.sh's ci_lists (none a config key);
+    // _driftSkipKeys: DRIFT_SKIP_KEYS, for lib.sh's trunk_drift.
     console.log(`_path=${loaded.path}`);
     console.log(`_root=${loaded.root}`);
     CI_LIST_KEYS.forEach((k, i) => console.log(`_ciListKeys.${i}=${k}`));
+    DRIFT_SKIP_KEYS.forEach((k, i) => console.log(`_driftSkipKeys.${i}=${k}`));
     for (const [k, v] of flatten(loaded.config)) console.log(`${k}=${v}`);
   } else if (verb === "get") {
     const got = getValue(loaded.config, key);
