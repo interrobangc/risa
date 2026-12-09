@@ -788,6 +788,9 @@ describe("the go-between (asks-relay)", () => {
   const RELAY_LINE = "The backlog session relays it to the user: send no PushNotification.";
   const PUSH = /^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/;
   let loopsDir, sessionsDir;
+  // A gone process's pid, real on every OS: macOS's ps refuses one past its pid limit (99999),
+  // and that refusal hides every pid of the same batched ps, the live go-between's too (RISA-3076).
+  const GONE = spawnSync(process.execPath, ["-e", ""]).pid;
   beforeEach(() => {
     // The main checkout's layout: .loops/.asks beside .loops/.sessions and .loops/.heartbeat.
     loopsDir = join(mkdtempSync(join(root, "main-")), ".loops");
@@ -843,15 +846,14 @@ describe("the go-between (asks-relay)", () => {
       { RISA_SESSION_NAME: name, ...extra },
     );
   };
-  const tab = () => record("prd-demo", { kind: "prd", pid: 999_999 });
-  const headless = () =>
-    record("prd-demo", { kind: "prd", pid: 999_999, headless: "true", sessionId: "s-1" });
+  const tab = () => record("prd-demo", { kind: "prd", pid: GONE });
+  const headless = () => record("prd-demo", { kind: "prd", pid: GONE, headless: "true", sessionId: "s-1" });
   const unset = { RISA_SESSIONS_DIR: undefined };
   const lines = (r) => r.stdout.trim().split("\n");
 
   it("with no live backlog session a question prints the push line as today", () => {
     tab();
-    record("backlog", { kind: "backlog", pid: 999_999, started: new Date().toISOString() }); // not live
+    record("backlog", { kind: "backlog", pid: GONE, started: new Date().toISOString() }); // not live
     const r = fileAs("prd-demo");
     expect(r.status, r.stderr).toBe(0);
     expect(lines(r)[1]).toMatch(PUSH);
