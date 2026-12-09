@@ -211,11 +211,9 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
     });
 
   it("a hook that blocks is cut off at the bound and named in its place", () => {
-    const started = Date.now();
     const r = run({ RISA_TEST_BLOCK: "1" });
+    // Unbounded, the two hooks would block a minute each, past run's 30 s timeout (status null).
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    // Two hooks at a 1 s bound each, well under the minute they'd block.
-    expect(Date.now() - started).toBeLessThan(15_000);
     expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
     expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
     expect(r.stdout).not.toContain("test database: up");

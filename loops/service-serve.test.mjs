@@ -94,10 +94,11 @@ describe("readServe", () => {
     const dir = realpathSync(testTempDir("serve-read-"));
     expect(readServe({ ...process.env, RISA_TAILSCALE: join(dir, "missing") })).toBe(SERVE_MISSING);
     expect(readServe({ ...process.env, RISA_TAILSCALE: stub(dir, "fails", "exit 1") })).toBeNull();
-    const slow = stub(dir, "slow", "exec sleep 30");
-    const t = Date.now();
+    // Past its bound it reads null: unbounded, the slow stub would print its JSON.
+    writeFileSync(join(dir, "slow.json"), JSON.stringify(SERVED));
+    const late = "setTimeout(() => process.stdout.write(require('fs').readFileSync(process.argv[1])), 5000)";
+    const slow = stub(dir, "slow", `exec node -e "${late}" "${join(dir, "slow.json")}"`);
     expect(readServe({ ...process.env, RISA_TAILSCALE: slow }, { boundMs: 300 })).toBeNull();
-    expect(Date.now() - t).toBeLessThan(5000);
   });
 
   it("is not read for an empty service list, and unknown when it can't be", () => {
