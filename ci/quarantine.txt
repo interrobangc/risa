@@ -28,3 +28,4 @@ loops/sessions/slice-session.test.mjs	new.sh slice and slice-session.ts a dead s
 loops/recover-down-stuck.test.mjs	down when the dispatcher won't stop the retry, with a dispatcher that stops, stops them all	RISA-3148
 loops/sessions.test.mjs	the pure part finds every running pid in one ps call, a gone one among them absent	RISA-3155
 backlog/backlog-queue.test.mjs	the six on a moved project numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already	RISA-3179
+loops/dispatch/job-watch-stop.test.mjs	job stop on a wait still ends stopped when a re-arm slipped in under it and wrote over the stamp	RISA-3182
