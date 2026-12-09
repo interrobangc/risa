@@ -41,7 +41,7 @@ import type { Drain } from "../drain.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../land-idle.mjs";
 import type { PinMark } from "../landing/pin-bump.ts";
-import type { Release } from "../releases.mjs";
+import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
 
 // ---- the pin bump ---------------------------------------------------------------

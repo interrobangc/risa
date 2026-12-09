@@ -40,9 +40,9 @@ import {
   hubConfigured,
   workOffWhy,
 } from "./keep-alive.mjs";
-import { listReleases } from "../releases.mjs";
+import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../tag-proposal.mjs";
-import { moveStep } from "../machine-move.mjs";
+import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../host.mjs";
 import { isHeadless } from "../headless.mjs";
 import { topicFolder } from "../topic-folder.mjs";
@@ -121,7 +121,7 @@ import type { TabResult } from "./tick-steps.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
-import type { Release } from "../releases.mjs";
+import type { Release } from "../landing/releases.ts";
 import type { PinMark } from "../landing/pin-bump.ts";
 import type { Ranks } from "../fleet-records.mjs";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";

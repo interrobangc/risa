@@ -30,7 +30,7 @@ import type { pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "../drain.mjs";
 import type { MachineAccount } from "../machine.mjs";
-import type { Release } from "../releases.mjs";
+import type { Release } from "../landing/releases.ts";
 import type * as AccountModule from "../account.mjs";
 import type { AccountDrain } from "../account.mjs";
 

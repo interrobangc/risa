@@ -1,6 +1,6 @@
 // The pin bump (chore-automation, US 4, RISA-1500): a project that pins `risaVersion` has
 // its dispatcher open a backlog session to move the pin when a newer safe Risa release is out
-// (risa-upgrade, RISA-1671: R's backlog marks a release safe, loops/releases.mjs).
+// (risa-upgrade, RISA-1671: R's backlog marks a release safe, loops/landing/releases.ts).
 // Each tick (loops/dispatch.mjs) first copies this machine's refused requests onto their hub
 // marks as `refusedAt` (refusalsToRecord), whatever the work switch and home gate say; then,
 // past the home gate, it reads the pin, the newest safe `risa` release and the marks; when
@@ -25,8 +25,8 @@
 //
 //   mark: { project, version, from, machine, request, at, refusedAt? }
 import { compareVersions } from "../link-check.mjs";
-import { newestRelease, safeReleases } from "../releases.mjs";
-import type { Release } from "../releases.mjs";
+import { newestRelease, safeReleases } from "./releases.ts";
+import type { Release } from "./releases.ts";
 
 export type PinMark = {
   project?: string;

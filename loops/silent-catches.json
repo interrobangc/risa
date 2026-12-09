@@ -134,7 +134,7 @@
   "loops/link-check.mjs": 4,
   "loops/live-backend.mjs": 4,
   "loops/machine-busy.mjs": 3,
-  "loops/machine-move.mjs": 5,
+  "loops/landing/machine-move.ts": 5,
   "loops/machine.mjs": 3,
   "loops/message-pickup.mjs": 10,
   "loops/message.mjs": 5,

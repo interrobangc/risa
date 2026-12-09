@@ -12,7 +12,7 @@
 //                         the newest landed at least an hour ago and no proposal is OPEN;
 //                         else null (no tag yet: null)
 //   tagStep(p, g, opts)   the dispatcher's step: the newest `v*` tag on `main`, the ids named
-//                         since it (releases.mjs itemsBetween) whose item (backlog and archive)
+//                         since it (landing/releases.ts itemsBetween) whose item (backlog and archive)
 //                         is a `bug` or has `notify`, each one's landing time (the newest
 //                         first-parent commit on `main` naming it: a slice commit can be days
 //                         older than its landing), then one question (asks.mjs createAsk:
@@ -76,7 +76,7 @@ import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./landing/pin-bump.ts";
 import { createMessage, ownMailbox } from "./messages.mjs";
-import { itemsBetween } from "./releases.mjs";
+import { itemsBetween } from "./landing/releases.ts";
 import {
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
