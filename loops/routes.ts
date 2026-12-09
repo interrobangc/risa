@@ -133,7 +133,10 @@ const def = (name: string, dir: string): Default => ({ name, dir });
 const asksDir = def("RISA_ASKS_DIR", ".asks");
 const usageDir = def("RISA_USAGE_DIR", ".usage");
 const sessionsDir = def("RISA_SESSIONS_DIR", ".sessions");
-/** The shell side of skeptics.mjs's skepticDir (RISA-3101). */
+/**
+ * skeptics.mjs's skepticDir, as the start sets it (RISA-3101). Not imported: skeptics.mjs's
+ * imports would load on every lookup; routes.test.mjs holds the two to one folder (RISA-3117).
+ */
 const skepticDir = def("RISA_SKEPTIC_DIR", ".skeptic");
 
 /** Every command, bin/risa's chain first, then prd.sh's case in its order. */
