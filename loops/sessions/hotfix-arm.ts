@@ -1,0 +1,526 @@
+// hotfix-arm.ts: the glue of hotfix, the session start that was prd.sh's last arm
+// (ddd-command-router-1-3-3), a function of the command map's shape (commands.ts). Its own steps
+// are TypeScript, the arm's local functions among them: the item's reservation (a link under
+// .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
+// return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
+// (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
+// the library runner (arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
+// --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
+//
+// The record (loops/arms-hotfix.test.mjs, sample-project/arm-hotfix-golden.txt) holds what it
+// starts and prints to what the bash arm did.
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { join } from "node:path";
+import type { Command, Start } from "../commands.ts";
+import { LOOPS_DIR } from "../here.ts";
+import type { Env, Here } from "../here.ts";
+import { configText, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
+import { codeOf, libChild } from "../arms-checkout.ts";
+import { AGENT_MODEL } from "../arms.ts";
+import { shellWord } from "./start-arms.ts";
+
+/** A bash exit (`die`, errexit): the code the command ends with. */
+class Exit {
+  code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
+}
+
+/** `die`: TEXT on stderr, and the command ends with 1. */
+function die(text: string): never {
+  throw new Exit(refuse(text));
+}
+
+/** FILE ARGS run in DIR with ENV, every stream passed on; its exit code. */
+function shown(file: string, args: string[], dir: string, env: Env): number {
+  return codeOf(spawnSync(file, args, { cwd: dir, env, stdio: "inherit" }));
+}
+
+/** `out=$(FILE ARGS 2>&1)` in DIR with ENV: its code and its stdout and stderr read as one, in their order. */
+function merged(file: string, args: string[], dir: string, env: Env): { status: number; out: string } {
+  const tmp = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-hotfix.`);
+  try {
+    const path = join(tmp, "out");
+    const fd = openSync(path, "w");
+    let status: number;
+    try {
+      status = codeOf(spawnSync(file, args, { cwd: dir, env, stdio: ["inherit", fd, fd] }));
+    } finally {
+      closeSync(fd);
+    }
+    return { status, out: readFileSync(path, "utf8").replace(/\n+$/, "") };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Whether PATH is a folder (`[[ -d PATH ]]`). */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** A link's target (`readlink`), "" when it isn't one. */
+function readLink(path: string): string {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return "";
+  }
+}
+
+/** `ln -s TARGET PATH`: false when PATH is there already (or can't be made). */
+function link(target: string, path: string): boolean {
+  try {
+    symlinkSync(target, path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `rmdir PATH 2>/dev/null`: whether it went. */
+function rmdirQuiet(path: string): boolean {
+  try {
+    rmdirSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `kill -0 PID`: whether a process PID names lives (and may be signalled). */
+function alive(pid: string): boolean {
+  if (!/^-?[0-9]+$/.test(pid)) return false;
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** TEXT's last line (`${text##*$'\n'}`). */
+const lastLine = (text: string): string => text.slice(text.lastIndexOf("\n") + 1);
+
+/** The last group RE matches on a line of TEXT (`sed -n 's/RE/\1/p' | tail -n 1`), "" for none. */
+function lastMatch(text: string, re: RegExp): string {
+  let found = "";
+  for (const l of text.split("\n")) {
+    const m = re.exec(l);
+    if (m) found = m[1] ?? "";
+  }
+  return found;
+}
+
+/**
+ * An item's reservation: the link once taken. A signal ends the start by Node's default death,
+ * the link left naming a dead pid, which the next start's takeover clears.
+ */
+interface Reservation {
+  path: string;
+}
+
+/** release_item: the reservation's link removed. */
+function release(res: Reservation): void {
+  if (res.path) rmSync(res.path, { force: true });
+  res.path = "";
+}
+
+/**
+ * hotfix: the arm's steps in its order. The name and options; with an item (--item, or the one
+ * a rerun's record names) its reservation, its read and its checks; the worktree; who started it
+ * and, for an agent with no item, the urgent item filed; the permission mode; then the session
+ * start here (--open with a terminal), open-session's background tab (--open without one; 67 is
+ * still starting, 124 a hung iTerm2 and a headless start) or the printed start line. The item is
+ * claimed once its session opens; the reservation goes on every return and refusal but the session's start,
+ * which claims first.
+ */
+const hotfix: Command = (_word, args, h, start) => {
+  const env = handedOn(h);
+  const res: Reservation = { path: "" };
+  try {
+    return hotfixIn(args, h, env, start, res);
+  } catch (e) {
+    if (e instanceof Exit) return e.code;
+    throw e;
+  } finally {
+    release(res);
+  }
+};
+
+function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservation): number {
+  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]`;
+  const name = args[0] ?? "";
+  // `${1:?…}`: bash's own line, naming the script and the line it sat on.
+  if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
+  let open = false;
+  let fix = "";
+  let model = AGENT_MODEL;
+  let by = "";
+  let item = "";
+  const rest = args.slice(1);
+  const modelNeeds = "hotfix: --model needs a model name (e.g. opus)";
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] ?? "";
+    const next = rest[i + 1] ?? "";
+    if (a === "--open") open = true;
+    else if (a === "--by") {
+      // The arm's two shifts: a last --by leaves none for the second, and errexit ends it.
+      if (i + 1 >= rest.length) throw new Exit(1);
+      by = next;
+      i++;
+    } else if (a.startsWith("--by=")) by = a.slice("--by=".length);
+    else if (a === "--item") {
+      if (next === "" || next.startsWith("-")) die("hotfix: --item needs an item id");
+      item = next;
+      i++;
+    } else if (a.startsWith("--item=")) item = a.slice("--item=".length);
+    else if (a === "--model") {
+      if (next === "" || next.startsWith("-")) die(modelNeeds);
+      model = next;
+      i++;
+    } else if (a.startsWith("--model=")) {
+      model = a.slice("--model=".length);
+      if (model === "") die(modelNeeds);
+    } else if (a.startsWith("-"))
+      die(`hotfix: unknown option ${a} (--open, --model <m>, --by <who>, --item <id>)`);
+    else {
+      if (fix !== "") die("hotfix: give the fix as one quoted argument");
+      fix = a;
+    }
+  }
+  // The name, before any worktree, branch or install (RISA-1654): one of the command's own
+  // words (`hotfix list` once made .loops/hotfix-list) or a name new.sh's worktree rule refuses.
+  const nameRule =
+    "a hotfix name is lowercase letters, digits and dashes, starting with a letter or digit, and none of list, help, rm, show, status";
+  if (["list", "help", "rm", "show", "status"].includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name))
+    die(`hotfix: refused "${name}": ${nameRule}`);
+  if (!["user", "coordinator", "tender", "orchestrator", "agent", ""].includes(by))
+    die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
+  const session = `hotfix-${name}`;
+  const dir = `${h.loops}/${session}`;
+  const backlogCmd = configText(h, "tool.backlog");
+  const sessions = (words: string[], stderr: "inherit" | "ignore" = "ignore") =>
+    nodeChild("sessions.mjs", words, h.dir, env, stderr);
+  const record = (words: string[]): boolean =>
+    shown("node", [join(LOOPS_DIR, "sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
+  const backlog = (words: string[], stdout: "pipe" | "inherit" = "pipe") =>
+    libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
+  // `who=${by:-$(sessions get … by)}`: the record's starter; its read failing ends the command (errexit).
+  const starter = (): string => {
+    if (by) return by;
+    const r = sessions(["get", session, "by"]);
+    if (r.status !== 0) throw new Exit(r.status ?? 127);
+    return r.out;
+  };
+
+  // --item (RISA-1683): the item read before the worktree; a done one, or one a hotfix with a
+  // live worktree claimed, refuses. Its title and notes are the brief when none is given, and a
+  // given brief starts with its id (RISA-1736); the claim waits for the session (claim, below).
+  // The reservation (RISA-1735): from before the check to the claim, the item is this start's;
+  // any exit lets it go, so a failed open claims nothing and leaves the item free.
+  let claimed = false;
+  let itemId = "";
+  // With no --item, a rerun restores the item its record names, and that runs the same
+  // reservation and checks as --item (RISA-2187).
+  let restored = "";
+  if (!item) {
+    const r = sessions(["get", session, "item"]);
+    restored = r.status === 0 ? r.out : "";
+  }
+  if (item || restored) {
+    item ||= restored;
+    const first = backlog(["show", item]);
+    if (first.status !== 0) die(`hotfix: couldn't read ${item} (${backlogCmd} show ${item})`);
+    const head = first.out.split("\n")[0] ?? "";
+    itemId = head.includes(" · ") ? head.slice(0, head.indexOf(" · ")) : "";
+    reserve(itemId, name, h, env, res);
+    // Read again under the reservation: a start that claimed it meanwhile shows.
+    const again = backlog(["show", itemId]);
+    if (again.status !== 0) die(`hotfix: couldn't read ${itemId} (${backlogCmd} show ${itemId})`);
+    const lines = again.out.split("\n");
+    const title = (lines[0] ?? "").replace(/^[^·]* · [^·]* · /, "").replace(/ \(archived in [^)]*\)$/, "");
+    const status = lines
+      .flatMap((l) => {
+        const m = /^ {2}status: ([a-z-]*)/.exec(l);
+        return m ? [m[1] ?? ""] : [];
+      })
+      .join("\n");
+    const blank = lines.indexOf("");
+    const notes =
+      blank < 0
+        ? ""
+        : lines
+            .slice(blank + 1)
+            .join("\n")
+            .replace(/\n+$/, "");
+    if (["ready", "landed", "staging", "live", "dropped"].includes(status))
+      die(`hotfix: ${itemId} is done (${status}): nothing to fix`);
+    if (status === "in-progress")
+      for (const l of notes.split("\n")) {
+        const other = /.*Hotfix hotfix-([a-z0-9-]*) opened by .*/.exec(l)?.[1] ?? "";
+        if (other === "") continue;
+        if (other === name) {
+          claimed = true;
+          continue;
+        }
+        if (isDir(`${h.loops}/hotfix-${other}`))
+          die(
+            `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
+          );
+      }
+    if (restored) {
+      if (fix !== "" && !fix.startsWith(`${itemId}: `)) fix = `${itemId}: ${fix}`;
+    } else if (fix !== "") fix = `${itemId}: ${fix}`;
+    else fix = `${itemId}: ${title}${notes ? `\n\nIts notes:\n${notes}` : ""}`;
+  }
+  if (isDir(dir)) {
+    put(1, `Worktree ${session} already exists at ${dir}.\n`);
+    // A rerun with no fix text starts a fresh session that has no fix in its prompt (RISA-1633).
+    if (fix === "" && open)
+      put(
+        2,
+        `hotfix: no fix given, so ${session}'s new session starts with none in its prompt: give the fix as the last argument to brief it.\n`,
+      );
+  } else {
+    const made = shown(join(LOOPS_DIR, "new.sh"), ["hotfix", name], h.dir, env);
+    if (made !== 0) throw new Exit(made);
+  }
+  // Who started it (RISA-1562), in its session record, which its prompt and land.sh read: a
+  // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
+  // start records user from a terminal the user drives, agent otherwise, and a rerun keeps it.
+  if (!by && sessions(["get", session, "by"]).out === "")
+    by = process.stdin.isTTY && process.stdout.isTTY ? "user" : "agent";
+  if (by && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
+    die(`hotfix: couldn't record who started ${session}`);
+  // Its item, in its record too. With no item given or restored, an agent-started hotfix (by
+  // anyone but the user) files one (RISA-2156): an urgent item, in progress with the claim note.
+  let filed = false;
+  if (!item) {
+    const who = starter();
+    // A filing the hub queued (`queued f<n>`) is accepted, not failed: it is recorded, and no
+    // start files again till --item names the item it made.
+    const was = sessions(["get", session, "filing"]);
+    let queued = was.status === 0 ? was.out : "";
+    if (queued)
+      die(
+        `hotfix: ${session}'s urgent item is still queued (${queued}): once the backlog has it, rerun with --item <its id>`,
+      );
+    if (who && who !== "user") {
+      let title = fix.split("\n")[0] ?? "";
+      if ([...title].length > 100) title = `${[...title].slice(0, 99).join("")}…`;
+      const add = backlog([
+        "add",
+        "bug",
+        title || `${session}, started by ${who}`,
+        "--prd",
+        "fixes-urgent",
+        "--status",
+        "in-progress",
+        "--note",
+        `Hotfix ${session} opened by ${who}`,
+        "--anyway",
+      ]);
+      if (add.status !== 0)
+        die(`hotfix: ${session} is made, but its urgent item wasn't filed: ${lastLine(add.out)}`);
+      queued = lastMatch(add.out, /^queued (f[0-9]*):.*/);
+      if (queued) {
+        if (!record([`filing=${queued}`]))
+          die(`hotfix: ${session}'s urgent item is queued (${queued}), but its record couldn't say so`);
+        die(
+          `hotfix: ${session} is made, but its urgent item is queued (${queued}): once the backlog has it, rerun with --item <its id>`,
+        );
+      }
+      itemId = lastMatch(add.out, /^added (.*)/);
+      if (!itemId) die(`hotfix: ${session} is made, but its urgent item wasn't filed: ${add.out}`);
+      filed = true;
+      item = itemId;
+      claimed = true;
+      put(1, `Filed ${itemId}, an urgent item for ${session}: cite it in every commit subject.\n`);
+      if (fix) fix = `${itemId}: ${fix}`;
+    }
+  }
+  if (item && !record([`item=${itemId}`, "filing="]))
+    die(`hotfix: couldn't record ${session}'s item ${itemId}`);
+  // claim_item: the item in progress, with a note naming this hotfix and its starter, once its
+  // session opens (a failed open claims nothing); a rerun of the hotfix that claimed it adds nothing.
+  const claim = (): void => {
+    if (item && !claimed) {
+      const who = by || sessions(["get", session, "by"]).out;
+      const note = `Hotfix ${session} opened by ${who || "agent"}`;
+      if (backlog(["set", itemId, "status=in-progress", "--note", note], "inherit").status !== 0)
+        die(
+          `hotfix: ${session} is open, but ${itemId} wasn't claimed: ${backlogCmd} set ${itemId} status=in-progress`,
+        );
+    }
+    release(res);
+  };
+  // The mode every other session gets (RISA-1422): open-session.mjs's, from one source.
+  const mode = libChild("permission_mode", [], h.dir, env, { read: true });
+  if (mode.status !== 0) die("hotfix: the machine config didn't load");
+  const pmode = mode.out;
+  const wrapper = join(LOOPS_DIR, "session.sh");
+  const promptSh = join(LOOPS_DIR, "prompt.sh");
+  const fixArgs = fix ? [fix] : [];
+  const inDir: Env = { ...env, PWD: dir };
+  const prompt = (): string => {
+    const r = spawnSync(promptSh, ["hotfix", name, ...fixArgs], {
+      cwd: dir,
+      env: inDir,
+      stdio: ["inherit", "pipe", "inherit"],
+      encoding: "utf8",
+    });
+    return (r.stdout ?? "").replace(/\n+$/, "");
+  };
+  const sessionArgs = (headless: string[]): string[] => [
+    session,
+    "--kind",
+    "hotfix",
+    "--topic",
+    name,
+    ...headless,
+    "--",
+    "--model",
+    model,
+    "--permission-mode",
+    pmode,
+    "--remote-control",
+    session,
+  ];
+  const q = shellWord;
+  const leftAsItWas = item ? `; ${itemId} is left as it was` : "";
+  if (open) {
+    if (env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+      // No terminal (a tool call, RISA-1418): claude here would run one turn inline and exit.
+      // Open a background tab instead, as `open --background` does. RISA_OPEN_HERE=1 keeps the
+      // session here anyway (the tests' in-place path).
+      let line = `cd ${q(dir)} && ${q(wrapper)} ${session} --kind hotfix --topic ${q(name)} --`;
+      line += ` --model ${q(model)} --permission-mode ${q(pmode)} --remote-control ${session}`;
+      line += ` "$(${q(promptSh)} hotfix ${q(name)}${fix ? ` ${q(fix)}` : ""})"`;
+      // 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
+      const openArgs = ["--command", line, "--title", session, "--background", "--session", session];
+      const rc = shown(join(LOOPS_DIR, "open-session.sh"), [...openArgs, "--claim-wait", "45"], h.dir, env);
+      if (rc === 124) {
+        // iTerm2 didn't answer the tab's AppleEvent (-1712, a dialog open in it; RISA-2298): the
+        // host marked hung (RISA-2142's mark, its one notice). A hotfix the user started needs them
+        // at its tab, so it stops, naming the fix; any other starts headless, saying so.
+        const who = starter();
+        const hung = [
+          join(LOOPS_DIR, "dispatch/run.ts"),
+          "--tabs-hung",
+          h.main,
+          `${session}'s tab open timed out`,
+        ];
+        shown("node", hung, h.dir, env);
+        if (who === "user")
+          die(
+            `hotfix: iTerm2 didn't answer ${session}'s tab open (AppleEvent timed out, -1712), and a hotfix started --by user needs you at its tab, so nothing started${leftAsItWas}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun`,
+          );
+        const note = `headless: iTerm2 didn't answer the tab open (AppleEvent timed out, -1712), so ${session} (by ${who || "agent"}) started with no tab (RISA-2298)`;
+        const headless = merged(wrapper, [...sessionArgs(["--headless"]), prompt()], dir, {
+          ...inDir,
+          RISA_START_NOTE: note,
+        });
+        if (headless.status !== 0) {
+          const last =
+            headless.out
+              .split("\n")
+              .filter((l) => !/^\s*$/.test(l))
+              .pop() ?? "";
+          die(
+            `hotfix: iTerm2 didn't answer ${session}'s tab open (-1712), and its headless start failed too (${last}); nothing started${leftAsItWas}: dismiss the iTerm2 dialog, or restart iTerm2, then rerun`,
+          );
+        }
+        const log = `${env.RISA_SESSIONS_DIR || `${h.loops}/.sessions`}/${session}.log`;
+        put(
+          1,
+          `${session}: iTerm2 didn't answer its tab open (AppleEvent timed out, -1712): started it headless instead, with no tab (the start log says so: ${log}).\n`,
+        );
+        claim();
+        return 0;
+      }
+      if (rc !== 0 && rc !== 67)
+        die(
+          `hotfix: ${session}'s session didn't open${leftAsItWas}${filed ? " (filed for it: its next start takes it)" : ""}`,
+        );
+      if (rc !== 0) put(1, `${session}: still starting: confirm ${session} in risa status\n`);
+      claim();
+      return 0;
+    }
+    // In place, the session runs in this process from here: it is opening.
+    claim();
+    const text = prompt();
+    process.chdir(dir);
+    return start(wrapper, [wrapper, ...sessionArgs([]), text], inDir, { runs: true });
+  }
+  // No --open: the session that asked carries on in it, so the item is its now.
+  claim();
+  const promptLine = `"$(${promptSh} hotfix ${name} ${q(fix || "<the fix>")})"`;
+  put(
+    1,
+    `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} -- --model ${q(model)} --permission-mode ${q(pmode)} --remote-control ${session} ${promptLine}\n`,
+  );
+  return 0;
+}
+
+/**
+ * reserve_item: ID's link under .loops/.hotfix-items naming this start's pid and hotfix, made in
+ * one step, so two starts can't both take it. A second start refuses while that pid lives, and
+ * takes over one whose start died, under a lock (RISA-1742), so two starts meeting one dead
+ * holder can't both remove it and link their own; a lock its maker left past 10 s goes.
+ */
+function reserve(id: string, name: string, h: Here, env: Env, res: Reservation): void {
+  const items = `${h.loops}/.hotfix-items`;
+  const path = `${items}/${id}`;
+  try {
+    mkdirSync(items, { recursive: true });
+  } catch {
+    die(`hotfix: couldn't make ${items}`);
+  }
+  const mine = `${process.pid} ${name}`;
+  if (!link(mine, path)) {
+    const holder = readLink(path);
+    const space = holder.indexOf(" ");
+    const pid = space < 0 ? holder : holder.slice(0, space);
+    if (holder && alive(pid))
+      die(
+        `hotfix: ${id} is being taken by another start (hotfix-${holder.slice(space + 1)}, pid ${pid}): nothing made`,
+      );
+    const lib = (fn: string, args: string[]): boolean =>
+      libChild(fn, args, h.dir, env, { read: true }).status === 0;
+    const lock = `${path}.takeover`;
+    const taken = `hotfix: ${id} is being taken by another start: nothing made`;
+    if (
+      !lib("_mkdir_excl", [lock]) &&
+      !(lib("_lock_older", [lock, "10"]) && rmdirQuiet(lock) && lib("_mkdir_excl", [lock]))
+    )
+      die(taken);
+    if (readLink(path) === holder) rmSync(path, { force: true });
+    if (!link(mine, path)) {
+      rmdirQuiet(lock);
+      die(taken);
+    }
+    rmdirQuiet(lock);
+  }
+  res.path = path;
+}
+
+/** Each command's name (its route entry's) to its function. */
+export const hotfixArms: [string, Command][] = [["hotfix", hotfix]];
