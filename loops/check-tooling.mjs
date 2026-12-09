@@ -249,6 +249,7 @@ export function repoDiffTests(root, base, list) {
     try {
       listed = readFileSync(list, "utf8");
     } catch {
+      // fallback: an unreadable list: every tooling test runs
       return null;
     }
   const diff = listed === undefined ? git("diff", "--name-only", "--no-renames", `${base}...HEAD`) : null;
@@ -264,7 +265,8 @@ export function repoDiffTests(root, base, list) {
       try {
         return [{ file, text: readFileSync(join(root, file), "utf8") }];
       } catch {
-        return []; // deleted in the working tree
+        // fallback: deleted in the working tree: no text to read
+        return [];
       }
     });
   const tests = read(files.filter((f) => TEST_FILE.test(f)));
@@ -295,7 +297,7 @@ function testSeconds(root) {
     const files = JSON.parse(readFileSync(join(root, TIMES), "utf8")).files;
     if (files && typeof files === "object" && !Array.isArray(files)) return files;
   } catch {
-    // unreadable: said below
+    // fallback: an unreadable table: said below, and the first tests by name
   }
   console.log(`tooling: can't read ${TIMES}, so the config change's capped tests are the first by name`);
   return {};
@@ -314,6 +316,7 @@ export function failedFiles(text, cwd) {
   try {
     report = JSON.parse(text);
   } catch {
+    // fallback: an unreadable report names no failed file
     return [];
   }
   if (!Array.isArray(report?.testResults)) return [];
@@ -337,6 +340,7 @@ export function slowestFiles(text, cwd, n = 10) {
   try {
     report = JSON.parse(text);
   } catch {
+    // fallback: an unreadable report names no slow file
     return [];
   }
   if (!Array.isArray(report?.testResults)) return [];
@@ -394,6 +398,7 @@ export function projectFiles({ root, projects, files, vitest }) {
     );
     return files.filter((f) => listed.has(normalize(f)));
   } catch {
+    // fallback: a list that fails runs each file as before
     return null;
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -447,7 +452,8 @@ export async function toolingStep({
     try {
       return failedFiles(readFileSync(json, "utf8"), root);
     } catch {
-      return []; // no report: the run died before writing one
+      // fallback: no report: the run died before writing one
+      return [];
     }
   };
   const started = Date.now();
@@ -491,7 +497,7 @@ export async function toolingStep({
       try {
         text = readFileSync(first, "utf8");
       } catch {
-        // no report: no slowest files
+        // fallback: no report: no slowest files
       }
       appendFileSync(
         join(state, "slowest"),
