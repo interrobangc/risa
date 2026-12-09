@@ -17,8 +17,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   branch; `risa backlog`; an orchestrator's `risa land` on the user's word.
 - **`main` is the trunk and the only long-lived branch.** `prd/`, `slice/`, `plan/` and
   `hotfix/` branches land into `main` by PR; `release/` branches (`risa ship`) merge back into it. There is no `dev` and no `staging`.
-- **Checks:** `pnpm check` (prettier, eslint, the docs budget and headings, the line limit, the new-modules
-  check, the rules check, the type check, the context check, the tests) before handing off. Only a new, renamed or removed `loops/` module
+- **Checks:** `pnpm check` (every lint, budget and type check, then the tests) before handing off. Only a new, renamed or removed `loops/` module
   outside a context's folder (`loops/<context>/`), or an exception another context lists exactly, changes `docs/context-map.json`, in the same change. The map is docs to the test gates (no tier, no tests); the context check alone reads it. A type error in a file not
   on `tsconfig.json`'s `checkJsSkip` is fixed, never added to the list, which only shrinks,
   except that a topic cut before the type check landed may add its own failing files once,
@@ -33,7 +32,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   (`!`, `BREAKING CHANGE:`). Risa's own config sets a new key only once an installed release reads it.
 - **All test data is fictional**, the sample and fixture projects standing in for a real one.
   Tests make temp dirs and child processes through `loops/test-temp.mjs` (`testTempDir`,
-  `runGroup`), so nothing outlives a killed test; a fixture copies `backlog/` with
+  `runGroup`), so nothing outlives a killed test, and their own hub on the test Postgres through `loops/test-hub.ts` (`freshHub`), never a PGlite folder per call; a fixture copies `backlog/` with
   `loops/test-backlog-files.mjs` (`copyBacklog`, with the `loops/` modules it imports) and
   `loops/` modules with `copyLoops` (`loops/test-loops-files.mjs`, from entry points, subfolders
   kept); a flat copy of `loops/` adds `copyLoopsFolders`; never a list of its own.
