@@ -280,6 +280,11 @@ export function createAsk(
     ...(card ? { card: true } : {}),
     ...(unwaited ? { unwaited: true } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
+    ...(kind === "question" &&
+    valid.chose == null &&
+    (card || !defaults || (push !== "go-between" && !forWhom))
+      ? markNeedsUser({}, at)
+      : {}),
   };
   const settled =
     valid.chose != null
@@ -287,6 +292,19 @@ export function createAsk(
       : { answer: null, answeredAt: null, defaulted: false };
   return storeFor(dir).create({ ...base, ...settled, doneAt: null }, { queue });
 }
+
+/** Whether the question is marked as needing the user (`needsUser: true`, never cleared). Pure. */
+export const needsUser = (ask) => ask?.needsUser === true;
+
+/**
+ * The fields that mark ASK as needing the user: `{ needsUser: true, needsUserAt }`, the first
+ * `needsUserAt` kept on a marked one. Spread into the document a change writes. Pure.
+ * @param {any} ask @param {number} at
+ */
+export const markNeedsUser = (ask, at) => ({
+  needsUser: true,
+  needsUserAt: needsUser(ask) && ask.needsUserAt ? ask.needsUserAt : nowIso(at),
+});
 
 /**
  * The ask from the folder, else from its archive (returned with `archived: true`); null when
@@ -770,9 +788,24 @@ export function archiveAsks(dir, { now, days = ARCHIVE_DAYS, lockWaitMs = TIDY_L
 }
 
 /**
+ * Mark each unmarked question whose relay is overdue (relayOverdue, relayMin minutes) as
+ * needing the user, under its lock (re-checked inside the change). Returns the marked ids.
+ * @param {string} dir
+ * @param {{ now?: number, relayMin?: number, lockWaitMs?: number }} [opts]
+ * @returns {string[]}
+ */
+export function markOverdue(dir, { now, relayMin = RELAY_MIN, lockWaitMs = TIDY_LOCK_WAIT_MS } = {}) {
+  const at = now ?? Date.now();
+  const due = (a) => a.kind === "question" && !needsUser(a) && relayOverdue(a, at, relayMin);
+  return tidyEach(dir, folderAsks(dir), due, (a) => ({ ...a, ...markNeedsUser(a, at) }), lockWaitMs).map(
+    (a) => a.id,
+  );
+}
+
+/**
  * The tidy: expire the old reports, those on a done topic (doneTopics, doneTopicsOf) and the
  * landing reports whose wave is in the trunk (landed, settledTopics: isLandedReport), then
- * archive what is no longer listed. Returns { expired, archived } (the asks). An expired report
+ * archive what is no longer listed. Returns { expired, archived, marked } (the asks, and the ids marked needing the user). An expired report
  * is archived archiveDays after it expired.
  * @param {string} dir
  * @param {{ now?: number, reportDays?: number, archiveDays?: number, doneTopics?: Set<string>,
@@ -800,7 +833,8 @@ export function tidyAsks(
     settledTopics,
   });
   const archived = archiveAsks(dir, { now: at, days: archiveDays, lockWaitMs });
-  return { expired, archived };
+  const marked = markOverdue(dir, { now: at, lockWaitMs });
+  return { expired, archived, marked };
 }
 
 /**
@@ -892,7 +926,8 @@ export function markPushed(dir, id, at, { lockWaitMs } = {}) {
     id,
     (a) => {
       const told = a.kind === "report" && a.notice === true && !a.doneAt ? { doneAt: nowIso(at) } : {};
-      return { ...a, pushedAt: nowIso(at), ...told };
+      const mark = a.kind === "question" ? markNeedsUser(a, at) : {};
+      return { ...a, pushedAt: nowIso(at), ...told, ...mark };
     },
     { lockWaitMs },
   );
@@ -1077,7 +1112,8 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
       if (a.kind !== "question" && a.notice !== true)
         throw new AskError(`${id} is a report: there's nothing to relay`);
       const told = a.kind === "report" && !a.doneAt ? { doneAt: nowIso(at) } : {};
-      return { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told };
+      const mark = a.kind === "question" ? markNeedsUser(a, at) : {};
+      return { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told, ...mark };
     },
     { lockWaitMs },
   );
@@ -1103,7 +1139,7 @@ export function markAskerPush(
     id,
     (a) =>
       relayOverdue(a, at, relayMin, tenderMin, coordinatorMin)
-        ? { ...a, push: "asker", pushedAt: nowIso(at) }
+        ? { ...a, push: "asker", pushedAt: nowIso(at), ...markNeedsUser(a, at) }
         : null,
     lockWaitMs,
   );
@@ -1191,14 +1227,15 @@ export function handToCoordinator(dir, id, { now, lockWaitMs } = {}) {
  * Returns { handed, ask } (handed false when it has no `for` or is answered or dismissed).
  * @param {string} dir @param {string} id @param {{ lockWaitMs?: number }} [opts]
  */
-export function handToUser(dir, id, { lockWaitMs } = {}) {
+export function handToUser(dir, id, { now, lockWaitMs } = {}) {
+  const at = now ?? Date.now();
   const { written, ask } = changeAsk(
     dir,
     id,
     (a) => {
       if (!awaitsAnswer(a) || a.for == null) return null;
       const { for: _gone, ...rest } = a;
-      return rest;
+      return { ...rest, ...markNeedsUser(a, at) };
     },
     lockWaitMs,
   );
