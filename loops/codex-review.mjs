@@ -22,7 +22,9 @@
 //      sync-changelog.mjs does), nothing added, no new work by the branch; with
 //      --docs, or a commit of the branch's own changing only docs files;
 //   2. the PR's own diff against dev is the same as the reviewed one (patch id;
-//      with --docs, over the files that aren't docs);
+//      with --docs, over the files that aren't docs); after plain merges, its
+//      diff taken with no context (-U0) is enough: a merge only shifting the
+//      context lines beside a reviewed hunk keeps the go (RISA-2947);
 //   3. the dev changes that came in touch none of the files the PR touches
 //      (with --docs, none of its files that aren't docs).
 // Incoming code in another file that changes what the PR's code means is left
@@ -432,13 +434,14 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
 const CHANGELOG = "CHANGELOG.md";
 
 /**
- * carryRefusal's answer, { why, merges, docs, lists, map }: why is the refusal or null;
+ * carryRefusal's answer, { why, merges, docs, lists, map, context }: why is the refusal or null;
  * merges and docs count the plain trunk merges and docs-only commits since; lists
  * names the CI lists (LISTS: ciListPaths) taken from the trunk since; map is whether a
  * commit since (a merge's own side or the branch's) changed CONTEXT_MAP. A commit's
  * list counts as taken when its copy is one the trunk had since the commit's
  * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
- * is code.
+ * is code. context is whether rule 2 held only on the zero-context diff: a clean
+ * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
  */
 function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, lists = ciListPaths()) {
   const run = (args, input) =>
@@ -457,7 +460,7 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, li
       return false;
     }
   };
-  const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false };
+  const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false, context: false };
   const refuse = (why) => ({ why, ...counts, lists: [...new Set(counts.lists)] });
   const listSet = new Set(lists);
   const blob = (rev, file) =>
@@ -530,13 +533,22 @@ function carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap = false, li
     const ownNow = names(baseNow, headSha).filter(ownCode(headSha));
     const own = new Set([...ownWas, ...ownNow]);
     const paths = rule ? ["--", ...[...own].map((f) => `:(literal)${f}`)] : [];
-    const patchId = (base, tip) =>
-      run(["patch-id", "--stable"], run(["diff", "--no-ext-diff", "--no-color", base, tip, ...paths])).split(
-        " ",
-      )[0];
+    const patchId = (base, tip, ...opts) =>
+      run(
+        ["patch-id", "--stable"],
+        run(["diff", "--no-ext-diff", "--no-color", ...opts, base, tip, ...paths]),
+      ).split(" ")[0];
     const idWas = own.size ? patchId(baseWas, reviewedSha) : "";
     if (!idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
-    if (idWas !== patchId(baseNow, headSha)) return refuse(`the PR's diff against ${trunk} changed`);
+    if (idWas !== patchId(baseNow, headSha)) {
+      // A clean sync merge may only shift the hunks' context (a line the trunk added
+      // beside a reviewed one): rule 1 held, so the branch's own +/- lines decide,
+      // compared with no context (RISA-2947, a2086). Any changed +/- line still refuses.
+      const bare = (base, tip) => patchId(base, tip, "-U0");
+      if (!counts.merges || bare(baseWas, reviewedSha) !== bare(baseNow, headSha))
+        return refuse(`the PR's diff against ${trunk} changed`);
+      counts.context = true;
+    }
 
     // 3. What came in from dev touches none of the PR's (code) files (waived by overlap).
     if (overlap) return refuse(null);

@@ -133,6 +133,7 @@ export function codeGo(
   let carried: string | null = null;
   let tookMap = false;
   let tookLists: string[] = [];
+  let shifted = false;
   for (const r of records) {
     if (r.tip === tip) {
       found = r;
@@ -142,7 +143,7 @@ export function codeGo(
     // older go could carry past it.
     const seen = carryReport(repo, trunk, r.tip, tip, carries, { overlap: true, lists });
     if (!seen.why) {
-      [found, carried, tookMap, tookLists] = [r, r.tip, seen.map, seen.lists];
+      [found, carried, tookMap, tookLists, shifted] = [r, r.tip, seen.map, seen.lists, seen.context];
       break;
     }
   }
@@ -154,7 +155,9 @@ export function codeGo(
   const since = took.length
     ? `only trunk merges, docs and ${took.join(" and ")}`
     : "only trunk merges and docs";
-  const from = carried ? `, carried from ${short(carried)}: ${since} since` : "";
+  // A clean sync merge that only shifted the hunks' context lines (RISA-2947).
+  const past = shifted ? ", past a clean sync merge that only shifted context lines" : "";
+  const from = carried ? `, carried from ${short(carried)}: ${since} since${past}` : "";
   if (found?.verdict === "go")
     return { ok: true, record: found, line: `code review: go on ${short(tip)} (${found.id})${from}` };
   if (found?.verdict === "override")
