@@ -84,7 +84,7 @@ import { dirname, join } from "node:path";
 import { updateRecord } from "./context.mjs";
 import { claudeInput } from "./host.mjs";
 import { appendEvent, holds, makeEvent, runLogPath } from "./run-log.mjs";
-import { writeRecord } from "./sessions.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
 
 /** The most unfinished calls a record keeps (an end the hook missed must not pile up). */
 const MAX_RUNNING = 20;

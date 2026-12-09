@@ -3,7 +3,7 @@ release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub o
 loops/dispatch/job-tick.test.mjs	risa job --at and tick re-arms nothing while the command's group lives, and reports it once	RISA-1849
 loops/sessions/open-session.test.mjs	the opened session's start (RISA-1470) hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)	RISA-1989
 loops/status-extra.test.mjs	the bound on each part (RISA-1031) skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so	RISA-2021
-loops/sessions.test.mjs	sessions start through the wrapper each start of the main backlog session is a new captain, its tab titled the same	RISA-2255
+loops/sessions/sessions.test.mjs	sessions start through the wrapper each start of the main backlog session is a new captain, its tab titled the same	RISA-2255
 loops/dispatch/job-agent.test.mjs	risa job agent stop on a running agent job ends its session and reads stopped	RISA-2256
 backlog/backlog-queue.test.mjs	a refused entry whose command ran it elsewhere a command still waiting while another drains gets its own error and nobody is told	RISA-2354
 loops/landing/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
@@ -22,10 +22,10 @@ loops/dispatch/dispatch.test.mjs	the load gate and the rules through a tick star
 loops/sessions/tend.test.mjs	tend through prd.sh --stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)	RISA-2968
 release/ship-queue-hold.test.mjs	the ship's merge-back holds its place waits when a hot entry passes it before the push, then merges again and pushes once	RISA-2978
 loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) waits for a check that runs no test files, which holds no lease, and prints its own result (RISA-2949)	RISA-3080
-loops/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081
+loops/sessions/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081
 backlog/backlog-queue.test.mjs	the queue's entries a drain that files an entry right after its link leaves it filed once, under the number put returns	RISA-3104
 loops/sessions/slice-session.test.mjs	new.sh slice and slice-session.ts a dead slice's record and a merged slice hold no slot; live ones do, and a full wait names them	RISA-3109
 loops/recover-down-stuck.test.mjs	down when the dispatcher won't stop the retry, with a dispatcher that stops, stops them all	RISA-3148
-loops/sessions.test.mjs	the pure part finds every running pid in one ps call, a gone one among them absent	RISA-3155
+loops/sessions/sessions.test.mjs	the pure part finds every running pid in one ps call, a gone one among them absent	RISA-3155
 backlog/backlog-queue.test.mjs	the six on a moved project numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already	RISA-3179
 loops/dispatch/job-watch-stop.test.mjs	job stop on a wait still ends stopped when a re-arm slipped in under it and wrote over the stamp	RISA-3182

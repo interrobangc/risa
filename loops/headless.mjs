@@ -105,7 +105,7 @@ import {
   processOf,
   readRecord,
   writeRecord,
-} from "./sessions.mjs";
+} from "./sessions/sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

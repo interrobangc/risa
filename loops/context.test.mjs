@@ -41,7 +41,7 @@ import {
 } from "./messages.mjs";
 import { toolCmd } from "./config.mjs";
 import { handOffLine } from "./account.mjs";
-import { processOf } from "./sessions.mjs";
+import { processOf } from "./sessions/sessions.mjs";
 import { label, personaFor } from "./flavor.mjs";
 import { spawnGroup, tempDir } from "./test-temp.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";

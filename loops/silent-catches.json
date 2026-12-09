@@ -160,7 +160,7 @@
   "loops/service-state.mjs": 1,
   "loops/service.mjs": 1,
   "loops/session-names.mjs": 2,
-  "loops/sessions.mjs": 8,
+  "loops/sessions/sessions.mjs": 8,
   "loops/sessions/activity.ts": 1,
   "loops/sessions/bye.ts": 3,
   "loops/sessions/open-session.ts": 4,

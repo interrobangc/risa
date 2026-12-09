@@ -308,7 +308,7 @@ case $branch in
     # The user chooses only for a hotfix they started (its record's by: prd.sh hotfix;
     # none is the user's); any other's session chooses itself (RISA-1562).
     if [[ -z $path && -z $resume ]]; then
-      hotfix_by=$(node "$land_here/sessions.mjs" get "$name" by 2>/dev/null) || hotfix_by=""
+      hotfix_by=$(node "$land_here/sessions/sessions.mjs" get "$name" by 2>/dev/null) || hotfix_by=""
       if [[ -z $hotfix_by || $hotfix_by == user ]]; then
         die "a hotfix lands through a PR or locally, and the user chooses: ask them \"PR or local?\", then pass --pr or --local"
       fi

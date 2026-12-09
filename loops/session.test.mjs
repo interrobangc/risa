@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { personaFor } from "./flavor.mjs";
 import { MIN_CLAUDE, skepticAgents } from "./skeptic-agents.ts";
-import { processOf, writeRecord } from "./sessions.mjs";
+import { processOf, writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";

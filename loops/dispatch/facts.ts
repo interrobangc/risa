@@ -32,7 +32,7 @@ import {
   runs,
   wrappedAs,
   writeRecord,
-} from "../sessions.mjs";
+} from "../sessions/sessions.mjs";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";

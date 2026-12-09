@@ -119,7 +119,7 @@ import { isMain } from "../is-main.mjs";
 import { restartLine } from "../headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
-import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "../slice-handoff.mjs";
 import { workerFacts } from "../workers.mjs";

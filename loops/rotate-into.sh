@@ -134,7 +134,7 @@ fi
 
 [[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
-sessions() { node "$bin/sessions.mjs" "$@"; }
+sessions() { node "$bin/sessions/sessions.mjs" "$@"; }
 field() { node -e 'const r = JSON.parse(process.argv[1] || "{}"); const v = r[process.argv[2]]; process.stdout.write(v === undefined ? "" : String(v))' "$1" "$2"; }
 
 before=$(sessions get "$name" 2>/dev/null || true)

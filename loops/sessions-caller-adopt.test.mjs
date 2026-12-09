@@ -6,10 +6,10 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { adoptRecord } from "./sessions.mjs";
+import { adoptRecord } from "./sessions/sessions.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
-const SESSIONS = fileURLToPath(new URL("./sessions.mjs", import.meta.url));
+const SESSIONS = fileURLToPath(new URL("./sessions/sessions.mjs", import.meta.url));
 const DIR = "/work/risa";
 const rec = (/** @type {Record<string, unknown>} */ r) => ({ kind: "backlog", dir: DIR, ...r });
 const liveOf = (/** @type {number[]} */ pids) => (/** @type {{ pid?: number, ended?: string }} */ r) =>

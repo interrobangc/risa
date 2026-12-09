@@ -100,7 +100,7 @@ describe("prd.sh hotfix: the name check and --item", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
       extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);

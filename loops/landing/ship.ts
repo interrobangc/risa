@@ -461,7 +461,7 @@ async function starterCheck(
  */
 async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> {
   const { factsPaths, goBetweenLive } = await import("../asks.mjs");
-  const { isLive, processOf, readRecords } = await import("../sessions.mjs");
+  const { isLive, processOf, readRecords } = await import("../sessions/sessions.mjs");
   const now = Date.now();
   let sessions = [];
   try {

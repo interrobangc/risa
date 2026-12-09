@@ -17,7 +17,7 @@ import {
 } from "./captain.mjs";
 import { namesOf, personaFor } from "./flavor.mjs";
 import { startName } from "./session-names.mjs";
-import { processOf, readRecord, writeRecord } from "./sessions.mjs";
+import { processOf, readRecord, writeRecord } from "./sessions/sessions.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

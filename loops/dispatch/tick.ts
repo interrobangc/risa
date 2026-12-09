@@ -50,7 +50,7 @@ import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
+import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";

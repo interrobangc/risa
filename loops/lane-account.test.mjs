@@ -11,7 +11,7 @@ import "./config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
 import { hookDecision, swapNotice } from "./context.mjs";
 import { claudeChoiceFor } from "./host.mjs";
-import { processOf } from "./sessions.mjs";
+import { processOf } from "./sessions/sessions.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
