@@ -58,7 +58,8 @@ tester.run("silent-catch", plugin.rules["silent-catch"], {
       "// fallback:\n return null;",
       "// fallback:\n // next line\n return null;",
     ].map((body) => ({ code: caught(body), errors: [silent] })),
-    listed(3, { errors: [silent, silent, silent] }),
+    // One new catch over a listed file's allowance is one error, not one per catch (RISA-3091).
+    listed(3, { errors: [{ messageId: "over" }] }),
   ],
 });
 
