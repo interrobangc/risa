@@ -1168,6 +1168,6 @@ ${capHints(evidence)}
 ${lastRound}
 ## Your answer
 
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`.${sliceNote} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
+The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`. The place is \`:line\` or range only (\`file:3\`, \`file:3-7\`), never a list or a column.${sliceNote} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
 `;
 }
