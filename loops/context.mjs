@@ -1167,8 +1167,12 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
         ...current,
         toldMail: told.groups,
       }));
-    } catch {
-      // fallback: the record never hurts delivery
+    } catch (e) {
+      // The note is delivered all the same; the failed record says so on stderr, which
+      // context-link.sh shows the session (as the kill guard's failure).
+      process.stderr.write(
+        `context: the note's record (toldMail) wasn't written: ${e instanceof Error ? e.message : String(e)}\n`,
+      );
     }
   }
   const additionalContext = [reminder, told?.note].filter(Boolean).join("\n\n");

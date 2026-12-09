@@ -1303,6 +1303,18 @@ describe("the hook's messages for the main backlog session", () => {
     expect(delivered()).toEqual(["m1", "m2", "m3"]);
   });
 
+  it("still delivers when the note's record can't be written, and says so on stderr", () => {
+    send("hello");
+    // No transcript: the size step writes nothing, so only the note's record meets the file.
+    writeFileSync(context, "a file where the folder should be");
+    const r = hook({}, as("backlog"));
+    expect(r.status).toBe(0);
+    expect(noteOf(r)).not.toBe("");
+    expect(delivered()).toEqual(["m1"]);
+    expect(r.stderr).not.toBe("");
+    rmSync(context);
+  });
+
   it("stays silent with exit 0 on a broken mailbox file or a mailbox that is a file", () => {
     mkdirSync(mail);
     writeFileSync(join(mail, "m1.json"), "{ not json");
