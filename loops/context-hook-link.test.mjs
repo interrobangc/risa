@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { contextLink } from "./headless.mjs";
+import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -127,6 +128,34 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     rmSync(b, { recursive: true, force: true });
     expect(run(hookCommand, env).status).toBe(0);
     expect(logOf(log)).toEqual(["v0.5.4 context.mjs hook {}"]);
+  });
+});
+
+// RISA-2928: a kill guard that can't load (node strips no types under node_modules)
+// still lets the call through, and the hook's output says why instead of nothing.
+describe("the kill guard's failure reaches the session", () => {
+  /** A copy of the context hook and its kill guard in REPO/loops; returns the hook. */
+  const hookIn = (/** @type {string} */ repo) => {
+    copyLoops(repo, { roots: ["loops/context.mjs", "loops/kill-guard.ts"], extra: ["context-link.sh"] });
+    return join(repo, "loops", "context.mjs");
+  };
+  const pre = JSON.stringify({
+    hook_event_name: "PreToolUse",
+    tool_name: "Bash",
+    tool_input: { command: "ls" },
+  });
+
+  it("a working guard adds nothing; an unloadable one allows the call with a notice", () => {
+    const root = testTempDir("hook-guard-");
+    const ok = run(hookCommand, { RISA_CONTEXT_HOOK: hookIn(join(root, "ok")) }, pre);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toBe("");
+    const broken = run(hookCommand, { RISA_CONTEXT_HOOK: hookIn(join(root, "node_modules", "risa")) }, pre);
+    expect(broken.status).toBe(0);
+    const out = JSON.parse(broken.stdout);
+    expect(out.hookSpecificOutput).toBeUndefined();
+    expect(typeof out.systemMessage).toBe("string");
+    expect(out.systemMessage.length).toBeGreaterThan(0);
   });
 });
 

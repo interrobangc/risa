@@ -264,10 +264,9 @@ describe("a slice's path to its merge", () => {
     expect(JSON.stringify(f.read())).toBe(before);
   }, 120_000);
 
-  it("with no passing record starts one check job; 0 merges next, 125 raises time-gate, 1 raises red-check", async () => {
+  it("with no passing record starts one check job; 0 merges next, 1 raises red-check", async () => {
     for (const [exit, want] of /** @type {const} */ ([
       [0, null],
-      [125, "time-gate:1"],
       [1, "red-check:1"],
     ])) {
       const f = fixture({ slices: [1], checked: false });

@@ -12,6 +12,7 @@ import { REFUSED } from "./candidate.mjs";
 import { EXIT, main } from "./ci.mjs";
 import { applyFindings } from "./filing.mjs";
 import { releasePasses } from "./gate.mjs";
+import { parseArgs } from "./promote.mjs";
 import { tierData } from "./tier-data.mjs";
 
 const { browserCheckFile } = tierData();
@@ -470,10 +471,12 @@ describe("a time verdict and --accept-time (RISA-2888)", () => {
     expect(onOrigin(BRANCH)).toBe("");
   });
 
-  it("reads --accept-time and --by-user and changes nothing", async () => {
-    addRun(1, baseVerdict());
-    expect(await promote("--accept-time", "--by-user", WORDS)).toBe(0);
-    expect(await promote("--accept-time")).not.toBe(EXIT.usage);
+  it("reads --accept-time and --by-user, alone or together, and refuses anything else", () => {
+    expect(parseArgs(["--accept-time", "--by-user", WORDS])).toEqual({ acceptTime: true, byUser: WORDS });
+    expect(parseArgs(["--accept-time"])).toEqual({ acceptTime: true, byUser: null });
+    expect(parseArgs([])).toEqual({ acceptTime: false, byUser: null });
+    expect(() => parseArgs(["--by-user"])).toThrow();
+    expect(() => parseArgs(["now"])).toThrow();
   });
 
   it("still refuses a file verdict and a time verdict with a brake-listed flake", async () => {

@@ -40,6 +40,10 @@
 // Once the inbox store's marker lists `digests` (fleet-state-2-2), the write is a row on
 // the hub (hub-records.mjs putRecord, kind `digest`, key the project) and no store commit;
 // a hub that is down or too old is that same failed-write line, the state unchanged.
+// Before that cutover, a step given MIRROR (the dispatcher's) puts the row on a configured
+// hub too after the store write (hub-records.mjs mirrorLines, RISA-2933), so the console,
+// which reads the hub only, has it; a hub that can't serve leaves the store file the only
+// record, and a failed put is one more line, the write itself done.
 //
 // parseDigest is the readers' parser: a file that isn't JSON, or carries another `v`,
 // is an error naming the file, never a guess. digestsFromRows parses the hub's rows as
@@ -49,7 +53,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { inboxStore } from "./config.mjs";
-import { putRecord } from "./hub-records.mjs";
+import { mirrorLines, putRecord } from "./hub-records.mjs";
 import { storeNameOf } from "./peers.mjs";
 
 /** The digest's format version. */
@@ -404,16 +408,29 @@ export function digestDue(state, digest, now) {
 /**
  * One tick's digest step: builds the digest only when a write may be due by time, and
  * writes it when one is: on the hub when the store's marker lists `digests`, else through
- * the store. Returns the lines and the next state (a dry run, a failed write and no write:
- * the state as it was). HUB, ENV and LOG go to putRecord (its defaults when absent).
+ * the store, then (MIRROR) on a configured hub too. Returns the lines and the next state (a
+ * dry run, a failed write and no write: the state as it was). HUB, ENV and LOG go to
+ * putRecord and mirrorRecord (their defaults when absent).
  * @param {{ store: { write: (file: string, edit: (t: string | null) => string | null, message: string,
  *   opts?: { log?: (l: string) => void }) => string | null,
  *   read?: (file: string, opts?: { fetch?: boolean }) => string | null }, project: string,
  *   state?: DigestState, build: () => Digest, now: number, dryRun?: boolean,
- *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void }} opts
+ *   hub?: (op: string, args?: any) => any, env?: NodeJS.ProcessEnv, log?: (line: string) => void,
+ *   mirror?: boolean }} opts
  * @returns {{ lines: string[], state: DigestState }}
  */
-export function digestStep({ store, project, state = {}, build, now, dryRun = false, hub, env, log }) {
+export function digestStep({
+  store,
+  project,
+  state = {},
+  build,
+  now,
+  dryRun = false,
+  hub,
+  env,
+  log,
+  mirror = false,
+}) {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < URGENT_MS) return { lines: [], state };
   const digest = build();
@@ -425,18 +442,19 @@ export function digestStep({ store, project, state = {}, build, now, dryRun = fa
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
   /** @type {boolean} */
   let onHub;
+  const row = {
+    store,
+    markerKind: "digests",
+    kind: "digest",
+    key: project,
+    record: JSON.parse(text),
+    at: digest.at,
+    hub,
+    env,
+    log,
+  };
   try {
-    const put = putRecord({
-      store,
-      markerKind: "digests",
-      kind: "digest",
-      key: project,
-      record: JSON.parse(text),
-      at: digest.at,
-      hub,
-      env,
-      log,
-    });
+    const put = putRecord(row);
     onHub = !("backend" in put);
     if (!onHub) store.write(file, () => text, `fleet: ${project}'s digest (${why})`, { log: () => {} });
   } catch (e) {
@@ -447,10 +465,9 @@ export function digestStep({ store, project, state = {}, build, now, dryRun = fa
       state,
     };
   }
-  return {
-    lines: [`fleet: wrote ${what}${onHub ? " to the hub" : ""}`],
-    state: { at: now, ...digestHashes(digest) },
-  };
+  const lines = [`fleet: wrote ${what}${onHub ? " to the hub" : ""}`];
+  if (!onHub && mirror) lines.push(...mirrorLines(row, file));
+  return { lines, state: { at: now, ...digestHashes(digest) } };
 }
 
 /**

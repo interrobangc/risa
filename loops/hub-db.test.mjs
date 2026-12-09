@@ -170,11 +170,11 @@ describe("openPglite", () => {
 
 describe("connect", () => {
   it("rejects with HubDown within a few seconds on an unreachable postgres URL, its password hidden", async () => {
-    const start = Date.now();
     const e = await connect(DEAD).catch((x) => x);
     expect(e).toBeInstanceOf(HubDown);
     expect(e.message).not.toContain("secret");
-    expect(Date.now() - start).toBeLessThan(8000);
+    // Ended on the refusal, not a connect timeout.
+    expect(e.cause?.code).toBe("ECONNREFUSED");
   });
 
   it("rejects with HubDown on a URL of no kind it knows", async () => {

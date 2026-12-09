@@ -104,7 +104,7 @@ flavor_end() {
   fi
   if ((rc == 0)) && [[ -n $flavor_role && -n $flavor_name ]]; then
     line=$(node "$(dirname "$0")/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
-    [[ -z $line ]] || printf '%s\n' "$line"
+    [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
   exit "$rc"
 }
@@ -112,6 +112,7 @@ trap flavor_end EXIT
 prompts=$(dirname "$0")/prompts
 # shellcheck source=prompts/shared.sh
 source "$prompts/shared.sh"
+section "$kind"
 case $kind in
   backlog | inbox | recover | tidy | tender | coordinator | researcher | task)
     # shellcheck disable=SC1090

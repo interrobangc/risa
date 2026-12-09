@@ -83,14 +83,19 @@ export function hbaLines(text: string) {
 }
 
 /**
- * Whether pg_hba.conf at FILE has LINE (comments and spacing aside); an unreadable file
- * counts as without it, and appending says why.
+ * Whether pg_hba.conf at FILE has LINE (comments and spacing aside): { has }, or { unread:
+ * <why> } for a file there that can't be read. A missing file counts as without the line, and
+ * appending says why.
  */
-export function hbaHas(file: string, line: string) {
+export function hbaHas(
+  file: string,
+  line: string,
+): { has: boolean; unread?: undefined } | { has?: undefined; unread: string } {
   try {
-    return hbaLines(readFileSync(file, "utf8")).includes(line);
-  } catch {
-    return false;
+    return { has: hbaLines(readFileSync(file, "utf8")).includes(line) };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { has: false };
+    return { unread: `can't read ${file || "pg_hba.conf"}: ${e instanceof Error ? e.message : e}` };
   }
 }
 
@@ -137,7 +142,7 @@ export function formulaOf(dir: string) {
  * The machine's facts, read only: { facts } or { refused: <line> }. The first fact is the
  * local socket answering as a superuser; then the tools, the tailnet address ($RISA_TAILSCALE,
  * else `tailscale ip -4`), whether Postgres starts at login (its LaunchAgent under HOME),
- * listen_addresses, port, the pg_hba.conf line, the role, the database and the sleep setting.
+ * listen_addresses, port, the pg_hba.conf line (an unreadable file refuses), the role, the database and the sleep setting.
  * TOOLS: the tools' folder (default findPgTools'); null for none.
  */
 export function readFacts({
@@ -183,6 +188,7 @@ export function readFacts({
     return { refused: `the Postgres at ${dir} isn't Homebrew's: set it up by hand, as ${DOC} says` };
   const hbaFile = q("show hba_file") ?? "";
   const hba = hbaHas(hbaFile, HBA_LINE);
+  if (hba.unread !== undefined) return { refused: `${hba.unread}; nothing changed` };
   const sleep = run("pmset", ["-g"], { env: local });
   const sleepMin = sleep.status === 0 ? sleep.out.match(/^\s*sleep\s+(\d+)/m)?.[1] : undefined;
   return {
@@ -194,7 +200,7 @@ export function readFacts({
       atLogin: existsSync(join(home, "Library", "LaunchAgents", `homebrew.mxcl.${formula}.plist`)),
       listen: q("show listen_addresses") ?? "",
       hbaFile,
-      hba,
+      hba: hba.has,
       role: q("select 1 from pg_roles where rolname = 'fleet'") === "1",
       database: q("select 1 from pg_database where datname = 'fleet'") === "1",
       sleeps: sleepMin !== undefined && sleepMin !== "0",

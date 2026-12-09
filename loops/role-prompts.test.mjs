@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { renderPrompts } from "./prompt-render.mjs";
+import { renderPrompts, renderSections } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
@@ -29,12 +29,11 @@ beforeAll(() => {
     taskEmpty: ["task", "ship-v1", "--brief", empty],
     taskBare: ["task", "ship-v1"],
   };
-  const text = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) });
-  const parts = text.split(/^===== /m).slice(1);
+  const rendered = renderSections(SAMPLE_CONFIG, { cases: Object.values(cases) });
   Object.keys(cases).forEach((key, i) => {
-    const m = /^.* \(exit (\d+)\)\n([\s\S]*)----- stderr\n([\s\S]*)$/.exec(parts[i]);
+    const m = /^===== .* \(exit (\d+)\)\n([\s\S]*)$/.exec(rendered[i].text);
     if (!m) throw new Error(`unparsed case ${key}`);
-    runs.set(key, { code: Number(m[1]), out: m[2], err: m[3] });
+    runs.set(key, { code: Number(m[1]), out: m[2], err: rendered[i].stderr });
   });
 });
 afterAll(() => removeTemp(dir));

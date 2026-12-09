@@ -138,7 +138,8 @@ describe("the inbox prompt with an inbox store", () => {
 describe("the inbox prompt without an inbox store", () => {
   it("is the trunk inbox's, as the golden holds it", () => {
     const golden = readFileSync(GOLDEN, "utf8");
-    const want = golden.slice(golden.indexOf("===== inbox (exit 0)\n")).split("----- stderr\n")[0];
+    const from = golden.slice(golden.indexOf("===== inbox (exit 0)\n"));
+    const want = from.slice(0, from.indexOf("\n===== ", 1) + 1 || undefined);
     const at = realpathSync(tempDir("inbox-prompt-trunk-"));
     try {
       const main = join(at, "main");

@@ -99,8 +99,7 @@ function evidenceLines(ex: any, facts: any) {
   const out: string[] = [];
   const o = e && typeof e === "object" && !Array.isArray(e) ? e : null;
   switch (ex.case) {
-    case "red-check":
-    case "time-gate": {
+    case "red-check": {
       out.push(`the check exited ${o?.exit ?? "?"} at ${short(o?.head ?? ex.head)}`);
       const d = o?.digest ?? facts.digests?.[ex.slice] ?? null;
       const lines = Array.isArray(d) ? d : d ? String(d).split("\n") : [];
