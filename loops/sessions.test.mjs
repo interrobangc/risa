@@ -971,7 +971,7 @@ describe("sessions start through the wrapper", () => {
 
   it("pnpm prd hotfix --open records the session; without --open it prints the wrapped command", () => {
     git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
-    // The machine config's permission mode, as sessions/open-session.ts gives its sessions (RISA-1422).
+    // The machine config's permission mode, as open-session.mjs gives its sessions (RISA-1422).
     const machine = join(root, "machine-accept.json");
     writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
     const mode = { RISA_MACHINE_CONFIG: machine };
