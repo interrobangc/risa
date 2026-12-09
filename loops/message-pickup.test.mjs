@@ -24,6 +24,7 @@ import { runHook } from "./context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   BACKOFF_MAX_SEC,
+  FIRST_SEEN,
   SESSION_KEEP_MS,
   WATCH_SEC,
   entryStep,
@@ -555,6 +556,19 @@ describe("the pickup of session-addressed messages", () => {
     expect(drops(now + 60 * 60_000)).toBe(0);
     expect(drops(now + SESSION_KEEP_MS - 60_000)).toBe(0);
     expect(drops(now + SESSION_KEEP_MS + 60_000)).toBe(1);
+  });
+
+  it("says so on out when the first-sight file is corrupt, and still keeps a row dated ahead (RISA-2477)", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const file = join(root, "state", FIRST_SEEN);
+    mkdirSync(join(root, "state"), { recursive: true });
+    writeFileSync(file, "{not json");
+    const calls = [];
+    /** @type {string[]} */ const lines = [];
+    pickAt(hubOf([unknownKeyRow(new Date(now + 30 * 60_000).toISOString())], calls), now, lines);
+    expect(lines.filter((l) => l.includes(file))).toHaveLength(1);
+    expect(calls.filter(([op]) => op === "messages.drop")).toHaveLength(0);
+    expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toEqual(["r-far"]);
   });
 });
 

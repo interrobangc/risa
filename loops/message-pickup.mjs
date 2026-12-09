@@ -463,7 +463,7 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
     const keyed = machines.length ? via("keys.get", { machines }) : { down: false, result: { keys: {} } };
     return after(keyed, (k) => {
       if (k.down) return { ...none, hubDown: true };
-      const firstSeen = firstSight(records, { imported, dir, now: at, dryRun });
+      const firstSeen = firstSight(records, { imported, dir, now: at, dryRun, out });
       const checks = checkRows(records, { imported, keys: k.result?.keys ?? {}, now: at, firstSeen });
       /** @type {Map<string, boolean>} */
       const verified = new Map();
@@ -542,12 +542,13 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
  * The times this machine first saw each of ROWS (none IMPORTED) it first saw dated ahead of its
  * clock: DIR's FIRST_SEEN's, or NOW for one dated ahead of NOW and not held; the file rewritten
  * (but on a DRYRUN) with just those when they differ, so an id no longer untaken leaves it
- * (RISA-2477). A file that can't be read is none.
+ * (RISA-2477). A missing file is none; an unparsable one is none too, said on OUT.
  * @param {any[]} rows
- * @param {{ imported: Set<string>, dir: string, now: number, dryRun: boolean }} opts
+ * @param {{ imported: Set<string>, dir: string, now: number, dryRun: boolean,
+ *   out: (line: string) => void }} opts
  * @returns {Record<string, number>}
  */
-function firstSight(rows, { imported, dir, now, dryRun }) {
+function firstSight(rows, { imported, dir, now, dryRun, out }) {
   const file = join(dir, FIRST_SEEN);
   /** @type {Record<string, number>} */
   let held = {};
@@ -555,7 +556,8 @@ function firstSight(rows, { imported, dir, now, dryRun }) {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) held = parsed;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT" && !(e instanceof SyntaxError)) throw e;
+    if (e instanceof SyntaxError) out(`pickup: ${file} is not JSON, its first sights reset: ${e.message}`);
+    else if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
   }
   /** @type {Record<string, number>} */
   const seen = {};
