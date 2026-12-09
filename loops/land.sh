@@ -79,7 +79,7 @@
 # branch's own files) requests one fresh run (`ci run <tier> --ref <branch> --wait`)
 # and reads the gate once more; a second refusal stands, a watcher's sync doesn't
 # reset the count, and the report says so. Infra isn't rerun here: the CI wait has.
-# The landing queue (landing-queue; land-queue-cli.mjs, land-queue-wait.mjs): live
+# The landing queue (landing-queue; land-queue-cli.mjs, landing/land-queue-wait.ts): live
 # wherever the landing check asks the hub (the project's claims are on the hub). After
 # the last refusal that tests nothing (on the PR path, after the PR and Codex's
 # verdict), the landing joins the project's queue (`enter`) and waits to be its head,
@@ -400,12 +400,12 @@ land_signal() {
   RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/landing/land-retry.ts" "$@" </dev/null 2>/dev/null || true
 }
 land_signal retries "$branch"
-# read_queue_live → whether the landing queue is live (land-queue-wait.mjs queueLive;
+# read_queue_live → whether the landing queue is live (landing/land-queue-wait.ts queueLive;
 # no queue call), in queue_live. A resume reads it only for a quarantine commit still
 # owed (finish_from's dev-sync), and makes no other queue call.
 read_queue_live() {
   if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
-    "$land_here/land-queue-wait.mjs" 2>/dev/null; then
+    "$land_here/landing/land-queue-wait.ts" 2>/dev/null; then
     queue_live=1
   fi
 }

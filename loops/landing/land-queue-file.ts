@@ -1,5 +1,5 @@
 // The landing queue over one JSON file (landing-queue): the test seam of the wait
-// (loops/land-queue-wait.mjs), for tests that start landings as processes, where a PGlite
+// (loops/landing/land-queue-wait.ts), for tests that start landings as processes, where a PGlite
 // folder is one process's. Never a fallback: only RISA_LAND_QUEUE_FILE selects it, and no
 // doc, prompt or config names it.
 //
@@ -9,23 +9,30 @@
 //   { seq, entries, notes }: ids from SEQ, each sweep note and notes.add appended to NOTES
 //   ({ id, project, text, at }). A missing file is an empty queue.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { NOTE_MAX } from "./hub-ops.mjs";
-import { EDITS, capMs, noteText, order, sweep } from "./landing/land-queue.ts";
+import { NOTE_MAX } from "../hub-ops.mjs";
+import { EDITS, capMs, noteText, order, sweep } from "./land-queue.ts";
+
+/** The file: ids from SEQ, the entries, the notes. */
+type QueueFile = {
+  seq: number;
+  entries: any[];
+  notes: { id: number; project: string; text: string; at: string }[];
+};
 
 /** A lock older than this is a dead holder's, and is taken over. */
 const STALE_MS = 30_000;
 
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Run FN holding FILE's lock directory. */
-function locked(file, fn) {
+function locked<T>(file: string, fn: () => T): T {
   const lock = `${file}.lock`;
   for (;;) {
     try {
       mkdirSync(lock);
       break;
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         if (Date.now() - statSync(lock).mtimeMs > STALE_MS) rmSync(lock, { recursive: true, force: true });
       } catch {
@@ -42,12 +49,12 @@ function locked(file, fn) {
 }
 
 /** FILE's state; a missing file is an empty queue. */
-function load(file) {
-  let raw;
+function load(file: string): QueueFile {
+  let raw: any;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") raw = {};
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") raw = {};
     else throw e;
   }
   return {
@@ -57,30 +64,26 @@ function load(file) {
   };
 }
 
-function save(file, state) {
+function save(file: string, state: QueueFile) {
   const tmp = `${file}.${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
-const projectOf = (name, a) => {
+const projectOf = (name: string, a: any): string => {
   if (typeof a?.project !== "string" || !a.project) throw new Error(`${name}: no project`);
   return a.project;
 };
-const nowOf = (a) => (a?.now === undefined ? Date.now() : Date.parse(a.now));
-const addNote = (state, project, text, at) => {
+const nowOf = (a: any): number => (a?.now === undefined ? Date.now() : Date.parse(a.now));
+const addNote = (state: QueueFile, project: string, text: string, at: number): number => {
   const id = (state.notes.at(-1)?.id ?? 0) + 1;
   state.notes.push({ id, project, text, at: new Date(at).toISOString() });
   return id;
 };
 
-/**
- * A call with hubCall's shape over FILE.
- * @param {string} file
- * @returns {(op: string, args?: any) => any}
- */
-export function fileCall(file) {
-  return (op, args) => {
+/** A call with hubCall's shape over FILE. */
+export function fileCall(file: string): (op: string, args?: any) => any {
+  return (op: string, args?: any) => {
     if (op === "landing.list") {
       const project = projectOf(op, args);
       const { entries } = load(file);

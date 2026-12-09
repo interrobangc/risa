@@ -140,7 +140,7 @@ import {
   leave,
   place,
   queueLive,
-} from "../loops/land-queue-wait.mjs";
+} from "../loops/landing/land-queue-wait.ts";
 import { thisMachine } from "../loops/live-backend.mjs";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
