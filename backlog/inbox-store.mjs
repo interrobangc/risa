@@ -449,6 +449,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       );
       return at;
     } catch {
+      // fallback: a save that fails prints each file whole instead, so the edit is still kept.
       for (const file of changed)
         log(next[file] === REMOVE ? `--- ${file}: removed` : `--- ${file}:\n${String(next[file])}`);
       return null;
@@ -502,6 +503,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
             try {
               pending = editOn(tip());
             } catch {
+              // fallback: an edit that fails on the last fetched copy leaves nothing to keep.
               pending = null;
             }
           step = "fetch";
