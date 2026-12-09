@@ -25,6 +25,7 @@ const ROW_TYPES = {
   accounts: "AccountRow",
   console_replies: "ConsoleReplyRow",
   console_activity: "ConsoleActivityRow",
+  asks_needs_user: "AsksNeedsUserRow",
 };
 
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
@@ -61,6 +62,21 @@ const reply = {
   inReplyTo: "c-ask-1",
 };
 const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
+
+const markedAsk = {
+  kind: "question",
+  askedAt: T0,
+  topic: "ovens",
+  session: "bakery-backlog",
+  text: "bake it?",
+  options: ["yes", "no"],
+  recommended: "yes",
+  blocks: "ovens",
+  card: true,
+  defaultAt: T1,
+  needsUser: true,
+  needsUserAt: T1,
+};
 
 /** Each view's seeded row, its timestamps as instants (`at`) compared after parsing. */
 const EXPECTED = {
@@ -163,6 +179,23 @@ const EXPECTED = {
       record: reply,
     },
   ],
+  asks_needs_user: [
+    {
+      project: "bakery",
+      id: "a1",
+      topic: "ovens",
+      session: "bakery-backlog",
+      text: "bake it?",
+      options: ["yes", "no"],
+      recommended: "yes",
+      blocks: "ovens",
+      card: true,
+      asked_at: T0,
+      default_at: T1,
+      needs_user_at: T1,
+      machine: "galley",
+    },
+  ],
   console_activity: [
     {
       machine: "galley",
@@ -178,7 +211,7 @@ const EXPECTED = {
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
-const TIMES = ["at", "renewed_at", "sent_at", "taken_at"];
+const TIMES = ["at", "renewed_at", "sent_at", "taken_at", "asked_at", "default_at", "needs_user_at"];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
   for (const k of TIMES) if (typeof out[k] === "string") out[k] = new Date(out[k]).toISOString();
@@ -234,6 +267,7 @@ describe("the hub read types and reader", () => {
       project: "bakery",
       marks: [{ n, at: T1, ok: true, line: "applied" }],
     });
+    await OPS["asks.create"](db, { project: "bakery", machine: "galley", ask: markedAsk });
     await publishFacts(db, {
       machine: "galley",
       facts: [

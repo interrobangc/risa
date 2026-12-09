@@ -219,10 +219,16 @@ describe("a message waiting for a handed-off headless slice (RISA-3078)", () => 
     });
   });
 
-  it("an ended slice is unchanged by an unread message (RISA-3016)", () => {
-    const ended = headlessRecord({ ended: at(20) });
-    const before = run(idle(ended, {}), raised).workers[0];
-    expect(run(idle(ended), raised).workers[0]).toEqual(before);
+  it("ended (its record `ended`, or its pid gone without it), a message unread: stopped, restart once (RISA-3016)", () => {
+    for (const ended of [headlessRecord({ ended: at(20) }), { ...headlessRecord(), live: false }]) {
+      const w = run(idle(ended), raised).workers[0];
+      expect(w).toMatchObject({ state: "stopped", action: "restart" });
+      expect(w.reason).toContain(`${toolCmd.prd} slice T 2 --restart`);
+      // No unread message: nothing to restart for; restarted after the message: not again.
+      expect(run(idle(ended, {}), raised).workers[0]).toMatchObject({ state: "stopped", action: "none" });
+      const marks = { 2: [{ mark: "restarted", at: at(5) }] };
+      expect(run(idle(ended), { ...raised, marks }).workers[0].action).toBe("none");
+    }
   });
 });
 

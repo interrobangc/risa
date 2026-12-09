@@ -44,7 +44,6 @@
   "loops/check-tooling.mjs": 7,
   "loops/cli.ts": 3,
   "loops/codex-review.mjs": 6,
-  "loops/config.mjs": 3,
   "loops/config/service-ports.ts": 2,
   "loops/context.mjs": 21,
   "loops/coordinator-live.mjs": 2,

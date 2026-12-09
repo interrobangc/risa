@@ -317,6 +317,19 @@ describe("rounds and the brief, in a repo", () => {
     expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
   });
 
+  it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", () => {
+    const stat = (r) => r.out.split("## The diff")[1].split("## ")[0];
+    const whole = brief(wave2, 1);
+    expect(stat(whole)).toContain("wave1.txt");
+    expect(whole.out).not.toContain(wave1);
+    code({ tip: wave1, round: 1, verdict: "go" });
+    const since = brief(wave2, 1);
+    expect(since.err).toBe("");
+    expect(stat(since)).toContain("wave2.txt");
+    expect(stat(since)).not.toContain("wave1.txt");
+    expect(stat(since)).toContain(wave1);
+  });
+
   it("round 2's brief carries the earlier round", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");
