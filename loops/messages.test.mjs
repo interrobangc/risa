@@ -41,7 +41,7 @@ import {
   verifyConsole,
 } from "./messages.mjs";
 import { age } from "./asks.mjs";
-import { fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
+import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -559,6 +559,24 @@ describe("a wait whose session has ended", () => {
       const live = waitedSessionLive(t.main, t.env, { session: who.session }, { warn: (l) => lines.push(l) });
       expect(live()).toBe(false);
       expect(lines).toHaveLength(1);
+    });
+
+    // RISA-3073: each mailbox change ran a pass, and 40 passes ended the wait in seconds.
+    it("bounds the wait by time, not passes: many passes go on, the deadline ends it, a record is adopted", () => {
+      const t = inFlight();
+      let clock = 1_000;
+      const now = () => clock;
+      const live = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
+      for (let i = 0; i < 200; i++) expect(live()).toBe(true);
+      clock += PENDING_MS;
+      expect(live()).toBe(false);
+
+      clock = 1_000;
+      const adopts = waitedSessionLive(t.main, t.env, { session: who.session }, { now });
+      for (let i = 0; i < 200; i++) expect(adopts()).toBe(true);
+      t.landed(LAUNCH);
+      clock += PENDING_MS;
+      expect(adopts()).toBe(true);
     });
 
     it("never adopts a record another launch wrote", async () => {
