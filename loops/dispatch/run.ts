@@ -247,7 +247,7 @@ export function endSession(
   s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
 ) {
   if (s.headless) {
-    const r = run("node", [join(HERE, "..", "sessions", "headless.mjs"), "stop", s.name], {
+    const r = run("node", [join(HERE, "sessions", "headless.mjs"), "stop", s.name], {
       cwd: p.main,
       env: { ...env, RISA_SESSIONS_DIR: p.sessions },
     });
