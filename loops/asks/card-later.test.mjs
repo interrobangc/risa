@@ -30,6 +30,7 @@ describe("laterOf", () => {
         },
         { text: "the other listed-not-built checks (no runtime deps, tests beside modules)", ids: [] },
       ],
+      words: ["held", "for", "your", "pick"],
     });
   });
 
@@ -41,6 +42,7 @@ describe("laterOf", () => {
         { text: "a lamp timer", ids: [] },
         { text: "dimming (B-7)", ids: ["B-7"] },
       ],
+      words: [],
     });
   });
 
@@ -215,6 +217,24 @@ describe("fileLater", () => {
     const rerun = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: again.run, queued });
     expect(rerun.failed).toEqual([]);
     expect(again.calls.filter((c) => c[0] === "add" || c[0] === "set")).toEqual([]);
+  });
+
+  it("files a dashless word's existing held row, else the follow-on row (RISA-3154)", () => {
+    const text = "Later, if you want it (mvp, held for your pick): a lamp timer; dimming (RISA-28).";
+    const later = laterOf(text);
+    const held = fake(ITEMS());
+    const rows = [{ topic: "mvp", flags: ["hold"] }];
+    const into = fileLater({ topic: "lamp-rules", askId: "a16", later, rows, run: held.run });
+    expect(into.failed).toEqual([]);
+    expect(into.row).toBe("mvp");
+    expect(held.calls.filter((c) => c[0] === "prd")).toEqual([]);
+    expect(held.items["RISA-28"].prd).toBe("mvp");
+    expect(Object.values(held.items).filter((i) => i.prd === "mvp")).toHaveLength(2);
+    const none = fake(ITEMS());
+    const out = fileLater({ topic: "lamp-rules", askId: "a16", later, rows: [], run: none.run });
+    expect(out.row).toBe("lamp-rules-later");
+    expect(none.calls[0].slice(0, 3)).toEqual(["prd", "add", "lamp-rules-later"]);
+    expect(none.items["RISA-28"].prd).toBe("lamp-rules-later");
   });
 
   it("does nothing for a card with no later parts", () => {

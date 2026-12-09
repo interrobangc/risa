@@ -120,8 +120,11 @@ function prettierBin(dir) {
   return null;
 }
 
-/** TEXT as Prettier writes it at PATH (its config and ignores), or null when it can't run. */
-function formatted(/** @type {string} */ dir, /** @type {string} */ path, /** @type {string} */ text) {
+/**
+ * TEXT as Prettier writes it at PATH (its config and ignores), or null when it can't run. The
+ * card gate formats an ask's card with it to compare like with like (RISA-3160).
+ */
+export function formatted(/** @type {string} */ dir, /** @type {string} */ path, /** @type {string} */ text) {
   const bin = prettierBin(dir);
   if (!bin) return null;
   try {
