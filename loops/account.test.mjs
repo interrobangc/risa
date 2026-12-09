@@ -25,7 +25,7 @@ import {
   writeAccountState,
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
-import { drainSettings } from "./drain.mjs";
+import { drainSettings } from "./dispatch/drain-core.mjs";
 import { tempDir, testTempDir } from "./test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;

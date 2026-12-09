@@ -1,10 +1,10 @@
-// The account swap on a dispatcher-kept coordinator or tender (RISA-2574): drain.mjs
+// The account swap on a dispatcher-kept coordinator or tender (RISA-2574): drain-core.mjs
 // swapActions ends one left on the old account past the grace without holding the tick, its
 // end is no keep-alive quick death, and a keep-alive open refuses on a pause or an account
 // state that changed after the tick read its facts. Pure calls only; every name is made up.
 import { describe, expect, it } from "vitest";
-import { SWAP_GRACE_MIN, swapActions } from "./drain.mjs";
-import { keepAliveDecision, keepOpenStale } from "./dispatch/keep-alive.mjs";
+import { SWAP_GRACE_MIN, swapActions } from "./drain-core.mjs";
+import { keepAliveDecision, keepOpenStale } from "./keep-alive.mjs";
 
 const MIN = 60_000;
 const NOW = Date.parse("2031-03-04T10:00:00Z");

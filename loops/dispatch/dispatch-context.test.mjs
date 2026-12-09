@@ -522,7 +522,7 @@ describe("the tick", () => {
       RISA_CONTEXT_NUDGE_MIN: "",
       RISA_CONTEXT_WATCH: "",
       RISA_KEEP_SESSIONS: "off",
-      // The drain (drain.mjs): off, and never the machine's own readings or landings.
+      // The drain (drain-core.mjs): off, and never the machine's own readings or landings.
       RISA_USAGE_WATCH: "off",
       RISA_USAGE_DIR: "",
       RISA_LANDING_DIR: "",

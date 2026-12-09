@@ -144,7 +144,7 @@
       "purpose": "The dispatcher and what runs unattended: its pick, keep-alive, drain, holds, stuck follow-ups, the load gate, jobs and waits, and the watchdog.",
       "modules": [
         "loops/dispatch.mjs",
-        "loops/drain.mjs",
+        "loops/dispatch/drain-core.mjs",
         "loops/job-agent.mjs",
         "loops/job-tick.mjs",
         "loops/job-watch-rules.mjs",

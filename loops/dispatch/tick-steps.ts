@@ -258,7 +258,7 @@ export function queueStep(
 // ---- the steps a full tick and the outage tick share ----------------------------------
 
 /**
- * The usage limits: the drain decision (drain.mjs; near a limit nothing new opens, past it
+ * The usage limits: the drain decision (drain-core.mjs; near a limit nothing new opens, past it
  * nothing opens a claude), into G's `facts.drain`, and the account swap.
  */
 export function limitsOf(
@@ -279,7 +279,7 @@ export function limitsOf(
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
   (facts as any).drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
-  // The account swap (drain.mjs swapActions): a managed session still on the old account holds
+  // The account swap (drain-core.mjs swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;
   let swapError: string | null = null;

@@ -26,7 +26,7 @@ import {
   planRestartsKept,
   standingRun,
 } from "./dispatch-pick.mjs";
-import { drainSettings, stalledSessions } from "../drain.mjs";
+import { drainSettings, stalledSessions } from "./drain-core.mjs";
 import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
