@@ -51,7 +51,7 @@ fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a, dir: process.
 const rowFile = path.join(S, "row.json");
 const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
 if (a[0] === "--bg") {
-  const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "side";
+  const sid = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d", id = sid.slice(0, 8), name = v("--name") ?? "side";
   console.log("backgrounded · " + id + " · " + name);
   fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
     kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
@@ -203,7 +203,7 @@ describe("session.sh side-<id> --headless", () => {
       kind: "side",
       headless: "true",
       pid: sleeper.pid,
-      sessionId: at("--session-id"),
+      sessionId: "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       configDir: folder,
       model: "sonnet",
       settingsFile: at("--settings"),
@@ -212,7 +212,7 @@ describe("session.sh side-<id> --headless", () => {
     for (const [event, entries] of Object.entries(base.hooks))
       expect(settings.hooks[event].slice(0, entries.length)).toEqual(entries);
     expect(settings.hooks.Stop.some(resultHook)).toBe(true);
-    expect(settings.env).toMatchObject({ RISA_SESSION_NAME: name, RISA_SESSION_ID: at("--session-id") });
+    expect(settings.env).toMatchObject({ RISA_SESSION_NAME: name, RISA_SESSION_ID: rec.launchId });
   };
 
   it("with a machine config that has accounts: kind side, headless, under RISA_CLAUDE_CONFIG_DIR's folder", () => {
