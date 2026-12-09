@@ -158,6 +158,9 @@ const CONTEXT_CLAIM = "context:";
 const claimedContext = (entry) =>
   entry.startsWith(CONTEXT_CLAIM) ? entry.slice(CONTEXT_CLAIM.length) : undefined;
 
+/** Whether HOT claims any context, so its reader needs the map. Pure. @param {string[]} hot */
+export const hasContextClaim = (hot) => hot.some((e) => claimedContext(e) !== undefined);
+
 /**
  * The map in ROOT, or null when the repo has no map (a project other than Risa); a map
  * that's there but broken still throws ContextMapError.
