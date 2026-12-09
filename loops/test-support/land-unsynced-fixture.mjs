@@ -3,7 +3,7 @@
 // test's stub pnpm. Split by theme so a slice check that names one file runs less
 // (RISA-1587): land-unsynced (the landing), -sync (land's and prd.sh's syncs),
 // -brake (CI verdicts and dev brakes) and -worktree (the worktree's state).
-import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { beforeEach, expect, vi } from "vitest";
@@ -33,7 +33,7 @@ export function useUnsyncedRepo() {
   beforeEach(() => {
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
-    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\nbin/risa\n");
     writeFileSync(
       join(root, "bin", "pnpm"),
       `#!/usr/bin/env bash
@@ -49,9 +49,10 @@ exit 0
     );
     chmodSync(join(root, "bin", "pnpm"), 0o755);
     // land's sync runs the launcher (bin/risa); the checkout gets the repo's when it has none.
-    if (!existsSync(join(root, "bin", "risa"))) {
-      cpSync(join(import.meta.dirname, "..", "..", "bin", "risa"), join(root, "bin", "risa"));
-      chmodSync(join(root, "bin", "risa"), 0o755);
+    if (!existsSync(join(repo, "bin", "risa"))) {
+      mkdirSync(join(repo, "bin"), { recursive: true });
+      cpSync(join(import.meta.dirname, "..", "..", "bin", "risa"), join(repo, "bin", "risa"));
+      chmodSync(join(repo, "bin", "risa"), 0o755);
     }
   });
 }
