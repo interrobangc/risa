@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "./context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "./skeptics.mjs";
+import { skepticDir } from "./card-section.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
@@ -235,6 +235,33 @@ describe("the lookup", () => {
         expect(env.RISA_SKEPTIC_DIR).toBe(skepticDir(main, given));
       }
     }
+  });
+
+  it("land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
+    const land = readFileSync(join(ROOT, "loops/land.sh"), "utf8");
+    const line = land.slice(land.indexOf("\nskeptic_dir=") + 1).split(/(?<!\\)\n/)[0];
+    expect(line).toMatch(/card-section\.mjs/);
+    const main = "/x/main";
+    for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
+      const r = runGroup("bash", ["-c", `${line}\nprintf %s "$skeptic_dir"`], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops"), main, ...given },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.stdout).toBe(skepticDir(main, given));
+    }
+    // The rule's spelling: `.skeptic` closed by a quote or a brace, outside comments and tests.
+    const spelled = /\.skeptic["'`}]/;
+    const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
+    const files = String(ls.stdout)
+      .split("\n")
+      .filter((f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/card-section.mjs");
+    const found = files.filter((f) =>
+      readFileSync(join(ROOT, f), "utf8")
+        .split("\n")
+        .some((l) => !/^\s*(\/\/|\*|#)/.test(l) && spelled.test(l)),
+    );
+    expect(found).toEqual([]);
   });
 });
 
