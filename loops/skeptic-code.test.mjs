@@ -330,7 +330,7 @@ describe("rounds and the brief, in a repo", () => {
     expect(stat(since)).toContain(wave1);
   });
 
-  it("a round-1 brief past a go inlines only the slices merged after it; with no go, every slice since the trunk (RISA-3099)", () => {
+  it("a round-1 brief past a go inlines only the slices merged after it, and record takes a blocker on those only; with no go, every slice since the trunk (RISA-3099, RISA-3136)", () => {
     const merge = (n, file) => {
       git("checkout", "-q", "-b", `slice/t/${n}`, "merges");
       commit(file);
@@ -345,11 +345,18 @@ describe("rounds and the brief, in a repo", () => {
     const whole = brief(second, 1);
     expect(whole.out).toContain("## Slice 1: SLICE-ONE-HEADING");
     expect(whole.out).toContain("## Slice 2: SLICE-TWO-HEADING");
+    const blocker = (n) => evidence(`blockers\nwhy\nblocker loops/x.mjs:1 slice ${n}: X\n`);
+    expect(record(second, 1, "blockers", blocker(1)).code).toBe(0);
+    dir = mkdtempSync(join(root, "store-")); // a fresh store: no blockers below the go
     code({ tip: first, round: 1, verdict: "go" });
     const since = brief(second, 1);
     expect(since.err).toBe("");
     expect(since.out).toContain("## Slice 2: SLICE-TWO-HEADING");
     expect(since.out).not.toContain("## Slice 1: SLICE-ONE-HEADING");
+    const before = record(second, 1, "blockers", blocker(1));
+    expect(before.code).toBe(1);
+    expect(before.err).toMatch(/names slice 1/);
+    expect(record(second, 1, "blockers", blocker(2)).code).toBe(0);
   });
 
   it("round 2's brief carries the earlier round", () => {

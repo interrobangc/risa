@@ -252,16 +252,28 @@ const rerunOf = (repo, topic) => {
   };
 };
 
+/**
+ * Where TOPIC's code brief at TIP starts, which its diff and its merge list both read: the
+ * latest go's tip past a go (`from`, codeBriefBase, RISA-3089), else the trunk's ref (`base`).
+ * Record's slice check reads the same start, so a blocker names a slice the brief showed (RISA-3136).
+ * @param {string} repo @param {string} topic @param {string} tip @param {string} trunk
+ */
+const codeBriefStart = (repo, topic, tip, trunk) => {
+  const base = trunkRef(repo, trunk);
+  const from = codeBriefBase(dirOf(), topic, tip, repo, base);
+  return { base, from, start: from ?? base };
+};
+
 /** The slices TOPIC's code brief at TIP lists, each with its model (codeSlices). */
 const briefSlices = (topic, tip) => {
   const repo = repoHere();
-  const base = trunkRef(repo, loadConfig().config.branches.trunk);
+  const { start } = codeBriefStart(repo, topic, tip, loadConfig().config.branches.trunk);
   const plan = planOf(topic, "plan", tip);
   if (plan == null)
     console.error(
       `${toolCmd.prd}: can't read ${topic}'s plan at ${tip.slice(0, 7)}: no slices listed, so no blocker's slice is checked`,
     );
-  return codeSlices(plan, topic, mergeSubjectsOf(repo, base, tip), rerunOf(repo, topic));
+  return codeSlices(plan, topic, mergeSubjectsOf(repo, start, tip), rerunOf(repo, topic));
 };
 
 /**
@@ -281,10 +293,8 @@ function codePart(opts, config) {
     if (third) fail(third);
   }
   const trunk = config.branches.trunk;
-  const base = trunkRef(repo, trunk);
   // A tip past a go reviews only the code since that go (RISA-3089).
-  const from = codeBriefBase(dirOf(), opts.topic, opts.tip, repo, base);
-  const start = from ?? base;
+  const { from, start } = codeBriefStart(repo, opts.topic, opts.tip, trunk);
   const diffStat = start == null ? null : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
   if (diffStat == null)
     fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
