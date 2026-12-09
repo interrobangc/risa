@@ -42,7 +42,7 @@ import {
   watchDecision,
 } from "../sessions/session-requests.ts";
 import { isLive, processOf, processTable, readPending, readRecords } from "../sessions.mjs";
-import { listMarkers } from "./lander-store.ts";
+import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
@@ -998,24 +998,13 @@ export function jobStep(
 export const LANDER_TIMEOUT_MS = 90_000;
 
 /**
- * Whether the lander tick has anything to read (lander.ts tickAll): a marker on the machine
- * (lander-store.ts listMarkers, MAIN's folder), or a prd-* session record marked `running`
- * (one whose marker was lost, set `open` by the tick).
- */
-export function landerDue(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) {
-  if (listMarkers({ env, cwd: p.main }).length) return true;
-  return readRecords(p.sessions).some(
-    ({ name, record }) => name.startsWith("prd-") && record?.lander === "running",
-  );
-}
-
-/**
  * The lander tick (fix-lander, PRD _The switch_): `dispatch/lander.ts tick --drain <DRAIN>` (and
  * --dry-run on a dry tick) of this release, in the main checkout, with its own limit
  * (TIMEOUT, LANDER_TIMEOUT_MS), each line it prints logged as `lander: <line>`; one that fails
  * or runs past its limit is one line, never the tick's failure. With no marker and no session
- * record marked `running` (landerDue) no child is spawned: its load alone costs most of a second
- * a tick (RISA-3006).
+ * record marked `running` (lander-store.ts landerWork) no child is spawned: its load alone costs
+ * most of a second a tick (RISA-3006). A failed read of either is one line, and the child runs
+ * as before: it says what failed.
  */
 export function landerStep(
   p: ReturnType<typeof pathsOf>,
@@ -1027,7 +1016,15 @@ export function landerStep(
     timeout = LANDER_TIMEOUT_MS,
   }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void; timeout?: number },
 ) {
-  if (!landerDue(p, env)) return;
+  let due = true;
+  try {
+    due = landerWork(readRecords(p.sessions), { env, cwd: p.main });
+  } catch (e) {
+    out(
+      `lander: the lander's marker or records couldn't be read (${e instanceof Error ? e.message : e}); the lander tick runs`,
+    );
+  }
+  if (!due) return;
   const args = [
     join(HERE, "dispatch", "lander.ts"),
     "tick",
