@@ -200,7 +200,7 @@ describe("rotate --self from a headless slice", () => {
     expect(bgAt).toBeGreaterThan(stopAt);
     const bg = all[bgAt];
     expect(bg[bg.indexOf("--model") + 1]).toBe("sonnet");
-    const prompt = /** @type {string} */ (bg.at(-1));
+    const prompt = /** @type {string} */ (bg.at(-3));
     expect(
       prompt.startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
     ).toBe(true);
@@ -319,13 +319,13 @@ describe("rotate --self from a headless slice", () => {
         env: { ...env, ...slEnv, ...extra },
         limit: 90,
       });
-    /** The fresh headless session's prompt: the last --bg call's last arg. */
+    /** The fresh headless session's prompt: the last --bg call's, ahead of its --agents. */
     const freshPrompt = () =>
       /** @type {string} */ (
         calls()
           .filter((c) => c[0] === "--bg")
           .at(-1)
-          ?.at(-1) ?? ""
+          ?.at(-3) ?? ""
       );
     const warnings = (/** @type {string} */ out) =>
       out.split("\n").filter((l) => l.includes("private store"));

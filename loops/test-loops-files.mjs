@@ -47,9 +47,15 @@ export const DISPATCH_ROOTS = [
  * its shell and settings files as extra, for a fixture that starts a session through it.
  */
 export const SESSION_SH = {
-  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-    (f) => `loops/${f}`,
-  ),
+  roots: [
+    "sessions.mjs",
+    "session-names.mjs",
+    "captain.mjs",
+    "host.mjs",
+    "machine.mjs",
+    "config.mjs",
+    "skeptic-agents.ts",
+  ].map((f) => `loops/${f}`),
   extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
