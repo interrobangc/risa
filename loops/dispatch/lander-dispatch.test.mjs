@@ -4,7 +4,16 @@
 // a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.ts
 // and, for a wave stepped after `risa lander start`, the real one on a PGlite hub. All
 // fictional: a bakery project, topic `crust`, machine oven-a.
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
@@ -337,7 +346,13 @@ setTimeout(() => {
   process.exit(exit);
 }, sleep * 1000);
 `;
-const useStub = () => writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+// The stand-in, and a marker so the dispatcher spawns it (no marker and no running mark: no child).
+const STUB_MARKER = () => join(loops, ".lander", "crust-stub.json");
+const useStub = () => {
+  writeFileSync(scripts("dispatch/lander.ts"), LANDER_STUB);
+  mkdirSync(dirname(STUB_MARKER()), { recursive: true });
+  writeFileSync(STUB_MARKER(), JSON.stringify({ topic: "crust-stub", wave: 1, startedAt: iso(T0 * 1000) }));
+};
 const useReal = () => cpSync(join(HERE, "dispatch", "lander.ts"), scripts("dispatch/lander.ts"));
 
 /** @type {NodeJS.ProcessEnv} */
@@ -350,6 +365,7 @@ beforeEach(() => {
   process.chdir(main);
 });
 afterEach(() => {
+  rmSync(STUB_MARKER(), { force: true });
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
