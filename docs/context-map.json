@@ -194,8 +194,6 @@
         "loops/refusal-cause.mjs",
         "loops/review.sh",
         "loops/run-log.mjs",
-        "loops/ship-starter.mjs",
-        "loops/ship.mjs",
         "loops/sync-changelog.mjs",
         "loops/unsynced.sh",
         "loops/workspace-steps.mjs",

@@ -151,7 +151,7 @@ export function usage(n: Names): string {
                               a failed ship resumes where it stopped (.loops/.ships/<version>.json), --from reruns
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
                               (else check's tip= sets it for the later ones); one report when it ends. Only on your word;
-                              --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.mjs)
+                              --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.ts)
     release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
                               by backlog by default): only a safe release is a project's pin-bump target
     release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe

@@ -1,4 +1,4 @@
-// ship.mjs: the pure next-phase decision and report text, and `prd ship` through
+// ship.ts: the pure next-phase decision and report text, and `prd ship` through
 // prd.sh on a throwaway repo whose config's ship hooks are a stub script (it
 // prints facts and records its calls). RISA_SHIPS_DIR, RISA_ASKS_DIR and HOME are
 // temp folders and there's no machine config: nothing tags, pushes or touches the
@@ -17,11 +17,11 @@ import {
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
-import { groupAlive } from "./run-group.mjs";
-import { nextPhases, PHASES, reportText, takeLock } from "./ship.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
+import { groupAlive } from "../run-group.mjs";
+import { nextPhases, PHASES, reportText, takeLock } from "./ship.ts";
+import { tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const AT = "2026-11-28T10:00:00.000Z";
@@ -194,7 +194,7 @@ describe("prd ship", () => {
     ...extra,
   });
   const ship = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
-    spawnSync("bash", [join(HERE, "prd.sh"), "ship", ...args], {
+    spawnSync("bash", [join(HERE, "../prd.sh"), "ship", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: env(extra),
@@ -405,7 +405,7 @@ describe("prd ship", () => {
   for (const signal of /** @type {const} */ (["SIGTERM", "SIGKILL"]))
     it(`a runner killed with ${signal} mid-hook leaves a lock refused until the hook is gone`, async () => {
       // Its own group, so the test can end every process it started.
-      const first = spawn("bash", [join(HERE, "prd.sh"), "ship", "1.2.3"], {
+      const first = spawn("bash", [join(HERE, "../prd.sh"), "ship", "1.2.3"], {
         cwd: repo,
         env: env({ STUB_SLEEP: "ship" }),
         stdio: "ignore",
@@ -501,7 +501,7 @@ describe("prd ship", () => {
   });
 
   it("gives the lock to one of many racers, its content whole as soon as it exists", async () => {
-    const shipUrl = new URL("./ship.mjs", import.meta.url).href;
+    const shipUrl = new URL("./ship.ts", import.meta.url).href;
     // Each racer takes the lock, or reports why not; a holder keeps it a moment.
     const code = `import { takeLock } from ${JSON.stringify(shipUrl)};
       const r = takeLock(process.argv[1], "1.2." + process.pid);

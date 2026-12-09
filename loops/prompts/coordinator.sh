@@ -2,7 +2,7 @@
 # prompts/coordinator.sh: prompt.sh coordinator, the coordinator: the standing session
 # that takes the backlog session's non-user work (the mailbox, the reports the tender
 # leaves, the tender's hand-overs, self-healing, releases (the user's, and alone only an urgent
-# fix's patch: ship --by coordinator --for <id>, ship-starter.mjs), row moves on the user's stated
+# fix's patch: ship --by coordinator --for <id>, ship-starter.ts), row moves on the user's stated
 # priorities), kind and record name
 # `coordinator`, Remote Control name `coordinator (<project>)`, in the main checkout on
 # Opus. Sourced by prompt.sh after shared.sh; it exits.
