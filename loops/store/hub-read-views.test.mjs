@@ -4,10 +4,10 @@
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { publishFacts } from "./state-facts.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { publishFacts } from "../state-facts.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-01T09:05:00.000Z";
@@ -463,7 +463,7 @@ describe("the read views", () => {
     await make(q({ ...mark, doneAt: T1 }));
     const archived = await make(q({ ...mark }));
     await OPS["asks.archive"](db, { project: "pantry", ids: [archived] });
-    const { createReader } = await import("../types/hub-read.mjs");
+    const { createReader } = await import("../../types/hub-read.mjs");
     const got = await createReader((text) => db.query(text))
       .asks_needs_user()
       .then((r) => r.filter((x) => x.project === "pantry"));
