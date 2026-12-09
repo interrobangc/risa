@@ -1,6 +1,6 @@
 // `risa db reader` (loops/store/db-reader.ts) on a fictional hub's machine. No command is really
 // run: RUN answers psql's reads from a fictional server's state and records each call.
-import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
@@ -171,6 +171,15 @@ describe("reader", () => {
     const hba = readerSteps(factsOf(got)).find((s) => s.id === "hba");
     expect(hba?.state).toBe("ok");
     expect(hba?.stale).toBeUndefined();
+  });
+
+  it("carries an unreadable pg_hba.conf's reason, and a dry run names the file, exit 0", async () => {
+    const m = hub({ role: true, grants: true, urlFile: true });
+    rmSync(m.hbaFile);
+    const f = factsOf(readFacts({ ...m.opts, url: HUB }));
+    expect([f.hba, f.staleHba, typeof f.hbaUnread]).toEqual([false, [], "string"]);
+    expect(await reader({ ...m.opts, dryRun: true })).toBe(0);
+    expect(m.lines.filter((l) => l.includes(m.hbaFile) && l.includes("ENOENT")).length).toBe(1);
   });
 
   it("changes nothing on a reader fully set, running only reads, exit 0", async () => {

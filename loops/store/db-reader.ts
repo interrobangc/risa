@@ -23,7 +23,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHubHost } from "./db-dump.ts";
-import { appendHba, hbaHas, readerHbaLine, realRun, staleReaderLines } from "./db-setup.ts";
+import { appendHba, hbaLines, readerHbaLine, realRun, staleReaderLines } from "./db-setup.ts";
 import { READER, readerStatements } from "./hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
@@ -43,6 +43,8 @@ export type Facts = {
   hba: boolean;
   /** pg_hba.conf's fleet_read lines naming another database (staleReaderLines). */
   staleHba: string[];
+  /** Why pg_hba.conf couldn't be read (its path and the error); absent when it was. */
+  hbaUnread?: string;
   urlFile: boolean;
 };
 /** STALE: the hba step's stale fleet_read lines, named and left in place. */
@@ -115,11 +117,14 @@ export function readFacts({
     q(`select pg_get_userbyid(nspowner) from pg_namespace where nspname = ${lit(READER)}`) || null;
   const role = q(`select 1 from pg_roles where rolname = ${lit(READER)}`) === "1";
   const hbaFile = q("show hba_file") ?? "";
+  // Read once: the presence check and the stale lines both come from this text. Unreadable:
+  // without the line and no stale lines to name, and the reason carried for reader to say.
   let hbaText = "";
+  let hbaUnread: string | undefined;
   try {
     hbaText = hbaFile ? readFileSync(hbaFile, "utf8") : "";
-  } catch {
-    // Unreadable: no stale lines to name; appending says why.
+  } catch (e) {
+    hbaUnread = `can't read ${hbaFile}: ${e instanceof Error ? e.message : e}`;
   }
   return {
     facts: {
@@ -130,8 +135,9 @@ export function readFacts({
       role,
       grants: role && owner !== null && q(GRANTS_SQL) === "t",
       hbaFile,
-      hba: hbaHas(hbaFile, readerHbaLine(db)),
+      hba: hbaLines(hbaText).includes(readerHbaLine(db)),
       staleHba: staleReaderLines(hbaText, db),
+      ...(hbaUnread ? { hbaUnread } : {}),
       urlFile: existsSync(join(home, READ_URL_FILE)),
     },
   };
@@ -275,6 +281,7 @@ export async function reader({
       }
     },
   };
+  if (f.hbaUnread) out(`note: ${f.hbaUnread}`);
   for (const s of readerSteps(f, { rotate })) {
     for (const l of s.stale ?? [])
       out(
