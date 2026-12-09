@@ -500,7 +500,8 @@ land_sync() {
   [[ $(git -C "$dir" rev-parse HEAD) == $(git -C "$main" rev-parse "$branch") ]] || drift_refusal "$why; $dir isn't at $branch's tip"
   [[ -z $(git -C "$dir" status --porcelain) ]] || drift_refusal "$why; uncommitted changes in $dir"
   echo "$drift_ref moved ($why): land syncs $branch, and CI tests the synced tip"
-  out=$(cd "$dir" && bash "$land_here/prd.sh" sync --force 2>&1) || {
+  # The launcher (bin/risa) runs the sync: it finds Node 24, and --no-pin keeps this release.
+  out=$(cd "$dir" && "$(cd "$land_here/.." && pwd)/bin/risa" --no-pin sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
     queue_keep
