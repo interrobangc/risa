@@ -16,7 +16,6 @@ import {
   sayBudget,
   sliceBudget,
   staleSlices,
-  waitForSlot,
 } from "./slice-budget.ts";
 
 describe("the slice budget", () => {
@@ -288,29 +287,6 @@ describe("the slice budget", () => {
     while (!ready()) await new Promise((r) => setTimeout(r, 5));
     writeFileSync(go, "");
     expect((await Promise.all(results)).sort()).toEqual(["full", "ok"]);
-  });
-
-  // RISA-2779: `prompt slice --continue` (a subagent re-spawn) took no slot check.
-  it("a --continue re-spawn waits while the budget is full and starts once its claim takes a slot", () => {
-    const dir = testTempDir("slice-respawn-");
-    const loops = join(dir, ".loops");
-    let held = [join(loops, "k-1")];
-    let polls = 0;
-    const claim = () => {
-      // The holder hands off after the second poll, freeing the one slot.
-      if (++polls === 3) held = [];
-      return claimSlot(dir, join(loops, "k-2"), () => ({ state: "ok", budget: 1, held }), {
-        holdMs: 120_000,
-      });
-    };
-    let clock = 0;
-    const opts = { name: "slice k-2", waitMs: 60_000, pollMs: 1000, say: () => {}, now: () => clock };
-    const r = waitForSlot(claim, { ...opts, sleep: (ms) => (clock += ms) });
-    expect(r.state).toBe("ok");
-    expect(polls).toBe(3);
-    // Its claim now holds the slot: a racing start waits until it gives up, and starts with none.
-    const other = () => claimSlot(dir, join(loops, "k-3"), () => ({ state: "ok", budget: 1, held: [] }));
-    expect(waitForSlot(other, { ...opts, waitMs: 3000, sleep: (ms) => (clock += ms) }).state).toBe("full");
   });
 
   it("reads a mail wait only bare, after set-up", () => {

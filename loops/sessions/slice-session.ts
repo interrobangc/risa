@@ -354,14 +354,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
-    // Its start took the slot (new.sh's wait, or a rotation's live session): the prompt's
-    // --continue wait (prompts/slice.sh, RISA-2779) is a subagent re-spawn's, not this.
-    {
-      cwd: w.worktree,
-      env: { ...process.env, RISA_SLICE_SLOT: "held" },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    },
+    { cwd: w.worktree, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);

@@ -518,7 +518,9 @@ export function readClaims(dir: string, now = Date.now()): Claim[] {
         out.push({ path: c.path, at: c.at, ms: c.ms });
         continue;
       }
-      console.error(`slice-budget.ts: removed the expired or malformed claim ${file}`);
+      // An expired claim is routine (its start ended without giving it back): removed quietly.
+      if (!(typeof c.path === "string" && Number.isFinite(c.at) && Number.isFinite(c.ms)))
+        console.error(`slice-budget.ts: removed the malformed claim ${file}`);
     } catch (e) {
       console.error(`slice-budget.ts: removed the unreadable claim ${file}: ${(e as Error).message}`);
     }
@@ -603,56 +605,6 @@ export function claimSlot(
   });
 }
 
-/**
- * A start's wait for a slot (RISA-2779; `prompt slice --continue`, a subagent re-spawn): CLAIM
- * (claimSlot's reading) each POLL ms until it isn't full, or WAIT ms have passed, SAYing a line
- * as the wait starts and as it ends. Returns the last claim's state, "full" for a start that
- * gave up and goes ahead with no claim.
- */
-export function waitForSlot(
-  claim: () => { state: string; count: number | null; budget: number },
-  {
-    name,
-    waitMs,
-    pollMs,
-    say,
-    sleep = pause,
-    now = () => Date.now(),
-  }: {
-    name: string;
-    waitMs: number;
-    pollMs: number;
-    say: (line: string) => void;
-    sleep?: (ms: number) => unknown;
-    now?: () => number;
-  },
-) {
-  const t0 = now();
-  let waiting = false;
-  for (;;) {
-    const c = claim();
-    const waited = Math.round((now() - t0) / 1000);
-    if (c.state !== "full") {
-      if (waiting)
-        say(`A slice slot came free (${c.count} of ${c.budget}) after ${waited}s: starting ${name}.`);
-      return { state: c.state, waited };
-    }
-    if (!waiting) {
-      say(
-        `The machine runs ${c.count} live slices (budget ${c.budget}): waiting up to ${Math.round(waitMs / 1000)}s for a slot before ${name} (RISA_SLICE_WAIT)…`,
-      );
-      waiting = true;
-    }
-    if (now() - t0 >= waitMs) {
-      say(
-        `Gave up waiting for a slice slot after ${waited}s (still ${c.count} of ${c.budget}): starting ${name} with no claim.`,
-      );
-      return { state: c.state, waited };
-    }
-    sleep(pollMs);
-  }
-}
-
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let main = null;
@@ -661,7 +613,6 @@ if (isMain(import.meta.url)) {
   let release: string | null = null;
   let state: string | null = null;
   let hold = CLAIM_MS;
-  let wait: number | null = null;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--main") main = args[++i] ?? null;
     else if (args[i] === "--say" || args[i] === "--json") mode = args[i];
@@ -669,10 +620,9 @@ if (isMain(import.meta.url)) {
     else if (args[i] === "--release") release = args[++i] ?? null;
     else if (args[i] === "--state") state = args[++i] ?? null;
     else if (args[i] === "--hold" && whole(args[i + 1])) hold = Number(args[++i]) * 1000;
-    else if (args[i] === "--wait" && /^\d+$/.test(args[i + 1] ?? "")) wait = Number(args[++i]) * 1000;
     else {
       console.error(
-        `slice-budget.ts: unknown argument ${args[i]} (--main M, --say, --json, --claim S --state D [--hold SECS] [--wait SECS], --release S --state D)`,
+        `slice-budget.ts: unknown argument ${args[i]} (--main M, --say, --json, --claim S --state D [--hold SECS], --release S --state D)`,
       );
       process.exit(2);
     }
@@ -729,16 +679,7 @@ if (isMain(import.meta.url)) {
       }
       return s;
     };
-    // --wait: the whole wait here, its lines on stderr (a prompt's stdout is the prompt).
-    if (wait !== null) {
-      const poll = whole(process.env.RISA_LOAD_POLL) ?? 15;
-      waitForSlot(claimOnce, {
-        name: `slice ${basename(slice)}`,
-        waitMs: wait,
-        pollMs: poll * 1000,
-        say: (line) => console.error(line),
-      });
-    } else claimOnce();
+    claimOnce();
   }
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say")
