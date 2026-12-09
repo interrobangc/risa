@@ -15,12 +15,12 @@
 //       or `reported <id>: … isn't running`), else left for the next tick. A re-arm appends `--- re-armed: <why>` to the log, sets `rearmed`
 //       on a lost one, stamps `rearmedAt` (ISO), and spawns the runner as `start` does. --dry-run prints the
 //       lines and acts on nothing. The dispatcher runs it once a tick in each project.
-//       A wait (a record with `watch`, dispatch/job-watch.ts) is re-armed whenever its runner
+//       A wait (a record with `watch`, job-watch.ts) is re-armed whenever its runner
 //       and group are gone, however often, and is never reported lost nor signalled:
 //       when its runner is gone but its poll's group runs, the tick ends that group
 //       (`reap`: TERM, stamping `watch.reapAt`; KILL when a later tick finds the stamp
 //       and the group still there), and re-arms it once the group is gone. An ended wait
-//       nobody was told of (dispatch/job-watch.ts `untold`) is told: the tell runs as a child,
+//       nobody was told of (job-watch.ts `untold`) is told: the tell runs as a child,
 //       limited to TELL_LIMIT_MS (30 s), each failed try counted in `watch.tellTries`;
 //       the third stamps `watch.tellGaveUp` and files one report under `jobs`.
 //       A wait stamped `watch.stopAsked` (job stop) is never re-armed, reaped or told;
@@ -78,9 +78,9 @@ import {
   STATES,
   spawnRunner,
   writeRecord,
-} from "./job.mjs";
-import { stopLostAgent, workAlive } from "./job-agent.mjs";
-import { resultOf, untold } from "./dispatch/job-watch-rules.mjs";
+} from "../job.mjs";
+import { stopLostAgent, workAlive } from "../job-agent.mjs";
+import { resultOf, untold } from "./job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The signal cut-off's file in the jobs dir: only a failed job ended after it signals. */
@@ -364,7 +364,7 @@ function report(text, env, cwd) {
   const main = mainCheckout(cwd);
   const asks = env.RISA_ASKS_DIR || (main ? join(main, ".loops", ".asks") : "");
   if (!asks) return "no asks folder (RISA_ASKS_DIR unset, not in a git repo)";
-  const r = spawnSync("node", [join(HERE, "ask.mjs"), "ask", "--topic", "jobs", "--report", text], {
+  const r = spawnSync("node", [join(HERE, "..", "ask.mjs"), "ask", "--topic", "jobs", "--report", text], {
     cwd,
     env: { ...env, RISA_ASKS_DIR: asks },
     encoding: "utf8",
@@ -427,7 +427,7 @@ process.stdout.write(outcome);
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */
 function sendSignal(record, what, why, dir, env, cwd) {
-  const mod = join(HERE, "signal.mjs");
+  const mod = join(HERE, "..", "signal.mjs");
   if (!existsSync(mod)) return "not sent (no signal.mjs)";
   const tail = logTail(dir, record.id);
   const signal = {
@@ -457,7 +457,7 @@ function sendSignal(record, what, why, dir, env, cwd) {
 }
 
 /**
- * One tick's tell of an ended wait: runs `dispatch/job-watch.ts tell <id>` as a child (its cwd the
+ * One tick's tell of an ended wait: runs `job-watch.ts tell <id>` as a child (its cwd the
  * record's main checkout) within the limit; a try that leaves no `watch.toldAt` counts in
  * `watch.tellTries`, and the TELL_TRIES-th stamps `watch.tellGaveUp` once its report is
  * filed (a report that couldn't be filed is tried again next tick, the tell not).
@@ -469,7 +469,7 @@ function tellOnce(r, dir, env, cwd, out, probes) {
   if (tries < TELL_TRIES) {
     const [cmd, ...args] = probes.tellCmd?.(r.id) ?? [
       process.execPath,
-      join(HERE, "dispatch", "job-watch.ts"),
+      join(HERE, "job-watch.ts"),
       "tell",
       r.id,
     ];
