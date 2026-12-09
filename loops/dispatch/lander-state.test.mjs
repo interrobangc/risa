@@ -87,7 +87,7 @@ function fullWave(machine = "oven-a") {
   w.slices[4].limited = true;
   w.exceptions = [
     ex(1, "red-check", 1, { exit: 1, head: "a1a1a1a1a1" }),
-    ex(2, "time-gate", 5, { exit: 125, head: "e5e5e5e5e5" }),
+    ex(2, "red-check", 5, { exit: 2, head: "e5e5e5e5e5" }),
     ex(3, "stalled", 1, "the watch: restart"),
     ex(4, "send-back", 1, { head: "a1a1a1a1a1", findings: "the crumb test is missing" }),
     ex(5, "conflict", 1, { files: ["oven/temp.mjs", "oven/timer.mjs"] }),

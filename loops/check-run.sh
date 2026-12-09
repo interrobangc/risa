@@ -59,15 +59,15 @@
 #
 # The time gate (time-gate.mjs, the gates' data in the tier data): a quick or
 # slice check that passed (the local measure's modes) is judged on its seconds,
-# its load at the start (the end's is only named) and the machine's core count: ok, warn, fail or unjudged (a busy start), with
+# its load at the start (the end's is only named) and the machine's core count: ok, warn or unjudged (a busy start), with
 # its lines printed after the check's output, naming the steps and the slowest
-# files. A `fail` (an armed measure past its cutoff) exits 125: a time breach, not
-# a test failure. A full check, a failed or stopped one, or a gate that can't
-# read its data logs no verdict.
+# files. A breach (past the aim or the cutoff) only warns: the check's exit comes
+# from its steps alone (RISA-2910). A full check, a failed or stopped one, or a
+# gate that can't read its data logs no verdict.
 #
 # The quiet slice check (slice-waits): in mode slice the command's output goes to
-# its output file only, not the console. One that fails (not 124 or 125, which
-# print as above) copies it to the worktree's .loops/.check-last.log and prints
+# its output file only, not the console. One that fails (not 124, which prints
+# as above) copies it to the worktree's .loops/.check-last.log and prints
 # the digest (check-digest.mjs: the failing step and files from the state, the
 # config's commands.testFile and commands.format), its last line the log's path.
 # A pass prints only the budget's line and the time gate's lines. Quick and full
@@ -253,20 +253,14 @@ if [[ -z $breach ]] && ((code == 0)); then
   gate_args=(--mode "$mode" --seconds "$secs" --load-start "$l0" --load-end "$l1" --steps "$steps_file")
   [[ ! -f $state/slowest ]] || gate_args+=(--slowest "$state/slowest")
   if gate=$(node "$here/time-gate.mjs" "${gate_args[@]}" 2> "$state/gate-err"); then
-    said=$(sed -n '2,$p' <<< "$gate")
-    case $(head -n 1 <<< "$gate") in
-      fail)
-        verdict=fail code=125
-        { echo "$said"; echo "A time breach, not a test failure: the check passed its tests but took too long."; } >&2
-        ;;
-      ok | warn | unjudged) verdict=$(head -n 1 <<< "$gate"); echo "$said" ;;
-    esac
+    verdict=$(head -n 1 <<< "$gate")
+    sed -n '2,$p' <<< "$gate"
   else
     echo "The time gate couldn't judge the check: $(tr '\n' ' ' < "$state/gate-err")" >&2
   fi
 fi
 # A slice check that failed: its full output kept, and the digest of it.
-if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124 && code != 125)); then
+if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
   mkdir -p "$top/.loops" 2> /dev/null
   cp "$out" "$last_log" 2> /dev/null || echo "The full log couldn't be kept at $last_log." >&2
   node "$here/check-digest.mjs" --out "$out" --step "$step" --exit "$code" \

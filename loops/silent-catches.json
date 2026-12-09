@@ -192,7 +192,7 @@
   "loops/store/db-drill.ts": 5,
   "loops/store/db-dump.ts": 5,
   "loops/store/db-rotate.ts": 1,
-  "loops/store/db-setup.ts": 2,
+  "loops/store/db-setup.ts": 1,
   "loops/store/hub-outage.ts": 3,
   "loops/store/status-trim.ts": 2,
   "loops/sync-changelog.mjs": 6,

@@ -356,7 +356,6 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
     // The head the check ran on, not the newest hand-off's: a pass on the raise passes that head.
     const ran = rec.head ?? head;
     if (exit === 0) return { steps: [{ ...step, head: ran, record: true, ended: { exit } }] };
-    if (exit === 125) return { steps: [raise("time-gate", n, { exit, head: ran }, { jobKey: key })] };
     return { steps: [raise("red-check", n, { exit, head: ran }, { jobKey: key })] };
   }
 
@@ -936,7 +935,7 @@ function resolve(w: Wave, step: Step, at: string) {
       close();
       deadMovesOn(ex, slice);
       if (slice && head) {
-        if (ex.case === "red-check" || ex.case === "time-gate") slice.passed.check = head;
+        if (ex.case === "red-check") slice.passed.check = head;
         if (ex.case === "judgment-path") slice.passed.judgment = head;
         if (ex.case === "send-back") slice.passed.review = head;
       }

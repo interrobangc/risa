@@ -3,17 +3,11 @@
 // acts on what this returns. The code is the verdict kind's exit code, 0 to land.
 import { toolCmd } from "../loops/config.mjs";
 import { label } from "./blame.mjs";
+import { kindOf } from "./ci-io.mjs";
 import { proposedTiers, tierRank } from "../loops/check-plan.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
 const CODE = { land: 0, brake: 1, branch: 2, infra: 4, unknown: 5 };
-
-/**
- * A verdict's kind as the gates read it: a stored `time` verdict (a green run with a
- * tier over its ceiling, from before RISA-2888) reads as green; its breaches only warn.
- * @param {any} v
- */
-export const kindOf = (v) => (v?.kind === "time" ? "green" : v?.kind);
 
 /**
  * One warning line per time breach: a tier over its seconds ceiling reports, never refuses.

@@ -10,6 +10,10 @@
 //     rows merged with the live transcripts (collect); no hub configured or a down hub is
 //     an error, never a partial report. Its last line names each ledger file whose topic
 //     has no hub rows yet (notImported).
+//     --ceilings ends the report (not --items, nor another project's) with this checkout's
+//     size and speed numbers (cost/ceilings.ts, RISA-2923): doc bytes, CI tier seconds and
+//     prompt lengths against their ceilings, over or under, unknown with a reason (--json's
+//     ceilings). Imported only then: it reads ci/, which a copy of loops/ lacks.
 //   node loops/cost.mjs report ... --project <name> | --all   another project's rows, or each
 //     project's with rows (costProjects) under a `== <project> ==` line (RISA-1895): hub rows
 //     only for any project but this checkout's (`cost: <project>: hub rows only`), since the
@@ -100,6 +104,7 @@ const COUNT_NAMES = { input: "input", output: "output", cacheRead: "cache read",
 
 /**
  * @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number }} Counts
+ * @typedef {typeof import("./cost/ceilings.ts")} Sizes
  * @typedef {Counts & { id: string, model: string, file?: string, worktree?: string,
  *   subagent?: boolean, description?: string, prompt?: string, line?: string,
  *   ci?: boolean, runs?: number, cacheWrite1h?: number, at?: string }} Row
@@ -858,7 +863,7 @@ const mainCheckout = (env = process.env) =>
     .replace(/^worktree /, "");
 
 const USAGE =
-  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill] | cost.mjs hub-check";
+  "usage: cost.mjs report [<topic>] [--since <date>] [--until <date>] | [--day <date>] [--by-day] [--json] [--ci] [--ceilings] | cost.mjs report [...] --project <name> | --all | cost.mjs report --items [--since <date>] [--until <date>] [--json] | cost.mjs report import | cost.mjs ledger <topic> | cost.mjs ledger --standing [--backfill] | cost.mjs hub-check";
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
@@ -875,6 +880,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     ci: false,
     byDay: false,
     items: false,
+    ceilings: false,
     /** @type {string | undefined} */ since: undefined,
     /** @type {string | undefined} */ until: undefined,
     /** @type {string | undefined} */ day: undefined,
@@ -890,6 +896,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     else if (a === "--ci") flags.ci = true;
     else if (a === "--by-day") flags.byDay = report = true;
     else if (a === "--items") flags.items = report = true;
+    else if (a === "--ceilings") flags.ceilings = report = true;
     else if (a === "--all") flags.all = report = true;
     else if (a === "--project") {
       const v = argv[++i];
@@ -908,7 +915,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     usage("--day is --since and --until in one: give one or the others");
   if (flags.day) flags.since = flags.until = flags.day;
   if (flags.project && flags.all) usage("--project names one project and --all every one: give one");
-  if (flags.items && (flags.day || flags.byDay || flags.ci || words.length))
+  if (flags.items && (flags.day || flags.byDay || flags.ci || flags.ceilings || words.length))
     usage("--items takes only --since, --until and --json");
   return { flags, words, report };
 }
@@ -965,7 +972,7 @@ function itemsElsewhere(f, current, env) {
  * have a model id the price table lacks. OPTS inject the env and the hub call (tests).
  * @param {string} mainDir @param {string | undefined} topic
  * @param {ReturnType<typeof parseArgs>["flags"]} f
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
+ * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any, sizes?: Sizes }} [opts]
  */
 export function report(mainDir, topic, f, opts = {}) {
   const env = opts.env ?? process.env;
@@ -976,7 +983,7 @@ export function report(mainDir, topic, f, opts = {}) {
     process.exit(1);
   }
   projectDirsOrExit(env);
-  const rows = printReport(mainDir, topic, f, current, { env, hub: opts.hub });
+  const rows = printReport(mainDir, topic, f, current, { env, hub: opts.hub, sizes: opts.sizes });
   const line = unpricedLine(rows);
   if (line) {
     console.error(line);
@@ -1067,9 +1074,9 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
  * `cost: <project>: hub rows only` line.
  * @param {string} mainDir @param {string | undefined} topic
  * @param {ReturnType<typeof parseArgs>["flags"]} f @param {string} current
- * @param {{ env: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} opts
+ * @param {{ env: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any, sizes?: Sizes }} opts
  */
-function printReport(mainDir, topic, f, current, { env, hub }) {
+function printReport(mainDir, topic, f, current, { env, hub, sizes: measures }) {
   if (!hubConfigured(env)) {
     console.error(NO_HUB);
     process.exit(1);
@@ -1091,6 +1098,8 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
     process.exit(1);
   }
   const rows = reports.flatMap((r) => r.got.rows);
+  // This checkout's size and speed numbers (RISA-2923), never another project's.
+  const sizes = !measures || (f.project && f.project !== current) ? null : measures.ceilings(mainDir);
   const hubOnly = (/** @type {string} */ project) => `cost: ${project}: hub rows only`;
   if (f.json) {
     const bodies = reports.map((r) => ({
@@ -1098,7 +1107,8 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
       ...reportBody(mainDir, topic, f, r.got).json,
     }));
     const body = f.all ? { projects: bodies } : bodies[0];
-    console.log(JSON.stringify({ ...range, ...body, notImported: missing }, null, 2));
+    const extra = sizes ? { ceilings: sizes } : {};
+    console.log(JSON.stringify({ ...range, ...body, notImported: missing, ...extra }, null, 2));
     return rows;
   }
   const lines = reports.flatMap((r) => [
@@ -1108,6 +1118,7 @@ function printReport(mainDir, topic, f, current, { env, hub }) {
   ]);
   if (f.all && !reports.length) lines.push("cost: no projects with cost rows on the hub");
   if (missing.length) lines.push(`not in the hub yet: ${missing.join(", ")} (risa cost import)`);
+  if (sizes && measures) lines.push(...measures.formatCeilings(sizes));
   console.log(lines.join("\n"));
   return rows;
 }
@@ -1198,7 +1209,8 @@ function main() {
     }
     return console.log(`cost: ${n} messages of ${topic} on the hub for ${project}`);
   }
-  report(mainDir, topic, flags);
+  if (!flags.ceilings) return report(mainDir, topic, flags);
+  return import("./cost/ceilings.ts").then((sizes) => report(mainDir, topic, flags, { sizes }));
 }
 
 if (isMain(import.meta.url)) main();
