@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { laneStep, parseClaims, runningHere } from "./fleet-claims.mjs";
 import { laneTick, pathsOf } from "./dispatch.mjs";
-import { liveBackend, markerText, MARKER_FILE } from "./live-backend.mjs";
+import { liveBackend, markerText, MARKER_FILE } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { testTempDir } from "./test-temp.mjs";
 

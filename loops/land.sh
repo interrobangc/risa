@@ -1651,7 +1651,7 @@ push_local_landing() {
   echo "$local_only" >&2
   [[ -n $queue_id ]] || return 0
   machine=$(node --input-type=module -e 'const { thisMachine } = await import(process.argv[1]); console.log(thisMachine())' \
-    "$land_here/live-backend.mjs" 2> /dev/null) || machine=""
+    "$land_here/store/live-backend.mjs" 2> /dev/null) || machine=""
   [[ -n $machine ]] || machine=$(hostname -s 2> /dev/null || echo "?")
   node "$queue_cli" note "$branch landed on $machine in the local $trunk only: the local $trunk holds a merge origin has not got (origin refused its push twice); the next push of $trunk publishes it" ||
     echo "warning: couldn't tell the coordinator that the merge is local only (ignored)" >&2

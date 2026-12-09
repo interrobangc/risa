@@ -23,7 +23,7 @@ import {
   stagedUrl,
   withPassword,
 } from "./hub-rotate.mjs";
-import { markerText } from "../live-backend.mjs";
+import { markerText } from "./live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
 import { publishFacts } from "../state-facts.mjs";

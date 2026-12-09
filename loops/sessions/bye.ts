@@ -62,7 +62,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks.mjs";
-import { thisMachine } from "../live-backend.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import { listNotices } from "../notices.mjs";
 import {
   ancestorClaude,

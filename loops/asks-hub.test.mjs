@@ -29,7 +29,7 @@ import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 // Every in-process hub call the store makes by default goes through defaultHub: counted here.
 const counted = vi.hoisted(() => ({ calls: /** @type {string[]} */ ([]) }));
-vi.mock("./live-backend.mjs", async (importOriginal) => {
+vi.mock("./store/live-backend.mjs", async (importOriginal) => {
   const real = /** @type {any} */ (await importOriginal());
   return {
     ...real,

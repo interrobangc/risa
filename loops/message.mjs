@@ -141,7 +141,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./live-backend.mjs";
+import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,

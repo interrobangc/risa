@@ -22,7 +22,7 @@
 // reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
 // and { mirrored: false }; any other failure is thrown for the caller's line.
 import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "../live-backend.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
 
 /** How long a list is remembered in memory. */

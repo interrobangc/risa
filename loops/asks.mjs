@@ -110,7 +110,7 @@ import { coordinatorLive } from "./coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
-import { thisMachine } from "./live-backend.mjs";
+import { thisMachine } from "./store/live-backend.mjs";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 

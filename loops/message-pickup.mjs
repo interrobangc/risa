@@ -14,7 +14,7 @@
 // back. The decisions are pure (watchStep, pickedStep); the CLI gathers and acts.
 //
 // With `messages` on the hub (fleet-state-2, RISA-1329; the store's marker, read by
-// loops/live-backend.mjs liveBackend), the pickup reads the project's untaken rows
+// loops/store/live-backend.mjs liveBackend), the pickup reads the project's untaken rows
 // (`messages.untaken`) instead of the queue file, creates the mailbox files the same way,
 // then stamps the ids it copied (`messages.taken`); a hub that can't serve (viaHub, the
 // claims' degraded mode) picks up nothing. The watcher reads the marker on each loop: on
@@ -114,7 +114,7 @@ import {
   liveBackend,
   parseMarker,
   viaHub,
-} from "./live-backend.mjs";
+} from "./store/live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,

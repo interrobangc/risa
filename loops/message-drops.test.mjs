@@ -12,7 +12,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SESSION_KEEP_MS, pickup } from "./message-pickup.mjs";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
 import { KEEP_MS, drain, entries, put } from "./outbox.mjs";

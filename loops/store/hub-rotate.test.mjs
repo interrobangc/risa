@@ -27,7 +27,7 @@ import {
   stagedUrl,
   withPassword,
 } from "./hub-rotate.mjs";
-import { hubEnv } from "../live-backend.mjs";
+import { hubEnv } from "./live-backend.mjs";
 import { urlParts } from "./pg-tools.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 

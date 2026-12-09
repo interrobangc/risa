@@ -1,4 +1,4 @@
-// The switch (loops/live-backend.mjs) and the claims routed on it (fleet-claims.mjs): a
+// The switch (loops/store/live-backend.mjs) and the claims routed on it (fleet-claims.mjs): a
 // temp bare repo standing in for the inbox store, a `pglite:` hub folder reached through
 // hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
 // cache folders; never ~/.risa. All projects, machines and topics are fictional.
@@ -13,10 +13,10 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync } from "nod
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "./fleet-claims.mjs";
-import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet-claims.mjs";
+import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { OPS } from "../hub-ops.mjs";
 import {
   FIRST_MARKER_RELEASE,
   MARKER_FILE,
@@ -27,7 +27,7 @@ import {
   parseMarker,
   saveClaims,
 } from "./live-backend.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -244,7 +244,7 @@ describe("with claims in the marker", () => {
 
 describe("without node_modules", () => {
   it("fleet-claims.mjs and what it imports load in a bare folder, and claimsNow reads a store with no marker", () => {
-    const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
+    const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
     const bare = testTempDir("live-backend-bare-");
     /** @type {Set<string>} */
     const seen = new Set();
@@ -259,7 +259,7 @@ describe("without node_modules", () => {
         copy(resolve(dirname(file), m[1]));
     };
     copy(join(repo, "loops/fleet-claims.mjs"));
-    expect([...seen].map((f) => relative(repo, f))).toContain("loops/live-backend.mjs");
+    expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.mjs");
     const claims = JSON.stringify({ v: 1, claims: [{ ...OVEN, machine: "galley", state: "running" }] });
     const code = `
       const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet-claims.mjs"))});
