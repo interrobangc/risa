@@ -172,6 +172,23 @@ describe("a message waiting for a handed-off headless slice (RISA-3078)", () => 
     expect(run(idle(headlessRecord(), { 2: at(2) }), raised).workers[0].action).toBe("none");
   });
 
+  it("merged (its hand-off's head and its branch in the PRD branch) still reads as nudge", () => {
+    const f = facts({ heartbeats: [sessionBeat(30)], records: [headlessRecord()] });
+    const merged = (unread) =>
+      watchFacts({
+        topic: "T",
+        facts: f,
+        plan: {},
+        asks: [],
+        handoffs: { 2: final(30) },
+        handoffsMerged: { 2: true },
+        branchesMerged: { 2: true },
+        unread,
+      }).workers;
+    expect(run(merged({ 2: at(15) }), raised).workers[0].action).toBe("nudge");
+    expect(run(merged({}), raised).workers[0].action).toBe("none");
+  });
+
   it("with no unread message it reads as before", () => {
     expect(run(idle(headlessRecord(), {}), raised).workers[0]).toMatchObject({
       state: "quiet",
