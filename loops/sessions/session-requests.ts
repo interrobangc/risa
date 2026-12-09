@@ -25,7 +25,10 @@
 // notices.mjs's (.seq.d/ files that only move up; an old .seq still reads), so
 // two requests filed together can't lower it. A brief is
 // copied into the store when the request is filed, so the requester's file can
-// go; it is deleted with its request, a day after that settled.
+// go; it is deleted with its request, a day after that settled. A task whose brief
+// names a plan edit (`Plan edit: <topic> slice <n>, <Field>: <value>`, or `… adds:
+// <text>`) that the topic's plan (the store's current copy) already holds is not
+// filed: one line says so (fileRequest, RISA-3098).
 //
 // requestDecision is pure: the facts in, what this tick does with the oldest
 // pending request out; dispatch.mjs gathers and acts. The limit
@@ -229,6 +232,118 @@ export function createRequest(
     }
     raiseSeq(dir, n);
     return record;
+  }
+}
+
+/**
+ * A plan edit a task's brief names (RISA-3098), on its own line:
+ * `Plan edit: <topic> slice <n>, <Field>: <value>` (a field on the slice's fields line)
+ * or `Plan edit: <topic> slice <n> adds: <text>` (text in the slice's section).
+ */
+export type PlanEdit = { topic: string; slice: number; field?: string; value?: string; adds?: string };
+/** The topic's plan text (the store's current copy for a store topic), or null. */
+export type PlanReader = (topic: string) => string | null;
+
+const PLAN_EDIT =
+  /^[\s>*-]*Plan edit:\s*`?([a-z0-9]+(?:-[a-z0-9]+)*)`?\s+slice\s+(\d+)\s*[,:·]?\s*(.+?)\s*$/im;
+const unquote = (s: string) =>
+  s
+    .trim()
+    .replace(/^`(.*)`$/, "$1")
+    .replace(/^"(.*)"$/, "$1")
+    .trim();
+
+/** The plan edit BRIEF names, or null when it names none that reads as a field and value or added text. */
+export function planEditOf(brief: string): PlanEdit | null {
+  const m = PLAN_EDIT.exec(brief);
+  if (!m) return null;
+  const [, topic, n, rest] = m;
+  const slice = Number(n);
+  const adds = /^adds:\s*(.*)$/i.exec(rest);
+  if (adds) {
+    const text = unquote(adds[1]);
+    return text ? { topic, slice, adds: text } : null;
+  }
+  const fv = /^([A-Z][A-Za-z]*(?: [A-Za-z]+)*):\s*(\S.*)$/.exec(unquote(rest));
+  return fv ? { topic, slice, field: fv[1], value: unquote(fv[2]) } : null;
+}
+
+/**
+ * Whether PLAN already holds EDIT: the slice's first non-blank line under its heading
+ * (its fields line) has `<Field>: <value>` among its `·` parts, or the slice's section
+ * (to the next heading at its level or above) contains the added text.
+ */
+export function planHolds(plan: string, edit: PlanEdit) {
+  const lines = plan.split("\n");
+  const head = new RegExp(`^(#{2,6})\\s+Slice\\s+${edit.slice}\\b`);
+  const start = lines.findIndex((l) => head.test(l));
+  if (start < 0) return false;
+  const level = (head.exec(lines[start]) as RegExpExecArray)[1].length;
+  let end = start + 1;
+  for (; end < lines.length; end++) {
+    const h = /^(#{1,6})\s/.exec(lines[end]);
+    if (h && h[1].length <= level) break;
+  }
+  const section = lines.slice(start + 1, end);
+  if (edit.adds !== undefined) return section.join("\n").includes(edit.adds);
+  const fields = section.find((l) => l.trim());
+  return Boolean(fields?.split("·").some((p) => p.trim() === `${edit.field}: ${edit.value}`));
+}
+
+/**
+ * The one line saying a task's plan edit is already in its plan, or null: BRIEF names
+ * no edit that reads, the plan can't be read, or it lacks the edit.
+ */
+export function heldEditLine(brief: string, readPlan: PlanReader) {
+  const edit = planEditOf(brief);
+  if (!edit) return null;
+  let plan: string | null;
+  try {
+    plan = readPlan(edit.topic);
+  } catch {
+    // fallback: an unreadable plan files the task as before
+    return null;
+  }
+  if (plan === null || !planHolds(plan, edit)) return null;
+  const what =
+    edit.adds !== undefined ? `adds "${clip(oneLine(edit.adds), 60)}"` : `${edit.field}: ${edit.value}`;
+  return `Not requested: ${edit.topic}'s plan already holds the edit (slice ${edit.slice}, ${what}); no task opened.`;
+}
+
+/**
+ * Files a request as createRequest does, except a task whose brief names a plan edit
+ * READPLAN's plan already holds: nothing is filed, and `held` is the line saying so.
+ */
+export function fileRequest(
+  dir: string,
+  opts: Parameters<typeof createRequest>[1],
+  readPlan?: PlanReader,
+): { request: SessionRequest } | { held: string } {
+  if (opts.role === "task" && opts.brief && readPlan) {
+    const held = heldEditLine(readFileSync(opts.brief, "utf8"), readPlan);
+    if (held) return { held };
+  }
+  return { request: createRequest(dir, opts) };
+}
+
+/** Reads a topic's plan through the project's config (plan-home.mjs planText: the store's current copy for a store topic); null on any failure. */
+async function configPlanReader(): Promise<PlanReader> {
+  try {
+    const { loadConfig } = await import("../config.mjs");
+    const { planText } = await import("../../backlog/plan-home.mjs");
+    const { config } = loadConfig();
+    const main = process.env.RISA_MAIN || process.cwd();
+    return (topic) => {
+      try {
+        return planText(config, main, topic, "plan");
+      } catch {
+        // fallback: a plan that can't be read (no store, no copy) files the task as before
+        return null;
+      }
+    };
+  } catch {
+    // fallback: no config that loads, so no plan to check: the task is filed as before
+    return () => null;
   }
 }
 
@@ -733,7 +848,16 @@ async function cli(argv: string[]) {
   }
   const role = kind === "backlog" ? null : kind;
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
-  const r = createRequest(dir, { name, role, brief, model, from: callerName(process.env.RISA_SESSIONS_DIR) });
+  const filed = fileRequest(
+    dir,
+    { name, role, brief, model, from: callerName(process.env.RISA_SESSIONS_DIR) },
+    role === "task" ? await configPlanReader() : undefined,
+  );
+  if ("held" in filed) {
+    console.log(filed.held);
+    return;
+  }
+  const r = filed.request;
   console.log(r.id);
   console.error(
     `Requested \`${r.remote}\`: the dispatcher's next tick opens it and posts the outcome (${toolCmd.prd} notices).`,
