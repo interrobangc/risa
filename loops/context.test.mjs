@@ -33,6 +33,7 @@ import {
   consoleSig,
   createMessage,
   listMessages,
+  markDone,
   MessageError,
   parseQueue,
   renderQueue,
@@ -42,7 +43,7 @@ import { toolCmd } from "./config.mjs";
 import { handOffLine } from "./account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "./flavor.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { spawnGroup, tempDir } from "./test-temp.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 
@@ -1463,14 +1464,45 @@ describe("the hook's console messages for a session's own mailbox", () => {
     expect(() => parseQueue(renderQueue([{ ...queued, session: 7 }]))).toThrow(MessageError);
   });
 
-  it("gives prd-alpha a signed message as the user's word once, stamped delivered and done", () => {
+  it("gives prd-alpha a signed message as the user's word once, stamped delivered, done only by --done", () => {
     send("prd-alpha", "Pause the fictional rollout");
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, user: ["m1"] });
-    expect(fileOf("prd-alpha", "m1")).toMatchObject({
-      deliveredAt: expect.any(String),
-      doneAt: expect.any(String),
-    });
+    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: expect.any(String), doneAt: null });
     expect(as("prd-alpha").stdout).toBe("");
+    // RISA-2493: the brief's `messages --done <id>` (markDone) is what closes it.
+    markDone(sessionMailbox(main, "prd-alpha", {}), "m1");
+    expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
+  });
+
+  it("leaves own-mailbox mail to a messages --wait running under the session (RISA-2493)", async () => {
+    // The session's process is this test's; its wait a child running a message.mjs's `messages --wait`.
+    const bin = join(main, "fake", "loops");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "message.mjs"), `console.log("ready"); setInterval(() => {}, 1000);\n`);
+    writeFileSync(
+      join(records, "prd-alpha.json"),
+      JSON.stringify({ pid: process.pid, kind: "prd", started: new Date().toISOString() }),
+    );
+    send("prd-alpha", "Pause the fictional rollout");
+    const env = { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: "prd-alpha", RISA_CONSOLE_DIR: keys };
+    const at = (extra = {}) =>
+      turn({ transcript_path: transcript }, { ...env, RISA_SESSION_PID: String(process.pid), ...extra });
+    const wait = spawnGroup(
+      process.execPath,
+      [join(bin, "message.mjs"), "messages", "--wait", "--main", main],
+      {
+        limit: 60,
+      },
+    );
+    await new Promise((resolve) => wait.stdout.once("data", resolve));
+    const held = at();
+    expect(held.toldMail).toBeNull();
+    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: null, doneAt: null });
+    // Its wait gone, the hook delivers it, not done.
+    wait.stopGroup();
+    await new Promise((resolve) => wait.once("exit", resolve));
+    expect(at().toldMail).toEqual({ ...NO_MAIL, user: ["m1"] });
+    expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: expect.any(String), doneAt: null });
   });
 
   it("marks an unsigned message an unverified claim", () => {
@@ -1482,7 +1514,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
     for (const name of ["plan-alpha", "slice-alpha-2"]) {
       send(name, `Hello ${name}`);
       expect(told(name)).toEqual({ ...NO_MAIL, user: ["m1"] });
-      expect(fileOf(name, "m1").doneAt).toEqual(expect.any(String));
+      expect(fileOf(name, "m1").deliveredAt).toEqual(expect.any(String));
       expect(as(name).stdout).toBe("");
     }
   });
@@ -1509,7 +1541,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
   it("gives backlog-2 a console message in its own mailbox", () => {
     send("backlog-2", "Triage the fictional queue");
     expect(told("backlog-2")).toEqual({ ...NO_MAIL, user: ["m1"] });
-    expect(listMessages(sessionMailbox(main, "backlog-2", {}))).toEqual([]);
+    expect(fileOf("backlog-2", "m1").deliveredAt).toEqual(expect.any(String));
   });
 
   it("gives three at most and says more come at the next calls", () => {
@@ -1537,7 +1569,7 @@ describe("the hook's console messages for a session's own mailbox", () => {
       session: "prd-alpha",
     });
     expect(told("prd-alpha")).toEqual({ ...NO_MAIL, peers: ["m1"] });
-    expect(fileOf("prd-alpha", "m1").doneAt).toEqual(expect.any(String));
+    expect(fileOf("prd-alpha", "m1").deliveredAt).toEqual(expect.any(String));
   });
 
   it("says a peer message's signature was checked once pickup files it verified", () => {
