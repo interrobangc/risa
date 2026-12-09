@@ -10,7 +10,8 @@
 # paused and why, or stopped; its last log entry), the recorded sessions (managed
 # or by hand), the open asks, the workers (status-extra.mjs: every lease, prd
 # command and slice agent with its age, usual time and state), the usage limits (usage.mjs) and the live notices. (status, and status-watch)
-# With --short, only the counts, the holds, the dispatcher's line and what's stuck (below).
+# With --short, only the counts, the holds, the dispatcher's line and what's stuck (below);
+# with --json, the live sessions and workers as one JSON object.
 # Its own slow steps (each worktree's git status and stackReady hook, the testDb hook,
 # lease.sh holders, the load gate and df) are bounded as status-extra.mjs's parts are:
 # one still running at RISA_STATUS_BOUND seconds (15 by default) is killed and prints
@@ -75,6 +76,13 @@ held_prds() {
       console.log(`  ${rows.length > 1 ? `${reason}, ${rows.length}: ${rows.map((r) => r.topic).join(", ")}` : cut(line(rows[0]))}`);
   ' 2>/dev/null
 }
+
+# --json (RISA-2904): one JSON object, the live sessions (kind, topic, slice, context)
+# and the workers (status-extra.mjs --json). Nothing else.
+if [[ ${1:-} == --json ]]; then
+  RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
+    exec node "$(dirname "$0")/status-extra.mjs" --json
+fi
 
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
 # sessions live), the holds, the dispatcher's one line and anything stuck or dead
