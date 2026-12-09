@@ -61,29 +61,44 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
-import { parse } from "../backlog/format.mjs";
+import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
+import { parse } from "../../backlog/format.mjs";
 import {
   goBetweenLive,
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
-} from "./asks.mjs";
-import { backlogIds, loadConfig, storeNameOf } from "./config.mjs";
-import { coordinatorLiveIn } from "./coordinator-live.mjs";
-import { DISPATCH_SESSION } from "./dispatch/dispatch-pick.mjs";
-import { START_GRACE_MS } from "./dispatch/keep-alive.mjs";
-import { compareVersions, versionParts } from "./link-check.mjs";
-import { pinRequestName } from "./landing/pin-bump.ts";
-import { createMessage, ownMailbox } from "./messages.mjs";
-import { itemsBetween } from "./landing/releases.ts";
+} from "../asks.mjs";
+import { backlogIds, loadConfig, storeNameOf } from "../config.mjs";
+import { coordinatorLiveIn } from "../coordinator-live.mjs";
+import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
+import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
+import { compareVersions, versionParts } from "../link-check.mjs";
+import { pinRequestName } from "./pin-bump.ts";
+import { createMessage, ownMailbox } from "../messages.mjs";
+import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
   sessionNameOf,
-} from "./sessions/session-requests.ts";
-import { sessionsDirOf } from "./sessions.mjs";
-import { signalReport } from "./signal.mjs";
+} from "../sessions/session-requests.ts";
+import { sessionsDirOf } from "../sessions.mjs";
+import { signalReport } from "../signal.mjs";
+
+/** A git runner: the args, its stdout. */
+export type Git = (args: string[]) => string;
+/** A change to the dispatcher's state. */
+type StateFn = (s: Record<string, any>) => void;
+/** A backlog item as the proposal reads it. */
+type BacklogItem = { id: string; type?: string; title?: string; notify?: string };
+/** What a step reads of the tick: the state, the session records, the time. */
+type StepFacts = {
+  state: Record<string, any>;
+  records?: { name: string; record: Record<string, any>; live: boolean }[];
+  facts: { now: number };
+};
+/** The coordinator's message: its store id, text and time. */
+type ShipMessage = { storeId: string; text: string; now: number };
 
 /** The proposal's asks topic. */
 export const TAG_TOPIC = "risa-tag";
@@ -99,12 +114,11 @@ export const MAX_REFILES = 2;
 /**
  * The version after LASTTAG: its next patch, or, when BREAKING, its next minor below 1.0 and
  * its next major from 1.0. Throws on a tag that isn't a version.
- * @param {string} lastTag @param {boolean} breaking @returns {string}
  */
-export function nextVersion(lastTag, breaking) {
+export function nextVersion(lastTag: string, breaking: boolean): string {
   const parts = versionParts(lastTag);
   if (!parts) throw new Error(`not a version: ${lastTag}`);
-  const [major, minor, patch] = /** @type {number[]} */ (parts.slice(0, 3));
+  const [major, minor, patch] = parts.slice(0, 3) as number[];
   if (!breaking) return `${major}.${minor}.${patch + 1}`;
   return major >= 1 ? `${major + 1}.0.0` : `${major}.${minor + 1}.0`;
 }
@@ -112,9 +126,8 @@ export function nextVersion(lastTag, breaking) {
 /**
  * Whether any of MESSAGES (whole commit messages, subject first) is breaking: a
  * `<type>(<scope>)!:` subject, or a `BREAKING CHANGE:` line in its body.
- * @param {string[]} messages
  */
-export const breakingSince = (messages) =>
+export const breakingSince = (messages: string[]) =>
   messages.some((m) => {
     const [subject = "", ...body] = m.split("\n");
     return (
@@ -122,13 +135,22 @@ export const breakingSince = (messages) =>
     );
   });
 
-/**
- * Whether the proposal is due, and what it proposes. Pure.
- * @param {{ fixes: { id: string, title?: string, at: number }[], lastTag: string | null,
- *   breaking: boolean, open: boolean, notYet?: string[] | null, now: number }} facts
- * @returns {{ version: string, ids: string[], breaking: boolean } | null}
- */
-export function proposalDue({ fixes, lastTag, breaking, open, notYet, now }) {
+/** Whether the proposal is due, and what it proposes. Pure. */
+export function proposalDue({
+  fixes,
+  lastTag,
+  breaking,
+  open,
+  notYet,
+  now,
+}: {
+  fixes: { id: string; title?: string; at: number }[];
+  lastTag: string | null;
+  breaking: boolean;
+  open: boolean;
+  notYet?: string[] | null;
+  now: number;
+}): { version: string; ids: string[]; breaking: boolean } | null {
   if (open || !lastTag || !fixes.length) return null;
   const seen = new Set(notYet ?? []);
   if (fixes.every((f) => seen.has(f.id))) return null;
@@ -137,10 +159,20 @@ export function proposalDue({ fixes, lastTag, breaking, open, notYet, now }) {
   return { version: nextVersion(lastTag, breaking), ids: fixes.map((f) => f.id), breaking };
 }
 
-/** The question's text. @param {{ version: string, lastTag: string, breaking: boolean, fixes: { id: string, title?: string }[] }} a */
-export function proposalText({ version, lastTag, breaking, fixes }) {
+/** The question's text. */
+export function proposalText({
+  version,
+  lastTag,
+  breaking,
+  fixes,
+}: {
+  version: string;
+  lastTag: string;
+  breaking: boolean;
+  fixes: { id: string; title?: string }[];
+}) {
   const list = fixes.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
-  const major = (versionParts(lastTag)?.[0] ?? 0) >= 1;
+  const major = ((versionParts(lastTag)?.[0] as number | undefined) ?? 0) >= 1;
   const why = !breaking
     ? `a patch: nothing since ${lastTag} is breaking`
     : `a ${major ? "major" : "minor"}: a commit since ${lastTag} is breaking`;
@@ -148,7 +180,7 @@ export function proposalText({ version, lastTag, breaking, fixes }) {
 }
 
 /** Whether ENV's project config is Risa's own (`tool.self`); false when it can't be read. */
-export function tagHere(/** @type {NodeJS.ProcessEnv} */ env = process.env) {
+export function tagHere(env: NodeJS.ProcessEnv = process.env) {
   try {
     return loadConfig({ env }).config.tool?.self === true;
   } catch {
@@ -156,12 +188,8 @@ export function tagHere(/** @type {NodeJS.ProcessEnv} */ env = process.env) {
   }
 }
 
-/**
- * The project's backlog items, the archive's too, as `risa ship` reads them.
- * @param {Record<string, any>} config @param {string} main
- * @returns {{ id: string, type?: string, title?: string, notify?: string }[]}
- */
-export function backlogItems(config, main) {
+/** The project's backlog items, the archive's too, as `risa ship` reads them. */
+export function backlogItems(config: Record<string, any>, main: string): BacklogItem[] {
   return [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
     t === null ? [] : parse(t, { lenient: true }).items,
   );
@@ -170,10 +198,9 @@ export function backlogItems(config, main) {
 /**
  * Re-reads the dispatcher's state FILE, applies FN and writes it atomically, as
  * dispatch.mjs updateState does (not imported: dispatch.mjs imports this module).
- * @param {string} file @param {(s: Record<string, any>) => void} fn
  */
-function updateStateFile(file, fn) {
-  let s = {};
+function updateStateFile(file: string, fn: StateFn) {
+  let s: Record<string, any> = {};
   try {
     s = JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -186,11 +213,8 @@ function updateStateFile(file, fn) {
   renameSync(tmp, file);
 }
 
-/**
- * The newest `v*` tag merged into REF, or null.
- * @param {(args: string[]) => string} git @param {string} ref
- */
-export function newestTag(git, ref) {
+/** The newest `v*` tag merged into REF, or null. */
+export function newestTag(git: Git, ref: string) {
   const tags = git(["tag", "--list", "v*", "--merged", ref])
     .split("\n")
     .map((t) => t.trim())
@@ -201,13 +225,16 @@ export function newestTag(git, ref) {
 /**
  * Each id's landing time (ms): the newest first-parent commit on REF since TAG naming it;
  * failing that, the newest commit naming it.
- * @param {(args: string[]) => string} git @param {string} tag @param {string} ref
- * @param {string[]} wanted @param {ReturnType<typeof backlogIds>} ids
  */
-export function landedAt(git, tag, ref, wanted, ids) {
+export function landedAt(
+  git: Git,
+  tag: string,
+  ref: string,
+  wanted: string[],
+  ids: ReturnType<typeof backlogIds>,
+) {
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
-  /** @type {Map<string, number>} */
-  const at = new Map();
+  const at = new Map<string, number>();
   for (const firstParent of [true, false]) {
     const log = git([
       "log",
@@ -233,23 +260,29 @@ export function landedAt(git, tag, ref, wanted, ids) {
 /**
  * The dispatcher's tag proposal step (see the header). Run it only in Risa's own checkout,
  * where the home gate lets work start, with the work switch on, never on a dry run.
- * @param {{ main: string, asks: string, state: string }} p
- * @param {{ state: Record<string, any>, records?: { name: string, record: Record<string, any>, live: boolean }[],
- *   facts: { now: number } }} g
- * @param {{ env?: NodeJS.ProcessEnv, out: (l: string) => void, git?: (args: string[]) => string,
- *   now?: number, ref?: string, config?: Record<string, any>,
- *   items?: () => { id: string, type?: string, title?: string, notify?: string }[],
- *   sessions?: { name: string, kind?: string, live: boolean }[],
- *   createAsk?: typeof createAskDefault,
- *   update?: (fn: (s: Record<string, any>) => void) => void }} opts
  */
-export function tagStep(p, g, opts) {
+export function tagStep(
+  p: { main: string; asks: string; state: string },
+  g: StepFacts,
+  opts: {
+    env?: NodeJS.ProcessEnv;
+    out: (l: string) => void;
+    git?: Git;
+    now?: number;
+    ref?: string;
+    config?: Record<string, any>;
+    items?: () => BacklogItem[];
+    sessions?: { name: string; kind?: string; live: boolean }[];
+    createAsk?: typeof createAskDefault;
+    update?: (fn: StateFn) => void;
+  },
+) {
   const {
     env = process.env,
     out,
     ref = "main",
     createAsk = createAskDefault,
-    update = (/** @type {(s: Record<string, any>) => void} */ fn) => updateStateFile(p.state, fn),
+    update = (fn: StateFn) => updateStateFile(p.state, fn),
   } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
@@ -257,7 +290,7 @@ export function tagStep(p, g, opts) {
   try {
     const git =
       opts.git ??
-      ((/** @type {string[]} */ args) =>
+      ((args: string[]) =>
         execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
     const lastTag = newestTag(git, ref);
     if (!lastTag) return;
@@ -315,16 +348,14 @@ export function tagStep(p, g, opts) {
 }
 
 /** The ship request's name for VERSION: `ship-v0-1-1` (pinRequestName's form). */
-export const shipRequestName = (/** @type {string} */ version) =>
-  pinRequestName(version).replace(/^pin-/, "ship-");
+export const shipRequestName = (version: string) => pinRequestName(version).replace(/^pin-/, "ship-");
 
 /**
  * The brief of the ship task a "Tag v<VERSION>" answer opens, for the fixes IDS, the yes
  * given at ANSWERED (ISO). Its directive sits under `## From the user`: the task prompt reads
  * only that heading's lines as the user's word, the rest as context.
- * @param {string} version @param {string[]} ids @param {string | null} [answered]
  */
-export function shipBrief(version, ids, answered = null) {
+export function shipBrief(version: string, ids: string[], answered: string | null = null) {
   const day = answered ? String(answered).slice(0, 10) : null;
   return [
     `# Ship Risa v${version}`,
@@ -355,21 +386,22 @@ export function shipBrief(version, ids, answered = null) {
 }
 
 /** The ship brief's file for VERSION, kept beside the dispatcher's state FILE until the ship clears. */
-export const shipBriefFile = (/** @type {string} */ state, /** @type {string} */ version) =>
+export const shipBriefFile = (state: string, version: string) =>
   join(dirname(state), `.${shipRequestName(version)}-brief.md`);
 
 /**
  * The coordinator's message's store id: one per version, proposal and route, so a repeat posts
  * once and a later proposal's yes for the same version posts afresh (the mailbox dedups a store
- * id against its done messages too). @param {string} version @param {string} proposal @param {number} refiles
+ * id against its done messages too).
  */
-export const shipStoreId = (version, proposal, refiles) => `ship-v${version}-${proposal}-${refiles}`;
+export const shipStoreId = (version: string, proposal: string, refiles: number) =>
+  `ship-v${version}-${proposal}-${refiles}`;
 
 /**
  * The message asking the coordinator to open the ship task: the user's yes quoted, the
- * exact request line. @param {string} version @param {string} brief @param {string | null} answered
+ * exact request line.
  */
-export function shipMessage(version, brief, answered) {
+export function shipMessage(version: string, brief: string, answered: string | null) {
   const day = answered ? ` (${String(answered).slice(0, 10)})` : "";
   return (
     `The user answered the tag proposal${day}: "Tag v${version}". Open the ship task, ` +
@@ -377,8 +409,8 @@ export function shipMessage(version, brief, answered) {
   );
 }
 
-/** Whether a `v*` tag at or above VERSION exists. @param {(args: string[]) => string} git @param {string} version */
-function tagged(git, version) {
+/** Whether a `v*` tag at or above VERSION exists. */
+function tagged(git: Git, version: string) {
   const newest = git(["tag", "--list", "v*"])
     .split("\n")
     .map((t) => t.trim())
@@ -388,21 +420,26 @@ function tagged(git, version) {
   return !!newest && compareVersions(newest, `v${version}`) >= 0;
 }
 
-/**
- * The dispatcher's answer step (see the header). Run it beside tagStep, under its conditions.
- * @param {{ main: string, asks: string, state: string, requests: string, sessions?: string }} p
- * @param {{ state: Record<string, any>, records?: { name: string, record: Record<string, any>, live: boolean }[],
- *   facts: { now: number } }} g
- * @param {{ env?: NodeJS.ProcessEnv, out: (l: string) => void, git?: (args: string[]) => string,
- *   now?: number, sessions?: { name: string, live: boolean }[],
- *   getAsk?: typeof getAskDefault, dismissAsk?: typeof dismissAskDefault,
- *   createRequest?: typeof createRequestDefault, readRequests?: typeof readRequestsDefault,
- *   coordinatorLive?: () => boolean,
- *   message?: (m: { storeId: string, text: string, now: number }) => unknown,
- *   signal?: typeof signalReport,
- *   update?: (fn: (s: Record<string, any>) => void) => void }} opts
- */
-export function answerStep(p, g, opts) {
+/** The dispatcher's answer step (see the header). Run it beside tagStep, under its conditions. */
+export function answerStep(
+  p: { main: string; asks: string; state: string; requests: string; sessions?: string },
+  g: StepFacts,
+  opts: {
+    env?: NodeJS.ProcessEnv;
+    out: (l: string) => void;
+    git?: Git;
+    now?: number;
+    sessions?: { name: string; live: boolean }[];
+    getAsk?: typeof getAskDefault;
+    dismissAsk?: typeof dismissAskDefault;
+    createRequest?: typeof createRequestDefault;
+    readRequests?: typeof readRequestsDefault;
+    coordinatorLive?: () => boolean;
+    message?: (m: ShipMessage) => unknown;
+    signal?: typeof signalReport;
+    update?: (fn: StateFn) => void;
+  },
+) {
   const {
     env = process.env,
     out,
@@ -411,14 +448,14 @@ export function answerStep(p, g, opts) {
     createRequest = createRequestDefault,
     readRequests = readRequestsDefault,
     signal = signalReport,
-    update = (/** @type {(s: Record<string, any>) => void} */ fn) => updateStateFile(p.state, fn),
+    update = (fn: StateFn) => updateStateFile(p.state, fn),
   } = opts;
   const now = opts.now ?? g.facts.now;
   const coordinatorLive =
     opts.coordinatorLive ?? (() => coordinatorLiveIn(p.sessions ?? sessionsDirOf(p.main), now));
   const message =
     opts.message ??
-    ((/** @type {{ storeId: string, text: string, now: number }} */ m) => {
+    ((m: ShipMessage) => {
       const project = storeNameOf(loadConfig({ env }).config);
       const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
       return createMessage(ownMailbox(p.main, env), {
@@ -431,28 +468,31 @@ export function answerStep(p, g, opts) {
   if (!prior?.ask && !prior?.ship) return;
   const git =
     opts.git ??
-    ((/** @type {string[]} */ args) =>
+    ((args: string[]) =>
       execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
-  /** Keeps only the "Not yet" ids (and EXTRA) in the proposal's state. @param {Record<string, any>} extra */
-  const keep = (extra) =>
+  /** Keeps only the "Not yet" ids (and EXTRA) in the proposal's state. */
+  const keep = (extra: Record<string, any>) =>
     update((s) => {
       const notYet = s.tagProposal?.notYet;
       s.tagProposal = { ...(notYet ? { notYet } : {}), ...extra };
       if (!Object.keys(s.tagProposal).length) delete s.tagProposal;
     });
-  /** Clears the ship (and its brief file). @param {string} version */
-  const clear = (version) => {
+  /** Clears the ship (and its brief file). */
+  const clear = (version: string) => {
     keep({});
     rmSync(shipBriefFile(p.state, version), { force: true });
   };
   /**
    * Routes the ship task by the coordinator's liveness now: a message for it to open the task,
    * or the task's request filed here. Null (one line said) when refused.
-   * @param {string} version @param {string} proposal @param {string[]} ids @param {string | null} answered
-   * @param {number} refiles
-   * @returns {{ via: "coordinator" | "request", brief: string, request: string | null } | null}
    */
-  const route = (version, proposal, ids, answered, refiles) => {
+  const route = (
+    version: string,
+    proposal: string,
+    ids: string[],
+    answered: string | null,
+    refiles: number,
+  ): { via: "coordinator" | "request"; brief: string; request: string | null } | null => {
     const brief = shipBriefFile(p.state, version);
     try {
       mkdirSync(dirname(brief), { recursive: true });
@@ -484,10 +524,10 @@ export function answerStep(p, g, opts) {
       return null;
     }
   };
-  const routed = (/** @type {{ via: string, request: string | null }} */ r) =>
+  const routed = (r: { via: string; request: string | null }) =>
     r.via === "coordinator" ? "the coordinator asked to open it" : `request ${r.request} filed`;
-  /** Whether the ship task is in hand: its session live, a request for it pending or just opened. @param {string} version */
-  const inHand = (version) => {
+  /** Whether the ship task is in hand: its session live, a request for it pending or just opened. */
+  const inHand = (version: string) => {
     const name = shipRequestName(version);
     const reqs = readRequests(p.requests).filter((r) => r.name === name);
     if (reqs.some((r) => r.state === "pending")) return true;

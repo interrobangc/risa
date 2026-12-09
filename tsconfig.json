@@ -88,7 +88,6 @@
     "loops/skeptics.mjs",
     "loops/slice-fields.mjs",
     "loops/status-extra.mjs",
-    "loops/tag-proposal.mjs",
     "loops/test-limits.mjs",
     "loops/test-progress.mjs",
     "loops/test-temp.mjs",

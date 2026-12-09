@@ -1,13 +1,13 @@
-// The tag proposal (tag-proposal.mjs): the version, the breaking rule, when it is due, and the
+// The tag proposal (tag-proposal.ts): the version, the breaking rule, when it is due, and the
 // step against a throwaway git repo, a temp asks folder and fictional items.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerAsk, getAsk } from "./asks.mjs";
-import { gitInit } from "./git-init.mjs";
-import { createMessage, listMessages, markDone } from "./messages.mjs";
-import { createRequest, readRequests, settleRequest } from "./sessions/session-requests.ts";
+import { answerAsk, getAsk } from "../asks.mjs";
+import { gitInit } from "../git-init.mjs";
+import { createMessage, listMessages, markDone } from "../messages.mjs";
+import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
 import {
   answerStep,
   breakingSince,
@@ -15,8 +15,8 @@ import {
   proposalDue,
   shipBriefFile,
   tagStep,
-} from "./tag-proposal.mjs";
-import { testTempDir } from "./test-temp.mjs";
+} from "./tag-proposal.ts";
+import { testTempDir } from "../test-temp.mjs";
 
 const HOUR = 3_600_000;
 const T0 = 1_900_000_000_000; // a fictional "now", in ms
