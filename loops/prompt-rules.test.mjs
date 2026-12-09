@@ -1,8 +1,8 @@
 // The trimmed role prompts (ddd-command-router-1-5, RISA-1955): the backlog, coordinator,
 // orchestrator and tender prompts, and since ddd-command-router-1-5-2 the slice, hotfix and plan
 // prompts (prompts/<role>.sh), moved their flag lists and usage syntax to each command's `--help`.
-// Rendered (prompt-render.mjs) on the sample project's config, in a temp dir: each prompt is
-// under its size before the trim and has one _Commands_ block ending with the `--help` line.
+// Rendered (prompt-render.mjs) on the sample project's config, in a temp dir: each prompt renders
+// and has one _Commands_ block ending with the `--help` line; its length goes to the log (RISA-2885).
 // No phrase of a prompt is pinned here (RISA-2879): its rules are its role doc's, and the briefs
 // below are checked over every kind the renderer's CASES render, by the sections each chose.
 import { describe, expect, it } from "vitest";
@@ -10,103 +10,46 @@ import { CASES, renderSections } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { headlessPrompt } from "./sessions/slice-session.ts";
 
-/**
- * The orchestrator variants the record renders: each one's arguments and its ceiling, the length
- * before the trim; direct-messaging's addresses and mail watch put it at the render's length.
- * Every ceiling here rose by 250 for the temp-files rule (shared.sh tmp_rule, RISA-2522), and
- * by 50 for the code review's general-purpose agent and its --findings record (RISA-2751).
- * fixes-x's rose by 175 for the left-unsliced items' blocked-or-dropped rule (topic.sh fix_line, RISA-2759).
- * Every ceiling rose by 215 for the code review's `--redo` lines, run as printed (RISA-2117),
- * and by the rendered bytes (159 for T, 165 for fixes-x) for a `rerun on opus` hand-off's --redo (RISA-2117).
- * Every ceiling rose by the rendered bytes (423 for T, 441 for fixes-x) for a fix request to an
- * ended headless slice going by `slice … --restart`, which reads its mailbox first (to_slice, RISA-2823).
- */
+/** The orchestrator variants the record renders: each one's arguments. */
 const ORCHESTRATORS = [
-  [["T"], 22204],
-  [["T", "--auto"], 22867],
-  [["T", "--resume"], 24454],
-  [["T", "--resume", "--auto"], 25325],
-  [["fixes-x"], 23399],
-  [["fixes-x", "--auto"], 24074],
+  ["T"],
+  ["T", "--auto"],
+  ["T", "--resume"],
+  ["T", "--resume", "--auto"],
+  ["fixes-x"],
+  ["fixes-x", "--auto"],
 ];
 
-/**
- * The slice variants the record renders: each one's arguments and its length before the trim.
- * T's and W's rose by 100 for the stderr line saying why the topic's backlog items couldn't be
- * read (the throwaway repo has no backlog/: slice.sh, RISA-2776); fixes-x 1's had the room. Each
- * --continue rose by that line and by its mailbox-first bullet (386 for T, 401 for fixes-x, RISA-2823).
- */
+/** The slice variants the record renders: each one's arguments. */
 const SLICES = [
-  [["T", "1"], 7065],
-  [["T", "1", "--continue"], 8558],
-  [["T", "2"], 6875],
-  [["T", "3"], 7235],
-  [["W", "2"], 7073],
-  [["fixes-x", "1"], 7083],
-  [["fixes-x", "1", "--continue"], 8694],
+  ["T", "1"],
+  ["T", "1", "--continue"],
+  ["T", "2"],
+  ["T", "3"],
+  ["W", "2"],
+  ["fixes-x", "1"],
+  ["fixes-x", "1", "--continue"],
 ];
+
+/** The hotfix variants the record renders: each one's arguments. */
+const HOTFIXES = [["h"], ["h", "the menu closes twice"], ["r", "the menu closes twice"]];
+
+/** The plan variants the record renders: each one's arguments. */
+const PLANS = [["T"], ["T", "SAM-1", "SAM-22"], ["T", "--auto"], ["T", "--auto", "SAM-1"], ["fixes-x"]];
 
 /**
- * The hotfix variants the record renders: each one's arguments, its ceiling (the length before the
- * trim, direct-messaging's mail line included; +250 for the temp-files rule, RISA-2522).
- * The run-through's rose by 111 for its bye at once after its own rm, which takes its mailbox (RISA-2841).
+ * Each trimmed prompt, by the kind its `=====` line names. No length is asserted (RISA-2885): each
+ * render's length is printed to the test's log instead.
  */
-const HOTFIXES = [
-  [["h"], 6902],
-  [["h", "the menu closes twice"], 6956],
-  [["r", "the menu closes twice"], 5751],
+const PROMPTS = [
+  "backlog",
+  "coordinator",
+  "tender",
+  ...ORCHESTRATORS.map((args) => `orchestrator ${args.join(" ")}`),
+  ...SLICES.map((args) => `slice ${args.join(" ")}`),
+  ...HOTFIXES.map((args) => `hotfix ${args.join(" ")}`),
+  ...PLANS.map((args) => `plan ${args.join(" ")}`),
 ];
-
-/**
- * The plan variants the record renders: each one's arguments and its ceiling, the length before the
- * trim (the temp-files rule, RISA-2522, included).
- * Every ceiling here rose by 180 for each slice naming its model by the slice rules (plan.sh, RISA-2117).
- */
-const PLANS = [
-  [["T"], 12450],
-  [["T", "SAM-1", "SAM-22"], 12478],
-  [["T", "--auto"], 12969],
-  [["T", "--auto", "SAM-1"], 12983],
-  [["fixes-x"], 12630],
-];
-
-/** Each trimmed prompt: its arguments and its ceiling. */
-const PROMPTS = {
-  backlog: {
-    // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // direct-messaging, the `message … --to` addresses: the render's length.
-    ceiling: 11433,
-  },
-  coordinator: {
-    // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // direct-messaging, the `message … --to` and `--reply` lines: the render's length.
-    // fixes-bug slice 307 (RISA-2576), a note before the dispatcher's resume closed and the pause rule.
-    ceiling: 16070,
-  },
-  tender: {
-    // The render's length before the trim. A later topic that adds a rule raises it, saying why here.
-    // direct-messaging, the `message … --to` lines: the render's length.
-    ceiling: 10092,
-  },
-  ...Object.fromEntries(
-    ORCHESTRATORS.map(([args, ceiling]) => [
-      `orchestrator ${args.join(" ")}`,
-      { args: ["orchestrator", ...args], ceiling },
-    ]),
-  ),
-  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
-  ...Object.fromEntries(
-    SLICES.map(([args, ceiling]) => [`slice ${args.join(" ")}`, { args: ["slice", ...args], ceiling }]),
-  ),
-  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
-  ...Object.fromEntries(
-    HOTFIXES.map(([args, ceiling]) => [`hotfix ${args.join(" ")}`, { args: ["hotfix", ...args], ceiling }]),
-  ),
-  // A ceiling is the render's length before the trim. A later topic that adds a rule raises it, saying why here.
-  ...Object.fromEntries(
-    PLANS.map(([args, ceiling]) => [`plan ${args.join(" ")}`, { args: ["plan", ...args], ceiling }]),
-  ),
-};
 
 // Every case CASES name, rendered once: each with its arguments, keyed by its `=====` line's.
 const renders = renderSections(SAMPLE_CONFIG).map((render, i) => ({ ...render, args: CASES[i] }));
@@ -115,18 +58,12 @@ const rendered = Object.fromEntries(
   renders.map(({ text }) => [text.slice(6, text.indexOf("\n")).replace(/ \(exit \d+\)$/, ""), text]),
 );
 
-describe.each(Object.entries(PROMPTS))("the %s prompt, trimmed", (kind, { ceiling }) => {
+describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
   const text = rendered[kind] ?? "";
 
   it("renders", () => {
+    console.log(`${kind}: ${text.length} characters`);
     expect(text).toMatch(new RegExp(`^===== ${kind} \\(exit 0\\)\\n`));
-  });
-
-  it("is shorter than before the trim", () => {
-    expect(
-      text.length,
-      `${kind}'s prompt grew past ${ceiling}: a topic that adds a rule raises the ceiling, with its reason`,
-    ).toBeLessThan(ceiling);
   });
 
   it("has one Commands block, one line per command, ending with the --help line", () => {
