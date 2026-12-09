@@ -123,6 +123,7 @@
   "loops/landed.mjs": 5,
   "loops/landing/codex-credits.ts": 2,
   "loops/landing/land-quarantine.ts": 1,
+  "loops/landing/land-queue-cli.ts": 1,
   "loops/landing/land-queue-file.ts": 1,
   "loops/landing/land-queue-wait.ts": 1,
   "loops/landing/land-retry.ts": 3,
