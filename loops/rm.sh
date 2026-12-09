@@ -475,7 +475,7 @@ fi
 # prints what it stopped; a failure prints one line and never stops the removal.
 stop_waits() {
   local said
-  if said=$(cd "$main" && node "$loops_lib_dir/job.mjs" watch "$@" 2>&1); then
+  if said=$(cd "$main" && node "$loops_lib_dir/dispatch/job.mjs" watch "$@" 2>&1); then
     [[ -z $said ]] || printf '%s\n' "$said"
   else
     echo "rm: couldn't stop $name's waits ($(tail -n1 <<<"$said"))" >&2

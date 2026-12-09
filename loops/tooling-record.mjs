@@ -1,5 +1,5 @@
 // tooling-record.mjs: a tooling run's record, by the tree it ran on (RISA-2374,
-// RISA-2426). A job (`risa job run`, job.mjs) whose command is the project's tooling
+// RISA-2426). A job (`risa job run`, dispatch/job.mjs) whose command is the project's tooling
 // tests (commands.toolingTests, else its check, as land.sh's tier-none tooling gate
 // picks it) writes, as it ends, one line to its worktree's git dir
 // (`<name>-tooling-run`, lib.sh's tooling_record_file): `<tree> <state> <command>`.

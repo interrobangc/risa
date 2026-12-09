@@ -62,7 +62,7 @@ import { branchKind, readData, usualTime } from "./metrics.mjs";
 import { pendingPart } from "./sessions/session-requests.ts";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { linkPart } from "./link-check.mjs";
-import { jobState, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { jobState, readRecords as readJobs, runnerAlive } from "./dispatch/job.mjs";
 import { live as liveWait } from "./dispatch/job-watch.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -544,7 +544,7 @@ export function sessionRows(sessionsDir, { now = Date.now() } = {}) {
 
 /**
  * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
- * reads one's state, job.mjs jobState): id, condition, role, age, and "restarting" on
+ * reads one's state, dispatch/job.mjs jobState): id, condition, role, age, and "restarting" on
  * one reading `lost` (the tick is about to re-arm it). "" when none is live.
  * @param {{ records: any[], stateOf: (record: any) => string, now?: number }} input
  */
