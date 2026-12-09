@@ -58,7 +58,7 @@ import { configIn, loadConfig } from "./config.mjs";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./hub-rotate.mjs";
+import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./store/hub-rotate.mjs";
 import { machineName } from "./home.mjs";
 import { isMain } from "./is-main.mjs";
 import { hubEnv } from "./live-backend.mjs";

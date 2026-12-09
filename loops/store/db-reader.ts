@@ -26,7 +26,7 @@ import { isHubHost } from "./db-dump.ts";
 import { appendHba, hbaLines, readerHbaLine, realRun, staleReaderLines } from "./db-setup.ts";
 import { READER, readerStatements } from "./hub-reader.ts";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
-import { findPgTools, socketEnv, urlParts } from "../pg-tools.mjs";
+import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import type { Run, RunResult } from "./db-setup.ts";
 
 /** The reader's URL file, under HOME: read by risa-console on this machine. */

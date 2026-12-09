@@ -5,7 +5,7 @@
 // message text and the result line; see job-watch.ts for the record's fields.
 import { fileURLToPath } from "node:url";
 import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "../job.mjs";
-import { parseAt } from "../job-tick.mjs";
+import { parseAt } from "./job-tick.mjs";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */
 const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));

@@ -1,4 +1,4 @@
-// The staged hub URL and the switch (loops/hub-rotate.mjs, and connect in loops/hub-db.mjs),
+// The staged hub URL and the switch (loops/store/hub-rotate.mjs, and connect in loops/hub-db.mjs),
 // in temp homes, with no database: connect's opener is a stand-in.
 import {
   existsSync,
@@ -15,7 +15,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HubDown, connect } from "./hub-db.mjs";
+import { HubDown, connect } from "../hub-db.mjs";
 import {
   NEXT_URL_FILE,
   fingerprintOf,
@@ -27,9 +27,9 @@ import {
   stagedUrl,
   withPassword,
 } from "./hub-rotate.mjs";
-import { hubEnv } from "./live-backend.mjs";
+import { hubEnv } from "../live-backend.mjs";
 import { urlParts } from "./pg-tools.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 // Fictional: a hub on a made-up tailnet address, and made-up passwords.
 const OLD = "postgres://fleet:old-pass@100.64.9.9:5432/fleet";

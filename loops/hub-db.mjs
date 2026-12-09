@@ -40,7 +40,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promote, sameServer, stagedUrl } from "./hub-rotate.mjs";
+import { promote, sameServer, stagedUrl } from "./store/hub-rotate.mjs";
 
 /** The release's own migration files. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../db/migrations/", import.meta.url));
