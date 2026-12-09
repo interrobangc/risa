@@ -361,7 +361,7 @@ describe("checkAnchors", () => {
     ).toEqual([{ slice: 1, kind: "symbol", path: "tsconfig.json", symbol: "strictContexts" }]);
   });
 
-  it("keeps the where-word guard after 'add to' and reads only a bare '(new)' after a symbol (RISA-3077)", () => {
+  it("keeps the where-word guard after 'add to' and reads only a bare '(new)' after a symbol (RISA-3077, RISA-3090)", () => {
     const files = { "loops/x.mjs": "export function other() {}\n" };
     const misses = (body) => checkAnchors({ planText: plan(body), base: fakeBase(files) }).misses;
     expect(misses("Add to `loops/x.mjs` a branch in `realFn`.")).toEqual([
@@ -371,6 +371,10 @@ describe("checkAnchors", () => {
       { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "fn" },
     ]);
     expect(misses("Add to `loops/x.mjs` `newFn`.")).toEqual([]);
+    expect(misses("Add to `loops/x.mjs` a call to `listMessages`.")).toEqual([]);
+    expect(misses("Add to `loops/x.mjs` a branch inside the `realFn`.")).toEqual([
+      { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "realFn" },
+    ]);
     expect(misses("`loops/x.mjs` `fn` (new) covers it.")).toEqual([]);
   });
 
