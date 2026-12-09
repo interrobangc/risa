@@ -122,7 +122,7 @@ const TYPES = {
   },
 };
 
-/** Whether V has the config's version shape (1.2.3): ship.mjs's version check. */
+/** Whether V has the config's version shape (1.2.3): ship.ts's version check. */
 export const isVersion = (/** @type {unknown} */ v) => TYPES.version.ok(v);
 
 /**
@@ -266,7 +266,7 @@ export const SHAPE = [
   ["hooks.quarantineCheck", "command?"],
   // How to try a landing and what the main checkout needs after one (ready.sh, land.sh).
   ["hooks.landing", "command?"],
-  // A ship's phases, each called with the version (ship.mjs): its checks, its steps, its smoke test, who it tells.
+  // A ship's phases, each called with the version (ship.ts): its checks, its steps, its smoke test, who it tells.
   ["hooks.shipCheck", "command?"],
   ["hooks.ship", "command?"],
   ["hooks.shipSmoke", "command?"],

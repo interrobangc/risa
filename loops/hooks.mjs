@@ -76,7 +76,7 @@ export function runHook(name, args = [], { env = process.env } = {}) {
 
 /**
  * runHook as a promise, for a caller that must know the hook's pid while it runs
- * (ship.mjs's lock). The hook's shell reads one line from stdin before the command
+ * (ship.ts's lock). The hook's shell reads one line from stdin before the command
  * runs; ONSTART gets the pid, then the line is sent.
  * @param {string} name
  * @param {string[]} [args]

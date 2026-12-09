@@ -1,4 +1,4 @@
-// ship-starter.mjs's starterProblem (who starts a ship, self-healing-3 US 12), ship.mjs's
+// ship-starter.ts's starterProblem (who starts a ship, self-healing-3 US 12), ship.ts's
 // lastShip on a throwaway repo's tags, and `prd ship --by coordinator` through prd.sh on a
 // throwaway repo (a machine config listing it alone): fictional items, stub hooks that only
 // log, temp ships, asks and sessions folders, and no hub (no v<version> tag: the record
@@ -17,14 +17,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { backlogIds, loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { itemsBetween } from "./landing/releases.ts";
-import { lastShip } from "./ship.mjs";
-import { starterProblem } from "./ship-starter.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { backlogIds, loadConfig } from "../config.mjs";
+import { FIXTURE_CONFIG, stubHookConfig } from "../config-fixture.mjs";
+import { itemsBetween } from "./releases.ts";
+import { lastShip } from "./ship.ts";
+import { starterProblem } from "./ship-starter.ts";
+import { copyBacklog } from "../test-backlog-files.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RULE = /`--by user`.*`--by coordinator --for <id>`/;
@@ -129,7 +129,7 @@ describe("prd ship --by", () => {
 - prd: fixes-bug
 `;
   const ship = (/** @type {string[]} */ args) =>
-    runGroup("bash", [join(HERE, "prd.sh"), "ship", ...args], {
+    runGroup("bash", [join(HERE, "../prd.sh"), "ship", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
