@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFi
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
-import { runOp } from "../loops/hub-ops.mjs";
+import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
 import { testTempDir } from "../loops/test-temp.mjs";
 import { readHubSchema, ship } from "./ship.mjs";

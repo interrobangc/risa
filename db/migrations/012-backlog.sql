@@ -1,5 +1,5 @@
 -- A project's backlog on the hub (fleet-backlog): its current state only, no history
--- (loops/hub-ops.mjs backlog.*).
+-- (loops/store/hub-ops.mjs backlog.*).
 --
 -- backlog_projects: one row per project. rev is raised by each write, which names the rev it
 -- read; preamble and archive_preamble are the backlog and archive files' text above their

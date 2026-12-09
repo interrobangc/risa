@@ -1,5 +1,5 @@
 // The hub-only record kinds (chore-automation): `releases`, `pin-bump` and `usage-notice`
-// rows in the hub's `records` table (loops/hub-ops.mjs records.put, records.list).
+// rows in the hub's `records` table (loops/store/hub-ops.mjs records.put, records.list).
 //
 // Unlike loops/store/hub-records.mjs, these kinds have no git copy, so no cut-over marker is read:
 // every call goes to the hub. Each goes through viaHub for its one log line and its quiet

@@ -327,7 +327,7 @@ beforeAll(async () => {
   hubUrl = `pglite:${folder}`;
   // The hub child the copy's store spawns, the hub's migrations it reads its schema from, and
   // the packages it loads.
-  copyLoops(main, { roots: ["loops/hub-ops.mjs"] });
+  copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
   cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   if (!existsSync(join(main, "node_modules")))
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));

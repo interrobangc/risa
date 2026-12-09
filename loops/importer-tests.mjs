@@ -9,7 +9,7 @@
 // Past the slice check's cap (cappedImporters, RISA-2416), only a changed module whose
 // own importers pass the cap (test-temp.mjs, which hundreds import) loses them: the
 // rest keep theirs. Dropping them all once their sum passed it left a 35-importer
-// loops/hub-ops.mjs change, beside two smaller ones, with none of its tests.
+// loops/store/hub-ops.mjs change, beside two smaller ones, with none of its tests.
 //
 // A move (RISA-2572): a slice check of a move runs the moved file's own tests and its
 // importers', not every test reaching the files that only point at its new path. A move

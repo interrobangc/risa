@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
+import { OPS } from "../store/hub-ops.mjs";
 import {
   itemsBetween,
   listReleases,

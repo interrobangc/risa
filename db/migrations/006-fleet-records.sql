@@ -1,7 +1,7 @@
 -- The fleet's records and answers on the hub (fleet-state-2-2).
 --
 -- records: latest-wins JSON documents, one row per kind and key, replaced on each write
--- (loops/hub-ops.mjs records.put): kind `digest` keyed by the project, kind `machine` keyed
+-- (loops/store/hub-ops.mjs records.put): kind `digest` keyed by the project, kind `machine` keyed
 -- by the machine. record is the document as its store file holds it; at is the record's own
 -- time.
 create table if not exists records (

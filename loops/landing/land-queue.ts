@@ -1,6 +1,6 @@
 // The landing queue's rules (landing-queue): pure edits on one project's list of entries and
 // a clock, as loops/fleet-claims.mjs is for claims. The hub's landing.edit and landing.list
-// (loops/hub-ops.mjs) lock, load, run them and write what changed; nothing here touches
+// (loops/store/hub-ops.mjs) lock, load, run them and write what changed; nothing here touches
 // the hub.
 //
 // An entry: { id, project, branch, kind: "land" | "ship", machine, session, hot,

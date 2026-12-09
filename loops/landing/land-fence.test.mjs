@@ -21,7 +21,7 @@ import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
+import { OPS } from "../store/hub-ops.mjs";
 import { check, run } from "./land-fence.ts";
 import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
@@ -138,7 +138,7 @@ describe("check", () => {
 describe("land.sh's landing check", () => {
   useLandRepo();
 
-  const HUB_OPS = fileURLToPath(new URL("../hub-ops.mjs", import.meta.url));
+  const HUB_OPS = fileURLToPath(new URL("../store/hub-ops.mjs", import.meta.url));
   const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
   const hubRoot = tempDir("land-fence-hub-");
   const hubUrl = `pglite:${join(hubRoot, "hub")}`;

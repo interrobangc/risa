@@ -10,7 +10,7 @@ import { DRAIN_CALL_MS, MAX_UNFILED, QUEUE, entries, find } from "./asks-queue.m
 import { AskError, ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
 import { createAsk, getAsk } from "./asks.mjs";
 import { HubDown, HubOld, connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 

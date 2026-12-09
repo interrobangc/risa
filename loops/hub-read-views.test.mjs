@@ -5,7 +5,7 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS } from "./hub-ops.mjs";
+import { OPS } from "./store/hub-ops.mjs";
 import { publishFacts } from "./state-facts.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 

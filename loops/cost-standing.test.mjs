@@ -32,7 +32,7 @@ import { claudeTag } from "./heartbeat.mjs";
 import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
@@ -622,13 +622,13 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
       roots: [
         ...SESSION_SH.roots,
         "loops/cost.mjs",
-        "loops/hub-ops.mjs",
+        "loops/store/hub-ops.mjs",
         "loops/context.mjs",
         "loops/headless.mjs",
       ],
       extra: SESSION_SH.extra,
     });
-    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/hub-ops.mjs"] });
+    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/store/hub-ops.mjs"] });
     symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
     // A planner's worktree, where its job agents run (a side runs in its caller's cwd).
     const git = (/** @type {string[]} */ ...a) =>

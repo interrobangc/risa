@@ -23,7 +23,7 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { hubCall } from "./hub.mjs";
+import { hubCall } from "./store/hub.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 // Nothing listens on port 1.
