@@ -17,8 +17,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import {
   T0,
   calls,
@@ -32,7 +32,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
+} from "../dispatch-fixture.mjs";
 import {
   CLAIMS_FILE,
   claimIn,
@@ -41,13 +41,13 @@ import {
   dropIn,
   parseClaims,
   renderClaims,
-} from "./fleet-claims.mjs";
-import { DIGEST_V } from "./fleet-digest.mjs";
-import { machineFileFor } from "./fleet-machine.mjs";
-import { awayFacts, hereOf, placeTick, queueNow } from "./fleet-queue.mjs";
-import { HOMES_FILE, homeTick } from "./home.mjs";
-import { readinessOf } from "./dispatch/ready.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+} from "../fleet-claims.mjs";
+import { DIGEST_V } from "../fleet-digest.mjs";
+import { machineFileFor } from "../fleet-machine.mjs";
+import { awayFacts, hereOf, placeTick, queueNow } from "../fleet-queue.mjs";
+import { HOMES_FILE, homeTick } from "../home.mjs";
+import { readinessOf } from "./ready.mjs";
+import { tempDir, removeTemp } from "../test-temp.mjs";
 
 // ---- placeTick -----------------------------------------------------------------
 
