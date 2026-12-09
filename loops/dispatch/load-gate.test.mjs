@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
   LOCK,
+  MIN_WORKERS,
   TABLE_FILE,
   claimWorkers,
   estimateSeconds,
@@ -30,6 +31,7 @@ import {
   readLoadGate,
   sayGate,
   stateOf,
+  workerBudget,
   workersInUse,
 } from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
@@ -691,8 +693,8 @@ describe("claimWorkers", () => {
     const shares = String(r.stdout)
       .trim()
       .split("\n")
-      .map((l) => JSON.parse(l).workers ?? 15);
-    expect(shares.sort((a, b) => a - b)).toEqual([2, 2, 2, 15]);
+      .map((l) => JSON.parse(l).workers ?? workerBudget(16));
+    expect(shares.sort((a, b) => a - b)).toEqual([MIN_WORKERS, MIN_WORKERS, MIN_WORKERS, workerBudget(16)]);
   });
 
   it("breaks a dead holder's lock and sweeps a stale claim temp file, keeping a fresh one", async () => {
