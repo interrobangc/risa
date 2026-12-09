@@ -17,15 +17,16 @@ const configWith = (checks) => {
 };
 
 /**
- * A temp git project on `main` (CHECKS in its config) with a dependency committed, then
- * uncommitted: a test naming nothing beside it and a new 700-line file.
+ * A temp git project on the fixture's trunk, `dev`, with no `main` (CHECKS in its config):
+ * a dependency committed, then uncommitted a test naming nothing beside it and a new
+ * 700-line file.
  */
 const project = (checks) => {
   const dir = testTempDir("rules-project-");
   writeFileSync(join(dir, "risa.json"), JSON.stringify(configWith(checks)));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: { left: "1.0.0" } }));
   const git = (...args) => runGroup("git", ["-C", dir, ...args], { encoding: "utf8" });
-  git("init", "-q", "-b", "main");
+  git("init", "-q", "-b", configWith().branches.trunk);
   git("add", ".");
   git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base");
   writeFileSync(join(dir, "alone.test.mjs"), "export {};\n");
@@ -38,9 +39,11 @@ const run = (dir) => runGroup("node", [CLI, "--project"], { cwd: dir, encoding: 
 const ALL = ["runtime-deps", "tests-beside", "line-limit"];
 
 describe("rule-checks --project", () => {
-  it("fails each of the three checks, and the command exits 1", () => {
+  it("fails each of the three checks, the line limit read against the trunk, and exits 1", () => {
     const dir = project();
-    const { failures } = projectChecks(dir, configWith());
+    expect(configWith().branches.trunk).toBe("dev");
+    const { failures, skipped } = projectChecks(dir, configWith());
+    expect(skipped).toEqual([]);
     expect(failures.map((f) => [f.check, f.path]).sort()).toEqual([
       ["line-limit", "big.mjs"],
       ["runtime-deps", "package.json"],

@@ -5,7 +5,7 @@
 //     line per failure. Exit 1 on a failure, 2 when the repo can't be read.
 //   node loops/rule-checks.ts --project
 //     The current directory's configured project (RISA-2328): both checks (no exceptions
-//     list) and the line limit (checks.lineLimit), each skipped when checks.off names it,
+//     list) and the line limit (checks.lineLimit, against branches.trunk), each skipped when checks.off names it,
 //     a skip said on its own line. Exit 1 on a failure, 2 on a config problem or a git one.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -15,6 +15,12 @@ import { isMain } from "./is-main.mjs";
 import { checkRepo } from "./line-limit.mjs";
 
 export type Failure = { check: "runtime-deps" | "tests-beside" | "line-limit"; path: string; why: string };
+
+/** What projectChecks reads of a valid config. */
+type ProjectConfig = {
+  branches: { trunk: string };
+  checks?: { off?: readonly string[]; lineLimit?: number };
+};
 
 /** A project check that didn't run, and why. */
 export type Skip = { check: Failure["check"]; why: string };
@@ -91,10 +97,7 @@ const projectFiles = (repo: string): string[] =>
  * tests beside their modules (no exceptions list) and the line limit, the working tree
  * counted; each skipped when `checks.off` names it, or when it has nothing to read.
  */
-export function projectChecks(
-  repo: string,
-  config: { checks?: { off?: readonly string[]; lineLimit?: number } },
-): { failures: Failure[]; skipped: Skip[] } {
+export function projectChecks(repo: string, config: ProjectConfig): { failures: Failure[]; skipped: Skip[] } {
   const off = new Set<string>(config.checks?.off ?? []);
   const failures: Failure[] = [];
   const skipped: Skip[] = [];
@@ -107,8 +110,9 @@ export function projectChecks(
   if (off.has("line-limit")) skip("line-limit", "checks.off names it");
   else {
     const limit = lineLimit(config);
-    const { pushed, skipped: noTrunk } = checkRepo(repo, limit);
-    if (noTrunk) skip("line-limit", "no origin/main or main to compare HEAD with");
+    const trunk = config.branches.trunk;
+    const { pushed, skipped: noTrunk } = checkRepo(repo, limit, trunk);
+    if (noTrunk) skip("line-limit", `no origin/${trunk} or ${trunk} to compare HEAD with`);
     for (const { path, lines } of pushed)
       failures.push({ check: "line-limit", path, why: `${lines} lines, past the ${limit}-line limit` });
   }
@@ -119,7 +123,7 @@ export function projectChecks(
 const runProject = (): number => {
   const repo = process.cwd();
   const { config } = loadConfigOrExit("rules check", { path: configIn(repo) ?? undefined });
-  const { failures, skipped } = projectChecks(repo, config);
+  const { failures, skipped } = projectChecks(repo, config as ProjectConfig);
   for (const { check, why } of skipped) console.log(`${check}: skipped: ${why}`);
   for (const { check, path, why } of failures) console.log(`${check}: ${path}: ${why}`);
   if (!failures.length) console.log("rules check: no failure");
