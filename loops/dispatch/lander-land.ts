@@ -26,7 +26,7 @@ import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../report.mjs";
-import { appendEvent, runLogPath } from "../run-log.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 
 /** This release's own command (loops/dispatch/lander.ts PRD_SH; not imported, which would be a cycle). */
 const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "..", "prd.sh");

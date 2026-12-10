@@ -654,12 +654,12 @@ end_pid() {
 }
 
 # run_log [--once <field,…>] KIND [key=value|key:=json]… → one event in the run log
-# (run-log.mjs; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
+# (landing/run-log.mjs; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
 # checkout). It never prints and never fails: watching never hurts the work.
 run_log() {
   local once=()
   if [[ ${1:-} == --once ]]; then once=(--once "${2:-}"); shift 2; fi
-  node "$loops_lib_dir/run-log.mjs" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+  node "$loops_lib_dir/landing/run-log.mjs" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
     ${once[@]+"${once[@]}"} "$@" </dev/null >/dev/null 2>&1 || true
 }
 

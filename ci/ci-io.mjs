@@ -13,7 +13,7 @@ import { docBudgetHook } from "../loops/hooks.mjs";
 import { gh } from "../loops/host.mjs";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/notices.mjs";
-import { appendEvent, runLogPath } from "../loops/run-log.mjs";
+import { appendEvent, runLogPath } from "../loops/landing/run-log.mjs";
 
 /** The workflow's name. Runs are filtered by it: `gh run list --workflow` 404s until ci.yml is on the default branch. */
 export const WORKFLOW_NAME = "CI";

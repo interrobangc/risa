@@ -79,7 +79,7 @@
     "loops/metrics.mjs",
     "loops/notices.mjs",
     "loops/run-group.mjs",
-    "loops/run-log.mjs",
+    "loops/landing/run-log.mjs",
     "loops/service-landed.mjs",
     "loops/service.mjs",
     "loops/skeptic.mjs",

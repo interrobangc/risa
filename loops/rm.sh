@@ -490,7 +490,7 @@ if [[ -z $gone ]]; then
   [[ -z $end_self ]] || cd "$main"
   release_slot "$name"
 fi
-# The run log (run-log.mjs): a slice's end, for prd metrics. Never fails.
+# The run log (landing/run-log.mjs): a slice's end, for prd metrics. Never fails.
 [[ $branch != "$slice_prefix"* ]] || run_log slice-end "name=$name" "branch=$branch" "merged:=$slice_merged"
 # Its session record (session.sh), if it had one: the session itself isn't
 # touched (a planner removes its worktree, then ends with prd end).
