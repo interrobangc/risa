@@ -37,6 +37,22 @@ describe("landing/land.sh's CI gate", () => {
     expect(filed()).toEqual([]);
   });
 
+  // RISA-3192: no workflow, no gate to force: no --force, no skeptic, no CI run asked.
+  it("a project with no CI workflow lands with no CI run and no --force, and says so", () => {
+    git("rm", "-qr", ".github");
+    git("commit", "-qm", "no CI");
+    git("push", "-q", "origin", "dev");
+    git("branch", "-f", "prd/throwaway-x", "dev");
+    git("checkout", "-q", "prd/throwaway-x");
+    commit({ "web/b.ts": "2" }, "work");
+    git("checkout", "-q", "dev");
+    tip = gateTip();
+    const r = land({}, ["--local", "--tier", "components"]);
+    expect(r.status, out(r)).toBe(0);
+    expect(merged()).toBe(true);
+    expect(r.stdout).toContain("the project has no CI workflow");
+  });
+
   it("a flake in a file the branch didn't touch lands, and is filed only after the merge", () => {
     const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
     const r = land(on(verdict("flake", { flaky })));
