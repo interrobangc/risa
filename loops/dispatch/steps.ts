@@ -48,6 +48,7 @@ import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
+import { releaseScript } from "../sessions/release-script.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
@@ -220,15 +221,15 @@ export function contextStep(
       const bin = launchBin({ main: p.main, env });
       const r =
         a.type === "rotate"
-          ? run("bash", [join(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
+          ? run("bash", [releaseScript(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
               cwd: p.main,
             })
           : run(
               "bash",
               [
-                join(bin, "open-session.sh"),
+                releaseScript(bin, "open-session.sh"),
                 "--command",
-                `cd ${sh(p.main)} && ${sh(join(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
+                `cd ${sh(p.main)} && ${sh(releaseScript(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
                   (captain ? ` --captain ${captain}` : ""),
                 "--title",
                 captain ?? a.session,
@@ -318,7 +319,7 @@ export function pushStep(
   const helper = run(
     "bash",
     [
-      join(launchBin({ main: p.main, env }), "open-session.sh"),
+      releaseScript(launchBin({ main: p.main, env }), "open-session.sh"),
       "--command",
       helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
       "--title",
@@ -550,7 +551,7 @@ export function stuckStep(
       const mid = a.type === "rotate" ? ["--mid-wave"] : [];
       const r = run(
         "bash",
-        [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
+        [releaseScript(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
         {
           cwd: p.main,
         },
@@ -863,7 +864,7 @@ export function requestStep(
   let why = d.why;
   if (d.action === "open") {
     const bin = launchBin({ main: p.main, env });
-    const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
+    const line = requestLine({ request, main: p.main, wrapper: releaseScript(bin, "session.sh"), sh });
     // Stamped first, so its session's start is told from any earlier one (session wait).
     stampRequest(p.requests, request.id, now);
     // The session's name is the opener's start target: its start check and one retry
@@ -872,7 +873,7 @@ export function requestStep(
     const r = run(
       "bash",
       [
-        join(bin, "open-session.sh"),
+        releaseScript(bin, "open-session.sh"),
         "--command",
         line,
         "--title",

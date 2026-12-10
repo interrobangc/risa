@@ -226,6 +226,7 @@
         "loops/sessions/open-session.ts",
         "loops/open-session.sh",
         "loops/sessions/release-cycle.mjs",
+        "loops/sessions/release-script.ts",
         "loops/rotate-into.sh",
         "loops/rotate.sh",
         "loops/sessions/session-names.mjs",

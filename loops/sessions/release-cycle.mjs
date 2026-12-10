@@ -34,7 +34,7 @@
 //   cycleSessions({ main, root, … })   one line per kind it acted on or left; the acts
 //   cycleAfterRelink(folder, env, out)  a line per session the dispatcher will cycle
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config.mjs";
 import { landingUnder } from "../dispatch/drain-core.mjs";
@@ -243,8 +243,12 @@ export function cycleSessions({
       });
       continue;
     }
-    const bin = join(root, "loops");
-    const ended = run("bash", [join(bin, "end-session.sh"), kind], { cwd: main, env: cmdEnv });
+    // release-script.ts's choice, inline: a project runs modules reaching this one from node_modules.
+    const script = (/** @type {string} */ name) => {
+      const nested = join(root, "loops", "sessions", name);
+      return existsSync(nested) ? nested : join(root, "loops", name);
+    };
+    const ended = run("bash", [script("end-session.sh"), kind], { cwd: main, env: cmdEnv });
     if (!ended.ok) {
       act({
         kind,
@@ -254,7 +258,7 @@ export function cycleSessions({
       continue;
     }
     const undo = opening(kind);
-    const opened = run("bash", [join(bin, "open-session.sh"), kind, "--background"], {
+    const opened = run("bash", [script("open-session.sh"), kind, "--background"], {
       cwd: main,
       env: cmdEnv,
     });
