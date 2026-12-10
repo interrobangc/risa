@@ -1,5 +1,5 @@
-// arms-record.ts: the harness of the records of serve, dev-sync (arms-checkout.test.mjs) and
-// check (arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
+// arms-record.ts: the harness of the records of serve, dev-sync (commands/arms-checkout.test.mjs) and
+// check (commands/arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
 // bin/risa and the front door (`node loops/cli.ts`), each in a fresh temp project of its own
 // (dev-sync moves the trunk, check writes its record): a git repo with the sample config (with a
 // serve and a migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its

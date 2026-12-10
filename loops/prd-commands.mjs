@@ -23,10 +23,10 @@ export const ROUTE_FILES = [
   "loops/here.ts",
   "loops/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)
-  "loops/arms.ts",
+  "loops/commands/arms.ts",
   // the glue's shared base and the checkout commands' module (ddd-command-router-1-3-2)
-  "loops/arms-base.ts",
-  "loops/arms-checkout.ts",
+  "loops/commands/arms-base.ts",
+  "loops/commands/arms-checkout.ts",
   // the session-start commands' modules (ddd-command-router-1-3-3)
   "loops/sessions/start-arms.ts",
   "loops/sessions/hotfix-arm.ts",

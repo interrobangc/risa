@@ -17,9 +17,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 // Imported, not run here: a change to arms.ts selects this test (vitest related).
 import "./arms.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
@@ -78,7 +78,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   ])
     git(repo, "config", k, v);
   copyLoops(repo, {
-    roots: ["loops/arms.ts", "loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
+    roots: ["loops/commands/arms.ts", "loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
     extra: ["shared/lib.sh", "backlog-config.sh"],
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
@@ -289,7 +289,7 @@ async function answers(/** @type {Case} */ c, /** @type {(f: Project) => void} *
   const args = c.args(f, dir);
   const ts = await run(
     NODE,
-    [join(f.repo, "loops/arms.ts"), "parity", c.rule, ...args],
+    [join(f.repo, "loops/commands/arms.ts"), "parity", c.rule, ...args],
     dir,
     env,
     join(f.root, "ts.log"),

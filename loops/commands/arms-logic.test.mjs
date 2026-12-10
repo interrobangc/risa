@@ -27,12 +27,12 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { launches, startsIn } from "./test-support/arms-record.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { launches, startsIn } from "../test-support/arms-record.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
+const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(availableParallelism(), 12));
 const NODE = process.execPath;
@@ -212,8 +212,8 @@ function project(/** @type {{ config?: (c: any) => void }} */ opts = {}) {
  * @property {{ signal: NodeJS.Signals, frames: number }} [stop] read FRAMES time lines, then signal the group
  * @property {boolean} [stderrSet] the stderr holds the bash's own file and line: only "not empty" is kept
  */
-/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
-/** @typedef {import("./test-support/arms-record.ts").Start} Start */
+/** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("../test-support/arms-record.ts").Start} Start */
 /**
  * What a case does: its exit code; the programs it started (stdout) and the helpers it ran (the
  * log), each [file from the tool, folder from <root>, ...arguments], a trailing object the

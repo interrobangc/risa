@@ -102,7 +102,7 @@
 # and a short check says when it takes it.
 #
 # A check with no tests (RISA-2939): a check take with RISA_LEASE_NO_TESTS=1 in
-# its environment (arms-checkout.ts sets it when check-hook.sh --files counts no
+# its environment (commands/arms-checkout.ts sets it when check-hook.sh --files counts no
 # test files: a Markdown-only diff, or one the selection runs no tests for)
 # takes no lease and waits for none, saying so in one line: its typecheck, lint
 # and format are no full check's load, and a docs slice once queued 1m55s behind
