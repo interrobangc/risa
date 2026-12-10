@@ -196,7 +196,7 @@ function hubUrl(
 /** The migration numbers the hub records. */
 async function appliedOf(db: Awaited<ReturnType<typeof connect>>): Promise<Set<number>> {
   if (!(await schemaOf(db))) return new Set();
-  return new Set((await db.query("select n from schema_migrations")).map((r) => Number(r.n)));
+  return new Set((await db.query("select n from schema_migrations")).map((r: { n: unknown }) => Number(r.n)));
 }
 
 /** The line while the reader's role is missing or can't use its schema. */
@@ -436,7 +436,7 @@ export async function dbMain(
   try {
     if (verb === "status") {
       const done = await appliedOf(db);
-      const pending = migrationFiles().filter((f) => !done.has(f.n));
+      const pending = migrationFiles().filter((f: { n: number }) => !done.has(f.n));
       out(`hub: ${shown}`);
       out("reachable: yes");
       for (const l of hubLines) out(l);

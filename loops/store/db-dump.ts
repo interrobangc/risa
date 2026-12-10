@@ -203,7 +203,7 @@ export async function isHubHost(
   url: string,
   {
     interfaces = networkInterfaces(),
-    lookup = async (h) => (await dnsLookup(h, { all: true })).map((a) => a.address),
+    lookup = async (h) => (await dnsLookup(h, { all: true })).map((a: { address: string }) => a.address),
   }: {
     interfaces?: Record<string, { address: string }[] | undefined>;
     lookup?: (host: string) => Promise<string[]>;
