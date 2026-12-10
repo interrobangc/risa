@@ -2,14 +2,14 @@
 // message (db/migrations/NNN-cost-rows.sql), keyed by its message id, each carrying its
 // project, so one hub holds every machine's and project's spend.
 //
-// - putCostRows(project, topic, rows): upserts ROWS (cost.mjs rows: { id, line, model,
+// - putCostRows(project, topic, rows): upserts ROWS (cost.ts rows: { id, line, model,
 //   input, output, cacheRead, cacheWrite, cacheWrite1h?, ci?, runs?, at?, kind?, subagent? })
 //   under PROJECT and TOPIC, in one transaction; a row put again replaces its counts, kind
 //   and subagent mark, and one with no time keeps the time stored for it. KIND (a standing
 //   session's kind) and SUBAGENT (a subagent transcript's row) are null when absent.
 //   Returns { put }.
 // - costRows(project, { topic, since, until }): PROJECT's rows (TOPIC's alone with it), as
-//   cost.mjs rows with topic, cacheWrite1h, ci, runs, at (an ISO time or null), kind and
+//   cost.ts rows with topic, cacheWrite1h, ci, runs, at (an ISO time or null), kind and
 //   subagent (each null when unset), ordered
 //   by time (undated first) and id. SINCE and UNTIL (YYYY-MM-DD) keep the rows dated on
 //   those UTC days, inclusive; with either, undated rows are left out; with neither, they

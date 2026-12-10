@@ -129,14 +129,7 @@
     {
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
-      "modules": [
-        "loops/cost-standing.mjs",
-        "loops/cost.mjs",
-        "loops/escapes.mjs",
-        "loops/metrics.mjs",
-        "loops/skeptic-rates.mjs",
-        "loops/usage.mjs"
-      ]
+      "modules": ["loops/escapes.mjs", "loops/metrics.mjs", "loops/skeptic-rates.mjs", "loops/usage.mjs"]
     },
     {
       "name": "dispatch",
@@ -176,13 +169,7 @@
     {
       "name": "prompts",
       "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
-      "modules": [
-        "loops/doc.mjs",
-        "loops/flavor.mjs",
-        "loops/prompt.sh",
-        "loops/slice-brief.mjs",
-        "loops/slice-fields.mjs"
-      ]
+      "modules": ["loops/doc.mjs", "loops/flavor.mjs", "loops/prompt.sh", "loops/slice-fields.mjs"]
     },
     {
       "name": "sessions",

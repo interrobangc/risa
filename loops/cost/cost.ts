@@ -2,8 +2,8 @@
 // The cost record (RISA-560): tokens by model for each PRD's planning, its
 // orchestration and each slice, from Claude Code's transcripts and the ledger.
 //
-//   node loops/cost.mjs report [<topic>] [--json]   the table (no topic: one total line per topic)
-//   node loops/cost.mjs report [<topic>] --ci       the CI turns' price, a line per topic
+//   node loops/cost/cost.ts report [<topic>] [--json]   the table (no topic: one total line per topic)
+//   node loops/cost/cost.ts report [<topic>] --ci       the CI turns' price, a line per topic
 //     --since <date> --until <date> (UTC days, inclusive) or --day <date> keep the rows dated
 //     in them (an undated row only counts with no range); --by-day prints a line per day
 //     (the topic's, else every topic's), the undated last. The report reads the hub's cost
@@ -14,12 +14,12 @@
 //     size and speed numbers (cost/ceilings.ts, RISA-2923): doc bytes, CI tier seconds and
 //     prompt lengths against their ceilings, over or under, unknown with a reason (--json's
 //     ceilings). Imported only then: it reads ci/, which a copy of loops/ lacks.
-//   node loops/cost.mjs report ... --project <name> | --all   another project's rows, or each
+//   node loops/cost/cost.ts report ... --project <name> | --all   another project's rows, or each
 //     project's with rows (costProjects) under a `== <project> ==` line (RISA-1895): hub rows
 //     only for any project but this checkout's (`cost: <project>: hub rows only`), since the
 //     live read maps folders by this checkout's config; --items refuses either but this
 //     project's (its ids, registry and trunk are this checkout's), naming the checkout to run it in
-//   node loops/cost.mjs report --items [--since <date>] [--until <date>] [--json]
+//   node loops/cost/cost.ts report --items [--since <date>] [--until <date>] [--json]
 //     weighted tokens per landed item, a line per day and kind (fix, design, feature,
 //     hotfix, side, standing-session), the velocity review (items per working lane-hour,
 //     cost/lane-hours.ts) and a total (cost/cost-items.ts): the same rows, the trunk's landings
@@ -28,17 +28,17 @@
 //     RISA_CHECK_LOG, else <main>/.loops/), and --json's byTopic, keyed by topic
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/cost/token-price.ts doesn't price (RISA-1899)
-//   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
-//   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
+//   node loops/cost/cost.ts ledger <topic>              put the topic's transcript rows on the hub
+//   node loops/cost/cost.ts ledger --standing           the standing sweep (cost/cost-standing.ts): the
 //                                                   tagged backlog, inbox, coordinator, tender,
 //                                                   hotfix, side and recovery transcripts changed
 //                                                   since its last run; quiet
 //                                                   with nothing to put or no hub configured;
 //                                                   --backfill first tags the named backlog
 //                                                   sessions' older transcripts (backfillNamed)
-//   node loops/cost.mjs hub-check                   0: the hub serves the cost rows; 3: no hub
+//   node loops/cost/cost.ts hub-check                   0: the hub serves the cost rows; 3: no hub
 //                                                   configured; 1: the hub-down line
-//   node loops/cost.mjs report import               put every ledger file's rows on the hub
+//   node loops/cost/cost.ts report import               put every ledger file's rows on the hub
 //                                                   (importLedgers), the files left as they are
 //
 // A topic's transcripts are in the projects folders of its worktrees
@@ -72,11 +72,11 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
-import { parseRegistry } from "../backlog/registry.mjs";
-import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
-import { parse as parseBacklog } from "../backlog/format.mjs";
-import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "./config.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { parseRegistry } from "../../backlog/registry.mjs";
+import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
+import { parse as parseBacklog } from "../../backlog/format.mjs";
+import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config.mjs";
 import {
   costPerItem,
   formatItems,
@@ -85,30 +85,42 @@ import {
   landedByDay,
   topicChurn,
   topicKinds,
-} from "./cost/cost-items.ts";
-import { churnByTopic } from "./cost/cost-churn.ts";
-import { runLogPath } from "./landing/run-log.mjs";
-import { laneHours } from "./cost/lane-hours.ts";
-import { claudeProjects, projectFolder } from "./host.mjs";
-import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
-import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost.ts";
-import { hubEnv } from "./store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
-import { tokensOf, unpricedModels } from "./cost/token-price.ts";
+} from "./cost-items.ts";
+import { churnByTopic } from "./cost-churn.ts";
+import { runLogPath } from "../landing/run-log.mjs";
+import { laneHours } from "./lane-hours.ts";
+import { claudeProjects, projectFolder } from "../host.mjs";
+import { backfillNamed, sweepStanding } from "./cost-standing.ts";
+import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
+import { hubEnv } from "../store/live-backend.mjs";
+import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../machine.mjs";
+import { tokensOf, unpricedModels } from "./token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The four counts, in the order the table shows them. */
-export const COUNTS = /** @type {const} */ (["input", "output", "cacheRead", "cacheWrite"]);
+export const COUNTS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 const COUNT_NAMES = { input: "input", output: "output", cacheRead: "cache read", cacheWrite: "cache write" };
 
-/**
- * @typedef {{ input: number, output: number, cacheRead: number, cacheWrite: number }} Counts
- * @typedef {typeof import("./cost/ceilings.ts")} Sizes
- * @typedef {Counts & { id: string, model: string, file?: string, worktree?: string,
- *   subagent?: boolean, description?: string, prompt?: string, line?: string,
- *   ci?: boolean, runs?: number, cacheWrite1h?: number, at?: string }} Row
- */
+export type Counts = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type Sizes = typeof import("./ceilings.ts");
+export type Row = Counts & {
+  id: string;
+  model: string;
+  file?: string;
+  worktree?: string;
+  subagent?: boolean | null;
+  description?: string;
+  prompt?: string;
+  line?: string;
+  ci?: boolean;
+  runs?: number;
+  cacheWrite1h?: number;
+  at?: string | null;
+};
+export type HubFn = (op: string, args?: any) => any;
+export type Flags = ReturnType<typeof parseArgs>["flags"];
+export type Summary = ReturnType<typeof summarise>;
 
 /** A CI or sync command in a Bash command: risa's (or prd.sh's) ci run, ci gate, ci status, sync or land. */
 export const CI_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+(?:run|gate|status)|sync|land)\b/;
@@ -116,17 +128,17 @@ export const CI_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+(?:run|gate|status)|sync
 const RUN_COMMAND = /\b(?:risa|prd\.sh)\s+(?:ci\s+run|land)\b/g;
 
 /** A message's Bash tool_use blocks, as [block id, command]. */
-const bashCalls = (/** @type {unknown} */ content) =>
+const bashCalls = (content: unknown) =>
   Array.isArray(content)
     ? content
         .filter((b) => b?.type === "tool_use" && b.name === "Bash" && typeof b.input?.command === "string")
-        .map((b, i) => [String(b.id ?? i), /** @type {string} */ (b.input.command)])
+        .map((b, i): [string, string] => [String(b.id ?? i), b.input.command as string])
     : [];
 
-const num = (/** @type {unknown} */ v) => (typeof v === "number" && v > 0 ? v : 0);
+const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
 
 /** The text of a user message's content: a string, or its text blocks joined. */
-const textOf = (/** @type {unknown} */ content) =>
+const textOf = (content: unknown) =>
   typeof content === "string"
     ? content
     : Array.isArray(content)
@@ -142,20 +154,22 @@ const textOf = (/** @type {unknown} */ content) =>
  * for a subagent (META, its meta.json), the meta's description. Also the first
  * user prompt (on each row too), the first git branch seen, and how many lines
  * weren't JSON. Claude Code's own <synthetic> replies aren't billed and are left out.
- * @param {string} text
- * @param {{ file?: string, worktree?: string, meta?: { description?: string } | null }} [opts]
  */
-export function parseTranscript(text, { file = "", worktree = "", meta = null } = {}) {
-  /** @type {Map<string, Row>} */
-  const byId = new Map();
+export function parseTranscript(
+  text: string,
+  {
+    file = "",
+    worktree = "",
+    meta = null,
+  }: { file?: string; worktree?: string; meta?: { description?: string } | null } = {},
+) {
+  const byId = new Map<string, Row>();
   let malformed = 0;
   let prompt = "";
   let branch = "";
   /** By message id, its CI calls by tool_use id: the runs each requests. */
-  /** @type {Map<string, Map<string, number>>} */
-  const ciCalls = new Map();
-  /** @type {string[]} */
-  const order = []; // message ids by first line
+  const ciCalls = new Map<string, Map<string, number>>();
+  const order: string[] = []; // message ids by first line
   const lines = text.split("\n");
   lines.forEach((line, i) => {
     if (!line.trim()) return;
@@ -210,7 +224,7 @@ export function parseTranscript(text, { file = "", worktree = "", meta = null } 
   return { rows, malformed, prompt, branch };
 }
 
-const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * ROWS with the line of TOPIC each belongs to: a plan-<topic> worktree's are
@@ -222,11 +236,8 @@ const escape = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * not this one's planning, and are left out. Each row out is the ledger's shape:
  * id, model, the four counts, line, subagent (true for a subagents/agent-*.jsonl
  * transcript's row, else false), and cacheWrite1h, ci, runs and at when set.
- * @param {Row[]} rows
- * @param {string} topic
- * @param {{ planTopic?: boolean }} [opts]
  */
-export function attribute(rows, topic, { planTopic = false } = {}) {
+export function attribute(rows: Row[], topic: string, { planTopic = false }: { planTopic?: boolean } = {}) {
   if (planTopic) rows = rows.filter((r) => r.line || r.worktree !== `plan-${topic}`);
   const named = new RegExp(`\\.loops/${escape(topic)}-(\\d+)(?![\\w.-])`);
   const sliceDir = new RegExp(`^${escape(topic)}-(\\d+)$`);
@@ -263,11 +274,9 @@ export function attribute(rows, topic, { planTopic = false } = {}) {
  * One row per message id from LISTS in order: a later list's (or a later row's)
  * wins, keeping an earlier one's time and 1-hour write part when it has none (a
  * ledger row from before either was kept has neither).
- * @param {...Row[]} lists
  */
-export function mergeRows(...lists) {
-  /** @type {Map<string, Row>} */
-  const byId = new Map();
+export function mergeRows<T extends Row>(...lists: T[][]): T[] {
+  const byId = new Map<string, T>();
   for (const list of lists)
     for (const r of list ?? []) {
       const was = byId.get(r.id);
@@ -286,7 +295,7 @@ export function mergeRows(...lists) {
 }
 
 const zero = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
-const lineOrder = (/** @type {string} */ line) =>
+const lineOrder = (line: string) =>
   line === "planning" ? -2 : line === "orchestration" ? -1 : Number(/\d+/.exec(line)?.[0] ?? 1e9);
 
 /**
@@ -295,12 +304,10 @@ const lineOrder = (/** @type {string} */ line) =>
  * CI turns: `ci` (the four counts over rows marked ci), `ciShare` (their share
  * of all tokens, 0 to 1) and `ciRuns` (the runs requested). A row without `ci`
  * isn't a CI turn.
- * @param {Row[]} rows
  */
-export function summarise(rows) {
-  /** @type {Map<string, { line: string, messages: number, models: Record<string, Counts> }>} */
-  const lines = new Map();
-  const total = { messages: 0, models: /** @type {Record<string, Counts>} */ ({}) };
+export function summarise(rows: Row[]) {
+  const lines = new Map<string, { line: string; messages: number; models: Record<string, Counts> }>();
+  const total = { messages: 0, models: {} as Record<string, Counts> };
   const ci = zero();
   let ciRuns = 0;
   let all = 0;
@@ -326,10 +333,10 @@ export function summarise(rows) {
   };
 }
 
-const sum = (/** @type {Counts} */ c) => COUNTS.reduce((n, k) => n + c[k], 0);
+const sum = (c: Counts) => COUNTS.reduce((n, k) => n + c[k], 0);
 
 /** SUMMARY's CI turns as one line: their tokens, share, runs and tokens per run. */
-export function formatCi(/** @type {string} */ topic, /** @type {ReturnType<typeof summarise>} */ s) {
+export function formatCi(topic: string, s: Summary) {
   const tokens = sum(s.ci);
   const share = Math.round(s.ciShare * 1000) / 10;
   const perRun = s.ciRuns ? Math.round(tokens / s.ciRuns).toLocaleString("en-US") : "-";
@@ -337,7 +344,7 @@ export function formatCi(/** @type {string} */ topic, /** @type {ReturnType<type
 }
 
 /** SUMMARY as a table: a row per line and model, then the total's. */
-export function formatSummary(/** @type {string} */ topic, /** @type {ReturnType<typeof summarise>} */ s) {
+export function formatSummary(topic: string, s: Summary) {
   const rows = [["", "model", ...COUNTS.map((k) => COUNT_NAMES[k])]];
   for (const l of [...s.lines, { line: "total", ...s.total }])
     for (const [model, c] of Object.entries(l.models).sort())
@@ -351,7 +358,7 @@ export function formatSummary(/** @type {string} */ topic, /** @type {ReturnType
 }
 
 /** A topic's total as one line. */
-export function formatTotal(/** @type {string} */ topic, /** @type {ReturnType<typeof summarise>} */ s) {
+export function formatTotal(topic: string, s: Summary) {
   const models = Object.entries(s.total.models)
     .sort()
     .map(([m, c]) => `${m} ${COUNTS.map((k) => `${COUNT_NAMES[k]} ${c[k]}`).join(", ")}`);
@@ -360,21 +367,21 @@ export function formatTotal(/** @type {string} */ topic, /** @type {ReturnType<t
 
 // --- reading what's on disk ---
 
-const readJson = (/** @type {string} */ path) => {
+const readJson = (path: string) => {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
 };
-const list = (/** @type {string} */ dir) => {
+const list = (dir: string): string[] => {
   try {
     return readdirSync(dir).sort();
   } catch {
     return [];
   }
 };
-const isDir = (/** @type {string} */ p) => {
+const isDir = (p: string) => {
   try {
     return statSync(p).isDirectory();
   } catch {
@@ -383,14 +390,14 @@ const isDir = (/** @type {string} */ p) => {
 };
 
 /** The start of SINCE's UTC day in ms, else 0 (no range). */
-const startOf = (/** @type {string | undefined} */ since) => (since ? Date.parse(`${since}T00:00:00Z`) : 0);
+const startOf = (since: string | undefined) => (since ? Date.parse(`${since}T00:00:00Z`) : 0);
 
 /**
  * Whether the file at PATH may hold a row on or after FROM (ms, from startOf): it was
  * last written then or later. A file last written before FROM holds no row after it.
  * FROM 0 (no range) takes every file.
  */
-const writtenSince = (/** @type {string} */ path, /** @type {number} */ from) => {
+const writtenSince = (path: string, from: number) => {
   if (!from) return true;
   try {
     return statSync(path).mtimeMs >= from;
@@ -403,13 +410,13 @@ const writtenSince = (/** @type {string} */ path, /** @type {number} */ from) =>
  * A projects FOLDER's transcript files: each session's .jsonl, and each
  * subagents/agent-*.jsonl with its meta.json's path. With SINCE (YYYY-MM-DD), only
  * the files last written on or after its UTC day's start (writtenSince).
- * @param {string} folder @param {{ since?: string }} [opts]
- * @returns {{ path: string, meta?: string }[]}
  */
-function transcriptFiles(folder, { since } = {}) {
+function transcriptFiles(
+  folder: string,
+  { since }: { since?: string } = {},
+): { path: string; meta?: string }[] {
   const from = startOf(since);
-  /** @type {{ path: string, meta?: string }[]} */
-  const out = [];
+  const out: { path: string; meta?: string }[] = [];
   for (const f of list(folder)) {
     const path = join(folder, f);
     if (f.endsWith(".jsonl") && writtenSince(path, from)) out.push({ path });
@@ -426,9 +433,8 @@ function transcriptFiles(folder, { since } = {}) {
  * A projects FOLDER's transcripts for the worktree named WORKTREE, parsed: each
  * session's .jsonl, and each subagents/agent-*.jsonl with its meta.json. With SINCE,
  * a file last written before its day isn't read (transcriptFiles).
- * @param {string} folder @param {string} worktree @param {{ since?: string }} [opts]
  */
-export function readFolder(folder, worktree, { since } = {}) {
+export function readFolder(folder: string, worktree: string, { since }: { since?: string } = {}) {
   return transcriptFiles(folder, { since }).map(({ path, meta }) =>
     parseTranscript(readFileSync(path, "utf8"), {
       file: path,
@@ -442,7 +448,7 @@ export function readFolder(folder, worktree, { since } = {}) {
 const HEAD_BYTES = 64 * 1024;
 
 /** The first HEAD_BYTES of the file at PATH as text, and whether that is all of it. */
-function headOf(/** @type {string} */ path) {
+function headOf(path: string) {
   const fd = openSync(path, "r");
   try {
     const buf = Buffer.alloc(HEAD_BYTES);
@@ -458,7 +464,7 @@ function headOf(/** @type {string} */ path) {
  * is read first (a cut last line is only malformed); the whole file only when its head
  * names none.
  */
-function branchOf(/** @type {string} */ folder) {
+function branchOf(folder: string) {
   for (const f of list(folder).filter((n) => n.endsWith(".jsonl"))) {
     const path = join(folder, f);
     const head = headOf(path);
@@ -477,9 +483,8 @@ function branchOf(/** @type {string} */ folder) {
  * each role's), the same folder by real path once and a missing one left out. No machine
  * config: the current folder alone. Throws MachineConfigError when the machine config
  * doesn't load.
- * @param {NodeJS.ProcessEnv} [env] @returns {string[]}
  */
-export function claudeProjectDirs(env = process.env) {
+export function claudeProjectDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   if (env.RISA_CLAUDE_PROJECTS) return [env.RISA_CLAUDE_PROJECTS];
   const machine = loadMachineConfig({ env });
   const home = env.HOME || homedir();
@@ -489,8 +494,7 @@ export function claudeProjectDirs(env = process.env) {
       typeof r.claudeConfigDir === "string" ? [r.claudeConfigDir] : Object.values(r.claudeConfigDir ?? {}),
     ),
   ];
-  /** @type {Map<string, string>} */
-  const byReal = new Map();
+  const byReal = new Map<string, string>();
   for (const dir of [claudeProjects(env), ...configDirs.map((d) => join(d, "projects"))]) {
     let real;
     try {
@@ -504,11 +508,10 @@ export function claudeProjectDirs(env = process.env) {
 }
 
 /** PROJECTS (one projects folder or several) as a list. */
-const foldersOf = (/** @type {string | string[]} */ projects) =>
-  Array.isArray(projects) ? projects : [projects];
+const foldersOf = (projects: string | string[]) => (Array.isArray(projects) ? projects : [projects]);
 
 /** The projects folder name's start that MAIN's `.loops/<name>` worktrees share. */
-export const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join(main, ".loops"))}-`;
+export const loopsPrefix = (main: string) => `${projectFolder(join(main, ".loops"))}-`;
 
 /**
  * The topic whose ledger reads the projects folder FOLDER (its sessions on that topic's
@@ -516,7 +519,7 @@ export const loopsPrefix = (/** @type {string} */ main) => `${projectFolder(join
  * topicFolders map them), else null: a hotfix worktree's, the main checkout's or another
  * repo's folder is no topic's.
  */
-export function folderTopic(/** @type {string} */ main, /** @type {string} */ folder, kinds = branchKinds()) {
+export function folderTopic(main: string, folder: string, kinds = branchKinds()) {
   if (!basename(folder).startsWith(loopsPrefix(main))) return null;
   const branch = branchOf(folder);
   return kinds.nameOf(branch, "prd") || kinds.nameOf(branch, "plan") || kinds.sliceOf(branch)?.topic || null;
@@ -526,9 +529,8 @@ export function folderTopic(/** @type {string} */ main, /** @type {string} */ fo
  * MAIN's registry topics (the store's copy with inbox.planning: backlogText, parsed), else
  * an empty set. Reading it takes about half a second, so a caller asking of many
  * topics reads it once (registryOnce). Never throws: an unreadable registry is empty.
- * @param {string} main @returns {Set<string>}
  */
-export function registryTopics(main) {
+export function registryTopics(main: string): Set<string> {
   try {
     const text = backlogText(loadConfig().config, main);
     const reg = text === null ? null : parseRegistry(text);
@@ -539,9 +541,8 @@ export function registryTopics(main) {
 }
 
 /** MAIN's registryTopics, read on the first call only. */
-export const registryOnce = (/** @type {string} */ main) => {
-  /** @type {Set<string> | undefined} */
-  let topics;
+export const registryOnce = (main: string) => {
+  let topics: Set<string> | undefined;
   return () => (topics ??= registryTopics(main));
 };
 
@@ -551,8 +552,8 @@ export const registryOnce = (/** @type {string} */ main) => {
  * unreadable registry or repo is no.
  */
 export function isTopic(
-  /** @type {string} */ main,
-  /** @type {string} */ name,
+  main: string,
+  name: string,
   kinds = branchKinds(),
   registry = () => registryTopics(main),
 ) {
@@ -579,17 +580,16 @@ export function isTopic(
  * SINCE, so is a folder with no transcript file written on or after its day.
  */
 export function topicFolders(
-  /** @type {string} */ main,
-  /** @type {string} */ topic,
-  /** @type {string | string[]} */ projects,
+  main: string,
+  topic: string,
+  projects: string | string[],
   kinds = branchKinds(),
   planTopic = isTopic(main, `plan-${topic}`, kinds),
-  /** @type {string | undefined} */ since = undefined,
+  since: string | undefined = undefined,
 ) {
   const prefix = loopsPrefix(main);
   const want = projectFolder(topic);
-  /** @type {{ folder: string, worktree: string }[]} */
-  const out = [];
+  const out: { folder: string; worktree: string }[] = [];
   for (const root of foldersOf(projects))
     for (const name of list(root)) {
       if (!name.startsWith(prefix)) continue;
@@ -623,12 +623,12 @@ export function topicFolders(
  * day count: a topic with none left has no row in the range.
  */
 export function findTopics(
-  /** @type {string} */ main,
-  /** @type {string | string[]} */ projects,
+  main: string,
+  projects: string | string[],
   kinds = branchKinds(),
-  /** @type {string | undefined} */ since = undefined,
+  since: string | undefined = undefined,
 ) {
-  const found = new Set();
+  const found = new Set<string>();
   const prefix = loopsPrefix(main);
   for (const root of foldersOf(projects))
     for (const name of list(root)) {
@@ -641,12 +641,11 @@ export function findTopics(
   return [...found].sort();
 }
 
-const ledgerDir = (/** @type {string} */ main) => join(main, ".loops/.cost");
-export const ledgerPath = (/** @type {string} */ main, /** @type {string} */ topic) =>
-  join(ledgerDir(main), `${topic}.json`);
+const ledgerDir = (main: string) => join(main, ".loops/.cost");
+export const ledgerPath = (main: string, topic: string) => join(ledgerDir(main), `${topic}.json`);
 
 /** The ledger's rows for TOPIC, [] when there is none or it can't be read. */
-export function readLedger(/** @type {string} */ main, /** @type {string} */ topic) {
+export function readLedger(main: string, topic: string) {
   const rows = readJson(ledgerPath(main, topic))?.rows;
   return Array.isArray(rows) ? rows : [];
 }
@@ -655,10 +654,13 @@ export function readLedger(/** @type {string} */ main, /** @type {string} */ top
  * TOPIC's transcript rows (attributed, one per message id, from every account's projects
  * folder: claudeProjectDirs), the malformed count and the files read. With SINCE (YYYY-MM-DD), a file last written before its day isn't read.
  * REGISTRY gives the registry's topics (registryOnce shares one read across topics).
- * @param {string} main @param {string} topic @param {NodeJS.ProcessEnv} [env]
- * @param {{ since?: string, registry?: () => Set<string> }} [opts]
  */
-export function transcriptRows(main, topic, env = process.env, { since, registry } = {}) {
+export function transcriptRows(
+  main: string,
+  topic: string,
+  env: NodeJS.ProcessEnv = process.env,
+  { since, registry }: { since?: string; registry?: () => Set<string> } = {},
+) {
   const kinds = branchKinds();
   const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
   const parsed = topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic, since).flatMap(
@@ -678,21 +680,24 @@ export function transcriptRows(main, topic, env = process.env, { since, registry
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Whether D is a real day as YYYY-MM-DD. */
-export const isDay = (/** @type {unknown} */ d) =>
+export const isDay = (d: unknown): d is string =>
   typeof d === "string" &&
   DAY.test(d) &&
   !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) &&
   new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
 
-/** ROW's UTC day (YYYY-MM-DD), else null for an undated row. @param {{ at?: string | null }} row */
-export const dayOf = (row) => (row.at ? new Date(row.at).toISOString().slice(0, 10) : null);
+/** ROW's UTC day (YYYY-MM-DD), else null for an undated row. */
+export const dayOf = (row: { at?: string | null }) =>
+  row.at ? new Date(row.at).toISOString().slice(0, 10) : null;
 
 /**
  * Whether ROW falls in the UTC days SINCE … UNTIL (inclusive). With neither every row
  * does; with either an undated row doesn't.
- * @param {{ at?: string | null }} row @param {{ since?: string, until?: string }} [range]
  */
-export function inRange(row, { since, until } = {}) {
+export function inRange(
+  row: { at?: string | null },
+  { since, until }: { since?: string; until?: string } = {},
+) {
   if (!since && !until) return true;
   const day = dayOf(row);
   return !!day && (!since || day >= since) && (!until || day <= until);
@@ -706,14 +711,25 @@ export function inRange(row, { since, until } = {}) {
  * before its day isn't read, nor a topic with none left (RISA-1618). The hub is read
  * first: HubDown or HubOld is thrown before any transcript is read. LIVE false (PROJECT isn't
  * MAIN's: the folders map by MAIN's config) reads the hub's rows alone.
- * @param {string} main @param {string} project
- * @param {{ topic?: string, since?: string, until?: string, env?: NodeJS.ProcessEnv,
- *   hub?: (op: string, args?: any) => any, live?: boolean }} [opts]
  */
 export function collect(
-  main,
-  project,
-  { topic, since, until, env = process.env, hub, live: readLive = true } = {},
+  main: string,
+  project: string,
+  {
+    topic,
+    since,
+    until,
+    env = process.env,
+    hub,
+    live: readLive = true,
+  }: {
+    topic?: string;
+    since?: string;
+    until?: string;
+    env?: NodeJS.ProcessEnv;
+    hub?: HubFn;
+    live?: boolean;
+  } = {},
 ) {
   const stored = costRows(project, { topic, since, until }, { env: hubEnv(env), hub });
   let malformed = 0;
@@ -730,18 +746,20 @@ export function collect(
     files += got.files;
     return got.rows.filter((r) => inRange(r, { since, until })).map((r) => ({ ...r, topic: t }));
   });
-  return { rows: /** @type {(Row & { topic: string })[]} */ (mergeRows(stored, live)), malformed, files };
+  return { rows: mergeRows<Row>(stored, live) as (Row & { topic: string })[], malformed, files };
 }
 
 /**
  * The topics of MAIN's ledger files (.loops/.cost/<topic>.json) PROJECT has no hub rows
  * for (costTopics): the ones `risa cost import` hasn't put there yet. No ledger files, no
  * hub call.
- * @param {string} main @param {string} project
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
  */
-export function notImported(main, project, { env = process.env, hub } = {}) {
-  const files = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
+export function notImported(
+  main: string,
+  project: string,
+  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: HubFn } = {},
+) {
+  const files: string[] = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
   if (!files.length) return [];
   const have = new Set(costTopics(project, { env: hubEnv(env), hub }));
   return files.filter((t) => !have.has(t));
@@ -749,11 +767,9 @@ export function notImported(main, project, { env = process.env, hub } = {}) {
 
 /**
  * ROWS summed per UTC day, the days in order and the undated last (day null).
- * @param {Row[]} rows
  */
-export function byDay(rows) {
-  /** @type {Map<string | null, Row[]>} */
-  const days = new Map();
+export function byDay(rows: Row[]) {
+  const days = new Map<string | null, Row[]>();
   for (const r of rows) {
     const d = dayOf(r);
     if (!days.has(d)) days.set(d, []);
@@ -768,17 +784,20 @@ export function byDay(rows) {
  * Whether ENV configures a hub: RISA_HUB_URL, else the machine config's hub.url
  * (hubEnv). With neither (the git-only mode) the ledger isn't recorded.
  */
-export const hubConfigured = (env = process.env) => !!hubEnv(env)[HUB_VAR];
+export const hubConfigured = (env: NodeJS.ProcessEnv = process.env) => !!hubEnv(env)[HUB_VAR];
 
 /**
  * Puts TOPIC's transcript rows on the hub as PROJECT's, each with its subagent mark (a
  * message put again replaces its row; one with no time keeps the stored time; a hub below
  * cost-kinds drops the mark); the row count. Writes no file.
  * Throws HubDown or HubOld from the put.
- * @param {string} main @param {string} project @param {string} topic
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
  */
-export function writeLedger(main, project, topic, { env = process.env, hub } = {}) {
+export function writeLedger(
+  main: string,
+  project: string,
+  topic: string,
+  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: HubFn } = {},
+) {
   const { rows } = transcriptRows(main, topic, env);
   putCostRows(project, topic, rows, { env: hubEnv(env), hub });
   return rows.length;
@@ -787,9 +806,11 @@ export function writeLedger(main, project, topic, { env = process.env, hub } = {
 /**
  * Checks the hub serves PROJECT's cost rows (one cost.topics call): throws HubDown or
  * HubOld when it can't.
- * @param {string} project @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
  */
-export function checkHub(project, { env = process.env, hub } = {}) {
+export function checkHub(
+  project: string,
+  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: HubFn } = {},
+) {
   costTopics(project, { env: hubEnv(env), hub });
 }
 
@@ -800,21 +821,22 @@ export function checkHub(project, { env = process.env, hub } = {}) {
  * time it already has). Reads the files, never writes them. Per topic in name order:
  * { topic, rows, dated }. Throws HubDown or HubOld from a put (on a down hub the first,
  * so nothing is put).
- * @param {string} main @param {string} project
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
  */
-export function importLedgers(main, project, { env = process.env, hub } = {}) {
+export function importLedgers(
+  main: string,
+  project: string,
+  { env = process.env, hub }: { env?: NodeJS.ProcessEnv; hub?: HubFn } = {},
+) {
   const kinds = branchKinds();
   const topics = list(ledgerDir(main)).flatMap((f) => (f.endsWith(".json") ? [f.slice(0, -5)] : []));
   const registry = registryOnce(main);
   return topics.map((topic) => {
     const planTopic = isTopic(main, `plan-${topic}`, kinds, registry);
-    /** @type {Map<string, Row>} */
-    const seen = new Map();
+    const seen = new Map<string, Row>();
     for (const { folder, worktree } of topicFolders(main, topic, claudeProjectDirs(env), kinds, planTopic))
       for (const p of readFolder(folder, worktree)) for (const r of p.rows) seen.set(r.id, r);
     let dated = 0;
-    const rows = readLedger(main, topic).map((/** @type {Row} */ r) => {
+    const rows = readLedger(main, topic).map((r: Row) => {
       const t = seen.get(r.id);
       const at = r.at ?? t?.at;
       const cacheWrite1h = r.cacheWrite1h ?? t?.cacheWrite1h;
@@ -835,8 +857,8 @@ export function importLedgers(main, project, { env = process.env, hub } = {}) {
  * The line a command fails with when the hub can't serve the cost rows (E, a HubDown or
  * HubOld): DONE says what didn't happen ("nothing was imported").
  */
-export const hubDownLine = (/** @type {unknown} */ e, done = "nothing was done") =>
-  `cost: the hub is ${/** @type {any} */ (e)?.name === "HubOld" ? "too old" : "down"}, and ${done}: the cost rows are kept on it (${e instanceof Error ? e.message : String(e)})`;
+export const hubDownLine = (e: unknown, done = "nothing was done") =>
+  `cost: the hub is ${(e as any)?.name === "HubOld" ? "too old" : "down"}, and ${done}: the cost rows are kept on it (${e instanceof Error ? e.message : String(e)})`;
 
 /**
  * Exits 1 naming the problem when the machine config doesn't load: the report and the
@@ -854,7 +876,7 @@ function projectDirsOrExit(env = process.env) {
   }
 }
 
-const hubFault = (/** @type {unknown} */ e) => ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
+const hubFault = (e: unknown) => ["HubDown", "HubOld"].includes((e as any)?.name);
 
 const mainCheckout = (env = process.env) =>
   env.RISA_MAIN ||
@@ -867,28 +889,27 @@ const USAGE =
 
 const NO_HUB = "risa cost needs a hub (hub.url)";
 
-const usage = (/** @type {string} */ why = "") => {
+const usage = (why: string = "") => {
   if (why) console.error(`cost: ${why}`);
   console.error(USAGE);
   process.exit(2);
 };
 
 /** ARGV after the command: its flags and the words left. */
-function parseArgs(/** @type {string[]} */ argv) {
+function parseArgs(argv: string[]) {
   const flags = {
     json: false,
     ci: false,
     byDay: false,
     items: false,
     ceilings: false,
-    /** @type {string | undefined} */ since: undefined,
-    /** @type {string | undefined} */ until: undefined,
-    /** @type {string | undefined} */ day: undefined,
-    /** @type {string | undefined} */ project: undefined,
+    since: undefined as string | undefined,
+    until: undefined as string | undefined,
+    day: undefined as string | undefined,
+    project: undefined as string | undefined,
     all: false,
   };
-  /** @type {string[]} */
-  const words = [];
+  const words: string[] = [];
   let report = false; // a flag only the report takes
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -906,7 +927,7 @@ function parseArgs(/** @type {string[]} */ argv) {
     } else if (a === "--since" || a === "--until" || a === "--day") {
       const v = argv[++i];
       if (!isDay(v)) usage(`${a} needs a date (YYYY-MM-DD)${v === undefined ? "" : `: ${v}`}`);
-      flags[/** @type {"since" | "until" | "day"} */ (a.slice(2))] = v;
+      flags[a.slice(2) as "since" | "until" | "day"] = v;
       report = true;
     } else if (a.startsWith("-")) usage(`unknown flag ${a}`);
     else words.push(a);
@@ -924,10 +945,9 @@ function parseArgs(/** @type {string[]} */ argv) {
  * The line `risa cost` writes to stderr (then exits 1) after a report over rows with a
  * model id loops/cost/token-price.ts doesn't price (unpricedModels), else "": weighted spend
  * is never silently wrong (RISA-1899). Nothing is looked up at run time.
- * @param {{ model: string }[]} rows
  */
-export function unpricedLine(rows) {
-  const ids = unpricedModels(/** @type {any} */ (rows));
+export function unpricedLine(rows: { model: string }[]) {
+  const ids = unpricedModels(rows as any);
   return ids.length
     ? `cost: unpriced model ids: ${ids.join(", ")} (add them to loops/cost/token-price.ts)`
     : "";
@@ -936,9 +956,8 @@ export function unpricedLine(rows) {
 /**
  * The checkout of the project named PROJECT on this machine: the machine config's repo
  * whose project config names it, else null (none does, or no machine config loads).
- * @param {string} project @param {NodeJS.ProcessEnv} [env] @returns {string | null}
  */
-export function checkoutOf(project, env = process.env) {
+export function checkoutOf(project: string, env: NodeJS.ProcessEnv = process.env): string | null {
   let machine;
   try {
     machine = loadMachineConfig({ env });
@@ -959,9 +978,8 @@ export function checkoutOf(project, env = process.env) {
 /**
  * The line `--items` exits 1 with when F names a project other than CURRENT, or --all:
  * its ids, registry and trunk come from this checkout's config. Else "".
- * @param {ReturnType<typeof parseArgs>["flags"]} f @param {string} current @param {NodeJS.ProcessEnv} env
  */
-function itemsElsewhere(f, current, env) {
+function itemsElsewhere(f: Flags, current: string, env: NodeJS.ProcessEnv) {
   if (!f.items || !(f.all || (f.project && f.project !== current))) return "";
   const where = f.project ? (checkoutOf(f.project, env) ?? "its checkout") : "each project's checkout";
   return `cost: --items reads this checkout's project only; run it in ${where}`;
@@ -970,13 +988,15 @@ function itemsElsewhere(f, current, env) {
 /**
  * The report (printReport), then the unpriced line on stderr and exit 1 when its rows
  * have a model id the price table lacks. OPTS inject the env and the hub call (tests).
- * @param {string} mainDir @param {string | undefined} topic
- * @param {ReturnType<typeof parseArgs>["flags"]} f
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any, sizes?: Sizes }} [opts]
  */
-export function report(mainDir, topic, f, opts = {}) {
+export function report(
+  mainDir: string,
+  topic: string | undefined,
+  f: Flags,
+  opts: { env?: NodeJS.ProcessEnv; hub?: HubFn; sizes?: Sizes } = {},
+) {
   const env = opts.env ?? process.env;
-  const current = loadConfigOrExit("cost", { env }).config.name;
+  const current = loadConfigOrExit("cost", { env })!.config.name;
   const elsewhere = itemsElsewhere(f, current, env);
   if (elsewhere) {
     console.error(elsewhere);
@@ -991,8 +1011,8 @@ export function report(mainDir, topic, f, opts = {}) {
   }
 }
 
-/** FILE's text; "" when it is missing or unreadable. @param {string} file */
-const readOrEmpty = (file) => {
+/** FILE's text; "" when it is missing or unreadable. */
+const readOrEmpty = (file: string) => {
   try {
     return readFileSync(file, "utf8");
   } catch {
@@ -1003,12 +1023,13 @@ const readOrEmpty = (file) => {
 /**
  * One project's report body: by topic or by day (or --items, this project's only), as
  * printed lines and the JSON body.
- * @param {string} mainDir @param {string | undefined} topic
- * @param {ReturnType<typeof parseArgs>["flags"]} f
- * @param {ReturnType<typeof collect>} got
- * @returns {{ lines: string[], json: object }}
  */
-function reportBody(mainDir, topic, f, { rows, malformed, files }) {
+function reportBody(
+  mainDir: string,
+  topic: string | undefined,
+  f: Flags,
+  { rows, malformed, files }: ReturnType<typeof collect>,
+): { lines: string[]; json: object } {
   const range = { since: f.since, until: f.until };
   if (f.items) {
     const { config } = loadConfig();
@@ -1041,7 +1062,7 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
   const one = f.ci ? formatCi : formatTotal;
   if (f.byDay) {
     const days = byDay(rows);
-    const label = (/** @type {string | null} */ d) => `${topic ? `${topic} ` : ""}${d ?? "undated"}`;
+    const label = (d: string | null) => `${topic ? `${topic} ` : ""}${d ?? "undated"}`;
     return {
       lines: days.length ? days.map((d) => one(label(d.day), d)) : ["cost: no rows in that range"],
       json: { ...(topic ? { topic } : {}), days },
@@ -1053,8 +1074,7 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
     if (malformed && !f.ci) lines.push(`  ${malformed} malformed line${malformed === 1 ? "" : "s"} skipped`);
     return { lines, json: { topic, ...s, malformed, files } };
   }
-  /** @type {Map<string, Row[]>} */
-  const byTopic = new Map();
+  const byTopic = new Map<string, Row[]>();
   for (const r of rows) {
     if (!byTopic.has(r.topic)) byTopic.set(r.topic, []);
     byTopic.get(r.topic)?.push(r);
@@ -1072,19 +1092,21 @@ function reportBody(mainDir, topic, f, { rows, malformed, files }) {
  * reads that project's rows, --all each project's on the hub under a `== <project> ==`
  * line; a project not CURRENT's is the hub's rows alone (collect's LIVE false), said by a
  * `cost: <project>: hub rows only` line.
- * @param {string} mainDir @param {string | undefined} topic
- * @param {ReturnType<typeof parseArgs>["flags"]} f @param {string} current
- * @param {{ env: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any, sizes?: Sizes }} opts
  */
-function printReport(mainDir, topic, f, current, { env, hub, sizes: measures }) {
+function printReport(
+  mainDir: string,
+  topic: string | undefined,
+  f: Flags,
+  current: string,
+  { env, hub, sizes: measures }: { env: NodeJS.ProcessEnv; hub?: HubFn; sizes?: Sizes },
+) {
   if (!hubConfigured(env)) {
     console.error(NO_HUB);
     process.exit(1);
   }
   const range = { since: f.since, until: f.until };
-  /** @type {{ project: string, live: boolean, got: ReturnType<typeof collect> }[]} */
-  let reports;
-  let missing;
+  let reports!: { project: string; live: boolean; got: ReturnType<typeof collect> }[];
+  let missing!: string[];
   try {
     const projects = f.all ? costProjects({ env: hubEnv(env), hub }) : [f.project ?? current];
     reports = projects.map((project) => {
@@ -1100,7 +1122,7 @@ function printReport(mainDir, topic, f, current, { env, hub, sizes: measures }) 
   const rows = reports.flatMap((r) => r.got.rows);
   // This checkout's size and speed numbers (RISA-2923), never another project's.
   const sizes = !measures || (f.project && f.project !== current) ? null : measures.ceilings(mainDir);
-  const hubOnly = (/** @type {string} */ project) => `cost: ${project}: hub rows only`;
+  const hubOnly = (project: string) => `cost: ${project}: hub rows only`;
   if (f.json) {
     const bodies = reports.map((r) => ({
       ...(f.project || f.all ? { project: r.project, hubOnly: !r.live } : {}),
@@ -1124,18 +1146,20 @@ function printReport(mainDir, topic, f, current, { env, hub, sizes: measures }) 
 }
 
 /** The standing sweep: quiet unless it put rows, a fresh run held the lock, or the hub failed it. */
-function standing(/** @type {string} */ mainDir, backfill = false) {
+function standing(mainDir: string, backfill = false) {
   if (backfill) {
     const got = backfillNamed(mainDir);
     if (got.status === "running") {
       console.error("cost: a standing sweep is running and held its lock; rerun the backfill once it ends");
       process.exit(1);
     }
-    console.log(`cost: tagged ${got.tagged} of ${got.found} named backlog transcripts`);
+    console.log(
+      `cost: tagged ${(got as { tagged: number }).tagged} of ${(got as { found: number }).found} named backlog transcripts`,
+    );
   }
   if (!hubConfigured()) return;
-  const project = loadConfigOrExit("cost").config.name;
-  let got;
+  const project = loadConfigOrExit("cost")!.config.name;
+  let got!: ReturnType<typeof sweepStanding>;
   try {
     got = sweepStanding({ main: mainDir, project });
   } catch (e) {
@@ -1165,7 +1189,7 @@ function main() {
     if (words.length) usage();
     if (!hubConfigured()) process.exit(3);
     try {
-      checkHub(loadConfigOrExit("cost").config.name);
+      checkHub(loadConfigOrExit("cost")!.config.name);
     } catch (e) {
       if (!hubFault(e)) throw e;
       console.error(hubDownLine(e, "nothing was removed"));
@@ -1182,8 +1206,8 @@ function main() {
       process.exit(1);
     }
     projectDirsOrExit();
-    const project = loadConfigOrExit("cost").config.name;
-    let counts;
+    const project = loadConfigOrExit("cost")!.config.name;
+    let counts!: ReturnType<typeof importLedgers>;
     try {
       counts = importLedgers(mainDir, project);
     } catch (e) {
@@ -1198,7 +1222,7 @@ function main() {
   if (cmd === "ledger") {
     if (!topic) usage();
     projectDirsOrExit();
-    const project = loadConfigOrExit("cost").config.name;
+    const project = loadConfigOrExit("cost")!.config.name;
     let n;
     try {
       n = writeLedger(mainDir, project, topic);
@@ -1210,7 +1234,7 @@ function main() {
     return console.log(`cost: ${n} messages of ${topic} on the hub for ${project}`);
   }
   if (!flags.ceilings) return report(mainDir, topic, flags);
-  return import("./cost/ceilings.ts").then((sizes) => report(mainDir, topic, flags, { sizes }));
+  return import("./ceilings.ts").then((sizes) => report(mainDir, topic, flags, { sizes }));
 }
 
 if (isMain(import.meta.url)) main();

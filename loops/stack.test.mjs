@@ -148,15 +148,15 @@ echo "$?" > "$STUB_STATE/code"
       "shared/is-main.mjs",
       "sessions/sessions.mjs",
       "host.mjs",
-      "cost.mjs",
+      "cost/cost.ts",
     ]
       .map((f) => `loops/${f}`)
       // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
       .concat("ci/tier-data.mjs"),
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
   });
-  // The backlog/ modules cost.mjs imports (rm's hub check), with no backlog CLI.
-  copyBacklog(main, { roots: ["loops/cost.mjs"], cli: false });
+  // The backlog/ modules cost/cost.ts imports (rm's hub check), with no backlog CLI.
+  copyBacklog(main, { roots: ["loops/cost/cost.ts"], cli: false });
   env.RISA_CONFIG = stubHookConfig(main, { copy: true });
   const ciDir = join(HERE, "../ci");
   mkdirSync(join(main, "ci"), { recursive: true });

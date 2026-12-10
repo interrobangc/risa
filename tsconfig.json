@@ -60,7 +60,6 @@
     "loops/check-times.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
-    "loops/cost.mjs",
     "loops/fleet-asks.mjs",
     "loops/fleet-claims.mjs",
     "loops/fleet.mjs",
