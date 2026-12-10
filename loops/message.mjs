@@ -639,9 +639,10 @@ export function send(args) {
 /**
  * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
  * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
- * recipient's home machine (this one for a mailbox; null with none yet) (RISA-2879).
+ * recipient's home machine (this one for a mailbox; null with none yet), and QUEUED, true
+ * when an outbox send waits there for a hub that can't serve (RISA-2879).
  * @param {Parameters<typeof send>[0]} args
- * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null }}
+ * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null, queued: boolean }}
  */
 export function sendResult({
   main,
@@ -704,7 +705,8 @@ export function sendResult({
       ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    return { line: sendViaHub(message, home, { ...hubOpts, now, env }), route: "outbox", home };
+    const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
+    return { line, route: "outbox", home, queued };
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
@@ -713,6 +715,7 @@ export function sendResult({
       line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
       route: "mailbox",
       home: facts.machine,
+      queued: false,
     };
   }
   if (route.kind === "local") {
@@ -727,7 +730,12 @@ export function sendResult({
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return { line: `sent ${m.id} to ${project} (this machine)`, route: "mailbox", home: facts.machine };
+    return {
+      line: `sent ${m.id} to ${project} (this machine)`,
+      route: "mailbox",
+      home: facts.machine,
+      queued: false,
+    };
   }
   const file = storeFileFor(project);
   const now = hubOpts.now ?? Date.now();
@@ -750,6 +758,7 @@ export function sendResult({
     line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
     route: "store",
     home,
+    queued: false,
   };
 }
 
@@ -911,7 +920,8 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
 /**
  * A send with `messages` on the hub: MESSAGE signed by this machine's key (envelope.mjs;
  * the key published first, once), into the outbox (refused past MAX_QUEUED entries there
- * for its project, or a bad text), then the outbox drained.
+ * for its project, or a bad text), then the outbox drained: its LINE, and QUEUED when the
+ * hub couldn't serve and it waits in the outbox.
  * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
  *   text: string, sentAt: string } & Record<string, any>} message
  * @param {string | null} home
@@ -932,16 +942,20 @@ function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
 
 /**
  * Drains the outbox DIR (a sync hub call drains synchronously) and says where a message to
- * TO went: sent, or queued while the hub is down. Any other drain failure throws.
+ * TO went: sent, or QUEUED while the hub is down. Any other drain failure throws.
  * @param {string} to @param {string | null} home
  * @param {{ dir: string } & Record<string, any>} opts
+ * @returns {{ line: string, queued: boolean }}
  */
 function drainLine(to, home, opts) {
   const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain(opts));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
-    ? `sent to ${to} through the inbox store ${where}`
-    : `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
+    ? { line: `sent to ${to} through the inbox store ${where}`, queued: false }
+    : {
+        line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
+        queued: true,
+      };
 }
 
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
@@ -1074,7 +1088,7 @@ function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
       session: m.from?.session || "console",
       inReplyTo: linked,
     };
-    return sendViaHub(answer, null, { ...hubOpts, now, env });
+    return sendViaHub(answer, null, { ...hubOpts, now, env }).line;
   }
   const project = m.from?.project;
   if (typeof project !== "string" || !project)
@@ -1340,7 +1354,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env })}`;
+  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
   const file = storeFileFor(f.self);
   f.store.write(file, (t) => appendQueue(t, message, file), `message: console to ${f.self} for ${signed.to}`);
   return `${queued}: sent to ${f.self} through the inbox store (home: ${home ?? "no home yet"})`;
