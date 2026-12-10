@@ -136,7 +136,7 @@ async function pendingOf(db: any) {
   const done = new Set();
   if (await schemaOf(db))
     for (const r of await db.query("select n from schema_migrations")) done.add(Number(r.n));
-  return migrationFiles().filter((f) => !done.has(f.n));
+  return migrationFiles().filter((f: { n: number; file: string }) => !done.has(f.n));
 }
 
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -170,7 +170,7 @@ export const KINDS = {
     async imported(db: any) {
       const fenced = (await OPS["claims.list"](db)).claims;
       return fenced.length
-        ? ` (${fenced.map((c) => `${c.project}/${c.topic} fence ${c.fence}`).join(", ")})`
+        ? ` (${fenced.map((c: { project: string; topic: string; fence: number }) => `${c.project}/${c.topic} fence ${c.fence}`).join(", ")})`
         : "";
     },
     shown: () => CLAIMS_FILE,
@@ -435,7 +435,7 @@ export async function cutover({
       const pending = await pendingOf(db);
       if (pending.length)
         return refuse(
-          `the hub has ${plural(pending.length, "pending migration")} (${pending.map((f) => f.file).join(", ")}): run risa db migrate first`,
+          `the hub has ${plural(pending.length, "pending migration")} (${pending.map((f: { file: string }) => f.file).join(", ")}): run risa db migrate first`,
         );
     }
 
