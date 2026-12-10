@@ -44,7 +44,8 @@
     "prompts",
     "sessions",
     "shared",
-    "store"
+    "store",
+    "test-support"
   ],
   "checkJsSkip": [
     "backlog/backlog-move.mjs",
