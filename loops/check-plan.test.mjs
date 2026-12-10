@@ -918,7 +918,7 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
   });
 
   it("a help-text change naming status selects the front-door tests naming status, not one naming only land", () => {
-    const usage = { help: ["status"], cases: [] };
+    const usage = { help: ["status"] };
     expect(scriptTests(["loops/usage.ts"], FRONT, [], [], usage).tests).toEqual([
       "loops/status-bin.test.mjs",
       "loops/status-front.test.mjs",
