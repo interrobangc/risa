@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Codex's review of a branch's open PR into dev: the verdict on its current
-# head (codex-review.mjs) and the open findings. A clean verdict carries over
+# head (landing/codex-review.mjs) and the open findings. A clean verdict carries over
 # a dev merge that leaves the PR's diff alone (the three rules there), and
 # commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
 # even while Codex reviews the new head, so a sync needs no new wait; --again
@@ -38,7 +38,7 @@
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
 # answered with its usage-limit comment), 75 when --wait times out, 3 for
-# too long to read whole (codex-review.mjs's too-long: never clean) or
+# too long to read whole (landing/codex-review.mjs's too-long: never clean) or
 # anything else (no open PR, gh failing, a bad argument).
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -100,8 +100,8 @@ field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFile
 # carries over dev merges and docs-only commits (docs_re), unless --again asked
 # for a review of this head.
 codex_verdict() {
-  if ((again)); then node "$(dirname "$0")/codex-review.mjs" "$@"; return; fi
-  node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
+  if ((again)); then node "$(dirname "$0")/landing/codex-review.mjs" "$@"; return; fi
+  node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
 }
 
 # verdict → sets raw (the PR's state), v (the verdict's JSON) and state.

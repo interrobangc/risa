@@ -7,7 +7,7 @@
 #   ready.sh [topic]      topic defaults to the worktree you're in
 #
 # The "Pull request" section names the open PR from prd/<topic> into dev and
-# Codex's verdict on it (codex-review.mjs). READY_PR_BRANCH=<branch> looks for
+# Codex's verdict on it (landing/codex-review.mjs). READY_PR_BRANCH=<branch> looks for
 # the PR from that branch instead (a test hook: a throwaway PR's head).
 #
 # The project's docBudget hook runs as land runs it (lib.sh, doc_budget_note): a

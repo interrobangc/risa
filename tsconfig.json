@@ -58,7 +58,7 @@
     "loops/check-budget.mjs",
     "loops/check-plan.mjs",
     "loops/check-times.mjs",
-    "loops/codex-review.mjs",
+    "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
     "loops/cost.mjs",
     "loops/fleet-asks.mjs",

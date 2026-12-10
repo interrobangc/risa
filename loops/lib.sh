@@ -873,7 +873,7 @@ unset _p
 
 # docs_re → the files a Codex review needs no look at: Markdown (`*.md`
 # anywhere, plans included). Tooling scripts are code: they keep the review.
-# codex-review.mjs takes it too (--docs), for commits after Codex's approval.
+# landing/codex-review.mjs takes it too (--docs), for commits after Codex's approval.
 docs_re='\.md$'
 # docs_only BASE TIP → succeeds when BASE...TIP changes something and every
 # file it changes is docs (docs_re). An empty diff is not docs only.
@@ -1152,12 +1152,12 @@ pr_for() {
   host_cli gh pr list -R "$repo" --head "$1" --base "$trunk" --state open --json number -q '.[0].number // empty'
 }
 
-# pr_state NUMBER → the PR's state as GraphQL JSON (codex-review.mjs's PR_QUERY):
+# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-review.mjs's PR_QUERY):
 # head, reviews, review threads, comments and reactions.
 pr_state() {
   local repo query
   repo=$(gh_repo) || return 1
-  query=$(node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/codex-review.mjs'; process.stdout.write(PR_QUERY)")
+  query=$(node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-review.mjs'; process.stdout.write(PR_QUERY)")
   host_cli gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$1" -f query="$query"
 }
 
@@ -1167,7 +1167,7 @@ pr_state() {
 pr_verdict() {
   local state
   state=$(pr_state "$1") || return 1
-  node "$loops_lib_dir/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
+  node "$loops_lib_dir/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
 }
 
 # The PR path (pr.sh, land.sh): landing subjects, pushing dev, and dev-sync.

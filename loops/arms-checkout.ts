@@ -428,7 +428,7 @@ function syncIn(args: string[], h: Here, env: Env): number {
       if (lib("trunk_list_taken", [branch, f], false, shown).status === 0)
         must(git(["checkout", trunk, "--", f], shown).status);
     if (isFile(join(dir, "CHANGELOG.md")))
-      must(node(join(LOOPS_DIR, "sync-changelog.mjs"), ["apply", dir]).status);
+      must(node(join(LOOPS_DIR, "landing/sync-changelog.mjs"), ["apply", dir]).status);
     if (git(["diff", "--name-only", "--diff-filter=U"]).out) {
       say(out);
       die(`the merge of ${trunk} into ${branch} stopped on conflicts: resolve them and commit`);
