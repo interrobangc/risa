@@ -6,12 +6,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { putCostRows } from "./cost/hub-cost.ts";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
-import { unpricedModels } from "./cost/token-price.ts";
+import { loadConfig } from "../config.mjs";
+import { putCostRows } from "./hub-cost.ts";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { unpricedModels } from "./token-price.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const UNPRICED = "unpriced model ids: claude-zephyr-9 (add them to loops/cost/token-price.ts)";
@@ -61,7 +61,7 @@ describe("risa cost report on an unpriced model", () => {
     HOME: root,
   };
   const run = (/** @type {string[]} */ args) =>
-    spawnSync(process.execPath, [join(HERE, "cost", "cost.ts"), "report", ...args], {
+    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], {
       encoding: "utf8",
       env,
       cwd: main,
