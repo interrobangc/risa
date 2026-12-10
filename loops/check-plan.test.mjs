@@ -18,12 +18,12 @@ import {
   planRules,
   runsScript,
   scriptTests,
+  startsCommand,
   sliceWaves,
   workFiles,
 } from "./check-plan.mjs";
 import { hotTopics } from "./card-gate.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
-import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
@@ -800,21 +800,6 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
 });
 
 describe("scriptTests: the tests reaching a script through prd.sh's shared code, bin/risa or a fixture (RISA-1404)", () => {
-  const PRD = [
-    "#!/usr/bin/env bash",
-    "shared() { echo shared; }",
-    "case ${1:-} in",
-    "  serve) shared ;;",
-    "  stack) shared ;;",
-    "esac",
-    "",
-  ].join("\n");
-  /** prd.sh with line AT (1-based) replaced, and the prdChange the hook reads for it. */
-  const edit = (/** @type {number} */ at) => {
-    const lines = PRD.split("\n");
-    lines[at - 1] += " # changed";
-    return prdChange(PRD, lines.join("\n"), [{ oldStart: at, oldCount: 1, newStart: at, newCount: 1 }]);
-  };
   const RUNS = [
     { file: "loops/serve-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n' },
     { file: "loops/stack-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);\n' },
@@ -835,20 +820,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     },
   ];
 
-  it("a prd.sh change outside its arms lists every test running it, a fixture's too; an arm's alone keeps the narrowed list", () => {
-    const outside = edit(2);
-    expect(outside).toBeNull();
-    expect(scriptTests(["loops/prd.sh"], RUNS, [], outside, HELPERS).tests).toEqual([
-      "loops/recover-down.test.mjs",
-      "loops/serve-run.test.mjs",
-      "loops/stack-run.test.mjs",
-    ]);
-    const arm = edit(4);
-    expect(arm).toEqual({ help: null, cases: ["serve"] });
-    expect(scriptTests(["loops/prd.sh"], RUNS, [], arm, HELPERS).tests).toEqual(["loops/serve-run.test.mjs"]);
-  });
-
-  it("a test reading a changed script's source through a path constant runs it, an arm's change too; a string naming it stays left to CI (RISA-2486)", () => {
+  it("a test reading a changed script's source through a path constant runs it, beside the tests and fixture running it; a string naming it stays left to CI (RISA-2486)", () => {
     const reads = {
       file: "loops/lease.test.mjs",
       text: 'const PRD_SH = ROOT + "/loops/prd.sh";\nexpect(readFileSync(PRD_SH, "utf8")).toMatch(/lease\\)/);\n',
@@ -858,9 +830,14 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       text: 'expect(r.stderr).toContain("loops/prd.sh");\n',
     };
     const tests = [...RUNS, reads, names];
-    expect(scriptTests(["loops/prd.sh"], tests, [], edit(4), HELPERS)).toEqual({
+    expect(scriptTests(["loops/prd.sh"], tests, [], null, HELPERS)).toEqual({
       mode: "narrow",
-      tests: ["loops/lease.test.mjs", "loops/serve-run.test.mjs"],
+      tests: [
+        "loops/lease.test.mjs",
+        "loops/recover-down.test.mjs",
+        "loops/serve-run.test.mjs",
+        "loops/stack-run.test.mjs",
+      ],
       unnamed: [],
       mentioned: [{ script: "loops/prd.sh", count: 1 }],
     });
@@ -909,6 +886,43 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     });
     // A fixture that copies its folder whole but never names the script doesn't run it.
     expect(scriptTests(["loops/lease.sh"], tests, [], null, helpers).tests).toEqual([]);
+  });
+});
+
+describe("scriptTests: the tests starting a command by the front door (RISA-1940)", () => {
+  const FRONT = [
+    {
+      file: "loops/status-front.test.mjs",
+      text: 'spawnSync(process.execPath, [join(LOOPS, "cli.ts"), "status"]);\n',
+    },
+    {
+      file: "loops/land-front.test.mjs",
+      text: 'spawnSync(process.execPath, [join(LOOPS, "cli.ts"), "land", "t"]);\n',
+    },
+    { file: "loops/status-bin.test.mjs", text: 'spawnSync(join(ROOT, "bin", "risa"), ["status"]);\n' },
+    {
+      file: "loops/serve-stub.test.mjs",
+      text: 'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n',
+    },
+    { file: "loops/route-table.test.mjs", text: 'import { routes } from "./routes.ts";\n' },
+  ];
+
+  it("a route table change selects every test starting a command: by cli.ts, bin/risa or a stand-in calling cli.ts", () => {
+    expect(startsCommand(FRONT[0])).toBe(true);
+    expect(scriptTests(["loops/routes.ts"], FRONT, []).tests).toEqual([
+      "loops/land-front.test.mjs",
+      "loops/serve-stub.test.mjs",
+      "loops/status-bin.test.mjs",
+      "loops/status-front.test.mjs",
+    ]);
+  });
+
+  it("a help-text change naming status selects the front-door tests naming status, not one naming only land", () => {
+    const usage = { help: ["status"], cases: [] };
+    expect(scriptTests(["loops/usage.ts"], FRONT, [], null, [], usage).tests).toEqual([
+      "loops/status-bin.test.mjs",
+      "loops/status-front.test.mjs",
+    ]);
   });
 });
 
