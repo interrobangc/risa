@@ -12,7 +12,14 @@ import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
+import {
+  blockedOf,
+  inProgressOf,
+  itemsLeft,
+  itemsOf,
+  landedTopics,
+  workItemsLeft,
+} from "../landing/landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
