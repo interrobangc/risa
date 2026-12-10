@@ -14,35 +14,38 @@
 //
 // NOW (an ISO time) is for tests; absent, it is the hub's now(), so machines' clocks never
 // matter.
-import { schemaOf } from "./store/hub-db.mjs";
+import { schemaOf } from "../store/hub-db.mjs";
 
 /** The migration that adds machine_facts: a hub below it has no facts. */
 export const FACTS_SCHEMA = 4;
 
+export type FactsDb = { query: (sql: string, params?: unknown[]) => Promise<any[]> };
+export type FactsTxDb = FactsDb & { tx: <T>(run: (t: FactsDb) => Promise<T>) => Promise<T> };
+export type Fact = { kind: string; key: string; fact: unknown };
+
 // Facts travel as JSON text, read with jsonb functions: one form both clients pass.
 const NOW = "coalesce($1::timestamptz, now())";
 
-const iso = (v) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
-const nowArg = (now) => (now == null ? null : iso(now));
-const named = (v) => typeof v === "string" && v !== "";
+const iso = (v: any) => (v instanceof Date ? v.toISOString() : new Date(v).toISOString());
+const nowArg = (now: unknown) => (now == null ? null : iso(now));
+const named = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /** FACTS checked: each with a kind and key, before anything is written. */
-function factsOf(facts) {
+function factsOf(facts: unknown): Fact[] {
   if (!Array.isArray(facts)) throw new Error("facts.publish: facts is not a list");
-  return facts.map((f) => {
+  return facts.map((f: any) => {
     if (typeof f !== "object" || f === null || !named(f.kind) || !named(f.key))
       throw new Error(`facts.publish: a fact needs a kind and a key: ${JSON.stringify(f)}`);
     return { kind: f.kind, key: f.key, fact: f.fact ?? null };
   });
 }
 
-/**
- * Publish MACHINE's facts, replacing its earlier ones.
- * @param {{ query: Function, tx: Function }} db
- * @param {{ machine: string, facts: { kind: string, key: string, fact: any }[], ttlSec: number, now?: string }} args
- */
-export async function publishFacts(db, args) {
-  const { machine, ttlSec, now } = args ?? /** @type {any} */ ({});
+/** Publish MACHINE's facts, replacing its earlier ones. */
+export async function publishFacts(
+  db: FactsTxDb,
+  args: { machine: string; facts: Fact[]; ttlSec: number; now?: string },
+) {
+  const { machine, ttlSec, now } = args ?? ({} as any);
   if (!named(machine)) throw new Error("facts.publish: no machine");
   const facts = factsOf(args.facts);
   if (typeof ttlSec !== "number" || !(ttlSec > 0)) throw new Error(`facts.publish: not a ttl: ${ttlSec}`);
@@ -68,7 +71,7 @@ export async function publishFacts(db, args) {
 }
 
 /** A row as a fact. */
-const toFact = (r) => ({
+const toFact = (r: any) => ({
   machine: r.machine,
   kind: r.kind,
   key: r.key,
@@ -77,12 +80,8 @@ const toFact = (r) => ({
   expiresAt: iso(r.expires_at),
 });
 
-/**
- * The unexpired facts, narrowed to KIND and MACHINE when given.
- * @param {{ query: Function }} db
- * @param {{ kind?: string, machine?: string, now?: string }} [args]
- */
-export async function listFacts(db, args) {
+/** The unexpired facts, narrowed to KIND and MACHINE when given. */
+export async function listFacts(db: FactsDb, args?: { kind?: string; machine?: string; now?: string }) {
   if ((await schemaOf(db)) < FACTS_SCHEMA) return { ready: false, rows: [] };
   const { kind = null, machine = null, now } = args ?? {};
   const rows = await db.query(

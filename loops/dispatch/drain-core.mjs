@@ -126,7 +126,7 @@ export function planLabel(key) {
 
 /**
  * The lower drain line of the two windows (drainSettings' `drain`), now, whatever PLAN: what
- * state-accounts.mjs takes its headroom from (it reads the machine config, as drainSettings).
+ * fleet/state-accounts.ts takes its headroom from (it reads the machine config, as drainSettings).
  * @param {Plan | null | undefined} [_plan] @param {Record<string, string | undefined>} [env]
  */
 export const drainLineFor = (_plan, env = process.env) => drainSettings(env).drain;

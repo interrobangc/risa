@@ -45,7 +45,7 @@
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
-// (state-tender-start.mjs ensureTender) and prints a line when it starts,
+// (fleet/state-tender-start.ts ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
@@ -444,7 +444,7 @@ async function main() {
   const p = pathsOf(mainDir, env);
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.
-    const { ensureTender } = await import("../state-tender-start.mjs");
+    const { ensureTender } = await import("../fleet/state-tender-start.ts");
     const t = await ensureTender({ main: mainDir, env });
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);

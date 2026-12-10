@@ -1,5 +1,5 @@
 // `risa db dump` and the nightly run (loops/store/db-dump.ts), its start from the state tender
-// (loops/state-tender.mjs) and its lines in `risa db status` (loops/store/db-cli.ts). No real
+// (loops/fleet/state-tender.ts) and its lines in `risa db status` (loops/store/db-cli.ts). No real
 // command runs: RUN plays a fictional pg_dump and report script and records each call.
 // With RISA_TEST_PG_URL set and the Postgres tools found, one test dumps and restores a
 // scratch database for real.
@@ -28,7 +28,7 @@ import { URL_FILE } from "./db-setup.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
-import { run as tenderRun } from "../state-tender.mjs";
+import { run as tenderRun } from "../fleet/state-tender.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/fictional-pg/bin";

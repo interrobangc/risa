@@ -1,12 +1,12 @@
-// The state tender (state-tender.mjs): its step as a pure function, its lock, and its loop
+// The state tender (state-tender.ts): its step as a pure function, its lock, and its loop
 // with an injected collect and connect on one migrated in-memory PGlite for the file. The
 // machine, its home and its facts are fictional; no real hub or tender is reached.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { FACTS_SCHEMA, listFacts } from "./state-facts.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { FACTS_SCHEMA, listFacts } from "./state-facts.ts";
 import {
   BACKOFF_MAX_SEC,
   LOCK_FILE,
@@ -19,8 +19,8 @@ import {
   takeLock,
   tenderFacts,
   tenderStep,
-} from "./state-tender.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+} from "./state-tender.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const sec = (n) => T0 + n * 1000;
@@ -144,7 +144,7 @@ describe("tenderFacts", () => {
       ["account", "pastry"],
     ]);
     expect(facts[0].fact).toEqual({
-      release: JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version,
+      release: JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version,
       pid: 4101,
       startedAt: "2026-12-01T08:00:00.000Z",
       scanSec: SCAN_SEC,

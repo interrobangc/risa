@@ -14,7 +14,7 @@ import { OPS } from "./hub-ops.mjs";
 import { markerText } from "./live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
-import { tenderFacts } from "../state-tender.mjs";
+import { tenderFacts } from "../fleet/state-tender.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SECRET = "sea-salt-secret";
