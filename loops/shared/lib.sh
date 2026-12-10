@@ -978,6 +978,13 @@ use_node() {
 # (host.mjs): its output and its exit. No other core script runs the three.
 host_cli() { node "$loops_lib_dir/host.mjs" "$@"; }
 
+# gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub
+# error worth trying again: GraphQL's "Something went wrong", an HTTP 5xx, a timeout.
+# landing/pr.sh's create and edit and landing/land.sh's merge retry on it.
+gh_transient() {
+  grep -Eqi 'Something went wrong|HTTP 5[0-9][0-9]|\b5[0-9][0-9] (Internal|Bad Gateway|Service|Gateway)|timed? ?out|timeout' <<<"$1"
+}
+
 # node_is VERSION → true when `node` on PATH is VERSION (24, 24.22 or 24.22.3).
 node_is() {
   local have

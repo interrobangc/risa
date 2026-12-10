@@ -207,11 +207,12 @@ const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LI
  * logged when it answers again. Any other error is thrown. The lines name KIND (default
  * claims); the state, and so the quiet period, is shared by every kind. A CALL that returns
  * a promise (a hub call run in this process, as the watcher's tests make) gets a promise of
- * the same answer.
+ * the same answer. CHANGE ("down" or "back") is set when the call logged its line: the
+ * hub's state changed (RISA-2879).
  * @template T
  * @param {() => T} call
  * @param {{ log?: (line: string) => void, dir?: string, now?: number, kind?: string }} [opts]
- * @returns {{ down: false, result: T } | { down: true }}
+ * @returns {{ down: false, result: T, change?: "back" } | { down: true, change?: "down" }}
  */
 export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.now(), kind = "claims" } = {}) {
   const file = join(dir, HUB_STATE);
@@ -221,16 +222,20 @@ export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.no
     if (!unserved(e)) throw e;
     const why = /** @type {any} */ (e).name;
     const message = e instanceof Error ? e.message : String(e);
-    if (!state.down) log(`fleet: the hub can't serve the ${kind} (${message}): ${linesOf(kind).down}`);
     writeJson(file, { down: true, why, at: now, message });
-    return /** @type {{ down: true }} */ ({ down: true });
+    if (state.down) return /** @type {{ down: true }} */ ({ down: true });
+    log(`fleet: the hub can't serve the ${kind} (${message}): ${linesOf(kind).down}`);
+    return /** @type {{ down: true, change: "down" }} */ ({ down: true, change: "down" });
   };
   const answered = (/** @type {T} */ result) => {
-    if (state.down) {
-      log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
-      writeJson(file, { down: false, at: now });
-    }
-    return /** @type {{ down: false, result: T }} */ ({ down: false, result });
+    if (!state.down) return /** @type {{ down: false, result: T }} */ ({ down: false, result });
+    log(`fleet: the hub is back: ${linesOf(kind).back.replace("<kind>", kind)}`);
+    writeJson(file, { down: false, at: now });
+    return /** @type {{ down: false, result: T, change: "back" }} */ ({
+      down: false,
+      result,
+      change: "back",
+    });
   };
   let result;
   try {

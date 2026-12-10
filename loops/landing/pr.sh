@@ -153,7 +153,7 @@ gh_once() {
 pr_tries=3
 retry_after() {
   (($1 < pr_tries)) || return 1
-  grep -Eqi 'Something went wrong|HTTP 5[0-9][0-9]|\b5[0-9][0-9] (Internal|Bad Gateway|Service|Gateway)|timed? ?out|timeout' <<<"$err" || return 1
+  gh_transient "$err" || return 1
   echo "a transient GitHub error: trying again ($(($1 + 1))/$pr_tries)" >&2
   sleep "${RISA_PR_RETRY_SLEEP:-$((2 * $1))}"
 }

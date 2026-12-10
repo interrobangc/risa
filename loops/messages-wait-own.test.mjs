@@ -5,12 +5,16 @@
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
 // message once the wait has watched the folder, after its first pass.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
-import { waitForMessages, waitedSessionLive } from "./message.mjs";
-import { backlogMailbox, createMessage, listMessages } from "./messages.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { HOMES_FILE } from "./home.mjs";
+import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
+import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
+import { processOf } from "./sessions/sessions.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -261,5 +265,113 @@ describe("a wait whose session ends", () => {
     } finally {
       s.proc.stop();
     }
+  });
+});
+
+// RISA-3185 (caretook: two messages --to orchestrator:documents sat 40 minutes past the
+// orchestrator's wait, begun at its session's start, while `messages` listed both): a headless
+// session's first wait starts before its record (RISA-3063), so it had no session to key its
+// shown stamps on, and took a message any reader had stamped delivered (here an earlier session
+// of its name) as its own. A temp sample project whose registry names `documents`, its home this
+// machine; the sends are the CLI's, the wait in process as `messages --wait` runs it.
+describe("an orchestrator's wait begun before its record", () => {
+  const LAUNCH = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a9f";
+  const ORCH = "prd-documents";
+
+  function sample() {
+    const root = realpathSync(testTempDir("orchestrator-wait-"));
+    const remote = join(root, "store.git");
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+    const main = join(root, "sample");
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(join(sessions, ".headless"), { recursive: true });
+    mkdirSync(join(main, "plans"));
+    const config = join(main, "risa.json");
+    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      config,
+      JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample.md" } }),
+    );
+    writeFileSync(
+      join(main, "plans", "backlog.md"),
+      "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `documents` | — | — | — | — |\n",
+    );
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+    const env = {
+      PATH: process.env.PATH,
+      HOME: join(root, "home"),
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+      RISA_CONFIG: config,
+      RISA_MACHINE_CONFIG: machine,
+      RISA_MACHINE_NAME: "test-machine",
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MESSAGES_DIR: join(root, "box"),
+      RISA_SESSIONS_DIR: sessions,
+      RISA_MESSAGES_POLL_MS: "60000",
+    };
+    const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
+    storeFor(remote, { env }).write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", {
+      log: () => {},
+    });
+    // This test's own process stands in for both sessions' pids.
+    const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
+    const record = (name, extra = {}) =>
+      writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ pid: process.pid, started, ...extra }));
+    record("slice-documents-1", { kind: "slice" });
+    // The orchestrator's headless launch in flight: no record yet (RISA-3063).
+    writeFileSync(join(sessions, `${ORCH}.pending`), JSON.stringify({ pid: process.pid, started }));
+    writeFileSync(
+      join(sessions, ".headless", `${ORCH}.settings.json`),
+      JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
+    );
+    const send = (to, text) => {
+      const r = runGroup("node", [CLI, "message", "sample", text, "--to", to, "--main", main], {
+        encoding: "utf8",
+        limit: 30,
+        env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+    };
+    const landed = () => {
+      record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
+      rmSync(join(sessions, `${ORCH}.pending`));
+    };
+    return { main, env: { ...env, RISA_SESSION_NAME: ORCH, RISA_SESSION_ID: LAUNCH }, send, landed };
+  }
+
+  it("takes what is sent --to orchestrator:<topic> and --to prd-<topic>, though another reader stamped it, and leaves another session's", async () => {
+    const s = sample();
+    const box = sessionMailbox(s.main, ORCH, {});
+    // As messages() makes it: no record yet, so no session to stamp shown.
+    const { who } = readerOf(s.main, s.env);
+    expect(who).toBeNull();
+    const live = waitedSessionLive(s.main, s.env, { session: ORCH });
+    let passes = 0;
+    const printed = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(String(line)));
+    try {
+      // Its fourth pass gives up: a wait that skips the mail ends rather than hangs.
+      const counted = Object.assign(() => ++passes < 4 && !!live?.(), { who: () => live?.who() ?? null });
+      const wait = waitForMessages(box, s.env, s.main, null, null, who, null, ORCH, counted);
+      s.landed();
+      s.send("orchestrator:documents", "may slice 1 split the page?");
+      // An earlier session of the orchestrator's name stamped it shown to itself (delivered).
+      markShown(box, listMessages(box), { session: ORCH, started: "2026-12-01T00:00:00Z" });
+      s.send(ORCH, "slice 1 is blocked");
+      s.send("slice-documents-1", "for the slice, not the orchestrator");
+      expect(await wait).toBe("taken");
+    } finally {
+      log.mockRestore();
+    }
+    const out = printed.join("\n");
+    expect(out).toMatch(/may slice 1 split the page\?$/m);
+    expect(out).toMatch(/slice 1 is blocked$/m);
+    expect(out).not.toMatch(/for the slice/);
+    expect(listMessages(sessionMailbox(s.main, "slice-documents-1", {}))[0].deliveredAt).toBeNull();
   });
 });

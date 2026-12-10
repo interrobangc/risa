@@ -74,6 +74,34 @@ describe("worktreeKind and hotCollision", () => {
   });
 });
 
+describe("a hot-file hold, in the pick and the dry run (RISA-3138)", () => {
+  // A running topic holding a hot prefix, and a planned one whose hot paths fall under it.
+  const held = (/** @type {string[]} */ ddd, caps = { prds: 3 }) => ({
+    rows: [
+      row("fixes-bug", "running", { hot: ["loops/landing/land-skeptic"], flags: ["standing"] }),
+      row("ddd", "planned", { hot: ["context:landing"], hotPaths: ddd }),
+    ],
+    ...runningFacts(["fixes-bug"]),
+    caps,
+  });
+
+  it("names the topic and the file holding it back, behind another block too, and starts it once they don't overlap", () => {
+    const p = go(held(["loops/landing/"]));
+    expect(p.action).not.toBe("start");
+    expect(formatPick(p)).toContain("  ddd: shares loops/landing/land-skeptic with fixes-bug");
+
+    // A full lane hides nothing: the hold is named beside it.
+    const full = go(held(["loops/landing/"], { prds: 1 }));
+    expect(full.action).not.toBe("start");
+    expect(whyOf(full, "ddd")).toBe(
+      "no free slot (1 of 1 running); and it shares loops/landing/land-skeptic with fixes-bug",
+    );
+
+    const free = go(held(["loops/store/"]));
+    expect(free).toMatchObject({ action: "start", topic: "ddd" });
+  });
+});
+
 describe("rule 1: paused", () => {
   it("does nothing, not even a reopen", () => {
     const p = go({
