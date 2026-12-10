@@ -18,12 +18,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
-import { listAsks } from "./asks.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import "../config-fixture.mjs";
+import { listAsks } from "../asks.mjs";
+import { runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const fixture = (name) => join(HERE, "codex-review.fixtures", `${name}.json`);
+const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);
 const GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo o/r ;;
@@ -67,7 +67,7 @@ beforeEach(() => {
     chmodSync(join(root, "bin", stub), 0o755);
   }
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
-  cpSync(HERE, join(repo, "loops"), {
+  cpSync(join(HERE, ".."), join(repo, "loops"), {
     recursive: true,
     filter: (src) => !src.endsWith(".test.mjs"),
   });
@@ -95,7 +95,7 @@ const events = () =>
     : [];
 const review = (name, ...args) => reviewWith({}, name, ...args);
 const reviewWith = (extra, name, ...args) =>
-  spawnSync("bash", ["loops/review.sh", "throwaway-x", ...args], {
+  spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env(), PR_FIXTURE: fixture(name), ...extra },
@@ -247,7 +247,7 @@ describe("review.sh over commits after Codex's approval", () => {
     return file;
   };
   const reviewAt = (file, ...args) =>
-    spawnSync("bash", ["loops/review.sh", "throwaway-x", ...args], {
+    spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: file },
@@ -279,7 +279,7 @@ describe("review.sh over commits after Codex's approval", () => {
   it("--wait asks nothing when a clean verdict carries over a .md commit", () => {
     const head = commit({ "notes.md": "## Status\n\nwave 1 landed\n" }, "status");
     const gh = join(root, "gh.log");
-    const r = spawnSync("bash", ["loops/review.sh", "throwaway-x", "--wait", "1"], {
+    const r = spawnSync("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
@@ -366,7 +366,7 @@ describe("review.sh --reply (RISA-1596)", () => {
           .filter((l) => /^(reply|resolve) /.test(l))
       : [];
   const run = (...args) =>
-    runGroup("bash", ["loops/review.sh", "throwaway-x", ...args], {
+    runGroup("bash", ["loops/landing/review.sh", "throwaway-x", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: fixture("clean"), GH_LOG: ghLog() },

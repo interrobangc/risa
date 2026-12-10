@@ -1,4 +1,4 @@
-// The machine-wide out-of-credits mark (RISA-1458): review.sh's word to the user
+// The machine-wide out-of-credits mark (RISA-1458): landing/review.sh's word to the user
 // that Codex has run out of credits, once per outage. Adding credits is the
 // user's call, so they hear of it; landings meanwhile go ahead with --no-review.
 //

@@ -7,7 +7,7 @@ import { appendFileSync, chmodSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
 
 describe("ready.sh, the land report", () => {
   useLandRepo();
@@ -25,7 +25,7 @@ esac
   });
 
   const ready = () =>
-    spawnSync("bash", ["loops/ready.sh", "throwaway-x"], {
+    spawnSync("bash", ["loops/landing/ready.sh", "throwaway-x"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` },
@@ -121,7 +121,7 @@ esac
       appendFileSync(join(repo, ".git", "info", "exclude"), ".loops/\n");
       git("worktree", "add", "-q", join(repo, ".loops", "throwaway-x"), "prd/throwaway-x");
       writeFileSync(join(root, "bin", "gh"), GH_PR);
-      const r = spawnSync("bash", ["loops/ready.sh", "throwaway-x"], {
+      const r = spawnSync("bash", ["loops/landing/ready.sh", "throwaway-x"], {
         cwd: repo,
         encoding: "utf8",
         env: {

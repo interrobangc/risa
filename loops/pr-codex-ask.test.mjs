@@ -1,4 +1,4 @@
-// pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
+// landing/pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
 // "@codex review" comment per run unless the head's verdict carries (RISA-2270);
 // a topic's PR gets none, its code review gating it; a failed ask warns and the
 // URL still prints. The throwaway repo is land-fixture.mjs's, with a `gh` that
@@ -40,7 +40,7 @@ const comments = () =>
         .filter((l) => l.startsWith("pr comment"))
     : [];
 const pr = (env, ...args) =>
-  runGroup("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/landing/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -69,7 +69,7 @@ const rowFlags = (flags) => {
 };
 const NO_ASK = "no Codex review: a topic wave is gated by its code review (`risa prompt skeptic code`)";
 
-describe("pr.sh's Codex ask", () => {
+describe("landing/pr.sh's Codex ask", () => {
   it("asks once for a standing row's PR", () => {
     rowFlags(["standing"]);
     branch({ "web/b.ts": "2" });

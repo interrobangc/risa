@@ -14,7 +14,7 @@
 //                (land-resume, finish), evidence
 //   browser      browser.sh, each check's result: check, result (pass, ended,
 //                flaky, fail, timeout), seconds, retried, worktree, mode
-//   codex        review.sh, Codex's verdict once per PR and head: pr, head,
+//   codex        landing/review.sh, Codex's verdict once per PR and head: pr, head,
 //                state (clean, findings, out-of-credits), findings, carried
 //   rotate       sessions/rotate.sh, once per run when it knows the topic (or, with
 //                --self, the session): name, outcome (rotateOutcomes: opened,

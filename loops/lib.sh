@@ -1132,7 +1132,7 @@ disk_line() {
   echo "disk: $free GB free (line $min GB)$( ((free < min)) && echo " · LOW: new stacks and check builds are refused: ${prd_cmd} reclaim")"
 }
 
-# GitHub pull requests (review.sh; land and ready reuse these). Every call goes
+# GitHub pull requests (landing/review.sh; land and ready reuse these). Every call goes
 # through `gh` (host_cli), against origin's repository.
 
 # pr_branch WHAT → the branch a command means: prd/, plan/ and hotfix/ branches
@@ -1170,7 +1170,7 @@ pr_verdict() {
   node "$loops_lib_dir/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
 }
 
-# The PR path (pr.sh, land.sh): landing subjects, pushing dev, and dev-sync.
+# The PR path (landing/pr.sh, land.sh): landing subjects, pushing dev, and dev-sync.
 
 inbox_path=${backlog_files[1]}
 
@@ -1222,7 +1222,7 @@ land_subject() {
 }
 
 # pr_seam BRANCH → sets drift_ref, what a PR's branch must be synced with: dev,
-# or origin/dev under the live-test seam RISA_PR_THROWAWAY=1 (pr.sh and
+# or origin/dev under the live-test seam RISA_PR_THROWAWAY=1 (landing/pr.sh and
 # land.sh: they then never push dev, and land stops before the merge). The seam
 # takes only a branch with "throwaway" in its name.
 pr_seam() {

@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
+import { runGroup } from "../test-temp.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty), its head prd/throwaway-x's tip and
@@ -44,7 +44,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = (suffix = "") => (existsSync(ghLog() + suffix) ? readFileSync(ghLog() + suffix, "utf8") : "");
 const pr = (env, ...args) =>
-  runGroup("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/landing/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -327,8 +327,8 @@ describe("pr.sh", () => {
 // backlog_run (lib.sh), pr.sh's and ready.sh's backlog call: the config `risa backlog`
 // takes (backlog-config.sh, shared with bin/risa), not the worktree's own risa.json.
 describe("backlog_run", () => {
-  const LIB = fileURLToPath(new URL("./lib.sh", import.meta.url));
-  const FIXTURE = fileURLToPath(new URL("./fixture-project", import.meta.url));
+  const LIB = fileURLToPath(new URL("../lib.sh", import.meta.url));
+  const FIXTURE = fileURLToPath(new URL("../fixture-project", import.meta.url));
   const backlog = (title) =>
     `# Backlog\n\n## PRDs\n\n## Items\n\n### B-1 · bug · ${title}\n\n- status: ready\n- prd: x\n- owner:\n- commit:\n`;
   /** A project at DIR: the fixture project's files, its backlog's one item TITLE. */

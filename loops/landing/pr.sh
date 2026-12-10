@@ -46,9 +46,9 @@
 # throwaway branch cut from origin/dev can be opened while local dev is ahead.
 set -euo pipefail
 # shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/../lib.sh"
 # shellcheck source=unsynced.sh
-source "$(dirname "$0")/unsynced.sh"
+source "$(dirname "$0")/../unsynced.sh"
 use_node || true
 
 what="" msg="" tier="" why=""
@@ -79,7 +79,7 @@ git -C "$main" rev-parse --verify --quiet "$branch" >/dev/null || die "no branch
 # queueLive; no queue call).
 queue_live=""
 if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
-  "$(cd "$(dirname "$0")" && pwd)/landing/land-queue-wait.ts" 2>/dev/null; then
+  "$(cd "$(dirname "$0")" && pwd)/land-queue-wait.ts" 2>/dev/null; then
   queue_live=1
 fi
 if [[ -n $(trunk_drift "$branch" "$drift_ref") ]] && ! unsynced_safe "$branch" "$drift_ref"; then

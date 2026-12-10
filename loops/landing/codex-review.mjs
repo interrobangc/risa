@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Codex's verdict on a pull request's current head, from the PR's state as
-// GitHub's GraphQL API returns it (review.sh fetches it; PR_QUERY below):
+// GitHub's GraphQL API returns it (landing/review.sh fetches it; PR_QUERY below):
 //
 //   waiting   no answer from Codex yet, or a review is running
 //   stale     Codex last reviewed an older head (it reviews a PR's first push
@@ -12,7 +12,7 @@
 //             unseen open thread or later comment may be there, so it isn't
 //   out-of-credits  the head isn't reviewed and Codex's latest word on the PR
 //             is its "reached your Codex usage limits" comment: no review is
-//             coming until credits are added (review.sh doesn't wait for one)
+//             coming until credits are added (landing/review.sh doesn't wait for one)
 //
 // A clean verdict on an older head carries forward to the head (carried,
 // below; it needs the repository, so only with --repo and --trunk) when all
@@ -66,7 +66,7 @@ import { rebuildChangelog } from "./sync-changelog.mjs";
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
 export const CODEX_LOGIN = "chatgpt-codex-connector";
 
-/** The GraphQL query review.sh runs ($owner, $name, $number). */
+/** The GraphQL query landing/review.sh runs ($owner, $name, $number). */
 export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -251,7 +251,7 @@ export function openFindings(pr) {
  * The verdict on the PR's current head:
  * { state, findings, headSha, reviewedSha, reviewingSha, summaryAt, number, url }.
  * reviewingSha is the commit a running review is on; summaryAt is when Codex
- * last updated its summary (review.sh --again waits for it to change).
+ * last updated its summary (landing/review.sh --again waits for it to change).
  * findings are listed for "findings", "stale" and "out-of-credits" (still open
  * from the older review); for "clean" and "waiting" they're empty. A head
  * Codex hasn't reviewed is "out-of-credits" instead of waiting or stale when
