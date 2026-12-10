@@ -244,7 +244,7 @@
         "loops/test-db.mjs",
         "loops/test-support/test-env.mjs",
         "loops/test-support/test-global-setup.mjs",
-        "loops/test-hub.ts",
+        "loops/test-support/test-hub.ts",
         "loops/test-support/test-limits.mjs",
         "loops/test-support/test-loops-files.mjs",
         "loops/test-support/test-progress.mjs",
