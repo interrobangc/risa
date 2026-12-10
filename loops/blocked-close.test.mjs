@@ -52,7 +52,7 @@ describe("workItemsLeft with blocked items", () => {
   });
 });
 
-describe("landed.mjs work-left", () => {
+describe("landing/landed.mjs work-left", () => {
   const cli = (/** @type {string} */ mode, /** @type {object[]} */ items) =>
     runGroup(process.execPath, [join(import.meta.dirname, "landing", "landed.mjs"), mode], {
       input: JSON.stringify(items),

@@ -15,11 +15,11 @@
 # worktree; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
-# docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
+# docs past its last landing: landing/landed.mjs), whose plan's _Status_ has no slice
 # left to run and whose items are all landed marks its topic done in the PRD
 # registry (backlog prd set <topic> flags=…,done), except a standing
 # topic; a plan with no slice table counts once a landing of the branch brought
-# code (landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
+# code (landing/landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
 # with the old prose table, or when _Status_ can't be read, it marks nothing and
 # says so. With no slice left, the topic's in-progress items are landed first (backlog
 # prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left

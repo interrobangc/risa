@@ -1,7 +1,7 @@
 // What rotation and `rm` decide from a plan and the registry. Pure;
 // rotate-into.sh and rm.sh hand it the facts.
 //
-//   - slicesLeft and doneFlags: landed.mjs's, re-exported.
+//   - slicesLeft and doneFlags: landing/landed.mjs's, re-exported.
 //   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
 //     hot files: a standing topic (a fixes topic's wave sets them) that has some.
 //   - contextHold({ planText, slices, record, hard }): the slices a mid-wave
@@ -93,7 +93,7 @@ import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
 import type { WaveGo } from "../dispatch/wave-min.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 
-// The plan and registry reads rm.sh and land.sh share live in landed.mjs (B-431).
+// The plan and registry reads rm.sh and land.sh share live in landing/landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.mjs";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */

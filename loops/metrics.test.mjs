@@ -1,8 +1,8 @@
 // metrics.mjs: the summary, flake rate, find rate and usual time from fictional
 // fixture logs (old flake and check lines included), malformed lines counted and
 // skipped, and --since; the landing refusals by cause, with the permission denials
-// land-denials.mjs reads from fictional transcripts, and land.sh's cause on a fixture
-// landing (land-fixture.mjs); a logged other read by its why (refusal-cause.mjs). The
+// landing/land-denials.mjs reads from fictional transcripts, and land.sh's cause on a fixture
+// landing (land-fixture.mjs); a logged other read by its why (landing/refusal-cause.mjs). The
 // CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
 import {

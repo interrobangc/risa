@@ -337,7 +337,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
       /* a record being written */
     }
 
-  // Landings cut off midway (land-journal.mjs): one record each.
+  // Landings cut off midway (landing/land-journal.mjs): one record each.
   const landings = listRecords(env.RISA_LANDING_DIR || join(loops, ".landing")).map((r) => ({
     branch: String(r.branch ?? ""),
     path: String(r.path ?? ""),

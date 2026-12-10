@@ -180,7 +180,7 @@
 # dev-sync, pushed (drop_quarantine; RISA-1416): in the landing queue at the head,
 # else at the dev-sync step. Lines naming other items stay.
 #
-# The landing journal (land-journal.mjs): from just before its first step that
+# The landing journal (landing/land-journal.mjs): from just before its first step that
 # changes anything (the PR path's push, the local merge), a landing records each
 # step in .loops/.landing/<branch>.json (RISA_LANDING_DIR) before running it,
 # and removes the record at the end; the to-test file's body is written there
@@ -366,7 +366,7 @@ land_log_end() {
     "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
-# The landing journal (land-journal.mjs; the header says what it holds). Its
+# The landing journal (landing/land-journal.mjs; the header says what it holds). Its
 # writes never fail a landing: a failure only warns.
 journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
 journal=$journal_dir/${branch//\//-}.json
@@ -2177,7 +2177,7 @@ resume_push() {
   push_local_landing
 }
 # resume_landing → --resume: the journal's record and what git and GitHub say
-# now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
+# now (landing/land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
   if [[ ! -e $journal ]]; then

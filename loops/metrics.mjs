@@ -12,9 +12,9 @@
 // failures, budget stops, silence stops, time breaches), the flake rate by check and overall, and how many reviewed
 // heads Codex had findings on (out-of-credits answers apart), and the landings
 // refused: the rate and a count per cause (land-end's cause; one logged other with a
-// why is read again from it by refusal-cause.mjs; an older event with no cause counts
+// why is read again from it by landing/refusal-cause.mjs; an older event with no cause counts
 // as before causes; a landing call Claude Code's permission layer denied, read from the
-// project's transcripts by land-denials.mjs, counts as an attempt refused for
+// project's transcripts by landing/land-denials.mjs, counts as an attempt refused for
 // permission). Malformed lines
 // are counted and skipped. usualTime answers "how long does this kind of work
 // usually take", for the check budget and the watch.
@@ -117,7 +117,7 @@ function parseChecks(text) {
 }
 
 /**
- * The three logs, parsed, and the denied landing calls (land-denials.mjs), as given.
+ * The three logs, parsed, and the denied landing calls (landing/land-denials.mjs), as given.
  * @param {{ runLog?: string, checkLog?: string, flakeLog?: string, denials?: { time: string, branch: string }[] }} texts
  */
 export function loadData({ runLog = "", checkLog = "", flakeLog = "", denials = [] } = {}) {
