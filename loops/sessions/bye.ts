@@ -29,7 +29,8 @@
 //     worktree's, or one under the session's claude;
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
-//     context.mjs, which restart under a new pid on each tool call);
+//     context.mjs, which restart under a new pid on each tool call; nor the
+//     harness's own git wrapper: its helpers and fsmonitor daemon);
 //   - questions it filed that still await an answer;
 //   - a prd session's plan unsaved: a store topic whose pulled copy in its worktree
 //     `backlog plans status` reads as `unsaved:` (a plan in the repo is the dirty
@@ -84,6 +85,15 @@ import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
  */
 const CONTEXT_HOOK =
   /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
+
+/**
+ * A shell running the Claude Code harness's own git: its wrapper (`sh -c 'exec 3<&0; "$@" &
+ * watcher=$!; … kill $stopper' sh git …`) around git, its for-each-ref helpers (RISA-3283) and
+ * its fsmonitor daemon, which bye's own git calls restart (RISA-3245). The wrapper around
+ * anything but git still counts as a job.
+ */
+const HARNESS_GIT =
+  /\s-c\s+exec 3<&0;\s*"\$@" & watcher=\$!;.*\bkill \$stopper\s+\S+\s+(?:\S*\/)?git(?:\s|$)/;
 
 /** Exit code when something is open. */
 export const OPEN = 3;
@@ -357,7 +367,8 @@ const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
 /**
  * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
- * command's own chain) and not running the session's context hook (RISA-1507, RISA-1514).
+ * command's own chain), not running the session's context hook (RISA-1507, RISA-1514) and
+ * not the harness's own git wrapper (RISA-3283, RISA-3245).
  */
 export function jobsOf(
   table: Map<number, { ppid: number; args: string }>,
@@ -370,7 +381,8 @@ export function jobsOf(
         row.ppid === sessionPid &&
         !mine.has(pid) &&
         SHELL.test(row.args.split(/\s+/)[0]) &&
-        !CONTEXT_HOOK.test(row.args),
+        !CONTEXT_HOOK.test(row.args) &&
+        !HARNESS_GIT.test(row.args),
     )
     .map(([pid, row]) => ({ pid, args: row.args }));
 }
