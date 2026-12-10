@@ -42,6 +42,7 @@ import {
   ghNoiseLine,
   hostTools,
   itermApp,
+  bootstrapBusy,
   launchd,
   notify,
   nvmNode,
@@ -259,21 +260,36 @@ describe("notify", () => {
 });
 
 describe("launchd", () => {
-  let agents, launchctl, loadedFile;
+  let agents, launchctl, loadedFile, lingerFile;
   beforeAll(() => {
     agents = join(root, "LaunchAgents");
     launchctl = join(bin, "launchctl");
     loadedFile = join(root, "loaded");
+    lingerFile = join(root, "linger");
   });
   beforeEach(() => {
     rmSync(loadedFile, { force: true });
+    rmSync(lingerFile, { force: true });
+    rmSync(`${lingerFile}.next`, { force: true });
     stub(
       "launchctl",
       `echo "launchctl $*" >> "${log}"
 case $1 in
-  bootstrap) [ -f "$3" ] || { echo "no such file" >&2; exit 5; }; touch "${loadedFile}" ;;
-  bootout) rm -f "${loadedFile}" ;;
-  print) [ -f "${loadedFile}" ] ;;
+  bootstrap)
+    case $3 in *bad*) echo "Bootstrap failed: 37: Operation already in progress" >&2; exit 37 ;; esac
+    if [ -f "${lingerFile}" ]; then
+      n=$(cat "${lingerFile}"); if [ "$n" -gt 0 ]; then echo $((n - 1)) > "${lingerFile}"
+        echo "Bootstrap failed: 5: Input/output error" >&2; exit 5; fi
+      rm -f "${lingerFile}"
+    fi
+    touch "${loadedFile}" ;;
+  bootout) rm -f "${loadedFile}"; [ -f "${lingerFile}.next" ] && mv "${lingerFile}.next" "${lingerFile}"; exit 0 ;;
+  print)
+    if [ -f "${lingerFile}" ]; then
+      n=$(cat "${lingerFile}"); if [ "$n" -gt 0 ]; then echo $((n - 1)) > "${lingerFile}"; exit 0; fi
+      rm -f "${lingerFile}"
+    fi
+    [ -f "${loadedFile}" ] ;;
 esac`,
     );
   });
@@ -298,7 +314,7 @@ esac`,
     expect(l.loaded("com.example.job")).toBe(false);
     expect(l.load(join(root, "missing.plist"))).toEqual({
       ok: false,
-      out: "launchctl bootstrap failed: no such file",
+      out: `launchctl bootstrap failed: no such file: ${join(root, "missing.plist")}`,
     });
     expect(logged().split("\n").filter(Boolean)).toEqual([
       `launchctl print ${domain}/com.example.job`,
@@ -306,8 +322,51 @@ esac`,
       `launchctl print ${domain}/com.example.job`,
       `launchctl bootout ${domain}/com.example.job`,
       `launchctl print ${domain}/com.example.job`,
-      `launchctl bootstrap ${domain} ${join(root, "missing.plist")}`,
+      `launchctl print ${domain}/com.example.job`,
     ]);
+  });
+
+  // RISA-2018, RISA-3299: bootout returns before launchd lets the job go, and a
+  // bootstrap in that window fails with 5, leaving the service down.
+  it("waits for a lingering bootout to finish before an unload returns", () => {
+    const l = launchd({ ...env, RISA_LAUNCH_AGENTS_DIR: agents, RISA_LAUNCHCTL: launchctl });
+    const file = join(root, "job.plist");
+    writeFileSync(file, "<plist/>");
+    expect(l.load(file).ok).toBe(true);
+    writeFileSync(`${lingerFile}.next`, "3");
+    l.unload("com.example.job");
+    expect(l.loaded("com.example.job")).toBe(false);
+    expect(l.load(file)).toEqual({ ok: true, out: "" });
+    expect(logged().match(/launchctl bootstrap /g)).toHaveLength(2);
+  });
+
+  it("retries a bootstrap launchd is still busy with (error 5) until it loads", () => {
+    const l = launchd({ ...env, RISA_LAUNCH_AGENTS_DIR: agents, RISA_LAUNCHCTL: launchctl });
+    const file = join(root, "job.plist");
+    writeFileSync(file, "<plist/>");
+    writeFileSync(lingerFile, "2");
+    expect(l.load(file)).toEqual({ ok: true, out: "" });
+    expect(l.loaded("com.example.job")).toBe(true);
+    expect(logged().match(/launchctl bootstrap /g)).toHaveLength(3);
+  });
+
+  it("fails a bootstrap with any other error at once", () => {
+    const l = launchd({ ...env, RISA_LAUNCH_AGENTS_DIR: agents, RISA_LAUNCHCTL: launchctl });
+    const file = join(root, "bad.plist");
+    writeFileSync(file, "<plist/>");
+    expect(l.load(file)).toEqual({
+      ok: false,
+      out: "launchctl bootstrap failed: Bootstrap failed: 37: Operation already in progress",
+    });
+    expect(logged().match(/launchctl bootstrap /g)).toHaveLength(1);
+  });
+
+  it("reads error 5 as launchd busy, by exit or by message", () => {
+    expect(bootstrapBusy({ status: 5 })).toBe(true);
+    expect(bootstrapBusy({ status: 1, stderr: "Bootstrap failed: 5: Input/output error" })).toBe(true);
+    expect(bootstrapBusy({ status: 37, stderr: "Bootstrap failed: 37: Operation already in progress" })).toBe(
+      false,
+    );
   });
 });
 
@@ -331,7 +390,8 @@ if [ "$2" = daemon-reload ]; then
 fi
 exit 0`,
     );
-    stub("launchctl", `echo "launchctl $*" >> "${log}"`);
+    // launchctl: logs its arguments; nothing is ever loaded (print fails, as launchd's does).
+    stub("launchctl", `echo "launchctl $*" >> "${log}"; [ "$1" != print ] || exit 113`);
     hostEnv = {
       ...env,
       RISA_SYSTEMD_USER_DIR: units,
