@@ -201,7 +201,7 @@ export function createRequest(
     stored = join(dir, `brief-${now}-${process.pid}-${Math.random().toString(36).slice(2)}.md`);
     copyFileSync(brief, stored);
   }
-  const numbers = fileNames(dir).flatMap((f) => {
+  const numbers = fileNames(dir).flatMap((f: string) => {
     const m = ID_FILE.exec(f);
     return m ? [Number(m[1])] : [];
   });
@@ -807,7 +807,10 @@ function callerName(sessionsDir: string | undefined) {
     if (!pid) return null;
     const proc = processOf(pid);
     return (
-      readRecords(sessionsDir).find((x) => x.record?.pid === pid && isLive(x.record, proc))?.name ?? null
+      readRecords(sessionsDir).find(
+        (x: { name: string; record: SessionRecord | null }) =>
+          x.record?.pid === pid && isLive(x.record, proc),
+      )?.name ?? null
     );
   } catch {
     return null;

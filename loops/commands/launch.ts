@@ -122,7 +122,7 @@ async function launch(argv: string[]): Promise<void> {
   const plan = decide({ args, root, pin, route, nodeMajor: Number(process.versions.node.split(".")[0]) });
   // No plan: exit 1 with nothing written, so bin/risa's retry runs.
   if (!plan) process.exit(1);
-  process.stdout.write(plan.map((item) => `${item}\0`).join(""));
+  process.stdout.write(plan!.map((item) => `${item}\0`).join(""));
 }
 
 if (isMain(import.meta.url)) await launch(process.argv.slice(2));

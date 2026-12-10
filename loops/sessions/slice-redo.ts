@@ -59,7 +59,7 @@ export function readRedos(main: string, topic: string, env: Env = process.env): 
   const out: Redo[] = [];
   readFileSync(file, "utf8")
     .split("\n")
-    .forEach((line, i) => {
+    .forEach((line: string, i: number) => {
       if (!line.trim()) return;
       let r;
       try {

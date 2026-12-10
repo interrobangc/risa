@@ -171,7 +171,7 @@ export function stampAccount(
     configDir = configDirFor(readRecords(sessions), topic, env),
   }: { continuing: boolean; configDir?: string; env?: Record<string, string | undefined> },
 ): { dir: string | null | undefined; made: boolean } {
-  let accounts = [];
+  let accounts: ReturnType<typeof accountsOf> = [];
   try {
     accounts = accountsOf(loadMachineConfig({ env }));
   } catch {
@@ -517,18 +517,18 @@ function revertMerges(main: string, topic: string, n: string, prd: string, trunk
   const shas = log
     .split("\n")
     .filter(Boolean)
-    .filter((l) => mergedSlices([l.slice(41)], topic).has(Number(n)))
-    .map((l) => l.slice(0, 40));
+    .filter((l: string) => mergedSlices([l.slice(41)], topic).has(Number(n)))
+    .map((l: string) => l.slice(0, 40));
   if (!shas.length) return null;
   // A rerun cut short after its revert commit: that commit already covers every merge.
   const subject = rerunRevertSubject(topic, n);
   const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
     .split("\n")
-    .find((l) => l.slice(41) === subject)
+    .find((l: string) => l.slice(41) === subject)
     ?.slice(0, 40);
-  if (done && shas.every((sha) => gitOr(main, "merge-base", "--is-ancestor", sha, done) !== null))
+  if (done && shas.every((sha: string) => gitOr(main, "merge-base", "--is-ancestor", sha, done) !== null))
     return done;
-  let dir = checkedOutAt(main, prd);
+  let dir: string = checkedOutAt(main, prd) as string;
   let made: string | null = null;
   if (dir) {
     if (git(dir, "status", "--porcelain", "--untracked-files=no"))
@@ -633,7 +633,7 @@ if (isMain(import.meta.url)) {
   const usage =
     "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
   if (cmd === "enabled") {
-    let kinds = [];
+    let kinds: string[] = [];
     try {
       kinds = headlessKinds(loadMachineConfig());
     } catch {

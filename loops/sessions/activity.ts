@@ -158,11 +158,13 @@ export function activityRows(
   } = {},
 ) {
   const live = readRecords(sessions).filter(
-    ({ name, record }) =>
+    ({ name, record }: { name: string; record: any }) =>
       (session === null || name === session) && isLive(record, proc(record.pid ?? 0), now),
   );
   if (!live.length) return [];
-  const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
+  const pids = new Map(
+    live.map(({ name, record }: { name: string; record: any }) => [name, Number(record.pid)]),
+  );
   const beats = new Map<string, any>();
   for (const r of readHeartbeats(heartbeatDir, (s, pid) => pids.get(s) === Number(pid)))
     if (!r.agent) beats.set(r.session, r);
@@ -174,7 +176,7 @@ export function activityRows(
       if (OPEN_JOBS.includes(state))
         jobs.push({ owner: j.owner, id: j.id, name: j.label ?? null, state, startedAt: j.started ?? null });
     }
-  return live.map(({ name, record }) => {
+  return live.map(({ name, record }: { name: string; record: any }) => {
     const beat = beats.get(name) ?? null;
     const { state, since, commands, subagents } = activityOf(beat, { now });
     return {

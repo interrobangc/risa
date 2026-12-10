@@ -94,10 +94,7 @@ esac
 `;
 
 /** A Node helper: what it was given (and its stdin with STDIN) goes to STUB_LOG; BODY answers. */
-const NODE_STUB = (
-  /** @type {string} */ body,
-  stdin = false,
-) => `import { appendFileSync, readFileSync } from "node:fs";
+const NODE_STUB = (body: string, stdin = false) => `import { appendFileSync, readFileSync } from "node:fs";
 const env = process.env;
 const lines = [\`file \${process.argv[1]}\`, ...process.argv.slice(2).map((a) => \`arg \${a}\`), \`pwd \${process.cwd()}\`];
 for (const k of Object.keys(env).filter((k) => /^RISA_/.test(k) || k === "TRUNK").sort()) lines.push(\`env \${k}=\${env[k]}\`);
@@ -137,7 +134,7 @@ appendFileSync(env.STUB_LOG, "");
 );
 
 /** A Node in nvm's layout saying it is VERSION. */
-const nvmNode = (/** @type {string} */ version) => `#!/bin/bash
+const nvmNode = (version: string) => `#!/bin/bash
 case \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac
 exec ${JSON.stringify(NODE)} "$@"
 `;
@@ -375,14 +372,14 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
     });
     let out = "";
     let err = "";
-    child.stdout?.on("data", (d) => {
+    child.stdout?.on("data", (d: Uint8Array) => {
       out += d;
     });
-    child.stderr?.on("data", (d) => {
+    child.stderr?.on("data", (d: Uint8Array) => {
       err += d;
     });
     child.on("error", reject);
-    child.on("close", (code, signal) =>
+    child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
       resolve({
         code: code ?? `signal ${signal}`,
         out: c.tty ? untty(out) : out,
