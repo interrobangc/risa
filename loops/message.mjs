@@ -1595,7 +1595,10 @@ export function namelessTest(name) {
  * @param {{ session: string, started?: string | null } | null} who
  * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
  *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
- * @returns {(() => boolean) | null}
+ * The check's `who()` is the session it fixed, `{ session, started }`, once its record is read
+ * with a `started` (else null): a wait whose caller had no record at its start keys its shown
+ * stamps on it then, never on any reader's `deliveredAt` (RISA-3185).
+ * @returns {((() => boolean) & { who: () => { session: string, started: string } | null }) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
   if (!who?.session) return null;
@@ -1657,7 +1660,12 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     return null;
   };
   if (started === undefined) fix(readIt());
-  return () => {
+  /** @type {(() => boolean) & { who: () => { session: string, started: string } | null }} */
+  const check = Object.assign(() => step(), {
+    // The session the wait is for, once its record is fixed with a `started` (RISA-3185).
+    who: () => (typeof started === "string" ? { session: who.session, started } : null),
+  });
+  const step = () => {
     if (none) return false;
     const got = readIt();
     if (!got) return true;
@@ -1677,6 +1685,7 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     // With no `started` to match the pid's start against, a running pid is the session's.
     return started === null || isLive(record, p.proc, now);
   };
+  return check;
 }
 
 /**
@@ -1697,9 +1706,13 @@ export function waitedSessionLive(main, env, who, deps = {}) {
  *   PICKUP_SEC from the wait's start (the caller ran one just before it)
  * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
  *   never taken, left for their addressee (RISA-2699)
- * @param {(() => boolean) | null} [live] whether the session the wait is for is still live
+ * @param {((() => boolean) & { who?: () => { session: string, started: string } | null }) | null} [live]
+ *   whether the session the wait is for is still live
  *   (waitedSessionLive), checked on each pass: once it isn't, the wait returns "ended", taking
- *   nothing (RISA-2744: waits of sessions ended days ago kept polling, and could take mail)
+ *   nothing (RISA-2744: waits of sessions ended days ago kept polling, and could take mail).
+ *   With WHO null, its `who()` keys the pass once it names the session (RISA-3185: a headless
+ *   session's first wait, begun before its record, took `deliveredAt` by any reader, an earlier
+ *   session of its name or its hook, as its own, and never woke on that mail)
  * @returns {Promise<"taken" | "ended">}
  */
 export async function waitForMessages(
@@ -1755,9 +1768,10 @@ export async function waitForMessages(
       }
       if (live && !live()) return "ended";
       if (own && takeOwn(own)) return "taken";
+      const me = who ?? live?.who?.() ?? null;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !isShownTo(m, who) && !sentBySelf(m, self)),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, me) && !sentBySelf(m, self)),
         main,
         env,
         now,
@@ -1765,7 +1779,7 @@ export async function waitForMessages(
       if (waiting.length && (!reads || reads())) {
         // Stamped first: a message another reader took meanwhile is not printed twice.
         // The records as listed: one another reader stamped since is left (RISA-2424).
-        const stamped = markShown(dir, waiting, who);
+        const stamped = markShown(dir, waiting, me);
         if (stamped.length) {
           console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
           return "taken";
