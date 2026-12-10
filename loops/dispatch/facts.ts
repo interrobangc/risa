@@ -423,7 +423,9 @@ export function gather(
           ...(r.record.bye ? { bye: r.record.bye } : {}),
           ...(r.record.removing ? { removing: r.record.removing } : {}),
           ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
-          ...(selfEndedOf(r.record) ? { selfEnded: String(r.record.selfEnded) } : {}),
+          ...(selfEndedOf(r.record)
+            ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
+            : {}),
           ...(psFailed ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
@@ -469,6 +471,20 @@ export function selfEndedOf(record: { selfEnded?: unknown; started?: unknown }) 
   const ended = Date.parse(record.selfEnded);
   const started = typeof record.started === "string" ? Date.parse(record.started) : NaN;
   return Number.isNaN(ended) || Number.isNaN(started) || ended >= started;
+}
+
+/**
+ * The waiting ids RECORD's self-end recorded (end-session.sh's selfEndItems, a JSON array,
+ * RISA-3324), as a session fact; none (an older release's mark, unreadable): no field.
+ */
+export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndItems?: string[] } {
+  if (typeof record.selfEndItems !== "string") return {};
+  try {
+    const ids: unknown = JSON.parse(record.selfEndItems);
+    return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { selfEndItems: ids } : {};
+  } catch {
+    return {};
+  }
 }
 
 /**

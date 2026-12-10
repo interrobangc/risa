@@ -150,12 +150,13 @@ export const SHARE_WHY = "fixes topics hold";
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
- *   removing?: string, lander?: string, selfEnded?: string | boolean }} PickSession
+ *   removing?: string, lander?: string, selfEnded?: string | boolean, selfEndItems?: string[] }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  *   selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
+ *   selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -424,8 +425,10 @@ export function parkedBlock(row, run, running, go) {
  * The dispatcher's snapshots of self-ended orchestrators (RISA-3188), brought up to FACTS: ENDS
  * (session → SelfEnd) kept for each prd session still marked selfEnded on a standing row by the
  * same end (its mark's time: a reopened session that ended itself again before any tick saw it
- * restarted is a new end, with the item that reopened it), a new one taken from FACTS as it is
- * now, and the rest (reopened, gone) forgotten.
+ * restarted is a new end, with the item that reopened it), a new one taken from the end's own
+ * record of its waiting ids (selfEndItems, RISA-3324: an item filed between the end and this
+ * gather is new to it) or, from a mark with none (an older release's), FACTS as it is now, and
+ * the rest (reopened, gone) forgotten.
  * @param {Record<string, SelfEnd>} ends @param {PickFacts} facts @returns {Record<string, SelfEnd>}
  */
 export function selfEndMemory(ends = {}, facts) {
@@ -440,19 +443,20 @@ export function selfEndMemory(ends = {}, facts) {
     const row = rows.find((r) => r.topic === topic);
     if (!row?.flags?.includes("standing")) continue;
     const kept = ends[s.name];
+    const items = [...(s.selfEndItems ?? row.waitingIds ?? [])];
     out[s.name] =
       kept && kept.at === s.selfEnded
         ? kept
         : {
             at: s.selfEnded,
-            items: [...(row.waitingIds ?? [])],
+            items,
             by: rows
               .filter(
                 (r) =>
                   r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
               )
               .map((r) => r.topic),
-            waited: (row.waitingIds ?? []).filter((id) => waited[id]),
+            waited: items.filter((id) => waited[id]),
           };
   }
   return out;
