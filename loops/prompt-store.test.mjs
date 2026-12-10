@@ -1,7 +1,7 @@
 // The writers' prompts for a store topic (inbox.planning, the plan's home): the
 // orchestrator's and the planner's carry the save line when this worktree's pulled
 // copy reads saved or unsaved, and are today's for a repo topic or with the setting
-// off. Rendered as prompt-render.mjs does (a throwaway repo on the sample
+// off. Rendered as prompts/prompt-render.ts does (a throwaway repo on the sample
 // config, prompt.sh run in it), with the store a temp bare repo, its clones the
 // test's (RISA_INBOX_STORE), the config the throwaway repo's (RISA_CONFIG) and HOME
 // a temp folder, so nothing reads ~/.risa.

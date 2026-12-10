@@ -2,7 +2,7 @@
 // (prd report, report.mjs) is matched with `backlog similar`, noted on an open item,
 // reopened on a finished one (`backlog reopen`), else added and triaged. In a project
 // other than Risa a Risa fault goes up with `report --risa`, filed nothing; in Risa's
-// own repo (tool.self) it is filed locally. Rendered (prompt-render.mjs) on the sample
+// own repo (tool.self) it is filed locally. Rendered (prompts/prompt-render.ts) on the sample
 // project and on a copy of its config that sets tool.self, in a temp dir. The watch
 // (self-healing-2): a report's `[signal <key>]` tag is kept word for word, and a finished
 // item a tagged report matches is reopened only when its commit is in the named release.
@@ -12,7 +12,7 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { renderPrompts } from "./prompt-render.mjs";
+import { renderPrompts } from "./prompts/prompt-render.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
