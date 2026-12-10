@@ -9,6 +9,7 @@
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
 // plan in the worktree and in the store, the changelog). No output is compared as text.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
 import {
   chmodSync,
   copyFileSync,

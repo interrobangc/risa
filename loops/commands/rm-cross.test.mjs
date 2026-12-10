@@ -3,6 +3,7 @@
 // an unmerged side refuses before anything goes. The home is test-support/rotate-fixture.mjs's
 // throwaway repo (trunk dev); the side is a second one beside it (trunk main, its
 // own prefixes), listed in a temp machine config.
+// Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

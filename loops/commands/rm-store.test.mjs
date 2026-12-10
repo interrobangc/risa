@@ -3,6 +3,7 @@
 // holding a removal. test-support/rotate-fixture.mjs's throwaway repo, a temp bare repo for the
 // private store (its backlog and the topics' plans) and a config of the test's own
 // (RISA_CONFIG) with the clones in a temp folder (RISA_INBOX_STORE): no ~/.risa read.
+// Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

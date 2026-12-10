@@ -1,5 +1,6 @@
 // The done flag `pnpm prd rm` writes for a finished PRD, against
 // test-support/rotate-fixture.mjs's throwaway repo.
+// Tests ./rm.sh (the rm command).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";

@@ -1,5 +1,6 @@
 // Every literal path a loops/commands/*.sh script starts or sources from its own folder
 // names a file or folder that exists (many such starts hide their error behind 2>/dev/null).
+// Tests the scripts of this folder, e.g. ./recover.sh (the paths they start).
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

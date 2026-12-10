@@ -11,6 +11,7 @@
 // and where, the project each start was told (RISA_MAIN) and the variables the case is about. The
 // inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
 // the hop's own program. No output is compared as text.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

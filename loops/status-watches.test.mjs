@@ -1,5 +1,6 @@
 // The waits part of `risa status` (commands/status-extra.mjs watchesPart, RISA-1708): one line
 // per live wait, from fictional job records; no runner, dispatcher or real .loops.
+// Tests the status part ./cli.ts prints (commands/status-extra.mjs).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

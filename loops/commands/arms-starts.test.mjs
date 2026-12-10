@@ -7,6 +7,7 @@
 // rules the commands keep (want() below): the exit code, the program and its arguments, the folder
 // it ran in, the project and folders it was told and the Node put first on PATH. No output is
 // compared as text.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
