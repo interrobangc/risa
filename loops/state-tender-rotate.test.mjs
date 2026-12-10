@@ -23,7 +23,7 @@ import {
   withPassword,
 } from "./store/hub-rotate.mjs";
 import { hubUrlOf, loadMachineConfig } from "./machine.mjs";
-import { listFacts } from "./state-facts.mjs";
+import { listFacts } from "./fleet/state-facts.ts";
 import { LOG_FILE, releaseOf, run } from "./state-tender.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 

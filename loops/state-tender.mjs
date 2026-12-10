@@ -1,5 +1,5 @@
 // The state tender (state-tender): one process per machine that scans what runs on it and
-// publishes the facts to the hub's machine_facts (loops/state-facts.mjs), so a reader sees
+// publishes the facts to the hub's machine_facts (loops/fleet/state-facts.ts), so a reader sees
 // every machine's sessions and accounts as they are, not as git last carried them.
 //
 // - tenderStep(state, { now, facts, connected, schema }) (pure): the next state and one
@@ -64,7 +64,7 @@ import { isMain } from "./shared/is-main.mjs";
 import { hubEnv } from "./store/live-backend.mjs";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
 import { scanAccounts } from "./fleet/state-accounts.ts";
-import { FACTS_SCHEMA, publishFacts } from "./state-facts.mjs";
+import { FACTS_SCHEMA, publishFacts } from "./fleet/state-facts.ts";
 import { scanSessions } from "./fleet/state-scan.ts";
 import { activityRows } from "./sessions/activity.ts";
 import { sessionsDirOf } from "./sessions/sessions.mjs";

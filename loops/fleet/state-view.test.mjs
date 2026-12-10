@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
-import { FACTS_SCHEMA } from "../state-facts.mjs";
+import { FACTS_SCHEMA } from "./state-facts.ts";
 import { renderState, stateView } from "./state-view.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
