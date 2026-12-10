@@ -1,9 +1,9 @@
-// The waits part of `risa status` (status-extra.mjs watchesPart, RISA-1708): one line
+// The waits part of `risa status` (commands/status-extra.mjs watchesPart, RISA-1708): one line
 // per live wait, from fictional job records; no runner, dispatcher or real .loops.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PARTS, watchesPart } from "./status-extra.mjs";
+import { PARTS, watchesPart } from "./commands/status-extra.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-06-01T12:00:00Z");

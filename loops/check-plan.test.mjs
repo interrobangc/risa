@@ -677,8 +677,8 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ["a matcher's string", 'expect(r.stderr).toContain("lib.sh");'],
     ["a list of one file", 'const cases = [["loops/lib.sh"], "test"];'],
     ["an it.each's data", 'it.each([["loops/lib.sh", "loops/landing/pr.sh"]])("x", () => {});'],
-    ["a longer name", 'spawnSync("bash", [join(HERE, "stack-lib.sh")]);'],
-    ["a sourced longer name", 'spawnSync("bash", ["-c", "source loops/stack-lib.sh"]);'],
+    ["a longer name", 'spawnSync("bash", [join(HERE, "commands/stack-lib.sh")]);'],
+    ["a sourced longer name", 'spawnSync("bash", ["-c", "source loops/commands/stack-lib.sh"]);'],
   ])("runsScript: %s only mentions it", (_, text) => {
     expect(runsScript({ file: "loops/a.test.mjs", text }, "loops/lib.sh")).toBe(false);
   });

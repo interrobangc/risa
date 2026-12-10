@@ -158,7 +158,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     const merged = () =>
       spawnSync(
         "bash",
-        ["-c", `source "${join(main, "loops/stack-lib.sh")}" && slice_merged "$1"`, "_", slice],
+        ["-c", `source "${join(main, "loops/commands/stack-lib.sh")}" && slice_merged "$1"`, "_", slice],
         {
           cwd: main,
           env,

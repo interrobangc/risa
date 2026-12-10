@@ -13,7 +13,9 @@ describe("status-watch's loop", () => {
   it("exits 141 once its stdout's reader has gone", async () => {
     const dir = testTempDir("arms-watch-");
     copyLoops(dir, { roots: ["loops/commands/arms.ts"] });
-    writeFileSync(join(dir, "loops/ls.sh"), "#!/usr/bin/env bash\necho 'status stub'\n", { mode: 0o755 });
+    writeFileSync(join(dir, "loops/commands/ls.sh"), "#!/usr/bin/env bash\necho 'status stub'\n", {
+      mode: 0o755,
+    });
     const child = spawnGroup(
       process.execPath,
       [join(dir, "loops/commands/arms.ts"), "status-watch-loop", "1", "risa"],
@@ -34,7 +36,9 @@ describe("status-watch's loop", () => {
     const dir = testTempDir("arms-watch-");
     copyLoops(dir, { roots: ["loops/commands/arms.ts"] });
     const runs = join(dir, "runs");
-    writeFileSync(join(dir, "loops/ls.sh"), `#!/usr/bin/env bash\necho run >> '${runs}'\n`, { mode: 0o755 });
+    writeFileSync(join(dir, "loops/commands/ls.sh"), `#!/usr/bin/env bash\necho run >> '${runs}'\n`, {
+      mode: 0o755,
+    });
     const child = spawnGroup(
       process.execPath,
       [join(dir, "loops/commands/arms.ts"), "status-watch-loop", "2147484", "risa"],

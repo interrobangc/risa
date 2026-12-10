@@ -18,19 +18,19 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "../config.mjs";
 import {
   FIXTURE_CONFIG,
   fixtureTierData,
   STUB_HOOK_COPY,
   stubHookConfig,
-} from "./test-support/config-fixture.mjs";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { stackDownAtHandoff } from "./sessions/handoff-stack.ts";
-import { tempDir } from "./test-support/test-temp.mjs";
+} from "../test-support/config-fixture.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { stackDownAtHandoff } from "../sessions/handoff-stack.ts";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 // The environment without the project's own variables (its NAME_ prefix): a run
 // under a session inherits its records' folder, and the stub claude wrote
 // prd-u.json and overwrote backlog.json in the real one (B-871). Without them the
@@ -153,7 +153,12 @@ echo "$?" > "$STUB_STATE/code"
       .map((f) => `loops/${f}`)
       // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
       .concat("ci/tier-data.mjs"),
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [
+      ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+      ...readdirSync(join(HERE, "commands"))
+        .filter((f) => f.endsWith(".sh"))
+        .map((f) => `commands/${f}`),
+    ],
   });
   // The backlog/ modules cost/cost.ts imports (rm's hub check), with no backlog CLI.
   copyBacklog(main, { roots: ["loops/cost/cost.ts"], cli: false });
@@ -308,30 +313,30 @@ describe("the run log", () => {
 describe("stack up and down", () => {
   it("adds a stack to a stackless worktree, then removes all of it", () => {
     const dir = join(loops, "t-1");
-    const up = ok("stack.sh", ["up"], { cwd: dir });
+    const up = ok("commands/stack.sh", ["up"], { cwd: dir });
     expect(up).toMatch(/Stack up for t-1 \(slot 2/);
     expect(stack(dir)).toMatch(/^project=sample-loop2$/m);
     expect(leases().sort()).toEqual(["1", "2"]);
     expect(calls()).toMatch(/^stack up t-1 --slot 2 --base prd\/t$/m);
 
     // Its facts, from the stack status hook: the same slot, project and port.
-    const facts = ok("stack.sh", ["status", "t-1"]);
+    const facts = ok("commands/stack.sh", ["status", "t-1"]);
     for (const f of ["slot=2", "project=sample-loop2", "web_port=6273"])
       expect(facts.split("\n")).toContain(f);
     expect(up).toMatch(/→ http:\/\/localhost:6273\n {2}sample stack sample-loop2\n/);
     // The ready hook's facts and exit, passed on.
-    const ready = () => sh("stack.sh", ["ready", "t-1"]);
+    const ready = () => sh("commands/stack.sh", ["ready", "t-1"]);
     const r = ready();
     expect([r.status, r.stdout]).toEqual([0, expect.stringMatching(/^containers=1\/1\nready=yes$/m)]);
     setRunning("sample-loop2", false);
     expect(ready().status).toBe(1);
     expect(ready().stdout).toMatch(/^containers=0\/1\nready=no$/m);
     // Up again on a stack it has: started, not leased again.
-    expect(ok("stack.sh", ["up", "t-1"])).toMatch(/t-1 already has a stack \([^)]+\); starting it/);
+    expect(ok("commands/stack.sh", ["up", "t-1"])).toMatch(/t-1 already has a stack \([^)]+\); starting it/);
     expect(leases().sort()).toEqual(["1", "2"]);
 
     expect(calls()).toMatch(/^stack up t-1 --base prd\/t$/m);
-    const down = ok("stack.sh", ["down", "t-1"]);
+    const down = ok("commands/stack.sh", ["down", "t-1"]);
     expect(down).toMatch(/sample-loop2 removed, slot released/);
     expect(calls()).toMatch(/^stack down t-1 --base prd\/t$/m);
     expect(stack(dir)).toBeNull();
@@ -339,8 +344,8 @@ describe("stack up and down", () => {
   });
 
   it("says so for a worktree without a stack, and releases no other's slot", () => {
-    expect(ok("stack.sh", ["down", "t-1"])).toMatch(/has no stack/);
-    expect(ok("stack.sh", ["status", "t-1"])).toBe("");
+    expect(ok("commands/stack.sh", ["down", "t-1"])).toMatch(/has no stack/);
+    expect(ok("commands/stack.sh", ["status", "t-1"])).toBe("");
     expect(leases()).toEqual(["1"]);
   });
 
@@ -354,7 +359,7 @@ describe("stack up and down", () => {
           [cmd, "t-1", flag],
           [cmd, flag, "t-1"],
         ]) {
-          const r = sh("stack.sh", args, { cwd: dir });
+          const r = sh("commands/stack.sh", args, { cwd: dir });
           expect([args, r.status, r.stderr]).toEqual([args, 0, ""]);
           expect(r.stdout).toMatch(/^Add, remove or read a worktree's dev stack/);
           expect(r.stdout).toMatch(/stack\.sh up \[name\]/);
@@ -447,10 +452,10 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
       for (const h of Object.keys(raw.hooks)) if (/^stack|^testDb$/.test(h)) delete raw.hooks[h];
       const config = join(root, "no-stack-hooks.json");
       writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
-      const status = ok("ls.sh", [], { env: { RISA_CONFIG: config } });
+      const status = ok("commands/ls.sh", [], { env: { RISA_CONFIG: config } });
       expect(status).toContain("test database: none (no testDb hook)");
       expect(status).not.toMatch(/test database: unknown/);
-      const sample = ok("ls.sh", []);
+      const sample = ok("commands/ls.sh", []);
       expect(sample).toMatch(/sample test database: /);
       expect(sample).not.toContain("no testDb hook");
     } finally {
@@ -494,12 +499,12 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
       mkdirSync(join(loops, ".slots", "19"), { recursive: true });
       writeFileSync(join(loops, ".slots", "19", "name"), "t-7\n");
       const before = calls();
-      const down = sh("stack.sh", ["down", "t-7"], opts);
+      const down = sh("commands/stack.sh", ["down", "t-7"], opts);
       expect(down.stderr).not.toMatch(/no value for hooks/);
       expect([down.status, down.stdout]).toEqual([0, "t-7 has no stack\n"]);
       expect(leases()).not.toContain("19");
       for (const cmd of ["status", "ready"]) {
-        const r = sh("stack.sh", [cmd, "t-7"], opts);
+        const r = sh("commands/stack.sh", [cmd, "t-7"], opts);
         expect([r.status, r.stdout, r.stderr]).toEqual([0, "", "t-7: no stack hooks in the config\n"]);
       }
       expect(calls()).toBe(before);
@@ -616,7 +621,7 @@ describe("status and gc", () => {
       git(main, "merge", "--no-ff", "-q", "-m", "feat(t): land", "prd/t");
       merge(5);
 
-      const status = ok("ls.sh", []);
+      const status = ok("commands/ls.sh", []);
       expect(status.match(/^merged: .*$/gm)).toEqual([
         "merged: t-3 (slice/t/3 is merged into prd/t): pnpm prd gc",
       ]);
@@ -624,14 +629,14 @@ describe("status and gc", () => {
       expect(status).toMatch(/sample test database: stopped/);
 
       // gc lists what it would take and what it keeps before it asks.
-      const no = ok("gc.sh", [], { input: "n\n" });
+      const no = ok("commands/gc.sh", [], { input: "n\n" });
       expect(no).toMatch(/^remove {6}t-3 /m);
       expect(no).toMatch(/^keep {8}t-5 \(merged, but its wave hasn't landed\)/m);
       expect(no).not.toMatch(/t-1/);
       expect(no).toMatch(/Nothing changed/);
       expect(existsSync(join(loops, "t-3"))).toBe(true);
 
-      const out = ok("gc.sh", [], { input: "y\n" });
+      const out = ok("commands/gc.sh", [], { input: "y\n" });
       expect(out).toMatch(/Cleaned up 1/);
       expect(existsSync(join(loops, "t-3"))).toBe(false);
       expect(git(main, "branch", "--list", "slice/t/3")).toBe("");
@@ -657,19 +662,19 @@ describe("status and gc", () => {
         writeFileSync(join(d, ".sample-stopped-secs"), `${secs}\n`);
         setRunning(`sample-${n}`, running);
       }
-      const status = ok("ls.sh", [], failed);
+      const status = ok("commands/ls.sh", [], failed);
       expect(status.match(/^stopped stack: .*$/gm)).toEqual([
         "stopped stack: t-2 (sample-loop1 stopped 3d ago): pnpm prd gc",
       ]);
       // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
       expect(status).toMatch(/^st-fail +\? .* unknown +\? \(the stackReady hook failed\)$/m);
-      const listed = ok("gc.sh", ["--list"], failed);
+      const listed = ok("commands/gc.sh", ["--list"], failed);
       expect(listed).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
       expect(listed.match(/^stack down .*$/gm)).toEqual([
         "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
       ]);
 
-      const out = ok("gc.sh", ["--yes"], failed);
+      const out = ok("commands/gc.sh", ["--yes"], failed);
       expect(out.match(/^stack down .*$/gm)).toEqual([
         "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
       ]);
@@ -694,7 +699,14 @@ describe("a slice's place in its wave", () => {
   const state = (dir, going) =>
     execFileSync(
       "bash",
-      ["-c", 'source "$1/stack-lib.sh"; slice_state "$2" "$3"', "x", join(main, "loops"), dir, going],
+      [
+        "-c",
+        'source "$1/commands/stack-lib.sh"; slice_state "$2" "$3"',
+        "x",
+        join(main, "loops"),
+        dir,
+        going,
+      ],
       {
         encoding: "utf8",
         env,
@@ -726,7 +738,7 @@ describe("a slice's place in its wave", () => {
     expect(stack(dir)).toMatch(/^slot=[0-9]/m);
     const leased = leases().length;
     const atHandoff = () =>
-      stackDownAtHandoff(main, "t", "7", { stackSh: join(main, "loops", "stack.sh"), env });
+      stackDownAtHandoff(main, "t", "7", { stackSh: join(main, "loops", "commands", "stack.sh"), env });
     expect(atHandoff()).toEqual({ said: expect.stringMatching(/Stack down for t-7/), failed: false });
     expect(calls()).toMatch(/^stack down t-7 --base prd\/t$/m);
     expect(stack(dir)).toBeNull();
@@ -734,13 +746,15 @@ describe("a slice's place in its wave", () => {
     // None up: no word and no hook call; a slice with no worktree, the same.
     rmSync(log, { force: true });
     expect(atHandoff()).toEqual({ said: "", failed: false });
-    expect(stackDownAtHandoff(main, "t", "99", { stackSh: join(main, "loops", "stack.sh"), env })).toEqual({
+    expect(
+      stackDownAtHandoff(main, "t", "99", { stackSh: join(main, "loops", "commands", "stack.sh"), env }),
+    ).toEqual({
       said: "",
       failed: false,
     });
     expect(calls()).not.toMatch(/^stack down/m);
-    expect(ok("stack.sh", ["up"], { cwd: dir })).toMatch(/Stack up for t-7/);
-    ok("stack.sh", ["down"], { cwd: dir });
+    expect(ok("commands/stack.sh", ["up"], { cwd: dir })).toMatch(/Stack up for t-7/);
+    ok("commands/stack.sh", ["down"], { cwd: dir });
     ok("rm.sh", ["t-7", "--force"]);
   });
 });

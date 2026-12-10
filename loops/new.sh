@@ -62,8 +62,8 @@
 # before (RISA-2288).
 # (start, slice, plan and hotfix wrap this.)
 set -euo pipefail
-# shellcheck source=stack-lib.sh
-source "$(dirname "$0")/stack-lib.sh"
+# shellcheck source=commands/stack-lib.sh
+source "$(dirname "$0")/commands/stack-lib.sh"
 
 slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0 redo=""
 while [[ ${1:-} == --* ]]; do

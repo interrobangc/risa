@@ -17,11 +17,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 const PLAN = `# Plan: T
@@ -52,7 +52,7 @@ const LEFTOVERS = [
 let config;
 let root, main, loops, log, env;
 const sh = (args = [], opts = {}) =>
-  spawnSync("bash", [join(main, "loops/reclaim.sh"), ...args], {
+  spawnSync("bash", [join(main, "loops/commands/reclaim.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...opts.env },
@@ -121,7 +121,12 @@ beforeAll(() => {
   copyLoops(main, {
     // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
     roots: ["loops/slice-fields.mjs", "loops/config.mjs", "loops/host.mjs", "ci/tier-data.mjs"],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [
+      ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+      ...readdirSync(join(HERE, "commands"))
+        .filter((f) => f.endsWith(".sh"))
+        .map((f) => `commands/${f}`),
+    ],
   });
   config = stubHookConfig(main);
   // The check build on the sample project's path, not the fixture config's own.

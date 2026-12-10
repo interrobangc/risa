@@ -152,7 +152,7 @@ function installTool(/** @type {string} */ dir) {
   };
   stub("loops/skeptic.mjs", GATE_STUB);
   stub("loops/new.sh", NEW_STUB);
-  stub("loops/ls.sh", LS_STUB);
+  stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("backlog/backlog.mjs", ROWS_STUB);
   // The notice board runs in the front door: silenced, and no part of a block.
@@ -400,7 +400,7 @@ const START = [
   },
 ];
 
-const POLL = ["loops/ls.sh", "repo"];
+const POLL = ["loops/commands/ls.sh", "repo"];
 
 /** @type {LogicCase[]} */
 const STATUS_WATCH = [

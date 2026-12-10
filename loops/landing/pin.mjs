@@ -2,7 +2,7 @@
 // `risaVersion` (pinIn, below) is the pin, and the running version
 // is the tag of the release folder this code runs from (~/.risa/releases/<tag>, as
 // dispatch.mjs's followsLink reads one). Both known and different: one warning
-// line, which `risa status` (ls.sh) prints and the dispatcher logs at its start and
+// line, which `risa status` (commands/ls.sh) prints and the dispatcher logs at its start and
 // after each re-exec. A warning only: nothing is refused (that is RISA-1017's).
 // No pin, or a run from a checkout rather than a release: nothing.
 //

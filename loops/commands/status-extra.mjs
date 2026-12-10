@@ -43,11 +43,11 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
-import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
-import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "./asks.mjs";
-import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./sessions/context.mjs";
-import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
+import { isMain } from "../shared/is-main.mjs";
+import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
+import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks.mjs";
+import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.mjs";
+import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import {
   codeHash,
   codeTarget,
@@ -57,19 +57,19 @@ import {
   pathsOf,
   readState,
   staleCode,
-} from "./dispatch.mjs";
-import { branchKind, readData, usualTime } from "./metrics.mjs";
-import { pendingPart } from "./sessions/session-requests.ts";
-import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
-import { linkPart } from "./landing/link-check.mjs";
-import { jobState, readRecords as readJobs, runnerAlive } from "./dispatch/job.mjs";
-import { live as liveWait } from "./dispatch/job-watch.ts";
-import { ancestorsOf, processCwds, readLeases, workerFacts } from "./commands/workers.mjs";
-import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
-import { serviceHost } from "./host.mjs";
-import { loadServicesFile, servicesFor } from "./service-config.mjs";
-import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
-import { serviceLine, stateOf } from "./service-state.mjs";
+} from "../dispatch.mjs";
+import { branchKind, readData, usualTime } from "../metrics.mjs";
+import { pendingPart } from "../sessions/session-requests.ts";
+import { isLive, processOf, readRecords } from "../sessions/sessions.mjs";
+import { linkPart } from "../landing/link-check.mjs";
+import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
+import { live as liveWait } from "../dispatch/job-watch.ts";
+import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { serviceHost } from "../host.mjs";
+import { loadServicesFile, servicesFor } from "../service-config.mjs";
+import { SERVE_UNKNOWN, serveCheck } from "../service-serve.mjs";
+import { serviceLine, stateOf } from "../service-state.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */
@@ -97,13 +97,13 @@ export function lastEntry(/** @type {string} */ file) {
 }
 
 /** The tool folder status runs from: a dispatcher's own when its record predates `root`. */
-const STATUS_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const STATUS_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
  * The folder a running dispatcher compares its code with (dispatch.mjs's
  * codeTarget): the one the `risa` link points to now when it follows the link (a
  * release install), else its own folder.
- * @param {import("./dispatch.mjs").DispatchState["code"]} code
+ * @param {import("../dispatch.mjs").DispatchState["code"]} code
  */
 export const targetOf = (code) =>
   codeTarget(code?.root ?? STATUS_ROOT, code?.follows, code?.follows ? linkedRoot() : null);
@@ -113,7 +113,7 @@ export const targetOf = (code) =>
  * null unreadable): "" when unknown, else ", code current" or ", code stale …",
  * naming the dispatch.mjs it re-execs onto. A running dispatcher with no code
  * record of its pid started before the check (B-809).
- * @param {import("./dispatch.mjs").DispatchState["code"]} code
+ * @param {import("../dispatch.mjs").DispatchState["code"]} code
  * @param {number} pid @param {string | null} current @param {string} [root]
  */
 export function codePart(code, pid, current, root = STATUS_ROOT) {
@@ -148,7 +148,7 @@ export function lockPid(/** @type {string} */ lock) {
  * why), its log's last entry (the last logged change) and its last tick's time.
  * @param {{ main?: string, lock: string, state: string, log: string }} files
  * @param {{ now?: number, holder?: (lock: string) => number | null,
- *   target?: (code: import("./dispatch.mjs").DispatchState["code"]) => string,
+ *   target?: (code: import("../dispatch.mjs").DispatchState["code"]) => string,
  *   current?: (root: string) => string | null, raw?: (lock: string) => number | null,
  *   alive?: (pid: number) => boolean }} [opts] raw: the lock's pid, alive or not
  */

@@ -198,7 +198,7 @@ const FINISH_LOOPS = {
     "machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
-  extra: ["rm.sh", "sessions/end-session.sh", "shared/lib.sh", "stack-lib.sh", "backlog-config.sh"],
+  extra: ["rm.sh", "sessions/end-session.sh", "shared/lib.sh", "commands/stack-lib.sh", "backlog-config.sh"],
 };
 
 const PLAN = `# Plan: T

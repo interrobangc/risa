@@ -106,7 +106,7 @@ fi
 
 # The project's pinned risa against the release running (landing/pin.mjs): one warning line
 # when they differ, nothing otherwise (no pin, or a run from a checkout).
-pin=$(node "$(dirname "$0")/landing/pin.mjs" --root "$loops_lib_dir/.." 2>/dev/null || true)
+pin=$(node "$(dirname "$0")/../landing/pin.mjs" --root "$loops_lib_dir/.." 2>/dev/null || true)
 [[ -z $pin ]] || printf '%s\n\n' "$pin"
 
 fmt='%-22s %-4s %-28s %-22s %-6s %-10s %s\n'
@@ -175,17 +175,17 @@ holds=$(held_prds) || holds=""
 extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.mjs" 2>/dev/null || true)
 [[ -z $extra ]] || printf '\n%s\n' "${extra%$'\n'}"
 # The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
-usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/usage.mjs" status 2>/dev/null || true)
+usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../usage.mjs" status 2>/dev/null || true)
 [[ -z $usage ]] || printf '\n%s\n' "$usage"
 # The live notices' count (notice.mjs status): nothing when there are none.
-notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/notice.mjs" status 2>/dev/null || true)
+notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../notice.mjs" status 2>/dev/null || true)
 [[ -z $notices ]] || printf '\n%s\n' "${notices%$'\n'}"
 
 # Each live branch's latest whole-tier CI verdict (ci.mjs status; cached, and short when GitHub is away).
 # Never under Vitest: a test's fixture must not reach the real gh.
 ci=""
 if ((${#branches[@]})) && [[ -z ${VITEST:-} ]]; then
-  ci=$(node "$(dirname "$0")/../ci/ci.mjs" status "${branches[@]}" 2>/dev/null || true)
+  ci=$(node "$(dirname "$0")/../../ci/ci.mjs" status "${branches[@]}" 2>/dev/null || true)
   [[ -z $ci ]] || printf '\n%s\n' "${ci%$'\n'}"
 fi
 
@@ -222,7 +222,7 @@ else
 fi
 
 echo
-bounded holders "$(dirname "$0")/lease.sh" holders
+bounded holders "$(dirname "$0")/../lease.sh" holders
 [[ -z $holders ]] || printf '%s\n' "$holders"
 ((bounded_rc != 124)) || skipped "lease holders"
 
@@ -232,7 +232,7 @@ load=$(load_avg) cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || e
 busy=${RISA_BROWSER_BUSY:-40} l1=${load%% *}
 echo "load: $load (1, 5, 15 min) on $cores cores$( ((${l1%%.*} > busy)) && echo " · BUSY: over $busy, browser checks will wait before retrying")"
 # The load gate checks and slice starts wait on (dispatch/load-gate.mjs).
-bounded gate node "$(dirname "$0")/dispatch/load-gate.mjs" --say 2>/dev/null
+bounded gate node "$(dirname "$0")/../dispatch/load-gate.mjs" --say 2>/dev/null
 [[ -z $gate ]] || printf '%s\n' "$gate"
 ((bounded_rc != 124)) || skipped "load gate"
 bounded disk disk_line

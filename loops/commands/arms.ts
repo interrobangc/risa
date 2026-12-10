@@ -248,7 +248,7 @@ const statusWatch: Command = (_word, args, h, start) => {
 };
 
 /**
- * The status-watch loop: ls.sh's output (both streams) collected, then the screen cleared
+ * The status-watch loop: commands/ls.sh's output (both streams) collected, then the screen cleared
  * (a terminal only), the output and the time line, then the sleep. SIGINT or SIGTERM: a new
  * line and exit 0, at once, the status script stopped (SIGTERM adds the line bash gave for
  * the child it ended). Its reader gone (`| head`), a write fails: the status script stopped,
@@ -269,7 +269,7 @@ function watchLoop(every: string, prd: string): void {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  const ls = join(LOOPS_DIR, "ls.sh");
+  const ls = join(LOOPS_DIR, "commands/ls.sh");
   const tick = () => {
     // Both streams to one unlinked file, so their lines keep the order they were written in.
     // A private folder, the file made new in it (never one already there), both gone at once.
