@@ -7,7 +7,7 @@
 // land-resume (--resume), land-to-test (the to-test file and done-marking), split so
 // Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -334,5 +334,61 @@ describe("land.sh's doc budget", () => {
     const { r, calls } = landBudget(12);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(calls).toEqual(["dev prd/throwaway-x"]);
+  });
+});
+
+// RISA-2103: a transient GitHub error at the merge is tried again in the same run; a
+// merge GitHub made despite its error is read as merged, never made twice; any other
+// error stops at once. FLAKY is $GH_MERGE_FLAKY's lines (land-fixture.mjs's gh).
+describe("land.sh's merge on a transient GitHub error", () => {
+  const landFlaky = (lines) => {
+    branch({ "web/b.ts": "2" });
+    writeFileSync(join(root, "flaky"), lines.map((l) => `${l}\n`).join(""));
+    const r = landWith(
+      {
+        RISA_PR_THROWAWAY: "",
+        RISA_LAND_MERGE_SLEEP: "0",
+        RISA_NOTICES_DIR: join(root, "notices"),
+        GH_MERGE_FLAKY: join(root, "flaky"),
+        GH_MERGE_LOG: join(root, "merges.log"),
+      },
+      "--force",
+      "--no-review",
+      "--by-user",
+    );
+    const log = join(root, "merges.log");
+    const merges = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+    return { r, merges };
+  };
+  const tip = () => git("rev-parse", "prd/throwaway-x");
+
+  it("lands after a 502 and a GraphQL error on the merge, in one run", () => {
+    const { r, merges } = landFlaky([
+      "fail HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+      "fail GraphQL: Something went wrong while executing your query.",
+    ]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(merges).toHaveLength(1);
+    expect(git("rev-parse", "origin/dev")).toBe(tip());
+  });
+
+  it("reads a merge that went in behind a 502 as merged, and merges once", () => {
+    const { r, merges } = landFlaky(["after HTTP 502: Bad Gateway"]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(merges).toHaveLength(1);
+  });
+
+  it("stops at once on a non-transient error, merging nothing", () => {
+    const before = git("rev-parse", "origin/dev");
+    const { r, merges } = landFlaky([
+      "fail Pull request is not mergeable: the base branch policy prohibits the merge",
+    ]);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't merge PR #7");
+    expect(merges).toEqual([]);
+    expect(git("rev-parse", "origin/dev")).toBe(before);
+    expect(readFileSync(join(root, "flaky"), "utf8")).toBe("");
   });
 });
