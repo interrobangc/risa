@@ -6,12 +6,12 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { report } from "./cost/cost.ts";
-import { projectFolder } from "./host.mjs";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { report } from "./cost.ts";
+import { projectFolder } from "../host.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const OPUS = "claude-opus-5-5";
 
@@ -201,7 +201,7 @@ describe("parseArgs: --project with --all", () => {
   it("is a usage error", () => {
     const r = runGroup(
       process.execPath,
-      [new URL("./cost/cost.ts", import.meta.url).pathname, "report", "--project", "ct", "--all"],
+      [new URL("./cost.ts", import.meta.url).pathname, "report", "--project", "ct", "--all"],
       { encoding: "utf8", env: { ...process.env, RISA_HUB_URL: "" }, limit: 30 },
     );
     expect(r.status).toBe(2);

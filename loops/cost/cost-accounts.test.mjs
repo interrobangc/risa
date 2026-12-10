@@ -1,4 +1,4 @@
-// cost/cost.ts across every Claude account on the machine (RISA-1891): claudeProjectDirs reads
+// cost.ts across every Claude account on the machine (RISA-1891): claudeProjectDirs reads
 // a fixture machine.json (RISA_MACHINE_CONFIG) naming two accounts and a repo's
 // claudeConfigDir, the current account a temp CLAUDE_CONFIG_DIR; the hub is an injected
 // call, or a dead port where the CLI must fail before reaching it. Every transcript here
@@ -7,10 +7,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { claudeProjectDirs, collect, writeLedger } from "./cost/cost.ts";
-import { projectFolder } from "./host.mjs";
-import { MachineConfigError } from "./machine.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { claudeProjectDirs, collect, writeLedger } from "./cost.ts";
+import { projectFolder } from "../host.mjs";
+import { MachineConfigError } from "../machine.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -150,7 +150,7 @@ describe("every account's transcripts", () => {
     expect(() => claudeProjectDirs({ ...env, RISA_MACHINE_CONFIG: broken })).toThrow(MachineConfigError);
     const e = { ...env, RISA_MACHINE_CONFIG: broken, RISA_MAIN: main, RISA_HUB_URL: DEAD };
     for (const args of [["report", "demo"], ["report"], ["ledger", "demo"]]) {
-      const r = spawnSync(process.execPath, [join(HERE, "cost", "cost.ts"), ...args], {
+      const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), ...args], {
         encoding: "utf8",
         env: e,
       });
