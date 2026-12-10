@@ -21,7 +21,11 @@
 //      dispatcher's is normal): the resume takes it after that reset. A session whose
 //      liveness is unknown (`unknown`: ps failed, as in a sandbox) is no death: never
 //      reopened. Nor is a standing topic's orchestrator with nothing open (no triaged or
-//      in-progress item) and no slice worktree: it would only hold the lane (RISA-1193).
+//      in-progress item) and no slice worktree: it would only hold the lane (RISA-1193). Nor
+//      one that ended itself (`selfEnded`: `end` from its own session, RISA-3188) with no slice
+//      worktree: it found nothing sliceable, so it is neither reopened nor counted until new
+//      work appears (selfEndBlock: an item it didn't have, a topic that held hot files at its
+//      end no longer running, or an item a declared wait named no longer named).
 //      A plan folder (branch or detached) is finished when its row is not `draft`, `to-write`
 //      or `replan`: a finished one is tidy's, never reopened. A planner's restarts (this rule's
 //      reopens and rule 6's plans of a `draft` row) share one per-topic count, facts.planRestarts,
@@ -146,11 +150,12 @@ export const SHARE_WHY = "fixes topics hold";
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
- *   removing?: string, lander?: string }} PickSession
+ *   removing?: string, lander?: string, selfEnded?: boolean }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
+ *   selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188);
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -161,12 +166,13 @@ export const SHARE_WHY = "fixes topics hold";
  *   caps?: Partial<typeof DEFAULT_CAPS>, now?: number, machine?: string,
  *   drain?: { state: "normal" | "draining" | "limited", why: string, allow?: string | null },
  *   landed?: Record<string, { sha: string }>, work?: { on: boolean, why: string },
- *   parked?: Record<string, StandingRun>,
+ *   parked?: Record<string, StandingRun>, selfEnds?: Record<string, SelfEnd>,
  *   waveGo?: Record<string, import("./wave-min.mjs").WaveGo>,
  *   urgentItems?: import("./urgent-hotfix.mjs").UrgentItem[], waited?: Record<string, string> }} PickFacts
  *   reopens: each prd session's reopens; planRestarts: each topic's planner restarts (rules 2 and 6);
  *   machine: this machine's name: only its asks are the dispatcher's own (asks.mjs fromHere, RISA-1798);
  *   parked: the standing topics that closed with nothing runnable (standingMemory);
+ *   selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  *   waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.mjs);
  *   urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.mjs);
  *   waited: item id → the live declared wait that names it (waitedItems, RISA-1972)
@@ -174,6 +180,9 @@ export const SHARE_WHY = "fixes topics hold";
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched;
  *   coordinator: the start was the coordinator's order (its wave go, coordinatorOrdered)
+ * @typedef {{ items: string[], by: string[], waited: string[] }} SelfEnd
+ *   a standing topic as its self-ended orchestrator left it (RISA-3188): its waiting items' ids,
+ *   the other running topics holding hot files, and its waiting items a declared wait named
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
@@ -411,6 +420,51 @@ export function parkedBlock(row, run, running, go) {
 }
 
 /**
+ * The dispatcher's snapshots of self-ended orchestrators (RISA-3188), brought up to FACTS: ENDS
+ * (session → SelfEnd) kept for each prd session still marked selfEnded on a standing row, a new
+ * one taken from FACTS as it is now, and the rest (reopened, gone) forgotten.
+ * @param {Record<string, SelfEnd>} ends @param {PickFacts} facts @returns {Record<string, SelfEnd>}
+ */
+export function selfEndMemory(ends = {}, facts) {
+  const rows = facts.rows ?? [];
+  const running = runningTopics(facts);
+  const waited = facts.waited ?? {};
+  /** @type {Record<string, SelfEnd>} */
+  const out = {};
+  for (const s of facts.sessions ?? []) {
+    if (!s.selfEnded || !s.name.startsWith("prd-")) continue;
+    const topic = s.name.slice(4);
+    const row = rows.find((r) => r.topic === topic);
+    if (!row?.flags?.includes("standing")) continue;
+    out[s.name] = ends[s.name] ?? {
+      items: [...(row.waitingIds ?? [])],
+      by: rows
+        .filter(
+          (r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
+        )
+        .map((r) => r.topic),
+      waited: (row.waitingIds ?? []).filter((id) => waited[id]),
+    };
+  }
+  return out;
+}
+
+/**
+ * Whether a self-ended orchestrator of ROW stays down (RISA-3188): no snapshot yet (END
+ * missing), or nothing new since it: no waiting item it didn't have (with no ids, no more than
+ * it had), every topic that held hot files at its end still running, and every item a declared
+ * wait named then still named (WAITED).
+ * @param {PickRow} row @param {SelfEnd | undefined} end @param {Set<string>} running
+ * @param {Record<string, string>} [waited] @returns {boolean}
+ */
+export function selfEndBlock(row, end, running, waited = {}) {
+  if (!end) return true;
+  const had = new Set(end.items);
+  const fresh = row.waitingIds ? row.waitingIds.some((id) => !had.has(id)) : (row.waiting ?? 0) > had.size;
+  return !fresh && end.by.every((t) => running.has(t)) && end.waited.every((id) => waited[id]);
+}
+
+/**
  * Whether TOPIC's wave go is what starts it (RISA-2630): parked with nothing runnable and no
  * topic holding hot files, no new item since. Its start spends the go, or each close would
  * start it again. @param {PickFacts} facts @param {string} topic
@@ -567,12 +621,12 @@ export function pick(facts) {
   /** @type {Pick | null} */
   let reopen = null;
 
+  /** Whether TOPIC has a slice worktree. @param {string} topic */
+  const hasSlice = (topic) =>
+    (facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === topic);
   // A standing row with no item open (triaged or in-progress) and no slice worktree: nothing to reopen for.
   const idleStanding = (/** @type {PickRow | undefined} */ r) =>
-    !!r &&
-    flags(r).includes("standing") &&
-    !(r.open ?? r.waiting ?? 0) &&
-    !(facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === r.topic);
+    !!r && flags(r).includes("standing") && !(r.open ?? r.waiting ?? 0) && !hasSlice(r.topic);
 
   // ---- rule 2: the sessions in the worktrees ----
   /** @type {Map<string, string>} why each worktree's topic is passed over */
@@ -630,6 +684,15 @@ export function pick(facts) {
     else if (holds(w.topic)) why = `${what} died; not reopened while ${heldWhy}`;
     else if (w.kind === "prd" && idleStanding(row))
       why = `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
+    else if (
+      w.kind === "prd" &&
+      s.selfEnded &&
+      row &&
+      flags(row).includes("standing") &&
+      !hasSlice(w.topic) &&
+      selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
+    )
+      why = `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`;
     else if (reopensOf(w) >= MAX_REOPENS) {
       const open = reopenAskOf(w.topic);
       if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;

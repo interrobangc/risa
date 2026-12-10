@@ -199,6 +199,30 @@ describe("deaths and the reopen ask", () => {
     expect(dstate().reopens).toEqual({ "prd-b": 2 });
     expect(ok()).toMatch(/a: its orchestrator ended through .* rm/);
   });
+  // RISA-3188: a standing orchestrator that ended itself with nothing sliceable was counted as a death.
+  it("a self-ended standing orchestrator is neither reopened nor counted until a new item; a crash is both", () => {
+    worktree("fx", "prd/fx");
+    worktree("fy", "prd/fy");
+    deadRecord("prd-fx", { selfEnded: "2026-01-01T00:59:00Z" });
+    deadRecord("prd-fy");
+    const standing = (topic, ids) => ({
+      topic,
+      state: "running",
+      flags: ["standing"],
+      waiting: ids.length,
+      waitingIds: ids,
+    });
+    setRows([standing("fx", ["X-1"]), standing("fy", ["Y-1"])]);
+    expect(ok()).toMatch(/fx: its orchestrator ended itself with nothing sliceable/);
+    ok();
+    expect(openCalls().map(([wt]) => wt)).toEqual(["fy", "fy"]);
+    expect(dstate().reopens).toEqual({ "prd-fy": 2 });
+    expect(dstate().selfEnds).toEqual({ "prd-fx": { items: ["X-1"], by: [], waited: [] } });
+    // A new item is sliceable work: the usual reopen, counted.
+    setRows([standing("fx", ["X-1", "X-2"]), standing("fy", ["Y-1"])]);
+    expect(ok()).toContain("reopen prd-fx: prd-fx died (reopen 1 of 2)");
+    expect(dstate().reopens).toMatchObject({ "prd-fx": 1 });
+  });
 });
 
 describe("defaults on silence", () => {
