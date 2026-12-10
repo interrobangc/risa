@@ -5,7 +5,6 @@
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
 // message once the wait has watched the folder, after its first pass.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -282,7 +281,7 @@ describe("an orchestrator's wait begun before its record", () => {
   function sample() {
     const root = realpathSync(testTempDir("orchestrator-wait-"));
     const remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
     const main = join(root, "sample");
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(join(sessions, ".headless"), { recursive: true });
