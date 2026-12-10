@@ -5,19 +5,8 @@
 // blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`. Every pass
 // entry must start as its route (loops/routes.ts) says, replacing
 // the front door's process.
-import {
-  accessSync,
-  chmodSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
@@ -86,20 +75,6 @@ const gitRun = (/** @type {string[]} */ a) => {
   return String(r.stdout);
 };
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
-
-/** The first executable NAME on PATH, as `which` finds it, with no child process. */
-function onPath(/** @type {string} */ name) {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    if (!dir) continue;
-    try {
-      accessSync(join(dir, name), constants.X_OK);
-      return join(dir, name);
-    } catch {
-      // Not here.
-    }
-  }
-  throw new Error(`${name}: not on PATH`);
-}
 
 /** A temp root: `repo` (the fixture repo), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
 function fixture({ warn = false } = {}) {
