@@ -19,13 +19,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { personaFor } from "./flavor.mjs";
-import { MIN_CLAUDE, skepticAgents } from "./skeptic-agents.ts";
-import { processOf, writeRecord } from "./sessions/sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { personaFor } from "../flavor.mjs";
+import { MIN_CLAUDE, skepticAgents } from "../skeptic-agents.ts";
+import { processOf, writeRecord } from "./sessions.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -50,7 +50,7 @@ function repo(dir, name) {
 
 const record = (main) => JSON.parse(readFileSync(join(main, ".loops/.sessions/inbox.json"), "utf8"));
 const session = (cwd, extra = {}) =>
-  spawnSync("bash", [join(tool, "loops/session.sh"), "inbox", "--", "a prompt"], {
+  spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "inbox", "--", "a prompt"], {
     cwd,
     encoding: "utf8",
     env: { ...env, ...extra },
@@ -66,7 +66,7 @@ beforeAll(() => {
   repo(project, "project");
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SESSION_SH);
-  cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
+  cpSync(join(HERE, "..", "prompts"), join(tool, "loops/prompts"), { recursive: true });
   mkdirSync(outside);
   const stub = join(root, "claude-stub");
   writeFileSync(stub, STUB);
@@ -131,10 +131,10 @@ describe("session.sh's project", () => {
 
 describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
   it("finds its own folder, not CDPATH's match, and gets past sourcing lib.sh", () => {
-    // A decoy folder that also holds a loops/: CDPATH's match for `cd loops`.
+    // A decoy folder that also holds a loops/sessions/: CDPATH's match for `cd loops/sessions/..`.
     const decoy = join(root, "decoy");
-    mkdirSync(join(decoy, "loops"), { recursive: true });
-    const r = spawnSync("bash", ["loops/session.sh", "inbox", "--", "a prompt"], {
+    mkdirSync(join(decoy, "loops", "sessions"), { recursive: true });
+    const r = spawnSync("bash", ["loops/sessions/session.sh", "inbox", "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
       env: { ...env, CDPATH: decoy },
@@ -154,11 +154,15 @@ describe("session.sh's first record (RISA-1064)", () => {
     const started = new Date(self?.startedMs ?? Date.now()).toISOString();
     writeRecord(join(tool, ".loops/.sessions"), name, { kind: "hotfix", pid: process.pid, started });
     const run = (/** @type {string} */ n) =>
-      spawnSync("bash", [join(tool, "loops/session.sh"), n, "--", "--remote-control", n, "a prompt"], {
-        cwd: project,
-        encoding: "utf8",
-        env,
-      });
+      spawnSync(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), n, "--", "--remote-control", n, "a prompt"],
+        {
+          cwd: project,
+          encoding: "utf8",
+          env,
+        },
+      );
     const r = run(name);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -180,7 +184,7 @@ describe("session.sh's first record (RISA-1064)", () => {
 
 describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
   const hotfix = (/** @type {string[]} */ args) =>
-    spawnSync("bash", [join(tool, "loops/session.sh"), "hotfix-trim", "--", ...args], {
+    spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "hotfix-trim", "--", ...args], {
       cwd: project,
       encoding: "utf8",
       env,
@@ -212,7 +216,7 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
 describe("session.sh and the last session's hand-off (RISA-1635)", () => {
   const sessions = () => join(project, ".loops/.sessions");
   const run = (/** @type {string[]} */ args, /** @type {string[]} */ opts = []) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", ...opts, "--", ...args], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", ...opts, "--", ...args], {
       cwd: project,
       encoding: "utf8",
       env,
@@ -250,7 +254,7 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
       RISA_FLEET_NOTE: "kept",
     };
     for (const kind of ["prd-harbor-docks", "hotfix-trim"]) {
-      const r = spawnSync("bash", [join(tool, "loops/session.sh"), kind, "--", "a prompt"], {
+      const r = spawnSync("bash", [join(tool, "loops/sessions/session.sh"), kind, "--", "a prompt"], {
         cwd: project,
         encoding: "utf8",
         env: { ...env, ...parent },
@@ -286,7 +290,7 @@ describe("session.sh's permission mode (RISA-1391)", () => {
   const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
   const mode = () => args()[args().indexOf("--permission-mode") + 1];
   const plan = (/** @type {string[]} */ claudeArgs, extra = {}) =>
-    spawnSync("bash", [join(tool, "loops/session.sh"), "plan-harbor", "--", ...claudeArgs], {
+    spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "plan-harbor", "--", ...claudeArgs], {
       cwd: project,
       encoding: "utf8",
       env: { ...env, ...extra },
@@ -347,7 +351,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     repo(held, "tool");
     mkdirSync(join(held, "loops"));
     copyLoops(held, SESSION_SH);
-    cpSync(join(HERE, "prompts"), join(held, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(held, "loops/prompts"), { recursive: true });
     const mark = join(state, "names-entered");
     writeFileSync(
       join(held, "loops/sessions/session-names.mjs"),
@@ -355,7 +359,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     );
     const r = runGroup(
       "bash",
-      [join(held, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      [join(held, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
       { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: "1" } },
     );
     expect(existsSync(mark)).toBe(true);
@@ -376,14 +380,14 @@ describe("session.sh's start steps (RISA-1963)", () => {
     repo(broken, "tool");
     mkdirSync(join(broken, "loops"));
     copyLoops(broken, SESSION_SH);
-    cpSync(join(HERE, "prompts"), join(broken, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(broken, "loops/prompts"), { recursive: true });
     writeFileSync(
       join(broken, "loops/sessions/session-names.mjs"),
       `console.error("names: the flavor file is gone");\nprocess.exit(1);\n`,
     );
     const r = runGroup(
       "bash",
-      [join(broken, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      [join(broken, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
       { cwd: project, encoding: "utf8", env },
     );
     expect(r.status).toBe(1);
@@ -401,11 +405,11 @@ describe("session.sh's start steps (RISA-1963)", () => {
     repo(mute, "tool");
     mkdirSync(join(mute, "loops"));
     copyLoops(mute, SESSION_SH);
-    cpSync(join(HERE, "prompts"), join(mute, "loops/prompts"), { recursive: true });
+    cpSync(join(HERE, "..", "prompts"), join(mute, "loops/prompts"), { recursive: true });
     writeFileSync(join(mute, "loops/sessions/session-names.mjs"), "");
     const r = runGroup(
       "bash",
-      [join(mute, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      [join(mute, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
       { cwd: project, encoding: "utf8", env },
     );
     expect(r.status).toBe(1);
@@ -427,7 +431,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     chmodSync(join(old, "node"), 0o755);
     const r = runGroup(
       "bash",
-      [join(tool, "loops/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+      [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
       { cwd: project, encoding: "utf8", env: { ...env, PATH: `${old}:${env.PATH}` } },
     );
     expect(r.status).toBe(1);
@@ -453,7 +457,7 @@ describe("session.sh's conversation id when its step times out (RISA-1974)", () 
     const sessions = join(root, "sessions-1974");
     const old = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
     const run = (/** @type {string[]} */ args) =>
-      runGroup("bash", [join(tool, "loops/session.sh"), "hotfix-trim", "--", ...args], {
+      runGroup("bash", [join(tool, "loops/sessions/session.sh"), "hotfix-trim", "--", ...args], {
         cwd: project,
         encoding: "utf8",
         env: {
@@ -507,7 +511,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     /** @type {string} */ cwd,
     /** @type {Record<string, string | undefined>} */ e,
   ) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), name, "--", "a prompt"], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
       cwd,
       encoding: "utf8",
       env: e,
@@ -554,19 +558,23 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
   });
 
   it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
-    const read = (/** @type {string} */ f) => readFileSync(join(HERE, f), "utf8");
+    const read = (/** @type {string} */ f) => readFileSync(join(HERE, "..", f), "utf8");
     // open-session.ts's lines (and so the dispatcher's reopens through open-session.sh).
-    expect(read("sessions/open-session.ts")).toMatch(/new URL\("\.\.\/session\.sh"/);
+    expect(read("sessions/open-session.ts")).toMatch(/new URL\("\.\/session\.sh"/);
     // The dispatcher's fresh starts: tick.ts's line is base.ts's sessionLine on session.sh.
     expect(read("dispatch/tick.ts")).toMatch(/wrapper: releaseScript\(bin, "session\.sh"\)/);
     expect(read("dispatch/base.ts")).toMatch(/export function sessionLine/);
     // sessions/start-arms.ts: the backlog session and plan --open.
     const plan = read("sessions/start-arms.ts");
-    expect(plan).toMatch(/startIn\(start, h\.main, "session\.sh"/);
-    expect(plan).toMatch(/"session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/);
+    expect(plan).toMatch(/startIn\(start, h\.main, "sessions\/session\.sh"/);
+    expect(plan).toMatch(
+      /"sessions\/session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/,
+    );
     // rotate-into.sh: every rotation execs session.sh.
-    expect(read("rotate-into.sh").match(/"\$bin\/session\.sh" "\$name"/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(read("session.sh")).toMatch(
+    expect(
+      read("sessions/rotate-into.sh").match(/"\$bin\/sessions\/session\.sh" "\$name"/g)?.length,
+    ).toBeGreaterThanOrEqual(3);
+    expect(read("sessions/session.sh")).toMatch(
       /host\.mjs" claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
   });
@@ -576,7 +584,7 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
   const args = () => readFileSync(join(state, "args"), "utf8").trimEnd().split("\n");
   const log = () => readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
   const start = (/** @type {string[]} */ claudeArgs, e = env) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", "--", ...claudeArgs], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", ...claudeArgs], {
       cwd: project,
       encoding: "utf8",
       env: e,

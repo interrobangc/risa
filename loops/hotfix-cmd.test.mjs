@@ -48,12 +48,12 @@ echo "$*" >> "$loops/new.log"
 // (124: iTerm2 didn't answer).
 const OPEN_SH = `#!/usr/bin/env bash
 [[ -n \${OPEN_FAILS:-} ]] && { echo "no tab" >&2; exit "$OPEN_FAILS"; }
-printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/.." && pwd)/.loops/open.log"
+printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 `;
 
 // session.sh, prompt.sh and dispatch/run.ts: each call's args (and session.sh's start note) in a log.
 const SESSION_SH = `#!/usr/bin/env bash
-printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/.." && pwd)/.loops/session.log"
+printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/../.." && pwd)/.loops/session.log"
 `;
 const PROMPT_SH = `#!/usr/bin/env bash
 echo "prompt $*"
@@ -107,8 +107,8 @@ describe("prd.sh hotfix: the name check and --item", () => {
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });
     for (const [f, text] of [
       ["new.sh", NEW_SH],
-      ["open-session.sh", OPEN_SH],
-      ["session.sh", SESSION_SH],
+      ["sessions/open-session.sh", OPEN_SH],
+      ["sessions/session.sh", SESSION_SH],
       ["prompt.sh", PROMPT_SH],
       ["dispatch/run.ts", RUN_TS],
     ]) {

@@ -665,7 +665,7 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
 
   const sessionLog = (/** @type {string} */ name) => join(tool, ".loops", ".sessions", `${name}.log`);
   const start = (/** @type {string} */ name) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), name, "--", "a prompt"], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
       env: { ...env, RISA_SESSION_NAME_STUB: name },
@@ -713,11 +713,15 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     const sideEnv = { ...env, RISA_CLAUDE_BIN: stub, STUB_TRANSCRIPT: transcript };
     delete sideEnv.RISA_RUN_LOG;
     const session = (/** @type {string} */ name, /** @type {string[]} */ flags, /** @type {object} */ more) =>
-      runGroup("bash", [join(tool, "loops/session.sh"), name, "--kind", "side", ...flags, "--", "a prompt"], {
-        cwd: worktree,
-        encoding: "utf8",
-        env: { ...sideEnv, ...more },
-      });
+      runGroup(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), name, "--kind", "side", ...flags, "--", "a prompt"],
+        {
+          cwd: worktree,
+          encoding: "utf8",
+          env: { ...sideEnv, ...more },
+        },
+      );
     expect(session("side-tab", [], { STUB_ID: "side-tab-id" }).status).toBe(0);
 
     expect(session("side-bg", ["--headless"], {}).status).toBe(1);

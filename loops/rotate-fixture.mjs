@@ -1,5 +1,5 @@
 // The throwaway repo rotation's tests share (rotate*.test.mjs, rm-done and rm-session.test.mjs):
-// rotate.sh, rotate-into.sh, sessions/rotate.ts, every other script and the backlog
+// sessions/rotate.sh, sessions/rotate-into.sh, sessions/rotate.ts, every other script and the backlog
 // tool copied in, a stub claude (RISA_CLAUDE_BIN, named claude-stub so no walk
 // up finds a real claude), RISA_ITERM_APP pointing nowhere (the opener prints
 // its command) and the stack hooks on the sample project's stub
@@ -136,7 +136,7 @@ export const liveSession = async (extra = {}) => {
   const s = start(
     "bash",
     [
-      scripts("session.sh"),
+      scripts("sessions/session.sh"),
       "prd-w",
       ...(extra.auto ? ["--auto"] : []),
       ...(extra.managed ? ["--managed"] : []),
@@ -273,7 +273,7 @@ export const selfSession = async (
 ) => {
   const s = start(
     "bash",
-    [scripts("session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
+    [scripts("sessions/session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
     { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
     cwd,
   );

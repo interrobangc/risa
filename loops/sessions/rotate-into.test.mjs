@@ -1,11 +1,11 @@
-// rotate-into.sh, the line the opener prints, against rotate-fixture.mjs's
+// sessions/rotate-into.sh, the line the opener prints, against rotate-fixture.mjs's
 // throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { BASE, scaledWait } from "../test-limits.mjs";
+import { runGroup } from "../test-temp.mjs";
 import {
   shown,
   git,
@@ -28,7 +28,7 @@ import {
   liveSession,
   printedLine,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "../rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -148,7 +148,9 @@ describe("rotate-into.sh", () => {
     const s = start(stub, [], { STUB_MODE: "stubborn" }, wt);
     await until(() => existsSync(join(state, "ready")));
     const pid = stubPid();
-    const r = runLine(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${pid}`, { RISA_ROTATE_WAIT: "1" });
+    const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
+      RISA_ROTATE_WAIT: "1",
+    });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`pid ${pid} ignored TERM for 1s: killed it.`);
     expect((await s.done).signal).toBe("SIGKILL");
@@ -160,14 +162,23 @@ describe("rotate-into.sh", () => {
     const backlog = async () => {
       const s = start(
         "bash",
-        [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+        [
+          scripts("sessions/session.sh"),
+          "backlog",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog",
+          "x",
+        ],
         { STUB_MODE: "wait", STUB_NAME: "backlog" },
       );
       await until(() => existsSync(join(state, "ready")));
       return { s, pid: stubPid() };
     };
     const line = (/** @type {number} */ pid, /** @type {number} */ waiter) =>
-      `cd ${main} && ${scripts("rotate-into.sh")} backlog ${pid} --waiter ${waiter}`;
+      `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${pid} --waiter ${waiter}`;
 
     it("gone: ends nothing, leaves the record unmarked, writes the refusal and exits 0", async () => {
       const { s, pid } = await backlog();
@@ -196,11 +207,13 @@ describe("rotate-into.sh", () => {
   });
 
   it("refuses a name it doesn't rotate, a planner with no worktree, or no pid", () => {
-    expect(run("rotate-into.sh", ["hotfix-w", "123"]).stderr).toMatch(/usage: rotate-into\.sh prd-<topic>/);
-    expect(run("rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(
+    expect(run("sessions/rotate-into.sh", ["hotfix-w", "123"]).stderr).toMatch(
+      /usage: rotate-into\.sh prd-<topic>/,
+    );
+    expect(run("sessions/rotate-into.sh", ["plan-w", "123"]).stderr).toMatch(
       /no worktree plan-w in .*; nothing was ended/,
     );
-    expect(run("rotate-into.sh", ["prd-w"]).status).toBe(1);
-    expect(run("rotate-into.sh", ["prd-nope", "123"]).stderr).toMatch(/no worktree nope/);
+    expect(run("sessions/rotate-into.sh", ["prd-w"]).status).toBe(1);
+    expect(run("sessions/rotate-into.sh", ["prd-nope", "123"]).stderr).toMatch(/no worktree nope/);
   });
 });

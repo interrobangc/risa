@@ -65,11 +65,16 @@ describe("the launch's scripts", () => {
     const { dir, env } = project(pin);
     const bin = launchBin({ main: dir, env, own });
     return {
-      start: sessionLine({ kind: "prd", topic: "fixes-bug", dir, wrapper: join(bin, "session.sh") }),
+      start: sessionLine({
+        kind: "prd",
+        topic: "fixes-bug",
+        dir,
+        wrapper: join(bin, "sessions", "session.sh"),
+      }),
       request: requestLine({
         request: /** @type {any} */ ({ session: "backlog-x", model: "opus", remote: "backlog - x" }),
         main: dir,
-        wrapper: join(bin, "session.sh"),
+        wrapper: join(bin, "sessions", "session.sh"),
         sh,
       }),
     };
@@ -77,22 +82,24 @@ describe("the launch's scripts", () => {
 
   it("names the pinned release's session.sh when the pin is newer than the dispatcher's release", () => {
     const { start, request } = launch("0.2.5");
-    expect(start).toContain(` && ${join(pinned, "loops", "session.sh")} prd-fixes-bug --auto --managed -- `);
+    expect(start).toContain(
+      ` && ${join(pinned, "loops", "sessions", "session.sh")} prd-fixes-bug --auto --managed -- `,
+    );
     expect(start).toContain(`$(${join(pinned, "loops", "prompt.sh")} orchestrator fixes-bug --auto)`);
-    expect(request).toContain(`${join(pinned, "loops", "session.sh")} backlog-x `);
+    expect(request).toContain(`${join(pinned, "loops", "sessions", "session.sh")} backlog-x `);
     for (const line of [start, request]) expect(line).not.toContain(old);
   });
 
   it("with the pin unchanged it is as before: the dispatcher's own release", () => {
     const { start } = launch("0.2.4");
-    expect(start).toContain(` && ${join(old, "loops", "session.sh")} prd-fixes-bug `);
+    expect(start).toContain(` && ${join(old, "loops", "sessions", "session.sh")} prd-fixes-bug `);
     expect(start).not.toContain(pinned);
   });
 
   it("keeps its own when the pinned release isn't installed, or it runs from a checkout", () => {
-    expect(launch("0.2.9").start).toContain(join(old, "loops", "session.sh"));
+    expect(launch("0.2.9").start).toContain(join(old, "loops", "sessions", "session.sh"));
     const checkout = join(at, "checkout");
-    expect(launch("0.2.5", checkout).start).toContain(join(checkout, "loops", "session.sh"));
+    expect(launch("0.2.5", checkout).start).toContain(join(checkout, "loops", "sessions", "session.sh"));
   });
 
   afterAll(() => removeTemp(at));
@@ -118,7 +125,7 @@ describe("the session-request tick", () => {
     const [open] = opensOf("reminders");
     expect(open).toEqual([
       "--command",
-      `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && exec ${scripts("session.sh")} backlog-reminders --kind backlog --managed -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
+      `cd ${main} && prompt="$(${scripts("prompt.sh")} backlog --brief ${r.brief} || ${scripts("prompt.sh")} backlog)" && exec ${scripts("sessions/session.sh")} backlog-reminders --kind backlog --managed -- --model sonnet --remote-control 'backlog - reminders' "$prompt"`,
       "--title",
       "backlog-reminders",
       "--session",
@@ -132,7 +139,7 @@ describe("the session-request tick", () => {
   });
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
-    copyLoops(main, { roots: ["loops/config.mjs"], extra: ["session.sh", "prompt.sh", "lib.sh"] });
+    copyLoops(main, { roots: ["loops/config.mjs"], extra: ["sessions/session.sh", "prompt.sh", "lib.sh"] });
     cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
     const seen = join(root, "claude-args");
     const stub = join(root, "bin", "claude-args");
@@ -240,11 +247,11 @@ fi
     ok(["--once"], { RISA_OPEN_START_WAIT: "1", RISA_OPEN_SETTLE: "0", FAKE_SESSIONS: sessions, ...extra });
 
   beforeAll(() => {
-    stub = readFileSync(scripts("open-session.sh"), "utf8");
+    stub = readFileSync(scripts("sessions/open-session.sh"), "utf8");
     quiet = readFileSync(osascript(), "utf8");
     copyLoops(main, {
       roots: ["loops/sessions/open-session.ts", "loops/host.mjs", "loops/sessions/sessions.mjs"],
-      extra: ["open-session.sh", "lib.sh"],
+      extra: ["sessions/open-session.sh", "lib.sh"],
     });
     writeFileSync(osascript(), FAKE_TAB);
     execFileSync(osascript(), { input: "" });
@@ -259,7 +266,7 @@ fi
           /* ended */
         }
       }
-    writeFileSync(scripts("open-session.sh"), stub);
+    writeFileSync(scripts("sessions/open-session.sh"), stub);
     writeFileSync(osascript(), quiet);
     rmSync(join(sessions, "backlog-real-up.json"), { force: true });
   });

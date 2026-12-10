@@ -655,7 +655,7 @@ async function main() {
     const line = `cd ${sh(p.main)} && ${toolCmd.prd} dispatch --every ${every}${was ? ` --restarted ${was}` : ""}`;
     const r = run(
       "bash",
-      [join(HERE, "open-session.sh"), "--command", line, "--title", "dispatch", "--background"],
+      [join(HERE, "sessions", "open-session.sh"), "--command", line, "--title", "dispatch", "--background"],
       {
         cwd: p.main,
       },

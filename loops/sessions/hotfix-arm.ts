@@ -381,7 +381,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const mode = libChild("permission_mode", [], h.dir, env, { read: true });
   if (mode.status !== 0) die("hotfix: the machine config didn't load");
   const pmode = mode.out;
-  const wrapper = join(LOOPS_DIR, "session.sh");
+  const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   const fixArgs = fix ? [fix] : [];
   const inDir: Env = { ...env, PWD: dir };
@@ -421,7 +421,12 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       line += ` "$(${q(promptSh)} hotfix ${q(name)}${fix ? ` ${q(fix)}` : ""})"`;
       // 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
       const openArgs = ["--command", line, "--title", session, "--background", "--session", session];
-      const rc = shown(join(LOOPS_DIR, "open-session.sh"), [...openArgs, "--claim-wait", "45"], h.dir, env);
+      const rc = shown(
+        join(LOOPS_DIR, "sessions", "open-session.sh"),
+        [...openArgs, "--claim-wait", "45"],
+        h.dir,
+        env,
+      );
       if (rc === 124) {
         // iTerm2 didn't answer the tab's AppleEvent (-1712, a dialog open in it; RISA-2298): the
         // host marked hung (RISA-2142's mark, its one notice). A hotfix the user started needs them

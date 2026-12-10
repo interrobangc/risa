@@ -98,9 +98,9 @@
 # slice's), and it reopens through sessions/slice-session.ts start --continue; --brief
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
-# shellcheck source=stack-lib.sh
-source "$(dirname "$0")/stack-lib.sh"
-bin=$(cd "$(dirname "$0")" && pwd)
+bin=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../stack-lib.sh
+source "$bin/stack-lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 # rotate_log OUTCOME [LINE] → the run's one rotate event (run-log.mjs), once the topic or the
@@ -195,7 +195,7 @@ handoff() {
     detach "$waited" "$log" || { rotate_log failed "rotate-into didn't start"; die "rotate --self: rotate-into didn't start; nothing was ended. This session carries on (pid $pid)"; }
     echo "Started rotate-into for $name in the background (its output: $log)."
   else
-    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$waited" --title "$title" --background) || rc=$?
+    out=$(node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$waited" --title "$title" --background) || rc=$?
     # A printed command is the caller's to run after this script ends: without the waiter.
     [[ $out == Opened* ]] || out=${out//" --waiter $$"/}
     [[ -z $out ]] || echo "$out"
@@ -244,7 +244,7 @@ handoff() {
 # the opener has done it, failed when it fails (RISA-1168).
 open_tab() {
   local rc=0
-  node "$bin/dispatch/run.ts" --tab -- "$bin/open-session.sh" --command "$1" --title "$2" --background || rc=$?
+  node "$bin/dispatch/run.ts" --tab -- "$bin/sessions/open-session.sh" --command "$1" --title "$2" --background || rc=$?
   ((rc != 124)) || tab_hung "$1" "$2"
   ((rc == 0 || rc == 124)) || { rotate_log failed "the opener failed (exit $rc)"; exit "$rc"; }
   rotate_log opened
@@ -307,7 +307,7 @@ if [[ -n $self ]]; then
         echo "$loops/.briefs/$self_name.md"
         exit 0
       fi
-      line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
         why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
@@ -329,7 +329,7 @@ if [[ -n $self ]]; then
         echo "$loops/.briefs/$self_name.md"
         exit 0
       fi
-      line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
         why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
@@ -358,7 +358,7 @@ if [[ -n $self ]]; then
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are on origin/dev)"
-      line="cd $(printf %q "$main") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       remote=$(record_remote "$self_name")
       as=$(shown "$self_name" inbox "${remote:-$self_name}")
@@ -376,7 +376,7 @@ if [[ -n $self ]]; then
       pdir=$loops/$self_name
       [[ -n $self_topic && $self_name == "plan-$self_topic" && -d $pdir ]] ||
         refuse "rotate --self: no plan worktree $self_name in $loops; nothing was ended"
-      line="cd $(printf %q "$pdir") && $(printf %q "$bin/rotate-into.sh") $self_name $self_pid"
+      line="cd $(printf %q "$pdir") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       if [[ -n $brief ]]; then
         why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
@@ -554,7 +554,7 @@ if [[ -n $mid_wave && $reason == context && -n $slices ]]; then
   ((rc != 1)) || refuse "rotate: a context rotation under the hard limit waits for the slices still at work ($held): each would come back as a --continue agent that reloads its base and reruns its check. Drain first: merge their hand-offs, then plain rotate (past the hard limit it goes ahead; on the user's word, --reason user)"
 fi
 
-line="cd $(printf %q "$dir") && $(printf %q "$bin/rotate-into.sh") $name $pid"
+line="cd $(printf %q "$dir") && $(printf %q "$bin/sessions/rotate-into.sh") $name $pid"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
 # them) asks no one: with no tab it may start headless (tab_hung).

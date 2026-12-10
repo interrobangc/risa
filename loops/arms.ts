@@ -208,7 +208,7 @@ const startTopic: Command = (_word, args, h, start) => {
     put(
       1,
       `Worktree ${name} already exists at ${dir}.\n\nOpen its orchestrator in a new terminal:\n` +
-        `  cd ${dir} && ${LOOPS_DIR}/session.sh prd-${name} -- --model ${AGENT_MODEL} --remote-control prd-${name} "$(${LOOPS_DIR}/prompt.sh orchestrator ${name})"\n`,
+        `  cd ${dir} && ${LOOPS_DIR}/sessions/session.sh prd-${name} -- --model ${AGENT_MODEL} --remote-control prd-${name} "$(${LOOPS_DIR}/prompt.sh orchestrator ${name})"\n`,
     );
     return 0;
   }

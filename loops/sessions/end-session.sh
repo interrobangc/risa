@@ -25,9 +25,9 @@
 #
 # An ended session's mailbox folder (.loops/.messages-to/<name>) goes once empty (RISA-2726).
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
-bin=$(cd "$(dirname "$0")" && pwd)
+bin=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../lib.sh
+source "$bin/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_END_WAIT:-10}
 

@@ -124,7 +124,7 @@ function landedTopic(topic, tail) {
 
 /** A recorded session prd-<t> (the stub under session.sh) in its worktree, idle 20 minutes by its heartbeat. */
 async function idleSession(topic) {
-  const child = spawn("bash", [join(main, "loops/session.sh"), `prd-${topic}`, "--", "x"], {
+  const child = spawn("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
     cwd: join(loops, topic),
     env: { ...env, STUB_NAME: `prd-${topic}` },
     stdio: "ignore",

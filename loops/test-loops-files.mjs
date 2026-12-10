@@ -25,7 +25,7 @@
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
 //   TypeScript, copied beside them into DEST (the loops folder the site copies into).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
-//   that stubs a file (open-session.sh, prd.sh) writes its stub after.
+//   that stubs a file (sessions/open-session.sh, prd.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -56,7 +56,7 @@ export const SESSION_SH = {
     "config.mjs",
     "skeptic-agents.ts",
   ].map((f) => `loops/${f}`),
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 /**

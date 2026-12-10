@@ -114,7 +114,7 @@ const plan: Command = (_word, args, h, start) => {
       RISA_CAPTAIN: captain.out,
     }).out;
     const sessionArgs = ["backlog", "--kind", "backlog", "--", "--model", model, "--remote-control"];
-    return startIn(start, h.main, "session.sh", [...sessionArgs, captain.out, prompt], env);
+    return startIn(start, h.main, "sessions/session.sh", [...sessionArgs, captain.out, prompt], env);
   }
   const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
   if (off.status !== 0) return off.status;
@@ -133,7 +133,7 @@ const plan: Command = (_word, args, h, start) => {
     const made = shown(join(LOOPS_DIR, "new.sh"), ["plan", topic], h.dir, env);
     if (made !== 0) return made;
   }
-  const session = join(LOOPS_DIR, "session.sh");
+  const session = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   if (open) {
     if (env.RISA_OPEN_HERE !== "1" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
@@ -148,7 +148,7 @@ const plan: Command = (_word, args, h, start) => {
       line += `)"`;
       // Its start checked (the session's name), and a claim given 45s to settle: the
       // opener's worst case fits a tool call's 2 minutes; 67 (still starting) is a start.
-      const opener = join(LOOPS_DIR, "open-session.sh");
+      const opener = join(LOOPS_DIR, "sessions", "open-session.sh");
       const name = `plan-${topic}`;
       const openArgs = ["--command", line, "--title", name, "--background", "--session", name];
       const rc = shown(opener, [...openArgs, "--claim-wait", "45"], h.dir, env);
@@ -163,7 +163,7 @@ const plan: Command = (_word, args, h, start) => {
     return startIn(
       start,
       dir,
-      "session.sh",
+      "sessions/session.sh",
       [...sessionArgs, "--remote-control", `plan-${topic}`, prompt],
       env,
     );
@@ -273,7 +273,7 @@ const inbox: Command = (_word, args, h, start) => {
   if (prompted.status !== 0) return prompted.status ?? 127;
   const prompt = prompted.out;
   const sessionArgs = ["inbox", "--kind", "inbox", ...managed, "--", "--model", model];
-  return startIn(start, dir, "session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
+  return startIn(start, dir, "sessions/session.sh", [...sessionArgs, "--remote-control", "inbox", prompt], {
     ...env,
     RISA_MAIN: h.main,
   });

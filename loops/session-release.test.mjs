@@ -36,7 +36,7 @@ const LOOPS_COPY = {
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 const STUB = `#!/usr/bin/env node
@@ -117,7 +117,7 @@ afterAll(() => {
 const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {string[]} */ args) => {
   const sessions = join(root, `${at}-${name}.sessions`);
   rmSync(join(state, "row.json"), { force: true });
-  const r = runGroup("bash", [join(root, at, "loops/session.sh"), name, ...args, "--", "a prompt"], {
+  const r = runGroup("bash", [join(root, at, "loops/sessions/session.sh"), name, ...args, "--", "a prompt"], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_SESSIONS_DIR: sessions },

@@ -117,7 +117,7 @@ beforeAll(() => {
       filter: (src) => !/\.test\.mjs$|\/(sample-project|fixture-project|codex-review\.fixtures)$/.test(src),
     });
   writeFileSync(join(tool, "backlog/backlog.mjs"), BACKLOG);
-  writeFileSync(join(tool, "loops/open-session.sh"), OPEN_SH, { mode: 0o755 });
+  writeFileSync(join(tool, "loops/sessions/open-session.sh"), OPEN_SH, { mode: 0o755 });
   writeFileSync(join(tool, "loops/new.sh"), NEW_SH, { mode: 0o755 });
   // An install is a checkout: the dispatcher reads its code's git facts.
   execFileSync("git", ["init", "-q", "-b", "main", tool]);

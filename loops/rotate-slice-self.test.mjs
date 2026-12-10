@@ -236,7 +236,10 @@ describe("rotate --self from a headless slice", () => {
   it("a fresh start that fails leaves its refusal for the caller and keeps the brief", () => {
     const old = oldSession();
     const brief = briefFile();
-    const r = run("rotate-into.sh", [NAME, String(old), "--brief", brief], { ...slEnv, STUB_BG_FAIL: "1" });
+    const r = run("sessions/rotate-into.sh", [NAME, String(old), "--brief", brief], {
+      ...slEnv,
+      STUB_BG_FAIL: "1",
+    });
     expect(r.status).toBe(1);
     expect(calls().some((c) => c[0] === "stop" && c[1] === BG)).toBe(true);
     const refusal = readFileSync(join(sessions, `${NAME}.refused`), "utf8");
@@ -313,7 +316,7 @@ describe("rotate --self from a headless slice", () => {
       return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
     };
     const into = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) =>
-      runGroup("bash", [scripts("rotate-into.sh"), ...args], {
+      runGroup("bash", [scripts("sessions/rotate-into.sh"), ...args], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...slEnv, ...extra },

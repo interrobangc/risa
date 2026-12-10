@@ -657,8 +657,9 @@ export function launches(seen: Seen): Launch[] {
   const prompt = prompts.length ? prompts[prompts.length - 1].args : [];
   const got: Launch[] = [];
   for (const s of all) {
-    if (s.file.endsWith("/loops/session.sh")) got.push(launchArgs("session", s.pwd, s.file, s.args, prompt));
-    if (s.file.endsWith("/loops/open-session.sh")) {
+    if (s.file.endsWith("/loops/sessions/session.sh"))
+      got.push(launchArgs("session", s.pwd, s.file, s.args, prompt));
+    if (s.file.endsWith("/loops/sessions/open-session.sh")) {
       const l = launchLine("open", valueAfter(s.args, "--command"));
       if (l) got.push(l);
     }

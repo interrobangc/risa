@@ -87,9 +87,9 @@
 # looked for), RISA_TMUX_SESSION (default risa) and the rest of the host
 # layer's (host.mjs), the saved conversations' folder among them.
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
-bin=$(dirname "$0")
+bin=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../lib.sh
+source "$bin/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name="" print=0 background=0 command="" title="" carry=() failed="" wait_for="" claim_wait=""

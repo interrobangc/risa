@@ -201,7 +201,7 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
     "env",
     ...env,
     "bash",
-    sq(join(loops, "session.sh")),
+    sq(join(loops, "sessions", "session.sh")),
     sq(session),
     "--kind side --",
     `--model ${sq(model)}`,
@@ -274,7 +274,7 @@ export function workAlive(env, cwd) {
  */
 export function stopSession(record, env) {
   const cwd = record.cwd && existsSync(record.cwd) ? record.cwd : process.cwd();
-  const r = spawnSync("bash", [join(HERE, "..", "end-session.sh"), record.session], {
+  const r = spawnSync("bash", [join(HERE, "..", "sessions", "end-session.sh"), record.session], {
     cwd,
     env: { ...env, RISA_SESSIONS_DIR: sessionsDirOf(env, cwd) },
     encoding: "utf8",
@@ -581,7 +581,7 @@ export function superviseAgent(record, env) {
   const launcher = spawn(
     "bash",
     [
-      join(HERE, "..", "open-session.sh"),
+      join(HERE, "..", "sessions", "open-session.sh"),
       "--command",
       line,
       "--title",

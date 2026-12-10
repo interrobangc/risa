@@ -93,7 +93,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
   copyLoops(main);
-  writeFileSync(join(main, "loops/open-session.sh"), OPEN_SH);
+  writeFileSync(join(main, "loops/sessions/open-session.sh"), OPEN_SH);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
@@ -444,9 +444,9 @@ describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
 describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
   // The process table: a claude under session.sh prd-a (pid 11), one under prd-b (21), a non-claude (31).
   const table = new Map([
-    [10, { ppid: 1, args: "bash /x/loops/session.sh prd-a prd /x/.loops/a" }],
+    [10, { ppid: 1, args: "bash /x/loops/sessions/session.sh prd-a prd /x/.loops/a" }],
     [11, { ppid: 10, args: "/usr/local/bin/claude --model opus" }],
-    [20, { ppid: 1, args: "bash /x/loops/session.sh prd-b prd /x/.loops/b" }],
+    [20, { ppid: 1, args: "bash /x/loops/sessions/session.sh prd-b prd /x/.loops/b" }],
     [21, { ppid: 20, args: "claude" }],
     [31, { ppid: 10, args: "node /x/loops/sessions/heartbeat.mjs" }],
   ]);

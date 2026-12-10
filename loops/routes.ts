@@ -189,10 +189,10 @@ export const routes: Route[] = [
     defaults: [usageDir],
     main: "before",
   }),
-  script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
-  script("end", "sessions", "loops/end-session.sh", { gone: true }),
+  script("open", "sessions", "loops/sessions/open-session.sh", { help: "self", gone: true }),
+  script("end", "sessions", "loops/sessions/end-session.sh", { gone: true }),
   node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
-  script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
+  script("rotate", "sessions", "loops/sessions/rotate.sh", { help: "self" }),
   node("context", "sessions", "loops/sessions/context.mjs"),
   node("session", "sessions", "loops/sessions/session-requests.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],

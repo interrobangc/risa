@@ -36,7 +36,7 @@ import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from ".
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
 
-const SESSION_SH = "/o/loops/session.sh";
+const SESSION_SH = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${SESSION_SH} prd-t`;
 /** A continued session's first message after a reopen (RISA-1303), as the command quotes it. */
 const reopenLine = (kind, topic) =>
@@ -121,7 +121,7 @@ const tabCommand = () => tabArgs()[1];
 const tabScript = () => readFileSync(join(state, "osascript-script"), "utf8");
 /** The line a tab runs for worktree NAME: cd, then exec session.sh SESSION, then claude's args. */
 const tabLine = (name, session, rest) =>
-  `cd ${join(loops, name)} && exec ${join(main, "loops/session.sh")} ${session} -- ${rest}`;
+  `cd ${join(loops, name)} && exec ${join(main, "loops/sessions/session.sh")} ${session} -- ${rest}`;
 const writeRecord = (session, record) => {
   mkdirSync(join(loops, ".sessions"), { recursive: true });
   writeFileSync(join(loops, ".sessions", `${session}.json`), JSON.stringify(record));
@@ -175,7 +175,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: ["loops/sessions/open-session.ts", ...SESSION_FILES.roots],
-    extra: ["prd.sh", "open-session.sh", ...SESSION_FILES.extra],
+    extra: ["prd.sh", "sessions/open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
@@ -674,7 +674,7 @@ describe("choosing the command", () => {
     const dir = "/w/.loops/old";
     const { command } = chooseCommand({ dir, branch: "prd/old", conversation: true, runThrough: false });
     const wrapper = /&& (\S+\/session\.sh) prd-old/.exec(command)?.[1];
-    expect(wrapper).toBe(fileURLToPath(new URL("../session.sh", import.meta.url)));
+    expect(wrapper).toBe(fileURLToPath(new URL("./session.sh", import.meta.url)));
     expect(wrapper.startsWith("/")).toBe(true);
     expect(wrapper.startsWith(dir)).toBe(false);
     const quoted = chooseCommand({
@@ -682,9 +682,9 @@ describe("choosing the command", () => {
       branch: "prd/old",
       conversation: true,
       runThrough: false,
-      wrapper: "/my repo/loops/session.sh",
+      wrapper: "/my repo/loops/sessions/session.sh",
     });
-    expect(quoted.command).toContain("&& '/my repo/loops/session.sh' prd-old");
+    expect(quoted.command).toContain("&& '/my repo/loops/sessions/session.sh' prd-old");
   });
 
   it("refuses a worktree that isn't a PRD or a planner", () => {
@@ -781,12 +781,16 @@ describe("pnpm prd open", () => {
   });
 
   it("opens any command line in a tab with --command, exec'd so the tab closes with it", () => {
-    ok(["--command", "cd /x && loops/rotate-into.sh prd-t 42", "--title", "prd-t", "--background"]);
-    expect(tabArgs().slice(1, 4)).toEqual(["cd /x && exec loops/rotate-into.sh prd-t 42", "prd-t", "1"]);
+    ok(["--command", "cd /x && loops/sessions/rotate-into.sh prd-t 42", "--title", "prd-t", "--background"]);
+    expect(tabArgs().slice(1, 4)).toEqual([
+      "cd /x && exec loops/sessions/rotate-into.sh prd-t 42",
+      "prd-t",
+      "1",
+    ]);
     ok(["--command", "echo hi", "--title", "x"]);
     expect(tabCommand()).toBe("exec echo hi");
     // A line leading with an assignment execs its own command: `exec prompt=…` is no command.
-    const assigned = `cd /x && prompt="$(echo hi)" && exec loops/session.sh backlog-t "$prompt"`;
+    const assigned = `cd /x && prompt="$(echo hi)" && exec loops/sessions/session.sh backlog-t "$prompt"`;
     ok(["--command", assigned, "--title", "t"]);
     expect(tabCommand()).toBe(assigned);
     expect(open(["auto", "--command", "echo hi"]).stderr).toMatch(/a worktree or --command, not both/);
@@ -916,11 +920,11 @@ describe("pnpm prd open", () => {
     const out = ok(["auto"], { RISA_ITERM_APP: join(root, "no-such-app") });
     expect(out).toMatch(/^No terminal tab here.*iTerm2.*tmux/m);
     expect(out).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/sessions/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --remote-control prd-auto "$(${join(main, "loops/prompt.sh")} orchestrator auto --resume --auto)"`,
     );
     saveConversation("auto");
     expect(ok(["auto", "--print"])).toContain(
-      `  cd ${join(loops, "auto")} && ${join(main, "loops/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --continue --remote-control prd-auto`,
+      `  cd ${join(loops, "auto")} && ${join(main, "loops/sessions/session.sh")} prd-auto --auto -- --model opus --permission-mode auto --continue --remote-control prd-auto`,
     );
     expect(calls()).not.toMatch(/osascript/);
   });
@@ -963,7 +967,7 @@ describe("pnpm prd open", () => {
       expect(calls()).not.toMatch(/^claude/m);
       expect(tabArgs().slice(2, 4)).toEqual(["hotfix-trim", "1"]);
       expect(tabCommand()).toBe(
-        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --permission-mode auto --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
+        `cd ${join(loops, "hotfix-trim")} && exec ${join(main, "loops/sessions/session.sh")} hotfix-trim --kind hotfix --topic trim -- --model opus --permission-mode auto --remote-control hotfix-trim "$(${join(main, "loops/prompt.sh")} hotfix trim trim\\ the\\ \\'x\\'\\ rows)"`,
       );
       // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
       rmSync(log, { force: true });
@@ -979,7 +983,7 @@ describe("pnpm prd open", () => {
       expect(none.status, none.stderr).toBe(0);
       expect(none.stdout).toMatch(/^No terminal tab here/m);
       expect(none.stdout).toContain(
-        `  cd ${join(loops, "hotfix-trim")} && ${join(main, "loops/session.sh")} hotfix-trim`,
+        `  cd ${join(loops, "hotfix-trim")} && ${join(main, "loops/sessions/session.sh")} hotfix-trim`,
       );
       expect(calls()).toBe("");
     } finally {
@@ -1319,7 +1323,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     const opener = spawnGroup(
       "bash",
       [
-        join(main, "loops/open-session.sh"),
+        join(main, "loops/sessions/open-session.sh"),
         "--command",
         `${wrapper} x 0 - live`,
         "--title",
@@ -1347,7 +1351,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     const opener = spawnGroup(
       "bash",
       [
-        join(main, "loops/open-session.sh"),
+        join(main, "loops/sessions/open-session.sh"),
         "--command",
         `${wrapper} x 0 - live`,
         "--title",

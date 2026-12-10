@@ -53,9 +53,9 @@ const SCRIPTS = {
   ],
   extra: [
     "lib.sh",
-    "session.sh",
-    "open-session.sh",
-    "end-session.sh",
+    "sessions/session.sh",
+    "sessions/open-session.sh",
+    "sessions/end-session.sh",
     "inbox-settings.json",
     "context-settings.json",
   ],
@@ -159,9 +159,11 @@ describe("tabLine", () => {
 describe("runsLauncher", () => {
   it("takes the launcher's bash and its exec'd env line, never another session's", () => {
     expect(runsLauncher("bash /s/side-j-1.123-1.launch", "side-j-1")).toBe(true);
-    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-1 --kind side", "side-j-1")).toBe(true);
+    expect(runsLauncher("env A=1 bash /t/loops/sessions/session.sh side-j-1 --kind side", "side-j-1")).toBe(
+      true,
+    );
     expect(runsLauncher("bash /s/side-j-12.123-1.launch", "side-j-1")).toBe(false);
-    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-2", "side-j-1")).toBe(false);
+    expect(runsLauncher("env A=1 bash /t/loops/sessions/session.sh side-j-2", "side-j-1")).toBe(false);
     expect(runsLauncher("sleep 60", "side-j-1")).toBe(false);
   });
 });
@@ -250,7 +252,7 @@ describe("risa job agent", () => {
     copyLoops(fakeTool, SCRIPTS);
     copyBacklog(fakeTool, PICKUP_BACKLOG);
     cpSync(join(HERE, "..", "prompts"), join(fakeTool, "loops/prompts"), { recursive: true });
-    writeFileSync(join(fakeTool, "loops/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
+    writeFileSync(join(fakeTool, "loops/sessions/open-session.sh"), 'exec bash "$FAKE_OPENER" "$@"\n');
     // A fake wrapper (a script named session.sh: `session.sh <name>` in ps) over a stub
     // claude, which ends with it; and a detacher that prints the pid it started.
     mkdirSync(join(root, "fake"));
@@ -404,7 +406,7 @@ describe("risa job agent", () => {
       join(c.sessions, "side-gone.json"),
       JSON.stringify({ kind: "side", pid: 1, ended: "2026-01-02T03:04:05Z" }),
     );
-    const r = runGroup("bash", [join(tool, "loops/end-session.sh"), "side-gone"], {
+    const r = runGroup("bash", [join(tool, "loops/sessions/end-session.sh"), "side-gone"], {
       cwd: project,
       encoding: "utf8",
       env: c.env,

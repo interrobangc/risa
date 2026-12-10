@@ -130,7 +130,12 @@ function fixture({ stub = false } = {}) {
   const shells = readdirSync(join(HERE, "loops")).filter((f) => f.endsWith(".sh") || f.endsWith(".json"));
   copyLoops(repo, {
     roots: [...files.filter((f) => /\.(mjs|ts)$/.test(f)), "loops/install.mjs", "loops/pin.mjs"],
-    extra: [...shells, "prd.sh", "cli.ts"],
+    extra: [
+      ...shells,
+      ...files.filter((f) => f.startsWith("loops/sessions/") && f.endsWith(".sh")).map((f) => f.slice(6)),
+      "prd.sh",
+      "cli.ts",
+    ],
   });
   copyBacklog(repo);
   for (const d of ["bin", "ci"]) cpSync(join(HERE, d), join(repo, d), { recursive: true });
