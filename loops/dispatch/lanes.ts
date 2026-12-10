@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.mjs";
-import { accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
+import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
 import { CONFIG_DIR_VAR, accountKey } from "../host.mjs";
 import { runningRelease } from "../landing/pin.mjs";
 import { isLive, processOf, readRecords, writeRecord } from "../sessions/sessions.mjs";
@@ -244,7 +244,18 @@ function accountFactsOf(
   const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
   if (target && fleet?.machinesNow) fleetRecords = fleet.machinesNow({ store: target.store, now });
   if (target && fleet?.budgetsNow) budgets = fleet.budgetsNow({ store: target.store, env });
-  return { mod, accounts, readings, drains, lanesByAccount, lanes, fleet: fleetRecords, budgets };
+  return {
+    mod,
+    accounts,
+    readings,
+    drains,
+    lanesByAccount,
+    lanes,
+    fleet: fleetRecords,
+    budgets,
+    mode: accountModeOf(m),
+    current,
+  };
 }
 
 /**
@@ -257,7 +268,11 @@ export function startAccountOf(
 ): { account: MachineAccount; why: string } | null {
   const f = accountFactsOf(p, opts);
   if (!f) return null;
-  const { mod, lanes: _lanes, ...facts } = f;
+  const { mod, lanes: _lanes, mode, current, ...facts } = f;
+  if (mode === "machine-locked") {
+    const account = f.accounts.find((a) => a.name === current);
+    return account ? { account, why: "machine-locked: the machine's default account" } : null;
+  }
   return mod.headroomAccount({ ...facts, now: opts.now });
 }
 
@@ -276,8 +291,13 @@ export function laneAccountsTick(
 ): string[] {
   const f = accountFactsOf(p, opts);
   if (!f || !f.lanes.length) return [];
-  const { mod, ...facts } = f;
-  const step = mod.laneAccountStep({ ...facts, swapLine: mod.swapPercent(opts.env), now: opts.now });
+  const { mod, mode, current, ...facts } = f;
+  const step = mod.laneAccountStep({
+    ...facts,
+    ...(mode === "machine-locked" ? { onto: current } : {}),
+    swapLine: mod.swapPercent(opts.env),
+    now: opts.now,
+  });
   if (dryRun) return step.lines.map((l) => `would move ${l}`);
   for (const c of step.changes)
     writeRecord(p.sessions, c.name, { account: c.account, accountAt: c.accountAt });
