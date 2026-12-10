@@ -15,10 +15,7 @@
 //
 // Every start replaces this process (process.execve): a pass entry starts its file, through
 // the `node` on the start's PATH or by itself, with lib.sh's exports, the route's variable
-// defaults (set only when unset), the project's Node first on PATH and CDPATH gone; a bash
-// entry starts the `bash` on the PATH it received, on prd.sh, with the arguments and the
-// environment exactly as received, plus RISA_FRONT_PID (this process's id), since prd.sh
-// sources lib.sh itself and lib.sh run on its own exports gives another answer.
+// defaults (set only when unset), the project's Node first on PATH and CDPATH gone.
 //
 // Standard input, output and error: before a start this file writes only by descriptor
 // (writeSync on 1 and 2) and never touches process.stdin, stdout or stderr, which would
@@ -270,12 +267,6 @@ if (route.kind === "pass") {
     start(node, ["node", file, ...argv], env);
   }
   start(file, [file, ...argv], env, { runs: true });
-}
-if (route.kind === "bash") {
-  const bash = interpreter("bash", process.env);
-  const file = pathOf(route.file);
-  if (!fs.existsSync(file)) fail(`risa: ${file}: No such file or directory`, 127);
-  start(bash, ["bash", file, ...received], { ...process.env, RISA_FRONT_PID: String(process.pid) });
 }
 if (route.kind === "ts") {
   const { commands } = await import("./commands.ts");
