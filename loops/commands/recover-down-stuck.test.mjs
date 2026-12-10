@@ -6,8 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { calls, put, main, loops, env, state, useRecoverRepo } from "./test-support/recover-fixture.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
+import { calls, put, main, loops, env, state, useRecoverRepo } from "../test-support/recover-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 describe("down when the dispatcher won't stop", () => {
   useRecoverRepo();

@@ -69,7 +69,7 @@
 # file holding the current epoch second, in place of the clock).
 set -euo pipefail
 # shellcheck source=stack-lib.sh
-source "$(dirname "$0")/stack-lib.sh"
+source "$(dirname "$0")/../stack-lib.sh"
 bin=$(dirname "$0")
 
 dry=0 format=--text at="" wait=0 agent=1 unattended=0
@@ -91,7 +91,7 @@ done
 [[ -z $at || $at =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]] || die "recover: --at takes a 24-hour time, HH:MM (got $at)"
 ((dry == 0)) || [[ -z $at && $wait == 0 ]] || die "recover: --dry-run doesn't wait; drop --at and --wait"
 
-inventory() { node "$bin/commands/inventory-facts.mjs" --main "$main" "$@"; }
+inventory() { node "$bin/inventory-facts.mjs" --main "$main" "$@"; }
 
 lock=$loops/.recover.lock intent=$loops/.dispatch-intent.json
 locked=0 busy=0 reason="" failed=()
@@ -123,7 +123,7 @@ release_lock() {
 # terminal). Filing it failing is only a warning.
 report() {
   [[ ${RISA_RECOVER_REPORT:-on} != off ]] || { echo "recover: (not reported again this incident) $1" >&2; return 0; }
-  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/ask.mjs" ask --topic recover --session recover \
+  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/../ask.mjs" ask --topic recover --session recover \
     --report "$1" </dev/null >/dev/null 2>&1 || echo "recover: couldn't file the report: $1" >&2
 }
 
@@ -217,7 +217,7 @@ keep_intent() {
 reopen_dispatcher() {
   local limit=${RISA_RECOVER_DISPATCH_SECS:-60} deadline pid
   echo "• the dispatcher (it was running)"
-  "$bin/sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$(cd "$bin/.." && pwd)/bin/risa") --no-pin dispatch" --title dispatch --background \
+  "$bin/../sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$(cd "$bin/../.." && pwd)/bin/risa") --no-pin dispatch" --title dispatch --background \
     </dev/null 2>&1 | sed 's/^/  /' || { echo "  couldn't open its tab; its intent is kept" >&2; return 1; }
   deadline=$(($(now_secs) + limit))
   until pid=$(dispatch_pid); do
@@ -276,11 +276,11 @@ after_infrastructure() {
     echo "--no-agent: to message and reopen them, run ${prd_cmd} recover again without it, or ${prd_cmd} open <name> for each."
   else
     local wrapper prompt
-    wrapper=$(cd "$bin" && pwd)/sessions/session.sh
-    prompt=$("$bin/prompt.sh" recover)
+    wrapper=$(cd "$bin/.." && pwd)/sessions/session.sh
+    prompt=$("$bin/../prompt.sh" recover)
     if ((unattended)); then
       echo "Opening the recovery agent (claude --remote-control recover) in a background tab, in the main checkout."
-      "$bin/sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$wrapper") recover --kind recovery -- --remote-control recover $(printf %q "$prompt")" \
+      "$bin/../sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$wrapper") recover --kind recovery -- --remote-control recover $(printf %q "$prompt")" \
         --title recover --background </dev/null 2>&1 | sed 's/^/  /' ||
         { echo "  couldn't open the recovery agent's tab" >&2; failed+=("the recovery agent"); }
     else

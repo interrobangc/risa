@@ -354,7 +354,7 @@ trunk=${TRUNK:-$(config_get branches.trunk)}
 # The rest of the project's names, from the config: its name (which the lock and
 # marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
 # plan/, hotfix/ here), the backlog's files and CI's two lists (either may be
-# unset). The protected branches are the git hooks' own constant and tidy.mjs's
+# unset). The protected branches are the git hooks' own constant and commands/tidy.mjs's
 # (from the config), so no script here reads them.
 project_name=$(config_get name)
 prd_prefix=$(config_get branches.prefixes.prd)
