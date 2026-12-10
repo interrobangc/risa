@@ -313,7 +313,7 @@ function readLeases(root: string) {
     const dir = join(root, kind);
     let ns;
     try {
-      ns = readdirSync(dir).filter((n) => /^\d+$/.test(n));
+      ns = readdirSync(dir).filter((n: string) => /^\d+$/.test(n));
     } catch {
       continue;
     }
@@ -398,7 +398,7 @@ export function backlogDirty(main: string) {
   return (git(main, "status", "--porcelain", "--", ...BACKLOG_FILES) ?? "")
     .split("\n")
     .filter(Boolean)
-    .map((l) => l.slice(3));
+    .map((l: string) => l.slice(3));
 }
 
 /**
@@ -485,7 +485,7 @@ export async function gather({
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? readRecords(sessionsDir).find(
-        ({ record }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
+        ({ record }: { record: any }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
       )
     : undefined;
 
@@ -509,18 +509,18 @@ export async function gather({
     hotfix: join(loops, `hotfix-${topic}`),
   }[role];
   // Every worktree: its path and branch.
-  const listed = (git(main, "worktree", "list", "--porcelain") ?? "").split("\n\n").map((block) => ({
+  const listed = (git(main, "worktree", "list", "--porcelain") ?? "").split("\n\n").map((block: string) => ({
     path: /^worktree (.+)$/m.exec(block)?.[1] ?? "",
     branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "",
   }));
-  const worktrees = listed.map((w) => w.path).filter(Boolean);
+  const worktrees = listed.map((w: { path: string }) => w.path).filter(Boolean);
   let worktree: Facts["worktree"] = null;
   if (own && topic && worktrees.includes(own)) {
     const wbranch = git(own, "branch", "--show-current") ?? "";
     const dirty = (git(own, "status", "--porcelain") ?? "")
       .split("\n")
       .filter(Boolean)
-      .map((l) => l.slice(3));
+      .map((l: string) => l.slice(3));
     const unpushed =
       role === "slice"
         ? 0
@@ -554,14 +554,18 @@ export async function gather({
   }[role];
   if (patterns && topic) {
     const [re, refs] = patterns as [RegExp, string[]];
-    left.worktrees = worktrees.filter((p) => dirname(p) === loops && re.test(basename(p)));
+    left.worktrees = worktrees.filter((p: string) => dirname(p) === loops && re.test(basename(p)));
     // A branch checked out in one of them is counted with its worktree.
-    const out = new Set(listed.filter((w) => left.worktrees.includes(w.path)).map((w) => w.branch));
+    const out = new Set(
+      listed
+        .filter((w: { path: string; branch: string }) => left.worktrees.includes(w.path))
+        .map((w: { branch: string }) => w.branch),
+    );
     left.branches = (
       git(main, "branch", "--format=%(refname:short)", "--no-merged", trunk, "--list", ...refs) ?? ""
     )
       .split("\n")
-      .filter((b) => b && !out.has(b));
+      .filter((b: string) => b && !out.has(b));
   }
   // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
   const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
@@ -664,7 +668,7 @@ if (isMain(import.meta.url)) {
     console.error(`bye: unknown option ${unknown} (--dry-run, --json, --handed <path-or-branch>)`);
     process.exit(1);
   }
-  let facts;
+  let facts!: Facts;
   try {
     facts = await gather({ handed });
   } catch (e) {
