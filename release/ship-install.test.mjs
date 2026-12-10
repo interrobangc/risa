@@ -1,7 +1,7 @@
 // The smoke hook's install step (release/ship.mjs, RISA-1347): smoke runs the new
-// release's own loops/install.mjs on its worktree, so the optional peers it needs come
+// release's own loops/landing/install.mjs on its worktree, so the optional peers it needs come
 // with it. The tags come from a throwaway clone of this checkout's HEAD; v9.9.7's
-// install.mjs logs each run to INSTALL_LOG, so the test sees the new release's install
+// landing/install.mjs logs each run to INSTALL_LOG, so the test sees the new release's install
 // ran, not the running one's. The shipping repo is a sample project holding the tags;
 // HOME and the machine config are temp paths, and npm is a stub that leaves each named
 // peer in loops/node_modules (or, with NPM_FAIL set, fails); FAKE_BUSY makes v9.9.7's install
@@ -78,7 +78,7 @@ beforeAll(() => {
   c("config", "user.name", "T");
   c("config", "core.hooksPath", "/dev/null");
   // v9.9.7: the release's install logs each run, its version and its folder.
-  const install = join(clone, "loops", "install.mjs");
+  const install = join(clone, "loops", "landing", "install.mjs");
   const own = readFileSync(install, "utf8");
   writeFileSync(
     install,
@@ -138,7 +138,7 @@ describe("smoke's install step (RISA-1347)", () => {
     const r = smoke(REFUSING);
     expect(r.status).toBe(1);
     expect(r.err).toMatch(
-      `v${REFUSING}'s loops/install.mjs install failed (exit 2): risa install: refused here`,
+      `v${REFUSING}'s loops/landing/install.mjs install failed (exit 2): risa install: refused here`,
     );
     expect(r.out).not.toMatch(/install=/);
     r.done();
@@ -147,7 +147,7 @@ describe("smoke's install step (RISA-1347)", () => {
   it("refuses, naming the step and the peer, when the install leaves an optional peer missing", () => {
     const r = smoke(LOGGED, { NPM_FAIL: "1" });
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(`v${LOGGED}'s loops/install.mjs install left postgres missing: `);
+    expect(r.err).toMatch(`v${LOGGED}'s loops/landing/install.mjs install left postgres missing: `);
     expect(r.err).toMatch("npm exited 1");
     expect(r.out).not.toMatch(/install=/);
     r.done();

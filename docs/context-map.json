@@ -179,13 +179,10 @@
       "purpose": "Landing a branch and shipping a release: land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
       "modules": [
         "loops/codex-review.mjs",
-        "loops/install.mjs",
         "loops/land-denials.mjs",
         "loops/land-journal.mjs",
         "loops/land.sh",
         "loops/landed.mjs",
-        "loops/link-check.mjs",
-        "loops/machine-busy.mjs",
         "loops/pin.mjs",
         "loops/pr.sh",
         "loops/ready.sh",

@@ -28,7 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { backlogIds } from "../config.mjs";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { compareVersions } from "../link-check.mjs";
+import { compareVersions } from "./link-check.mjs";
 
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";

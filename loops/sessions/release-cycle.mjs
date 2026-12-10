@@ -26,7 +26,7 @@
 // code hash reads .mjs files), so its own folder would stay the old release. Each cycled
 // kind gets the keep-alive's start grace (OPENING: its keepAlive entry's openedAt), so
 // a tick before the new tab writes its record opens no second one.
-// install.mjs, once it relinked the machine's `risa` link to the new release, only says
+// landing/install.mjs, once it relinked the machine's `risa` link to the new release, only says
 // (cycleAfterRelink): for each machine repo that runs the link (its pin unset or the new
 // release) and has its work switch on, each managed session on an older release, which
 // that repo's dispatcher cycles on its next tick, its pause and usage state respected.
@@ -48,7 +48,7 @@ import {
   machineRepos,
   releasesDir,
   versionParts,
-} from "../link-check.mjs";
+} from "../landing/link-check.mjs";
 import { workSwitch } from "../machine.mjs";
 import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions.mjs";
 
@@ -273,7 +273,7 @@ export function cycleSessions({
 }
 
 /**
- * After install.mjs relinked the machine's link to FOLDER: for each machine repo that runs
+ * After landing/install.mjs relinked the machine's link to FOLDER: for each machine repo that runs
  * the link (its config pins no risaVersion, or FOLDER's) with its work switch on, a line
  * to OUT per live managed tender or coordinator on an older release, which that repo's
  * dispatcher cycles on its next tick (cycleSessions, its pause and usage state respected).

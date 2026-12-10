@@ -237,7 +237,7 @@ describe("smoke", () => {
     withAccounts([{ name: "not a name!", dir: join(home, ".claude") }]);
     const r = smoke(VERSION);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(`v${VERSION}'s loops/install.mjs install failed (exit 2)`);
+    expect(r.err).toMatch(`v${VERSION}'s loops/landing/install.mjs install failed (exit 2)`);
     expect(r.out).not.toMatch(/install=|note: /);
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
