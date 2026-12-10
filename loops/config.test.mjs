@@ -34,8 +34,10 @@ import {
   inboxStore,
   lineLimit,
   loadConfig,
+  neverHot,
   toolCommands,
 } from "./config.mjs";
+import { hotCollision } from "./dispatch/dispatch-pick.mjs";
 import { projectProblems } from "./project-check.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
@@ -427,6 +429,25 @@ describe("lineLimit", () => {
     expect(configProblems(set)).toEqual([]);
     expect(lineLimit(set)).toBe(450);
     expect(lineLimit(changed(() => {}))).toBe(600);
+  });
+});
+
+describe("never-hot paths (RISA-3325)", () => {
+  it("two rows sharing only an add-only list don't collide; a project's hot.never is honoured; a real module still does", () => {
+    expect(
+      hotCollision(["tsconfig.json", "loops/a.mjs"], ["ci/test-times.json", "tsconfig.json"]),
+    ).toBeNull();
+    expect(hotCollision(["loops/a.mjs", "tsconfig.json"], ["loops/a.mjs"])).toBe("loops/a.mjs");
+    const file = join(tmp, "never-hot.json");
+    writeFileSync(
+      file,
+      JSON.stringify(changed((c) => (c.hot = { never: ["db/migrations", "pnpm-lock.yaml"] }))),
+    );
+    const never = neverHot(loadConfig({ path: file }).config);
+    const a = ["db/migrations/0042_x.sql", "pnpm-lock.yaml"];
+    expect(hotCollision(a, ["db/migrations/", "pnpm-lock.yaml"], never)).toBeNull();
+    expect(hotCollision(a, ["db/migrations/"])).toBe("db/migrations/0042_x.sql");
+    expect(hotCollision([...a, "src/app.ts"], ["src/app.ts"], never)).toBe("src/app.ts");
   });
 });
 

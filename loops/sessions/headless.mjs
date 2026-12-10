@@ -50,6 +50,11 @@
 //   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
 //       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
 //
+// In-process (runs `agents --json`):
+//   daemonPid(record)             the pid the daemon runs a headless record's session
+//       under now (a daemon restart resumes its sessions under new pids, RISA-3321):
+//       live with it, gone (no row), or unknown (the call failed)
+//
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.mjs; RISA_CLAUDE_BIN:
 // the claude to run; RISA_HEADLESS_WAIT: seconds to wait for the row, default 30):
 //   node headless.mjs launch <name> <kind> --display <d> -- <claude args…>
@@ -325,6 +330,44 @@ function agents(/** @type {NodeJS.ProcessEnv} */ env) {
   } catch {
     return [];
   }
+}
+
+/**
+ * Where Claude Code's daemon runs RECORD's background session now (RISA-3321): the daemon
+ * restarts its sessions under new pids (a daemon restart resumes each), so a live headless
+ * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
+ * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
+ * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
+ * doesn't parse. ROWS runs the call (tests): the parsed output, or throws.
+ * @param {Record<string, any> | null | undefined} record
+ * @param {{ rows?: (env: NodeJS.ProcessEnv) => unknown }} [deps]
+ * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
+ */
+export function daemonPid(record, { rows = agentsStrict } = {}) {
+  if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
+  let list;
+  try {
+    list = rows(claudeEnv(process.env, choiceOf(record.configDir)));
+  } catch (e) {
+    return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
+  }
+  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
+  return row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0
+    ? { state: "live", pid: /** @type {number} */ (row.pid) }
+    : { state: "gone" };
+}
+
+/** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
+function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
+  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 15_000,
+  });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(firstLine(`${r.stderr ?? ""}`) || `exit ${r.status}`);
+  return JSON.parse(r.stdout);
 }
 
 /** PID's start in epoch ms (`ps -o lstart=`), or null. */

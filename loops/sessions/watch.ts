@@ -33,6 +33,13 @@
 // record or commits: it isn't raised, and the slice reads as any active one. A new hand-off
 // line is raised as before.
 //
+// A raise no one read (RISA-3316): `--wait` records each hand-off it raises as unread too
+// (state.json's `handoffsUnread`), and only `--handoff <slice>` clears it. A headless slice's
+// final hand-off raised but unread (its `at` the unread one) still reads action `handoff` in
+// every reading, though `--wait` doesn't return on it again (hasAction): a `--wait` whose output
+// went nowhere (a redo's chained `watch --wait > /dev/null`) no longer swallows it. One its
+// _Status_ marks handed off or merged, or a re-send, reads as before.
+//
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
 // commands/workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
 // and it is stopped only once its record has `ended`. A turn that ended without a
@@ -98,7 +105,8 @@
 //                until? (left: its recheck time), ask? (asked: its id), note? }
 //   state.json   the last reading's time, the clock reset, each slice's pending
 //                action and since when (the dispatcher reads it), raised findings,
-//                and `handoffs`: { "<slice>": the `at` of its hand-off last raised }
+//                `handoffs`: { "<slice>": the `at` of its hand-off last raised }, and
+//                `handoffsUnread`: { "<slice>": the `at` a --wait raised, not read since }
 //
 // Settings (minutes unless said): RISA_WATCH_QUIET_MIN (20),
 // RISA_WATCH_RESTART_MIN (10), RISA_WATCH_NO_PROGRESS_MIN (45),
@@ -345,7 +353,8 @@ export function watchFacts({
 /**
  * The watch decision. Pure.
  * `askOpen`: whether an `asked` mark's ask still awaits an answer (default: yes);
- *   `handoffsRaised`: each slice's hand-off `at` last raised
+ *   `handoffsRaised`: each slice's hand-off `at` last raised; `handoffsUnread`: each slice's
+ *   hand-off `at` a --wait raised and no `--handoff` read since (RISA-3316)
  */
 export type DecideInput = {
   now: number;
@@ -358,6 +367,7 @@ export type DecideInput = {
   askOpen?: (id: string) => boolean;
   raised?: string[];
   handoffsRaised?: Record<string, string>;
+  handoffsUnread?: Record<string, string>;
 };
 export function decide({
   now,
@@ -370,6 +380,7 @@ export function decide({
   askOpen = () => true,
   raised = [],
   handoffsRaised = {},
+  handoffsUnread = {},
 }: DecideInput) {
   const quietMs = settings.quietMin * MIN;
   const restartMs = settings.restartMin * MIN;
@@ -481,6 +492,19 @@ export function decide({
         return {
           ...result("handoff", `its final hand-off is in (${h.at}): ${toolCmd.prd} watch --handoff ${w.n}`),
           handoffAt: h.at,
+        };
+      // Raised by a --wait and never read (RISA-3316): still a hand-off to read, though a
+      // --wait doesn't return on it again (raisedUnread; hasAction).
+      const notRead = ms(handoffsUnread[w.n]);
+      const statusDone = Boolean(w.status && /handed off|merged/i.test(w.status));
+      if (!resend && !fresh && (w.headless || w.ended) && !statusDone && notRead !== null && notRead === hAt)
+        return {
+          ...result(
+            "handoff",
+            `its final hand-off (${h.at}) was raised and not read since: ${toolCmd.prd} watch --handoff ${w.n}`,
+          ),
+          handoffAt: h.at,
+          raisedUnread: true,
         };
     }
 
@@ -635,7 +659,8 @@ export function decide({
 
 /** Whether a decision has something for the orchestrator to do now. */
 export const hasAction = (d: ReturnType<typeof decide>) =>
-  d.workers.some((w) => w.action !== "none") || Boolean(d.finding && !d.finding.raised);
+  d.workers.some((w) => w.action !== "none" && !("raisedUnread" in w && w.raisedUnread)) ||
+  Boolean(d.finding && !d.finding.raised);
 
 // ---- files ----
 
@@ -705,16 +730,33 @@ export function nextState(
   let findings = Array.isArray(prev?.findings) ? prev.findings : [];
   if (raise && d.finding && !d.finding.raised) findings = [...findings, d.finding.key].slice(-20);
   const handoffs: Record<string, string> = { ...(prev?.handoffs ?? {}) };
+  const handoffsUnread: Record<string, string> = { ...(prev?.handoffsUnread ?? {}) };
   if (raise)
     for (const w of d.workers)
-      if (w.action === "handoff" && "handoffAt" in w && w.handoffAt) handoffs[w.n] = String(w.handoffAt);
+      if (
+        w.action === "handoff" &&
+        "handoffAt" in w &&
+        w.handoffAt &&
+        !("raisedUnread" in w && w.raisedUnread)
+      ) {
+        handoffs[w.n] = String(w.handoffAt);
+        handoffsUnread[w.n] = String(w.handoffAt);
+      }
   return {
     lastReadingAt: iso(now),
     clockFrom: clockFrom === null ? null : iso(clockFrom),
     actions,
     findings,
     handoffs,
+    handoffsUnread,
   };
+}
+
+/** The state after `--handoff <slice>` read slice N's hand-off of AT: raised, and read (RISA-3316). Pure. */
+export function stateAfterRead(prev: any, n: string, at: string) {
+  const handoffsUnread: Record<string, string> = { ...(prev?.handoffsUnread ?? {}) };
+  delete handoffsUnread[n];
+  return { ...(prev ?? {}), handoffs: { ...(prev?.handoffs ?? {}), [n]: at }, handoffsUnread };
 }
 
 function writeState(dir: string, topic: string, state: any) {
@@ -988,6 +1030,7 @@ export function reading({
     },
     raised: Array.isArray(prev?.findings) ? prev.findings : [],
     handoffsRaised: prev?.handoffs ?? {},
+    handoffsUnread: prev?.handoffsUnread ?? {},
   });
   writeState(watchDir, topic, nextState(prev, d, now, clockFrom, { raise: raise && hasAction(d) }));
   return {
@@ -1063,13 +1106,8 @@ async function main(argv: string[]) {
       if (down.said) (down.failed ? console.error : console.log)(`\n${down.said}`);
     }
     // Read is raised: --wait won't return on it again.
-    if (h.final === true && h.at) {
-      const prev = readState(watchDir, topic) ?? {};
-      writeState(watchDir, topic, {
-        ...prev,
-        handoffs: { ...(prev.handoffs ?? {}), [String(n)]: String(h.at) },
-      });
-    }
+    if (h.final === true && h.at)
+      writeState(watchDir, topic, stateAfterRead(readState(watchDir, topic), String(n), String(h.at)));
     return 0;
   }
 

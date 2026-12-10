@@ -50,15 +50,36 @@ export const CONFIG_FILE = "config.json";
 export const MAP_PATH = "docs/context-map.json";
 
 /**
- * The paths a row's hot files never hold (RISA-2806): the context map, MAP_PATH (the user,
- * ledger p202, 2026-12-07: easy to resolve, and `pnpm check` catches a bad merge). `prd set … hot=` drops them on write; every reader of a row's hot files
- * (liveHot: `prd list`, the dispatcher's overlap check, check-plan's) skips them, so a row
- * written before conflicts on them with nothing.
+ * The paths a row's hot files never hold (RISA-2806, RISA-3325): the context map, MAP_PATH (the user,
+ * ledger p202, 2026-12-07: easy to resolve, and `pnpm check` catches a bad merge), and the shared
+ * lists topics only add lines to (the user, 2026-12-10): tsconfig.json, ci/test-times.json, the
+ * lint and silent-catch lists and the context pairs; the later landing merges them. A project adds
+ * its own with `hot.never` (neverHot). `prd set … hot=` drops them on write; every reader of a row's
+ * hot files (liveHot: `prd list`, the dispatcher's overlap check, check-plan's) skips them, so a
+ * row written before conflicts on them with nothing.
  */
-export const NEVER_HOT = [MAP_PATH];
+export const NEVER_HOT = Object.freeze([
+  MAP_PATH,
+  "tsconfig.json",
+  "ci/test-times.json",
+  "loops/lint-rules.mjs",
+  "loops/silent-catches.json",
+  "loops/checks/context-pairs.json",
+]);
 
-/** A row's hot files without NEVER_HOT. @param {readonly string[]} [hot] @returns {string[]} */
-export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
+/**
+ * NEVER_HOT and CONFIG's own additions (`hot.never`). @param {Record<string, any>} [config]
+ * @returns {readonly string[]}
+ */
+export const neverHot = (config) => [...NEVER_HOT, ...(config?.hot?.never ?? [])];
+
+/**
+ * A row's hot files without NEVER (NEVER_HOT by default): a hot prefix that is a never-hot path,
+ * or lies inside a never-hot folder, is dropped.
+ * @param {readonly string[]} [hot] @param {readonly string[]} [never] @returns {string[]}
+ */
+export const liveHot = (hot = [], never = NEVER_HOT) =>
+  hot.filter((h) => !never.some((n) => h === n || h.startsWith(n.endsWith("/") ? n : `${n}/`)));
 
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
@@ -169,6 +190,8 @@ export const SHAPE = [
   // folders needs no check.
   ["paths.tooling", "path[]"],
   ["paths.judgment", "path[]?"],
+  // Paths a topic's hot files never hold, beside NEVER_HOT (neverHot): files topics only add to.
+  ["hot.never", "path[]?"],
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],

@@ -413,7 +413,29 @@ export async function notify(title, text, seconds = 5, env = process.env) {
 
 // ---- autostart -------------------------------------------------------------------
 
-/** The user's LaunchAgents: where a job's plist goes, and launchd's view of it. */
+/** Milliseconds a bootout may take to finish, and a busy bootstrap to keep retrying. */
+export const LAUNCHD_SETTLE_MS = 10_000;
+/** Milliseconds between looks while a bootout finishes or a bootstrap retries. */
+export const LAUNCHD_POLL_MS = 200;
+
+/** Block this thread for MS milliseconds (launchd's calls are synchronous). */
+const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Whether a failed bootstrap is launchd still busy with the job: error 5
+ * (Input/output error), which it gives while a bootout of the same label is still
+ * finishing (RISA-2018, RISA-3299). Pure.
+ */
+export const bootstrapBusy = (/** @type {{ status: number | null, stderr?: string, stdout?: string }} */ r) =>
+  r.status === 5 || /\b5: Input\/output error/.test(`${r.stderr ?? ""}${r.stdout ?? ""}`);
+
+/**
+ * The user's LaunchAgents: where a job's plist goes, and launchd's view of it.
+ * `bootout` returns before launchd has torn the job down, and a bootstrap in that
+ * window fails with error 5, leaving nothing loaded (RISA-2018, RISA-3299): so
+ * unload waits until the job is gone (up to LAUNCHD_SETTLE_MS), and load retries a
+ * busy bootstrap (bootstrapBusy) for up to LAUNCHD_SETTLE_MS before it fails.
+ */
 export function launchd(env = process.env) {
   if (env.VITEST && (!env.RISA_LAUNCH_AGENTS_DIR || !env.RISA_LAUNCHCTL))
     throw new Error("host: a test must set RISA_LAUNCH_AGENTS_DIR and RISA_LAUNCHCTL");
@@ -423,22 +445,34 @@ export function launchd(env = process.env) {
   const domain = `gui/${uid}`;
   const call = (/** @type {string[]} */ args) =>
     spawnSync(bin, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const loaded = (/** @type {string} */ label) => call(["print", `${domain}/${label}`]).status === 0;
   return {
     dir,
     domain,
     /** The plist's path for LABEL. */
     fileOf: (/** @type {string} */ label) => join(dir, `${label}.plist`),
     /** Whether LABEL's job is loaded. */
-    loaded: (/** @type {string} */ label) => call(["print", `${domain}/${label}`]).status === 0,
-    /** Load the job in FILE: { ok, out } (on a failure, what failed and launchctl's message). */
+    loaded: (/** @type {string} */ label) => loaded(label),
+    /**
+     * Load the job in FILE: { ok, out } (on a failure, what failed and launchctl's
+     * message). A missing FILE fails at once; a busy bootstrap is retried.
+     */
     load: (/** @type {string} */ file) => {
-      const r = call(["bootstrap", domain, file]);
+      if (!existsSync(file)) return { ok: false, out: `launchctl bootstrap failed: no such file: ${file}` };
+      const until = Date.now() + LAUNCHD_SETTLE_MS;
+      let r = call(["bootstrap", domain, file]);
+      while (r.status !== 0 && bootstrapBusy(r) && Date.now() < until) {
+        pause(LAUNCHD_POLL_MS);
+        r = call(["bootstrap", domain, file]);
+      }
       const ok = r.status === 0;
       return { ok, out: ok ? "" : `launchctl bootstrap failed: ${(r.stderr || r.stdout || "").trim()}` };
     },
-    /** Unload LABEL's job (nothing loaded is no error). */
+    /** Unload LABEL's job and wait until launchd has let it go (nothing loaded is no error). */
     unload: (/** @type {string} */ label) => {
       call(["bootout", `${domain}/${label}`]);
+      const until = Date.now() + LAUNCHD_SETTLE_MS;
+      while (loaded(label) && Date.now() < until) pause(LAUNCHD_POLL_MS);
     },
   };
 }

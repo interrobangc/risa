@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
-import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
+import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
@@ -401,7 +401,7 @@ export function gather(
         runs: state.standing ?? {},
         parked: Object.fromEntries(Object.entries(state.standing ?? {}).filter(([, r]) => r.parked)),
       };
-  return {
+  const gathered = {
     state,
     records,
     gate,
@@ -423,6 +423,9 @@ export function gather(
           ...(r.record.bye ? { bye: r.record.bye } : {}),
           ...(r.record.removing ? { removing: r.record.removing } : {}),
           ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
+          ...(selfEndedOf(r.record)
+            ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
+            : {}),
           ...(psFailed ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
@@ -453,6 +456,38 @@ export function gather(
       waited: waitedOf(p.main, env),
     },
   };
+  // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;
+  // with no backlog read, kept as the state holds them: from no rows they would be wrong.
+  const selfEnds = readBacklog ? selfEndMemory(state.selfEnds ?? {}, gathered.facts) : (state.selfEnds ?? {});
+  return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
+}
+
+/**
+ * Whether RECORD's session ended itself since its last start (end-session.sh's selfEnded,
+ * RISA-3188): a mark older than its start is a session.sh from before the mark was cleared.
+ */
+export function selfEndedOf(record: { selfEnded?: unknown; started?: unknown }) {
+  if (typeof record.selfEnded !== "string") return false;
+  const ended = Date.parse(record.selfEnded);
+  const started = typeof record.started === "string" ? Date.parse(record.started) : NaN;
+  return Number.isNaN(ended) || Number.isNaN(started) || ended >= started;
+}
+
+/**
+ * The waiting ids RECORD's self-end recorded (end-session.sh's selfEndItems, a JSON array,
+ * RISA-3324), as a session fact; none (an older release's mark): no field; unreadable: no field,
+ * with a warning on stderr.
+ */
+export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndItems?: string[] } {
+  if (typeof record.selfEndItems !== "string") return {};
+  let ids: unknown;
+  try {
+    ids = JSON.parse(record.selfEndItems);
+  } catch (e) {
+    console.error(`warning: unreadable selfEndItems ${record.selfEndItems}: ${(e as Error).message}`);
+    return {};
+  }
+  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { selfEndItems: ids } : {};
 }
 
 /**
