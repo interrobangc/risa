@@ -1,4 +1,4 @@
-// Every mktemp in the shell scripts (loops/*.sh, bin/risa) names a template under
+// Every mktemp in the shell scripts (loops/**/*.sh, bin/risa) names a template under
 // ${TMPDIR:-/tmp} or $TMPDIR (RISA-1307): on macOS a bare mktemp takes
 // _CS_DARWIN_USER_TEMP_DIR before TMPDIR, so under tests its files would skip the
 // test temp root and land in the indexed temp folder. Reads the scripts only.
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const SCRIPTS = [
-  ...readdirSync(join(ROOT, "loops"))
+  ...readdirSync(join(ROOT, "loops"), { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(".sh"))
     .map((f) => `loops/${f}`),
   "bin/risa",
