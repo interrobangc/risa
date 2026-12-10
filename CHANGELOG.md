@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.0
+
 ### Changes a project may need to act on
 
 - **Account lock:** the machine's `accountMode` setting is new. Locked starts open on the machine's default account, and locked lane moves go only to the default account. A project that wants account locking sets the `accountMode` setting. (RISA-3305)
