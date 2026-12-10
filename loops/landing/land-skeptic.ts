@@ -50,7 +50,7 @@ export function landGo(
     // The repo checks with strict off, so `ok` doesn't narrow the union: both shapes in one.
     const result: { ok: boolean; reason?: string } = checkRecord(record, { use: "land", ...wanted }, opts);
     if (result.ok) return { ok: true, record };
-    reasons.push(result.reason);
+    reasons.push(result.reason!);
   }
   return { ok: false, reason: reasons.join("; ") || "no skeptic record given" };
 }
@@ -64,7 +64,7 @@ export function lastLanded(dir: string, topic: string): number {
     const at = Date.parse(readFileSync(markFile(dir, topic), "utf8").trim());
     return Number.isFinite(at) ? at : 0;
   } catch (e) {
-    if (e.code === "ENOENT") return 0;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return 0;
     throw e;
   }
 }
@@ -78,7 +78,7 @@ export function markLanded(dir: string, topic: string, now: number = Date.now())
 export function declinesSince(dir: string, topic: string): any[] {
   const since = lastLanded(dir, topic);
   return listRecords(dir, { topic }).filter(
-    (r) => r.kind === "land" && r.action?.startsWith("decline ") && Date.parse(r.at) > since,
+    (r: any) => r.kind === "land" && r.action?.startsWith("decline ") && Date.parse(r.at) > since,
   );
 }
 
@@ -124,7 +124,7 @@ export function codeGo(
 ): { ok: boolean; line: string; record?: any; round?: number } {
   const short = (sha: string) => sha.slice(0, 7);
   const records = listRecords(dir, { topic })
-    .filter((r) => r.kind === "code")
+    .filter((r: any) => r.kind === "code")
     .reverse();
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
@@ -203,7 +203,7 @@ function parse(argv: string[]): Opts {
     )
       throw new Error(`land-skeptic: bad argument ${argv[i]}`);
     if (name === "id") opts.id.push(argv[i + 1]);
-    else opts[name] = argv[i + 1];
+    else opts[name as Exclude<keyof Opts, "id">] = argv[i + 1];
   }
   return opts;
 }
@@ -214,7 +214,7 @@ function main([cmd, ...argv]: string[]): number {
   if (cmd === "check") {
     const result = landGo(
       id.map((i) => getRecord(dir, i)),
-      { topic, tip, action },
+      { topic, tip: tip!, action: action! },
     );
     console.log(result.ok ? verdictLine(result.record) : result.reason);
     return result.ok ? 0 : 1;
@@ -251,7 +251,9 @@ export function run(argv: string[]): number {
   try {
     return main(argv);
   } catch (e) {
-    console.log(`land-skeptic ${argv[0] ?? ""} crashed: ${String(e?.message ?? e).split("\n")[0]}`);
+    console.log(
+      `land-skeptic ${argv[0] ?? ""} crashed: ${String((e as Error | null | undefined)?.message ?? e).split("\n")[0]}`,
+    );
     return 2;
   }
 }

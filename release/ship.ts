@@ -564,7 +564,7 @@ const changelogAt = (base: string, tags: Map<string, string>, cwd = process.cwd(
   return {
     gap: changelogGap(text, subjects, since),
     heading: /^## Unreleased[ \t]*$/m.test(text),
-    noted: subjects.filter((s) => NOTED.test(s)).length,
+    noted: subjects.filter((s: string) => NOTED.test(s)).length,
     since,
     range,
   };
@@ -584,9 +584,9 @@ const requireChangelog = (base: string, tags: Map<string, string>, cwd = process
 const commitsIn = (range: string, cwd: string) =>
   must(["log", "--no-merges", "--format=%s%x00%b%x1e", range], `reading ${range}`, cwd)
     .split("\x1e")
-    .map((c) => c.replace(/^\n+/, ""))
-    .filter((c) => c.trim())
-    .map((c) => {
+    .map((c: string) => c.replace(/^\n+/, ""))
+    .filter((c: string) => c.trim())
+    .map((c: string) => {
       const [subject, body = ""] = c.split("\0");
       return { subject, body };
     });
@@ -849,7 +849,8 @@ export async function migrateForQueue(
   if (!url) return void out(NO_HUB_LINE);
   const shown = maskUrl(url);
   const folder = join(dir, "db", "migrations");
-  const needed = migrationFiles(folder).find((f) => f.name === "landing-queue")?.n ?? 0;
+  const needed =
+    migrationFiles(folder).find((f: { n: number; name: string }) => f.name === "landing-queue")?.n ?? 0;
   const stop = (why: string) =>
     refuse(
       `v${version} is tagged, but the hub at ${shown} could not be migrated to the landing queue's schema ${needed} (${maskUrl(why)}): run risa ship ${version} again once it answers`,
@@ -1027,7 +1028,7 @@ async function queuedMergeBack(
       if (!(await stillHead())) continue;
       let held;
       try {
-        held = await queueCommit({ ...base, id: id as number });
+        held = await queueCommit({ ...base, id: id! });
       } catch (e) {
         if (e instanceof QueueDown) down(e);
         throw e;
@@ -1374,7 +1375,7 @@ export async function migrateHub(
     );
   }
   const exit = r.error ? r.error.message : `exit ${r.status ?? r.signal}`;
-  if (schema < lowest)
+  if (schema! < lowest)
     refuse(
       `the hub at ${shown} is at schema ${schema}, below the ${lowest} ${tag} needs${r.status === 0 ? "" : ` (risa db migrate: ${exit})`}: fix it and run ${tag}'s risa db migrate, then risa ship ${version}`,
     );
