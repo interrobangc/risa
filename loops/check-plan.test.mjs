@@ -702,7 +702,15 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
 
   it("a change to a file no guard reads selects no guard", () => {
     const tracked = GUARD_TESTS.map((g) => g.test);
-    expect(guardTests(["web/run.sh", "README.md", "loops/sub/x.sh", "plans/x-plan.md"], tracked)).toEqual([]);
+    expect(guardTests(["web/run.sh", "README.md", "ci/sub/x.sh", "plans/x-plan.md"], tracked)).toEqual([]);
+  });
+
+  it("a script a folder down in loops/ selects both shell guards (RISA-3232)", () => {
+    const tracked = GUARD_TESTS.map((g) => g.test);
+    expect(guardTests(["loops/landing/land.sh"], tracked)).toEqual([
+      "loops/mktemp-template.test.mjs",
+      "loops/platform.test.mjs",
+    ]);
   });
 
   it("selects a guard only when the repo has it, and not a changed guard again", () => {

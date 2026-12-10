@@ -491,10 +491,10 @@ export const isDocsFile = (file) => file.endsWith(".md") || file === CONTEXT_MAP
  * @type {{ test: string, reads: RegExp }[]}
  */
 export const GUARD_TESTS = [
-  // Every mktemp in loops/*.sh and bin/risa names a TMPDIR template (RISA-1307).
-  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/[^/]+\.sh|bin\/risa)$/ },
-  // lib.sh is the only stat -f %m in loops/*.sh.
-  { test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ },
+  // Every mktemp in loops/**/*.sh and bin/risa names a TMPDIR template (RISA-1307).
+  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/.+\.sh|bin\/risa)$/ },
+  // lib.sh is the only stat -f %m in loops/**/*.sh.
+  { test: "loops/platform.test.mjs", reads: /^loops\/.+\.sh$/ },
   // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
   // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
   {
