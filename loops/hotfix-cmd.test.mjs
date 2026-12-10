@@ -40,7 +40,7 @@ const item = (id, title, status) =>
 
 // commands/new.sh: only the worktree's folder, and a line saying it ran.
 const NEW_SH = `#!/usr/bin/env bash
-loops=$(cd "$(dirname "$0")/.." && pwd)/.loops
+loops=$(cd "$(dirname "$0")/../.." && pwd)/.loops
 mkdir -p "$loops/hotfix-$2"
 echo "$*" >> "$loops/new.log"
 `;

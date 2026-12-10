@@ -88,7 +88,7 @@ const item = (id, title, status) =>
   `\n### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: fixes-urgent\n- owner:\n- commit:\n`;
 // commands/new.sh: only the worktree's folder.
 const NEW_SH = `#!/usr/bin/env bash
-loops=$(cd "$(dirname "$0")/.." && pwd)/.loops
+loops=$(cd "$(dirname "$0")/../.." && pwd)/.loops
 if [[ $1 == plan ]]; then mkdir -p "$loops/plan-$2"; else mkdir -p "$loops/hotfix-$2"; fi
 `;
 // open-session.sh: its arguments, one per line, in .loops/open.log; exits $OPEN_EXIT.

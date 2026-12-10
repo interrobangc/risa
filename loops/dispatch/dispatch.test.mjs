@@ -351,7 +351,7 @@ describe("one tick per action", () => {
     expect(
       logText()
         .split("\n")
-        .filter((l) => l.includes("commands/new.sh")),
+        .filter((l) => l.includes("new.sh")),
     ).toHaveLength(1);
     // The next tick sees no worktree opened by hand and no slot taken: it starts a again.
     expect(dry({ RISA_MAX_PRDS: "1" }).pick).toMatchObject({ action: "start", topic: "a" });

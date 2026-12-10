@@ -271,7 +271,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     });
     copyBacklog(main);
     const stubs = {
-      "commands/new.sh": 'mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/.loops/hotfix-$2"\n',
+      "commands/new.sh": 'mkdir -p "$(cd "$(dirname "$0")/../.." && pwd)/.loops/hotfix-$2"\n',
       "sessions/open-session.sh": "[[ -z ${FAIL_OPEN:-} ]]\n",
     };
     for (const [f, text] of Object.entries(stubs)) {
