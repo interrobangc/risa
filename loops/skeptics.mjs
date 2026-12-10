@@ -31,7 +31,7 @@
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
 // (codeRound: 2 for a tip descending from blockers recorded since the topic's last landing,
-// else 1: a tip past a go is a new wave's round 1). It is never spent and has no age limit.
+// else 1: a tip past a go is a new wave's round 1, or 2 for a fix past it, RISA-3145). It is never spent and has no age limit.
 // A go or blockers code record keeps every finding the answer listed (parseFindings: level,
 // place, what, and the slice a finding names: `slice <n>:`, required on a blocker when the brief
 // listed slices), so each follow-up is countable, never just the first (RISA-2748, RISA-2117).
@@ -720,6 +720,12 @@ export function codeRound(dir, topic, tip, repo) {
   return last?.verdict === "blockers" ? 2 : 1;
 }
 
+/** Is the newest code record since the topic's last landing on an ancestor of TIP a go on another tip? */
+const pastGo = (dir, topic, tip, repo) => {
+  const last = codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip));
+  return last?.verdict === "go" && last.tip !== tip;
+};
+
 /**
  * The round TIP's next code review runs, as land's refusal names it (RISA-2975): 4 (none:
  * NO_ROUND_4, the user's call) at or past round-3 blockers; once round 2 is spent (two
@@ -779,6 +785,10 @@ export function codeRoundRefusal(dir, topic, tip, repo, round) {
     );
   }
   const right = codeRound(dir, topic, tip, repo);
+  // A fix past a go (a red CI's or a land refusal's) is that go's round 2 on the fix's diff,
+  // as the orchestrator brief's rounds rule says; a new wave past it may still run round 1
+  // (RISA-3079). Either way the brief's diff starts at the go's tip (codeBriefBase, RISA-3145).
+  if (Number(round) === 2 && right === 1 && pastGo(dir, topic, tip, repo)) return null;
   return Number(round) === right
     ? null
     : new SkepticError(

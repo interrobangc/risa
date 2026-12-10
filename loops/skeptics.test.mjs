@@ -14,6 +14,7 @@ import {
   briefParts,
   checkFable,
   checkRecord,
+  codeBriefBase,
   codeRoundRefusal,
   getRecord,
   listRecords,
@@ -1036,7 +1037,6 @@ describe("a code review's round 3 (RISA-2916)", () => {
     recordVerdict(dir, { kind: "code", verdict: "go", why: "w", topic: "t", tip: wave1, round: 1 });
     // A later wave past a go is reviewed whole: round 1, not round 2's narrowed brief.
     expect(refused(wave2, 1)).toBeNull();
-    expect(refused(wave2, 2)).toBe("round-mismatch");
     expect(brief(wave2, 1)).toBe(0);
     blockers(wave2, 1);
     const past = commit("fix2.txt");
@@ -1045,6 +1045,25 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(refused(past, 2)).toBeNull();
     // The fix between the go and the blocked wave is still a round 1 of its own.
     expect(refused(fix, 1)).toBeNull();
+  });
+
+  it("a fix past a go is its round 2, briefed from the go's tip; an unrelated tip is round 1 (RISA-3145)", () => {
+    initRepo();
+    const base = git("rev-parse", "HEAD");
+    const a = commit("wave.txt");
+    git("checkout", "-q", "-b", "side", base);
+    const other = commit("other.txt");
+    git("checkout", "-q", "prd/t");
+    recordVerdict(dir, { kind: "code", verdict: "go", why: "w", topic: "t", tip: a, round: 1 });
+    const b = commit("ci-fix.txt");
+    expect(refused(b, 2)).toBeNull();
+    expect(brief(b, 2)).toBe(0);
+    expect(codeBriefBase(dir, "t", b, repo, "dev")).toBe(a);
+    expect(record(b, 2)).toBe(0);
+    // The go's own tip, and a tip not descending from it, are no fix past it.
+    expect(refused(a, 2)).toBe("round-mismatch");
+    expect(refused(other, 1)).toBeNull();
+    expect(refused(other, 2)).toBe("round-mismatch");
   });
 
   it("takes a round-3 brief and go on a fix past round-2 blockers, and refuses one past none, and round 4", () => {
