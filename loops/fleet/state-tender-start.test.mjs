@@ -1,13 +1,13 @@
-// Starting the state tender (state-tender-start.mjs): ensureTender against a temp home and
+// Starting the state tender (state-tender-start.ts): ensureTender against a temp home and
 // machine config with a stub spawn and kill, and the watchdog's run, which must leave a
 // tender alone for a checkout the machine config doesn't name and on a dry run. The live
 // holder is this test's own pid; nothing reads the real ~/.risa or machine config.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.mjs";
-import { LOCK_FILE } from "./state-tender.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.ts";
+import { LOCK_FILE } from "../state-tender.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const DEAD_PID = 99_999_999;
@@ -77,7 +77,7 @@ describe("ensureTender", () => {
     const [{ cmd, args, opts }] = s.spawned;
     expect(cmd).toBe(process.execPath);
     expect(args).toEqual([TENDER_ENTRY, "run"]);
-    expect(TENDER_ENTRY).toBe(join(HERE, "state-tender.mjs"));
+    expect(TENDER_ENTRY).toBe(join(HERE, "..", "state-tender.mjs"));
     expect(opts.detached).toBe(true);
     expect(opts.env.HOME).toBe(m.home);
     expect(existsSync(join(m.home, ".risa", "state-tender.log"))).toBe(true);
@@ -167,7 +167,7 @@ describe("ensureTender", () => {
 
 describe("the watchdog's run", () => {
   const watchdog = (m, args) =>
-    runGroup(process.execPath, [join(HERE, "dispatch", "watchdog.ts"), "--main", m.main, ...args], {
+    runGroup(process.execPath, [join(HERE, "..", "dispatch", "watchdog.ts"), "--main", m.main, ...args], {
       encoding: "utf8",
       limit: 60,
       env: {
