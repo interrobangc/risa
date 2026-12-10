@@ -89,7 +89,6 @@
     "loops/test-support/test-limits.mjs",
     "loops/test-support/test-progress.mjs",
     "loops/test-support/test-temp.mjs",
-    "loops/usage.mjs",
-    "release/ship.mjs"
+    "loops/usage.mjs"
   ]
 }

@@ -111,6 +111,10 @@
 // ciOn (CI's conclusion on a commit, through ci-runs.mjs's commitRuns: the repo's newest
 // runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
 import { spawn, spawnSync } from "node:child_process";
+
+/** @typedef {ReturnType<typeof spawn>} ChildProcess */
+/** @typedef {{ ok: false, cancelled?: true, why: string }} CiFail */
+/** @typedef {{ ok: false, files: string[], err: string }} MergeFail */
 import {
   existsSync,
   mkdirSync,
@@ -349,7 +353,7 @@ export async function requireCi(
 ) {
   const v = ciVerdict(commitRuns(deps.io(), sha, deps.listRuns), sha);
   if (v.ok) return;
-  if (!v.cancelled) refuse(v.why);
+  if (!(/** @type {CiFail} */ (v).cancelled)) refuse(/** @type {CiFail} */ (v).why);
   const { branch, tier } = releaseRef(version, deps);
   say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier ${tier})`);
   const { code, link } = await runOnReleaseRef(sha, version, deps);
@@ -394,7 +398,9 @@ function redRelease(
   const runs = commitRuns(deps.io(), sha, deps.listRuns);
   if (!runs?.length || runs.some((r) => r.status !== "completed")) return null;
   const v = ciVerdict(runs, sha);
-  return v.ok || v.cancelled ? null : `${branch}'s release commit failed: ${v.why}`;
+  return v.ok || /** @type {CiFail} */ (v).cancelled
+    ? null
+    : `${branch}'s release commit failed: ${/** @type {CiFail} */ (v).why}`;
 }
 
 /** Refuses a version that isn't above origin's highest tag (TAGS without its own). */
@@ -796,7 +802,9 @@ function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, 
     refuse(
       unmerged(
         version,
-        merged.files.length ? `a conflict in ${merged.files.join(", ")}` : merged.err || "the merge failed",
+        /** @type {MergeFail} */ (merged).files.length
+          ? `a conflict in ${/** @type {MergeFail} */ (merged).files.join(", ")}`
+          : /** @type {MergeFail} */ (merged).err || "the merge failed",
       ),
     );
   const pushed = git(["push", "-q", "origin", `HEAD:refs/heads/${TRUNK}`], dir);
@@ -921,16 +929,17 @@ function startHold(id, q) {
   return child;
 }
 
-const sleepMs = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms).unref());
+const sleepMs = (/** @type {number} */ ms) =>
+  new Promise((r) => /** @type {any} */ (setTimeout(r, ms)).unref());
 
 /** Whether CHILD has not ended (as far as this process has heard). */
-const running = (/** @type {import("node:child_process").ChildProcess | null} */ child) =>
+const running = (/** @type {ChildProcess | null} */ child) =>
   Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
 
 /** Stop the hold child CHILD and wait for its end. */
-async function stopHold(/** @type {import("node:child_process").ChildProcess | null} */ child) {
+async function stopHold(/** @type {ChildProcess | null} */ child) {
   if (!running(child)) return;
-  const c = /** @type {import("node:child_process").ChildProcess} */ (child);
+  const c = /** @type {ChildProcess} */ (child);
   const ended = new Promise((r) => c.once("exit", r));
   c.kill("SIGTERM");
   const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
@@ -941,7 +950,7 @@ async function stopHold(/** @type {import("node:child_process").ChildProcess | n
 }
 
 /** One turn of the event loop: a child's exit the synchronous git calls held back is heard. */
-const turn = () => new Promise((r) => setImmediate(r));
+const turn = () => new Promise((r) => /** @type {any} */ (globalThis).setImmediate(r));
 
 /**
  * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
@@ -970,14 +979,20 @@ async function queuedMergeBack(commit, version, dir, q) {
     );
   /** @type {number | null} */
   let id = null;
-  /** @type {import("node:child_process").ChildProcess | null} */
+  /** @type {ChildProcess | null} */
   let holder = null;
   /** Wait to be the head; a new entry (or a hold that ended) gets a new hold child. */
   const enterHeld = async () => {
     /** @type {number | null} */
     let got;
     try {
-      ({ id: got } = await enter({ ...base, branch, kind: "ship", machine: q.machine, log: q.log }));
+      ({ id: got } = await enter({
+        ...base,
+        branch,
+        kind: "ship",
+        machine: q.machine,
+        log: /** @type {any} */ (q).log,
+      }));
     } catch (e) {
       if (e instanceof QueueDown) down(e);
       if (e instanceof QueueRefused) refuse(unmergedQueued(version, e.message));
@@ -1040,9 +1055,9 @@ async function queuedMergeBack(commit, version, dir, q) {
           refuse(
             conflicted(
               version,
-              merged.files.length
-                ? `a conflict in ${merged.files.join(", ")}`
-                : merged.err || "the merge failed",
+              /** @type {MergeFail} */ (merged).files.length
+                ? `a conflict in ${/** @type {MergeFail} */ (merged).files.join(", ")}`
+                : /** @type {MergeFail} */ (merged).err || "the merge failed",
             ),
           );
       }
@@ -1682,12 +1697,14 @@ export async function notify(/** @type {string} */ version, noLink = process.env
 }
 
 const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version> (notify: [--no-link])";
-const VERBS = /** @type {Record<string, (v: string, noLink?: boolean) => void | Promise<void>>} */ ({
-  check,
-  ship,
-  smoke,
-  notify,
-});
+const VERBS = /** @type {Record<string, (v: string, noLink?: boolean) => void | Promise<void>>} */ (
+  /** @type {unknown} */ ({
+    check,
+    ship,
+    smoke,
+    notify,
+  })
+);
 
 if (isMain(import.meta.url)) {
   const [verb, version, ...more] = process.argv.slice(2);
