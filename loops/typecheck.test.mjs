@@ -1,5 +1,5 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { judge, judgeStrict, parseErrors } from "./typecheck.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
@@ -115,5 +115,61 @@ describe("the command", () => {
     const r = run(project(["a.mjs", "b.mjs"]));
     expect(r.code).toBe(0);
     expect(r.lines).toContain("typecheck: b.mjs is on checkJsSkip and passes: remove it");
+  });
+
+  /** A temp project with a strict-checked context map (contexts a) and loops/a/x.ts. */
+  const strictProject = (
+    /** @type {{ strict: string[], source?: string, map?: boolean }} */ { strict, source, map = true },
+  ) => {
+    const dir = testTempDir("risa-typecheck-");
+    const files = {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { strict: false, noImplicitAny: false, noEmit: true, types: [], skipLibCheck: true },
+        include: ["loops/**/*.ts"],
+        strictContexts: strict,
+      }),
+      "loops/a/x.ts": source ?? "export const twice = (n: number) => n * 2;\n",
+      ...(map && {
+        "docs/context-map.json": JSON.stringify({ contexts: [{ name: "a", purpose: "a", modules: [] }] }),
+      }),
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    return dir;
+  };
+  const UNTYPED = "export const twice = (n) => n * 2;\n";
+
+  it("fails an untyped parameter in a listed context's .ts file, naming the file", () => {
+    const r = run(strictProject({ strict: ["a"], source: UNTYPED }));
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.startsWith("typecheck: loops/a/x.ts"))).toBe(true);
+  });
+
+  it("passes a listed context's .ts file with the parameter typed", () => {
+    expect(run(strictProject({ strict: ["a"] })).code).toBe(0);
+  });
+
+  it("names a clean unlisted context to add", () => {
+    const r = run(strictProject({ strict: [] }));
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.includes("context a ") && l.includes("strictContexts"))).toBe(true);
+  });
+
+  it("fails strictContexts set with no context map", () => {
+    const r = run(strictProject({ strict: ["a"], map: false }));
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.startsWith("typecheck: docs/context-map.json"))).toBe(true);
+  });
+
+  it("fails a strict run that exits non-zero with no parsed errors, naming its exit", () => {
+    const dir = strictProject({ strict: ["a"] });
+    const tsc = join(dir, "tsc-stub");
+    writeFileSync(tsc, '#!/usr/bin/env node\nprocess.exit(process.argv.includes("--strict") ? 3 : 0);\n');
+    chmodSync(tsc, 0o755);
+    const r = run(dir, ["--tsc", tsc]);
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.includes("strict") && l.includes("exited 3"))).toBe(true);
   });
 });
