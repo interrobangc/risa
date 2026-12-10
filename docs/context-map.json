@@ -181,7 +181,6 @@
         "loops/flavor.mjs",
         "loops/prompt-render.mjs",
         "loops/prompt.sh",
-        "loops/slice-brief.mjs",
         "loops/slice-fields.mjs"
       ]
     },

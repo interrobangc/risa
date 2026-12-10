@@ -18,17 +18,21 @@
 //
 // A plan with no PRD (a fixes topic) gets only the plan's parts.
 //
-//   node slice-brief.mjs <n> <topic> [--prd <file>]   (the plan on stdin)
+//   node slice-brief.ts <n> <topic> [--prd <file>]   (the plan on stdin)
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
-//   node slice-brief.mjs <n> <topic> --commit            (the plan on stdin)
+//   node slice-brief.ts <n> <topic> --commit            (the plan on stdin)
 //     [--topic-items <json>]  prints what the prompt's commit-subject line ends with:
 //     the slice's backlog ids (the plan's _Status_ "Commit ids per slice", else its
 //     Build label, else the topic's one open item from `backlog list --prd <topic>
 //     --json`), or, naming none, to ask the orchestrator; never an id the slice's
 //     text merely mentions (RISA-2002, RISA-2394, RISA-2644)
 import { readFileSync } from "node:fs";
-import { isMain } from "./shared/is-main.mjs";
-import { backlogIds } from "./config.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { backlogIds } from "../config.mjs";
+
+type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
+type Heading = { at: number; level: number; text: string };
+type Part = { at: number; range?: number[]; label: string; text: string };
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const SLICE = /^Slice\s+(\d+)\b/i;
@@ -36,7 +40,7 @@ const SLICE = /^Slice\s+(\d+)\b/i;
 const RULES = /^rules\b|\bevery slice\b/i;
 
 /** A name as cited and as headed: no backticks, case, trailing colon or stop. */
-const norm = (s) =>
+const norm = (s: string) =>
   s
     .replaceAll("`", "")
     .replace(/[\s:.]+$/, "")
@@ -44,8 +48,8 @@ const norm = (s) =>
     .toLowerCase();
 
 /** The headings of a Markdown text, skipping fenced code: [{ at, level, text }]. */
-export function headings(lines) {
-  const out = [];
+export function headings(lines: string[]) {
+  const out: Heading[] = [];
   let fenced = false;
   lines.forEach((line, at) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
@@ -56,12 +60,12 @@ export function headings(lines) {
 }
 
 /** The lines from heading h up to the next heading of its level or above. */
-function sectionEnd(lines, hs, h) {
+function sectionEnd(lines: string[], hs: Heading[], h: Heading) {
   const next = hs.find((o) => o.at > h.at && o.level <= h.level);
   return next ? next.at : lines.length;
 }
 
-const block = (lines, from, to) =>
+const block = (lines: string[], from: number, to: number) =>
   lines
     .slice(from, to)
     .join("\n")
@@ -69,7 +73,7 @@ const block = (lines, from, to) =>
     .trimEnd();
 
 /** Table rows without their alignment padding: a padded PRD table is mostly spaces. */
-export const squeezeTables = (text) =>
+export const squeezeTables = (text: string) =>
   text
     .split("\n")
     .map((l) => (/^\s*\|/.test(l) ? l.replace(/ {2,}/g, " ").replace(/-{4,}/g, "---") : l))
@@ -80,14 +84,14 @@ export const squeezeTables = (text) =>
  * → null, or { heading, text, wave: { name, intro } | null, architecture: text | null,
  *   rules: [{ name, text }] } (the sections above the first slice every slice follows)
  */
-export function sliceSection(planText, n) {
+export function sliceSection(planText: string, n: number | string) {
   const lines = planText.split(/\r?\n/);
   const hs = headings(lines);
   const h = hs.find((o) => o.level >= 2 && Number(SLICE.exec(o.text)?.[1]) === Number(n));
   if (!h) return null;
   const text = block(lines, h.at, sectionEnd(lines, hs, h));
   const parent = hs.filter((o) => o.at < h.at && o.level < h.level).at(-1);
-  let wave = null;
+  let wave: { name: string; intro: string } | null = null;
   if (parent && /^Wave\b/i.test(parent.text)) {
     const firstSub = hs.find((o) => o.at > parent.at);
     const intro = block(lines, parent.at + 1, firstSub ? firstSub.at : lines.length);
@@ -98,7 +102,7 @@ export function sliceSection(planText, n) {
   // The rules sections: any level, above the first slice.
   const first = hs.find((o) => o.level >= 2 && SLICE.test(o.text));
   const rules = hs
-    .filter((o) => o.level >= 2 && o.at < first.at && RULES.test(o.text.trim()))
+    .filter((o) => o.level >= 2 && o.at < first!.at && RULES.test(o.text.trim()))
     .map((o) => ({ name: o.text, text: block(lines, o.at + 1, sectionEnd(lines, hs, o)) }))
     .filter((r) => r.text);
   return { heading: h.text, text, wave, architecture, rules };
@@ -108,16 +112,14 @@ export function sliceSection(planText, n) {
  * The backlog ids a slice's section builds: those in its Build label
  * ("**Build (RISA-12):**"); none without one, never an id the rest of its Build
  * line or body mentions (a test's describe name, a cited item: RISA-2644).
- * @param {string} sectionText
- * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids] the backlog's
+ * @param ids the backlog's
  *   ids (default: this repo's config, read only when there is a Build line)
- * @returns {string[]}
  */
-export function sliceItems(sectionText, ids) {
+export function sliceItems(sectionText: string, ids?: Ids) {
   const line = sectionText.split("\n").find((l) => /^\s*(?:[-*]\s+)?\*\*Build\b/i.test(l));
   if (!line) return [];
   ids ??= backlogIds();
-  const find = (text) => [
+  const find = (text: string) => [
     ...new Set(
       (text.match(new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g")) ?? []).map((id) =>
         ids.normalize ? ids.normalize(id) : id,
@@ -134,12 +136,9 @@ const NOT_BUILDING = new Set(["landed", "staging", "live", "dropped", "archived"
  * The topic's open items, from `backlog list --prd <topic> --json`: those claimed
  * or ready, never finished or unclaimed ones; [] for text that isn't the list,
  * telling `warn` why when there was text (RISA-2776).
- * @param {string} json
- * @param {(cause: string) => void} [warn]
- * @returns {string[]}
  */
-export function topicItems(json, warn = () => {}) {
-  let list;
+export function topicItems(json: string, warn: (cause: string) => void = () => {}) {
+  let list: unknown;
   try {
     list = JSON.parse(json);
   } catch (e) {
@@ -163,12 +162,8 @@ export function topicItems(json, warn = () => {}) {
  * (RISA-2394). A range entry ("1–3 RISA-900") gives every slice in it the ids, and a
  * parenthetical on the label ("Commit ids per slice (RISA-7):") is skipped (RISA-2401). Its rows run to the next heading or the blank line after them.
  * A label carrying anything else reads no block: none beats a wrong id.
- * @param {string} planText
- * @param {number|string} n
- * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids]
- * @returns {string[]}
  */
-export function statusItems(planText, n, ids) {
+export function statusItems(planText: string, n: number | string, ids?: Ids) {
   const lines = planText.split(/\r?\n/);
   const hs = headings(lines);
   const status = hs.find((o) => o.level >= 2 && norm(o.text) === "status");
@@ -179,22 +174,22 @@ export function statusItems(planText, n, ids) {
   if (at >= end) return [];
   ids ??= backlogIds();
   const idRe = new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g");
-  const idsIn = (text) => [
+  const idsIn = (text: string) => [
     ...new Set((text.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id))),
   ];
   // The entry's slice, or its range ("1–3 RISA-n"): every slice in it takes its ids.
-  const sliceOf = (text) => {
+  const sliceOf = (text: string) => {
     const m = /^\s*(?:\*\*)?(?:slices?\s+)?(\d+)(?:\s*[–-]\s*(\d+))?\b/i.exec(text);
     if (!m) return null;
     const lo = Number(m[1]);
     const hi = m[2] === undefined ? lo : Number(m[2]);
-    return { length: m[0].length, has: (k) => Number(k) >= lo && Number(k) <= hi };
+    return { length: m[0].length, has: (k: number | string) => Number(k) >= lo && Number(k) <= hi };
   };
   // The label line's own level, when it is a heading: its rows end at the next heading.
   const labelHeading = hs.find((o) => o.at === at);
   const label = /commit ids per slice/i.exec(lines[at]);
   // A parenthetical on the label itself ("Commit ids per slice (RISA-n):") is no entry.
-  const after = lines[at].slice(label.index + label[0].length).replace(/^\s*\([^)]*\)/, "");
+  const after = lines[at].slice(label!.index + label![0].length).replace(/^\s*\([^)]*\)/, "");
   if (!labelHeading && idsIn(after).length) {
     // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
     for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
@@ -230,13 +225,9 @@ export function statusItems(planText, n, ids) {
  * slice, else its section's Build label, else the topic's open item when it has
  * exactly one (RISA-2002, RISA-2394, RISA-2644). Several open items name none:
  * which is the slice's is the orchestrator's to say.
- * @param {string} planText
- * @param {number|string} n
- * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids]
- * @param {string[]} [topic] the topic's open items (topicItems)
- * @returns {string[]}
+ * @param topic the topic's open items (topicItems)
  */
-export function commitItems(planText, n, ids, topic = []) {
+export function commitItems(planText: string, n: number | string, ids?: Ids, topic: string[] = []) {
   const fromStatus = statusItems(planText, n, ids);
   if (fromStatus.length) return fromStatus;
   const fromLabel = sliceItems(sliceSection(planText, n)?.text ?? "", ids);
@@ -247,11 +238,8 @@ export function commitItems(planText, n, ids, topic = []) {
 /**
  * What the prompt's commit-subject line ends with, for slice n and its items; with
  * none, to ask, naming the topic's open items when there are several.
- * @param {number|string} n
- * @param {string[]} items
- * @param {string[]} [topic]
  */
-export function commitTail(n, items, topic = []) {
+export function commitTail(n: number | string, items: string[], topic: string[] = []) {
   if (items.length) return `, ending \`(slice ${n}, ${items.join(", ")})\``;
   const among = topic.length > 1 ? ` (one of the topic's open items, ${topic.join(", ")})` : "";
   return `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}${among}: ask your orchestrator for it before your first commit, never a placeholder`;
@@ -259,14 +247,13 @@ export function commitTail(n, items, topic = []) {
 
 /**
  * What a slice's section cites: italic names, user-story numbers and backlog ids.
- * @param {string} sectionText
- * @param {{ pattern: string, lookupPattern?: string, normalize?: (id: string) => string }} [ids] the backlog's
+ * @param ids the backlog's
  *   ids (default: this repo's config); a former id (B-772 under RISA) is cited as its own (RISA-772)
  */
-export function citations(sectionText, ids = backlogIds()) {
-  const names = new Set();
+export function citations(sectionText: string, ids: Ids = backlogIds()) {
+  const names = new Set<string>();
   for (const m of sectionText.matchAll(/(?<![\w`*])_([^_\n]+?)_(?![\w])/g)) names.add(norm(m[1]));
-  const stories = new Set();
+  const stories = new Set<number>();
   for (const m of sectionText.matchAll(/\bUS\s+(\d+(?:\s*(?:,|and|to|–|-)\s*\d+)*)/g)) {
     const parts = m[1].split(/\s*(,|and|to|–|-)\s*/);
     for (let i = 0; i < parts.length; i += 2) {
@@ -294,7 +281,7 @@ export const CARD_RULE =
   "The user's card for this topic: build nothing its _Won't do_ names; when the slice cannot be built without it, stop and report to your orchestrator.";
 
 /** A Decisions row's lead: its bold lead, else its first cell. → { text, bold } */
-function rowLead(line) {
+function rowLead(line: string) {
   const bold = /^\s*\|\s*\*\*(.+?)\*\*/.exec(line);
   if (bold) return { text: bold[1].replace(/[:.]$/, ""), bold: true };
   return { text: (line.split("|")[1] ?? "").trim(), bold: false };
@@ -304,11 +291,11 @@ function rowLead(line) {
  * The PRD's parts a section cites, in the PRD's order, none inside another.
  * → [{ label, text }]
  */
-export function citedParts(prdText, cites) {
+export function citedParts(prdText: string, cites: ReturnType<typeof citations>) {
   const lines = prdText.split(/\r?\n/);
   const hs = headings(lines);
-  const picked = [];
-  const inside = (at) => picked.some((p) => p.range && at >= p.range[0] && at < p.range[1]);
+  const picked: Part[] = [];
+  const inside = (at: number) => picked.some((p) => p.range && at >= p.range[0] && at < p.range[1]);
 
   // The card the user answered, always and whole, under its rule line (card-gate):
   // never cut like a long Decisions table, never embedded twice when cited.
@@ -334,12 +321,12 @@ export function citedParts(prdText, cites) {
   const dec = hs.find((o) => o.level === 2 && norm(o.text) === "decisions");
   if (dec && !inside(dec.at)) {
     const end = sectionEnd(lines, hs, dec);
-    const table = [];
+    const table: number[] = [];
     for (let i = dec.at + 1; i < end; i++) if (/^\s*\|/.test(lines[i])) table.push(i);
     const rows = table.slice(2);
     if (rows.length) {
       const whole = squeezeTables(table.map((i) => lines[i]).join("\n"));
-      const range = [table[0], table.at(-1) + 1];
+      const range = [table[0], table.at(-1)! + 1];
       if (whole.length <= DECISIONS_WHOLE) {
         picked.push({ at: table[0], range, label: "_Decisions_", text: whole });
       } else {
@@ -375,7 +362,7 @@ export function citedParts(prdText, cites) {
     if (!m || /^\s*\|/.test(line) || !cites.names.has(norm(m[2])) || inside(at)) return;
     let end = at + 1;
     // Its continuation: the non-blank lines indented deeper than it.
-    while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > m[1].length) end++;
+    while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])![0].length > m[1].length) end++;
     picked.push({
       at,
       range: [at, end],
@@ -388,7 +375,7 @@ export function citedParts(prdText, cites) {
   const us = hs.find((o) => o.level === 2 && norm(o.text) === "user stories");
   if (us && cites.stories.length && !inside(us.at)) {
     const end = sectionEnd(lines, hs, us);
-    const rows = [];
+    const rows: string[] = [];
     for (let i = us.at + 1; i < end; i++) {
       const m = /^(\d+)\.\s/.exec(lines[i]);
       if (m && cites.stories.includes(Number(m[1]))) rows.push(lines[i]);
@@ -404,12 +391,22 @@ export function citedParts(prdText, cites) {
 }
 
 /** The blocks slice.sh embeds, or null when the plan has no such slice. */
-export function sliceBrief({ planText, prdText, n, topic }) {
+export function sliceBrief({
+  planText,
+  prdText,
+  n,
+  topic,
+}: {
+  planText: string;
+  prdText: string;
+  n: number | string;
+  topic: string;
+}) {
   const s = sliceSection(planText, n);
   if (!s) return null;
   const plan = `plans/${topic}-plan.md`;
-  const out = [];
-  const add = (label, text) => out.push(`----- ${label}\n${text}`);
+  const out: string[] = [];
+  const add = (label: string, text: string) => out.push(`----- ${label}\n${text}`);
   if (s.wave) add(`${plan}: ${s.wave.name}, its intro`, s.wave.intro);
   if (s.architecture) add(`${plan}: _Architectural decisions_`, s.architecture);
   for (const r of s.rules) add(`${plan}: _${r.name}_`, r.text);
@@ -424,9 +421,9 @@ export function sliceBrief({ planText, prdText, n, topic }) {
   return `${out.join("\n\n")}\n`;
 }
 
-function main(argv) {
+function main(argv: string[]) {
   const args = [...argv];
-  let prd = null;
+  let prd: string | null = null;
   const pi = args.indexOf("--prd");
   if (pi >= 0) {
     prd = args[pi + 1];

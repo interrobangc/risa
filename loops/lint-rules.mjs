@@ -645,7 +645,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/ship-starter.test.mjs",
     "loops/landing/ship.test.mjs",
     "loops/skeptics.test.mjs",
-    "loops/slice-brief.test.mjs",
+    "loops/prompts/slice-brief.test.mjs",
     "loops/slice-config-env.test.mjs",
     "loops/slice-fields.test.mjs",
     "loops/sessions/slice-hooks.test.mjs",
