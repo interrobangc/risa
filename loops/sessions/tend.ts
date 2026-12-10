@@ -422,13 +422,13 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let sessions = [];
   let liveRecords: { name: string; record: any }[] = [];
   try {
-    const records = readRecords(p.sessions).map((r) => ({
+    const records = readRecords(p.sessions).map((r: any) => ({
       ...r,
       live: isLive(r.record, r.record.ended || !r.record.pid ? null : processOf(r.record.pid, now), now),
     }));
-    sessions = records.map(({ name, record, live }) => ({ name, kind: record.kind, live }));
+    sessions = records.map(({ name, record, live }: any) => ({ name, kind: record.kind, live }));
     // The waiting pass reuses this probe (RISA-2528): one ps per pid a poll.
-    liveRecords = records.filter((r) => r.live).map(({ name, record }) => ({ name, record }));
+    liveRecords = records.filter((r: any) => r.live).map(({ name, record }: any) => ({ name, record }));
   } catch {
     // an unreadable sessions folder: none live
   }
@@ -446,7 +446,7 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
     // no loadable config: the line names a placeholder
   }
   const coordinator = coordinatorLive({ sessions });
-  let reports = [];
+  let reports: { id: string; text: string }[] = [];
   let undone: { id: string; sentAt: string }[] = [];
   try {
     const reportMin = reportMinOf(env);
@@ -529,8 +529,8 @@ async function main(argv: string[]) {
     // it for stopped (RISA-2295, RISA-2512).
     const { facts } = await gather(p);
     const named = facts.lock?.pid === pid;
-    const dying = named && !facts.lock.alive && pidDying(pid);
-    if (!named || !isStuck(facts.lock.alive || dying, facts.tickAge, facts.staleS)) {
+    const dying = named && !facts.lock!.alive && pidDying(pid);
+    if (!named || !isStuck(facts.lock!.alive || dying, facts.tickAge, facts.staleS)) {
       console.error(
         `tend: pid ${pid} isn't a stuck dispatcher now (its lock or its tick says otherwise): left alone`,
       );
