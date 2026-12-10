@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.1
+
 ### Changes a project may need to act on
 
 - **Service restart waits out launchd's bootout:** `launchctl bootout` returns before launchd lets the job go, and a bootstrap in that window failed with `5: Input/output error`, leaving the service down until someone reran the restart. launchd's unload now waits until `print` no longer finds the job (up to 10 s). Load retries a bootstrap that fails with error 5 (up to 10 s) before it fails loudly. Any other error fails at once, and a missing plist fails before `launchctl` runs. A project does nothing. (RISA-3299, RISA-2018)
