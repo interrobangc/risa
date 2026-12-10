@@ -652,7 +652,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/sessions/slice-session.test.mjs",
     "loops/stack.test.mjs",
     "loops/start-targets.test.mjs",
-    "loops/state-tender.test.mjs",
+    "loops/fleet/state-tender.test.mjs",
     "loops/status-extra.test.mjs",
     "loops/store/checkpoint-due.test.mjs",
     "loops/store/db-clear.test.mjs",

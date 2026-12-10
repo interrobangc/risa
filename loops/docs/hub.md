@@ -20,7 +20,7 @@ Elsewhere: Postgres at boot on the tailnet address, that line (no `trust` one); 
 
 ## The state tender
 
-One per machine (`state-tender.mjs`, from the watchdog) scans every 5 s, publishing `tender`, `session`, `account` facts to `machine_facts` on a change and every 20 s (60 s life). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
+One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, publishing `tender`, `session`, `account` facts to `machine_facts` on a change and every 20 s (60 s life). `RISA_STATE_TENDER=off` stops it; `risa db state [--json]` reads them.
 
 ## Releases and machines
 

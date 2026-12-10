@@ -1,11 +1,11 @@
-// The state tender's activity facts (state-tender.mjs tenderFacts): one `activity` fact
+// The state tender's activity facts (state-tender.ts tenderFacts): one `activity` fact
 // per session of each configured repo, keyed `<project>/<name>`, and a repo whose scan
 // throws dropping only its own rows, and one whose config won't load publishing null limits. The repos, sessions and machine are fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { repoActivity, tenderFacts } from "./state-tender.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { repoActivity, tenderFacts } from "./state-tender.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 

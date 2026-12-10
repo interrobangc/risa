@@ -10,8 +10,8 @@
 //   change (publishing, hub down, hub old), once per change, null otherwise.
 // - tenderFacts({ machine, env, now, cache, hubNext, hubNow }): the facts: the `tender` fact
 //   (this release, this pid, when it started, SCAN_SEC, and hubNext and hubNow, the staged
-//   and current hub passwords' fingerprints, each left out when null), the sessions (fleet/state-scan.ts scanSessions) and the
-//   accounts (fleet/state-accounts.ts scanAccounts, its login cache CACHE kept by the caller),
+//   and current hub passwords' fingerprints, each left out when null), the sessions (state-scan.ts scanSessions) and the
+//   accounts (state-accounts.ts scanAccounts, its login cache CACHE kept by the caller),
 //   then one `activity` fact per live recorded session in each configured repo, keyed
 //   `<project>/<name>`: { project, session, label, state, since, userAt, commands, subagents,
 //   jobs, context: { size, limit, hard, over, note } } (sessions/activity.ts activityRows over
@@ -40,7 +40,7 @@
 //   try's time written to the state file first, never awaiting it: a restarted tender reads the
 //   try from the file and starts no second run.
 //
-//   node loops/state-tender.mjs run
+//   node loops/fleet/state-tender.ts run
 import {
   mkdirSync,
   readFileSync,
@@ -54,20 +54,21 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, loadConfig } from "./config.mjs";
-import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "./store/db-dump.ts";
-import { connect as connectHub, redact, schemaOf } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { NEXT_KIND, TENDER_KIND, stageFromHub } from "./store/hub-rotate.mjs";
-import { machineName } from "./home.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { hubEnv } from "./store/live-backend.mjs";
-import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "./machine.mjs";
-import { scanAccounts } from "./fleet/state-accounts.ts";
-import { FACTS_SCHEMA, publishFacts } from "./fleet/state-facts.ts";
-import { scanSessions } from "./fleet/state-scan.ts";
-import { activityRows } from "./sessions/activity.ts";
-import { sessionsDirOf } from "./sessions/sessions.mjs";
+import { configIn, loadConfig } from "../config.mjs";
+import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
+import { connect as connectHub, redact, schemaOf } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.mjs";
+import { machineName } from "../home.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { hubEnv } from "../store/live-backend.mjs";
+import { HUB_VAR, MACHINE_DIR, loadMachineConfig } from "../machine.mjs";
+import type { Machine } from "../machine.mjs";
+import { scanAccounts } from "./state-accounts.ts";
+import { FACTS_SCHEMA, publishFacts } from "./state-facts.ts";
+import { scanSessions } from "./state-scan.ts";
+import { activityRows } from "../sessions/activity.ts";
+import { sessionsDirOf } from "../sessions/sessions.mjs";
 
 /** Seconds between scans. */
 export const SCAN_SEC = 5;
@@ -85,8 +86,8 @@ export const LOG_FILE = "state-tender.log";
 export function releaseOf() {
   try {
     return (
-      JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version ??
-      null
+      JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"))
+        .version ?? null
     );
   } catch {
     return null;
@@ -97,14 +98,18 @@ const STARTED_AT = new Date().toISOString();
 
 // ---- the step -------------------------------------------------------------------
 
-/**
- * @typedef {{ last?: string | null, publishedAt?: number, retryAt?: number, backoffSec?: number,
- *   tried?: boolean, hub?: "up" | "down" | "old" | null }} TenderState
- * @typedef {{ kind: string, key: string, fact: any }} Fact
- */
+export type TenderState = {
+  last?: string | null;
+  publishedAt?: number;
+  retryAt?: number;
+  backoffSec?: number;
+  tried?: boolean;
+  hub?: "up" | "down" | "old" | null;
+};
+export type Fact = { kind: string; key: string; fact: any };
 
-/** FACTS as one text, the same whatever their order. Pure. @param {Fact[]} facts */
-export const factsKey = (facts) => JSON.stringify(facts.map((f) => JSON.stringify(f)).sort());
+/** FACTS as one text, the same whatever their order. Pure. */
+export const factsKey = (facts: Fact[]) => JSON.stringify(facts.map((f) => JSON.stringify(f)).sort());
 
 const LINES = {
   up: "publishing this machine's facts to the hub",
@@ -112,16 +117,18 @@ const LINES = {
   old: `the hub has no facts table (schema below ${FACTS_SCHEMA}): publishing nothing until risa db migrate`,
 };
 
-/**
- * The tender's next state and action. Pure.
- * @param {TenderState} state
- * @param {{ now: number, facts: Fact[] | null, connected: boolean, schema?: number | null }} input
- * @returns {{ state: TenderState, action: "publish" | "connect" | "wait", line: string | null }}
- */
-export function tenderStep(state, { now, facts, connected, schema = null }) {
+/** The tender's next state and action. Pure. */
+export function tenderStep(
+  state: TenderState,
+  {
+    now,
+    facts,
+    connected,
+    schema = null,
+  }: { now: number; facts: Fact[] | null; connected: boolean; schema?: number | null },
+): { state: TenderState; action: "publish" | "connect" | "wait"; line: string | null } {
   const s = { backoffSec: SCAN_SEC, hub: null, last: null, ...state };
-  /** @param {"up" | "down" | "old"} hub */
-  const said = (hub) => (s.hub === hub ? null : LINES[hub]);
+  const said = (hub: "up" | "down" | "old") => (s.hub === hub ? null : LINES[hub]);
   if (!connected) {
     // Nothing is known to be on the hub: publish at once when connected again.
     const line = s.tried ? said("down") : null;
@@ -161,12 +168,9 @@ export function tenderStep(state, { now, facts, connected, schema = null }) {
 /**
  * The project name to main checkout map for the machine config's repos: each repo's
  * project config's name, else its folder's name.
- * @param {import("./machine.mjs").Machine | null} machine
- * @param {Record<string, string | undefined>} env
  */
-function reposOf(machine, env) {
-  /** @type {Map<string, string>} */
-  const repos = new Map();
+function reposOf(machine: Machine | null, env: Record<string, string | undefined>) {
+  const repos = new Map<string, string>();
   for (const r of machine?.repos ?? []) {
     let name;
     try {
@@ -180,12 +184,11 @@ function reposOf(machine, env) {
   return repos;
 }
 
-/**
- * FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure.
- * @param {Fact[]} facts @param {{ hubNext?: string | null, hubNow?: string | null }} hub
- * @returns {Fact[]}
- */
-export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
+/** FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure. */
+export function withHubFacts(
+  facts: Fact[],
+  { hubNext = null, hubNow = null }: { hubNext?: string | null; hubNow?: string | null } = {},
+): Fact[] {
   return facts.map((f) => {
     if (f.kind !== "tender") return f;
     const { hubNext: _n, hubNow: _w, ...fact } = f.fact ?? {};
@@ -196,15 +199,18 @@ export function withHubFacts(facts, { hubNext = null, hubNow = null } = {}) {
   });
 }
 
+type RepoScan = { project: string; path: string; now: number; log: (line: string) => void };
+
 /**
  * One repo's activity rows (ROWS, activityRows, over its main checkout's sessions and jobs),
  * its context limits from the repo's own config. A config that doesn't load is told to LOG
  * and its rows' limits published null (with over and note, which read them), never defaults.
- * @param {{ project: string, path: string, now: number, log: (line: string) => void }} repo
- * @param {typeof activityRows} [rows]
  */
-export function repoActivity({ project, path, now, log }, rows = activityRows) {
-  const scan = (/** @type {Record<string, any> | null} */ config) =>
+export function repoActivity(
+  { project, path, now, log }: RepoScan,
+  rows: typeof activityRows = activityRows,
+) {
+  const scan = (config: Record<string, any> | null) =>
     rows(sessionsDirOf(path), { jobsDir: join(path, ".loops", ".jobs"), now, config });
   let config;
   try {
@@ -212,7 +218,7 @@ export function repoActivity({ project, path, now, log }, rows = activityRows) {
     config = file ? loadConfig({ path: file }).config : null;
   } catch (e) {
     log(`config of ${project} (${path}) failed to load, its context limits published null: ${message(e)}`);
-    return scan(null).map((r) => ({
+    return scan(null).map((r: any) => ({
       ...r,
       context: { ...r.context, limit: null, hard: null, over: null, note: null },
     }));
@@ -223,24 +229,23 @@ export function repoActivity({ project, path, now, log }, rows = activityRows) {
 /**
  * A row's context use as published: { size, limit, hard, over, note }, each missing
  * reading null, never a guess.
- * @param {any} c
  */
-const contextFact = (c) => {
-  const of = (/** @type {string} */ k) => (c && typeof c === "object" && c[k] !== undefined ? c[k] : null);
+const contextFact = (c: any) => {
+  const of = (k: string) => (c && typeof c === "object" && c[k] !== undefined ? c[k] : null);
   return { size: of("size"), limit: of("limit"), hard: of("hard"), over: of("over"), note: of("note") };
 };
 
 /**
  * One `activity` fact per row of each repo's ACTIVITY scan, keyed `<project>/<name>`; a
  * repo whose scan throws gives none, LOG told why.
- * @param {Map<string, string>} repos @param {number} now
- * @param {(repo: { project: string, path: string, now: number, log: (line: string) => void }) => any[]} activity
- * @param {(line: string) => void} log
- * @returns {Fact[]}
  */
-function activityFacts(repos, now, activity, log) {
-  /** @type {Fact[]} */
-  const facts = [];
+function activityFacts(
+  repos: Map<string, string>,
+  now: number,
+  activity: (repo: RepoScan) => any[],
+  log: (line: string) => void,
+): Fact[] {
+  const facts: Fact[] = [];
   for (const [project, path] of repos) {
     let rows;
     try {
@@ -275,14 +280,8 @@ function activityFacts(repos, now, activity, log) {
 /**
  * This machine's facts: the tender's, then one per session, then one per account, then
  * one per live recorded session's activity.
- * @param {{ machine?: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
- *   now?: number, cache?: Map<string, any>, pid?: number, startedAt?: string,
- *   sessions?: (opts: any) => any[], accounts?: (opts: any) => any[],
- *   activity?: (repo: { project: string, path: string, now: number, log: (line: string) => void }) => any[],
- *   log?: (line: string) => void, hubNext?: string | null, hubNow?: string | null }} [opts]
  *   sessions, accounts, activity: the scans (scanSessions, scanAccounts, one repo's
  *   activityRows), for tests; log: where a repo's failed activity scan or config load is told
- * @returns {Fact[]}
  */
 export function tenderFacts({
   env = process.env,
@@ -297,7 +296,20 @@ export function tenderFacts({
   log = (line) => console.error(line),
   hubNext = null,
   hubNow = null,
-} = {}) {
+}: {
+  machine?: Machine | null;
+  env?: Record<string, string | undefined>;
+  now?: number;
+  cache?: Map<string, any>;
+  pid?: number;
+  startedAt?: string;
+  sessions?: (opts: any) => any[];
+  accounts?: (opts: any) => any[];
+  activity?: (repo: RepoScan) => any[];
+  log?: (line: string) => void;
+  hubNext?: string | null;
+  hubNow?: string | null;
+} = {}): Fact[] {
   const repos = reposOf(machine, env);
   const found = sessions({ machine, repos, now, home: env.HOME || homedir() });
   const held = accounts({ machine, sessions: found, now, cache, env });
@@ -314,24 +326,24 @@ export function tenderFacts({
 
 // ---- the lock -------------------------------------------------------------------
 
-/** Whether PID is a live process. @param {unknown} pid */
-const alive = (pid) => {
-  if (!Number.isInteger(pid) || /** @type {number} */ (pid) <= 0) return false;
+/** Whether PID is a live process. */
+const alive = (pid: unknown) => {
+  if (!Number.isInteger(pid) || (pid as number) <= 0) return false;
   try {
-    process.kill(/** @type {number} */ (pid), 0);
+    process.kill(pid as number, 0);
     return true;
   } catch (e) {
-    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
 
 /**
  * The lock's holder when its pid is alive: { pid, release, startedAt }; else null
  * (no file, not JSON, a dead pid).
- * @param {string} file
- * @returns {{ pid: number, release: string | null, startedAt: string | null } | null}
  */
-export function lockHolder(file) {
+export function lockHolder(
+  file: string,
+): { pid: number; release: string | null; startedAt: string | null } | null {
   try {
     const j = JSON.parse(readFileSync(file, "utf8"));
     const pid = Number(j?.pid);
@@ -345,16 +357,21 @@ export function lockHolder(file) {
  * Take FILE for PID: true, or false when another live pid holds it. Under a guard folder
  * (made atomically, one taker at a time), the holder is read and, when dead or absent, the
  * lock is written whole to a temp file and renamed over it.
- * @param {string} file
- * @param {{ release?: string | null, pid?: number, now?: number }} [opts]
  */
-export function takeLock(file, { release = releaseOf(), pid = process.pid, now = Date.now() } = {}) {
+export function takeLock(
+  file: string,
+  {
+    release = releaseOf(),
+    pid = process.pid,
+    now = Date.now(),
+  }: { release?: string | null; pid?: number; now?: number } = {},
+) {
   const guard = `${file}.takeover`;
   for (let tries = 0; tries < 50; tries++) {
     try {
       mkdirSync(guard);
     } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       try {
         if (Date.now() - statSync(guard).mtimeMs > 10_000) rmdirSync(guard);
       } catch {
@@ -381,8 +398,8 @@ export function takeLock(file, { release = releaseOf(), pid = process.pid, now =
   return false;
 }
 
-/** Remove FILE when PID holds it. @param {string} file @param {number} [pid] */
-export function releaseLock(file, pid = process.pid) {
+/** Remove FILE when PID holds it. */
+export function releaseLock(file: string, pid = process.pid) {
   try {
     if (Number(JSON.parse(readFileSync(file, "utf8"))?.pid) === pid) unlinkSync(file);
   } catch {
@@ -392,19 +409,14 @@ export function releaseLock(file, pid = process.pid) {
 
 // ---- the loop -------------------------------------------------------------------
 
-/** TEXT with every URL's password masked (redact, anywhere in it). @param {string} text */
-const scrub = (text) => String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
+/** TEXT with every URL's password masked (redact, anywhere in it). */
+const scrub = (text: string) => String(text).replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*@/gi, (u) => redact(u));
 
 /** An error's message for the log, every URL in it redacted: a driver's may name one whole. */
-const message = (/** @type {unknown} */ e) => scrub(e instanceof Error ? e.message : String(e));
+const message = (e: unknown) => scrub(e instanceof Error ? e.message : String(e));
 
 /**
  * The tender: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
- * @param {{ env?: Record<string, string | undefined>,
- *   connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>,
- *   now?: () => number, collect?: () => Fact[] | Promise<Fact[]>, sleep?: (ms: number) => Promise<any>,
- *   once?: boolean, rounds?: number, start?: (env: Record<string, string | undefined>) => number,
- *   hubHost?: (url: string) => Promise<boolean> }} [opts]
  *   start: the nightly run's starter (startNightly; its pid); hubHost: isHubHost, for tests
  */
 export async function run({
@@ -417,10 +429,20 @@ export async function run({
   rounds = once ? 1 : Infinity,
   start = startNightly,
   hubHost = isHubHost,
+}: {
+  env?: Record<string, string | undefined>;
+  connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
+  now?: () => number;
+  collect?: () => Fact[] | Promise<Fact[]>;
+  sleep?: (ms: number) => Promise<any>;
+  once?: boolean;
+  rounds?: number;
+  start?: (env: Record<string, string | undefined>) => number;
+  hubHost?: (url: string) => Promise<boolean>;
 } = {}) {
   const dir = join(env.HOME || homedir(), MACHINE_DIR);
   const logFile = join(dir, LOG_FILE);
-  const log = (/** @type {string} */ line) => {
+  const log = (line: string) => {
     try {
       mkdirSync(dir, { recursive: true });
       appendFileSync(logFile, `${new Date(now()).toISOString()} ${line}\n`);
@@ -429,7 +451,7 @@ export async function run({
     }
   };
   // The hub URL as hub calls get it, read afresh at each use: a rotation changes `hub.url`.
-  const hubUrl = () => String(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? "");
+  const hubUrl = () => String(hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR] ?? "");
   // Set by hand at start-up: never staged or promoted (the tool can't rewrite it).
   const pinned = env[HUB_VAR] !== undefined;
   if (!hubUrl()) {
@@ -447,10 +469,8 @@ export async function run({
     collect ?? (() => tenderFacts({ env, machine: loadMachineConfig({ env }), now: now(), cache, log }));
   const machine = machineName(env);
 
-  /** @type {any} */
-  let db = null;
-  /** @type {number | null} */
-  let schema = null;
+  let db: any = null;
+  let schema: number | null = null;
   let why = "";
   const close = async () => {
     const d = db;
@@ -462,7 +482,7 @@ export async function run({
       /* already gone */
     }
   };
-  const stop = (/** @type {string} */ sig) => {
+  const stop = (sig: string) => {
     log(`stopped (${sig}), pid ${process.pid}`);
     releaseLock(lock);
     Promise.race([close(), new Promise((r) => setTimeout(r, 2000))]).finally(() => process.exit(0));
@@ -487,8 +507,7 @@ export async function run({
     log(`started the nightly dump (pid ${start(env)})`);
   };
 
-  /** @type {{ hubNext: string | null, hubNow: string | null }} */
-  let hub = { hubNext: null, hubNow: null };
+  let hub: { hubNext: string | null; hubNow: string | null } = { hubNext: null, hubNow: null };
   let hubFault = "";
   /** The hub's NEXT_KIND rows staged and promoted from, `hub.url` read now; never throws. */
   const scanHub = async () => {
@@ -496,7 +515,7 @@ export async function run({
     let secret = "";
     try {
       const rows = await OPS["records.list"](db, { kind: NEXT_KIND });
-      const row = rows.find((/** @type {any} */ r) => typeof r?.record?.password === "string");
+      const row = rows.find((r: any) => typeof r?.record?.password === "string");
       secret = row?.record?.password ?? "";
       let current = null;
       try {
@@ -537,12 +556,10 @@ export async function run({
     }
   };
   /** The facts published: the tender fact carrying the hub's fingerprints. */
-  const shown = (/** @type {Fact[] | null} */ f) => (f && !pinned ? withHubFacts(f, hub) : f);
+  const shown = (f: Fact[] | null) => (f && !pinned ? withHubFacts(f, hub) : f);
 
-  /** @type {Fact[] | null} */
-  let facts = null;
-  /** @type {TenderState} */
-  let state = {};
+  let facts: Fact[] | null = null;
+  let state: TenderState = {};
   try {
     for (let round = 0; round < rounds; round++) {
       try {
@@ -587,7 +604,7 @@ export async function run({
       }
       if (step.action === "publish" && db && facts) {
         try {
-          await publishFacts(db, { machine, facts: /** @type {Fact[]} */ (shown(facts)), ttlSec: TTL_SEC });
+          await publishFacts(db, { machine, facts: shown(facts) as Fact[], ttlSec: TTL_SEC });
         } catch (e) {
           why = message(e);
           await close();
@@ -607,7 +624,7 @@ export async function run({
 if (isMain(import.meta.url)) {
   const [cmd] = process.argv.slice(2);
   if (cmd !== "run") {
-    process.stderr.write("usage: node loops/state-tender.mjs run\n");
+    process.stderr.write("usage: node loops/fleet/state-tender.ts run\n");
     process.exit(2);
   }
   run().then(
