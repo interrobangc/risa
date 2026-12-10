@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { freshHub } from "../test-hub.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { hubOpsArgs } from "./hub.mjs";

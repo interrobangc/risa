@@ -4,7 +4,7 @@
 // risa_hub_test_…, outside test-db.mjs's risa_test_ prefix, so `risa tidy` (which drops
 // that prefix's orphans) never drops a live run's database.
 import { randomBytes } from "node:crypto";
-import { connect, migrate } from "./store/hub-db.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
 
 /**
  * A migrated hub: its URL, and `drop`, which removes its database (nothing for a PGlite

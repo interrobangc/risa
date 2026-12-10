@@ -32,7 +32,7 @@ generic role docs in `loops/docs/` (`risa doc <role>`), with two additions: the 
   (`!`, `BREAKING CHANGE:`). Risa's own config sets a new key only once an installed release reads it.
 - **All test data is fictional**, the sample and fixture projects standing in for a real one.
   Tests make temp dirs and child processes through `loops/test-support/test-temp.mjs` (`testTempDir`,
-  `runGroup`), so nothing outlives a killed test, and their own hub on the test Postgres through `loops/test-hub.ts` (`freshHub`), never a PGlite folder per call; a fixture copies `backlog/` with
+  `runGroup`), so nothing outlives a killed test, and their own hub on the test Postgres through `loops/test-support/test-hub.ts` (`freshHub`), never a PGlite folder per call; a fixture copies `backlog/` with
   `loops/test-support/test-backlog-files.mjs` (`copyBacklog`, with the `loops/` modules it imports) and
   `loops/` modules with `copyLoops` (`loops/test-support/test-loops-files.mjs`, from entry points, subfolders
   kept); a flat copy of `loops/` adds `copyLoopsFolders`; never a list of its own.
