@@ -28,7 +28,7 @@ const SCRIPTS = {
     "machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "4d2a6c1e-8b3f-4e7a-9c5d-2f1e0a9b8c7d";
 const STARTED = "2026-11-30T09:00:00.000Z";
@@ -60,7 +60,7 @@ function repo(dir, name) {
 }
 
 const session = (/** @type {string[]} */ args) =>
-  runGroup("bash", [join(tool, "loops/session.sh"), ...args], {
+  runGroup("bash", [join(tool, "loops/sessions/session.sh"), ...args], {
     cwd: project,
     encoding: "utf8",
     env,

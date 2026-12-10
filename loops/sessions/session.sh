@@ -94,7 +94,7 @@ set -euo pipefail
 # and with CDPATH set a relative $0's `cd` prints its match, so bin would hold
 # it twice (RISA-1052).
 unset CDPATH
-bin=$(cd "$(dirname "$0")" && pwd)
+bin=$(cd "$(dirname "$0")/.." && pwd)
 # Run from a node_modules install (RISA-2303), the hook block bin/risa has: every node
 # this script starts, and their children, preloads the hook that strips Risa's own .ts
 # modules (loops/ts-hook.mjs). A session opened in a tab (job-agent's tab line,

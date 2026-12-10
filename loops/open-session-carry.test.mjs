@@ -12,7 +12,7 @@ import "./config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, chooseFor, projectFolder } from "./sessions/open-session.ts";
 import { testTempDir } from "./test-temp.mjs";
 
-const WRAP = "/o/loops/session.sh";
+const WRAP = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${WRAP} prd-t`;
 /** A prompt as the command quotes it (sh's single quotes). */
 const q = (/** @type {string} */ s) => `'${s.replace(/'/g, `'\\''`)}'`;

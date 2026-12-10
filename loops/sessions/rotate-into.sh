@@ -295,7 +295,7 @@ if [[ $kind == backlog ]]; then
   args=()
   [[ -z $model ]] || args+=(--model "$model")
   args+=(--remote-control "${remote:-$name}" "$prompt")
-  exec "$bin/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
+  exec "$bin/sessions/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
 model=$(field "$before" model)
@@ -323,7 +323,7 @@ if [[ -n $headless || -n $tabless ]]; then
   # Run, not exec'd: on success this tab closes; on failure the session opens here.
   code=0 note=""
   [[ -z $tabless ]] || note="headless: iTerm2 didn't answer the rotation's tab open (AppleEvent timed out, -1712), so it started with no tab (RISA-2298)"
-  out=$(RISA_START_NOTE=$note "$bin/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
+  out=$(RISA_START_NOTE=$note "$bin/sessions/session.sh" "$name" "$@" --headless ${auto:+--auto} ${managed:+--managed} -- "${args[@]}" 2>&1) || code=$?
   if ((code == 0)); then
     echo "$name rotated into a fresh headless session${tabless:+ (no tab: iTerm2 timed out)}."
     exit 0
@@ -338,4 +338,4 @@ if [[ -n $headless || -n $tabless ]]; then
   echo "rotate-into: the headless start failed (${why:-exit $code}): opening $name in this tab."
   sessions set "$name" headless= sessionId= launchId= bgId= configDir= settingsFile= > /dev/null
 fi
-exec "$bin/session.sh" "$name" "$@" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+exec "$bin/sessions/session.sh" "$name" "$@" ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

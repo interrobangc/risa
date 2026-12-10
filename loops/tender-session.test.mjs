@@ -41,7 +41,7 @@ const ROOTS = [
   "machine.mjs",
   "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
-const EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
+const EXTRA = ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
@@ -82,7 +82,11 @@ beforeEach(() => {
 });
 
 const run = (/** @type {string[]} */ args) =>
-  spawnSync("bash", [join(project, "loops/session.sh"), ...args], { cwd: project, encoding: "utf8", env });
+  spawnSync("bash", [join(project, "loops/sessions/session.sh"), ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env,
+  });
 const rec = (/** @type {string} */ name) =>
   JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
 const seenEnv = () =>

@@ -93,7 +93,7 @@ describe("pnpm prd rotate --self", () => {
   it("keeps a Remote Control name that differs from the record's", async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "backlog-tax", "--", "--remote-control", "backlog - tax", "x"],
+      [scripts("sessions/session.sh"), "backlog-tax", "--", "--remote-control", "backlog - tax", "x"],
       { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "backlog-tax" },
     );
     await until(() => existsSync(join(state, "ready")));
@@ -117,7 +117,16 @@ describe("pnpm prd rotate --self", () => {
     writeFileSync(file, `${text}\n`);
     const s = start(
       "bash",
-      [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+      [
+        scripts("sessions/session.sh"),
+        "backlog",
+        "--",
+        "--model",
+        "sonnet",
+        "--remote-control",
+        "backlog",
+        "x",
+      ],
       { STUB_MODE: "wait", STUB_NAME: "backlog" },
     );
     await until(() => existsSync(join(state, "ready")));
@@ -145,7 +154,7 @@ describe("pnpm prd rotate --self", () => {
       const s = start(
         "bash",
         [
-          scripts("session.sh"),
+          scripts("sessions/session.sh"),
           `backlog-${name}`,
           "--role",
           role,
@@ -249,7 +258,16 @@ describe("pnpm prd rotate --self", () => {
     const backlogSession = async () => {
       const s = start(
         "bash",
-        [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+        [
+          scripts("sessions/session.sh"),
+          "backlog",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog",
+          "x",
+        ],
         { STUB_MODE: "wait", STUB_NAME: "backlog" },
       );
       await until(() => existsSync(join(state, "ready")));
@@ -383,7 +401,7 @@ describe("pnpm prd rotate --self", () => {
   it("deletes a stale brief when a session of that name starts, and doesn't use it", async () => {
     mkdirSync(briefs(), { recursive: true });
     writeFileSync(briefFile(), "Fictional stale brief.\n");
-    const r = run("session.sh", ["backlog", "--", "--remote-control", "backlog", "x"], {
+    const r = run("sessions/session.sh", ["backlog", "--", "--remote-control", "backlog", "x"], {
       STUB_MODE: "exit",
       STUB_NAME: "backlog",
     });
@@ -516,7 +534,7 @@ describe("pnpm prd rotate --self", () => {
     try {
       const s = start(
         "bash",
-        [scripts("session.sh"), "prd-w", "--", "x"],
+        [scripts("sessions/session.sh"), "prd-w", "--", "x"],
         { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "prd-w" },
         wt,
       );

@@ -230,7 +230,7 @@
         "loops/sessions/rotate-into.sh",
         "loops/sessions/rotate.sh",
         "loops/sessions/session-names.mjs",
-        "loops/session.sh",
+        "loops/sessions/session.sh",
         "loops/sessions/sessions.mjs",
         "loops/sessions/slice-handoff.mjs",
         "loops/sessions/slice-context.ts",

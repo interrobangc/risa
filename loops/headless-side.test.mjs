@@ -39,7 +39,7 @@ const LOOPS_COPY = {
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.
@@ -177,7 +177,7 @@ describe("session.sh side-<id> --headless", () => {
     rmSync(join(state, "calls"), { force: true });
     const r = spawnSync(
       "bash",
-      [join(tool, "loops/session.sh"), name, "--headless", "--", "--model", "sonnet", "a side job"],
+      [join(tool, "loops/sessions/session.sh"), name, "--headless", "--", "--model", "sonnet", "a side job"],
       {
         cwd: project,
         encoding: "utf8",

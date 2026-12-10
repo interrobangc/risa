@@ -136,7 +136,7 @@ export const liveSession = async (extra = {}) => {
   const s = start(
     "bash",
     [
-      scripts("session.sh"),
+      scripts("sessions/session.sh"),
       "prd-w",
       ...(extra.auto ? ["--auto"] : []),
       ...(extra.managed ? ["--managed"] : []),
@@ -273,7 +273,7 @@ export const selfSession = async (
 ) => {
   const s = start(
     "bash",
-    [scripts("session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
+    [scripts("sessions/session.sh"), name, "--", ...claude, "--remote-control", remote, "x"],
     { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: name, STUB_ARGS: args, ...extra },
     cwd,
   );

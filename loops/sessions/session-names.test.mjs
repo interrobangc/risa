@@ -48,7 +48,7 @@ const after = (args, flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1
 /** The process's command line as ps shows it: the matchers' input. */
 const psLine = (args) => [CLAUDE, ...args].join(" ");
 const wrap = (name, claudeArgs, extra = {}) => {
-  const r = spawnSync("bash", [scripts("session.sh"), name, "--", ...claudeArgs], {
+  const r = spawnSync("bash", [scripts("sessions/session.sh"), name, "--", ...claudeArgs], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },
@@ -79,7 +79,7 @@ beforeAll(() => {
       "machine.mjs",
       "config.mjs",
     ].map((f) => `loops/${f}`),
-    extra: ["lib.sh", "session.sh"],
+    extra: ["lib.sh", "sessions/session.sh"],
   });
   env = {
     ...process.env,
@@ -213,7 +213,7 @@ describe("a researcher wears the researcher persona; a task none (RISA-2082)", (
     const r = runGroup(
       "bash",
       [
-        scripts("session.sh"),
+        scripts("sessions/session.sh"),
         name,
         "--kind",
         "backlog",

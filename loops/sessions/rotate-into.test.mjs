@@ -162,7 +162,16 @@ describe("rotate-into.sh", () => {
     const backlog = async () => {
       const s = start(
         "bash",
-        [scripts("session.sh"), "backlog", "--", "--model", "sonnet", "--remote-control", "backlog", "x"],
+        [
+          scripts("sessions/session.sh"),
+          "backlog",
+          "--",
+          "--model",
+          "sonnet",
+          "--remote-control",
+          "backlog",
+          "x",
+        ],
         { STUB_MODE: "wait", STUB_NAME: "backlog" },
       );
       await until(() => existsSync(join(state, "ready")));

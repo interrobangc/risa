@@ -97,7 +97,7 @@ const stored = () =>
 const seen = () => JSON.parse(readFileSync(join(state, "seen.json"), "utf8"));
 /** session.sh NAME in DIR, with EXTRA env and session.sh OPTS. */
 const session = (/** @type {string} */ dir, extra = {}, /** @type {string[]} */ opts = []) =>
-  runGroup("bash", [join(tool, "loops/session.sh"), "prd-quay", ...opts, "--", "a prompt"], {
+  runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", ...opts, "--", "a prompt"], {
     cwd: dir,
     encoding: "utf8",
     env: { ...env, STUB_MEMORY: memoryOf(dir), ...extra },
@@ -264,7 +264,7 @@ setInterval(() => {}, 1 << 30);`;
       // The session's group is held to the end: a process left in it still counts. The
       // bound is wide (10 s) so the fixture's two node starts record their pids well
       // before it, even on a loaded runner: no barrier can hold the watchdog's clock.
-      const r = runGroup("bash", [join(held, "loops/session.sh"), "prd-quay", "--", "a prompt"], {
+      const r = runGroup("bash", [join(held, "loops/sessions/session.sh"), "prd-quay", "--", "a prompt"], {
         cwd: project,
         encoding: "utf8",
         hold: true,

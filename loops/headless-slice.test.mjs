@@ -39,7 +39,7 @@ const LOOPS_COPY = {
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.
@@ -184,7 +184,15 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   it("records kind slice, topic T, headless, the row's pid and sessionId; its settings hold the prd kind's hooks", () => {
     const r = spawnSync(
       "bash",
-      [join(tool, "loops/session.sh"), "slice-T-2", "--headless", "--", "--model", "opus", "a prompt"],
+      [
+        join(tool, "loops/sessions/session.sh"),
+        "slice-T-2",
+        "--headless",
+        "--",
+        "--model",
+        "opus",
+        "a prompt",
+      ],
       { cwd: project, encoding: "utf8", env: runEnv },
     );
     expect(r.stderr).toBe("");

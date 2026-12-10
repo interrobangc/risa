@@ -104,8 +104,8 @@
 //      its landed plan like any row (skeptic-placement, RISA-2207).
 //
 // Hot files collide when a prefix of one topic starts with a prefix of the
-// other, as plain text (`loops/session` and
-// `loops/session.sh`); a topic with no hot files collides with nothing.
+// other, as plain text (`loops/sessions/session` and
+// `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
 import { branchKinds, liveHot, toolCmd } from "../config.mjs";

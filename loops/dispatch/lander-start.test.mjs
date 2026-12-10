@@ -411,7 +411,10 @@ describe("session.sh and the mark", () => {
       delete env[k];
     const sessions = join(project, ".loops/.sessions");
     const start = () =>
-      run("bash", [join(tool, "loops/session.sh"), "prd-crust", "--", "a prompt"], { cwd: project, env });
+      run("bash", [join(tool, "loops/sessions/session.sh"), "prd-crust", "--", "a prompt"], {
+        cwd: project,
+        env,
+      });
     writeRecord(sessions, "prd-crust", { kind: "prd", topic: "crust", lander: "running", landerBack: 2 });
     // Another live wrapper holds the start claim (this test's own process): the start exits.
     expect(claimPending(sessions, "prd-crust", process.pid, processOf, Date.now())).toEqual({ ok: true });

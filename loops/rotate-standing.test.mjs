@@ -57,7 +57,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   const fxSession = async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "prd-fx", "--", "x"],
+      [scripts("sessions/session.sh"), "prd-fx", "--", "x"],
       { STUB_MODE: "wait", STUB_NAME: "prd-fx" },
       fxDir(),
     );

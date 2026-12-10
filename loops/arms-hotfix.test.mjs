@@ -180,7 +180,7 @@ function stubTool(/** @type {string} */ tool) {
   };
   stub("loops/new.sh", NEW_SH);
   stub("loops/sessions/open-session.sh", OPEN_SH);
-  stub("loops/session.sh", SESSION_SH);
+  stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/dispatch/run.ts", RUN_TS);
   stub("loops/sessions/sessions.mjs", SESSIONS_STUB);
@@ -763,7 +763,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
     expect([rel(l.dir), l.name, l.script], `${at}the session's place`).toEqual([
       "repo/.loops/hotfix-x",
       "hotfix-x",
-      `${tool}loops/session.sh`,
+      `${tool}loops/sessions/session.sh`,
     ]);
     expect(l.perm, `${at}the permission mode`).toBe(w.perm ?? "auto");
     expect(l.prompt, `${at}the prompt's arguments`).toEqual(w.prompt);

@@ -276,7 +276,7 @@ after_infrastructure() {
     echo "--no-agent: to message and reopen them, run ${prd_cmd} recover again without it, or ${prd_cmd} open <name> for each."
   else
     local wrapper prompt
-    wrapper=$(cd "$bin" && pwd)/session.sh
+    wrapper=$(cd "$bin" && pwd)/sessions/session.sh
     prompt=$("$bin/prompt.sh" recover)
     if ((unattended)); then
       echo "Opening the recovery agent (claude --remote-control recover) in a background tab, in the main checkout."

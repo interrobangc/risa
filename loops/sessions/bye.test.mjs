@@ -337,7 +337,7 @@ const scripts = (f) => join(main, "loops", f);
 function bye(extra = {}, via = null) {
   // end-session.sh's TERM-to-KILL wait: 5 s, scaled, so a stub slow to run its TERM trap isn't killed first.
   const endWait = String(Math.round(scaledWait(5_000) / 1000));
-  const [cmd, args] = via ? ["bash", [scripts("session.sh"), ...via]] : [stub, []];
+  const [cmd, args] = via ? ["bash", [scripts("sessions/session.sh"), ...via]] : [stub, []];
   const child = spawn(cmd, args, {
     cwd: main,
     env: { ...env, RISA_END_WAIT: endWait, ...extra },

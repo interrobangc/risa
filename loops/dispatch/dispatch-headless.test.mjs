@@ -69,10 +69,10 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
     copyFileSync(join(HERE, "..", "sessions", "headless.mjs"), scripts("sessions/headless.mjs"));
-    writeFileSync(scripts("session.sh"), SESSION_SH);
+    writeFileSync(scripts("sessions/session.sh"), SESSION_SH);
     writeFileSync(scripts("prompt.sh"), `#!/usr/bin/env bash\necho "the prompt"\n`);
     writeFileSync(join(root, "claude-log"), CLAUDE);
-    for (const f of [scripts("session.sh"), scripts("prompt.sh"), join(root, "claude-log")])
+    for (const f of [scripts("sessions/session.sh"), scripts("prompt.sh"), join(root, "claude-log")])
       chmodSync(f, 0o755);
   });
 
