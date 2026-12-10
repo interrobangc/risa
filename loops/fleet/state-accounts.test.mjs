@@ -1,12 +1,12 @@
-// The account reader (state-accounts.mjs): logins, fingerprints, usage and headroom.
+// The account reader (state-accounts.ts): logins, fingerprints, usage and headroom.
 // Every home, machine config, account folder, login and reading here is a temp,
 // fictional one; `claude` is a stub.
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { drainLineFor } from "./dispatch/drain-core.mjs";
-import { LOGIN_TTL_MS, fingerprintOf, loginOf, scanAccounts } from "./state-accounts.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { drainLineFor } from "../dispatch/drain-core.mjs";
+import { LOGIN_TTL_MS, fingerprintOf, loginOf, scanAccounts } from "./state-accounts.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const MIN = 60_000;
