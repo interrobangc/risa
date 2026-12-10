@@ -33,6 +33,7 @@ import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { HERE, launchBin } from "./base.ts";
 import { alive, projectName, readState, updateState } from "./state.ts";
 import { endSession, run } from "./run.ts";
+import { releaseScript } from "../sessions/release-script.ts";
 import { machineOf } from "./facts.ts";
 import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
@@ -378,7 +379,12 @@ export function resumeActs(
     } else {
       const r = run(
         "bash",
-        [join(launchBin({ main: p.main }), "open-session.sh"), a.worktree, "--background", "--carry-on"],
+        [
+          releaseScript(launchBin({ main: p.main }), "open-session.sh"),
+          a.worktree,
+          "--background",
+          "--carry-on",
+        ],
         {
           cwd: p.main,
         },
@@ -572,7 +578,7 @@ export function landIdleStep(
     }
     acted = true;
     if (a.type === "rotate") {
-      const r = run("bash", [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic], {
+      const r = run("bash", [releaseScript(launchBin({ main: p.main, env }), "rotate.sh"), a.topic], {
         cwd: p.main,
         env,
       });

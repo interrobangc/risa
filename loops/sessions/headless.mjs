@@ -33,7 +33,7 @@
 //       and launch's RISA_CONTEXT_LINK: contextLink(here, path), the `risa` the hooks follow)
 //       and PATH of ENV. Only plan, prd, slice, side and hotfix run headless; any other
 //       kind throws. A slice (RISA-912) takes the prd kind's BASE, plus a Stop hook
-//       beside BASE's own (`node <loops>/slice-handoff.mjs`, the hand-off writer)
+//       beside BASE's own (`node <loops>/sessions/slice-handoff.mjs`, the hand-off writer)
 //       and RISA_CONTEXT_HOOK set to <loops>/sessions/slice-context.ts (its context hook).
 //       A side (RISA-1202: an agent job's session, side-<job id>) takes the prd
 //       kind's BASE too, plus a Stop hook beside BASE's own (`node
@@ -85,8 +85,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
-import { toolCmd } from "./config.mjs";
+import { isMain } from "../is-main.mjs";
+import { toolCmd } from "../config.mjs";
 import {
   claudeBin,
   claudeEnv,
@@ -95,7 +95,7 @@ import {
   roleOfKind,
   settingsFor as hostSettingsFor,
   withSettings,
-} from "./host.mjs";
+} from "../host.mjs";
 import {
   defaultDir,
   isLive,
@@ -105,7 +105,7 @@ import {
   processOf,
   readRecord,
   writeRecord,
-} from "./sessions/sessions.mjs";
+} from "./sessions.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -186,7 +186,7 @@ const ownStopHook = (/** @type {string} */ kind) =>
   kind === "slice"
     ? stopHook("slice-handoff.mjs")
     : kind === "side"
-      ? stopHook("dispatch/job-agent.mjs", ["stop-hook"])
+      ? stopHook("../dispatch/job-agent.mjs", ["stop-hook"])
       : null;
 
 /**
@@ -212,7 +212,7 @@ export function settingsFor(kind, base, env) {
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
   const own = ownStopHook(kind);
   if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
-  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "sessions", "slice-context.ts");
+  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts");
   const hooks = /** @type {Record<string, unknown[]>} */ (
     base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
   );
@@ -436,7 +436,7 @@ function launch(
     RISA_SESSION_NAME: name,
     RISA_SESSIONS_DIR: dir,
     RISA_CONTEXT_HOOK: join(HERE, "context.mjs"),
-    RISA_CONTEXT_LINK: contextLink(HERE, process.env.PATH),
+    RISA_CONTEXT_LINK: contextLink(join(HERE, ".."), process.env.PATH),
     RISA_SESSION_ID: launchId,
   };
   const basePath = hostSettingsFor(baseKindOf(kind));

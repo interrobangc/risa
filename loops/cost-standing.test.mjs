@@ -28,7 +28,7 @@ import {
   sweepStanding,
 } from "./cost-standing.mjs";
 import { writeLedger } from "./cost.mjs";
-import { claudeTag } from "./heartbeat.mjs";
+import { claudeTag } from "./sessions/heartbeat.mjs";
 import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
@@ -623,8 +623,8 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
         ...SESSION_SH.roots,
         "loops/cost.mjs",
         "loops/store/hub-ops.mjs",
-        "loops/context.mjs",
-        "loops/headless.mjs",
+        "loops/sessions/context.mjs",
+        "loops/sessions/headless.mjs",
       ],
       extra: SESSION_SH.extra,
     });
@@ -744,7 +744,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
       tool_name: "Bash",
       tool_input: { command: "ls" },
     });
-    runGroup(process.execPath, [join(tool, "loops/context.mjs"), "hook"], {
+    runGroup(process.execPath, [join(tool, "loops/sessions/context.mjs"), "hook"], {
       input,
       encoding: "utf8",
       env: bg,

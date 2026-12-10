@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../check-times.mjs";
-import { isFinal } from "../slice-handoff.mjs";
+import { isFinal } from "./slice-handoff.mjs";
 import { afterCheck, realFailures, RERUN_LINE, rerunHandoff } from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-temp.mjs";

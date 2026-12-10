@@ -277,7 +277,7 @@ describe("new.sh slice and slice-session.ts", () => {
   it("live exits 1 once the record has ended; a fresh start removes the old hand-off", () => {
     const handoff = handoffPath(main, "t", 2);
     expect(
-      run("node", [join(main, "loops/headless.mjs"), "stop", "slice-t-2"], {
+      run("node", [join(main, "loops/sessions/headless.mjs"), "stop", "slice-t-2"], {
         RISA_SESSIONS_DIR: join(loops, ".sessions"),
       }).status,
     ).toBe(0);

@@ -8,9 +8,9 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { runHook } from "./context.mjs";
+import { runHook } from "./sessions/context.mjs";
 import { gitInit } from "./git-init.mjs";
-import { backgroundOut, readHandoff, reportOf, subagentSlice } from "./slice-handoff.mjs";
+import { backgroundOut, readHandoff, reportOf, subagentSlice } from "./sessions/slice-handoff.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));

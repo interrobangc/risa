@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { installPlan, tagCommit } from "./install.mjs";
 import { relink } from "./link-check.mjs";
 import { keepAliveDecision } from "./dispatch/keep-alive.mjs";
-import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "./release-cycle.mjs";
+import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "./sessions/release-cycle.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { readRecord, writeRecord } from "./sessions/sessions.mjs";
 

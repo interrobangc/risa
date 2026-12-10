@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { runHook } from "./context.mjs";
-import { sessionPidFor } from "./heartbeat.mjs";
+import { runHook } from "./sessions/context.mjs";
+import { sessionPidFor } from "./sessions/heartbeat.mjs";
 import { runStatusLine } from "./usage.mjs";
 
 const PID = 99_999_998;

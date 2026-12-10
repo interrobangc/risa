@@ -448,7 +448,7 @@ describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {
     [11, { ppid: 10, args: "/usr/local/bin/claude --model opus" }],
     [20, { ppid: 1, args: "bash /x/loops/session.sh prd-b prd /x/.loops/b" }],
     [21, { ppid: 20, args: "claude" }],
-    [31, { ppid: 10, args: "node /x/loops/heartbeat.mjs" }],
+    [31, { ppid: 10, args: "node /x/loops/sessions/heartbeat.mjs" }],
   ]);
   // Every claude works in this project's checkout (/x), unless a test says otherwise.
   const facts = (over = {}) => ({

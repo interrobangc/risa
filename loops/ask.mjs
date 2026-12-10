@@ -158,7 +158,7 @@
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./sessions/headless.mjs";
 import {
   ARCHIVE_DAYS,
   AskError,
@@ -225,7 +225,7 @@ import {
   readRecord,
   readRecords,
 } from "./sessions/sessions.mjs";
-import { lastPrompt } from "./heartbeat.mjs";
+import { lastPrompt } from "./sessions/heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */

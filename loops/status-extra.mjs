@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "./asks.mjs";
-import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./sessions/context.mjs";
 import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import {
   codeHash,

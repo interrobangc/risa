@@ -107,7 +107,7 @@ describe("session.sh coordinator", () => {
     expect(r.status).toBe(0);
     expect(rec("coordinator")).toMatchObject({ kind: "coordinator", model: "opus" });
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
     expect(seen.RISA_SESSION_NAME).toBe("coordinator");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });

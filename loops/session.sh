@@ -547,7 +547,7 @@ unset CLAUDECODE CLAUDE_PID CLAUDE_EFFORT AI_AGENT TRACEPARENT \
 # A side in a tab (RISA-1926) carries no settings file of its own (no `hooks` line), but its
 # context watch, usage hooks and job result Stop hook (host.mjs sessionSettings) read these too.
 if [[ -n $hooks || $kind == side ]] && ! $headless; then
-  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/context.mjs
+  export RISA_SESSION_NAME=$name RISA_CONTEXT_HOOK=$bin/sessions/context.mjs
   # The `risa` on PATH, when it links to this release (RISA-1315): the hooks run the
   # release it links to then (context-link.sh), so a relink moves this session's hook.
   # A pin or a dev checkout `risa` doesn't link to keeps this release's.
@@ -639,7 +639,7 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}")
     kept=(model="$model" remote="$remote" reopened= handedOff= "$role_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/headless.mjs" "${launch[@]}" -- "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.mjs" "${launch[@]}" -- "$@") || exit 1
   start_step "headless launch"
   fields=()
   while IFS= read -r line; do [[ -z $line ]] || fields+=("$line"); done <<< "$printed"

@@ -558,7 +558,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // open-session.ts's lines (and so the dispatcher's reopens through open-session.sh).
     expect(read("sessions/open-session.ts")).toMatch(/new URL\("\.\.\/session\.sh"/);
     // The dispatcher's fresh starts: tick.ts's line is base.ts's sessionLine on session.sh.
-    expect(read("dispatch/tick.ts")).toMatch(/wrapper: join\(bin, "session\.sh"\)/);
+    expect(read("dispatch/tick.ts")).toMatch(/wrapper: releaseScript\(bin, "session\.sh"\)/);
     expect(read("dispatch/base.ts")).toMatch(/export function sessionLine/);
     // sessions/start-arms.ts: the backlog session and plan --open.
     const plan = read("sessions/start-arms.ts");

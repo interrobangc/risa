@@ -239,8 +239,14 @@ describe("the verdict", () => {
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
       [201, { ppid: 100, args: hook }],
-      [202, { ppid: 100, args: "sh /opt/risa/loops/context-link.sh /opt/risa/loops/context.mjs hook" }],
-      [203, { ppid: 100, args: "bash -c node /opt/risa/loops/context.mjs hook" }],
+      [
+        202,
+        {
+          ppid: 100,
+          args: "sh /opt/risa/loops/sessions/context-link.sh /opt/risa/loops/sessions/context.mjs hook",
+        },
+      ],
+      [203, { ppid: 100, args: "bash -c node /opt/risa/loops/sessions/context.mjs hook" }],
       [204, { ppid: 100, args: "bash -c sleep 30" }],
       [205, { ppid: 100, args: "/bin/zsh -c node my-context.mjs" }],
       [206, { ppid: 100, args: "node server.mjs" }],
@@ -251,7 +257,7 @@ describe("the verdict", () => {
   });
 
   it("counts no shell running the settings' ${RISA_CONTEXT_HOOK%/loops/*} command form as a background job", () => {
-    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
+    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
       [201, { ppid: 100, args: hook }],

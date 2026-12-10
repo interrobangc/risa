@@ -9,7 +9,7 @@ import { thisMachine } from "../store/live-backend.mjs";
 import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../landing/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
@@ -17,7 +17,7 @@ import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../host.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {

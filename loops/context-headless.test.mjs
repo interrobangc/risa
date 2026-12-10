@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
-const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
+const CONTEXT = new URL("./sessions/context.mjs", import.meta.url).pathname;
 // Past any pid the OS hands out, so no real process stands behind it.
 const PID = 99_999_998;
 const ID = "0f6c1d2e-headless-fixture";

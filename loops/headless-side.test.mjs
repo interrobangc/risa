@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
+import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
@@ -30,7 +30,7 @@ const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
     "loops/sessions/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
     "loops/is-main.mjs",
     "loops/sessions/captain.mjs",
@@ -67,7 +67,7 @@ const env = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "side-x-1",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
   RISA_JOB_ID: "x-1",
 };
@@ -91,7 +91,7 @@ describe("settingsFor a side", () => {
     expect(s.env).toMatchObject({
       RISA_JOB_ID: "x-1",
       RISA_SESSION_NAME: "side-x-1",
-      RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
       RISA_SESSION_PID: "",
     });
     // The base itself is left as it was.

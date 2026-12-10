@@ -260,7 +260,7 @@ slice_caller() {
   (cd "$main" && node "$bin/sessions/slice-session.ts" live "$t" "$n") >/dev/null 2>&1 || return 1
   node --input-type=module -e '
     const [bin, name, topic] = process.argv.slice(1);
-    const { sessionPidFor } = await import(`${bin}/heartbeat.mjs`);
+    const { sessionPidFor } = await import(`${bin}/sessions/heartbeat.mjs`);
     const { defaultDir, readRecord } = await import(`${bin}/sessions/sessions.mjs`);
     const record = readRecord(defaultDir(), name);
     const pid = sessionPidFor(process.env, record, { session_id: process.env.RISA_SESSION_ID ?? "" });

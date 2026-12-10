@@ -186,7 +186,7 @@ esac
 echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh session with $what${auto:+ (run-through)}."
 
 if [[ -n $headless ]]; then
-  node "$bin/headless.mjs" stop "$name" ||
+  node "$bin/sessions/headless.mjs" stop "$name" ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
   kill -TERM "$old" 2>/dev/null || true
