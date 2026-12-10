@@ -42,7 +42,7 @@ import {
 import { resumeDecision } from "./resume-decision.ts";
 import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
 import { stubHookConfig } from "../config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir, removeTemp } from "../test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
 const listing = (/** @type {string} */ dir) =>
@@ -214,7 +214,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     let sites = 0;
     for (const file of walk(join(ROOT, "loops"))) {
       const rel = relative(ROOT, file);
-      if (rel === "loops/test-loops-files.test.mjs" || rel in exceptions) continue;
+      if (rel === "loops/test-support/test-loops-files.test.mjs" || rel in exceptions) continue;
       for (const m of readFileSync(file, "utf8").matchAll(site)) {
         if (/backlog/i.test(m[1])) continue;
         sites++;

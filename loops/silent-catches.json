@@ -199,7 +199,7 @@
   "loops/store/hub.mjs": 1,
   "loops/store/live-backend.mjs": 4,
   "loops/store/status-trim.ts": 2,
-  "loops/test-db.mjs": 3,
+  "loops/test-support/test-db.mjs": 3,
   "loops/test-support/test-limits.mjs": 1,
   "loops/test-support/test-quarantine.mjs": 1,
   "loops/test-temp.mjs": 2,

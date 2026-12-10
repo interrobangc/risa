@@ -81,7 +81,7 @@
     "ship": "node release/ship.mjs ship",
     "shipSmoke": "node release/ship.mjs smoke",
     "shipNotify": "node release/ship.mjs notify",
-    "testDb": "node loops/test-db.mjs",
+    "testDb": "node loops/test-support/test-db.mjs",
     "docBudget": "node loops/docs-budget.mjs"
   },
   "testProjects": {

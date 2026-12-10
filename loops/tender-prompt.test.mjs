@@ -9,7 +9,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

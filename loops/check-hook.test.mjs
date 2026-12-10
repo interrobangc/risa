@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo as makeSampleRepo, sampleData } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 // The sample repo, with the backlog/ modules (and their loops/ ones) that

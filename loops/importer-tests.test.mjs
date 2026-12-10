@@ -41,19 +41,19 @@ describe("importerTests", () => {
 const FIXTURES = [
   {
     file: "loops/ls.test.mjs",
-    text: 'import { copyBacklog } from "./test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
+    text: 'import { copyBacklog } from "./test-support/test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
   },
   {
     file: "loops/landing/pin.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/landing/pin.mjs"] });\n',
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/landing/pin.mjs"] });\n',
   },
   {
     file: "loops/arms.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, ["loops/arms.ts"]);\n',
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, ["loops/arms.ts"]);\n',
   },
   {
     file: "loops/computed.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: [`loops/${name}.mjs`] });\ncopyLoops(dir, ROOTS);\n',
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, { roots: [`loops/${name}.mjs`] });\ncopyLoops(dir, ROOTS);\n',
   },
   { file: "loops/other.test.mjs", text: 'import { x } from "./x.mjs";\n' },
 ];

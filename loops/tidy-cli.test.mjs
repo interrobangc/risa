@@ -22,8 +22,8 @@ import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tid
 import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

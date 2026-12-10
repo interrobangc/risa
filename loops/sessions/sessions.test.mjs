@@ -57,9 +57,9 @@ const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
 );
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
-import { copyLoops } from "../test-loops-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */

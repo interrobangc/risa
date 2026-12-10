@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { queueLine } from "./queue.ts";
 import "../config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-temp.mjs";
 import { DEFAULT_NAMES, usage } from "../usage.ts";
 

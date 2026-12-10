@@ -14,8 +14,8 @@ import { createNotice } from "../notices.mjs";
 import { writeRecord } from "./sessions.mjs";
 import "../config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits

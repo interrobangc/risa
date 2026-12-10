@@ -15,8 +15,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE, git, installed, launches, nvmrc, runs } from "./test-support/arms-record.ts";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 
 /** @typedef {import("./test-support/arms-record.ts").Project} Project */
 /** @typedef {import("./test-support/arms-record.ts").Case} Case */

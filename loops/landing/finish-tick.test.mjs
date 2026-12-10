@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
 import { failedKey, finishPick } from "./finish.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";
 
 const act = (topic) => ({ kind: "act", topic, why: "idle", end: [`prd-${topic}`], rm: true });
