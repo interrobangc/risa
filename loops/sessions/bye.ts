@@ -436,7 +436,7 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
   let kind: string;
   let commits: number;
   try {
-    const { tailOf } = await import("../landed.mjs");
+    const { tailOf } = await import("../landing/landed.mjs");
     ({ kind, commits } = tailOf(main, branch, trunk, topic));
   } catch {
     commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);

@@ -18,7 +18,7 @@ import {
   swapGraceMs,
 } from "./drain-core.mjs";
 import { accountsOf, loadMachineConfig } from "../machine.mjs";
-import { listRecords as listLandings } from "../land-journal.mjs";
+import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../host.mjs";
 import { markStalled, readReadings, readUsage, staleMsOf } from "../usage.mjs";
