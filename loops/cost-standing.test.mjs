@@ -33,9 +33,9 @@ import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
-import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
+import { ROOT, copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
+import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });

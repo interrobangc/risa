@@ -26,7 +26,7 @@ import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixtur
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

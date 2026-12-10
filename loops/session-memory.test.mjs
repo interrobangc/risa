@@ -23,8 +23,8 @@ import { sync } from "../backlog/memory-copy.mjs";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

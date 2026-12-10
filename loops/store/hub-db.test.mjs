@@ -13,7 +13,7 @@ import {
   schemaOf,
   versionBelow,
 } from "./hub-db.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 // Nothing listens on port 1.

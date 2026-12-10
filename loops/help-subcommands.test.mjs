@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { BARE_WORD, commandUsage, usage } from "./usage.ts";
 

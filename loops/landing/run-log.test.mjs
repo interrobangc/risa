@@ -15,7 +15,7 @@ import {
   topicOfBranch,
 } from "./run-log.mjs";
 import "../config-fixture.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-temp.mjs";
 
 let root;

@@ -381,7 +381,7 @@ describe("the command line", () => {
 
 // A guard test reads files by listing them, so file-disjointness can't see it (RISA-1997).
 describe("a guard test crossing", () => {
-  const GUARD = "loops/test-loops-files.test.mjs";
+  const GUARD = "loops/test-support/test-loops-files.test.mjs";
 
   it("refuses when the branch changed the guard and dev brought a file it reads", () => {
     on("branch");

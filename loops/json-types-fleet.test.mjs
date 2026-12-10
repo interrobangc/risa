@@ -6,7 +6,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DIGEST_MAX_BYTES, digestOf, parseDigest } from "./fleet-digest.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 

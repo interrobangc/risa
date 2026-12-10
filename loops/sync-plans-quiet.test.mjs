@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 
 useLandRepo();
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });

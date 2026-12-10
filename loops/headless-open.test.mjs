@@ -22,8 +22,8 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
 import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

@@ -24,7 +24,7 @@ import {
   settleRequest,
   validName,
 } from "./session-requests.ts";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

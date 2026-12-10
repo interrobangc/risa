@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 // Imported, not run here: a change to arms.ts selects this test (vitest related).
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

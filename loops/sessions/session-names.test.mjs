@@ -25,7 +25,7 @@ import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
 import { recordVerdict } from "../skeptics.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

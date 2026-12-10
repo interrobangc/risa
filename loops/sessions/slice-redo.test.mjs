@@ -27,7 +27,7 @@ import {
 import { recordVerdict } from "../skeptics.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

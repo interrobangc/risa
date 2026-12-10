@@ -6,7 +6,7 @@ import { dirname, join, posix, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAP_PATH, mapProblems, moduleFiles } from "./context-map.mjs";
 import { crossImports } from "./checks/context-report.ts";
-import { ROOT, reachable } from "./test-backlog-files.mjs";
+import { ROOT, reachable } from "./test-support/test-backlog-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** A git repo holding FILES (path to text), untracked. @param {Record<string, string>} files */

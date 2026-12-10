@@ -18,8 +18,8 @@ import {
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
