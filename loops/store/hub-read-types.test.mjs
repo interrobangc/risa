@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createReader } from "../../types/hub-read.mjs";
 import { migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
-import { publishFacts } from "../state-facts.mjs";
+import { publishFacts } from "../fleet/state-facts.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 
 const HUB_READ_TYPES = new URL("../../types/hub-read.d.mts", import.meta.url).pathname;

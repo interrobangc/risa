@@ -26,7 +26,7 @@ import {
 import { markerText } from "./live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
-import { publishFacts } from "../state-facts.mjs";
+import { publishFacts } from "../fleet/state-facts.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { FACTS_SCHEMA, listFacts } from "./state-facts.mjs";
+import { FACTS_SCHEMA, listFacts } from "./fleet/state-facts.ts";
 import {
   BACKOFF_MAX_SEC,
   LOCK_FILE,

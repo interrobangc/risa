@@ -42,7 +42,7 @@
 // - keys.replace({ machine, publicKey }): sets MACHINE's key; { replaced: the old key | null }.
 //   read, drop, sent and keys.* answer HubOld on a hub below the messages-protocol migration,
 //   as does sync with IMPORTED.
-// - facts.publish, facts.list: the machines' facts (loops/state-facts.mjs publishFacts,
+// - facts.publish, facts.list: the machines' facts (loops/fleet/state-facts.ts publishFacts,
 //   listFacts).
 // - notes.add({ project, text }): files one coordinator note (agent-roles: loops/sessions/coordinator.mjs)
 //   and returns its id; refuses an empty text or one over NOTE_MAX characters.
@@ -158,7 +158,7 @@ import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet-c
 import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
-import { listFacts, publishFacts } from "../state-facts.mjs";
+import { listFacts, publishFacts } from "../fleet/state-facts.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;

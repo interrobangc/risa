@@ -1,5 +1,5 @@
 // `risa db state` (state-tender): the fleet's machines, sessions and accounts from the hub's
-// facts (facts.list rows, loops/state-facts.mjs), and what is wrong with them. Pure.
+// facts (facts.list rows, loops/fleet/state-facts.ts), and what is wrong with them. Pure.
 //
 // - stateView(rows, now): { machines, logins, problems }.
 //   - machines, by name: { name, tender, sessions, accounts }; `tender` is the tender fact
