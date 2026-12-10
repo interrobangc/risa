@@ -123,7 +123,9 @@
 # rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
-# (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
+# (--by-user). A `no` refuses with its why. A project with no CI workflow (no
+# .github/workflows/*.yml on the trunk or the tip) has no CI gate to force: it lands
+# with no tier, no --force and no skeptic, and says so (RISA-3192). On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
 # (GitHub, the fetch of origin/dev, the notice board). Codex out of credits takes
 # no land skeptic: --no-review then lands on the code skeptic's go for the tip, as a topic
@@ -970,7 +972,24 @@ if [[ -z $resume ]]; then
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence
-  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
+  # no_ci_workflow → whether the project has no CI workflow (RISA-3192): no .yml or
+  # .yaml under .github/workflows/ on the trunk nor on the branch's tip. A tree that
+  # can't be read is a workflow (fail closed).
+  no_ci_workflow() {
+    local ref files
+    for ref in "$drift_ref" "$branch"; do
+      files=$(git -C "$main" ls-tree -r --name-only "$ref" -- .github/workflows/ 2> /dev/null) || return 1
+      ! grep -qE '\.ya?ml$' <<< "$files" || return 1
+    done
+  }
+  # A project with no CI workflow has no CI gate to pass: it lands with no CI tier,
+  # needing neither --force nor a skeptic for it, and the report says so.
+  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]] && no_ci_workflow; then
+    [[ -z $tier ]] || echo "--tier $tier dropped: the project has no CI workflow"
+    tier="" why=""
+    checkline="none needed (the project has no CI workflow)"
+    echo "check: $checkline"
+  elif [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
     proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || {
       refuse_cause=tier
       die "unknown tier $tier (none, static, unit, integration, components, full)"

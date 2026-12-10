@@ -399,6 +399,8 @@ function buildTemplate(dir) {
     {
       "web/a.ts": "1",
       "README.md": "r",
+      // A CI workflow, so the CI gate runs: a project with none lands without one (RISA-3192).
+      ".github/workflows/ci.yml": "name: CI\n",
       "backlog/backlog.mjs": BACKLOG(items),
     },
     "base",
