@@ -1,4 +1,4 @@
-// What land.sh's CI gate tests share (land-gate.test.mjs, land-gate-brake.test.mjs): the
+// What landing/land.sh's CI gate tests share (land-gate.test.mjs, land-gate-brake.test.mjs): the
 // prepared repo's start, the stub verdicts and the landing call. The throwaway repo
 // itself is land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
@@ -55,7 +55,7 @@ export function gateHelpers(getTip) {
     return spawnSync(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t",

@@ -17,7 +17,7 @@
 //     --json`, since list drops an archived topic from an `after`) and prints `checkpoint due: <row> (follows <after>)` per due row;
 //     nothing when none is due. Exit 2 when the registry can't be read.
 //
-// land.sh's mark_topic_done runs it with --followed when it marks a topic done, and
+// landing/land.sh's mark_topic_done runs it with --followed when it marks a topic done, and
 // messages its lines to the backlog session; catch-up runs it bare for any missed.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

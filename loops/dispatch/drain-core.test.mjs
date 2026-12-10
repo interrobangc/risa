@@ -341,7 +341,7 @@ describe("the allowance (dispatch --allow): one topic past the drain line", () =
 describe("a session in a landing", () => {
   const table = (rows) => new Map(rows.map(([pid, ppid, args]) => [pid, { ppid, args }]));
 
-  it("is one with land.sh, or `prd land`, among its descendants", () => {
+  it("is one with landing/land.sh, or `prd land`, among its descendants", () => {
     expect(isLanding("bash /repo/loops/land.sh prd/x -m done")).toBe(true);
     expect(isLanding("land.sh prd/x")).toBe(true);
     expect(isLanding("bash /repo/loops/prd.sh land prd/x")).toBe(true);

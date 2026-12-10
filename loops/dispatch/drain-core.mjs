@@ -44,7 +44,7 @@
 // (slice-<topic>-<n>) is held and ended as one, its expected account its prd-<topic>'s;
 // backlog, inbox, side and hand-opened ones on the old account are named in one report per
 // swap, never ended.
-// landingUnder (pure): whether a session runs a landing (land.sh, or a landing journal's pid,
+// landingUnder (pure): whether a session runs a landing (landing/land.sh, or a landing journal's pid,
 // among its descendants).
 //
 //   node drain-core.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
@@ -461,7 +461,7 @@ export function stalledSessions(readings, now) {
 export const probeAllowed = (/** @type {Drain} */ d) => d.state !== "limited";
 
 /**
- * Whether a session runs a landing: a land.sh (or the land command) process, or a landing journal's
+ * Whether a session runs a landing: a landing/land.sh (or the land command) process, or a landing journal's
  * live pid, among PID's descendants. Pure.
  * @param {number} pid
  * @param {Map<number, { ppid: number, args: string }>} table
@@ -483,7 +483,7 @@ export function landingUnder(pid, table, journalPids = new Set()) {
   return false;
 }
 
-/** A ps command line that runs a landing: land.sh (as a script), or the land command. */
+/** A ps command line that runs a landing: landing/land.sh (as a script), or the land command. */
 export function isLanding(/** @type {string} */ args) {
   const [first = "", second = ""] = args.trim().split(/\s+/);
   const base = (/** @type {string} */ w) => w.slice(w.lastIndexOf("/") + 1);

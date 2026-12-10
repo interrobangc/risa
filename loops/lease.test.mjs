@@ -671,7 +671,7 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
   });
 
   it("is marked by land's typecheck and by check on a prd/ or hotfix/ branch, not passed to the command", () => {
-    expect(readFileSync(new URL("./land.sh", import.meta.url), "utf8")).toMatch(
+    expect(readFileSync(new URL("./landing/land.sh", import.meta.url), "utf8")).toMatch(
       new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/lease\\.sh" run check`),
     );
     const check = readFileSync(CHECK_TS, "utf8");

@@ -45,7 +45,7 @@ const adds = () =>
         .map((l) => JSON.parse(l))
     : [];
 const run = (extra, ...args) =>
-  runGroup("bash", ["loops/land.sh", ...args], {
+  runGroup("bash", ["loops/landing/land.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, ADD_LOG: addLog(), ...extra },

@@ -308,7 +308,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const made = shown(join(LOOPS_DIR, "new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }
-  // Who started it (RISA-1562), in its session record, which its prompt and land.sh read: a
+  // Who started it (RISA-1562), in its session record, which its prompt and landing/land.sh read: a
   // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
   // start records user from a terminal the user drives, agent otherwise, and a rerun keeps it.
   if (!by && sessions(["get", session, "by"]).out === "")

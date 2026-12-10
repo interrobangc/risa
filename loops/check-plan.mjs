@@ -631,7 +631,7 @@ export function scriptTests(
 /**
  * A slice check's script tests under its cap (RISA-1802): a slice whose Check field
  * names its own test files has its change's test there, so past CAP tests running the
- * changed scripts (34 for loops/land.sh, 6 to 8 minutes of unit step against a 6-minute
+ * changed scripts (34 for loops/landing/land.sh, 6 to 8 minutes of unit step against a 6-minute
  * cutoff) it keeps only the guard tests among PICKED, `capped` saying how many runners
  * it dropped (0 when it kept them all), and leaves them to the wave's CI run and the
  * landing's gate. The guard tests stay: cheap, and the folder rules a script change breaks.
@@ -731,7 +731,7 @@ const DATA_CALL = /^(expect|each|to[A-Z]\w*|describe|it|test)$/;
 
 /**
  * Whether a test runs SCRIPT (RISA-1440), not just mentions it: its file is named for the
- * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/land.sh), or its text
+ * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/landing/land.sh), or its text
  * sources it (`source loops/lib.sh`), or has a string ending in its path (`"lib.sh"`,
  * `"./prd.sh"`, `"bin/risa"`) as an argument of a spawn, exec, join, URL, run or copy
  * call, or among a fixture's file list (an array of two or more file names, not inside an

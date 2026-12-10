@@ -641,8 +641,8 @@ describe("the slice check's direct importers past its cap (RISA-2416)", () => {
   });
 });
 
-// RISA-1802: a slice whose Check field names its files ran, for one loops/land.sh
-// change, its Check file and the 34 tests running land.sh: 6 to 8 minutes of unit step
+// RISA-1802: a slice whose Check field names its files ran, for one loops/landing/land.sh
+// change, its Check file and the 34 tests running landing/land.sh: 6 to 8 minutes of unit step
 // against the quick check's 6-minute cutoff. Past the script cap those wait for CI.
 describe("capScriptTests: a slice quick check's script tests under its cap (RISA-1802)", () => {
   const LAND = [

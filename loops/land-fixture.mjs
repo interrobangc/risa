@@ -1,4 +1,4 @@
-// The throwaway repo land.sh's tests share (land*.test.mjs): these scripts
+// The throwaway repo landing/land.sh's tests share (land*.test.mjs): these scripts
 // copied in, a bare origin, a stubbed `gh` and backlog; the RISA_PR_THROWAWAY
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
@@ -43,7 +43,7 @@ export const commit = (files, msg) => {
   return git("rev-parse", "HEAD");
 };
 
-// A `gh` that answers the three calls land.sh makes; the PR's head is $PR_HEAD
+// A `gh` that answers the three calls landing/land.sh makes; the PR's head is $PR_HEAD
 // (with $PR_HEAD_REMOTE set, origin's prd/throwaway-x, so a push moves it; and with
 // $PR_HEAD_LAG naming a file that holds n, the next n reads after origin's copy moves
 // off $PR_HEAD still answer $PR_HEAD, as GitHub lags a push) and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
@@ -173,7 +173,7 @@ export const landWith = (extra, ...args) => {
   };
   if (env.RISA_HUB_URL?.startsWith("pglite:") && !env.RISA_LAND_QUEUE_FILE)
     env.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
-  return spawnSync("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+  return spawnSync("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
     cwd: repo,
     encoding: "utf8",
     env,
@@ -279,7 +279,7 @@ const packObjects = (dir) => execFileSync("git", ["-C", dir, "repack", "-adq"], 
 // and bin/risa, the launcher land's drift sync runs.
 const TEMPLATE_DIRS = ["loops", "ci", "db"];
 const TEMPLATE_FILES = ["bin/risa"];
-// land.sh runs loops/landing/landings.ts too (a store topic's landing report).
+// landing/land.sh runs loops/landing/landings.ts too (a store topic's landing report).
 const TEMPLATE_ROOTS = [...ENTRY_POINTS, "loops/landing/landings.ts"];
 const TEMPLATE_BACKLOG = backlogFiles({ roots: TEMPLATE_ROOTS }).filter((f) => f !== "backlog.mjs");
 const copied = (src) => !src.endsWith(".test.mjs");

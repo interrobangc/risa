@@ -257,8 +257,8 @@ const fileStem = (f) => f.replace(/\.[^./]*$/, "");
 
 /**
  * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
- * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/land.test.mjs for
- * loops/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
+ * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/landing/land.test.mjs for
+ * loops/landing/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
  * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
  * @param {string[]} changed @param {string[]} tests @param {number} bound
  * @param {Record<string, number>} seconds

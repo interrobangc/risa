@@ -55,7 +55,15 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     branch({ "web/b.ts": "2" });
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t (B-1)"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "--local",
+        "--force",
+        "--by-user",
+        "-m",
+        "feat(throwaway-x): t (B-1)",
+      ],
       { cwd: repo, encoding: "utf8" },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -74,7 +82,7 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     const r = spawnSync(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t (B-1)",
@@ -108,7 +116,15 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     branch({ "web/b.ts": "2" });
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t (B-1)"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "--local",
+        "--force",
+        "--by-user",
+        "-m",
+        "feat(throwaway-x): t (B-1)",
+      ],
       { cwd: repo, encoding: "utf8" },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);

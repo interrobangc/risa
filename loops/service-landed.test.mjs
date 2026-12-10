@@ -141,7 +141,7 @@ describe("request", () => {
   });
 
   it("run in a hotfix worktree whose config predates the service, still restarts it from the main checkout's", async () => {
-    // RISA-2019: land.sh exports the worktree's config as a found RISA_CONFIG; the
+    // RISA-2019: landing/land.sh exports the worktree's config as a found RISA_CONFIG; the
     // service was declared on the trunk after the hotfix branched.
     const worktree = join(root, "hotfix");
     mkdirSync(worktree);

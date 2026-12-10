@@ -1,4 +1,4 @@
-// land.sh on an unsynced tip, its syncs: land's own and prd.sh sync's (test-support/land-unsynced-fixture.mjs);
+// landing/land.sh on an unsynced tip, its syncs: land's own and prd.sh sync's (test-support/land-unsynced-fixture.mjs);
 // syncing instead of refusing is land-unsynced-sync-instead's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import {
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   it("syncs over a shared file, and leaves a merge that conflicts to finish", () => {
     started({ "web/a.ts": "mine", [OWN]: "own" });
     toDev({ "web/a.ts": "theirs" });
@@ -73,7 +73,7 @@ exec ${JSON.stringify(realGit)} "$@"
       const take = `mkdir -p ${JSON.stringify(join(lock, ".."))}; git -C ${other} push -q origin dev; touch ${JSON.stringify(lock)}`;
       return runGroup(
         "bash",
-        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
         {
           cwd: repo,
           encoding: "utf8",
@@ -254,7 +254,7 @@ exec ${JSON.stringify(realGit)} "$@"
 // (the trunk's files are none of the branch's): the trunk may have fixed the failure,
 // so land syncs once and the gate tests the synced tip. A stub around gh-ci.mjs moves
 // origin/dev when the gate downloads one of the runs named in $GH_MOVE_ON.
-describe("land.sh on a red gate over an unsynced tip", () => {
+describe("landing/land.sh on a red gate over an unsynced tip", () => {
   const TEST = "web/x.test.ts";
   const red = (tip = "", runId = "11") => ({
     version: 1,
@@ -309,7 +309,15 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
   const land = (extra = {}, ...args) =>
     runGroup(
       "bash",
-      ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user", ...args],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "-m",
+        "docs(throwaway-x): t",
+        "--no-review",
+        "--by-user",
+        ...args,
+      ],
       {
         cwd: repo,
         encoding: "utf8",

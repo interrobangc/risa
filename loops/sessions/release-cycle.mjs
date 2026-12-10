@@ -9,7 +9,7 @@
 // `risa end tender; risa open tender --background` does by hand.
 //
 // Never a session opened by hand (its record not managed), one with no recorded release
-// (started before it was recorded), or a coordinator with a landing under way (a land.sh
+// (started before it was recorded), or a coordinator with a landing under way (a landing/land.sh
 // process or a landing journal's pid under it, dispatch/drain-core.mjs landingUnder): that one is left,
 // and its line says why; a later tick cycles it once the landing is done. A prompt that
 // renders the same has its record's release moved up to the target's, so it isn't
