@@ -1,5 +1,5 @@
 // The route table and its lookup (RISA-1902): the table held to this checkout's
-// loops/prd.sh, bin/risa and loops/commands/launch.ts, read as text (every case label has
+// bin/risa and loops/commands/launch.ts, read as text (every case label has
 // an entry, and the exceptions bin/risa and the launch decide are named and are their only
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
@@ -29,7 +29,6 @@ import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const PRD = readFileSync(join(ROOT, "loops/prd.sh"), "utf8");
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
 const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
@@ -43,21 +42,6 @@ const EXCEPTIONS = [
   { word: "--root", args: "", why: "prints the folder the pin resolved" },
   { word: "db", args: "migrate --db <url>", why: "a project CI's test hub database, no machine config" },
 ];
-
-const PRD_LINES = PRD.split("\n");
-/** Where prd.sh's command case opens (the last `case $cmd in`); -1 if no line is that. */
-const CASE_START = PRD_LINES.findLastIndex((l) => l === "case $cmd in");
-
-/** prd.sh's command case: its top-level labels. */
-function caseLabels() {
-  const labels = [];
-  for (const line of PRD_LINES.slice(CASE_START + 1)) {
-    if (line === "esac") break;
-    const m = /^ {2}([^\s#*(][^)]*)\)/.exec(line);
-    if (m) labels.push(...m[1].split("|").map((w) => w.trim()));
-  }
-  return labels;
-}
 
 /**
  * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>`
@@ -87,15 +71,10 @@ function usageWords() {
 }
 
 describe("the route table", () => {
-  it("covers prd.sh's case and bin/risa's chain, and names its exceptions", () => {
+  it("covers bin/risa's chain, and names its exceptions", () => {
     const problems = [];
-    const labels = caseLabels();
     const chain = chainWords();
-    // Not found, caseLabels would read the whole file.
-    expect(CASE_START).not.toBe(-1);
     expect(chain.map((c) => c.word)).toContain("install");
-    for (const w of labels)
-      if (!findRoute(w)) problems.push(`routes: no entry for prd.sh's "${w}" (add it to loops/routes.ts)`);
     for (const { word, args } of chain) {
       const exception = EXCEPTIONS.find((e) => e.word === word && !e.args === !args);
       if (exception) continue;
@@ -116,22 +95,6 @@ describe("the route table", () => {
           `routes: exception "${e.word} ${e.args}" is gone from bin/risa (drop it from EXCEPTIONS)`,
         );
     for (const r of routes) {
-      if (r.kind === "bash" && !labels.includes(r.name))
-        problems.push(
-          `routes: ${r.name} is bash but prd.sh has no arm for it (add the arm, or change its kind)`,
-        );
-      if (r.kind === "pass" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is pass but prd.sh still has an arm for it (remove the arm: the table starts it)`,
-        );
-      if (r.kind === "front" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is front but prd.sh still has an arm for it (remove the arm: bin/risa starts it from the table)`,
-        );
-      if (r.kind === "ts" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is ts but prd.sh still has an arm for it (remove the arm: the front door calls its function)`,
-        );
       if (r.kind === "ts" && !commands.has(r.name))
         problems.push(
           `routes: ${r.name} is ts but loops/commands.ts has no function for it (add it to the map)`,
