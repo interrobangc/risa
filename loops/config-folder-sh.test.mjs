@@ -1,6 +1,6 @@
 // The bash callers find a repo's config in either form (RISA-796): bin/risa's backlog
 // route (backlog-config.sh: the main checkout's config, from the main checkout and a
-// worktree), rm.sh's re-point of a config inside the worktree it removes to the main
+// worktree), commands/rm.sh's re-point of a config inside the worktree it removes to the main
 // checkout's, and lib.sh's stack_hook from the repo root when the config is in no
 // checkout. On a sample repo in the .risa folder form and one in the risa.json form;
 // every machine config here is a temp file, none the machine's.
@@ -21,7 +21,7 @@ const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...env } = proces
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
-// A standing topic's row with hot files (rm.sh clears them), and items with these titles.
+// A standing topic's row with hot files (commands/rm.sh clears them), and items with these titles.
 const backlogText = (/** @type {string[]} */ ...titles) =>
   `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`fixes-x\` | standing | — | \`web/\` | a fixes wave |\n\n## Items\n\n${titles
     .map((t, i) => `### SAM-${i + 1} · bug · ${t}\n\n- status: triaged\n`)
@@ -63,9 +63,9 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   });
 
   // With no machine config, the backlog step after the removal (the repo's own copy of
-  // the tool: makeRepo's loops/, and backlog/ beside it) takes RISA_CONFIG as rm.sh
+  // the tool: makeRepo's loops/, and backlog/ beside it) takes RISA_CONFIG as commands/rm.sh
   // left it: the hot files clear only when it names the main checkout's config.
-  it("rm.sh re-points a config inside the worktree it removes to the main checkout's", () => {
+  it("commands/rm.sh re-points a config inside the worktree it removes to the main checkout's", () => {
     const repo = mkdtempSync(join(tmp, "rm-"));
     makeRepo(repo, { folder, files: files("First") });
     cpSync(join(HERE, "../backlog"), join(repo, "backlog"), {
@@ -82,7 +82,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
       GIT_COMMITTER_NAME: "t",
       GIT_COMMITTER_EMAIL: "t@t",
     };
-    const r = run("bash", [join(repo, "loops/rm.sh"), "fixes-x"], {
+    const r = run("bash", [join(repo, "loops/commands/rm.sh"), "fixes-x"], {
       cwd: repo,
       env: {
         ...env,

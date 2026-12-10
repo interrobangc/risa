@@ -231,16 +231,16 @@ describe("commands/new.sh slice", () => {
     expect(calls()).not.toMatch(/^stack up t-5/m);
     expect(stack(dir)).toBeNull();
     expect(leases()).toEqual(before);
-    ok("rm.sh", ["t-5"]);
+    ok("commands/rm.sh", ["t-5"]);
   });
 
   it("treats missing fields as no stack, and honours --stack", () => {
     ok("commands/new.sh", ["slice", "t", "4"]);
     expect(stack(join(loops, "t-4"))).toBeNull();
-    ok("rm.sh", ["t-4"]);
+    ok("commands/rm.sh", ["t-4"]);
     ok("commands/new.sh", ["--stack", "slice", "t", "4"]);
     expect(stack(join(loops, "t-4"))).toMatch(/sample-loop2/);
-    ok("rm.sh", ["t-4"]);
+    ok("commands/rm.sh", ["t-4"]);
     expect(leases()).toEqual(["1"]);
   });
 });
@@ -275,7 +275,8 @@ describe("commands/new.sh by a relative path, as pnpm prd runs it", () => {
       expect(stack(sdir)).toMatch(/^slot=\d+$/m);
       expect(leases().length).toBe(before + 1);
     } finally {
-      for (const n of ["hotfix-old", "hotfix-old-stack"]) if (existsSync(join(loops, n))) ok("rm.sh", [n]);
+      for (const n of ["hotfix-old", "hotfix-old-stack"])
+        if (existsSync(join(loops, n))) ok("commands/rm.sh", [n]);
       for (const b of ["hotfix/old", "hotfix/old-stack"])
         if (git(main, "branch", "--list", b)) git(main, "branch", "-q", "-D", b);
     }
@@ -287,7 +288,7 @@ describe("the run log", () => {
     const runLog = join(root, "run-log.jsonl");
     const opts = { env: { RISA_RUN_LOG: runLog } };
     ok("commands/new.sh", ["slice", "t", "6"], opts);
-    ok("rm.sh", ["t-6"], opts);
+    ok("commands/rm.sh", ["t-6"], opts);
     const events = read(runLog)
       .split("\n")
       .filter(Boolean)
@@ -376,7 +377,7 @@ describe("rm.sh", () => {
   it("takes down its stack and drops its test database through the hooks", () => {
     ok("commands/new.sh", ["--stack", "slice", "t", "5"]);
     rmSync(log, { force: true });
-    ok("rm.sh", ["t-5"]);
+    ok("commands/rm.sh", ["t-5"]);
     expect(calls()).toMatch(/^stack down t-5\ntest-db drop t-5$/m);
     expect(existsSync(join(loops, "t-5"))).toBe(false);
     expect(leases()).toEqual(["1"]);
@@ -384,11 +385,11 @@ describe("rm.sh", () => {
 
   it("keeps the worktree when its stack down hook fails", () => {
     ok("commands/new.sh", ["slice", "t", "5"]);
-    const r = sh("rm.sh", ["t-5"], { env: { SAMPLE_STACK_FAIL: "down:t-5" } });
+    const r = sh("commands/rm.sh", ["t-5"], { env: { SAMPLE_STACK_FAIL: "down:t-5" } });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/couldn't take down t-5's stack; the worktree stays/);
     expect(existsSync(join(loops, "t-5"))).toBe(true);
-    ok("rm.sh", ["t-5"]);
+    ok("commands/rm.sh", ["t-5"]);
   });
 
   it("removes the worktree's session record and leaves the others", () => {
@@ -396,7 +397,7 @@ describe("rm.sh", () => {
     const sessions = join(loops, ".sessions");
     mkdirSync(sessions, { recursive: true });
     for (const n of ["plan-r", "prd-other"]) writeFileSync(join(sessions, `${n}.json`), '{"pid":1}\n');
-    ok("rm.sh", ["plan-r"]);
+    ok("commands/rm.sh", ["plan-r"]);
     expect(existsSync(join(sessions, "plan-r.json"))).toBe(false);
     expect(existsSync(join(sessions, "prd-other.json"))).toBe(true);
   });
@@ -411,7 +412,7 @@ describe("rm.sh", () => {
       // The worktree's own committed copy of the sample config.
       const own = join(loops, name, "risa.json");
       expect(existsSync(own)).toBe(true);
-      const r = sh("rm.sh", [name], {
+      const r = sh("commands/rm.sh", [name], {
         env: { RISA_CONFIG: own, RISA_CONFIG_FOUND: own, RISA_RUN_LOG: runLog },
       });
       expect(`${r.stdout}${r.stderr}`).not.toMatch(/no project config/);
@@ -435,7 +436,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
       expect(made.stderr).not.toMatch(/stackless env failed|no value for hooks/);
       expect(made.status).toBe(0);
       expect(existsSync(join(loops, "t-6"))).toBe(true);
-      const removed = sh("rm.sh", ["t-6"], { env: { RISA_CONFIG: config } });
+      const removed = sh("commands/rm.sh", ["t-6"], { env: { RISA_CONFIG: config } });
       expect(removed.stderr).not.toMatch(/couldn't take down|no value for hooks/);
       expect(removed.status).toBe(0);
       expect(existsSync(join(loops, "t-6"))).toBe(false);
@@ -481,7 +482,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
       const holders = leases().map((s) => read(join(loops, ".slots", s, "name")).trim());
       expect(holders).not.toContain("nostack");
       expect(calls()).not.toMatch(/^(stack|test-db) /m);
-      expect(sh("rm.sh", ["nostack"], { env: { RISA_CONFIG: config } }).status).toBe(0);
+      expect(sh("commands/rm.sh", ["nostack"], { env: { RISA_CONFIG: config } }).status).toBe(0);
     } finally {
       rmSync(config, { force: true });
     }
@@ -509,7 +510,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
         expect([r.status, r.stdout, r.stderr]).toEqual([0, "", "t-7: no stack hooks in the config\n"]);
       }
       expect(calls()).toBe(before);
-      expect(sh("rm.sh", ["t-7"], opts).status).toBe(0);
+      expect(sh("commands/rm.sh", ["t-7"], opts).status).toBe(0);
     } finally {
       rmSync(config, { force: true });
     }
@@ -533,7 +534,7 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
           STUB_CWD: cwd,
           STUB_RECORD: record ?? "",
           SESSIONS_MJS: join(main, "loops/sessions/sessions.mjs"),
-          RM_SH: join(main, "loops/rm.sh"),
+          RM_SH: join(main, "loops/commands/rm.sh"),
         },
       });
       child.on("close", (_code, signal) => {
@@ -546,7 +547,7 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
     if (!existsSync(join(loops, "u"))) ok("commands/new.sh", ["--no-stack", "prd", "u"]);
   });
   afterAll(() => {
-    if (existsSync(join(loops, "u"))) ok("rm.sh", ["u"]);
+    if (existsSync(join(loops, "u"))) ok("commands/rm.sh", ["u"]);
   });
 
   it("ends its own orchestrator's session once the worktree is gone", async () => {
@@ -730,7 +731,7 @@ describe("a slice's place in its wave", () => {
     writeFileSync(join(dir, "six.txt"), "2\n");
     git(dir, "commit", "-q", "-am", "fix(t): six");
     expect(state(dir, "1")).toBe("fixing");
-    ok("rm.sh", ["t-6", "--force"]);
+    ok("commands/rm.sh", ["t-6", "--force"]);
   });
 
   it("a hand-off's read takes its stack down, quiet with none, and stack up takes it again for a fix (RISA-3108)", () => {
@@ -756,7 +757,7 @@ describe("a slice's place in its wave", () => {
     expect(calls()).not.toMatch(/^stack down/m);
     expect(ok("commands/stack.sh", ["up"], { cwd: dir })).toMatch(/Stack up for t-7/);
     ok("commands/stack.sh", ["down"], { cwd: dir });
-    ok("rm.sh", ["t-7", "--force"]);
+    ok("commands/rm.sh", ["t-7", "--force"]);
   });
 });
 
@@ -827,6 +828,6 @@ describe("serve and the browser checks on a stack whose migrations trail (RISA-1
       expect(served()).toEqual(["serve t-8", "serve t-8 --built --fresh"]);
       expect(calls().includes("migrations-behind")).toBe(config === configs.hook);
     }
-    ok("rm.sh", ["t-8", "--force"]);
+    ok("commands/rm.sh", ["t-8", "--force"]);
   });
 });

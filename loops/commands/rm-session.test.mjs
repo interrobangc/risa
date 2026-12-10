@@ -4,8 +4,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   git,
   plan,
@@ -17,7 +17,7 @@ import {
   backlog,
   env,
   useRotateRepo,
-} from "./test-support/rotate-fixture.mjs";
+} from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -68,7 +68,13 @@ echo "rm $?" >> "$STUB_STATE/log"
     runGroup("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
       cwd: join(loops, topic),
       encoding: "utf8",
-      env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/rm.sh"), RM_NAME: topic, RM_ARGS: args },
+      env: {
+        ...env,
+        RISA_CLAUDE_BIN: stub,
+        RM_SH: join(main, "loops/commands/rm.sh"),
+        RM_NAME: topic,
+        RM_ARGS: args,
+      },
     });
     const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
     return { log: read("log"), stdout: read("rm.out"), stderr: read("rm.err") };
@@ -138,7 +144,7 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     writeFileSync(bin, STOP_STUB);
     chmodSync(bin, 0o755);
     const calls = join(dir, "calls");
-    const r = runGroup("bash", [join(main, "loops/rm.sh"), `w-${n}`], {
+    const r = runGroup("bash", [join(main, "loops/commands/rm.sh"), `w-${n}`], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, RISA_CLAUDE_BIN: bin, STOP_CALLS: calls, ...extra },

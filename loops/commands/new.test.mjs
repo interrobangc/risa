@@ -913,7 +913,7 @@ Which PRDs exist.
     const skeptic = () => join(root, "skeptic");
     const own = () => ({ RISA_SKEPTIC_DIR: skeptic(), RISA_HUB_URL: "" });
     const rmSh = (name) => {
-      const r = spawnSync("bash", [join(main, "loops/rm.sh"), name], {
+      const r = spawnSync("bash", [join(main, "loops/commands/rm.sh"), name], {
         cwd: main,
         env: { ...env, ...own() },
         encoding: "utf8",

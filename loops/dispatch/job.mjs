@@ -63,7 +63,7 @@
 //   risa job watch --stop-for <session>    stops each live wait that tells SESSION (`prd-<topic>`,
 //                                          `plan-<topic>`, `backlog`); prints its line per wait
 //   risa job watch --stop-from <worktree>  stops each live wait declared in WORKTREE (its
-//                                          record's `checkout`, exactly); rm.sh runs both
+//                                          record's `checkout`, exactly); commands/rm.sh runs both
 //   risa job tick [--drain <state>] [--dry-run]
 //                                          (job-tick.mjs) re-arms a waiting job whose runner is
 //                                          gone and a lost --rearm one, reports a lost one (a
