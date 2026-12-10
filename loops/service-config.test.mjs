@@ -14,7 +14,7 @@ import {
   servicesPath,
   worktreeName,
 } from "./service-config.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const MAIN = "/tmp/fictional/main";
 const SERVE = "https:443 -> http://127.0.0.1:5175";

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { describe, expect, it } from "vitest";
 

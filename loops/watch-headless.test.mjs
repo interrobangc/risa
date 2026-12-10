@@ -10,7 +10,7 @@ import { toolCmd } from "./config.mjs";
 import { gitInit } from "./test-support/git-init.mjs";
 import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./workers.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");

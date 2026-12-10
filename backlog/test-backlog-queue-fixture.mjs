@@ -31,7 +31,7 @@ import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { queueDir } from "./backlog-queue.mjs";
 import { toRows } from "./backlog-rows.mjs";

@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ROOT, backlogFiles, copyBacklog, relativeImports } from "./test-backlog-files.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 /** Writes FILES (path from DIR: source) under DIR. */
 const tree = (/** @type {string} */ dir, /** @type {Record<string, string>} */ files) => {

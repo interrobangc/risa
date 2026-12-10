@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activityOf } from "./activity.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   applyHeartbeat,

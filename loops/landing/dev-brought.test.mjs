@@ -17,7 +17,7 @@ import { checkPlanFor } from "../check-plan.mjs";
 import { loadConfig } from "../config.mjs";
 import { devBrought as brought } from "./dev-brought.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 // The sample, with CI's two lists named.

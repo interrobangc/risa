@@ -24,7 +24,7 @@ import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

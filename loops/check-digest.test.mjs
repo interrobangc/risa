@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LIMITS, digest } from "./check-digest.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOG = "/work/.loops/.check-last.log";

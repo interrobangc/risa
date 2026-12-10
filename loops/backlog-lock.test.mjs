@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;

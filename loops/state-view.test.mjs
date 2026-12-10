@@ -8,7 +8,7 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db
 import { OPS } from "./store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.mjs";
 import { renderState, stateView } from "./state-view.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const at = (/** @type {number} */ sec) => new Date(Date.parse(T0) + sec * 1000).toISOString();

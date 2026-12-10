@@ -21,7 +21,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "./test-support/config-fixture.mjs";
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { writeRecord } from "./sessions/sessions.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 // The notice board's directory, which landing/land.sh reads from the environment.

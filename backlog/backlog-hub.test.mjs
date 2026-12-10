@@ -24,7 +24,7 @@ import { loadConfig } from "../loops/config.mjs";
 import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";

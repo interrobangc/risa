@@ -10,7 +10,7 @@ import { parse, render } from "../../backlog/format.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publishedPlan } from "../dispatch.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

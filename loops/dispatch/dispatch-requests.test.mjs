@@ -35,7 +35,7 @@ import {
   CLAUDE,
 } from "./dispatch-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 useDispatchRepo();
 

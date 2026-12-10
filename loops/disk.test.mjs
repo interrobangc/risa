@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

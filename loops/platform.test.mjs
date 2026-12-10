@@ -9,7 +9,7 @@ import { toolingProjects } from "./tooling-tests.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let dir, file;

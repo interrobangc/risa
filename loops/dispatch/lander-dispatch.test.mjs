@@ -46,7 +46,7 @@ import { chooseCommand } from "../sessions/open-session.ts";
 import { readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();

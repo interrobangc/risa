@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { configProblems } from "./config.mjs";
 import { projectChecks } from "./rule-checks.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./rule-checks.ts", import.meta.url).pathname;
 // Risa's own dev copy of ESLint stands in for the project's.

@@ -18,7 +18,7 @@ import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { roleDoc } from "./doc.mjs";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

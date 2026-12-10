@@ -18,7 +18,7 @@ import {
   renew,
   sweep,
 } from "./land-queue.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const at = (ms) => new Date(T0 + ms).toISOString();

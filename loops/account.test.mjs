@@ -26,7 +26,7 @@ import {
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./dispatch/drain-core.mjs";
-import { tempDir, testTempDir } from "./test-temp.mjs";
+import { tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [

@@ -10,7 +10,7 @@ import { attribute, mergeRows, parseTranscript } from "./cost.mjs";
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";

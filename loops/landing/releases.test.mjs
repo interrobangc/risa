@@ -13,7 +13,7 @@ import {
   putRelease,
   releaseCarrying,
 } from "./releases.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const IDS = backlogIds({ backlog: { idPrefix: "BAKE", formerIdPrefix: "OVEN" } });

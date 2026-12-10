@@ -10,7 +10,7 @@ import { loadConfig } from "./config.mjs";
 import { putCostRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { unpricedModels } from "./cost/token-price.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;

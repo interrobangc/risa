@@ -14,7 +14,7 @@ import {
   summaryLine,
   warningLines,
 } from "./anchors.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./anchors.mjs", import.meta.url).pathname;
 

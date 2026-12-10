@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 

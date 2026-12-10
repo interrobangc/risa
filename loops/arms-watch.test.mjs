@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 describe("status-watch's loop", () => {
   it("exits 141 once its stdout's reader has gone", async () => {

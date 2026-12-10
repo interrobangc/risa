@@ -15,7 +15,7 @@ import {
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 const CONFIG = new URL("../../vitest.config.mjs", import.meta.url).href;
 const root = tempDir("risa-test-limits-");

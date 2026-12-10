@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { publishFacts } from "../state-facts.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-01T09:05:00.000Z";

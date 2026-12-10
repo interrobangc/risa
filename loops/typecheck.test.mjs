@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { judge, judgeStrict, parseErrors } from "./typecheck.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const TYPECHECK = new URL("./typecheck.mjs", import.meta.url).pathname;
 const TSC = new URL("../node_modules/.bin/tsc", import.meta.url).pathname;

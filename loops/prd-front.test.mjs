@@ -13,7 +13,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { startLines } from "./test-support/start-lines.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");

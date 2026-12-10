@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.mjs";
 import { releaseMain } from "./release-cmd.ts";
 import { listReleases, markSafe, putRelease, safeReleases } from "./releases.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-02T15:30:00.000Z";

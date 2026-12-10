@@ -9,7 +9,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { createMessage } from "../messages.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, runGroup, tempDir } from "../test-temp.mjs";
+import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

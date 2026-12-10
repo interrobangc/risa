@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { SECTION } from "../../backlog/registry.mjs";
 import { backlogIds } from "../config.mjs";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
 const OPUS = "claude-opus-5-5";

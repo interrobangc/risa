@@ -22,7 +22,7 @@ import {
   nvmrc,
   runs,
 } from "./test-support/arms-record.ts";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 /** @typedef {import("./test-support/arms-record.ts").Project} Project */
 /** @typedef {import("./test-support/arms-record.ts").Case} Case */

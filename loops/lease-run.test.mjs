@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { alive, runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
 const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;

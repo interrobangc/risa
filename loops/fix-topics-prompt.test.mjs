@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_DIR = join(FIXTURE_CONFIG, "..");

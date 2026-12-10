@@ -9,7 +9,7 @@ import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landing/landed.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import {
   git,
   plan,

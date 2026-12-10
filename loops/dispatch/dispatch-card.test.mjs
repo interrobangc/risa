@@ -14,7 +14,7 @@ import {
 import { storeFor } from "../asks-store.mjs";
 import { openQuestions, pick } from "./dispatch-pick.mjs";
 import { topicHeld } from "./dispatch-stuck.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const DAY = 86_400_000;

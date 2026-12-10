@@ -21,7 +21,7 @@ import { commands } from "./lander-start.ts";
 import { readMarker, readWave, writeWave } from "./lander-store.ts";
 import { claimPending, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listMessages } from "../loops/messages.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { runGroup, spawnGroup } from "../loops/test-temp.mjs";
+import { runGroup, spawnGroup } from "../loops/test-support/test-temp.mjs";
 import { put, refused } from "./backlog-queue.mjs";
 import {
   DAY,

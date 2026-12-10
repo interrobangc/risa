@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 // Each call's first two words and its fifth (a comment's PR) go to $GH_LOG; with $COMMENT_FAILS a comment fails.

@@ -18,7 +18,7 @@ import { HubDown } from "../store/hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 

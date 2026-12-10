@@ -16,7 +16,7 @@ import {
   weightedTokens,
   weights,
 } from "./token-price.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SINCE = Date.parse("2026-11-01");

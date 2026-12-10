@@ -11,7 +11,7 @@ import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
 import { doJob, FRONT, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
-import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

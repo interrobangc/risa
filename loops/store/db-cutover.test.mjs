@@ -13,7 +13,7 @@ import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
 import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 // Nothing listens on port 1.

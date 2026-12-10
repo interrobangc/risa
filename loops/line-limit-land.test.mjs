@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { GH_CI, commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 

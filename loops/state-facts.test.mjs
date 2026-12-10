@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const T0 = "2026-12-01T09:00:00.000Z";

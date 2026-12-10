@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { listAsks } from "../asks.mjs";
-import { runGroup, tempDir } from "../test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);

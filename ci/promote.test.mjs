@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyFixture, removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 

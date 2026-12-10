@@ -21,7 +21,7 @@ import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.
 import { failedKey, finishPick } from "./finish.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const act = (topic) => ({ kind: "act", topic, why: "idle", end: [`prd-${topic}`], rm: true });
 const report = (topic, key = `${topic}\tcode\ttip`) => ({

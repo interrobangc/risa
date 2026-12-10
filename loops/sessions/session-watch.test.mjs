@@ -17,7 +17,7 @@ import {
   watchDecision,
 } from "./session-requests.ts";
 import { watchStep } from "../dispatch/steps.ts";
-import { alive, spawnGroup, tempDir } from "../test-temp.mjs";
+import { alive, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T = Date.parse("2026-11-22T12:00:00Z");

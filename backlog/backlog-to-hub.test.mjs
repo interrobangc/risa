@@ -14,7 +14,7 @@ import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB, archiveText, backlogText, rowsOf, snapshotOf, writeBacklog } from "./backlog-home.mjs";
 import { normal, toRows, toTexts } from "./backlog-rows.mjs";

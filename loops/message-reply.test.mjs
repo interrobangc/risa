@@ -14,7 +14,7 @@ import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { reply, sentList } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, put } from "./outbox.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 const IDENTITY = {

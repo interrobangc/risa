@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const MANIFEST = `# check cap never-exits e2e
 specpass   30  no   yes

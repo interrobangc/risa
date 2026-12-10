@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { releaseScript, scriptLoops } from "./release-script.ts";
 
 /** A loops folder holding FILES (paths from it). @param {string[]} files */

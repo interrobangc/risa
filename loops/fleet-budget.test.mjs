@@ -22,7 +22,7 @@ import {
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { FleetError, MAX_LANES, parseLedger, parseRanks, setRank } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };

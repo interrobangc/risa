@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
 const listing = (/** @type {string} */ dir) =>

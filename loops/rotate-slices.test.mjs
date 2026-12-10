@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { contextHold } from "./sessions/rotate.ts";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import {
   env,
   git,

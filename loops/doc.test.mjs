@@ -27,7 +27,7 @@ import {
   sectionOf,
 } from "./doc.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));

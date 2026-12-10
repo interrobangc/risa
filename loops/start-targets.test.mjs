@@ -22,7 +22,7 @@ import {
 } from "./dispatch/dispatch-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 useDispatchRepo();
 

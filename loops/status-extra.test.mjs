@@ -20,7 +20,7 @@ import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { createRequest } from "./sessions/session-requests.ts";
 import { processOf } from "./sessions/sessions.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,

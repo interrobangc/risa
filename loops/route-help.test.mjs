@@ -13,7 +13,7 @@ import { helpAsked, lookup, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { NAME_ORDER, commandUsage } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));

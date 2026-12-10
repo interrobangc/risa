@@ -28,7 +28,7 @@ import {
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { stackDownAtHandoff } from "./sessions/handoff-stack.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The environment without the project's own variables (its NAME_ prefix): a run

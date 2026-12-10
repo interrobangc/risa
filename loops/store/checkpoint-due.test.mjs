@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKPOINT_MARKER, dueCheckpoints, dueLine } from "./checkpoint-due.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
 

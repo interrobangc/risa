@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, queueFile, useLandRepo } from "./test-support/land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo({ queue: true });
 // No PR is open; a create logs its call to $GH_LOG.

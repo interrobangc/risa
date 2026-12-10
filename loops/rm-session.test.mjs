@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 import {
   git,
   plan,

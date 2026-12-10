@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fileSplits } from "./line-limit.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./line-limit.mjs", import.meta.url));
 const { RISA_CONFIG: _config, RISA_CONFIG_FOUND: _found, ...BASE_ENV } = process.env;

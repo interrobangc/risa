@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUDGETS, overBudget } from "./docs-budget.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./docs-budget.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));

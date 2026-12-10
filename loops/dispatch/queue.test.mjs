@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { queueLine } from "./queue.ts";
 import "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 import { DEFAULT_NAMES, usage } from "../usage.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;

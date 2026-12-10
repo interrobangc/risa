@@ -15,7 +15,7 @@ import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { sentList } from "./message.mjs";
 import { pickupPass, watchLockOf } from "./message-pickup.mjs";
 import { appendQueue, listMessages, mailboxDir, parseQueue, storeFileFor } from "./messages.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 const FILE = storeFileFor("sample");

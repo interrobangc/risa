@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { SERVE_MISSING, SERVE_UNKNOWN, readServe, serveCheck, serveReport } from "./service-serve.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./service-cli.mjs", import.meta.url).pathname;
 const HOST = "sample.tail0000.ts.net";

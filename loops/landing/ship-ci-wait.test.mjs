@@ -10,7 +10,7 @@ import { ciVerdict } from "../../release/ship.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ciPending, waitForCi, waitStep } from "./ship-ci-wait.ts";
 import { runShip } from "./ship.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SHA_A = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_B = "b2c3d4e5f60718293a4b5c6d7e8f901234567890";

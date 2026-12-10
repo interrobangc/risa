@@ -8,7 +8,7 @@ import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } fro
 import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { listRecords, putRecord } from "./hub-records.mjs";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-01T09:05:00.000Z";

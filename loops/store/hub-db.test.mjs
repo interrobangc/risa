@@ -14,7 +14,7 @@ import {
   versionBelow,
 } from "./hub-db.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

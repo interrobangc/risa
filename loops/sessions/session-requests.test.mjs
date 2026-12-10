@@ -25,7 +25,7 @@ import {
   validName,
 } from "./session-requests.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");

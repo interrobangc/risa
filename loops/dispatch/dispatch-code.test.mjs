@@ -19,7 +19,7 @@ import {
   until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 import { createHash } from "node:crypto";
 import { copyLoopsFolders } from "../test-support/test-loops-files.mjs";
 

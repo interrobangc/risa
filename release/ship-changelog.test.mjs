@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { writerArgs } from "../loops/fleet-brief.mjs";
-import { testTempDir } from "../loops/test-temp.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.mjs";
 
 const CHANGELOG =

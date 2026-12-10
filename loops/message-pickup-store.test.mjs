@@ -25,7 +25,7 @@ import {
 } from "./message-pickup.mjs";
 import { backlogMailbox, listMessages, mailboxDir } from "./messages.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",

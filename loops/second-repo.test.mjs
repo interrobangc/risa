@@ -28,7 +28,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config.mjs";
 import { initFiles } from "./setup.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const RISA = join(LOOPS, "..", "bin", "risa");

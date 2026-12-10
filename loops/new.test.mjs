@@ -38,7 +38,7 @@ import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { redoModel } from "./sessions/slice-redo.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 

@@ -1,7 +1,7 @@
 // lint-rules.mjs: Risa's local ESLint plugin, three rules over test files
 // (eslint.config.mjs turns them on for *.test.mjs).
 //   risa/run-group: a test starts child processes through runGroup or
-//     spawnGroup (loops/test-temp.mjs), so nothing outlives a killed test; an
+//     spawnGroup (loops/test-support/test-temp.mjs), so nothing outlives a killed test; an
 //     import or require of node:child_process is flagged.
 //   risa/fixture-copy: a test copies loops/ and backlog/ through copyLoops,
 //     copyLoopsFolders or copyBacklog, never a list of its own; a copyFileSync,
@@ -223,7 +223,7 @@ const runGroup = {
     type: "problem",
     docs: { description: "start a test's child processes through runGroup or spawnGroup" },
     messages: {
-      runGroup: "start child processes through runGroup or spawnGroup (loops/test-temp.mjs)",
+      runGroup: "start child processes through runGroup or spawnGroup (loops/test-support/test-temp.mjs)",
     },
     schema: [],
   },
@@ -668,7 +668,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/tender-session.test.mjs",
     "loops/test-support/test-global-setup.test.mjs",
     "loops/test-support/test-limits.test.mjs",
-    "loops/test-temp.test.mjs",
+    "loops/test-support/test-temp.test.mjs",
     "loops/tidy-asks.test.mjs",
     "loops/tidy-cli.test.mjs",
     "loops/tidy-jobs.test.mjs",
@@ -814,7 +814,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/status-extra.test.mjs",
     "loops/store/db-drill.test.mjs",
     "loops/store/db-rotate.test.mjs",
-    "loops/test-temp.test.mjs",
+    "loops/test-support/test-temp.test.mjs",
     "loops/tidy-asks.test.mjs",
     "release/ship-install.test.mjs",
     "release/ship-smoke.test.mjs",

@@ -20,7 +20,7 @@ import {
   unitPathOf,
   units,
 } from "./autostart.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL("..", import.meta.url).pathname;

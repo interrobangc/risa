@@ -20,7 +20,7 @@ import {
   watchFacts,
   writeMark,
 } from "./watch.ts";
-import { runGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");

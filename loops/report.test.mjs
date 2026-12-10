@@ -10,7 +10,7 @@ import { listAsks } from "./asks.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { listMessages, mailboxDir } from "./messages.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
 const fixture = () => JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));

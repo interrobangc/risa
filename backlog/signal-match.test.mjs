@@ -5,7 +5,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as fmt from "./format.mjs";
-import { runGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const it_ = (id, title, extra = {}) => ({ id, title, status: "triaged", prd: "topic", notes: "", ...extra });

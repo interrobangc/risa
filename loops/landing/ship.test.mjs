@@ -21,7 +21,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { groupAlive } from "../run-group.mjs";
 import { nextPhases, PHASES, reportText, takeLock } from "./ship.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const AT = "2026-11-28T10:00:00.000Z";

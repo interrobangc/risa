@@ -18,7 +18,7 @@ import {
   unknownAreas,
 } from "./context-map.mjs";
 import { hotCollision } from "./dispatch/dispatch-pick.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 /** Git in REPO through a process group of its own; a failure throws. */
 const git = (/** @type {string} */ repo, /** @type {string[]} */ ...args) => {

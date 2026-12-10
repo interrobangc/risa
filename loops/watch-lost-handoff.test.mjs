@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { gitInit } from "./test-support/git-init.mjs";
 import { handoffPath } from "./sessions/slice-handoff.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { decide, settingsFrom, watchFacts } from "./sessions/watch.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

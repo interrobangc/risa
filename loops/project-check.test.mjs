@@ -14,7 +14,7 @@ import { loadConfig } from "./config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
 import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const tmp = realpathSync(tempDir("project-check-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));

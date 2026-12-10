@@ -26,7 +26,7 @@ import {
   useRecord,
 } from "./skeptics.mjs";
 import { codeGo } from "./landing/land-skeptic.ts";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.

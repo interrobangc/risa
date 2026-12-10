@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { readinessOf, readyAll, readyCli } from "./ready.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 describe("ready.mjs, a project's readiness here", () => {
   /** @type {string} */ let t;

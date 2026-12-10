@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { adoptRecord } from "./sessions/sessions.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const SESSIONS = fileURLToPath(new URL("./sessions/sessions.mjs", import.meta.url));
 const DIR = "/work/risa";

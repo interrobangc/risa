@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { hubCall } from "./hub.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

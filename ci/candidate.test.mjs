@@ -2,7 +2,7 @@
 // and gh is a fixture, so no test can reach GitHub or the real remote.
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyFixture, removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 

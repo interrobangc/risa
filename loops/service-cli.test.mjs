@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { ServiceCliError, runService } from "./service-cli.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./service-cli.mjs", import.meta.url).pathname;
 const RISA = new URL("../bin/risa", import.meta.url).pathname;

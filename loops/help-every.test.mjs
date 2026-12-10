@@ -19,7 +19,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { DEFAULT_NAMES, commandUsage, shortList } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));

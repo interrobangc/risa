@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MIN_CLAUDE, claudeVersionOk, skepticAgents } from "./skeptic-agents.ts";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 const script = fileURLToPath(new URL("./skeptic-agents.ts", import.meta.url));
 const cli = (...args) => runGroup(process.execPath, [script, ...args], { encoding: "utf8" });

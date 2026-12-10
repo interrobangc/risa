@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { DIGEST_MAX_BYTES, digestOf, parseDigest } from "./fleet-digest.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const JSON_TYPES = new URL("../types/json.d.mts", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-29T12:00:00Z");
