@@ -33,7 +33,7 @@ const CHECKED_OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.calls"
 code=\${STUB_OPEN_EXIT:-0}
 if [[ $code == 66 ]]; then
-  node "$(dirname "$0")/sessions/sessions.mjs" set prd-a pid=999999 started=2026-01-01T00:00:00Z ended=2026-01-01T00:00:05Z exit=1 >/dev/null
+  node "$(dirname "$0")/sessions.mjs" set prd-a pid=999999 started=2026-01-01T00:00:00Z ended=2026-01-01T00:00:05Z exit=1 >/dev/null
 fi
 exit "$code"
 `;
@@ -93,7 +93,7 @@ if [[ $1 == plan ]]; then mkdir -p "$loops/plan-$2"; else mkdir -p "$loops/hotfi
 `;
 // open-session.sh: its arguments, one per line, in .loops/open.log; exits $OPEN_EXIT.
 const PRD_OPEN_SH = `#!/usr/bin/env bash
-printf '%s\\n' "$@" > "$(cd "$(dirname "$0")/.." && pwd)/.loops/open.log"
+printf '%s\\n' "$@" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 exit "\${OPEN_EXIT:-0}"
 `;
 

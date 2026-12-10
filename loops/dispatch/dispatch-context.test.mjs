@@ -653,7 +653,7 @@ describe("the tick", () => {
       writeFileSync(brief(), text);
       utimesSync(brief(), secs, secs);
     };
-    const rotationLines = () => callsOf("open").filter((l) => l.includes("sessions/rotate-into.sh"));
+    const rotationLines = () => callsOf("open").filter((l) => l.includes("rotate-into.sh"));
     const askAndAnswer = () => {
       tick();
       const [ask] = listAsks(asksDir);
@@ -749,7 +749,7 @@ describe("the tick", () => {
     expect(ask).toMatchObject({ topic: "inbox", session: CONTEXT_SESSION });
     answer(ask.id, CONTEXT_OPTIONS[0]);
     tick();
-    const lines = callsOf("open").filter((l) => l.includes("sessions/rotate-into.sh"));
+    const lines = callsOf("open").filter((l) => l.includes("rotate-into.sh"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
       `rotate-into.sh inbox ${child.pid} --reason context --title inbox --background`,

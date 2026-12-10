@@ -48,7 +48,7 @@ echo "$*" >> "$loops/new.log"
 // (124: iTerm2 didn't answer).
 const OPEN_SH = `#!/usr/bin/env bash
 [[ -n \${OPEN_FAILS:-} ]] && { echo "no tab" >&2; exit "$OPEN_FAILS"; }
-printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/.." && pwd)/.loops/open.log"
+printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 `;
 
 // session.sh, prompt.sh and dispatch/run.ts: each call's args (and session.sh's start note) in a log.
