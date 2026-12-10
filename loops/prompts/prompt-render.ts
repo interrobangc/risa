@@ -32,11 +32,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "./config.mjs";
-import { makeRepo } from "./sample-project/repo.mjs";
+import { loadConfig } from "../config.mjs";
+import { makeRepo } from "../sample-project/repo.mjs";
 
 /** This tool's install: the folder above loops/. */
-const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
+const TOOL_DIR = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 const PLAN = `# Plan: T
 
@@ -68,8 +68,13 @@ Stack: no · Reads: plans/fixes-rules.md · Tests: unit
 `;
 
 // Each case: the arguments (<id> is the config's backlog id prefix), and whether the dispatcher runs (a lock naming a live pid).
-/** @type {(string | { dispatcher: boolean })[][]} */
-export const CASES = [
+type Case = (string | { dispatcher: boolean })[];
+
+type RenderOptions = { cases?: Case[]; env?: Record<string, string> };
+
+type Section = { text: string; stderr: string; sections: string[] };
+
+export const CASES: Case[] = [
   ["orchestrator", "T"],
   ["orchestrator", "T", "--auto"],
   ["orchestrator", "T", "--resume"],
@@ -122,11 +127,9 @@ export const CASES = [
 
 /**
  * Every case's output on the config at `config`, joined.
- * @param {string} config the config's path
- * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
- * @returns {string}
+ * @param config the config's path
  */
-export function renderPrompts(config, opts = {}) {
+export function renderPrompts(config: string, opts: RenderOptions = {}): string {
   return renderCases(config, opts, false)
     .map((c) => c.text)
     .join("");
@@ -134,21 +137,20 @@ export function renderPrompts(config, opts = {}) {
 
 /**
  * Each case's text, its stderr apart, and the sections its prompt chose, in order, on the config at `config`.
- * @param {string} config the config's path
- * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} [opts]
- * @returns {{ text: string, stderr: string, sections: string[] }[]}
+ * @param config the config's path
  */
-export function renderSections(config, opts = {}) {
+export function renderSections(config: string, opts: RenderOptions = {}): Section[] {
   return renderCases(config, opts, true);
 }
 
 /**
- * @param {string} config
- * @param {{ cases?: (string | { dispatcher: boolean })[][], env?: Record<string, string> }} opts
- * @param {boolean} withSections whether the shells get RISA_PROMPT_SECTIONS
- * @returns {{ text: string, stderr: string, sections: string[] }[]}
+ * @param withSections whether the shells get RISA_PROMPT_SECTIONS
  */
-function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
+function renderCases(
+  config: string,
+  { cases = CASES, env: extra = {} }: RenderOptions,
+  withSections: boolean,
+): Section[] {
   // Tagged with this pid as test-temp.mjs names its dirs: one a killed render leaves is swept.
   const root = realpathSync(mkdtempSync(join(tmpdir(), `prompt-render-rt${process.pid}-`)));
   // Only what git and the shells need: no tool knob, RISA_CONFIG or machine path
@@ -191,7 +193,7 @@ function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
     writeFileSync(join(root, "brief.md"), "What's in hand: one PRD.\n");
     writeFileSync(join(root, "empty.md"), "  \n");
 
-    const run = (/** @type {(string | { dispatcher: boolean })[]} */ cased, /** @type {number} */ i) => {
+    const run = (cased: Case, i: number) => {
       const args = cased.map((a) => (typeof a === "string" ? a.replace("<id>", `${backlog.idPrefix}-`) : a));
       const last = args.at(-1);
       const opts = typeof last === "object" ? last : { dispatcher: false };
@@ -205,7 +207,7 @@ function renderCases(config, { cases = CASES, env: extra = {} }, withSections) {
           encoding: "utf8",
           env: withSections ? { ...env, RISA_PROMPT_SECTIONS: sectionsFile } : env,
         });
-        const norm = (/** @type {string} */ s) =>
+        const norm = (s: string) =>
           s
             .replaceAll(root, "<root>")
             .replaceAll(TOOL_DIR, "<risa>")

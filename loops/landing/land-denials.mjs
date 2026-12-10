@@ -225,7 +225,7 @@ function transcripts(/** @type {string} */ dir) {
  * folder: host.mjs claudeProjects and projectFolder), oldest first. With SINCE (a
  * date), a transcript last written before it is skipped, and so is an earlier denial.
  * A call a continuation copy repeats in another file counts once, by its tool-use
- * id, as cost.mjs counts a message (RISA-1604).
+ * id, as cost/cost.ts counts a message (RISA-1604).
  * @param {string} projects
  * @param {string[]} folders
  * @param {{ since?: string, prdBranch?: (topic: string) => string }} [options]
