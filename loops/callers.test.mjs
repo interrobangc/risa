@@ -207,7 +207,7 @@ describe("the caller check", () => {
     ]);
     // A script in loops/sessions/ whose bin is its parent folder, loops/.
     const parent = 'bin=$(cd "$(dirname "$0")/.." && pwd)\n';
-    expect(scanFile("loops/sessions/x.sh", `${parent}source "$bin/lib.sh"\n`)).toEqual([]);
+    expect(scanFile("loops/sessions/x.sh", `${parent}source "$bin/shared/lib.sh"\n`)).toEqual([]);
     expect(scanFile("loops/sessions/x.sh", `${parent}"$bin/gone-away.sh" now\n`)).toEqual([
       "loops/sessions/x.sh: calls loops/gone-away.sh, which does not exist",
     ]);

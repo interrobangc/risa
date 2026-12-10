@@ -139,7 +139,7 @@ const refused = (r, what) => {
 
 describe("the reading", () => {
   const lib = (body, extra = {}) =>
-    spawnSync("bash", ["-c", `source loops/lib.sh; ${body}`], {
+    spawnSync("bash", ["-c", `source loops/shared/lib.sh; ${body}`], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },

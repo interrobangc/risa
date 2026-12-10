@@ -3,7 +3,7 @@
 // mktemp file in $TMPDIR per run. The throwaway repo is test-support/land-fixture.mjs's; a stub
 // pnpm stands in for the install, failing when INSTALL_FAIL is set.
 // ($TMPDIR still gets the config cache, risa-cache-<uid>: only install logs count.)
-// Tests ./lib.sh
+// Tests ./shared/lib.sh
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ describe("main_install's log", () => {
       "bash",
       [
         "-c",
-        'source loops/lib.sh && main_install "$@" || echo "why=$install_why"',
+        'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
         "_",
         git("rev-parse", "HEAD"),
         "pnpm-lock.yaml",

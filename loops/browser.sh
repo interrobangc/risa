@@ -105,8 +105,8 @@
 # that --suite and --changed append "<check><TAB><result><TAB><retried 0|1>" to,
 # for CI's browser job).
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/shared/lib.sh"
 # shellcheck source=lease.sh
 source "$(dirname "$0")/lease.sh"
 

@@ -440,7 +440,7 @@ beforeAll(() => {
     ].map((f) => `loops/${f}`),
     extra: [
       "prd.sh",
-      "lib.sh",
+      "shared/lib.sh",
       "backlog-config.sh",
       "sessions/session.sh",
       "sessions/end-session.sh",

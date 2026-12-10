@@ -238,7 +238,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     runGroup("bash", args, { cwd: main, encoding: "utf8", env });
   const hotfix = (/** @type {string[]} */ ...args) => bash(join(main, "loops/prd.sh"), "hotfix", ...args);
   const subject = (/** @type {string} */ branch) =>
-    bash("-c", 'source "$1/loops/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
+    bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
     execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
   const items = () => JSON.parse(backlog("list", "--all", "--json"));
@@ -265,7 +265,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       git("config", k, v);
     copyLoops(main, {
       roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     const stubs = {

@@ -161,7 +161,7 @@ const LOOPS_COPY = {
     "loops/message-pickup.mjs",
   ],
   extra: [
-    "lib.sh",
+    "shared/lib.sh",
     "sessions/session.sh",
     "inbox-settings.json",
     "context-settings.json",

@@ -28,7 +28,7 @@ import { runGroup } from "../test-support/test-temp.mjs";
 useLandRepo();
 
 const docsOnly = () =>
-  spawnSync("bash", ["-c", "source loops/lib.sh && docs_only dev feature"], {
+  spawnSync("bash", ["-c", "source loops/shared/lib.sh && docs_only dev feature"], {
     cwd: repo,
     encoding: "utf8",
   }).status === 0;
@@ -71,7 +71,7 @@ describe("CI's two lists on dev", () => {
   const QUARANTINE = paths.quarantine;
   const LISTS = [QUARANTINE, paths.brakeList];
   const lib = (/** @type {string} */ body) =>
-    spawnSync("bash", ["-c", `source loops/lib.sh && ${body}`], { cwd: repo, encoding: "utf8" });
+    spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${body}`], { cwd: repo, encoding: "utf8" });
 
   it.each(LISTS)("a dev commit changing only %s is not drift", (list) => {
     branch({ "web/b.ts": "2" });

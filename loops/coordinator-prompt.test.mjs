@@ -39,7 +39,7 @@ beforeAll(() => {
       "loops/machine.mjs",
       "loops/flavor.mjs",
     ],
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "dev", main]);

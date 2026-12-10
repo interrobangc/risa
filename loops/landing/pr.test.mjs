@@ -327,7 +327,7 @@ describe("pr.sh", () => {
 // backlog_run (lib.sh), pr.sh's and ready.sh's backlog call: the config `risa backlog`
 // takes (backlog-config.sh, shared with bin/risa), not the worktree's own risa.json.
 describe("backlog_run", () => {
-  const LIB = fileURLToPath(new URL("../lib.sh", import.meta.url));
+  const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
   const FIXTURE = fileURLToPath(new URL("../fixture-project", import.meta.url));
   const backlog = (title) =>
     `# Backlog\n\n## PRDs\n\n## Items\n\n### B-1 · bug · ${title}\n\n- status: ready\n- prd: x\n- owner:\n- commit:\n`;

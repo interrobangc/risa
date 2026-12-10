@@ -79,7 +79,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/landing/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
-    extra: ["prd.sh", "lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).

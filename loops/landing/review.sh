@@ -41,8 +41,8 @@
 # too long to read whole (landing/codex-review.mjs's too-long: never clean) or
 # anything else (no open PR, gh failing, a bad argument).
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/../lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/../shared/lib.sh"
 use_node || true
 
 fail() { echo "$*" >&2; exit 3; }

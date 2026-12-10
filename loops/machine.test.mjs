@@ -327,7 +327,7 @@ describe("the work switch", () => {
 describe("the bash side", () => {
   /** Runs SCRIPT in bash with lib.sh sourced, from CWD, with EXTRA in the environment. */
   const lib = (/** @type {string} */ script, /** @type {Record<string, string>} */ extra, cwd = HERE) =>
-    spawnSync("bash", ["-c", `source ${join(HERE, "lib.sh")}\n${script}`], {
+    spawnSync("bash", ["-c", `source ${join(HERE, "shared/lib.sh")}\n${script}`], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, RISA_WORK_SELF: "", ...extra },
@@ -417,7 +417,7 @@ describe("the bash side", () => {
     const home = join(tmp, "rel-home");
     const release = join(home, ".risa/releases/v9.9.9");
     mkdirSync(join(release, "loops"), { recursive: true });
-    copyLoops(release, { roots: ["loops/machine.mjs"], extra: ["lib.sh"] });
+    copyLoops(release, { roots: ["loops/machine.mjs"], extra: ["shared/lib.sh"] });
     cpSync(join(HERE, "fixture-project/risa.json"), join(release, "risa.json"));
     const project = join(tmp, "rel-project");
     cpSync(join(HERE, "fixture-project"), project, { recursive: true });
@@ -442,7 +442,7 @@ describe("the bash side", () => {
     ]);
     execFileSync("git", ["-C", project, "worktree", "add", "-q", "-b", "prd/x", wt]);
     const run = (/** @type {string} */ cwd, /** @type {Record<string, string>} */ extra = {}) =>
-      spawnSync("bash", ["-c", `source ${join(release, "loops/lib.sh")}\necho "$main|$RISA_MAIN"`], {
+      spawnSync("bash", ["-c", `source ${join(release, "loops/shared/lib.sh")}\necho "$main|$RISA_MAIN"`], {
         cwd,
         encoding: "utf8",
         env: { ...process.env, HOME: home, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "", ...extra },
@@ -508,7 +508,7 @@ describe("the bash side, in a worktree", () => {
   const found = (/** @type {string} */ cwd, /** @type {string} */ config, /** @type {string} */ mark) =>
     spawnSync(
       "bash",
-      ["-c", `source ${join(HERE, "lib.sh")}\necho "$RISA_CONFIG"; echo "\${RISA_CONFIG_FOUND:-}"`],
+      ["-c", `source ${join(HERE, "shared/lib.sh")}\necho "$RISA_CONFIG"; echo "\${RISA_CONFIG_FOUND:-}"`],
       {
         cwd,
         encoding: "utf8",

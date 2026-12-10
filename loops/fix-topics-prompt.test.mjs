@@ -77,7 +77,7 @@ function project({ own, additions = ADDITIONS }) {
       "loops/slice-brief.mjs",
       "loops/landing/cross.ts",
     ],
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);

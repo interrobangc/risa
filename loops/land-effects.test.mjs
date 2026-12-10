@@ -282,7 +282,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
         "bash",
         [
           "-c",
-          'source loops/lib.sh && main_install "$@" || echo "why=$install_why"',
+          'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
           "_",
           sha,
           "pnpm-lock.yaml",

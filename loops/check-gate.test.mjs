@@ -35,7 +35,7 @@ beforeEach(() => {
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
   mkdirSync(join(repo, "loops"), { recursive: true });
-  copyLoops(repo, { roots: ["loops/config.mjs"], extra: ["lib.sh"] });
+  copyLoops(repo, { roots: ["loops/config.mjs"], extra: ["shared/lib.sh"] });
   commit({ "web/a.ts": "1", "README.md": "r" }, "base");
   git("checkout", "-qb", "feature");
 });
@@ -43,7 +43,7 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 describe("check_base", () => {
   const base = (asked) =>
-    runGroup("bash", ["-c", `source loops/lib.sh && check_base "$PWD" ${asked}`], {
+    runGroup("bash", ["-c", `source loops/shared/lib.sh && check_base "$PWD" ${asked}`], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, TRUNK: "dev" },
@@ -81,7 +81,7 @@ describe("slice_own_changes", () => {
       "bash",
       [
         "-c",
-        'source loops/lib.sh && base=$(check_base "$PWD" slice) && git diff --name-only "$base" HEAD | slice_own_changes "$PWD" "$base"',
+        'source loops/shared/lib.sh && base=$(check_base "$PWD" slice) && git diff --name-only "$base" HEAD | slice_own_changes "$PWD" "$base"',
       ],
       { cwd: repo, encoding: "utf8", env: { ...process.env, TRUNK: "dev" } },
     ).stdout.trim();

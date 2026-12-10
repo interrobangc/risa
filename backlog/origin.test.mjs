@@ -425,7 +425,7 @@ describe("the pickup and the listing", () => {
     gitIn(rel, "push", "-q", "-u", "origin", "dev");
     gitIn(rel, "reset", "-q", "--hard", "HEAD^");
     const relHead = gitIn(rel, "rev-parse", "dev");
-    rmSync(join(repo, "loops/lib.sh")); // the project's own copy can't be the one that runs
+    rmSync(join(repo, "loops/shared/lib.sh")); // the project's own copy can't be the one that runs
 
     remote((t) => ({ [INBOX]: t.replace("## Questions\n", "## Questions\n\n- Pushed from the phone\n") }));
     const script = join(rel, "backlog/backlog.mjs");
@@ -494,7 +494,7 @@ describe("the pickup and the listing", () => {
     git("branch", "prd/x", "dev");
     expect(cli(["inbox", "add", "bug", "Drift", "check"]).status).toBe(0);
     expect(git("rev-parse", "dev")).not.toBe(git("rev-parse", "prd/x"));
-    const r = spawnSync("bash", ["-c", "source loops/lib.sh && trunk_drift prd/x"], {
+    const r = spawnSync("bash", ["-c", "source loops/shared/lib.sh && trunk_drift prd/x"], {
       cwd: repo,
       encoding: "utf8",
     });

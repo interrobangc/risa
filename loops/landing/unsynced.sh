@@ -19,8 +19,8 @@
 # merge starts: `tip dev pid`, then the process's start time, so a reused pid
 # doesn't read as a live landing. `land`, `check` and `sync` call unsynced_clear.
 
-# shellcheck source=lib.sh
-declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+# shellcheck source=shared/lib.sh
+declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/../shared/lib.sh"
 
 unsynced_marker() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-unsynced-merge"; }
 

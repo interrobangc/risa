@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Shared by the scripts in loops/. Source it; don't run it.
 
-# loops_lib_dir → this file's folder, absolute, resolved once as it is sourced:
+# loops_lib_dir → the loops/ folder (this file's folder's parent), absolute,
+# resolved once as it is sourced:
 # `prd` runs it by a relative path, and a later `cd` (new.sh's into a new
 # worktree) would point a relative one at another checkout. With CDPATH set, a
 # relative `cd` prints the folder it found, so $(cd … && pwd) would read it
 # twice: every script sources this first, so it goes here.
 unset CDPATH
-loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
 # finds no repo there and Node can't start in it (process.cwd() throws), so the

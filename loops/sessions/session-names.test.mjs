@@ -79,7 +79,7 @@ beforeAll(() => {
       "machine.mjs",
       "config.mjs",
     ].map((f) => `loops/${f}`),
-    extra: ["lib.sh", "sessions/session.sh"],
+    extra: ["shared/lib.sh", "sessions/session.sh"],
   });
   env = {
     ...process.env,

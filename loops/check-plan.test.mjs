@@ -120,14 +120,14 @@ describe("proposeTier", () => {
     [["web/a.js", "server/a.js"], "test", "web code (web/a.js)"],
     [["tools/harness/run.sh"], "test", "the browser harness (tools/harness/run.sh)"],
     [["e2e/a.spec.js"], "test", "the browser harness (e2e/a.spec.js)"],
-    [["loops/lib.sh"], "test", "the browser harness (loops/lib.sh)"],
+    [["loops/shared/lib.sh"], "test", "the browser harness (loops/shared/lib.sh)"],
     [["db/migrations/1.sql"], "e2e", "a migration (db/migrations/1.sql)"],
     [["db/seed/FIXTURES.js"], "e2e", "the fixtures (db/seed/FIXTURES.js)"],
     [["web/package.json"], "e2e", "a package.json (web/package.json)"],
     [["web/a.js", "lock.json"], "e2e", "the lockfile (lock.json)"],
     [["other/a.js"], "e2e", "a file no rule covers (other/a.js)"],
     [[CONFIG_NAME], "none", "project config only"],
-    [[CONFIG_NAME, "loops/lib.sh"], "test", "the browser harness (loops/lib.sh)"],
+    [[CONFIG_NAME, "loops/shared/lib.sh"], "test", "the browser harness (loops/shared/lib.sh)"],
     [[], "none", "no changes"],
   ])("%j proposes %s: %s", (files, tier, reason) => {
     expect(proposeTier(files)).toEqual({ tier, reason });
@@ -514,7 +514,7 @@ describe("the rules file", () => {
         root: dir,
       });
       expect(bare.needsBrowserHarness(["loops/browser.sh", "tools/harness/a"])).toBe(false);
-      expect(bare.proposeTier(["loops/lib.sh"]).tier).toBe("none");
+      expect(bare.proposeTier(["loops/shared/lib.sh"]).tier).toBe("none");
     } finally {
       removeTemp(dir);
     }
@@ -708,6 +708,10 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   it("a script a folder down in loops/ selects both shell guards (RISA-3232)", () => {
     const tracked = GUARD_TESTS.map((g) => g.test);
     expect(guardTests(["loops/landing/land.sh"], tracked)).toEqual([
+      "loops/mktemp-template.test.mjs",
+      "loops/platform.test.mjs",
+    ]);
+    expect(guardTests(["loops/shared/lib.sh"], tracked)).toEqual([
       "loops/mktemp-template.test.mjs",
       "loops/platform.test.mjs",
     ]);

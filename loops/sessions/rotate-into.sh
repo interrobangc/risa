@@ -79,8 +79,8 @@
 # rotates headless, as an orchestrator does.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../lib.sh
-source "$bin/lib.sh"
+# shellcheck source=../shared/lib.sh
+source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 

@@ -30,7 +30,7 @@ beforeAll(() => {
     roots: ["config.mjs", "landing/cross.ts", "machine.mjs", "flavor.mjs", "doc.mjs"].map(
       (f) => `loops/${f}`,
     ),
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "dev", main]);
