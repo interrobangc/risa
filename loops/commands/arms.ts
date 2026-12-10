@@ -7,14 +7,14 @@
 // the glue modules share (the environment handed on, the refusals, the program starts, the
 // children) are in arms-base.ts.
 //
-// loops/arms-starts.test.mjs holds what each starts (the program, its arguments, folder and
-// variables) to the bash arm's rules; loops/arms-logic.test.mjs holds what start, status-watch,
+// loops/commands/arms-starts.test.mjs holds what each starts (the program, its arguments, folder and
+// variables) to the bash arm's rules; loops/commands/arms-logic.test.mjs holds what start, status-watch,
 // tier and test-db start and run, as data.
 //
 // Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
 // loop, started by its function in a process of its own, so a signal can end it at once.
 // `node loops/arms.ts parity <rule> <arg>…` prints the answer of a rule copied from the bash
-// library (use-node, work-switch, propose-tier, stack-hook) for loops/arms-parity.test.mjs,
+// library (use-node, work-switch, propose-tier, stack-hook) for loops/commands/arms-parity.test.mjs,
 // which holds it to the bash function's until the bash library goes (ddd-command-router-1-4).
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -31,15 +31,15 @@ import { tmpdir } from "node:os";
 import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Command, Start } from "./commands.ts";
-import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
-import type { Env, Here } from "./here.ts";
-import { configPath, getValue, loadConfig } from "./config.mjs";
-import { docBudgetArgs } from "./hooks.mjs";
-import { onPath } from "./host.mjs";
-import { SKEPTIC_DIR_VAR, skepticDir } from "./card-section.mjs";
+import type { Command, Start } from "../commands.ts";
+import { HereError, LOOPS_DIR, here, hereName, topicOf } from "../here.ts";
+import type { Env, Here } from "../here.ts";
+import { configPath, getValue, loadConfig } from "../config.mjs";
+import { docBudgetArgs } from "../hooks.mjs";
+import { onPath } from "../host.mjs";
+import { SKEPTIC_DIR_VAR, skepticDir } from "../card-section.mjs";
 import { topicFolder } from "./topic-folder.mjs";
-import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "./machine.mjs";
+import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../machine.mjs";
 import {
   child,
   configText,
@@ -505,7 +505,7 @@ export const arms: [string, Command][] = [
 const PARITY = "parity";
 
 /**
- * Each rule copied from the bash library, its answer printed as loops/arms-parity.test.mjs
+ * Each rule copied from the bash library, its answer printed as loops/commands/arms-parity.test.mjs
  * compares it with the bash function's, sourced, in the same folder and environment. Each
  * starts from the environment handed on, as the commands do (its Node line on stderr).
  */

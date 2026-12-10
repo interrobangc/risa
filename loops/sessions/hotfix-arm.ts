@@ -4,10 +4,10 @@
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
 // return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
 // (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
-// the library runner (arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
+// the library runner (commands/arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
 // --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
 //
-// loops/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
+// loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
 // backlog, the reservations and the sessions records) to what the bash arm did.
 import { spawnSync } from "node:child_process";
 import {
@@ -26,9 +26,9 @@ import { join } from "node:path";
 import type { Command, Start } from "../commands.ts";
 import { LOOPS_DIR } from "../here.ts";
 import type { Env, Here } from "../here.ts";
-import { configText, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
-import { codeOf, libChild } from "../arms-checkout.ts";
-import { AGENT_MODEL } from "../arms.ts";
+import { configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
+import { codeOf, libChild } from "../commands/arms-checkout.ts";
+import { AGENT_MODEL } from "../commands/arms.ts";
 import { shellWord } from "./start-arms.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */

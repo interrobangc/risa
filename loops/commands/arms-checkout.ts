@@ -7,7 +7,7 @@
 // landing (unsynced_clear, checked_file, check_base, slice_own_changes; trunk_lists,
 // trunk_unquarantined, trunk_drift, trunk_list_taken, unsynced_safe, relink_types) run as children.
 //
-// loops/arms-checkout.test.mjs, loops/arms-check.test.mjs and loops/arms-sync.test.mjs hold what
+// loops/commands/arms-checkout.test.mjs, loops/commands/arms-check.test.mjs and loops/commands/arms-sync.test.mjs hold what
 // each starts and does (the hooks and helpers run, the record and served files written, where the
 // trunk or the branch went), as data.
 import { spawnSync } from "node:child_process";
@@ -23,11 +23,11 @@ import {
 } from "node:fs";
 import { constants } from "node:os";
 import { basename, join } from "node:path";
-import type { Command, Start } from "./commands.ts";
-import { LOOPS_DIR, hereName } from "./here.ts";
-import type { Env, Here } from "./here.ts";
-import { CI_LIST_KEYS, getValue } from "./config.mjs";
-import { onPath } from "./host.mjs";
+import type { Command, Start } from "../commands.ts";
+import { LOOPS_DIR, hereName } from "../here.ts";
+import type { Env, Here } from "../here.ts";
+import { CI_LIST_KEYS, getValue } from "../config.mjs";
+import { onPath } from "../host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 
 /**

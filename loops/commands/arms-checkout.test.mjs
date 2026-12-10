@@ -21,12 +21,12 @@ import {
   local,
   nvmrc,
   runs,
-} from "./test-support/arms-record.ts";
-import { testTempDir } from "./test-support/test-temp.mjs";
+} from "../test-support/arms-record.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
-/** @typedef {import("./test-support/arms-record.ts").Project} Project */
-/** @typedef {import("./test-support/arms-record.ts").Case} Case */
-/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("../test-support/arms-record.ts").Project} Project */
+/** @typedef {import("../test-support/arms-record.ts").Case} Case */
+/** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; serve's hook arguments; the checkout the migrationsBehind hook
  * was asked about (from <root>/repo); the kinds of each checkout's served lines (main, .loops/t,

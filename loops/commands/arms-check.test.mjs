@@ -6,7 +6,7 @@
 // reason, base and tooling files) with the variables the check hands on; and the record file it
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
 // with CDPATH unset and PATH as given. No output is compared as text.
-// Tests ./arms-checkout.ts through bin/risa and ./cli.ts
+// Tests ./arms-checkout.ts through bin/risa and ../cli.ts
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,11 +20,11 @@ import {
   local,
   nvmrc,
   runs,
-} from "./test-support/arms-record.ts";
+} from "../test-support/arms-record.ts";
 
-/** @typedef {import("./test-support/arms-record.ts").Project} Project */
-/** @typedef {import("./test-support/arms-record.ts").Case} Case */
-/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("../test-support/arms-record.ts").Project} Project */
+/** @typedef {import("../test-support/arms-record.ts").Case} Case */
+/** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
 /**
  * A check that reached its plan: MODE (full, quick, slice), BASE its marker, WHY, in worktree WT
  * (t or t-1), the plan run from FROM (default: the worktree); TOOLING the tooling's test files
@@ -330,7 +330,7 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
   const at = `${c.name}: `;
   const tool = c.tool ? "<root>/home/.risa/releases/v9.9.9/" : "<root>/repo/";
   /** A start as [file, folder, ...args], the tool's paths from it, the others from <root>. */
-  const flat = (/** @type {import("./test-support/arms-record.ts").Start} */ s) =>
+  const flat = (/** @type {import("../test-support/arms-record.ts").Start} */ s) =>
     [s.file, s.pwd, ...s.args].map((a) => a.replaceAll(`${tool}loops/`, "loops/").replaceAll("<root>/", ""));
   expect(seen.code, `${at}exit code (stderr: ${seen.err})`).toBe(w.code);
   // The times summary prints its log, so its start shows on stdout too.

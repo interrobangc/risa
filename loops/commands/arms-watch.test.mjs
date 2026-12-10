@@ -6,17 +6,17 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 describe("status-watch's loop", () => {
   it("exits 141 once its stdout's reader has gone", async () => {
     const dir = testTempDir("arms-watch-");
-    copyLoops(dir, { roots: ["loops/arms.ts"] });
+    copyLoops(dir, { roots: ["loops/commands/arms.ts"] });
     writeFileSync(join(dir, "loops/ls.sh"), "#!/usr/bin/env bash\necho 'status stub'\n", { mode: 0o755 });
     const child = spawnGroup(
       process.execPath,
-      [join(dir, "loops/arms.ts"), "status-watch-loop", "1", "risa"],
+      [join(dir, "loops/commands/arms.ts"), "status-watch-loop", "1", "risa"],
       { cwd: dir, stdio: ["ignore", "pipe", "pipe"], limit: 30 },
     );
     child.stdout?.once("data", () => child.stdout?.destroy());
@@ -32,12 +32,12 @@ describe("status-watch's loop", () => {
 
   it("waits out an interval past setTimeout's limit instead of polling", async () => {
     const dir = testTempDir("arms-watch-");
-    copyLoops(dir, { roots: ["loops/arms.ts"] });
+    copyLoops(dir, { roots: ["loops/commands/arms.ts"] });
     const runs = join(dir, "runs");
     writeFileSync(join(dir, "loops/ls.sh"), `#!/usr/bin/env bash\necho run >> '${runs}'\n`, { mode: 0o755 });
     const child = spawnGroup(
       process.execPath,
-      [join(dir, "loops/arms.ts"), "status-watch-loop", "2147484", "risa"],
+      [join(dir, "loops/commands/arms.ts"), "status-watch-loop", "2147484", "risa"],
       { cwd: dir, stdio: ["ignore", "pipe", "pipe"], limit: 30 },
     );
     await new Promise((resolve) => child.stdout?.once("data", resolve));

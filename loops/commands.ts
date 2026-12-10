@@ -6,8 +6,8 @@
 // Before a start it writes only by descriptor, as the front door does. loops/routes.test.mjs
 // holds this map and the table's ts entries to each other.
 import type { Env, Here } from "./here.ts";
-import { arms } from "./arms.ts";
-import { checkoutArms } from "./arms-checkout.ts";
+import { arms } from "./commands/arms.ts";
+import { checkoutArms } from "./commands/arms-checkout.ts";
 import { startArms } from "./sessions/start-arms.ts";
 import { hotfixArms } from "./sessions/hotfix-arm.ts";
 import { help } from "./usage.ts";

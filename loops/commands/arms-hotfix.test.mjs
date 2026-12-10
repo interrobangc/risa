@@ -29,11 +29,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, installed, launches, runs } from "./test-support/arms-record.ts";
-import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
+import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
+import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
-/** @typedef {import("./test-support/arms-record.ts").Project} Project */
-/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("../test-support/arms-record.ts").Project} Project */
+/** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the sessions started ([how, model, flags before `--`]), all in
  * .loops/hotfix-x as hotfix-x, with PERM (auto unless named) and PROMPT's arguments; whether new.sh
@@ -715,7 +715,7 @@ function after(/** @type {Project} */ f) {
 
 /** C as the harness's case: the stubs, the machine config and a sub folder before C's own set-up; its environment, place, tool, markers and the after lines. */
 const harnessCase = (/** @type {HotfixCase} */ c) =>
-  /** @type {import("./test-support/arms-record.ts").Case} */ ({
+  /** @type {import("../test-support/arms-record.ts").Case} */ ({
     name: c.name,
     args: c.args,
     at: c.at === "sub" ? ".loops/t/sub" : c.at,

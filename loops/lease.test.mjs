@@ -18,7 +18,7 @@ import { LEASE_SH, takeLease } from "./lease.mjs";
 
 const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 // check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).
-const CHECK_TS = new URL("./arms-checkout.ts", import.meta.url).pathname;
+const CHECK_TS = new URL("./commands/arms-checkout.ts", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.

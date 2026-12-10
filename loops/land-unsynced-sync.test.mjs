@@ -125,7 +125,7 @@ exec ${JSON.stringify(realGit)} "$@"
   });
 
   // The plain skip, --force and the fast-forward of a fully landed branch (RISA-1592)
-  // are arms-sync.test.mjs's cases, run through both doors.
+  // are commands/arms-sync.test.mjs's cases, run through both doors.
   it("sync merges when dev brings something risky", () => {
     started();
     toDev({ "eslint.config.js": "export default [];" });
@@ -136,7 +136,7 @@ exec ${JSON.stringify(realGit)} "$@"
 
   // RISA-1287: the fixture config's quarantine list is quarantine.txt.
   const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
-  // A test taken out of quarantine and changed merges: arms-sync.test.mjs's case.
+  // A test taken out of quarantine and changed merges: commands/arms-sync.test.mjs's case.
   it("sync still skips the merge when dev only adds a quarantine line", () => {
     commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
     started();
@@ -182,7 +182,7 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(inWt("show", "HEAD:quarantine.txt")).toBe(git("show", "dev:quarantine.txt"));
   });
 
-  // --force over a list an earlier skip-merge sync took is arms-sync.test.mjs's case.
+  // --force over a list an earlier skip-merge sync took is commands/arms-sync.test.mjs's case.
 
   it("sync still stops on a list the branch edited itself", () => {
     commit({ "quarantine.txt": QUARANTINED }, "quarantine a flake");

@@ -526,12 +526,12 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, [], null).tests).toEqual(RUNS);
   });
 
-  it("selects every test starting a command for the converted commands' module, loops/arms.ts (ddd-command-router-1-3)", () => {
-    expect(repoDiff({}, { "loops/arms.ts": "export {};\n" })).toEqual({
+  it("selects every test starting a command for the converted commands' module, loops/commands/arms.ts (ddd-command-router-1-3)", () => {
+    expect(repoDiff({}, { "loops/commands/arms.ts": "export {};\n" })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
-    expect(scriptTests(["loops/arms.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
+    expect(scriptTests(["loops/commands/arms.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
   });
 });
 
@@ -669,7 +669,7 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
     "loops/routes.ts": [
       "export const routes = [",
       '  front("job", "dispatch", "loops/job.mjs", { help: "lines" }),',
-      '  ts("wait", "checks", "loops/arms.ts"),',
+      '  ts("wait", "checks", "loops/commands/arms.ts"),',
       "];",
       "",
     ].join("\n"),

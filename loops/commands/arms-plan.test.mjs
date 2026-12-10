@@ -14,13 +14,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, git, installed, launches, nvmrc, runs } from "./test-support/arms-record.ts";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { SAMPLE, git, installed, launches, nvmrc, runs } from "../test-support/arms-record.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 
-/** @typedef {import("./test-support/arms-record.ts").Project} Project */
-/** @typedef {import("./test-support/arms-record.ts").Case} Case */
-/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("../test-support/arms-record.ts").Project} Project */
+/** @typedef {import("../test-support/arms-record.ts").Case} Case */
+/** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the session started ([how, folder, name, model], folders from
  * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order

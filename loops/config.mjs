@@ -738,7 +738,7 @@ export function flatten(config) {
  *   has no such key; no `value`: optional and not set
  */
 /**
- * The config keys naming CI's lists, the trunk's to own (a sync takes them: arms-checkout's
+ * The config keys naming CI's lists, the trunk's to own (a sync takes them: commands/arms-checkout.ts's
  * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
  * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
  */
