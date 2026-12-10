@@ -15,7 +15,7 @@
 // Nothing here throws to its caller: a failure is a line. The services file's problems
 // print only when a copy was released.
 //
-// CLI (rm.sh's; never through bin/risa), never exiting non-zero:
+// CLI (commands/rm.sh's; never through bin/risa), never exiting non-zero:
 //   node service-release.mjs <main checkout> <worktree path>
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";

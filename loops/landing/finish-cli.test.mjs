@@ -408,7 +408,11 @@ describe("the close-out sweep", () => {
     expect(d.stdout).not.toContain(ids.triIp);
     expect(item("tri", ids.triIp).status).toBe("in-progress");
 
-    const r = spawnSync("bash", [join(main, "loops/rm.sh"), "tri"], { cwd: main, encoding: "utf8", env });
+    const r = spawnSync("bash", [join(main, "loops/commands/rm.sh"), "tri"], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
     expect(r.status).not.toBe(0);
     expect(r.stdout).toContain(
       `Close-out: no slice of tri is left, so its in-progress items landed: ${ids.triIp}`,
@@ -424,7 +428,11 @@ describe("the close-out sweep", () => {
     const r = finish(["sl"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^finish sl: running: /);
-    const rm = spawnSync("bash", [join(main, "loops/rm.sh"), "sl"], { cwd: main, encoding: "utf8", env });
+    const rm = spawnSync("bash", [join(main, "loops/commands/rm.sh"), "sl"], {
+      cwd: main,
+      encoding: "utf8",
+      env,
+    });
     expect(rm.status).not.toBe(0);
     expect(rm.stdout).toContain("Not marking sl done: slices 2 are still to run");
     expect(rm.stdout).not.toMatch(/Close-out/);

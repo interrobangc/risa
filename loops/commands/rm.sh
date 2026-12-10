@@ -83,10 +83,10 @@
 # by the side's own tidy, is skipped), then drops the marker. Then the home's
 # teardown as above. A topic with no Repo field is removed as before.
 #
-#   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
+#   loops/commands/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
-# shellcheck source=commands/stack-lib.sh
-source "$(dirname "$0")/commands/stack-lib.sh"
+# shellcheck source=stack-lib.sh
+source "$(dirname "$0")/stack-lib.sh"
 
 name=${1:?name}; shift
 force="" keep="" registry=1 replan=""
@@ -104,7 +104,7 @@ dir=$loops/$name
 # removed and ports freed just before the worktree goes, or with it already gone. It
 # prints a line per copy and never fails, and a failure here never stops the removal.
 release_services() {
-  node "$(dirname "$0")/service-release.mjs" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
+  node "$(dirname "$0")/../service-release.mjs" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
 }
 gone=""
 if [[ -d $dir ]]; then
@@ -185,14 +185,14 @@ end_self=""
 here=$(pwd -P 2>/dev/null || true) real_dir=""
 [[ -n $gone ]] || real_dir=$(cd "$dir" && pwd -P)
 if [[ -n $real_dir ]] && [[ $here == "$real_dir" || $here == "$real_dir"/* ]]; then
-  caller=$(node "$(dirname "$0")/sessions/sessions.mjs" caller 2>/dev/null) || caller=""
+  caller=$(node "$(dirname "$0")/../sessions/sessions.mjs" caller 2>/dev/null) || caller=""
   IFS=$'\t' read -r caller_name _ caller_pid _ <<<"$caller" || true
   if [[ -n $record && $record != hotfix-* && ${caller_name:-} == "$record" ]]; then
     end_self=$caller_pid
   else
     line="cd $main && $(tool_command prd) rm $name${force:+ --force}${keep:+ --keep-branch}"
     [[ -n $registry ]] || line+=" --no-registry"
-    if [[ -z $caller && ($record == prd-* || $record == plan-*) ]] && node "$(dirname "$0")/sessions/sessions.mjs" ancestor >/dev/null 2>&1; then
+    if [[ -z $caller && ($record == prd-* || $record == plan-*) ]] && node "$(dirname "$0")/../sessions/sessions.mjs" ancestor >/dev/null 2>&1; then
       line+=" && $(tool_command prd) end"
     fi
     die "rm: this shell is inside $name, which rm would delete under it; run instead: $line"
@@ -248,7 +248,7 @@ esac
 [[ -z $detached_plan ]] || cost_topic=$detached_plan
 if [[ -z $gone && -n $cost_topic ]]; then
   hub_rc=0
-  hub_out=$(node "$(dirname "$0")/cost/cost.ts" hub-check 2>&1) || hub_rc=$?
+  hub_out=$(node "$(dirname "$0")/../cost/cost.ts" hub-check 2>&1) || hub_rc=$?
   if [[ $hub_rc == 3 ]]; then
     echo "cost ledger: no hub configured, not recorded"
     cost_topic=""
@@ -268,7 +268,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
     tail_kind=merged
   else
-    read -r tail_kind _ tail_n < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
+    read -r tail_kind _ tail_n < <(node "$(dirname "$0")/../landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in
       empty | plan | docs) ;;
       code)
@@ -280,12 +280,12 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   fi
   if [[ -z $tail_kind || $tail_kind == code ]]; then
     tail_kind=""
-  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/landing/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
+  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/../landing/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
     # The registry first, so a standing topic (or one done already) says so and is never refused.
     if rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
       rows_read=failed
       echo "Not marking $topic done: ${rows##*$'\n'}"
-    elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/landing/landed.mjs" done-flags "$topic" <<<"$rows"); then
+    elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/../landing/landed.mjs" done-flags "$topic" <<<"$rows"); then
       echo "Not marking $topic done: $flags"
     elif [[ -n $left ]]; then
       echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
@@ -303,10 +303,10 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
           echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
       fi
       item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || item_json=""
-      if ! items=$(node "$(dirname "$0")/landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
+      if ! items=$(node "$(dirname "$0")/../landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
         # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
-        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
+        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/../landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
           echo "Not marking $topic done: $items blocked"
         else
           echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
@@ -324,7 +324,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # is removed, so a refusal leaves the worktree as it was.
   replan_tail=""
   if [[ -n $replan && -z $mark_done ]]; then
-    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
+    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/../landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
     case $raw_tail in
       merged) ;;
       empty | plan | docs)
@@ -346,11 +346,11 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
   # so it goes without --force, its hold kept and nothing marked done.
   if [[ -n $work_left && -z $force && -z $replan && -z $gone && -n $hot_rows ]] &&
-    node "$(dirname "$0")/landing/landed.mjs" held "$topic" <<<"$hot_rows" &&
+    node "$(dirname "$0")/../landing/landed.mjs" held "$topic" <<<"$hot_rows" &&
     [[ $(git -C "$main" rev-list --count "$(parent_of "$branch")..$branch" 2>/dev/null) == 0 ]] &&
     [[ -z $(git -C "$dir" status --porcelain) ]] &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions/sessions.mjs" live "prd-$topic" >/dev/null 2>&1 &&
-    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions/sessions.mjs" live "plan-$topic" >/dev/null 2>&1; then
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" live "prd-$topic" >/dev/null 2>&1 &&
+    ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" live "plan-$topic" >/dev/null 2>&1; then
     work_left="" held_free=$topic
   fi
   # Work left (RISA-1248): a merged topic isn't a finished one, so nothing goes without --force.
@@ -387,7 +387,7 @@ fi
 # anyway) is then no death to the dispatcher's pick, which would reopen it. A reopen
 # (session.sh) clears it.
 if [[ -z $gone && -n $record && -f $loops/.sessions/$record.json ]]; then
-  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions/sessions.mjs" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
+  RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/../sessions/sessions.mjs" set "$record" "removing=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ||
     echo "rm: couldn't mark $record's record as being removed (the dispatcher may reopen it as a death)" >&2
 fi
 
@@ -398,7 +398,7 @@ fi
 # gone is skipped; a removal that fails stops here, the home's worktree kept.
 side_rm() {
   (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" \
-    bash "$loops_lib_dir/rm.sh" "$2" --no-registry ${force:+--force})
+    bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry ${force:+--force})
 }
 for entry in ${sides[@]+"${sides[@]}"}; do
   IFS=$'\t' read -r side side_main s_topic s_worktree side_config <<<"$entry"
@@ -428,14 +428,14 @@ if [[ -z $rows_read && -n $registry && $branch == "$prd_prefix"* ]]; then
   hot_rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || hot_rows=""
 fi
 if [[ -n $registry && $branch == "$prd_prefix"* && -n $hot_rows ]] &&
-  node "$(dirname "$0")/sessions/rotate.ts" clears-hot "${branch#"$prd_prefix"}" <<<"$hot_rows"; then
+  node "$(dirname "$0")/../sessions/rotate.ts" clears-hot "${branch#"$prd_prefix"}" <<<"$hot_rows"; then
   clear_hot=${branch#"$prd_prefix"}
 fi
 
 # A prd/ or plan/ worktree's cost record (cost/cost.ts, RISA-560): its transcripts'
 # rows put on the hub (checked above) before anything goes, so the totals outlive
 # the worktree and transcript cleanup. A failure still says why; rm goes on.
-if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost/cost.ts" ledger "$cost_topic" 2>&1); then
+if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/../cost/cost.ts" ledger "$cost_topic" 2>&1); then
   why=$(grep -m1 -E '^[A-Za-z]*Error' <<<"$cost_out" || true)
   [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$cost_out" | tail -n1 || true)
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2
@@ -462,7 +462,7 @@ fi
 if [[ -n ${RISA_CONFIG:-} ]]; then
   config_dir=$(cd "$(dirname "$RISA_CONFIG")" 2>/dev/null && pwd -P) || config_dir=""
   if [[ -n $config_dir && ($config_dir == "$real_dir" || $config_dir == "$real_dir"/*) ]]; then
-    if main_config=$(node "$(dirname "$0")/config.mjs" where "$main"); then
+    if main_config=$(node "$(dirname "$0")/../config.mjs" where "$main"); then
       export RISA_CONFIG=$main_config RISA_CONFIG_FOUND=$main_config
     else
       unset RISA_CONFIG RISA_CONFIG_FOUND

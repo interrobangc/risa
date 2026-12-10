@@ -40,6 +40,6 @@ Session scripts: `loops/sessions/` (`bin`: `loops/`); another release's: `releas
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** `--yes` drops idle clean releases bar newest 8, landed bare `slice/`s, 7-day `.loops/` files; archives done rows; unread kept
-- `rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
+- `commands/rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).
