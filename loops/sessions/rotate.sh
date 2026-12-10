@@ -494,7 +494,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
-    read -r tail_kind _ < <(node "$bin/landed.mjs" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+    read -r tail_kind _ < <(node "$bin/landing/landed.mjs" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in empty | plan | docs) landed=1 ;; esac
   fi
 fi
