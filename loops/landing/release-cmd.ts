@@ -10,7 +10,7 @@
 // The records live only on the hub (loops/landing/releases.ts): a down hub exits 2 with its line.
 import { HubDown } from "../store/hub-db.mjs";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { listReleases, markSafe } from "./releases.ts";
 import type { Release } from "./releases.ts";

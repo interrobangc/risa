@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
 import { ConfigError, inboxStore, loadConfig } from "../config.mjs";
 import { machineName } from "../home.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** A brief older than this reads as none and is dropped. */
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;

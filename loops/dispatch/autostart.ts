@@ -55,7 +55,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { sharedNames, toolCmd } from "../config.mjs";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../host.mjs";
 

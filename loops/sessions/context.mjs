@@ -101,7 +101,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../host.mjs";
 import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";

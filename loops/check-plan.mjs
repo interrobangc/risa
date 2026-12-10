@@ -85,7 +85,7 @@ import {
   sliceRows,
   sliceSections,
 } from "./slice-fields.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,
@@ -498,7 +498,7 @@ export const GUARD_TESTS = [
   // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
   // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
   {
-    test: "loops/is-main-guards.test.mjs",
+    test: "loops/shared/is-main-guards.test.mjs",
     reads: /^(loops|ci|backlog|release)\/([^/]+\/)?[^/]+(?<!\.test|\.d)\.(mjs|ts)$/,
   },
   // The core's CI modules name no backlog id.

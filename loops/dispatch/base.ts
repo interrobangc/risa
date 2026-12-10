@@ -157,7 +157,7 @@ const isCodeFile = (f: string) =>
  * The hash of the dispatcher's code under ROOT (a checkout): every code file (isCodeFile)
  * directly in each of CODE_DIRS, then those directly in each of its code folders, in name
  * order: a folder, never node_modules, holding at least one TypeScript code file (the rule
- * by which test-loops-files.mjs copyLoopsFolders picks one). Each file by its path from
+ * by which test-loops-files.mjs copyLoopsFolders picks one), or shared/. Each file by its path from
  * ROOT and its content; with no code folder, the flat files' hash. Null when it can't be read.
  */
 export function codeHash(root: string) {
@@ -184,7 +184,7 @@ export function codeHash(root: string) {
           .filter((e) => !e.isDirectory() && isCodeFile(e.name))
           .map((e) => e.name)
           .sort();
-        if (!inner.some((f) => f.endsWith(".ts"))) continue;
+        if (sub !== "shared" && !inner.some((f) => f.endsWith(".ts"))) continue;
         for (const f of inner) add(`${d}/${sub}/${f}`);
       }
     }

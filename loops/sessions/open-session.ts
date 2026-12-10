@@ -99,7 +99,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isHeadless } from "./headless.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";

@@ -1102,7 +1102,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     'export * from "./importer-tests.real.mjs";',
     'import { spawnSync } from "node:child_process";',
     'import { readFileSync } from "node:fs";',
-    'import { isMain } from "./is-main.mjs";',
+    'import { isMain } from "./shared/is-main.mjs";',
     "if (isMain(import.meta.url)) {",
     "  const args = process.argv.slice(2);",
     "  const fail = process.env.STUB_FAIL;",

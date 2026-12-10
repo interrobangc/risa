@@ -6,9 +6,9 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIRS = ["loops", "ci", "backlog", "release"];
 
 // Files still on the old guard (none now); kept for a later need.

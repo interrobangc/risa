@@ -14,7 +14,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { dropQuarantine } from "../../ci/ci-lists.mjs";
 import { backlogIds } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /**
  * TEXT without the entries naming one of IDS, each line's id read as NORMALIZE

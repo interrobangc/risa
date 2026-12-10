@@ -27,7 +27,7 @@ import {
   moduleFiles,
 } from "../context-map.mjs";
 import type { ContextMap } from "../context-map.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
 
 /** Pair lines shown without --all. */

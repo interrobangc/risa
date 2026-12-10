@@ -23,7 +23,7 @@
 // - the last line: `full log: <path>`.
 import { readFileSync } from "node:fs";
 
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 export const LIMITS = Object.freeze({
   lines: 30,

@@ -59,7 +59,7 @@ import { join } from "node:path";
 import { span } from "../asks.mjs";
 import { toolCmd } from "../config.mjs";
 import { claudeAccount, claudeState } from "../host.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
 import { loadMachineConfig, usageLinesOf } from "../machine.mjs";
 import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "../usage.mjs";

@@ -55,7 +55,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";
 import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
 import { copies, portFor } from "./config/service-ports.ts";

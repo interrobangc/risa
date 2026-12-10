@@ -11,7 +11,7 @@ import { toolCmd } from "../config.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { lockHolder, mainCheckout, pathsOf, readState } from "./index.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

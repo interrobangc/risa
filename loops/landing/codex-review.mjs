@@ -60,7 +60,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config.mjs";
 import { TABLE_FILE } from "../dispatch/load-gate.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { rebuildChangelog } from "./sync-changelog.mjs";
 
 /** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */

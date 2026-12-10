@@ -14,7 +14,7 @@
 //                                prints the word's record (lookup), exit 0; an unknown word
 //                                prints one line on stderr naming the nearest command,
 //                                exit 3; no word: usage, exit 2
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { routes } from "./routes.ts";
 import type { Default, Route } from "./routes.ts";
 

@@ -246,6 +246,14 @@ describe("copyLoopsFolders", () => {
     expect(listing(dest)).toEqual(["sub/a.ts", "sub/helper.mjs"]);
   });
 
+  it("copies loops/shared/, which holds no TypeScript", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, { "loops/shared/is-main.mjs": "export const m = 1;\n" });
+    expect(copyLoopsFolders(dest, root)).toEqual(["shared"]);
+    expect(listing(dest)).toEqual(["shared/is-main.mjs"]);
+  });
+
   it("copies nothing and returns an empty list with no code folder", () => {
     const root = testTempDir("clf-root-");
     const dest = testTempDir("clf-dest-");

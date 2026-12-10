@@ -34,7 +34,7 @@
 //     names it as the first read, RISA-3100).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 
 /** The reasons a rerun is recorded for. */

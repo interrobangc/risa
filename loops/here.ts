@@ -24,7 +24,7 @@ import {
   ownConfigElsewhere,
 } from "./config.mjs";
 import { nvmNode, onPath } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "./machine.mjs";
 
 /** An environment: process.env's shape. */

@@ -78,7 +78,7 @@
     "loops/messages.mjs",
     "loops/metrics.mjs",
     "loops/notices.mjs",
-    "loops/run-group.mjs",
+    "loops/shared/run-group.mjs",
     "loops/landing/run-log.mjs",
     "loops/service-landed.mjs",
     "loops/service.mjs",

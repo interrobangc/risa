@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { checkRepo } from "./line-limit.mjs";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
@@ -51,7 +51,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/dispatch/dispatch-restart.test.mjs",
   "loops/dispatch/dispatch-wake.test.mjs",
   "loops/heartbeat-ask.test.mjs",
-  "loops/is-main-guards.test.mjs",
+  "loops/shared/is-main-guards.test.mjs",
   "loops/land-causes.test.mjs",
   "loops/land-queue-hot.test.mjs",
   "loops/land-rerun.test.mjs",

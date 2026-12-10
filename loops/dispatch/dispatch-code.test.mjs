@@ -203,6 +203,17 @@ describe("the code hash reads the code folders (ddd-dispatch-context-2)", () => 
     }
   });
 
+  it("loops/shared/ counts with no TypeScript file in it", () => {
+    const r = tree();
+    try {
+      const h = codeHash(r);
+      put(r, { "loops/shared/run-group.mjs": "1" });
+      expect(codeHash(r)).not.toBe(h);
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
   it("a folder with no TypeScript file, or node_modules, adds nothing", () => {
     const r = tree();
     try {

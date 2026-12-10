@@ -47,7 +47,7 @@ import { GUARD_TESTS, guardTests, helpTests, isDocsFile, prdTests, runsScript } 
 import { loadConfig } from "./config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,

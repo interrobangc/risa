@@ -44,7 +44,7 @@ import {
   withCard,
 } from "./card-section.mjs";
 import { fileLater, laterOf } from "./asks/card-later.ts";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 // The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
 // node_modules (the skeptic's brief) reaches it without a .ts file.

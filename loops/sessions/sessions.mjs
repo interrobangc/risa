@@ -91,7 +91,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { claudeName as hostClaudeName } from "../host.mjs";
 
 /** How far a process's start may be from the record's `started`. */
