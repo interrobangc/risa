@@ -36,7 +36,7 @@ const LOOPS_COPY = {
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 const STUB = `#!/usr/bin/env node

@@ -136,8 +136,8 @@
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
-# shellcheck source=lib.sh
-source "$here/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$here/shared/lib.sh"
 
 plan_steps=0 plan_files=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }

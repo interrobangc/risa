@@ -52,7 +52,7 @@ const SCRIPTS = {
     "loops/message-pickup.mjs",
   ],
   extra: [
-    "lib.sh",
+    "shared/lib.sh",
     "sessions/session.sh",
     "sessions/open-session.sh",
     "sessions/end-session.sh",

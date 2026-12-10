@@ -294,7 +294,7 @@ describe("slice-session.ts redo", () => {
     // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
     copyLoops(main, {
       roots: ["loops/slice-brief.mjs", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "lib.sh", "backlog-config.sh", ...PROMPTS],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...PROMPTS],
     });
     const machine = join(main, ".loops/machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));

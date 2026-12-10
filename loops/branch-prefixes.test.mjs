@@ -88,7 +88,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("the sample repo has the scripts, not their tests", () => {
-    expect(existsSync(join(main, "loops/lib.sh"))).toBe(true);
+    expect(existsSync(join(main, "loops/shared/lib.sh"))).toBe(true);
     expect(existsSync(join(main, "loops/config.test.mjs"))).toBe(false);
   });
 

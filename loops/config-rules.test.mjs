@@ -133,7 +133,7 @@ describe("the folder form's rule files by name", () => {
     expect(plan.proposeTier(["web/a.js"]).tier).toBe("test");
     expect(plan.proposeTier(["db/migrations/1.sql"]).tier).toBe("e2e");
     expect(plan.isCiList(DEFAULTS.brakeList) && plan.isCiList(DEFAULTS.quarantine)).toBe(true);
-    const lists = run(main, "bash", ["-c", 'source loops/lib.sh && printf "%s\\n" "${ci_lists[@]}"']);
+    const lists = run(main, "bash", ["-c", 'source loops/shared/lib.sh && printf "%s\\n" "${ci_lists[@]}"']);
     expect(lists.status, lists.stderr).toBe(0);
     expect(lists.stdout).toBe(`${DEFAULTS.brakeList}\n${DEFAULTS.quarantine}\n`);
   });

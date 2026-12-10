@@ -6,8 +6,8 @@
 # databases are the project's: the core reads them only through the config's
 # stack and testDb hooks (stack_hook in lib.sh), as key=value facts. The slot
 # leases, slice state and gc ages are the core's.
-# shellcheck source=lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/shared/lib.sh"
 
 # slot_busy N → true when slot N is leased, or the stack hook says a worktree or
 # a listening port has it. With no stackStatus hook only a lease counts: the

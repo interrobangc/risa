@@ -98,7 +98,7 @@ describe("help through bin/risa when the config doesn't load", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", sample.branches.trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     if (config !== null) writeFileSync(join(repo, "risa.json"), config);
     const home = join(root, "home");

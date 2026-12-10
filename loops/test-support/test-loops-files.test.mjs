@@ -143,12 +143,12 @@ describe("the modules a shell script runs (RISA-2875)", () => {
     tree(root, {
       "loops/start.sh": [
         "#!/usr/bin/env bash",
-        'source "$(dirname "$0")/lib.sh"',
+        'source "$(dirname "$0")/shared/lib.sh"',
         'node "$(dirname "$0")/sessions/redo.ts" model "$1"',
         '# node "$(dirname "$0")/commented.mjs" never runs',
         'node "$(dirname "$0")/$name.mjs"',
       ].join("\n"),
-      "loops/lib.sh": 'node "$loops_lib_dir/landing/cross.ts" project\n',
+      "loops/shared/lib.sh": 'node "$loops_lib_dir/landing/cross.ts" project\n',
       "loops/sessions/redo.ts": 'import { a } from "../a.mjs";\n',
       "loops/a.mjs": "export const a = 1;\n",
       "loops/landing/cross.ts": "export {};\n",
@@ -158,8 +158,8 @@ describe("the modules a shell script runs (RISA-2875)", () => {
     expect(loopsFiles({ roots: [], extra: ["start.sh"], root })).toEqual([
       "a.mjs",
       "landing/cross.ts",
-      "lib.sh",
       "sessions/redo.ts",
+      "shared/lib.sh",
       "start.sh",
     ]);
   });
@@ -170,7 +170,12 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 
   it("brings this checkout's sessions/slice-redo.ts with new.sh, which runs it on every slice start", () => {
     expect(loopsFiles({ roots: [], extra: ["new.sh"] })).toEqual(
-      expect.arrayContaining(["new.sh", "lib.sh", "sessions/slice-redo.ts", "dispatch/drain-core.mjs"]),
+      expect.arrayContaining([
+        "new.sh",
+        "shared/lib.sh",
+        "sessions/slice-redo.ts",
+        "dispatch/drain-core.mjs",
+      ]),
     );
   });
 });

@@ -118,7 +118,7 @@ describe("the node_modules guard", () => {
 describe("the node_modules guard, on what the shell scripts start", () => {
   /** @type {[string, string][]} The scripts (paths from the root) and the folder variable each starts through. */
   const SCRIPTS = [
-    ["loops/lib.sh", "loops_lib_dir"],
+    ["loops/shared/lib.sh", "loops_lib_dir"],
     ["loops/lease.sh", "loops_lib_dir"],
     ["loops/check-hook.sh", "here"],
   ];

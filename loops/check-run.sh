@@ -88,8 +88,8 @@
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
-# shellcheck source=lib.sh
-source "$here/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$here/shared/lib.sh"
 
 mode=${1:?mode}; why=${2:-}; shift 2
 [[ ${1:-} == -- ]] && shift

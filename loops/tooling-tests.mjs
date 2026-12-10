@@ -29,7 +29,7 @@ export function changedSinceBase(root) {
   const asked = branchKinds().is(branch, "slice") ? "slice" : "quick";
   const found = spawnSync(
     "bash",
-    ["-c", 'source "$1/lib.sh" && check_base "$2" "$3"', "tooling-tests", HERE, root, asked],
+    ["-c", 'source "$1/shared/lib.sh" && check_base "$2" "$3"', "tooling-tests", HERE, root, asked],
     { encoding: "utf8" },
   );
   const base = found.status === 0 ? found.stdout.trim() : "";

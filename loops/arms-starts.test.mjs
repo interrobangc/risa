@@ -70,7 +70,7 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
 function install(/** @type {string} */ top) {
   copyLoops(top, {
     roots: ["loops/route.ts", "loops/host.mjs", "loops/machine.mjs", "loops/config.mjs"],
-    extra: ["prd.sh", "lib.sh"],
+    extra: ["prd.sh", "shared/lib.sh"],
   });
   mkdirSync(join(top, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(top, "bin/risa"));

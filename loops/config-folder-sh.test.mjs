@@ -109,7 +109,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
     writeFileSync(join(top, rel), JSON.stringify(raw));
     const r = run(
       "bash",
-      ["-c", `set -euo pipefail; source "${join(HERE, "lib.sh")}"; stack_hook stackStatus`],
+      ["-c", `set -euo pipefail; source "${join(HERE, "shared/lib.sh")}"; stack_hook stackStatus`],
       {
         cwd: tmp,
         env: { ...env, RISA_MACHINE_CONFIG: "", RISA_CONFIG: join(top, rel) },

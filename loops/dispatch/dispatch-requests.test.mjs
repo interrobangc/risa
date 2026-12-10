@@ -139,7 +139,10 @@ describe("the session-request tick", () => {
   });
 
   it("the opened line really starts a recorded session with the brief at the top", () => {
-    copyLoops(main, { roots: ["loops/config.mjs"], extra: ["sessions/session.sh", "prompt.sh", "lib.sh"] });
+    copyLoops(main, {
+      roots: ["loops/config.mjs"],
+      extra: ["sessions/session.sh", "prompt.sh", "shared/lib.sh"],
+    });
     cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
     const seen = join(root, "claude-args");
     const stub = join(root, "bin", "claude-args");
@@ -251,7 +254,7 @@ fi
     quiet = readFileSync(osascript(), "utf8");
     copyLoops(main, {
       roots: ["loops/sessions/open-session.ts", "loops/host.mjs", "loops/sessions/sessions.mjs"],
-      extra: ["sessions/open-session.sh", "lib.sh"],
+      extra: ["sessions/open-session.sh", "shared/lib.sh"],
     });
     writeFileSync(osascript(), FAKE_TAB);
     execFileSync(osascript(), { input: "" });

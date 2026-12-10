@@ -129,7 +129,7 @@ describe("prd.sh's plan and hotfix opens", () => {
       git(main, "config", k, v);
     copyLoops(main, {
       roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     for (const [f, text] of [

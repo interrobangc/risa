@@ -1138,7 +1138,7 @@ const sameDir = (a, b) => {
 };
 
 /**
- * The pickup: `dev-sync` (loops/lib.sh), best effort. Its
+ * The pickup: `dev-sync` (loops/shared/lib.sh), best effort. Its
  * output goes to stderr; a refusal (the checkout off dev, mid-merge, other
  * edits in the way) prints why it skipped, and the command carries on. lib.sh
  * may live anywhere (a release install, `~/.risa/releases/<tag>/`, is a worktree
@@ -1152,7 +1152,7 @@ const sameDir = (a, b) => {
  */
 function pickup(why) {
   if (process.env.BACKLOG_PICKUP === "off") return;
-  const lib = fileURLToPath(new URL("../loops/lib.sh", import.meta.url));
+  const lib = fileURLToPath(new URL("../loops/shared/lib.sh", import.meta.url));
   const skip = (reason) => console.error(`pickup skipped: ${reason}`);
   if (!existsSync(lib)) return skip(`no ${lib}`);
   const configMain = mainOf(dirname(CONFIG_FILE));

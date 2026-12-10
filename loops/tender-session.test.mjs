@@ -41,7 +41,7 @@ const ROOTS = [
   "machine.mjs",
   "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
-const EXTRA = ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
+const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"

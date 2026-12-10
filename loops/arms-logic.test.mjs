@@ -135,7 +135,7 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
     roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));

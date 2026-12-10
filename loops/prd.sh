@@ -44,8 +44,8 @@ else
   exit 1
 fi
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/shared/lib.sh"
 bin=$(dirname "$0")
 # Every command runs on .nvmrc's Node, whatever shell called it.
 use_node || true

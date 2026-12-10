@@ -297,11 +297,11 @@ describe("help, the first ts command", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const sourced = join(root, "sourced");
-    const lib = join(repo, "loops/lib.sh");
+    const lib = join(repo, "loops/shared/lib.sh");
     writeFileSync(lib, `${readFileSync(lib, "utf8")}\necho "lib $$" >>${JSON.stringify(sourced)}\n`);
     const home = join(root, "home");
     mkdirSync(home);
@@ -359,7 +359,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const stub = (/** @type {string} */ rel) =>

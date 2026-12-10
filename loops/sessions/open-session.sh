@@ -88,8 +88,8 @@
 # layer's (host.mjs), the saved conversations' folder among them.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../lib.sh
-source "$bin/lib.sh"
+# shellcheck source=../shared/lib.sh
+source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 name="" print=0 background=0 command="" title="" carry=() failed="" wait_for="" claim_wait=""

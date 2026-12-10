@@ -92,11 +92,11 @@ describe("run_log in lib.sh", () => {
   beforeEach(() => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
-    copyLoops(repo, { roots: ["loops/config.mjs", "loops/landing/run-log.mjs"], extra: ["lib.sh"] });
+    copyLoops(repo, { roots: ["loops/config.mjs", "loops/landing/run-log.mjs"], extra: ["shared/lib.sh"] });
     execFileSync("git", ["init", "-q", repo]);
   });
   const sh = (script, env = {}) =>
-    spawnSync("bash", ["-c", `set -euo pipefail; source loops/lib.sh; ${script}`], {
+    spawnSync("bash", ["-c", `set -euo pipefail; source loops/shared/lib.sh; ${script}`], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, RISA_RUN_LOG: "", ...env },

@@ -90,7 +90,7 @@ const prdBranch = () => {
 };
 /** Writes the worktree's check record (`check`'s file, lib.sh's checked_file) as LINE. */
 const record = (line) => {
-  const file = run("bash", ["-c", 'source loops/lib.sh && checked_file "$1"', "_", wt()], {
+  const file = run("bash", ["-c", 'source loops/shared/lib.sh && checked_file "$1"', "_", wt()], {
     cwd: repo,
     env: env(),
   });

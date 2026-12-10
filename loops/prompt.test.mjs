@@ -161,7 +161,7 @@ beforeAll(() => {
       "loops/skeptic.mjs",
       "loops/dispatch/slice-budget.ts",
     ],
-    extra: ["prompt.sh", "lib.sh", "backlog-config.sh"],
+    extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
   // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.

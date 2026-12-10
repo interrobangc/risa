@@ -141,10 +141,10 @@ lease_t0=""
 # Only lib.sh's top, to its lib_base_only line: the repo and the few helpers used
 # here, not the project config's reads (RISA-2254). A script that sourced it whole
 # first keeps it.
-# shellcheck source=lib.sh
+# shellcheck source=shared/lib.sh
 if ! declare -F _mkdir_excl >/dev/null; then
   lib_base_only=1
-  source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+  source "$(dirname "${BASH_SOURCE[0]}")/shared/lib.sh"
   unset lib_base_only
 fi
 

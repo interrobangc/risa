@@ -103,7 +103,7 @@ import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 const CORE_TOOLING = ["loops", "backlog"];
 
 /** What the browser harness test (the core's browser.test.mjs, the gate's) exercises of the core. */
-const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/lib.sh", "loops/lease.sh"];
+const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/shared/lib.sh", "loops/lease.sh"];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
@@ -738,7 +738,7 @@ const DATA_CALL = /^(expect|each|to[A-Z]\w*|describe|it|test)$/;
 /**
  * Whether a test runs SCRIPT (RISA-1440), not just mentions it: its file is named for the
  * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/landing/land.sh), or its text
- * sources it (`source loops/lib.sh`), or has a string ending in its path (`"lib.sh"`,
+ * sources it (`source loops/shared/lib.sh`), or has a string ending in its path (`"shared/lib.sh"`,
  * `"./prd.sh"`, `"bin/risa"`) as an argument of a spawn, exec, join, URL, run or copy
  * call, or among a fixture's file list (an array of two or more file names, not inside an
  * `expect` or `it.each`, however deep). A mention in a comment, a test title or a command line held as

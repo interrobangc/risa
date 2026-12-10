@@ -65,7 +65,7 @@ function fixture(/** @type {Record<string, string>} */ files = {}) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "bin"), { recursive: true });
   expect(runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo], { limit: 60 }).status).toBe(0);
-  copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+  copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
   copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
   chmodSync(join(repo, "bin/risa"), 0o755);
   copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));

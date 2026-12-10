@@ -39,7 +39,7 @@ const LOOPS_COPY = {
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.

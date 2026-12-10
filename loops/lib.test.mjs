@@ -34,7 +34,7 @@ mkdirSync(home);
 /** Sources the repo's lib.sh from CWD, then runs SCRIPT; its stdout and the Node calls it made. */
 const source = (/** @type {string} */ cwd, script = ":", /** @type {Record<string, string>} */ more = {}) => {
   writeFileSync(calls, "");
-  const r = spawnSync("bash", ["-c", `source "${main}/loops/lib.sh"\n${script}`], {
+  const r = spawnSync("bash", ["-c", `source "${main}/loops/shared/lib.sh"\n${script}`], {
     cwd,
     encoding: "utf8",
     env: {

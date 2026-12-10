@@ -13,7 +13,7 @@
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
-//   `source "$loops_lib_dir/lib.sh"`) joins, and that module's imports follow, so a new
+//   `source "$loops_lib_dir/shared/lib.sh"`) joins, and that module's imports follow, so a new
 //   module new.sh spawns no longer breaks the fixtures that copy new.sh (stack.test.mjs:
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
 //   opts.shell false skips this, for a fixture that keeps a script's modules out on
@@ -56,7 +56,7 @@ export const SESSION_SH = {
     "config.mjs",
     "skeptic-agents.ts",
   ].map((f) => `loops/${f}`),
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 /**

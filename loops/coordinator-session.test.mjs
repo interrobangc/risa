@@ -39,7 +39,7 @@ const SCRIPT_ROOTS = [
   "loops/sessions/session-names.mjs",
   "loops/machine.mjs",
 ];
-const SCRIPT_EXTRA = ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
+const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
