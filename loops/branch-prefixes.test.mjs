@@ -93,11 +93,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("pr takes the PRD and hotfix kinds and refuses a draft by their prefixes", () => {
-    expect(sh(main, "pr.sh", "draft/x")).toMatchObject({
+    expect(sh(main, "landing/pr.sh", "draft/x")).toMatchObject({
       status: 1,
       out: expect.stringContaining("lands locally"),
     });
-    expect(sh(main, "pr.sh", "prd/x").out).toContain("prd/x: pr takes a topic/ or quick/ branch");
+    expect(sh(main, "landing/pr.sh", "prd/x").out).toContain("prd/x: pr takes a topic/ or quick/ branch");
   });
 
   it("prd's help names the branches by their prefixes", () => {

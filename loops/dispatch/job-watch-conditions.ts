@@ -23,7 +23,7 @@ export const WAIT_REF = "refs/risa/wait-trunk";
 export const NO_REVIEW_CHECKS = 10;
 /** The commits on the trunk past `since` a commit wait reads, newest first. */
 const MAX_COMMITS = 500;
-const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "../review.sh");
+const REVIEW_SH = join(dirname(fileURLToPath(import.meta.url)), "../landing/review.sh");
 
 export type Ran = { code: number | null; out: string };
 export type Git = (args: string[]) => Promise<Ran> | Ran;

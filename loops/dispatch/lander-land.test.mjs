@@ -568,7 +568,7 @@ describe("a Codex job's reviewed head (RISA-2264)", () => {
     return { head, got: out.jobs.jc.head };
   }
 
-  it("with only an earlier event (deduplicated by review.sh), takes its head when it is the branch's current head", () => {
+  it("with only an earlier event (deduplicated by landing/review.sh), takes its head when it is the branch's current head", () => {
     const r = codexHead((head) => [{ at: T0, head }]);
     expect(r.got).toBe(r.head);
   }, 60_000);

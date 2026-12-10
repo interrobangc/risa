@@ -155,7 +155,7 @@ export const routes: Route[] = [
   // prd.sh's case
   script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
   ts("status-watch", "commands", "loops/arms.ts"),
-  script("ready", "landing", "loops/ready.sh", { notices: true }),
+  script("ready", "landing", "loops/landing/ready.sh", { notices: true }),
   ts("watch", "sessions", "loops/arms.ts"),
   ts("metrics", "cost", "loops/arms.ts"),
   script("land", "landing", "loops/land.sh", { gone: true, notices: true }),
@@ -197,8 +197,8 @@ export const routes: Route[] = [
   node("session", "sessions", "loops/sessions/session-requests.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
-  script("review", "landing", "loops/review.sh"),
-  script("pr", "landing", "loops/pr.sh", { notices: true }),
+  script("review", "landing", "loops/landing/review.sh"),
+  script("pr", "landing", "loops/landing/pr.sh", { notices: true }),
   ts("tier", "checks", "loops/arms.ts"),
   ts("dev-sync", "commands", "loops/arms-checkout.ts"),
   ts("plan", "sessions", "loops/sessions/start-arms.ts", { gone: true }),

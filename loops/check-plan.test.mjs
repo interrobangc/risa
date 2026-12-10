@@ -676,7 +676,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ["a command line held as text", 'expect(isLanding("bash /r/loops/lib.sh land")).toBe(true);'],
     ["a matcher's string", 'expect(r.stderr).toContain("lib.sh");'],
     ["a list of one file", 'const cases = [["loops/lib.sh"], "test"];'],
-    ["an it.each's data", 'it.each([["loops/lib.sh", "loops/pr.sh"]])("x", () => {});'],
+    ["an it.each's data", 'it.each([["loops/lib.sh", "loops/landing/pr.sh"]])("x", () => {});'],
     ["a longer name", 'spawnSync("bash", [join(HERE, "stack-lib.sh")]);'],
     ["a sourced longer name", 'spawnSync("bash", ["-c", "source loops/stack-lib.sh"]);'],
   ])("runsScript: %s only mentions it", (_, text) => {
@@ -692,10 +692,10 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ]);
   });
 
-  it("a change to loops/pr.sh selects the guard that globs loops/*.sh (RISA-1439)", () => {
+  it("a change to loops/lease.sh selects the guard that globs loops/*.sh (RISA-1439)", () => {
     const tests = [...TESTS, { file: "loops/mktemp-template.test.mjs", text: "// readdirSync(loops)\n" }];
-    expect(scriptTests(["loops/pr.sh"], tests).tests).toEqual(["loops/mktemp-template.test.mjs"]);
-    expect(guardTests(["loops/pr.sh"], ["loops/mktemp-template.test.mjs"])).toEqual([
+    expect(scriptTests(["loops/lease.sh"], tests).tests).toEqual(["loops/mktemp-template.test.mjs"]);
+    expect(guardTests(["loops/lease.sh"], ["loops/mktemp-template.test.mjs"])).toEqual([
       "loops/mktemp-template.test.mjs",
     ]);
   });
@@ -706,9 +706,9 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   });
 
   it("selects a guard only when the repo has it, and not a changed guard again", () => {
-    expect(guardTests(["loops/pr.sh"], ["loops/land.test.mjs"])).toEqual([]);
+    expect(guardTests(["loops/lease.sh"], ["loops/land.test.mjs"])).toEqual([]);
     expect(
-      guardTests(["loops/pr.sh", "loops/mktemp-template.test.mjs"], ["loops/mktemp-template.test.mjs"]),
+      guardTests(["loops/lease.sh", "loops/mktemp-template.test.mjs"], ["loops/mktemp-template.test.mjs"]),
     ).toEqual([]);
   });
 

@@ -96,7 +96,7 @@ describe("land.sh's CI gate", () => {
   describe("pr.sh's tier", () => {
     const body = () => join(root, "pr-body.md");
     const pr = (...args) =>
-      spawnSync("bash", ["loops/pr.sh", "throwaway-x", "-m", "feat(throwaway-x): t", ...args], {
+      spawnSync("bash", ["loops/landing/pr.sh", "throwaway-x", "-m", "feat(throwaway-x): t", ...args], {
         cwd: repo,
         encoding: "utf8",
         env: {
@@ -150,7 +150,7 @@ describe("land.sh's CI gate", () => {
   describe("ready.sh's proposal", () => {
     const ready = (fixture) => {
       writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, ...fixture }));
-      return spawnSync("bash", ["loops/ready.sh", "throwaway-x"], {
+      return spawnSync("bash", ["loops/landing/ready.sh", "throwaway-x"], {
         cwd: repo,
         encoding: "utf8",
         env: {

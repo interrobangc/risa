@@ -1,8 +1,8 @@
-// pr.sh on a queued project (landing-queue-2, RISA-1584): where the landing queue is
+// landing/pr.sh on a queued project (landing-queue-2, RISA-1584): where the landing queue is
 // live (RISA_LAND_QUEUE_FILE, the queue's test seam) it opens the PR on a branch dev
 // has moved past, with one line that the queue's head syncs it; not live, it refuses
 // as before. The throwaway repo is land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never
-// pushed), with a `gh` that logs what pr.sh asks of it; no GitHub.
+// pushed), with a `gh` that logs what landing/pr.sh asks of it; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = () => (existsSync(ghLog()) ? readFileSync(ghLog(), "utf8") : "");
 const pr = (env, ...args) =>
-  runGroup("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/landing/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
