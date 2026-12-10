@@ -19,7 +19,7 @@ import { HOMES_FILE } from "./home.mjs";
 import { HubDown, HubOld } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { freshHub } from "./test-hub.ts";
+import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));

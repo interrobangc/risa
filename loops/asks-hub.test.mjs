@@ -24,7 +24,7 @@ import {
 } from "./asks.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { freshHub } from "./test-hub.ts";
+import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // Every in-process hub call the store makes by default goes through defaultHub: counted here.

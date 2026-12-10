@@ -36,7 +36,7 @@ import {
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { outageFile } from "./store/hub-outage.ts";
-import { freshHub } from "./test-hub.ts";
+import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // Nothing listens on port 1.

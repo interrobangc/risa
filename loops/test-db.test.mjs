@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
 function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
@@ -203,5 +203,27 @@ describe("localTestPgUrl, for the Vitest global setup", () => {
     const env = { ...up.deps.env, RISA_TEST_PG_URL: "" };
     expect(await localTestPgUrl({ env, root: "/r", client: up.deps.client })).toBeNull();
     expect(up.server.dbs.size).toBe(0);
+  });
+});
+
+describe("risa.json's testDb value", () => {
+  const OLD = "loops/test-db.mjs";
+  const NEW = "loops/test-support/test-db.mjs";
+  const { hooks } = JSON.parse(readFileSync(new URL("../risa.json", import.meta.url), "utf8"));
+
+  it.each([
+    { at: [OLD], runs: OLD },
+    { at: [NEW], runs: NEW },
+    { at: [OLD, NEW], runs: NEW },
+  ])("with the script at $at, runs $runs with its arguments", ({ at, runs }) => {
+    const dir = testTempDir("test-db-value-");
+    mkdirSync(join(dir, "loops", "test-support"), { recursive: true });
+    for (const path of at)
+      writeFileSync(join(dir, path), `console.log("${path}", process.argv.slice(2).join("|"));`);
+    // as stackHook runs it
+    const script = `set -euo pipefail\n${hooks.testDb} "$@"`;
+    const r = runGroup("bash", ["-c", script, "testDb", "use", "a b"], { cwd: dir, encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe(`${runs} use|a b\n`);
   });
 });
