@@ -86,7 +86,11 @@ async function machinesOn(db: any, without: string[]) {
   const tenders = await OPS["records.list"](db, { kind: TENDER_KIND });
   const records = await OPS["records.list"](db, { kind: "machine" });
   const facts = await OPS["facts.list"](db, { kind: "tender" });
-  const retired = new Set(tenders.filter((r) => r.record?.retired === true).map((r) => r.key));
+  const retired = new Set(
+    tenders
+      .filter((r: { record?: { retired?: unknown } }) => r.record?.retired === true)
+      .map((r: { key: string }) => r.key),
+  );
   const found: Map<string, { release: string | null; hubNext: string | null; hubNow: string | null }> =
     new Map();
   const none = () => ({ release: null, hubNext: null, hubNow: null });
