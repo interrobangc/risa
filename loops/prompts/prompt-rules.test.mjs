@@ -6,9 +6,9 @@
 // No phrase of a prompt is pinned here (RISA-2879): its rules are its role doc's, and the briefs
 // below are checked over every kind the renderer's CASES render, by the sections each chose.
 import { describe, expect, it } from "vitest";
-import { CASES, renderSections } from "./prompts/prompt-render.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { headlessPrompt } from "./sessions/slice-session.ts";
+import { CASES, renderSections } from "./prompt-render.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { headlessPrompt } from "../sessions/slice-session.ts";
 
 /** The orchestrator variants the record renders: each one's arguments. */
 const ORCHESTRATORS = [
