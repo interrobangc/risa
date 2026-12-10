@@ -29,7 +29,7 @@ export function unhandledError(text) {
  * which replace the config's: without it a long tooling run printed no files-done line,
  * and a stopped check named the unit step's last one as the tooling step's (RISA-2396).
  */
-export const PROGRESS = fileURLToPath(new URL("./test-progress.mjs", import.meta.url));
+export const PROGRESS = fileURLToPath(new URL("./test-support/test-progress.mjs", import.meta.url));
 /** Vitest's progress line (test-progress.mjs) once every file is done: `Vitest: 2 of 2 test files done`. */
 const ALL_DONE = /^Vitest: (\d+) of \1 test files done/m;
 /** The seconds a Vitest run that is done may stay quiet or hold its pipes (RISA_TOOLING_DONE_GRACE, 15). */

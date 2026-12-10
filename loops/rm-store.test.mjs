@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../backlog/format.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { landedTopics } from "./landing/landed.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { env, git, loops, main, MERGED, plan, root, run, useRotateRepo } from "./rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

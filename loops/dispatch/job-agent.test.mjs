@@ -34,7 +34,7 @@ import {
   OUTSIDE_NAME_MAX,
 } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

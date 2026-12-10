@@ -56,7 +56,7 @@ import {
   repoPrdChange,
   repoUsageChange,
 } from "./prd-commands.mjs";
-import { testLoad } from "./test-limits.mjs";
+import { testLoad } from "./test-support/test-limits.mjs";
 import { PROGRESS, streamed, unhandledError } from "./tooling-run.mjs";
 
 export {

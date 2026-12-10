@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { git, plan, MERGED, root, main, loops, backlog, env, useRotateRepo } from "./rotate-fixture.mjs";
 

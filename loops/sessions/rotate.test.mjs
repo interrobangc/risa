@@ -20,7 +20,7 @@ import {
 } from "./rotate.ts";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.mjs";
 import { pick } from "../dispatch/dispatch-pick.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../../backlog/inbox-store.mjs";
 import {
   git,

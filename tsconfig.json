@@ -86,8 +86,8 @@
     "loops/skeptics.mjs",
     "loops/slice-fields.mjs",
     "loops/status-extra.mjs",
-    "loops/test-limits.mjs",
-    "loops/test-progress.mjs",
+    "loops/test-support/test-limits.mjs",
+    "loops/test-support/test-progress.mjs",
     "loops/test-temp.mjs",
     "loops/usage.mjs",
     "release/ship.mjs"

@@ -60,7 +60,7 @@
 # or former one), or the slice's own changes against BASE change the entry's test
 # file. The check says so and exports RISA_QUARANTINE_RUN, those files
 # space-separated, which a project's quarantine setup honours by skipping none of
-# their tests (loops/test-quarantine.mjs; a file runs whole, so an entry beside
+# their tests (loops/test-support/test-quarantine.mjs; a file runs whole, so an entry beside
 # one the slice fixes runs too). Every other quarantined test of a Check file
 # stays skipped, with one line naming its entries and why; a quarantined test the
 # Check field doesn't name stays skipped.
@@ -664,7 +664,7 @@ if own=$(slice_check); then
     narrow=1 own_files=("${entries[@]}")
     # A quarantined test the Check field names runs only when the slice is its
     # fix (RISA-1409, RISA-3054): its Build names the entry's id, or the slice
-    # changes the test file. The projects' quarantine setups (loops/test-quarantine.mjs
+    # changes the test file. The projects' quarantine setups (loops/test-support/test-quarantine.mjs
     # here) skip none of RISA_QUARANTINE_RUN's files' tests. A failed read of
     # the Build or the slice's changes runs them all, as before RISA-3054: a
     # failed read never skips a test.

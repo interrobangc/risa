@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 

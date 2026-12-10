@@ -26,7 +26,7 @@ import {
   workOffLine,
   workSwitch,
 } from "./machine.mjs";
-import { checkGit } from "./test-global-setup.mjs";
+import { checkGit } from "./test-support/test-global-setup.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** This repo's main checkout, as lib.sh finds it. */

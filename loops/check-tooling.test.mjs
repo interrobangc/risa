@@ -19,7 +19,7 @@ import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
-const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
+const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
 
 // Logs "<first|rerun> <testTimeout> <hookTimeout>"; a.test.mjs fails the first run.
 const STUB = `#!/usr/bin/env node

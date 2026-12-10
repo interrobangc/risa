@@ -26,7 +26,7 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
-import { NO_CLAUDE_STATE } from "./test-env.mjs";
+import { NO_CLAUDE_STATE } from "./test-support/test-env.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

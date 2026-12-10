@@ -44,7 +44,7 @@ import {
   sessionMailbox,
   storeFileFor,
 } from "./messages.mjs";
-import { scaledWait } from "./test-limits.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to

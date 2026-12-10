@@ -20,7 +20,7 @@ import {
   state,
   useRecoverRepo,
 } from "./recover-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 
 describe("down and recover", () => {

@@ -28,8 +28,8 @@
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { loadScale } from "./check-budget.mjs";
-import { MIN_WORKERS, workerBudget } from "./dispatch/load-gate.mjs";
+import { loadScale } from "../check-budget.mjs";
+import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.mjs";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });
 /** The test scale's steepness against the check budget's, and its cap. */

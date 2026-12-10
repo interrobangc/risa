@@ -8,7 +8,7 @@ import { pick } from "./dispatch/dispatch-pick.mjs";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
 import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landing/landed.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { git, plan, MERGED, main, loops, run, backlog, useRotateRepo } from "./rotate-fixture.mjs";
 

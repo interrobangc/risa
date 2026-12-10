@@ -13,7 +13,7 @@ import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../notices.mjs";
 import { writeRecord } from "./sessions.mjs";
 import "../config-fixture.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-temp.mjs";

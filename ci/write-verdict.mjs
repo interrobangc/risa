@@ -36,7 +36,7 @@
 // Each failed test keeps its first failure message (failureMessage: the error's message,
 // then its stack, capped at MAX_MESSAGE), which blame and filing quote in its note.
 // And from the checkout (the run's cwd): the quarantine, the file risa.json's
-// paths.quarantine names (loops/test-quarantine.mjs skips its tests). Its parse is the
+// paths.quarantine names (loops/test-support/test-quarantine.mjs skips its tests). Its parse is the
 // verdict's quarantineList, each listed test's status in the report its quarantined
 // (`skipped` for one the setup skipped); no key or no file leaves both empty.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
