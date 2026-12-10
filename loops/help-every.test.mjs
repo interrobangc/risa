@@ -69,7 +69,7 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
     ],
     extra: [
       ...shells,
-      ...files.filter((f) => /^loops\/(commands|sessions)\/.*\.sh$/.test(f)).map((f) => f.slice(6)),
+      ...files.filter((f) => f.startsWith("loops/sessions/") && f.endsWith(".sh")).map((f) => f.slice(6)),
     ],
   });
   copyBacklog(repo);

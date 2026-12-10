@@ -631,7 +631,7 @@ export function supersededLanding(ask, asks) {
   );
 }
 
-/** A report the tidy command files (commands/tidy-cli.mjs main: topic and session `tidy`), not the cleanup agent's (no session `tidy`). Pure. */
+/** A report the tidy command files (tidy-cli.mjs main: topic and session `tidy`), not the cleanup agent's (no session `tidy`). Pure. */
 export const isTidyReport = (ask) => ask.kind === "report" && ask.topic === "tidy" && ask.session === "tidy";
 
 /**

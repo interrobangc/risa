@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.mjs";
-import { branchKinds } from "../config.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { branchKinds } from "./config.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const targets = (/** @type {{ target: string }[]} */ list) => list.map((f) => f.target);
 const one = (/** @type {import("./tidy.mjs").TidyFacts} */ facts) => tidy(facts);

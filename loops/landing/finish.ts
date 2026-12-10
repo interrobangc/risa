@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The finish of a landed topic whose orchestrator stopped short (RISA-811): its
 // sessions ended, its worktree and slot removed, its row done, with one report.
-// Pure decision, thin CLI (the dispatch/resume-decision.ts and commands/tidy.mjs pattern).
+// Pure decision, thin CLI (the dispatch/resume-decision.ts and tidy.mjs pattern).
 //
 //   - finishDecision(facts): what to do with one topic:
 //       running  not landed, a standing topic (it never finishes), or landed with

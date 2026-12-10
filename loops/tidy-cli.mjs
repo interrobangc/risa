@@ -46,12 +46,12 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
-import { quarantineLines } from "../../ci/ci-lists.mjs";
-import { describeRun, isTopicRun, outstandingRuns } from "../../ci/outstanding.mjs";
-import { collectFacts, parentOf } from "./inventory-facts.mjs";
-import { landedWithCode } from "../landing/finish.ts";
-import { landedTopics } from "../landing/landed.mjs";
+import { isMain } from "./shared/is-main.mjs";
+import { quarantineLines } from "../ci/ci-lists.mjs";
+import { describeRun, isTopicRun, outstandingRuns } from "../ci/outstanding.mjs";
+import { collectFacts, parentOf } from "./commands/inventory-facts.mjs";
+import { landedWithCode } from "./landing/finish.ts";
+import { landedTopics } from "./landing/landed.mjs";
 import {
   claudeName,
   cwdOf as cwdOfPid,
@@ -60,19 +60,19 @@ import {
   processOf,
   processTable,
   readRecords,
-} from "../sessions/sessions.mjs";
+} from "./sessions/sessions.mjs";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
-import { factList, runHook } from "../hooks.mjs";
-import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config.mjs";
-import { gh as hostGh } from "../host.mjs";
-import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
-import { oldJobFiles } from "../dispatch/job-tick.mjs";
-import { workAlive } from "../dispatch/job-agent.mjs";
-import { clearSentAsks, clearableAsks } from "../asks-import.mjs";
-import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
-import { loadMachineConfig } from "../machine.mjs";
-import { pinIn } from "../landing/pin.mjs";
-import { jobToolOf, where } from "../dispatch/autostart.ts";
+import { factList, runHook } from "./hooks.mjs";
+import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
+import { gh as hostGh } from "./host.mjs";
+import { ageOf, jobsDir, runnerAlive } from "./dispatch/job.mjs";
+import { oldJobFiles } from "./dispatch/job-tick.mjs";
+import { workAlive } from "./dispatch/job-agent.mjs";
+import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
+import { binLink, machineRepos, releasesDir } from "./landing/link-check.mjs";
+import { loadMachineConfig } from "./machine.mjs";
+import { pinIn } from "./landing/pin.mjs";
+import { jobToolOf, where } from "./dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -178,7 +178,7 @@ export function collectQuarantineDone(/** @type {string} */ main) {
   const list = loadConfig().config.paths.quarantine;
   if (!list) return [];
   const text = git(main, ["show", `HEAD:${list}`]);
-  const listed = run(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "list", "--all", "--json"], {
+  const listed = run(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "list", "--all", "--json"], {
     cwd: main,
     timeout: 15_000,
   });
@@ -283,7 +283,7 @@ export function worktreeFacts({
 }) {
   const trunk = env.TRUNK || branchKinds().trunk;
   const loops = join(main, ".loops");
-  const backlog = join(HERE, "../../backlog/backlog.mjs");
+  const backlog = join(HERE, "../backlog/backlog.mjs");
   const planStatus = (/** @type {string} */ topic, /** @type {string} */ dir) => {
     if (!existsSync(backlog)) return null;
     const r = spawnSync(process.execPath, [backlog, "plans", "status", topic, "--dir", dir], {
@@ -761,7 +761,7 @@ export function collectTidyFacts({
 
   const looseFiles = collectLooseFiles(loops, listedWorktrees, now);
 
-  const backlog = join(HERE, "../../backlog/backlog.mjs");
+  const backlog = join(HERE, "../backlog/backlog.mjs");
   const json = (/** @type {string[]} */ args) => {
     if (!existsSync(backlog)) return null;
     const r = run(process.execPath, [backlog, ...args], { cwd: main, env });
@@ -1001,7 +1001,7 @@ export function removeLease(/** @type {string} */ path, { env = process.env } = 
       "-c",
       'source "$1" && tidy_kind_dir=$4 && lease_dir() { echo "$tidy_kind_dir"; } && lease_take_over "$2" "$3"',
       "tidy",
-      join(HERE, "../lease.sh"),
+      join(HERE, "lease.sh"),
       kind,
       n,
       kindDir,
@@ -1068,7 +1068,7 @@ export function act(
     const label = `${f.kind} ${f.target}`;
     switch (f.kind) {
       case "worktree":
-        step(label, () => sh(["bash", join(HERE, "../rm.sh"), f.target]));
+        step(label, () => sh(["bash", join(HERE, "rm.sh"), f.target]));
         break;
       case "test-db":
         step(label, () => hook("testDb", ["drop-db", f.target]));
@@ -1102,7 +1102,7 @@ export function act(
           step(
             "quarantine entries whose item is done",
             () =>
-              spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "ci-file"], {
+              spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "ci-file"], {
                 cwd: main,
                 input: '{"findings":[]}',
                 stdio: ["pipe", "ignore", "inherit"],
@@ -1117,7 +1117,7 @@ export function act(
           () =>
             // No ids would mean "everything finished", which isn't what was sorted.
             !!f.ids?.length &&
-            spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "archive", ...f.ids], {
+            spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "archive", ...f.ids], {
               cwd: main,
               stdio: ["ignore", "inherit", "inherit"],
             }).status === 0,
@@ -1129,7 +1129,7 @@ export function act(
         step(
           f.target,
           () =>
-            spawnSync(process.execPath, [join(HERE, "../../backlog/backlog.mjs"), "prd", "archive"], {
+            spawnSync(process.execPath, [join(HERE, "../backlog/backlog.mjs"), "prd", "archive"], {
               cwd: main,
               stdio: ["ignore", "inherit", "inherit"],
             }).status === 0,
@@ -1278,7 +1278,7 @@ function main() {
     const r = spawnSync(
       process.execPath,
       [
-        join(HERE, "../ask.mjs"),
+        join(HERE, "ask.mjs"),
         "ask",
         "--topic",
         "tidy",

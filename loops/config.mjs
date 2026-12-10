@@ -966,7 +966,7 @@ export const toolCmd = {
  * The names other worktrees, the watchdog and GitHub share, built from the project's
  * name so they keep their values whatever the tool is called: an unsynced worktree,
  * the loaded launchd job and the commit statuses already posted still match. lib.sh,
- * commands/recover.sh and landing/unsynced.sh build the same from `config get name`.
+ * recover.sh and landing/unsynced.sh build the same from `config get name`.
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  */
 export function sharedNames(config = loadConfig().config) {

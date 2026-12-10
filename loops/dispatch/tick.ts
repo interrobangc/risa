@@ -1421,7 +1421,7 @@ export function tick(
     default:
       tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
-        const r = run("node", [join(bin, "commands/tidy-cli.mjs"), "--yes"], { cwd: p.main });
+        const r = run("node", [join(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);

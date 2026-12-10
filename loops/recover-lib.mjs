@@ -17,12 +17,12 @@
 //       takeLock: atomic, a dead holder's taken over). Exit 0 when <pid> holds
 //       it; else prints the live holder's pid and exits 75.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /**
  * What a `down` stops now: stacks with a running container, dev servers that
  * answer, the shared test Postgres, and the dispatcher.
- * @param {ReturnType<typeof import("./inventory.mjs").inventory>} inv
+ * @param {ReturnType<typeof import("./commands/inventory.mjs").inventory>} inv
  */
 export function upNow(inv) {
   return {
@@ -86,7 +86,7 @@ async function main() {
   if (cmd === "lock") {
     const [path, pid] = args;
     if (!path || !(Number(pid) > 0)) throw new Error("lock: give the lock's path and the holder's pid");
-    const { takeLock } = await import("../dispatch.mjs");
+    const { takeLock } = await import("./dispatch.mjs");
     const r = takeLock(path, { pid: Number(pid) });
     if (!r.ok) {
       console.log(r.pid ?? 0);
