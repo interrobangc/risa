@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { NOINDEX_TEMP, noindexTemp } from "./test-global-setup.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 const made = [];
 afterEach(() => {

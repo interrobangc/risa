@@ -20,7 +20,7 @@ import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
 import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 

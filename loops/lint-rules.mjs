@@ -13,7 +13,7 @@
 //     the test sits in loops/ or backlog/ and the path doesn't climb out with ".."
 //     or enter sample-project/ or fixture-project/ (test data, not code).
 //   risa/fixed-timeout: a test's time limit scales with the machine's load
-//     (scaledWait, BASE in loops/test-limits.mjs), never a fixed clock: a number
+//     (scaledWait, BASE in loops/test-support/test-limits.mjs), never a fixed clock: a number
 //     (or arithmetic of numbers only) as the timeout of it/test/describe (third
 //     argument, or `timeout` in an options object, directly or through a
 //     const) or a before*/after* hook
@@ -338,7 +338,8 @@ const fixedTimeout = {
     type: "problem",
     docs: { description: "scale a test's time limit with the load, never a fixed clock" },
     messages: {
-      fixedTimeout: "a fixed time limit: scale it with scaledWait (loops/test-limits.mjs), from BASE",
+      fixedTimeout:
+        "a fixed time limit: scale it with scaledWait (loops/test-support/test-limits.mjs), from BASE",
     },
     schema: [],
   },
@@ -665,8 +666,8 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/tag-proposal.test.mjs",
     "loops/tender-prompt.test.mjs",
     "loops/tender-session.test.mjs",
-    "loops/test-global-setup.test.mjs",
-    "loops/test-limits.test.mjs",
+    "loops/test-support/test-global-setup.test.mjs",
+    "loops/test-support/test-limits.test.mjs",
     "loops/test-temp.test.mjs",
     "loops/tidy-asks.test.mjs",
     "loops/tidy-cli.test.mjs",

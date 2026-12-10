@@ -26,7 +26,7 @@ import { loadConfig } from "./config.mjs";
 import { namesOf } from "./flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "./sessions/session-names.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";

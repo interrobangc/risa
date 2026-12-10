@@ -25,7 +25,7 @@ import {
 } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "./sessions/sessions.mjs";
-import { scaledWait } from "./test-limits.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
 import { runGroup, tempDir } from "./test-temp.mjs";
 

@@ -7,23 +7,23 @@
 //   scratch          only under RISA_SCRATCH=1: a slice's throwaway *.scratch.test.mjs files, git-ignored and
 //                    skipped by the three above (loops/scratch-tests.test.mjs guards it):
 //                    RISA_SCRATCH=1 pnpm exec vitest run --project scratch <file>
-// Each reads the fixture project's config (loops/test-setup.mjs), never a checkout's.
+// Each reads the fixture project's config (loops/test-support/test-setup.mjs), never a checkout's.
 // The test (20 s) and hook (60 s) limits grow with the machine's load above 15 (the higher of its 1- and 5-minute loads),
 // twice as steeply as the check budget, up to five times; above that load the workers drop by the check budget's
 // scale, from Vitest's own count (the cores less one), so a busy machine's run adds less to its own load
-// (loops/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
+// (loops/test-support/test-limits.mjs; RISA_TEST_LOAD sets the load; RISA-1096).
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
 import { claimWorkers } from "./loops/dispatch/load-gate.mjs";
-import { testLimits, testLoad, testWorkers } from "./loops/test-limits.mjs";
+import { testLimits, testLoad, testWorkers } from "./loops/test-support/test-limits.mjs";
 
-// Once, before any file: a git under the floor stops the run (loops/test-global-setup.mjs).
-const globalSetup = [fileURLToPath(new URL("./loops/test-global-setup.mjs", import.meta.url))];
-// Then Risa's own quarantine (risa.json's paths.quarantine): a listed test is skipped (loops/test-quarantine.mjs).
+// Once, before any file: a git under the floor stops the run (loops/test-support/test-global-setup.mjs).
+const globalSetup = [fileURLToPath(new URL("./loops/test-support/test-global-setup.mjs", import.meta.url))];
+// Then Risa's own quarantine (risa.json's paths.quarantine): a listed test is skipped (loops/test-support/test-quarantine.mjs).
 const setupFiles = [
-  fileURLToPath(new URL("./loops/test-setup.mjs", import.meta.url)),
-  fileURLToPath(new URL("./loops/test-quarantine.mjs", import.meta.url)),
+  fileURLToPath(new URL("./loops/test-support/test-setup.mjs", import.meta.url)),
+  fileURLToPath(new URL("./loops/test-support/test-quarantine.mjs", import.meta.url)),
 ];
 // Off for every spawned script (they pass process.env on): new.sh and check-run.sh
 // would otherwise poll the real machine's load, and a stopped or flaky fixture check would
@@ -33,7 +33,7 @@ const env = { RISA_LOAD_GATE: "off", RISA_SIGNAL: "off" };
 const report = process.env.RISA_CI_REPORT;
 // Beside Vitest's own reporters (`minimal` under an agent, which prints only failed files), a line of
 // progress at most once a minute as files end, so a long passing run isn't stopped as silence (RISA-1278).
-const progress = fileURLToPath(new URL("./loops/test-progress.mjs", import.meta.url));
+const progress = fileURLToPath(new URL("./loops/test-support/test-progress.mjs", import.meta.url));
 const reporting = report
   ? { reporters: ["default", "json", progress], outputFile: { json: report } }
   : { reporters: [...configDefaults.reporters, progress] };

@@ -23,7 +23,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { scaledWait } from "../test-limits.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 useDispatchRepo();
 

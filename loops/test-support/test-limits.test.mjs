@@ -3,7 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadScale } from "./check-budget.mjs";
+import { loadScale } from "../check-budget.mjs";
 import {
   BASE,
   checkSlots,
@@ -15,9 +15,9 @@ import {
   testScale,
   testWorkers,
 } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "../test-temp.mjs";
 
-const CONFIG = new URL("../vitest.config.mjs", import.meta.url).href;
+const CONFIG = new URL("../../vitest.config.mjs", import.meta.url).href;
 const root = tempDir("risa-test-limits-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 

@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice } from "./notices.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./land-fixture.mjs";
 

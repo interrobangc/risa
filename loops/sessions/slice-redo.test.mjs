@@ -26,7 +26,7 @@ import {
 } from "./slice-redo.ts";
 import { recordVerdict } from "../skeptics.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
 

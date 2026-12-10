@@ -1,4 +1,4 @@
-# Risa's own known flakes, skipped in every test run (loops/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+# Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
 release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub one short of the queue's migration from the release worktree, then merges back	RISA-1745
 loops/dispatch/job-tick.test.mjs	risa job --at and tick re-arms nothing while the command's group lives, and reports it once	RISA-1849
 loops/sessions/open-session.test.mjs	the opened session's start (RISA-1470) hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)	RISA-1989

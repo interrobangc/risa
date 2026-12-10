@@ -10,8 +10,8 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitFloorLine } from "./machine.mjs";
-import { localTestPgUrl } from "./test-db.mjs";
+import { gitFloorLine } from "../machine.mjs";
+import { localTestPgUrl } from "../test-db.mjs";
 
 /** The folder every test run's temp files go under, in the OS temp folder. */
 export const NOINDEX_TEMP = "risa-tests.noindex";
@@ -49,7 +49,7 @@ export default async function setup() {
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres
   // (test-db.mjs) when it runs and RISA_TEST_PG_URL is unset; the workers inherit it.
   const url = await localTestPgUrl({
-    root: fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, ""),
+    root: fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, ""),
   });
   if (url) process.env.RISA_TEST_PG_URL = url;
 }

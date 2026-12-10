@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../config-fixture.mjs";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
 import { tempDir } from "../test-temp.mjs";
 

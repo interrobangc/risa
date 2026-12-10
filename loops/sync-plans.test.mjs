@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { runGroup } from "./test-temp.mjs";
 

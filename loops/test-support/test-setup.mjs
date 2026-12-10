@@ -11,7 +11,7 @@
 // gone), never the machine's ~/.risa/inbox-store (RISA-2184); and a session's variables
 // are gone. A test that wants another config, a machine config or its own store sets its own.
 import { hermeticEnv } from "./test-env.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 const env = hermeticEnv(process.env, { inboxStore: tempDir("inbox-store-") });
 for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
