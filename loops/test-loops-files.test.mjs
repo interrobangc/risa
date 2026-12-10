@@ -176,11 +176,13 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 });
 
 describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
-  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither without it", () => {
+  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither to roots that never start the front door", () => {
     expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
       expect.arrayContaining(["prd.sh", "route.ts", "routes.ts"]),
     );
-    const plain = loopsFiles();
+    // The dispatcher and its lander import the launcher (their jobs start the front door), so
+    // only the roots that never start it are read.
+    const plain = loopsFiles({ roots: ["loops/ask.mjs", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("route.ts");
     expect(plain).not.toContain("routes.ts");
   });

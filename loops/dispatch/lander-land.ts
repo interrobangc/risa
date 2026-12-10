@@ -27,9 +27,10 @@ import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../report.mjs";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
+import { frontDoor } from "../commands/launch.ts";
 
-/** This release's own command (loops/dispatch/lander.ts PRD_SH; not imported, which would be a cycle). */
-const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "..", "prd.sh");
+/** This release's front door (loops/commands/launch.ts). */
+const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 
 /** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
@@ -180,7 +181,7 @@ export const steps = {
   codex(_step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-codex`,
-      cmd: [PRD_SH, "review", topic, "--wait"],
+      cmd: [...FRONT, "review", topic, "--wait"],
       cwd: deps.topicDir(topic),
     });
     return { job };
@@ -188,7 +189,7 @@ export const steps = {
   land(step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-land`,
-      cmd: [PRD_SH, "land", topic, "-m", step.subject, ...(step.noReview ? ["--no-review"] : [])],
+      cmd: [...FRONT, "land", topic, "-m", step.subject, ...(step.noReview ? ["--no-review"] : [])],
       cwd: deps.topicDir(topic),
     });
     return { job };

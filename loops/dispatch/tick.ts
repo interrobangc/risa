@@ -15,6 +15,7 @@ import {
 } from "../asks.mjs";
 import { onHub as asksOnHub } from "../asks-store.mjs";
 import { check as outageCheck } from "../store/hub-outage.ts";
+import { frontDoor } from "../commands/launch.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -1322,9 +1323,11 @@ export function tick(
       // stays waiting for a later tick.
       const name = choice.name as string;
       const item = choice.item as string;
+      // The front door of the release launchBin picks (bin is its loops folder).
+      const [door, ...doorArgs] = frontDoor(dirname(bin));
       const r = run(
-        "bash",
-        [join(bin, "prd.sh"), "hotfix", name, "--item", item, "--by", "agent", "--open"],
+        door as string,
+        [...doorArgs, "hotfix", name, "--item", item, "--by", "agent", "--open"],
         { cwd: p.main, timeout: SETUP_TIMEOUT_MS },
       );
       out(
