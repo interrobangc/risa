@@ -2,7 +2,8 @@
 // in docs/context-map.json (loops/context-map.mjs). Each mapped .mjs or .ts module (and
 // each in a folder entry: backlog/, ci/, release/, types/) has its relative imports resolved
 // and both ends given their context; an import between two contexts is a crossing,
-// one into `shared` is not, and one leaving `shared` is listed on its own. Shell
+// one into `shared` is not, and one leaving `shared` is listed on its own and judged
+// as the pair `shared -> <context>`. Shell
 // calls (a .sh running a module) aren't read.
 //   node loops/checks/context-report.ts     pairs by count (ten), problems (fifteen)
 //   node loops/checks/context-report.ts --all  every pair with its imports, every problem
@@ -139,7 +140,7 @@ export function reportLines(result: CrossResult, { all = false }: { all?: boolea
 }
 
 /**
- * RESULT's crossing pairs judged against ALLOWED (`from -> to` names): `unlisted`, each pair
+ * RESULT's crossing pairs, those leaving `shared` included, judged against ALLOWED (`from -> to` names): `unlisted`, each pair
  * not allowed with one import of it; `empty`, each allowed pair with no crossing. Sorted.
  */
 export function judgePairs(
@@ -147,7 +148,7 @@ export function judgePairs(
   allowed: string[],
 ): { unlisted: { pair: string; example: string }[]; empty: string[] } {
   const seen = new Map<string, string>();
-  for (const e of result.edges) {
+  for (const e of [...result.edges, ...result.fromShared]) {
     const pair = `${e.fromContext} -> ${e.toContext}`;
     if (!seen.has(pair)) seen.set(pair, `${e.from} -> ${e.to}`);
   }
