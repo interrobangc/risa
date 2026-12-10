@@ -1,5 +1,5 @@
 // What `risa hotfix` starts and writes (ddd-command-router-1-3-3 slice 2). Each case runs through
-// both doors, bin/risa and `bash loops/prd.sh`, which must print the same, each in a fresh temp
+// both doors, bin/risa and the front door, `node loops/cli.ts`, which must print the same, each in a fresh temp
 // project of its own (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample
 // config, a copy of loops/ and bin/risa, a topic's worktree .loops/t (with a `sub` folder), a real
 // machine config naming the repo (ROOT/machine.json), and every program the command starts or

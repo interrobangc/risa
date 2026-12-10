@@ -5,9 +5,8 @@
 // own-help commands reach, copyLoops and copyBacklog), a temp HOME, RISA_MACHINE_CONFIG in
 // it listing the project, and no hub (RISA_HUB_URL empty).
 // An entry whose help comes from the help text ("lines") runs with every lines entry's file
-// a stub and a `bash` first on the PATH that logs a start of prd.sh by the front door, so a
-// help line that started anything shows in the log. An entry keeping its own help runs its
-// real file. The seven bash entries keep today's help: their titles say so.
+// a stub that logs its start, so a help line that started anything shows in the log. An
+// entry keeping its own help runs its real file.
 // Then init, config, job and `risa --help` where the config can't help: a project config
 // the loader refuses, a machine config that doesn't load, no project config; each prints
 // its lines with Risa's default names.
@@ -48,13 +47,11 @@ const NODE_STUB = (/** @type {string} */ rel) =>
   `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(`started ${rel}\n`)});\n`;
 const SHELL_STUB = (/** @type {string} */ rel) =>
   `#!/usr/bin/env bash\necho 'started ${rel}' >>"$STUB_LOG"\n`;
-/** A bash that logs prd.sh started by the front door (RISA_FRONT_PID set), then runs the real one. */
-const BASH_STUB = `#!/bin/sh\n[ -n "$RISA_FRONT_PID" ] && echo "started bash $*" >>"$STUB_LOG"\nexec /bin/bash "$@"\n`;
 
 /**
  * A temp root: `repo` (a git repo with the sample config, bin/, the loops/ and backlog/
- * files the routes reach), `home`, `stubs` (a bin folder), `machine` (a machine config
- * listing the repo). STUB: every lines entry's file replaced by a stub, `bash` stubbed.
+ * files the routes reach), `home`, `machine` (a machine config listing the repo). STUB:
+ * every lines entry's file replaced by a stub.
  * CONFIG: the project config's text (null: none).
  */
 function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } = {}) {
@@ -67,12 +64,12 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
       "loops/landing/install.mjs",
       "loops/landing/pin.mjs",
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
     ],
     extra: [
       ...shells,
       ...files.filter((f) => f.startsWith("loops/sessions/") && f.endsWith(".sh")).map((f) => f.slice(6)),
-      "prd.sh",
-      "cli.ts",
     ],
   });
   copyBacklog(repo);
@@ -80,15 +77,13 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
   if (config !== null) writeFileSync(join(repo, "risa.json"), config);
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const home = join(root, "home");
-  const stubs = join(root, "stubs");
-  for (const d of [home, stubs]) mkdirSync(d);
+  mkdirSync(home);
   if (stub) {
     for (const r of LINES.filter((x) => x.kind === "pass" || x.kind === "front" || x.kind === "ts")) {
       const at = join(repo, r.file);
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file), { mode: 0o755 });
     }
-    writeFileSync(join(stubs, "bash"), BASH_STUB, { mode: 0o755 });
   }
   const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
   runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo]);
@@ -97,7 +92,7 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
   const machine = join(home, ".risa", "machine.json");
   mkdirSync(dirname(machine), { recursive: true });
   writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: false }] }));
-  return { root, repo, home, stubs, machine, log: join(root, "stub.log") };
+  return { root, repo, home, machine, log: join(root, "stub.log") };
 }
 
 /** The environment: no inherited RISA_*, the temp HOME and machine config, no hub, no pin. */
@@ -111,7 +106,7 @@ function envFor(
   return {
     ...env,
     HOME: f.home,
-    PATH: `${f.stubs}:${dirname(process.execPath)}:${process.env.PATH}`,
+    PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
     RISA_MACHINE_CONFIG: f.machine,
     RISA_HUB_URL: "",
     RISA_NO_PIN: "1",
@@ -170,20 +165,14 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
 const FLAGS = ["--help", "-h"];
 
 describe("every route answers --help and -h", () => {
-  const lineCases = LINES.flatMap((r) => wordsOf(r).map((word) => ({ r, word })));
-  const titled = lineCases.map(({ r, word }) => ({
-    r,
-    word,
-    title: r.kind === "bash" ? `${word} (bash: keeps today's help)` : word,
-  }));
+  const lineWords = LINES.flatMap(wordsOf);
 
-  it(`help from the help text, starting nothing: ${titled.map((c) => c.title).join(", ")}`, () => {
+  it(`help from the help text, starting nothing: ${lineWords.join(", ")}`, () => {
     const f = fixture({ stub: true });
-    const runs = titled.flatMap((c) => FLAGS.map((flag) => [c.word, flag]));
+    const runs = lineWords.flatMap((word) => FLAGS.map((flag) => [word, flag]));
     for (const res of runAll(f, runs)) {
       const word = res.args[0];
-      const c = titled.find((x) => x.word === word);
-      const what = `${c?.title} ${res.args[1]}`;
+      const what = `${word} ${res.args[1]}`;
       expect(res.status, `${what}: ${res.err}`).toBe(0);
       expect(res.out, what).toBe(commandUsage(NAMES, word));
     }

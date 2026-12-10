@@ -1,10 +1,10 @@
-// How bin/risa and prd.sh find a command's route (RISA-1902), moved from the route record's
-// test when its golden went (RISA-2879): bin/risa falls back to nvm's Node 24 when the first
-// node can't run the lookup, a nested risa looks its own command up, prd.sh refuses what it
-// can't look up or start, `land --help` starts nothing and `ready` shows the notice board
-// once first. A temp git repo with the sample config, bin/risa and the loops/ files prd.sh
-// reaches (copyLoops), every pass and front entry's file a stub that prints its path,
-// arguments and RISA_* variables. Checked by exit code, what ran and data, never wording.
+// How bin/risa and the front door find a command's route (RISA-1902), moved from the route
+// record's test when its golden went (RISA-2879): bin/risa falls back to nvm's Node 24 when the
+// first node can't run the lookup, a nested risa looks its own command up, the front door
+// refuses what it can't look up, `land --help` starts nothing and `ready` shows the notice board
+// once first. A temp git repo with the sample config, bin/risa and the loops/ files the front
+// door and the launch reach (copyLoops), every pass and front entry's file a stub that prints
+// its path, arguments and RISA_* variables. Checked by exit code, what ran and data, never wording.
 import {
   chmodSync,
   copyFileSync,
@@ -56,7 +56,7 @@ process.stdout.write(\`\${out.join("\\n")}\\n\`);
 const quote = (/** @type {string} */ arg) => `'${arg.replaceAll("'", "'\\''")}'`;
 
 /**
- * A temp root holding `repo` (the sample config, bin/risa, the loops/ files prd.sh reaches,
+ * A temp root holding `repo` (the sample config, bin/risa, the loops/ files the front door reaches,
  * every pass and front file a stub; FILES: more repo-relative paths with their contents) and
  * `home`, an empty HOME.
  */
@@ -65,7 +65,7 @@ function fixture(/** @type {Record<string, string>} */ files = {}) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "bin"), { recursive: true });
   expect(runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo], { limit: 60 }).status).toBe(0);
-  copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
+  copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
   copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
   chmodSync(join(repo, "bin/risa"), 0o755);
   copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
@@ -110,12 +110,12 @@ const risa = (
   /** @type {Record<string, string>} */ extra = {},
 ) => start(f, join(f.repo, "bin", "risa"), args, extra);
 
-/** `bash loops/prd.sh ARGS…` in F's repo, no bin/risa. */
-const prd = (
+/** `node loops/cli.ts ARGS…` in F's repo, no bin/risa. */
+const front = (
   /** @type {{ repo: string, home: string }} */ f,
   /** @type {string[]} */ args,
   /** @type {Record<string, string>} */ extra = {},
-) => start(f, "bash", [join(f.repo, "loops", "prd.sh"), ...args], extra);
+) => start(f, process.execPath, [join(f.repo, "loops", "cli.ts"), ...args], extra);
 
 /** The stub lines a run printed: `file`, then its `arg`s. */
 const ran = (/** @type {string} */ out) => out.split("\n").filter((l) => /^(file|arg) /.test(l));
@@ -222,36 +222,13 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
   });
 });
 
-describe("prd.sh's route lookup", () => {
-  it("starts a pass command run directly, with no route handed over", () => {
-    const r = prd(fixture(), ["doc", "planner"]);
-    expect(r.status, r.err).toBe(0);
-    expect(ran(r.out)).toEqual(["file loops/doc.mjs", "arg planner"]);
-  });
-
+describe("the front door's route lookup", () => {
   it("exits 1 starting nothing when the table can't be read", () => {
     const f = fixture();
     chmodSync(join(f.repo, "loops", "routes.ts"), 0o000);
-    const r = prd(f, ["doc", "planner"]);
+    const r = front(f, ["doc", "planner"]);
     expect(r.status).toBe(1);
     expect(ran(r.out)).toEqual([]);
     expect(r.err).not.toBe("");
-  });
-
-  it("refuses a front command run directly, starting nothing", () => {
-    const r = prd(fixture(), ["job", "list"]);
-    expect(r.status).toBe(1);
-    expect(r.out).toBe("");
-    expect(r.err.trimEnd().split("\n")).toHaveLength(1);
-  });
-
-  it("exits 1 starting nothing, naming the old Node's version, when the lookup fails on it", () => {
-    const f = fixture();
-    const r = prd(f, ["doc", "planner"], {
-      PATH: `${oldNode(f, "node-dir) exit 1 ;;")}:${process.env.PATH}`,
-    });
-    expect(r.status).toBe(1);
-    expect(ran(r.out)).toEqual([]);
-    expect(r.err).toContain("v22.0.0");
   });
 });

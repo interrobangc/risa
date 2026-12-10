@@ -2,7 +2,7 @@
 // stall question on (`asks --to-coordinator`, asks.mjs handToCoordinator), and heldFor keeps
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
 // `handedAt`, then it reaches the user by itself. Pure checks against asks.mjs; command
-// checks through prd.sh against throwaway asks, sessions and mailbox folders.
+// checks through the front door against throwaway asks, sessions and mailbox folders.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +29,7 @@ import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 
@@ -71,7 +71,7 @@ const env = (extra = {}) => {
   return { ...e, ...extra };
 };
 const prd = (args, extra) =>
-  spawnSync("bash", [PRD_SH, ...args], { cwd: root, encoding: "utf8", env: env(extra) });
+  spawnSync(process.execPath, [FRONT, ...args], { cwd: root, encoding: "utf8", env: env(extra) });
 /** A record live by isLive: this test's own pid, started when it did. */
 const live = (name, kind) =>
   writeFileSync(

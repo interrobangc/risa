@@ -1,5 +1,5 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
-// (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp project and
+// (bin/risa and the front door, `node loops/cli.ts`), which must print the same. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging

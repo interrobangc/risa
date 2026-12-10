@@ -1,5 +1,5 @@
 // The skeptic: the store, the pure checker and the brief against throwaway
-// directories, and `pnpm prd skeptic` / `prompt skeptic` through prd.sh with
+// directories, and `pnpm prd skeptic` / `prompt skeptic` through the front door with
 // RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic. The brief's
 // rules come from the fixture project (fixture-project/). Refusals are checked by their
 // code and briefs by their parts (briefParts), never by wording (RISA-2879).
@@ -31,7 +31,7 @@ import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
 const FIXTURE = join(HERE, "fixture-project");
-const PRD_SH = join(HERE, "prd.sh");
+const FRONT = join(HERE, "cli.ts");
 const SKEPTIC = join(HERE, "skeptic.mjs");
 const TIP = "a".repeat(40);
 const OTHER_TIP = "b".repeat(40);
@@ -660,7 +660,7 @@ describe("the commands", () => {
   const prd = (...args) => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_CONFIG: join(FIXTURE, "risa.json") };
     delete env.RISA_SESSION;
-    const r = spawnSync("bash", [PRD_SH, ...args], { encoding: "utf8", env });
+    const r = spawnSync(process.execPath, [FRONT, ...args], { encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
   const listed = (...args) => JSON.parse(prd("skeptic", "list", ...args, "--json").out);
@@ -854,7 +854,7 @@ describe("the design kind retired", () => {
     };
     delete env.RISA_SESSION;
     const prd = (...args) => {
-      const r = spawnSync("bash", [PRD_SH, ...args], { cwd: repo, encoding: "utf8", env });
+      const r = spawnSync(process.execPath, [FRONT, ...args], { cwd: repo, encoding: "utf8", env });
       return { code: r.status, out: r.stdout, err: r.stderr };
     };
     return { repo, prd };

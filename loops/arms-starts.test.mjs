@@ -1,6 +1,6 @@
 // What the 12 starting commands start (ddd-command-router-1-3 slice 1): ask, asks, answer,
 // skeptic, notice (and its spelling notices), watch, status-trim, anchors, metrics, wait, queue and
-// slice, each run through both doors (bin/risa and `bash loops/prd.sh`) in a temp project holding
+// slice, each run through both doors (bin/risa and `node loops/cli.ts`) in a temp project holding
 // a copy of loops/, every program the commands start replaced by a stub that prints its path, its
 // arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is set and the folder put
 // first on PATH. The two doors must print the same. Each case checks what it started against the
@@ -29,7 +29,7 @@ const SCRIPT_STUBS = ["loops/lease.sh", "loops/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";
 const NVM_VERSION = "v23.1.0";
 const POOL = availableParallelism();
-const BASH = execFileSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).trim();
+const NODE = process.execPath;
 
 /** A Node stub at ABS: the record's lines on stdout; the notice board's own run (`gate`) is silent. */
 const NODE_STUB = (/** @type {string} */ abs) => `const a = process.argv.slice(2);
@@ -66,11 +66,18 @@ const quote = (/** @type {string} */ a) => `'${a.replaceAll("'", "'\\''")}'`;
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" });
 
-/** Copies loops/ (prd.sh, its library, the front door) and bin/risa into TOP, and the stubs over them. */
+/** Copies loops/ (the front door, the launch, the library) and bin/risa into TOP, and the stubs over them. */
 function install(/** @type {string} */ top) {
   copyLoops(top, {
-    roots: ["loops/route.ts", "loops/host.mjs", "loops/machine.mjs", "loops/config.mjs"],
-    extra: ["prd.sh", "shared/lib.sh"],
+    roots: [
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
+      "loops/route.ts",
+      "loops/host.mjs",
+      "loops/machine.mjs",
+      "loops/config.mjs",
+    ],
+    extra: ["shared/lib.sh"],
   });
   mkdirSync(join(top, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(top, "bin/risa"));
@@ -333,7 +340,7 @@ function caseScript(
     .join(" ");
   const doors = {
     a: [join(top, "bin/risa")],
-    b: [BASH, join(top, "loops/prd.sh")],
+    b: [NODE, join(top, "loops/cli.ts")],
   };
   return Object.entries(doors)
     .map(([d, door]) => {
@@ -478,15 +485,19 @@ describe("what the 12 starting commands start", () => {
     const differ = [];
     CASES.forEach((c, i) => {
       const root = fixtures[c.fx].root;
+      // bin/risa's bash, started in a removed folder, says so itself; the front door is Node.
       const clean = (/** @type {string} */ s) =>
-        s.replaceAll(root, "<root>").replace(/got v\d+(\.\d+)*/g, "got <node>");
+        s
+          .replaceAll(root, "<root>")
+          .replace(/got v\d+(\.\d+)*/g, "got <node>")
+          .replace(/^(?:shell-init|chdir): error retrieving current directory: .*\n/gm, "");
       const [a, b] = ["a", "b"].map((d) => ({
         code: Number(read(`${i}.${d}.rc`)),
         out: clean(read(`${i}.${d}.out`)),
         err: clean(read(`${i}.${d}.err`)),
       }));
       if (JSON.stringify(a) !== JSON.stringify(b))
-        differ.push(`${header(c, a.code)}\nbin/risa: ${JSON.stringify(a)}\nprd.sh: ${JSON.stringify(b)}`);
+        differ.push(`${header(c, a.code)}\nbin/risa: ${JSON.stringify(a)}\ncli.ts: ${JSON.stringify(b)}`);
       const at = `${header(c, a.code)}: `;
       const w = want(c);
       const { starts } = startsIn(a.out);
