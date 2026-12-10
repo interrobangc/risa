@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
 import { machineBusy } from "./machine-busy.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
 const fixture = () => {

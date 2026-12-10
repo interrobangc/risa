@@ -67,7 +67,7 @@ function fixture() {
   const files = [...new Set(routes.map((r) => r.file))];
   const shells = readdirSync(join(HERE, "loops")).filter((f) => f.endsWith(".sh") || f.endsWith(".json"));
   copyLoops(repo, {
-    roots: [...files.filter((f) => /\.(mjs|ts)$/.test(f)), "loops/install.mjs", "loops/pin.mjs"],
+    roots: [...files.filter((f) => /\.(mjs|ts)$/.test(f)), "loops/landing/install.mjs", "loops/pin.mjs"],
     extra: [...shells, "prd.sh", "cli.ts"],
   });
   copyBacklog(repo);

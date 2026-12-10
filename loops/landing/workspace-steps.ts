@@ -92,7 +92,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { folderPath } from "../account-links.mjs";
 import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "../config.mjs";
-import { autostartScript } from "../install.mjs";
+import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "../host.mjs";
 import { accountsOf, machineConfigPath } from "../machine.mjs";
 import { servicesPath } from "../service-config.mjs";

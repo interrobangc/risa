@@ -15,10 +15,10 @@ if [[ ! -d $PWD ]]; then
 fi
 self=$(readlink -f "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
-# `risa install <version>` (loops/install.mjs) goes first, before anything loads a
+# `risa install <version>` (loops/landing/install.mjs) goes first, before anything loads a
 # config or follows a pin: it must run in a project whose pinned release is missing.
 if [[ ${1:-} == install ]]; then
-  exec node "$root/loops/install.mjs" "$@"
+  exec node "$root/loops/landing/install.mjs" "$@"
 fi
 # Node's compile cache (RISA-2585): every node this command starts, itself and its
 # children, reads its modules compiled (and stripped of types) from the cache after the
