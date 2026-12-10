@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.19.3
+
 - **The dispatcher and the watchdog job start the front door:** the lander's check, review, land and job steps, the urgent hotfix open and the pickup sync run `loops/cli.ts` instead of `loops/prd.sh`; a newly installed watchdog login job runs `<release>/bin/risa --no-pin watchdog`, and one already installed naming prd.sh is still read (the next `risa install` rewrites it). `risa --no-pin install`, `--root` and `db migrate --db` now work as without the option. Names, flags, output and exit codes are unchanged; a project does nothing. (RISA-2998, RISA-2999, RISA-3189)
 
 ## v0.19.2
