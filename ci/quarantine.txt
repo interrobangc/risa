@@ -30,3 +30,4 @@ loops/sessions/sessions.test.mjs	the pure part finds every running pid in one ps
 backlog/backlog-queue.test.mjs	the six on a moved project numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already	RISA-3179
 loops/dispatch/job-watch-stop.test.mjs	job stop on a wait still ends stopped when a re-arm slipped in under it and wrote over the stamp	RISA-3182
 backlog/backlog-hub.test.mjs	a moved project's writes change the hub as the git-form copy's files change, and leave the store's files frozen	RISA-3261
+backlog/backlog-queue-faults.test.mjs	draining forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once	RISA-2448
