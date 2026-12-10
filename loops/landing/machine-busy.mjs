@@ -42,7 +42,7 @@ const leaseHolders = (env) => {
   if (!roots.length) roots = [...new Set(machineRepos(env))].map((repo) => join(repo, ".loops", ".lease"));
   return roots
     .map((root) => {
-      const r = spawnSync("bash", [join(HERE, "lease.sh"), "holders", "check"], {
+      const r = spawnSync("bash", [join(HERE, "..", "lease.sh"), "holders", "check"], {
         env: /** @type {NodeJS.ProcessEnv} */ ({
           ...env,
           RISA_LEASE_ROOT: root,

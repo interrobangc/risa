@@ -68,7 +68,7 @@
     "loops/sessions/heartbeat.mjs",
     "loops/host.mjs",
     "loops/store/hub-records.mjs",
-    "loops/install.mjs",
+    "loops/landing/install.mjs",
     "loops/inventory.mjs",
     "loops/dispatch/job-agent.mjs",
     "loops/dispatch/job.mjs",

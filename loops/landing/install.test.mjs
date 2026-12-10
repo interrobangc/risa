@@ -1,4 +1,4 @@
-// `risa install` (loops/install.mjs) through bin/risa: the source is a temp repo
+// `risa install` (loops/landing/install.mjs) through bin/risa: the source is a temp repo
 // holding a copy of this checkout's bin/, loops/ and backlog/, tagged v9.9.9 (an
 // annotated tag, so the reuse check compares its peeled commit); HOME is a temp
 // folder (its ~/.local/bin/risa the link install relinks, RISA-1456) and the machine
@@ -18,18 +18,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { installPlan, tagCommit } from "./install.mjs";
 import { relink } from "./link-check.mjs";
-import { keepAliveDecision } from "./dispatch/keep-alive.mjs";
-import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "./sessions/release-cycle.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { readRecord, writeRecord } from "./sessions/sessions.mjs";
+import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
+import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { readRecord, writeRecord } from "../sessions/sessions.mjs";
 
-const HERE = fileURLToPath(new URL("..", import.meta.url));
+const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const RISA = join(HERE, "bin", "risa");
 
 let root = "",

@@ -117,7 +117,7 @@ export const GIT_FLOOR = "2.28";
 
 /**
  * `machine.mjs check`'s exit when its only problems are a backup account's links (a
- * skip, a missing link, a missing folder): the machine's own folders, which install.mjs
+ * skip, a missing link, a missing folder): the machine's own folders, which landing/install.mjs
  * passes on and a release's smoke notes without failing (RISA-1521).
  */
 export const ACCOUNT_LINKS_EXIT = 3;

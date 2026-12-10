@@ -1,4 +1,4 @@
-// `installDeps` and `install()`'s optional-peer step (loops/install.mjs), and Risa's own
+// `installDeps` and `install()`'s optional-peer step (loops/landing/install.mjs), and Risa's own
 // package.json: the runner is injected, so no installer runs and nothing reaches the
 // network. The release source is a temp repo tagged v9.9.9 whose package.json lists one
 // fictional optional peer and whose loops/machine.mjs passes; HOME is a temp folder.
@@ -19,8 +19,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { install, installDeps, peersCommand } from "./install.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const COMMAND =
   "npm install --prefix loops --no-save --no-package-lock --ignore-scripts --no-audit --no-fund db-client@1.0.0";
@@ -29,7 +29,7 @@ const PEER = {
   peerDependencies: { "db-client": "1.0.0" },
   peerDependenciesMeta: { "db-client": { optional: true } },
 };
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A runner that records each call and, like npm, leaves loops/node_modules/<peer> behind. */
 const recorder = () => {
@@ -212,7 +212,7 @@ describe("install with a failing peers install (RISA-1678)", () => {
     delete env.RISA_MACHINE_CONFIG;
     const r = runGroup(
       process.execPath,
-      [join(ROOT, "loops", "install.mjs"), "install", "9.9.9", "--from", `file://${src}`],
+      [join(ROOT, "loops", "landing", "install.mjs"), "install", "9.9.9", "--from", `file://${src}`],
       { cwd: root, env, encoding: "utf8", limit: 60 },
     );
     const linked = (() => {

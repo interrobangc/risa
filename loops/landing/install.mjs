@@ -214,7 +214,7 @@ function releaseVersion(dir) {
  * @param {Record<string, string | undefined>} env
  */
 async function usesPostgresHub(env) {
-  const { hubUrlOf, loadMachineConfig } = await import("./machine.mjs");
+  const { hubUrlOf, loadMachineConfig } = await import("../machine.mjs");
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
@@ -483,7 +483,7 @@ export async function install(argv, tool, opts = {}) {
   // tender and coordinator on an older release is named; its dispatcher cycles it, pause
   // and usage respected (RISA-1559; release-cycle.mjs).
   console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
-  const { cycleAfterRelink } = await import("./sessions/release-cycle.mjs");
+  const { cycleAfterRelink } = await import("../sessions/release-cycle.mjs");
   cycleAfterRelink(folder, env, (l) => console.log(l));
   return 0;
 }
@@ -499,6 +499,6 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
     console.log(INSTALL_USAGE);
     process.exit(0);
   }
-  if (verb !== "install") refuse("usage: install.mjs install <version> [--from <url>] [--no-link]");
-  process.exitCode = await install(args, join(dirname(fileURLToPath(import.meta.url)), ".."));
+  if (verb !== "install") refuse("usage: landing/install.mjs install <version> [--from <url>] [--no-link]");
+  process.exitCode = await install(args, join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 }
