@@ -208,7 +208,7 @@ async function startServer(deps) {
     if (init.status !== 0) throw new Error(`initdb failed in ${data}: ${init.out.trim().split("\n").pop()}`);
     appendFileSync(
       join(data, "postgresql.conf"),
-      "\n# Risa's test Postgres (loops/test-support/test-db.mjs)\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\nfsync = off\n",
+      "\n# Risa's test Postgres (loops/test-db.mjs)\nlisten_addresses = '127.0.0.1'\nunix_socket_directories = ''\nfsync = off\n",
     );
   }
   const log = join(dir, "server.log");

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "./test-temp.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
 function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
