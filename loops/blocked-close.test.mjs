@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { pick } from "./dispatch/dispatch-pick.mjs";
 import { withItemsLanded } from "./dispatch.mjs";
 import { finishDecision } from "./landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landed.mjs";
+import { blockedOf, inProgressOf, itemsLeft, workItemsLeft } from "./landing/landed.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
 import { git, plan, MERGED, main, loops, run, backlog, useRotateRepo } from "./rotate-fixture.mjs";
@@ -52,9 +52,9 @@ describe("workItemsLeft with blocked items", () => {
   });
 });
 
-describe("landed.mjs work-left", () => {
+describe("landing/landed.mjs work-left", () => {
   const cli = (/** @type {string} */ mode, /** @type {object[]} */ items) =>
-    runGroup(process.execPath, [join(import.meta.dirname, "landed.mjs"), mode], {
+    runGroup(process.execPath, [join(import.meta.dirname, "landing", "landed.mjs"), mode], {
       input: JSON.stringify(items),
       encoding: "utf8",
     });

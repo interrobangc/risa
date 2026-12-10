@@ -35,7 +35,7 @@
 //                         above succeeded, and waits for it to hold its lock
 //   drop-dispatch-intent  a kept intent while the dispatcher runs: done with
 //   resume-landing <branch>  a landing cut off midway (its journal in
-//                         .loops/.landing/, land-journal.mjs): recover only lists
+//                         .loops/.landing/, landing/land-journal.mjs): recover only lists
 //                         it; the recovery agent and a resumed orchestrator run
 //                         `land --resume <branch>` before anything else
 //   offer-gc <name>       merged slices (a dirty one is offered, and gc keeps it)

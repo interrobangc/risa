@@ -15,11 +15,11 @@
 # worktree; never fails).
 #
 # A PRD worktree whose branch is merged into the trunk (or landed there, with only
-# docs past its last landing: landed.mjs), whose plan's _Status_ has no slice
+# docs past its last landing: landing/landed.mjs), whose plan's _Status_ has no slice
 # left to run and whose items are all landed marks its topic done in the PRD
 # registry (backlog prd set <topic> flags=…,done), except a standing
 # topic; a plan with no slice table counts once a landing of the branch brought
-# code (landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
+# code (landing/landed.mjs planLeft, as the dispatcher's landedTopics reads it, RISA-1205);
 # with the old prose table, or when _Status_ can't be read, it marks nothing and
 # says so. With no slice left, the topic's in-progress items are landed first (backlog
 # prd sweep, the close-out: RISA-1293). A topic it won't mark done because work is left
@@ -268,7 +268,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   if git -C "$main" merge-base --is-ancestor "$branch" "$(parent_of "$branch")" 2>/dev/null; then
     tail_kind=merged
   else
-    read -r tail_kind _ tail_n < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
+    read -r tail_kind _ tail_n < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in
       empty | plan | docs) ;;
       code)
@@ -280,12 +280,12 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   fi
   if [[ -z $tail_kind || $tail_kind == code ]]; then
     tail_kind=""
-  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
+  elif left=$({ plan_of "$topic" || true; } | node "$(dirname "$0")/landing/landed.mjs" slices-left - "$main" "$branch" "$(parent_of "$branch")"); then
     # The registry first, so a standing topic (or one done already) says so and is never refused.
     if rows_read=1 && ! rows=$(cd "$main" && backlog_run prd list --json 2>&1); then
       rows_read=failed
       echo "Not marking $topic done: ${rows##*$'\n'}"
-    elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/landed.mjs" done-flags "$topic" <<<"$rows"); then
+    elif hot_rows=$rows && ! flags=$(node "$(dirname "$0")/landing/landed.mjs" done-flags "$topic" <<<"$rows"); then
       echo "Not marking $topic done: $flags"
     elif [[ -n $left ]]; then
       echo "Not marking $topic done: slices $left are still to run (plans/$topic-plan.md)"
@@ -303,10 +303,10 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
           echo "Close-out: no slice of $topic is left, so its in-progress items landed: ${swept#swept: }"
       fi
       item_json=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null) || item_json=""
-      if ! items=$(node "$(dirname "$0")/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
+      if ! items=$(node "$(dirname "$0")/landing/landed.mjs" items-left <<<"$item_json" 2>/dev/null); then
         # Only blocked items left (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
         # A failed sweep leaves in-progress items, which work-left reads as the sweep's: still work left.
-        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
+        if [[ -n $items && -n $swept_ok ]] && node "$(dirname "$0")/landing/landed.mjs" work-left <<<"$item_json" >/dev/null 2>&1; then
           echo "Not marking $topic done: $items blocked"
         else
           echo "Not marking $topic done: ${items:-its items (unreadable)} aren't landed yet"
@@ -324,7 +324,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # is removed, so a refusal leaves the worktree as it was.
   replan_tail=""
   if [[ -n $replan && -z $mark_done ]]; then
-    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
+    read -r raw_tail _ raw_n < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$(parent_of "$branch")" "$topic" 2>/dev/null) || raw_tail=""
     case $raw_tail in
       merged) ;;
       empty | plan | docs)
@@ -346,7 +346,7 @@ if [[ -n $registry && $branch == "$prd_prefix"* ]]; then
   # A held topic with nothing of its own (RISA-2227): its worktree is all that makes it run,
   # so it goes without --force, its hold kept and nothing marked done.
   if [[ -n $work_left && -z $force && -z $replan && -z $gone && -n $hot_rows ]] &&
-    node "$(dirname "$0")/landed.mjs" held "$topic" <<<"$hot_rows" &&
+    node "$(dirname "$0")/landing/landed.mjs" held "$topic" <<<"$hot_rows" &&
     [[ $(git -C "$main" rev-list --count "$(parent_of "$branch")..$branch" 2>/dev/null) == 0 ]] &&
     [[ -z $(git -C "$dir" status --porcelain) ]] &&
     ! RISA_SESSIONS_DIR=$loops/.sessions node "$(dirname "$0")/sessions/sessions.mjs" live "prd-$topic" >/dev/null 2>&1 &&

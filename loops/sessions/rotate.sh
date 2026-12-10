@@ -487,14 +487,14 @@ fi
 # a fresh session would hold the lane idle. Its rm (from the main checkout, so no shell is left in
 # a removed directory) leaves the row standing, not done; then the session ends here.
 # Only after a landing: not mid-wave, and nothing but docs past the branch's last landing in the
-# trunk (landed.mjs's tail, as rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
+# trunk (landing/landed.mjs's tail, as rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if git -C "$main" merge-base --is-ancestor "$prd_prefix$topic" "$trunk" 2>/dev/null; then
     landed=1
   else
-    read -r tail_kind _ < <(node "$bin/landed.mjs" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+    read -r tail_kind _ < <(node "$bin/landing/landed.mjs" tail "$main" "$prd_prefix$topic" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
     case $tail_kind in empty | plan | docs) landed=1 ;; esac
   fi
 fi

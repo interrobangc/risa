@@ -72,7 +72,7 @@
     "loops/inventory.mjs",
     "loops/dispatch/job-agent.mjs",
     "loops/dispatch/job.mjs",
-    "loops/landed.mjs",
+    "loops/landing/landed.mjs",
     "loops/message-pickup.mjs",
     "loops/message.mjs",
     "loops/messages.mjs",

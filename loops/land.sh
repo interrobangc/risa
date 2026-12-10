@@ -180,7 +180,7 @@
 # dev-sync, pushed (drop_quarantine; RISA-1416): in the landing queue at the head,
 # else at the dev-sync step. Lines naming other items stay.
 #
-# The landing journal (land-journal.mjs): from just before its first step that
+# The landing journal (landing/land-journal.mjs): from just before its first step that
 # changes anything (the PR path's push, the local merge), a landing records each
 # step in .loops/.landing/<branch>.json (RISA_LANDING_DIR) before running it,
 # and removes the record at the end; the to-test file's body is written there
@@ -366,14 +366,14 @@ land_log_end() {
     "step=$journal_at" ${refusal[@]+"${refusal[@]}"}
   exit "$rc"
 }
-# The landing journal (land-journal.mjs; the header says what it holds). Its
+# The landing journal (landing/land-journal.mjs; the header says what it holds). Its
 # writes never fail a landing: a failure only warns.
 journal_dir=${RISA_LANDING_DIR:-$loops/.landing}
 journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 # A kept place in the landing queue (queue_keep; RISA-2274), beside the journal.
 queue_keep_file=$journal_dir/${branch//\//-}.keep.json
-journal_bin="$(dirname "$0")/land-journal.mjs"
+journal_bin="$(dirname "$0")/landing/land-journal.mjs"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
 # branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
 kill_seam() {
@@ -798,7 +798,7 @@ if [[ -z $resume ]]; then
         "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
         *)
           back="${prd_cmd} start $topic"
-          read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+          read -r tail_kind _ < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
           ;;
       esac
       case $tail_kind in
@@ -2062,12 +2062,12 @@ mark_topic_done() {
   [[ $branch == "$prd_prefix"* ]] || return 0
   local plan left rows flags items
   plan=$(plan_text plan "${tip:-$branch}") || return 0
-  left=$(node "$(dirname "$0")/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
+  left=$(node "$(dirname "$0")/landing/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
   [[ -z $left ]] || return 0
   rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
-  flags=$(node "$(dirname "$0")/landed.mjs" done-flags "$topic" <<< "$rows") || return 0
+  flags=$(node "$(dirname "$0")/landing/landed.mjs" done-flags "$topic" <<< "$rows") || return 0
   if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-    node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
+    node "$(dirname "$0")/landing/landed.mjs" items-left 2>/dev/null); then
     echo "Not marking $topic done: no slice is left, but ${items:-its items (unreadable)} aren't landed"
     return 0
   fi
@@ -2177,7 +2177,7 @@ resume_push() {
   push_local_landing
 }
 # resume_landing → --resume: the journal's record and what git and GitHub say
-# now (land-journal.mjs decide), then finish, undo, done or ask (exit 3).
+# now (landing/land-journal.mjs decide), then finish, undo, done or ask (exit 3).
 resume_landing() {
   local k v step="" pid="" gd mh="" devhas=0 originhas="" prs="" running=0 action from abort why gh_r
   if [[ ! -e $journal ]]; then
