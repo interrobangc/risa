@@ -15,7 +15,10 @@ export function readBranchMerged(dir: string, prd: string): { merged: boolean; e
   try {
     const head = git(["rev-parse", "HEAD"]).trim();
     const merges = git(["rev-list", "--first-parent", "--merges", "--parents", prd, "^HEAD"]);
-    return { merged: merges.split("\n").some((l) => l.split(" ").slice(2).includes(head)), error: null };
+    return {
+      merged: merges.split("\n").some((l: string) => l.split(" ").slice(2).includes(head)),
+      error: null,
+    };
   } catch (e) {
     const err = e as { stderr?: unknown; message?: string };
     const text = String(err.stderr ?? "").trim() || err.message || String(e);
