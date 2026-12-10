@@ -128,7 +128,7 @@ import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
 import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
-import { isMain } from "../loops/is-main.mjs";
+import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
 import { connect, migrate, migrationFiles, schemaOf } from "../loops/store/hub-db.mjs";
 import {

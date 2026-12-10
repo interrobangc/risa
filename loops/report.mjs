@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config.mjs";
 import { machineName } from "./home.mjs";

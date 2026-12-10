@@ -5,7 +5,7 @@
 //   node loops/skeptic-agents.ts json              print the definitions as JSON
 //   node loops/skeptic-agents.ts version "<line>"  exit 0 when a `claude --version` line
 //     is MIN_CLAUDE or later, else 1; exit 2 on any other usage
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 export type SkepticAgent = {
   description: string;

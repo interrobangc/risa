@@ -38,7 +38,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.mjs";
 import { stateOf } from "./service-state.mjs";
 import { NEED_SECS, restart } from "./service.mjs";

@@ -41,7 +41,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { readRecord } from "./sessions.mjs";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */

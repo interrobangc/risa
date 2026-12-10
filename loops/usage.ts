@@ -19,7 +19,7 @@ import { writeSync } from "node:fs";
 import type { Command } from "./commands.ts";
 import { getValue } from "./config.mjs";
 import type { Here } from "./here.ts";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { type Route, routes } from "./routes.ts";
 
 /** The names the text prints: lib.sh's prd_cmd, backlog_cmd, backlog_id_prefix (with its dash), the branch prefixes, and the trunk (TRUNK over the config's). */

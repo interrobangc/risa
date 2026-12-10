@@ -22,7 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 export { CHECKPOINT_MARKER };
 

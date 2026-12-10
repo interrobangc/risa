@@ -97,7 +97,7 @@ beforeAll(() => {
     roots: [
       "loops/slice-fields.mjs",
       "loops/config.mjs",
-      "loops/is-main.mjs",
+      "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",
     ],
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),

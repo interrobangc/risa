@@ -33,7 +33,7 @@ const SCRIPT_ROOTS = [
   "loops/config.mjs",
   "loops/sessions/sessions.mjs",
   "loops/host.mjs",
-  "loops/is-main.mjs",
+  "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
   "loops/flavor.mjs",
   "loops/sessions/session-names.mjs",

@@ -132,7 +132,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";

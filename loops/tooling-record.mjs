@@ -18,7 +18,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPath, loadConfig } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** @param {string} dir @param {string[]} args @param {Record<string, string | undefined>} [env] */
 const git = (dir, args, env = process.env) =>

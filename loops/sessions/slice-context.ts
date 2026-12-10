@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { claudeInput } from "../host.mjs";

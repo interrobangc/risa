@@ -60,7 +60,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { listNotices } from "../notices.mjs";

@@ -540,7 +540,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/install-deps.test.mjs",
     "loops/landing/install-steps.test.mjs",
     "loops/landing/install.test.mjs",
-    "loops/is-main.test.mjs",
+    "loops/shared/is-main.test.mjs",
     "loops/dispatch/job-agent.test.mjs",
     "loops/dispatch/job-then.test.mjs",
     "loops/dispatch/job-tick.test.mjs",

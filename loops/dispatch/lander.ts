@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config.mjs";
 import { frontDoor } from "../commands/launch.ts";
 import { HubDown } from "../store/hub-db.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {
   LockBusy,

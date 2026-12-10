@@ -72,7 +72,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../backlog/format.mjs";

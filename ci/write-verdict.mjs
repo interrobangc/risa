@@ -42,7 +42,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { backlogIds, loadConfig } from "../loops/config.mjs";
-import { isMain } from "../loops/is-main.mjs";
+import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseQuarantine } from "./ci-lists.mjs";
 import { VERDICT_VERSION } from "./ci-runs.mjs";

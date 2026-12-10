@@ -105,7 +105,7 @@ import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "./home.mjs";
 import { connect as connectHub } from "./store/hub-db.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   MARKER_FILE,
   cacheDir,

@@ -4,14 +4,14 @@
 import { spawnSync } from "node:child_process";
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isMain } from "./is-main.mjs";
 
 const HELPER = fileURLToPath(new URL("./is-main.mjs", import.meta.url));
 const HELPER_URL = new URL("./is-main.mjs", import.meta.url).href;
-const BUDGET = fileURLToPath(new URL("./check-budget.mjs", import.meta.url));
+const BUDGET = fileURLToPath(new URL("../check-budget.mjs", import.meta.url));
 
 let dir = "";
 beforeAll(() => {

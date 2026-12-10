@@ -22,7 +22,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../machine.mjs";
 import { storeNameOf } from "../peers.mjs";
 

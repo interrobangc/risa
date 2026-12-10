@@ -90,7 +90,7 @@ import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "../config.mjs";
 import { startHook } from "../hooks.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";

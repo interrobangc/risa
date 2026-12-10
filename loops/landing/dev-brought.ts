@@ -19,7 +19,7 @@
 import { execFileSync } from "node:child_process";
 import { checkPlan, GUARD_TESTS } from "../check-plan.mjs";
 import type { CheckPlan } from "../check-plan.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** backlog commits these onto dev; two branches sharing them means nothing. */
 const BACKLOG = new Set(["plans/backlog.md", "plans/inbox.md", "plans/backlog-archive.md"]);

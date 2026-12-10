@@ -144,7 +144,7 @@ echo "$?" > "$STUB_STATE/code"
       "slice-fields.mjs",
       "config.mjs",
       "landing/run-log.mjs",
-      "is-main.mjs",
+      "shared/is-main.mjs",
       "sessions/sessions.mjs",
       "host.mjs",
       "cost.mjs",

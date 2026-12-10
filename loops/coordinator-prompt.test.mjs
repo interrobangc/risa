@@ -34,7 +34,7 @@ beforeAll(() => {
   copyLoops(main, {
     roots: [
       "loops/config.mjs",
-      "loops/is-main.mjs",
+      "loops/shared/is-main.mjs",
       "loops/landing/cross.ts",
       "loops/machine.mjs",
       "loops/flavor.mjs",

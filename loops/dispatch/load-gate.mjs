@@ -25,7 +25,7 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */

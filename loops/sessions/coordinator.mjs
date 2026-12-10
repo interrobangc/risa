@@ -28,7 +28,7 @@ import { span } from "../asks.mjs";
 import { loadConfigOrExit, toolCmd } from "../config.mjs";
 import { HubDown, HubOld, redact } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
 import { storeNameOf } from "../peers.mjs";

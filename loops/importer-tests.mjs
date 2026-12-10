@@ -54,7 +54,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A static import or re-export's specifier, a side-effect import's, or a dynamic import's literal one. */
