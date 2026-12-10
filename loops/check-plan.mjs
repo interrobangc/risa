@@ -800,8 +800,7 @@ function textRuns(text, script, helper = false) {
       escapeRe(base),
       (t, start) => pathArgument(t, start) && new RegExp(`${parts}$`).test(t.slice(0, start)),
     ) ||
-    (literalRuns(text, escapeRe(base), pathPart) &&
-      textRuns(text, FRONT_DOOR[0], helper))
+    (literalRuns(text, escapeRe(base), pathPart) && textRuns(text, FRONT_DOOR[0], helper))
   );
 }
 
