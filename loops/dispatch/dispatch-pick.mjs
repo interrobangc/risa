@@ -150,12 +150,12 @@ export const SHARE_WHY = "fixes topics hold";
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
- *   removing?: string, lander?: string, selfEnded?: boolean }} PickSession
+ *   removing?: string, lander?: string, selfEnded?: string | boolean }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
- *   selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188);
+ *   selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -180,9 +180,10 @@ export const SHARE_WHY = "fixes topics hold";
  *   a standing topic's start as the dispatcher remembers it: its waiting items' ids and the
  *   running topics that held hot files then; parked: it closed with those items untouched;
  *   coordinator: the start was the coordinator's order (its wave go, coordinatorOrdered)
- * @typedef {{ items: string[], by: string[], waited: string[] }} SelfEnd
- *   a standing topic as its self-ended orchestrator left it (RISA-3188): its waiting items' ids,
- *   the other running topics holding hot files, and its waiting items a declared wait named
+ * @typedef {{ at?: string | boolean, items: string[], by: string[], waited: string[] }} SelfEnd
+ *   a standing topic as its self-ended orchestrator left it (RISA-3188): the end's mark (at, its
+ *   session's selfEnded), its waiting items' ids, the other running topics holding hot files, and
+ *   its waiting items a declared wait named
  * @typedef {{ topic?: string, why: string }} Reason
  * @typedef {{ action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none", topic?: string,
  *   session?: string, worktree?: string, why?: string, text?: string, options?: string[],
@@ -421,8 +422,10 @@ export function parkedBlock(row, run, running, go) {
 
 /**
  * The dispatcher's snapshots of self-ended orchestrators (RISA-3188), brought up to FACTS: ENDS
- * (session → SelfEnd) kept for each prd session still marked selfEnded on a standing row, a new
- * one taken from FACTS as it is now, and the rest (reopened, gone) forgotten.
+ * (session → SelfEnd) kept for each prd session still marked selfEnded on a standing row by the
+ * same end (its mark's time: a reopened session that ended itself again before any tick saw it
+ * restarted is a new end, with the item that reopened it), a new one taken from FACTS as it is
+ * now, and the rest (reopened, gone) forgotten.
  * @param {Record<string, SelfEnd>} ends @param {PickFacts} facts @returns {Record<string, SelfEnd>}
  */
 export function selfEndMemory(ends = {}, facts) {
@@ -436,15 +439,21 @@ export function selfEndMemory(ends = {}, facts) {
     const topic = s.name.slice(4);
     const row = rows.find((r) => r.topic === topic);
     if (!row?.flags?.includes("standing")) continue;
-    out[s.name] = ends[s.name] ?? {
-      items: [...(row.waitingIds ?? [])],
-      by: rows
-        .filter(
-          (r) => r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
-        )
-        .map((r) => r.topic),
-      waited: (row.waitingIds ?? []).filter((id) => waited[id]),
-    };
+    const kept = ends[s.name];
+    out[s.name] =
+      kept && kept.at === s.selfEnded
+        ? kept
+        : {
+            at: s.selfEnded,
+            items: [...(row.waitingIds ?? [])],
+            by: rows
+              .filter(
+                (r) =>
+                  r.topic !== topic && running.has(r.topic) && liveHot(r.hotPaths ?? r.hot).some(Boolean),
+              )
+              .map((r) => r.topic),
+            waited: (row.waitingIds ?? []).filter((id) => waited[id]),
+          };
   }
   return out;
 }
