@@ -24,8 +24,8 @@ import {
   env,
   state,
   useRecoverRepo,
-} from "./test-support/recover-fixture.mjs";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+} from "../test-support/recover-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 // RISA-1171: the reopen test runs recover twice, each waiting on the reopened
 // dispatcher's lock; in a loaded full run it outran the limit Vitest read at the
