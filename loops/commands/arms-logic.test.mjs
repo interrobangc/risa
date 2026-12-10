@@ -12,6 +12,7 @@
 // the helpers run (each its file, folder, arguments and the variables the case is about), the
 // Node put first on PATH, the hook's own lines (its stdin) and the session command printed. Temp
 // paths read <root>, a commit <sha>. No output is compared as text.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
 import {
   chmodSync,
   copyFileSync,

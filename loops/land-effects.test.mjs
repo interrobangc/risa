@@ -3,6 +3,7 @@
 // without --pr or --local, the PR opened when none is, and the .risa-types relink.
 // The throwaway repo is test-support/land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
 // in land.test.mjs; split so Vitest's workers spread them.
+// Tests ./lease.sh's slots as landing/land.sh and commands/rm.sh use them.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,

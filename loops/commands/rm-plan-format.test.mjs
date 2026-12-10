@@ -4,6 +4,7 @@
 // refuses with the save hint. test-support/rotate-fixture.mjs's throwaway repo, with Risa's own
 // Prettier linked in as the project's, a temp bare repo for the private store and a config
 // of the test's own (RISA_CONFIG) with the clones in a temp folder: no ~/.risa read.
+// Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";

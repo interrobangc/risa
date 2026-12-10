@@ -2,6 +2,7 @@
 // commands/inventory.mjs): what it finds and plans after a cold boot, with everything up, with
 // a live or dead dispatcher, a down record or a cut-off landing; and that it changes
 // nothing on disk. The throwaway repo and fakes are test-support/recover-fixture.mjs's.
+// Tests ./recover.sh and ./recover-lib.mjs.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

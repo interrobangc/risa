@@ -4,6 +4,7 @@
 // and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
 // standing in for the real reading: nothing here touches real containers,
 // slots, worktrees or the disk.
+// Tests ./lease.sh's slots through commands/new.sh and commands/stack.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,

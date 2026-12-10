@@ -6,6 +6,7 @@
 // file; a dead hub (nothing on port 1) refuses a prd/ worktree's rm, removing nothing, and
 // leaves a slice's alone; no hub configured at all removes it, the ledger not recorded.
 // Projects, topics and transcripts are fictional.
+// Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
