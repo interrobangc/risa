@@ -125,7 +125,7 @@ describe("session.sh names the session for the outside", () => {
       expect(after(r.args, "--remote-control"), name).toBe(`${name} (${PROJECT})`);
       expect(after(r.args, "--name"), name).toBe(`${name} (${PROJECT})`);
     }
-    // A hotfix an agent started (its record's by, prd.sh hotfix --by).
+    // A hotfix an agent started (its record's by, risa hotfix --by).
     mkdirSync(sessions, { recursive: true });
     writeFileSync(
       join(sessions, "hotfix-a.json"),

@@ -7,9 +7,7 @@
 // - loopsFiles(opts): the loops/ files (paths from loops/, sorted) reachable from opts.roots (paths
 //   from the repo root) through relative imports, the same walk as backlogFiles
 //   (reachable), plus opts.extra: the files no import reaches that a fixture names
-//   itself (shell scripts, JSON, a module a command spawns). An extra naming prd.sh
-//   brings the front door (cli.ts) it starts, the launch bin/risa runs (commands/launch.ts)
-//   and what they import (RISA-1902, RISA-1939). A file
+//   itself (shell scripts, JSON, a module a command spawns). A file
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
@@ -20,12 +18,12 @@
 //   purpose (ls.test.mjs: the Node status parts print nothing when missing).
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
-//   declaration file, so a .ts module prd.sh needs is never dropped.
+//   declaration file, so a .ts module a command needs is never dropped.
 // - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
 //   TypeScript, and shared/, copied beside them into DEST (the loops folder the site copies into).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
-//   that stubs a file (sessions/open-session.sh, prd.sh) writes its stub after.
+//   that stubs a file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -60,12 +58,6 @@ export const SESSION_SH = {
 };
 
 /**
- * The front door prd.sh starts on every command, and the launch bin/risa runs first (RISA-1939);
- * their imports (the lookup, the table, the help text) follow.
- */
-const PRD_SH_ROOTS = ["loops/cli.ts", "loops/commands/launch.ts"];
-
-/**
  * Whether a fixture copying loops/ by listing it keeps NAME: a non-test module
  * (JavaScript or TypeScript) or a shell script; never a test or a declaration file.
  * @param {string} name
@@ -78,7 +70,7 @@ export function loopsCopyFilter(name) {
 
 /**
  * The loops/ files (paths from loops/, sorted, a subfolder's kept) reachable from
- * opts.roots, with opts.extra (and, when it names prd.sh, the front door and its imports), and
+ * opts.roots, with opts.extra and
  * what the shell scripts among them run or source (unless opts.shell is false).
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]}
@@ -86,7 +78,7 @@ export function loopsCopyFilter(name) {
 export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true } = {}) {
   const shell = follow ? shellReach(extra, root) : [];
   const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
-  const all = [...roots, ...spawned, ...(extra.includes("prd.sh") ? PRD_SH_ROOTS : [])];
+  const all = [...roots, ...spawned];
   const found = underDir(reachable(all, root), join(root, "loops"));
   return [...new Set([...found, ...extra, ...shell])].sort();
 }

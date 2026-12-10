@@ -9,7 +9,6 @@ import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
-const HERE = dirname(new URL(import.meta.url).pathname);
 /** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
 const gitRun = (/** @type {string[]} */ a) => {
   const r = runGroup("git", a, { encoding: "utf8", limit: 60 });
@@ -17,10 +16,6 @@ const gitRun = (/** @type {string[]} */ a) => {
   return String(r.stdout);
 };
 const git = (cwd, ...a) => gitRun(["-C", cwd, ...a]).trim();
-
-// here_session as prd.sh defines it, read from its text (slice 5 deletes it: then null).
-const SESSION_FN =
-  readFileSync(join(HERE, "prd.sh"), "utf8").match(/^here_session\(\) \{\n[\s\S]*?^\}\n/m)?.[0] ?? null;
 
 const FACTS = [
   "dir",
@@ -41,7 +36,6 @@ const BASH_FACT = {
   loops: 'p "$loops"',
   env: 'for v in RISA_MAIN RISA_CONFIG RISA_CONFIG_FOUND RISA_GONE_CWD; do printenv "$v" >/dev/null && echo "$v=$(printenv "$v")"; done',
   hereName: 'p "$(here_name)"',
-  hereSession: 'eval "$HERE_SESSION_FN"; p "$(here_session)"',
   nodeDir: '_p=$PATH; use_node >/dev/null 2>&1; [[ $PATH == "$_p" ]] || echo "${PATH%%:*}"',
 };
 const bashFact = (f) => (f.startsWith("topicOf=") ? `p "$(topic_of ${f.slice(8)})"` : BASH_FACT[f]);
@@ -53,7 +47,7 @@ let root, main, loops, home, release, machine, env;
  * remove), with ENV's extras; returns [bash, ts], each { out, err, code }.
  */
 function both(dir, { extra = {}, facts = FACTS, tool = join(main, "loops"), gone } = {}) {
-  const e = { ...env, HERE_SESSION_FN: SESSION_FN ?? "", ...extra };
+  const e = { ...env, ...extra };
   for (const [k, v] of Object.entries(extra)) if (v === undefined) delete e[k];
   const enter = gone ? `cd ${JSON.stringify(gone)} && rm -rf ${JSON.stringify(gone)} && ` : "";
   const run = (body) => {
@@ -225,24 +219,3 @@ describe("here.ts against lib.sh", () => {
     ]);
   });
 });
-
-// prd.sh's here_session, evaluated after lib.sh is sourced; once slice 5 deletes it there is
-// nothing to hold here.ts to and this case is skipped.
-describe.skipIf(!SESSION_FN)(
-  "hereSession against prd.sh's here_session (skipped once prd.sh has none)",
-  () => {
-    it("with and without RISA_SESSION", () => {
-      const dirs = [
-        main,
-        join(loops, "plan-x"),
-        join(loops, "topic"),
-        join(loops, "topic-1/sub"),
-        join(root, "outside"),
-      ];
-      const outs = dirs.map((d) => same(d, { facts: ["hereSession"] }));
-      expect(outs).toEqual(["", "plan-x\n", "prd-topic\n", "prd-topic\n", ""]);
-      for (const d of [main, join(loops, "topic-1/sub")])
-        expect(same(d, { facts: ["hereSession"], extra: { RISA_SESSION: "inbox" } })).toBe("inbox\n");
-    });
-  },
-);

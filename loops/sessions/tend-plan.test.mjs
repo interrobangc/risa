@@ -1,4 +1,4 @@
-// sessions/tend.ts: tendPlan's steps over stub facts. `tend` through prd.sh is tend.test.mjs.
+// sessions/tend.ts: tendPlan's steps over stub facts. `tend` through the front door is tend.test.mjs.
 import { describe, expect, it } from "vitest";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.ts";

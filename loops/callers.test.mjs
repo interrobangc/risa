@@ -166,6 +166,7 @@ describe("the caller check", () => {
   it("finds no caller of a missing file or a refused command in the repo", () => {
     const files = codeFiles();
     const problems = files.flatMap((f) => scanFile(f, readFileSync(join(ROOT, f), "utf8")));
+    expect(files).toContain("loops/cli.ts");
     expect(problems).toEqual([]);
   });
 

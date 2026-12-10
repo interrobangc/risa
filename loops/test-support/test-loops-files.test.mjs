@@ -74,8 +74,8 @@ describe("loopsFiles", () => {
 
   it("copies this checkout's dispatcher graph into a repo's loops/", () => {
     const repo = testTempDir("loops-files-repo-");
-    const copied = copyLoops(repo, { extra: ["prd.sh"] });
-    expect(copied).toEqual(loopsFiles({ extra: ["prd.sh"] }));
+    const copied = copyLoops(repo, {});
+    expect(copied).toEqual(loopsFiles({}));
     expect(listing(join(repo, "loops"))).toEqual(copied);
     expect(readFileSync(join(repo, "loops/dispatch.mjs"), "utf8")).toBe(
       readFileSync(join(ROOT, "loops/dispatch.mjs"), "utf8"),
@@ -180,10 +180,10 @@ describe("the modules a shell script runs (RISA-2875)", () => {
   });
 });
 
-describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
-  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither to roots that never start the front door", () => {
-    expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
-      expect.arrayContaining(["prd.sh", "route.ts", "routes.ts"]),
+describe("the front door's route lookup in fixtures (RISA-1902)", () => {
+  it("loopsFiles brings route.ts and routes.ts with the front door, and neither to roots that never start it", () => {
+    expect(loopsFiles({ roots: ["loops/cli.ts"] })).toEqual(
+      expect.arrayContaining(["cli.ts", "route.ts", "routes.ts"]),
     );
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
     // only the roots that never start it are read.
@@ -193,15 +193,15 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
   });
 
   it("loopsCopyFilter keeps modules (JavaScript or TypeScript) and shell scripts, never a test or a declaration", () => {
-    for (const f of ["route.ts", "dispatch.mjs", "prd.sh"]) expect(loopsCopyFilter(f), f).toBe(true);
+    for (const f of ["route.ts", "dispatch.mjs", "cli.ts"]) expect(loopsCopyFilter(f), f).toBe(true);
     for (const f of ["dispatch.test.mjs", "route.d.ts", "machine.json"])
       expect(loopsCopyFilter(f), f).toBe(false);
   });
 
   // A fixture that lists loops/ and copies by an extension whitelist of its own drops a
-  // .ts file, and prd.sh then fails on its lookup. Each copy site names the one filter.
+  // .ts file, and the front door then fails on its lookup. Each copy site names the one filter.
   it("every fixture listing loops/ to copy it uses loopsCopyFilter", () => {
-    /** Files whose listing copy never holds prd.sh, each with why. */
+    /** Files whose listing copy never holds the front door, each with why. */
     const exceptions = {
       // Copies only the settings JSON; its scripts come from test-support/rotate-fixture.mjs.
       "loops/rotate-slice-self.test.mjs": "JSON only",
