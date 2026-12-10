@@ -21,16 +21,16 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { projectFolder } from "./host.mjs";
-import { costRows } from "./cost/hub-cost.ts";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { loadConfig } from "../config.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { projectFolder } from "../host.mjs";
+import { costRows } from "../cost/hub-cost.ts";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
-const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
+const HERE = new URL("..", import.meta.url).pathname;
+const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
 const PROJECT = loadConfig({ path: FIXTURE_CONFIG }).config.name;
 const PREFIX = `${PROJECT.toUpperCase().replace(/-/g, "_")}_`;
 const INHERITED = Object.fromEntries(
@@ -159,7 +159,7 @@ const stored = (topic) => costRows(PROJECT, { topic }, { env: { ...INHERITED, RI
 describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
   it("puts one dated hub row per assistant message before removing a prd/ worktree, and no file", () => {
     worktreeWithTranscript("t");
-    const r = run("rm.sh", ["t"]);
+    const r = run("commands/rm.sh", ["t"]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toMatch(/cost ledger:/);
     expect(existsSync(join(loops, "t"))).toBe(false);
@@ -176,13 +176,13 @@ describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
   it("refuses a prd/ worktree's rm on a dead hub, removing nothing; a slice's goes on", () => {
     const dead = { ...env, RISA_HUB_URL: DEAD };
     worktreeWithTranscript("v-1", "slice/v/1");
-    const slice = run("rm.sh", ["v-1"], dead);
+    const slice = run("commands/rm.sh", ["v-1"], dead);
     expect(slice.code, slice.out).toBe(0);
     expect(slice.out).not.toMatch(/cost/);
     expect(existsSync(join(loops, "v-1"))).toBe(false);
 
     worktreeWithTranscript("v");
-    const r = run("rm.sh", ["v"], dead);
+    const r = run("commands/rm.sh", ["v"], dead);
     expect(r.code, r.out).not.toBe(0);
     expect(r.out.trim()).toMatch(
       /^cost: the hub is down, and nothing was removed: the cost rows are kept on it \(.+\)$/,
@@ -196,7 +196,7 @@ describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
     const none = { ...env };
     delete none.RISA_HUB_URL;
     worktreeWithTranscript("w");
-    const r = run("rm.sh", ["w"], none);
+    const r = run("commands/rm.sh", ["w"], none);
     expect(r.code, r.out).toBe(0);
     expect(r.out.match(/^cost ledger: .*$/gm)).toEqual(["cost ledger: no hub configured, not recorded"]);
     expect(existsSync(join(loops, "w"))).toBe(false);

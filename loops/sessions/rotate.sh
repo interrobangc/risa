@@ -25,14 +25,14 @@
 # the branch's last landing, none of its items still claimed in-progress), a
 # standing (fixes) topic with nothing runnable waiting (sessions/rotate.ts
 # standing-close: the dispatcher's pick, as if the topic were closed) is
-# closed instead: its rm.sh, then its session ends, one line saying
+# closed instead: its commands/rm.sh, then its session ends, one line saying
 # why; the dispatcher starts it again once it has work (RISA-952).
 #
 # The replan close (RISA-998), after the same landing test and before the
 # standing close: a row flagged replan (sessions/rotate.ts replan-close: not done or
 # hold) closes so its planner rewrites the slices still to run from the trunk.
 # With the main checkout on the trunk and the branch merging cleanly into it
-# (git merge-tree), rm.sh --replan lands the Markdown tail past the last
+# (git merge-tree), commands/rm.sh --replan lands the Markdown tail past the last
 # landing (the _Status_ after it, any docs) in the trunk with a local merge,
 # removes the worktree and deletes the merged prd/<topic> (origin's too, by
 # rm's rule); then the session ends. rm lands that tail before it removes
@@ -487,7 +487,7 @@ fi
 # a fresh session would hold the lane idle. Its rm (from the main checkout, so no shell is left in
 # a removed directory) leaves the row standing, not done; then the session ends here.
 # Only after a landing: not mid-wave, and nothing but docs past the branch's last landing in the
-# trunk (landing/landed.mjs's tail, as rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
+# trunk (landing/landed.mjs's tail, as commands/rm.sh reads it); its claimed items are checked in sessions/rotate.ts. The
 # registry first: only a standing row loads the dispatcher's facts. No registry: rotate as now.
 landed=""
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
@@ -513,7 +513,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
       echo "The replan of $topic waits: $waits. Rotating as usual."
     else
       rc=0
-      out=$(cd "$main" && "$bin/rm.sh" "$topic" --replan) || rc=$?
+      out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
       if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
         echo "Replan dropped: $topic is done."
       elif ((rc == 0)); then
@@ -533,7 +533,7 @@ if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/n
   case $rc in
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
-      (cd "$main" && "$bin/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
+      (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.
       rotate_log closed

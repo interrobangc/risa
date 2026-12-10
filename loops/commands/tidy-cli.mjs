@@ -1068,7 +1068,7 @@ export function act(
     const label = `${f.kind} ${f.target}`;
     switch (f.kind) {
       case "worktree":
-        step(label, () => sh(["bash", join(HERE, "../rm.sh"), f.target]));
+        step(label, () => sh(["bash", join(HERE, "rm.sh"), f.target]));
         break;
       case "test-db":
         step(label, () => hook("testDb", ["drop-db", f.target]));

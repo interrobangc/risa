@@ -1,7 +1,7 @@
 // Stopping a wait (RISA-1708): `job stop` stamps `watch.stopAsked` before it signals, the
 // tick and a starting runner leave a stamped record alone (a stop that died halfway is
 // finished), a re-arm slipped in under a stop is stopped too, a shutdown's signal leaves
-// the wait for the tick to re-arm, and `job watch --stop-for` / `--stop-from` (rm.sh's
+// the wait for the tick to re-arm, and `job watch --stop-for` / `--stop-from` (commands/rm.sh's
 // worktree removals). A temp git repo (the fictional project `sample`) as the main
 // checkout, a temp jobs folder, the `cmd` condition polling a flag file.
 import { execFileSync } from "node:child_process";

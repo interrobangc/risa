@@ -75,7 +75,6 @@
         "loops/commands.ts",
         "loops/commands/launch.ts",
         "loops/here.ts",
-        "loops/rm.sh",
         "loops/route.ts",
         "loops/routes.ts",
         "loops/ts-hook.mjs",

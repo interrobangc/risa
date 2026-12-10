@@ -136,7 +136,7 @@ machine_repo() {
 # is unset or equals the mark (a found one, inherited from the shell that started
 # this); any other RISA_CONFIG is a pin and stays. The one place a command finds
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
-# (rm.sh re-points it). False, main empty, outside a repo; a machine config that
+# (commands/rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
 # Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
 # session's project) stands in for the current directory, and names the repo when
@@ -638,7 +638,7 @@ prd_count() {
 }
 
 # end_pid PID LABEL [SECS] → end a session's process: TERM, then KILL after SECS
-# seconds (default 10). For the end command and rm.sh, which ends its caller's own
+# seconds (default 10). For the end command and commands/rm.sh, which ends its caller's own
 # session; say what it ends first, since ending the caller's session may take
 # the output with it.
 end_pid() {

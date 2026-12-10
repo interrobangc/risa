@@ -1,6 +1,6 @@
 // The throwaway repo the dispatcher's tests share (dispatch*.test.mjs): the
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
-// command (commands/new.sh), the opener (sessions/open-session.sh), rm.sh, tidy (commands/tidy-cli.mjs),
+// command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.mjs),
 // the pickup (cli.ts) and the backlog command (backlog.mjs, its registry rows a
 // JSON file), a stub claude (RISA_CLAUDE_BIN), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
@@ -42,7 +42,7 @@ fi
 [[ -z \${STUB_NEW_FAIL_AFTER:-} ]] || { echo "migrate failed" >&2; exit 1; }
 echo "made $2"
 `;
-// rm.sh: removes the worktree and its session record, as the real one does.
+// commands/rm.sh: removes the worktree and its session record, as the real one does.
 const RM_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/rm.calls"
 if [[ $1 == plan-* ]]; then session=$1; else session=prd-$1; fi
@@ -253,7 +253,7 @@ export function useDispatchRepo() {
     // The wrapper the launch lines name (releaseScript finds it under sessions/); never run
     // here: a test that starts it copies the real one over.
     writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
-    writeFileSync(scripts("rm.sh"), RM_SH);
+    writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("cli.ts"), CLI_TS);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);

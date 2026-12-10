@@ -4,7 +4,7 @@
 //
 // Kinds and who writes them:
 //   slice-start  commands/new.sh, creating a slice worktree: name, branch, slice, base
-//   slice-end    rm.sh, removing one: name, branch, merged
+//   slice-end    commands/rm.sh, removing one: name, branch, merged
 //   land-start   land.sh, once its arguments are read: branch, path
 //   land-end     land.sh, on every exit: branch, path, exit, landed, seconds;
 //                a refusal (not landed, exit non-zero) adds cause (drift, ci,
