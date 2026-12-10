@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { projectFolder } from "./host.mjs";
-import { landDenials, projectFolders, readDenials } from "./landing/land-denials.mjs";
+import { landDenials, projectFolders, readDenials } from "./land-denials.mjs";
 import { branch as landBranch, commit, git, root, repo, useLandRepo } from "./land-fixture.mjs";
 import {
   branchKind,
@@ -29,7 +29,7 @@ import {
   summarize,
   usualTime,
 } from "./metrics.mjs";
-import { causeOfWhy } from "./landing/refusal-cause.mjs";
+import { causeOfWhy } from "./refusal-cause.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
 

@@ -5,7 +5,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.ts";
-import { planLeft, slicesLeft } from "./landed.mjs";
+import { planLeft, slicesLeft } from "../landed.mjs";
 import { liveIn } from "../sessions/sessions.mjs";
 import { tempDir, removeTemp } from "../test-temp.mjs";
 

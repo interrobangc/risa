@@ -40,7 +40,7 @@ import { ConfigError, configIn, loadConfig } from "../config.mjs";
 import { landingUnder } from "../dispatch/drain-core.mjs";
 import { canOpenTabs } from "../host.mjs";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";
-import { listRecords as listLandings } from "../landing/land-journal.mjs";
+import { listRecords as listLandings } from "../land-journal.mjs";
 import {
   binLink,
   compareVersions,

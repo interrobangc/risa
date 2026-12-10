@@ -68,7 +68,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "../config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { listRecords } from "./land-journal.mjs";
+import { listRecords } from "../land-journal.mjs";
 import {
   blockedOf,
   doneFlags,
@@ -80,7 +80,7 @@ import {
   planLeft,
   tailOf,
   workItemsLeft,
-} from "./landed.mjs";
+} from "../landed.mjs";
 import {
   claudeName,
   cwdOf,

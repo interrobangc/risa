@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.mjs";
-import { listRecords } from "./landing/land-journal.mjs";
+import { listRecords } from "./land-journal.mjs";
 import { branchKinds, sharedNames, toolCmd } from "./config.mjs";
 import { fact, runHook } from "./hooks.mjs";
 

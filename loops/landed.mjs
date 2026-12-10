@@ -78,11 +78,11 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config.mjs";
-import { mergedSlices, revertedSlices } from "../skeptics.mjs";
+import { isMain } from "./is-main.mjs";
+import { branchKinds, loadConfig, planningStore } from "./config.mjs";
+import { mergedSlices, revertedSlices } from "./skeptics.mjs";
 
-const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 
 /** A State that means the slice has nothing left to run. */
 const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;

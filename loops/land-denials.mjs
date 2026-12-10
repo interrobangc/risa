@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "./config.mjs";
 
 // The result's wording, as Claude Code words a denial.
 const DENIAL_TEXT =

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "./drain-core.mjs";
-import { listRecords as listLandings } from "../landing/land-journal.mjs";
+import { listRecords as listLandings } from "../land-journal.mjs";
 import {
   applyFinish,
   failedKey,
@@ -13,7 +13,7 @@ import {
   gatherFinish,
   landedWithCode,
 } from "../landing/finish.ts";
-import { doneFlags, landedTopics } from "../landing/landed.mjs";
+import { doneFlags, landedTopics } from "../landed.mjs";
 import { LAND_IDLE_SESSION, gatherLandIdle, landIdleDecide } from "../landing/land-idle.ts";
 import { workOffWhy } from "./keep-alive.mjs";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
