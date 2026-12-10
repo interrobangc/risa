@@ -119,7 +119,8 @@
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
-// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824, unless
+// record gone, ended, replaced or its pid gone, a headless one's pid by the daemon's row too,
+// RISA-3321; or no record at its start, RISA-2824, unless
 // its own headless launch is still in flight: it waits for that record, RISA-3063),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
@@ -173,6 +174,7 @@ import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
+  START_SLACK_MS,
   isLive,
   isSessionName,
   processOf,
@@ -182,7 +184,7 @@ import {
   readRecords,
 } from "./sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./sessions/coordinator.mjs";
-import { isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
+import { daemonPid, isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -1602,13 +1604,18 @@ export function namelessTest(name) {
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
  * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
  * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
- * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
+ * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
+ * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
+ * daemon's row for it (headless.mjs daemonPid) is asked, and a running pid there keeps the
+ * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
+ * once it goes (RISA-3321). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
  * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
- *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number,
+ *   daemon?: typeof daemonPid }} [deps]
  * The check's `who()` is the session it fixed, `{ session, started }`, once its record is read
  * with a `started` (else null): a wait whose caller had no record at its start keys its shown
  * stamps on it then, never on any reader's `deliveredAt` (RISA-3185).
@@ -1622,7 +1629,10 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     warn = (l) => console.error(l),
     inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
     now: clock = Date.now,
+    daemon = daemonPid,
   } = deps;
+  /** @type {{ pid: number, startedMs: number } | null} */
+  let moved = null;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
   const said = new Set();
@@ -1690,14 +1700,41 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
     const now = Date.now();
-    const p = probe(record.pid, now);
-    if (p.state === "unknown") {
-      note(p.cause);
+    // The pid the daemon moved a headless session to, while it still runs (RISA-3321).
+    if (moved) {
+      const m = probe(moved.pid, now);
+      if (m.state === "unknown") {
+        note(m.cause);
+        return true;
+      }
+      if (m.state === "running" && Math.abs(m.proc.startedMs - moved.startedMs) <= START_SLACK_MS)
+        return true;
+      moved = null;
+    } else {
+      const p = probe(record.pid, now);
+      if (p.state === "unknown") {
+        note(p.cause);
+        return true;
+      }
+      // With no `started` to match the pid's start against, a running pid is the session's.
+      if (p.state === "running" && (started === null || isLive(record, p.proc, now))) return true;
+    }
+    // Its pid gone: a headless session the daemon resumed runs on under a new pid (RISA-3321).
+    if (!isHeadless(record)) return false;
+    const d = daemon(record);
+    if (d.state === "unknown") {
+      note(d.cause);
       return true;
     }
-    if (p.state === "gone") return false;
-    // With no `started` to match the pid's start against, a running pid is the session's.
-    return started === null || isLive(record, p.proc, now);
+    if (d.state === "gone") return false;
+    const q = probe(d.pid, now);
+    if (q.state === "unknown") {
+      note(q.cause);
+      return true;
+    }
+    if (q.state !== "running") return false;
+    moved = { pid: d.pid, startedMs: q.proc.startedMs };
+    return true;
   };
   return check;
 }
