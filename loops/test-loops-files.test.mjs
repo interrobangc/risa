@@ -6,13 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
-import {
-  DISPATCH_ROOTS,
-  copyLoops,
-  copyLoopsFolders,
-  loopsCopyFilter,
-  loopsFiles,
-} from "./test-loops-files.mjs";
+import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
@@ -186,8 +180,9 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
       expect.arrayContaining(["prd.sh", "route.ts", "routes.ts"]),
     );
-    // The lander imports the launcher (its jobs start the front door), so it is left out.
-    const plain = loopsFiles({ roots: DISPATCH_ROOTS.filter((r) => r !== "loops/dispatch/lander.ts") });
+    // The dispatcher and its lander import the launcher (their jobs start the front door), so
+    // only the roots that never start it are read.
+    const plain = loopsFiles({ roots: ["loops/ask.mjs", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("route.ts");
     expect(plain).not.toContain("routes.ts");
   });
