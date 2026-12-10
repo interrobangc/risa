@@ -28,6 +28,8 @@
 # A session that ends itself (no name, or its own) marks its record selfEnded (the time) first:
 # an end on purpose, no death, so the dispatcher neither reopens nor counts it until new work
 # appears (dispatch-pick.mjs rule 2, RISA-3188). session.sh clears the mark at the next start.
+# A prd session's mark carries its topic's waiting ids then (selfEndItems, RISA-3324), so an item
+# filed after the end and before the dispatcher's next look still reopens it.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -61,9 +63,20 @@ drop_mailbox() {
     echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2
   return 0
 }
-# mark_self NAME → marks NAME's record as ended by itself (RISA-3188). It never fails the end.
+# end_items NAME → a prd-<topic> NAME's topic's waiting ids now, as a JSON array (RISA-3324); none
+# (another session, an unreadable backlog, no such row) prints nothing.
+end_items() {
+  [[ $1 == prd-* ]] || return 0
+  local rows
+  rows=$(cd "$main" && backlog_run prd list --json 2> /dev/null) || return 0
+  node -e 'try { const r = JSON.parse(process.argv[1]).find((x) => x.topic === process.argv[2]);
+    if (Array.isArray(r?.waitingIds)) console.log(JSON.stringify(r.waitingIds)); } catch {}' "$rows" "${1#prd-}"
+}
+# mark_self NAME → marks NAME's record as ended by itself (RISA-3188), with its topic's waiting
+# ids at the end (selfEndItems, RISA-3324: the dispatcher's snapshot; none read, the field goes,
+# so an earlier end's ids never pass for this one's). It never fails the end.
 mark_self() {
-  node "$bin/sessions/sessions.mjs" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /dev/null 2>&1 ||
+  node "$bin/sessions/sessions.mjs" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" selfEndItems="$(end_items "$1")" > /dev/null 2>&1 ||
     echo "warning: couldn't mark $1's record as ended by itself" >&2
   return 0
 }
@@ -80,7 +93,7 @@ stop_headless() {
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $name ]]; then

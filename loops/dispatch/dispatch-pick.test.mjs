@@ -241,6 +241,27 @@ describe("rule 2: dead sessions", () => {
     expect(selfEndMemory(selfEnds, { ...ended, sessions: [session("prd-fx")] })).toEqual({});
   });
 
+  // RISA-3324: the snapshot was the next gather's rows, so an item filed between the end and it counted as seen.
+  it("snapshots a self-ended orchestrator's topic from its end's recorded ids, not the next gather's", () => {
+    const rows = [row("fx", "running", { flags: ["standing"], waiting: 2, waitingIds: ["X-1", "X-2"] })];
+    const ended = (mark) => ({
+      rows,
+      worktrees: [prdWt("fx")],
+      sessions: [session("prd-fx", { live: false, selfEnded: "2026-01-01T00:59:00Z", ...mark })],
+      reopens: {},
+    });
+    const pick = (mark) => {
+      const facts = ended(mark);
+      return go({ ...facts, selfEnds: selfEndMemory({}, facts) }).action;
+    };
+    // X-2 filed after the end, before this gather: new to it, so the topic reopens.
+    expect(pick({ selfEndItems: ["X-1"] })).toBe("reopen");
+    // Both there at its end: nothing new.
+    expect(pick({ selfEndItems: ["X-1", "X-2"] })).toBe("none");
+    // A mark with no recorded ids (an older release's): the gather's rows, as before.
+    expect(pick({})).toBe("none");
+  });
+
   it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {
     const p = go({ ...dead, sessions: [session("prd-a", { live: false, unknown: true })] });
     expect(p).toMatchObject({ action: "start", topic: "b" });
