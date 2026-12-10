@@ -6,7 +6,13 @@ import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
-import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
+import {
+  DISPATCH_ROOTS,
+  copyLoops,
+  copyLoopsFolders,
+  loopsCopyFilter,
+  loopsFiles,
+} from "./test-loops-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
@@ -176,11 +182,12 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 });
 
 describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
-  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither without it", () => {
+  it("loopsFiles brings route.ts and routes.ts with prd.sh, and neither to roots that never start the front door", () => {
     expect(loopsFiles({ extra: ["prd.sh"] })).toEqual(
       expect.arrayContaining(["prd.sh", "route.ts", "routes.ts"]),
     );
-    const plain = loopsFiles();
+    // The lander imports the launcher (its jobs start the front door), so it is left out.
+    const plain = loopsFiles({ roots: DISPATCH_ROOTS.filter((r) => r !== "loops/dispatch/lander.ts") });
     expect(plain).not.toContain("route.ts");
     expect(plain).not.toContain("routes.ts");
   });

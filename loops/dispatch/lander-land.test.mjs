@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import * as landSeam from "./lander-land.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
-import { doJob, stepWave } from "./lander.ts";
+import { PRD_SH, doJob, stepWave } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { appendEvent } from "../landing/run-log.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
@@ -224,9 +224,9 @@ function fixture(o = {}) {
   const end = (/** @type {string} */ id, /** @type {number} */ exit) => {
     jobs[id] = { id, state: "done", exit };
   };
-  /** The newest started job's command, joined, with the release's front door as `risa`. */
+  /** The newest started job's command, joined, with the release's front door (or lander.ts's prd.sh) as `risa`. */
   const last = () => started[started.length - 1];
-  const cmdOf = (/** @type {any} */ j) => j.cmd.join(" ").replace(FRONT, "risa");
+  const cmdOf = (/** @type {any} */ j) => j.cmd.join(" ").replace(FRONT, "risa").replace(PRD_SH, "risa");
   /** Append a land-end event of prd/crust, timed by the fixture's clock. */
   const landEnd = (/** @type {Record<string, any>} */ fields) =>
     appendEvent(
