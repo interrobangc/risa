@@ -195,7 +195,7 @@ describe("pnpm prd rotate --self", () => {
         `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
       );
       const line = printedLine(old.out);
-      expect(line).toBe(`cd ${main} && ${scripts("rotate-into.sh")} inbox ${old.pid}`);
+      expect(line).toBe(`cd ${main} && ${scripts("sessions/rotate-into.sh")} inbox ${old.pid}`);
       const r = spawnSync("bash", ["-c", line], {
         cwd: root,
         encoding: "utf8",
@@ -258,7 +258,7 @@ describe("pnpm prd rotate --self", () => {
         expect(record("inbox")).toMatchObject({ kind: "inbox", pid: old.pid, dir: inboxDir() });
         const line = printedLine(old.out);
         // The case that failed: `cd <the release>`, whose rotate-into found no inbox record there.
-        expect(line).toBe(`cd ${main} && ${rel("rotate-into.sh")} inbox ${old.pid}`);
+        expect(line).toBe(`cd ${main} && ${rel("sessions/rotate-into.sh")} inbox ${old.pid}`);
         // The tab is a fresh shell: none of the session's RISA_ variables.
         const r = spawnSync("bash", ["-c", line], {
           cwd: home(),
@@ -315,7 +315,10 @@ describe("pnpm prd rotate --self", () => {
       expect(old.out).toContain("the inbox session hands off with no brief");
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
       await finish(old);
-      const r = runInto(`cd ${main} && ${scripts("rotate-into.sh")} inbox ${old.pid} --no-brief`, "inbox");
+      const r = runInto(
+        `cd ${main} && ${scripts("sessions/rotate-into.sh")} inbox ${old.pid} --no-brief`,
+        "inbox",
+      );
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("the inbox session hands off with no brief");
     });
@@ -325,7 +328,7 @@ describe("pnpm prd rotate --self", () => {
       await finish(old);
       expect(record("inbox").model).toBe("opus");
       rmSync(join(state, "record-at-start"), { force: true });
-      const r = run("open-session.sh", ["inbox", "--print"], inboxEnv());
+      const r = run("sessions/open-session.sh", ["inbox", "--print"], inboxEnv());
       expect(r.status).toBe(0);
       const line = r.stdout.split("\n")[1].trim();
       expect(line).toBe(

@@ -16,7 +16,7 @@
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        review.sh, Codex's verdict once per PR and head: pr, head,
 //                state (clean, findings, out-of-credits), findings, carried
-//   rotate       rotate.sh, once per run when it knows the topic (or, with
+//   rotate       sessions/rotate.sh, once per run when it knows the topic (or, with
 //                --self, the session): name, outcome (rotateOutcomes: opened,
 //                once the hand-off is confirmed; failed: the opener failed or
 //                --self saw no start; closed: the standing close, replan: the

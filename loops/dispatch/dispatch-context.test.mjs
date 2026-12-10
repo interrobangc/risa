@@ -501,8 +501,8 @@ describe("the tick", () => {
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
     copyLoops(main);
-    writeFileSync(scripts("open-session.sh"), OPEN_SH);
-    writeFileSync(scripts("rotate.sh"), ROTATE_SH);
+    writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+    writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(root, "load"), "1 1 1");
@@ -653,7 +653,7 @@ describe("the tick", () => {
       writeFileSync(brief(), text);
       utimesSync(brief(), secs, secs);
     };
-    const rotationLines = () => callsOf("open").filter((l) => l.includes("rotate-into.sh"));
+    const rotationLines = () => callsOf("open").filter((l) => l.includes("sessions/rotate-into.sh"));
     const askAndAnswer = () => {
       tick();
       const [ask] = listAsks(asksDir);
@@ -711,14 +711,14 @@ describe("the tick", () => {
       liveBacklog();
       askAndAnswer();
       writeFileSync(
-        scripts("open-session.sh"),
+        scripts("sessions/open-session.sh"),
         `#!/usr/bin/env bash\n[[ "$*" != *rotate-into* ]] || { echo "no tab" >&2; exit 1; }\n`,
       );
       try {
         tick();
         tick();
       } finally {
-        writeFileSync(scripts("open-session.sh"), OPEN_SH);
+        writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
       }
       const reports = listAsks(asksDir).filter((a) => a.kind === "report");
       expect(reports).toHaveLength(1);
@@ -749,7 +749,7 @@ describe("the tick", () => {
     expect(ask).toMatchObject({ topic: "inbox", session: CONTEXT_SESSION });
     answer(ask.id, CONTEXT_OPTIONS[0]);
     tick();
-    const lines = callsOf("open").filter((l) => l.includes("rotate-into.sh"));
+    const lines = callsOf("open").filter((l) => l.includes("sessions/rotate-into.sh"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
       `rotate-into.sh inbox ${child.pid} --reason context --title inbox --background`,

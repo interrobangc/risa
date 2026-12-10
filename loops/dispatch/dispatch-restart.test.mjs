@@ -93,7 +93,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   mkdirSync(join(main, "backlog"), { recursive: true });
   copyLoops(main);
-  writeFileSync(join(main, "loops/open-session.sh"), OPEN_SH);
+  writeFileSync(join(main, "loops/sessions/open-session.sh"), OPEN_SH);
   writeFileSync(join(root, "holder.mjs"), HOLDER);
   // The backlog: an empty registry, so every tick does nothing.
   writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');

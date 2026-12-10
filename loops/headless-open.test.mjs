@@ -165,8 +165,8 @@ const LOOPS_COPY = {
     "session.sh",
     "inbox-settings.json",
     "context-settings.json",
-    "open-session.sh",
-    "end-session.sh",
+    "sessions/open-session.sh",
+    "sessions/end-session.sh",
   ],
 };
 
@@ -302,7 +302,7 @@ beforeEach(() => {
 describe("open-session.sh on a headless record", () => {
   it("prints a live one's attach line with --print, starting nothing", () => {
     headlessRecord(pidA);
-    const r = run("open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`  CLAUDE_CONFIG_DIR=/acct/project ${stub} attach cefb5bdd`);
@@ -311,7 +311,7 @@ describe("open-session.sh on a headless record", () => {
 
   it("brings a dead one back with only --bg --resume <id> <prompt>, the record taking the new pid", () => {
     headlessRecord(null);
-    const r = run("open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("Reopened plan-T headless (resuming its conversation).");
@@ -326,7 +326,7 @@ describe("open-session.sh on a headless record", () => {
 
   it("opens today's tab command when the headless launch fails, and says why", () => {
     headlessRecord(null);
-    const r = run("open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
+    const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(
       /headless reopen failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\); opened in a tab/,
@@ -346,7 +346,7 @@ describe("open-session.sh on a headless record", () => {
 describe("end-session.sh on a headless record", () => {
   it("stops it through claude stop and records its end, sending no signal", () => {
     headlessRecord(pidA);
-    const r = run("end-session.sh", ["plan-T"]);
+    const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(calls()).toEqual([{ args: ["stop", "cefb5bdd"], configDir: "/acct/project" }]);
@@ -357,7 +357,7 @@ describe("end-session.sh on a headless record", () => {
 
   it("says a dead one isn't running", () => {
     headlessRecord(null);
-    const r = run("end-session.sh", ["plan-T"]);
+    const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/isn't running/);
     expect(calls()).toEqual([]);

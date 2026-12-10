@@ -122,7 +122,7 @@ const headlessRecord = () => {
 
 /** rotate-into.sh prd-w PID, as the transient tab runs it. */
 const rotate = (/** @type {number} */ pid, extra = {}) =>
-  spawnSync("bash", ["-c", `cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${pid}`], {
+  spawnSync("bash", ["-c", `cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`], {
     cwd: root,
     encoding: "utf8",
     env: {

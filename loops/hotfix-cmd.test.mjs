@@ -107,7 +107,7 @@ describe("prd.sh hotfix: the name check and --item", () => {
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });
     for (const [f, text] of [
       ["new.sh", NEW_SH],
-      ["open-session.sh", OPEN_SH],
+      ["sessions/open-session.sh", OPEN_SH],
       ["session.sh", SESSION_SH],
       ["prompt.sh", PROMPT_SH],
       ["dispatch/run.ts", RUN_TS],

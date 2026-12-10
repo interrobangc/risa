@@ -131,9 +131,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("rotate finds a PRD worktree, and refuses a slice's shell, by their prefixes", () => {
-    expect(sh(main, "rotate.sh", "y").out).toContain("rotate: no PRD worktree for y");
-    expect(sh(main, "rotate.sh", "y").out).toContain("on topic/y)");
-    expect(sh(join(main, ".loops/x-1"), "rotate.sh", "--self").out).toContain("refused on a slice branch");
+    expect(sh(main, "sessions/rotate.sh", "y").out).toContain("rotate: no PRD worktree for y");
+    expect(sh(main, "sessions/rotate.sh", "y").out).toContain("on topic/y)");
+    expect(sh(join(main, ".loops/x-1"), "sessions/rotate.sh", "--self").out).toContain(
+      "refused on a slice branch",
+    );
   });
 
   it("rm refuses a PRD worktree while its slice worktree is left", () => {

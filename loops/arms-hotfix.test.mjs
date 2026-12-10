@@ -179,7 +179,7 @@ function stubTool(/** @type {string} */ tool) {
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
   };
   stub("loops/new.sh", NEW_SH);
-  stub("loops/open-session.sh", OPEN_SH);
+  stub("loops/sessions/open-session.sh", OPEN_SH);
   stub("loops/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/dispatch/run.ts", RUN_TS);

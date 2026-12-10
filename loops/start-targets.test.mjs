@@ -44,7 +44,7 @@ echo "Opened in a new background iTerm2 tab."
 `;
 
 describe("the dispatcher's topic start", () => {
-  const useOpener = (text) => writeFileSync(scripts("open-session.sh"), text);
+  const useOpener = (text) => writeFileSync(scripts("sessions/open-session.sh"), text);
   beforeEach(() => useOpener(CHECKED_OPEN_SH));
 
   it("passes --session prd-<topic> and no claim wait", () => {
@@ -134,7 +134,7 @@ describe("prd.sh's plan and hotfix opens", () => {
     copyBacklog(main);
     for (const [f, text] of [
       ["new.sh", NEW_SH],
-      ["open-session.sh", PRD_OPEN_SH],
+      ["sessions/open-session.sh", PRD_OPEN_SH],
     ]) {
       writeFileSync(join(main, "loops", f), text);
       chmodSync(join(main, "loops", f), 0o755);

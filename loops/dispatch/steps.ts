@@ -201,7 +201,7 @@ export function contextStep(
       const helper = run(
         "bash",
         [
-          join(HERE, "open-session.sh"),
+          join(HERE, "sessions", "open-session.sh"),
           "--command",
           helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
           "--title",
@@ -536,7 +536,7 @@ export function stuckStep(
       const helper = run(
         "bash",
         [
-          join(HERE, "open-session.sh"),
+          join(HERE, "sessions", "open-session.sh"),
           "--command",
           helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
           "--title",

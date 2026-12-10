@@ -78,9 +78,9 @@
 # under "Brief from the session before" and is deleted once read. A headless one
 # rotates headless, as an orchestrator does.
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
-bin=$(cd "$(dirname "$0")" && pwd)
+bin=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../lib.sh
+source "$bin/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 

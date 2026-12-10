@@ -700,7 +700,7 @@ if (isMain(import.meta.url)) {
       );
     }
   // end-session.sh prints its own line, then ends the session (and with it, this command).
-  const r = spawnSync("bash", [join(here, "../end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
+  const r = spawnSync("bash", [join(here, "end-session.sh"), ...(facts.recorded ? [facts.name] : [])], {
     stdio: "inherit",
   });
   process.exit(r.status ?? 1);

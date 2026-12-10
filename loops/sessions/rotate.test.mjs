@@ -357,7 +357,7 @@ describe("pnpm prd rotate", () => {
       }),
     ]);
     expect(printedLine(r.stdout)).toBe(
-      `cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
+      `cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
     );
     // Nothing was ended or marked.
     expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
@@ -398,7 +398,7 @@ describe("pnpm prd rotate", () => {
     const out = stateFile("rotate.out");
     expect(stateFile("rotate.code").trim()).toBe("0");
     expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
-    expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${stubPid()}`);
+    expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`);
   });
 
   it("refuses while a requested run has no verdict, naming it, and passes with --mid-wave", async () => {

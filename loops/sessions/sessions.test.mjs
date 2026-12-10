@@ -443,7 +443,7 @@ beforeAll(() => {
       "lib.sh",
       "backlog-config.sh",
       "session.sh",
-      "end-session.sh",
+      "sessions/end-session.sh",
       "prompt.sh",
       "inbox-settings.json",
     ],
@@ -1025,7 +1025,7 @@ describe("sessions start through the wrapper", () => {
       "-- --model opus --permission-mode auto --remote-control hotfix-trim",
     );
     // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
-    const opener = scripts("open-session.sh");
+    const opener = scripts("sessions/open-session.sh");
     writeFileSync(
       opener,
       `#!/usr/bin/env bash\nmkdir -p "$STUB_STATE"\nprintf '%s\\n' "$@" > "$STUB_STATE/opened"\n`,
@@ -1105,7 +1105,7 @@ describe("sessions start through the wrapper", () => {
 
   it("pnpm prd plan <topic> --open with no terminal opens a background tab, running no session here", () => {
     // A fake open-session.sh records its arguments, one per line (RISA-1421).
-    const fake = scripts("open-session.sh");
+    const fake = scripts("sessions/open-session.sh");
     writeFileSync(fake, '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_STATE/open-args"\n');
     chmodSync(fake, 0o755);
     mkdirSync(state, { recursive: true });

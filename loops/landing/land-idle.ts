@@ -18,7 +18,7 @@
 //     reason; a `replan` row needs none):
 //       nudge           once per landing: one report
 //       rotate          once, after the nudge, idle for twice the window:
-//                       the dispatcher runs rotate.sh <topic>, whose own close
+//                       the dispatcher runs sessions/rotate.sh <topic>, whose own close
 //                       and guards decide
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)

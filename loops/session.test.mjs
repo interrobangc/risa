@@ -565,7 +565,9 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(plan).toMatch(/startIn\(start, h\.main, "session\.sh"/);
     expect(plan).toMatch(/"session\.sh",\s*\[\.\.\.sessionArgs, "--remote-control", `plan-\$\{topic\}`/);
     // rotate-into.sh: every rotation execs session.sh.
-    expect(read("rotate-into.sh").match(/"\$bin\/session\.sh" "\$name"/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(
+      read("sessions/rotate-into.sh").match(/"\$bin\/session\.sh" "\$name"/g)?.length,
+    ).toBeGreaterThanOrEqual(3);
     expect(read("session.sh")).toMatch(
       /host\.mjs" claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
