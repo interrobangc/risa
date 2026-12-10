@@ -100,6 +100,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
+import { scriptLoops } from "./release-script.ts";
 import { isHeadless } from "./headless.mjs";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.ts";
@@ -296,7 +297,7 @@ export function chooseCommand({
   // A hotfix resumes its own recorded conversation by id; any other, or one with none recorded, --continue.
   const resume = kind === "hotfix" && record?.session ? `--resume ${sh(record.session)}` : "--continue";
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const ps = sh(join(dirname(wrapper), "prompt.sh"));
+  const ps = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const prompt =
     kind === "prd"
       ? `${ps} orchestrator ${sh(topic)} --resume${auto ? " --auto" : ""}`
@@ -397,7 +398,7 @@ export function chooseMainCommand({
       auto: false,
       managed,
       command:
-        `cd ${sh(main)} && ${sh(resolve(dirname(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
+        `cd ${sh(main)} && ${sh(resolve(scriptLoops(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
         `${managed ? " --managed" : ""}`,
     };
   const tender = kind === "tender";
@@ -425,7 +426,7 @@ export function chooseMainCommand({
     managed,
     command:
       `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""} -- ` +
-      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(dirname(wrapper), "prompt.sh"))} ${role})"`,
+      `${model ? `--model ${sh(model)} ` : ""}--permission-mode ${sh(permissionMode)} --remote-control ${sh(remote)} "$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
   };
 }
 

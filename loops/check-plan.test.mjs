@@ -883,9 +883,9 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     const helpers = [
       ...HELPERS,
       // A stub written over a script isn't the script run.
-      { file: "loops/other-fixture.mjs", text: 'writeFileSync(scripts("sessions/session.sh"), STUB);\n' },
+      { file: "loops/other-fixture.mjs", text: 'writeFileSync(scripts("session.sh"), STUB);\n' },
     ];
-    expect(scriptTests(["loops/sessions/session.sh"], tests, [], null, helpers)).toEqual({
+    expect(scriptTests(["loops/session.sh"], tests, [], null, helpers)).toEqual({
       mode: "narrow",
       tests: ["loops/recover-down.test.mjs", "loops/recover-unattended.test.mjs"],
       unnamed: [],

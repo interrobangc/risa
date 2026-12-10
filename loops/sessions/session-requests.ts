@@ -48,8 +48,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
+import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
@@ -543,8 +544,8 @@ export function requestLine({
   wrapper: string;
   sh: (s: string) => string;
 }) {
-  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const script = sh(join(dirname(wrapper), "prompt.sh"));
+  // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
+  const script = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
   const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;

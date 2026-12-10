@@ -674,7 +674,7 @@ describe("choosing the command", () => {
     const dir = "/w/.loops/old";
     const { command } = chooseCommand({ dir, branch: "prd/old", conversation: true, runThrough: false });
     const wrapper = /&& (\S+\/session\.sh) prd-old/.exec(command)?.[1];
-    expect(wrapper).toBe(fileURLToPath(new URL("../session.sh", import.meta.url)));
+    expect(wrapper).toBe(fileURLToPath(new URL("./session.sh", import.meta.url)));
     expect(wrapper.startsWith("/")).toBe(true);
     expect(wrapper.startsWith(dir)).toBe(false);
     const quoted = chooseCommand({

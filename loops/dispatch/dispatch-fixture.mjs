@@ -241,6 +241,9 @@ export function useDispatchRepo() {
     copyLoops(main);
     writeFileSync(scripts("new.sh"), NEW_SH);
     writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+    // The wrapper the launch lines name (releaseScript finds it under sessions/); never run
+    // here: a test that starts it copies the real one over.
+    writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
     writeFileSync(scripts("rm.sh"), RM_SH);
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("prd.sh"), PRD_SH);

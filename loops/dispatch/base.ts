@@ -14,6 +14,7 @@ import { MACHINE_DIR } from "../machine.mjs";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../host.mjs";
 import { pinTarget } from "../pin.mjs";
 import { toolCmd } from "../config.mjs";
+import { scriptLoops } from "../sessions/release-script.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -104,8 +105,8 @@ export function sessionLine(s: {
 }) {
   const name = `${s.kind}-${s.topic}`;
   const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
-  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
+  // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
+  const prompt = sh(join(scriptLoops(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
     : `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;

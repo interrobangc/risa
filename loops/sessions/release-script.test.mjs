@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-temp.mjs";
-import { releaseScript } from "./release-script.ts";
+import { releaseScript, scriptLoops } from "./release-script.ts";
 
 /** A loops folder holding FILES (paths from it). @param {string[]} files */
 const loopsWith = (...files) => {
@@ -21,5 +21,14 @@ describe("releaseScript", () => {
   ])("gives %s", (_, files, expected) => {
     const dir = loopsWith(...files);
     expect(releaseScript(dir, "open-session.sh")).toBe(join(dir, expected));
+  });
+});
+
+describe("scriptLoops", () => {
+  it.each([
+    ["a sessions/ script's loops folder", "/r/loops/sessions/session.sh", "/r/loops"],
+    ["a flat script's own folder", "/r/loops/session.sh", "/r/loops"],
+  ])("gives %s", (_, script, expected) => {
+    expect(scriptLoops(script)).toBe(expected);
   });
 });

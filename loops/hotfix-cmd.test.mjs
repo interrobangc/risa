@@ -53,7 +53,7 @@ printf '%s\\n' "$2" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 
 // session.sh, prompt.sh and dispatch/run.ts: each call's args (and session.sh's start note) in a log.
 const SESSION_SH = `#!/usr/bin/env bash
-printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/.." && pwd)/.loops/session.log"
+printf '%s|%s\\n' "\${RISA_START_NOTE:-}" "$*" >> "$(cd "$(dirname "$0")/../.." && pwd)/.loops/session.log"
 `;
 const PROMPT_SH = `#!/usr/bin/env bash
 echo "prompt $*"
