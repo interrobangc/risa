@@ -176,7 +176,7 @@ describe("through a tick", () => {
   const PRD_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
 [[ $1 == hotfix ]] || exit 0
-bash "$(dirname "$0")/open-session.sh" --command "hotfix $*" --title "hotfix-$2" --background ||
+bash "$(dirname "$0")/sessions/open-session.sh" --command "hotfix $*" --title "hotfix-$2" --background ||
   { echo "hotfix: hotfix-$2's session didn't open" >&2; exit 1; }
 `;
   let items;

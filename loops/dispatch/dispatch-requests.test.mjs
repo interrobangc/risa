@@ -240,11 +240,11 @@ fi
     ok(["--once"], { RISA_OPEN_START_WAIT: "1", RISA_OPEN_SETTLE: "0", FAKE_SESSIONS: sessions, ...extra });
 
   beforeAll(() => {
-    stub = readFileSync(scripts("open-session.sh"), "utf8");
+    stub = readFileSync(scripts("sessions/open-session.sh"), "utf8");
     quiet = readFileSync(osascript(), "utf8");
     copyLoops(main, {
       roots: ["loops/sessions/open-session.ts", "loops/host.mjs", "loops/sessions/sessions.mjs"],
-      extra: ["open-session.sh", "lib.sh"],
+      extra: ["sessions/open-session.sh", "lib.sh"],
     });
     writeFileSync(osascript(), FAKE_TAB);
     execFileSync(osascript(), { input: "" });
@@ -259,7 +259,7 @@ fi
           /* ended */
         }
       }
-    writeFileSync(scripts("open-session.sh"), stub);
+    writeFileSync(scripts("sessions/open-session.sh"), stub);
     writeFileSync(osascript(), quiet);
     rmSync(join(sessions, "backlog-real-up.json"), { force: true });
   });

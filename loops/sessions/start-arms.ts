@@ -148,7 +148,7 @@ const plan: Command = (_word, args, h, start) => {
       line += `)"`;
       // Its start checked (the session's name), and a claim given 45s to settle: the
       // opener's worst case fits a tool call's 2 minutes; 67 (still starting) is a start.
-      const opener = join(LOOPS_DIR, "open-session.sh");
+      const opener = join(LOOPS_DIR, "sessions", "open-session.sh");
       const name = `plan-${topic}`;
       const openArgs = ["--command", line, "--title", name, "--background", "--session", name];
       const rc = shown(opener, [...openArgs, "--claim-wait", "45"], h.dir, env);

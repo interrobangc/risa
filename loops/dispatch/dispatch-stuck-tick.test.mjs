@@ -80,7 +80,7 @@ describe("the stuck tick", () => {
       .filter((a) => a.session === STUCK_SESSION);
   const tryAsks = () => (existsSync(asks) ? stuckAsks() : []);
 
-  beforeAll(() => writeFileSync(scripts("rotate.sh"), ROTATE_SH));
+  beforeAll(() => writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH));
   beforeEach(() => {
     for (const d of [heartbeats(), join(loops, ".watch")]) rmSync(d, { recursive: true, force: true });
   });

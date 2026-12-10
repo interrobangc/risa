@@ -431,7 +431,7 @@ echo "$*" >> "$STUB_STATE/end.calls"
     return started;
   };
 
-  beforeAll(() => writeFileSync(scripts("end-session.sh"), END_SH));
+  beforeAll(() => writeFileSync(scripts("sessions/end-session.sh"), END_SH));
   beforeEach(() => {
     for (const d of [heartbeats(), mailboxDir(main)]) rmSync(d, { recursive: true, force: true });
     nowS = Math.floor(Date.now() / 1000);

@@ -501,8 +501,8 @@ describe("the tick", () => {
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
     copyLoops(main);
-    writeFileSync(scripts("open-session.sh"), OPEN_SH);
-    writeFileSync(scripts("rotate.sh"), ROTATE_SH);
+    writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+    writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(root, "load"), "1 1 1");
@@ -711,14 +711,14 @@ describe("the tick", () => {
       liveBacklog();
       askAndAnswer();
       writeFileSync(
-        scripts("open-session.sh"),
+        scripts("sessions/open-session.sh"),
         `#!/usr/bin/env bash\n[[ "$*" != *rotate-into* ]] || { echo "no tab" >&2; exit 1; }\n`,
       );
       try {
         tick();
         tick();
       } finally {
-        writeFileSync(scripts("open-session.sh"), OPEN_SH);
+        writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
       }
       const reports = listAsks(asksDir).filter((a) => a.kind === "report");
       expect(reports).toHaveLength(1);

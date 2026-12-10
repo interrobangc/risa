@@ -505,7 +505,7 @@ esac
 # claude stop); a dead record is left as it is, and a failed end never fails rm.
 if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]] &&
   RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" live "slice-$name" > /dev/null 2>&1; then
-  if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/end-session.sh" "slice-$name" 2>&1); then
+  if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
     echo "rm: ended slice-$name's session"
   else
     echo "rm: couldn't end slice-$name's session ($(tail -n1 <<<"$said"))" >&2

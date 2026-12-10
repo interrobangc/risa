@@ -87,7 +87,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       );
       expect(r.stdout).toContain("Removed fx");
       expect(r.stdout).not.toContain("Rotating prd-fx");
-      expect(r.stdout).not.toContain("rotate-into.sh");
+      expect(r.stdout).not.toContain("sessions/rotate-into.sh");
       expect((await s.done).code).toBe(143);
       expect(existsSync(fxDir())).toBe(false);
       // One rotate event: closed (RISA-1040).

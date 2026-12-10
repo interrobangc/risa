@@ -611,7 +611,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/rm-plan-format.test.mjs",
     "loops/rm-store.test.mjs",
     "loops/rotate-headless.test.mjs",
-    "loops/rotate-into.test.mjs",
+    "loops/sessions/rotate-into.test.mjs",
     "loops/rotate-self-sessions.test.mjs",
     "loops/rotate-self.test.mjs",
     "loops/rotate-slice-self.test.mjs",

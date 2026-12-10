@@ -113,7 +113,7 @@ function stubTool(/** @type {string} */ tool) {
   };
   put("new.sh", NEW);
   put("prompt.sh", PROMPT);
-  put("open-session.sh", START);
+  put("sessions/open-session.sh", START);
   put("session.sh", START);
   put("sessions/captain.mjs", CAPTAIN);
   put("sessions/planner-model.ts", PLANNER);

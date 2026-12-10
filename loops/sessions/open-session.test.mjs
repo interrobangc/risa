@@ -175,7 +175,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: ["loops/sessions/open-session.ts", ...SESSION_FILES.roots],
-    extra: ["prd.sh", "open-session.sh", ...SESSION_FILES.extra],
+    extra: ["prd.sh", "sessions/open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
@@ -781,8 +781,12 @@ describe("pnpm prd open", () => {
   });
 
   it("opens any command line in a tab with --command, exec'd so the tab closes with it", () => {
-    ok(["--command", "cd /x && loops/rotate-into.sh prd-t 42", "--title", "prd-t", "--background"]);
-    expect(tabArgs().slice(1, 4)).toEqual(["cd /x && exec loops/rotate-into.sh prd-t 42", "prd-t", "1"]);
+    ok(["--command", "cd /x && loops/sessions/rotate-into.sh prd-t 42", "--title", "prd-t", "--background"]);
+    expect(tabArgs().slice(1, 4)).toEqual([
+      "cd /x && exec loops/sessions/rotate-into.sh prd-t 42",
+      "prd-t",
+      "1",
+    ]);
     ok(["--command", "echo hi", "--title", "x"]);
     expect(tabCommand()).toBe("exec echo hi");
     // A line leading with an assignment execs its own command: `exec prompt=…` is no command.
@@ -1319,7 +1323,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     const opener = spawnGroup(
       "bash",
       [
-        join(main, "loops/open-session.sh"),
+        join(main, "loops/sessions/open-session.sh"),
         "--command",
         `${wrapper} x 0 - live`,
         "--title",
@@ -1347,7 +1351,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     const opener = spawnGroup(
       "bash",
       [
-        join(main, "loops/open-session.sh"),
+        join(main, "loops/sessions/open-session.sh"),
         "--command",
         `${wrapper} x 0 - live`,
         "--title",

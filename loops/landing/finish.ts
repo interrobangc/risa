@@ -563,7 +563,7 @@ export function applyFinish(
     let failed: string | null = null;
     let failLines: string[] = [];
     for (const s of d.end) {
-      const r = bash("end-session.sh", [s]);
+      const r = bash("sessions/end-session.sh", [s]);
       if (!r.ok) {
         failed = s;
         failLines = r.lines;
