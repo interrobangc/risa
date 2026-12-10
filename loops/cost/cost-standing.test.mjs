@@ -1,7 +1,7 @@
 // cost-standing.ts (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
 // sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and a `pglite:` hub folder for
 // this file (a dead port stands in for a down hub, a hub migrated short of cost-kinds for
-// an old one), `cost.mjs ledger --standing`, and session.sh starting it for standing
+// an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
 // kinds only. Every session, transcript and event here is made up.
 import {
   appendFileSync,
@@ -27,7 +27,7 @@ import {
   sweepPaths,
   sweepStanding,
 } from "./cost-standing.ts";
-import { writeLedger } from "../cost.mjs";
+import { writeLedger } from "./cost.ts";
 import { claudeTag } from "../sessions/heartbeat.mjs";
 import { projectFolder } from "../host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
@@ -234,7 +234,7 @@ describe("sweepStanding", () => {
     expect(calls).toEqual([]);
     expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
     for (const env of [fx.env, none.env]) {
-      const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
+      const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
         encoding: "utf8",
         env,
       });
@@ -279,7 +279,7 @@ describe("sweepStanding", () => {
     expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubDown" }),
     );
-    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -317,7 +317,7 @@ describe("sweepStanding", () => {
     mkdirSync(fx.lock, { recursive: true });
     const p = project();
     expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
-    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -373,7 +373,7 @@ describe("sweepStanding", () => {
   it("ledger --standing puts the rows under the checkout's project", () => {
     const fx = fixture();
     const name = loadConfig({ env: fx.env }).config.name;
-    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -497,7 +497,7 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
     );
     put(fx.files.recovery.replace("r1", "b9"), jsonl(user("b"), reply("rp-b9", 60)));
     sweepStanding({ main: fx.main, project: name, env: fx.env });
-    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "report"], {
+    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "report"], {
       encoding: "utf8",
       env: { ...fx.env, RISA_CONFIG: configPath },
     });
@@ -621,14 +621,14 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
     copyLoops(tool, {
       roots: [
         ...SESSION_SH.roots,
-        "loops/cost.mjs",
+        "loops/cost/cost.ts",
         "loops/store/hub-ops.mjs",
         "loops/sessions/context.mjs",
         "loops/sessions/headless.mjs",
       ],
       extra: SESSION_SH.extra,
     });
-    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/store/hub-ops.mjs"] });
+    copyBacklog(tool, { cli: false, roots: ["loops/cost/cost.ts", "loops/store/hub-ops.mjs"] });
     symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
     // A planner's worktree, where its job agents run (a side runs in its caller's cwd).
     const git = (/** @type {string[]} */ ...a) =>

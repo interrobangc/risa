@@ -42,7 +42,7 @@
   "loops/check-tooling.mjs": 7,
   "loops/cli.ts": 3,
   "loops/config/service-ports.ts": 2,
-  "loops/cost.mjs": 10,
+  "loops/cost/cost.ts": 10,
   "loops/cost/cost-standing.ts": 12,
   "loops/cost/token-price.ts": 1,
   "loops/dispatch/autostart.ts": 6,

@@ -129,13 +129,7 @@
     {
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
-      "modules": [
-        "loops/cost.mjs",
-        "loops/escapes.mjs",
-        "loops/metrics.mjs",
-        "loops/skeptic-rates.mjs",
-        "loops/usage.mjs"
-      ]
+      "modules": ["loops/escapes.mjs", "loops/metrics.mjs", "loops/skeptic-rates.mjs", "loops/usage.mjs"]
     },
     {
       "name": "dispatch",

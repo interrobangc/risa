@@ -84,7 +84,7 @@ describe("risa cost report --items with churn", () => {
     HOME: root,
   };
   const run = (/** @type {string[]} */ args, e = env) =>
-    spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", "--items", ...args], {
+    spawnSync(process.execPath, [join(HERE, "cost", "cost.ts"), "report", "--items", ...args], {
       encoding: "utf8",
       env: e,
       cwd: main,

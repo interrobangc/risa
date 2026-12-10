@@ -40,7 +40,7 @@
 # instead (backlog prd set <topic> hot=—), merged or not; its flags stay.
 # --no-registry does neither: the dispatcher's undo of a start it couldn't
 # finish (a fresh prd/ branch from the trunk counts as merged) leaves the row alone.
-# A prd/ or plan/ worktree's cost ledger (cost.mjs) is put on the hub before anything
+# A prd/ or plan/ worktree's cost ledger (cost/cost.ts) is put on the hub before anything
 # goes; while the hub is down rm refuses, removing nothing (no hub configured at all,
 # the git-only mode, removes it, saying the ledger was not recorded).
 #
@@ -248,7 +248,7 @@ esac
 [[ -z $detached_plan ]] || cost_topic=$detached_plan
 if [[ -z $gone && -n $cost_topic ]]; then
   hub_rc=0
-  hub_out=$(node "$(dirname "$0")/cost.mjs" hub-check 2>&1) || hub_rc=$?
+  hub_out=$(node "$(dirname "$0")/cost/cost.ts" hub-check 2>&1) || hub_rc=$?
   if [[ $hub_rc == 3 ]]; then
     echo "cost ledger: no hub configured, not recorded"
     cost_topic=""
@@ -432,10 +432,10 @@ if [[ -n $registry && $branch == "$prd_prefix"* && -n $hot_rows ]] &&
   clear_hot=${branch#"$prd_prefix"}
 fi
 
-# A prd/ or plan/ worktree's cost record (cost.mjs, RISA-560): its transcripts'
+# A prd/ or plan/ worktree's cost record (cost/cost.ts, RISA-560): its transcripts'
 # rows put on the hub (checked above) before anything goes, so the totals outlive
 # the worktree and transcript cleanup. A failure still says why; rm goes on.
-if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost.mjs" ledger "$cost_topic" 2>&1); then
+if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/cost/cost.ts" ledger "$cost_topic" 2>&1); then
   why=$(grep -m1 -E '^[A-Za-z]*Error' <<<"$cost_out" || true)
   [[ -n $why ]] || why=$(grep -v '^[[:space:]]*$' <<<"$cost_out" | tail -n1 || true)
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2

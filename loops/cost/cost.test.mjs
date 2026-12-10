@@ -1,4 +1,4 @@
-// cost.mjs: the pure parser, attribution, merge and summary, and the CLI against a
+// cost.ts: the pure parser, attribution, merge and summary, and the CLI against a
 // temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one
 // `pglite:` hub folder for the file (RISA_HUB_URL), which the report and the ledger
 // read and write; a dead port stands in for a down hub. Every transcript here is made up.
@@ -16,13 +16,13 @@ import {
   parseTranscript,
   summarise,
   writeLedger,
-} from "./cost.mjs";
-import { loadConfig } from "./config.mjs";
-import { projectFolder } from "./host.mjs";
-import { ceilings, docMeasures, tierMeasures } from "./cost/ceilings.ts";
-import { costKindsSchema, costRows, putCostRows } from "./cost/hub-cost.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+} from "./cost.ts";
+import { loadConfig } from "../config.mjs";
+import { projectFolder } from "../host.mjs";
+import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
+import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -208,7 +208,7 @@ describe("the CI turns", () => {
         RISA_HUB_URL: HUB,
       };
       const run = (...args) =>
-        spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", ...args], { encoding: "utf8", env });
+        spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], { encoding: "utf8", env });
       const line = "demo: CI turns 20 (50%), 1 run, 20 per run\n";
       expect(run("--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
       expect(run("demo", "--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
@@ -336,7 +336,7 @@ describe("mergeRows and summarise", () => {
   });
 });
 
-describe("cost.mjs report and ledger", () => {
+describe("cost.ts report and ledger", () => {
   let root, main, projects, env;
   const folderOf = (worktree) => join(projects, projectFolder(join(main, ".loops", worktree)));
   const put = (path, text) => {
@@ -344,7 +344,7 @@ describe("cost.mjs report and ledger", () => {
     writeFileSync(path, text);
   };
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), ...args], { encoding: "utf8", env });
+    const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), ...args], { encoding: "utf8", env });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     return r.stdout;
@@ -476,7 +476,7 @@ describe("cost.mjs report and ledger", () => {
   }, 60_000);
 });
 
-describe("cost.mjs with a topic named plan-<x> beside <x>", () => {
+describe("cost.ts with a topic named plan-<x> beside <x>", () => {
   let root;
   const REGISTRY = (topics) => `# Backlog
 
@@ -520,7 +520,7 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
     }
     const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: HUB };
     return (topic) => {
-      const r = spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", topic, "--json"], {
+      const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", topic, "--json"], {
         encoding: "utf8",
         env,
       });
@@ -557,7 +557,7 @@ describe("risa cost by day and by range, from the hub", () => {
   let env;
   afterAll(() => removeTemp(root));
   const run = (/** @type {string[]} */ args, e = env) =>
-    spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", ...args], { encoding: "utf8", env: e });
+    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", ...args], { encoding: "utf8", env: e });
   const cli = (/** @type {string[]} */ ...args) => {
     const r = run(args);
     expect(r.stderr).toBe("");

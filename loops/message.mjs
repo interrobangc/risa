@@ -457,7 +457,7 @@ export class EndedSliceError extends MessageError {
 
 /**
  * The live record names in the sessions folder of the project whose main checkout is MAIN
- * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (cost.mjs
+ * (OWN: this project's, so RISA_SESSIONS_DIR counts), its registry topics (cost/cost.ts
  * registryTopics' way, by its own config; a read error thrown, for resolveTo to name), and
  * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
  * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
