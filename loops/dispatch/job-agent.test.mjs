@@ -53,7 +53,7 @@ const SCRIPTS = {
   ],
   extra: [
     "lib.sh",
-    "session.sh",
+    "sessions/session.sh",
     "sessions/open-session.sh",
     "sessions/end-session.sh",
     "inbox-settings.json",
@@ -159,9 +159,11 @@ describe("tabLine", () => {
 describe("runsLauncher", () => {
   it("takes the launcher's bash and its exec'd env line, never another session's", () => {
     expect(runsLauncher("bash /s/side-j-1.123-1.launch", "side-j-1")).toBe(true);
-    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-1 --kind side", "side-j-1")).toBe(true);
+    expect(runsLauncher("env A=1 bash /t/loops/sessions/session.sh side-j-1 --kind side", "side-j-1")).toBe(
+      true,
+    );
     expect(runsLauncher("bash /s/side-j-12.123-1.launch", "side-j-1")).toBe(false);
-    expect(runsLauncher("env A=1 bash /t/loops/session.sh side-j-2", "side-j-1")).toBe(false);
+    expect(runsLauncher("env A=1 bash /t/loops/sessions/session.sh side-j-2", "side-j-1")).toBe(false);
     expect(runsLauncher("sleep 60", "side-j-1")).toBe(false);
   });
 });

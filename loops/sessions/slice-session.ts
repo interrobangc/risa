@@ -397,7 +397,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   const r = spawnSync(
     "bash",
     [
-      join(HERE, "..", "session.sh"),
+      join(HERE, "session.sh"),
       w.name,
       "--kind",
       "slice",

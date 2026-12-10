@@ -41,7 +41,7 @@ const LOOPS_COPY = {
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 // The id the stub's fresh `--bg` picks, as Claude Code's does, whatever --session-id says (RISA-3012).
@@ -111,7 +111,7 @@ const sleeper = () => {
 };
 
 const session = (/** @type {string[]} */ args, extra = {}) =>
-  spawnSync("bash", [join(tool, "loops/session.sh"), ...args], {
+  spawnSync("bash", [join(tool, "loops/sessions/session.sh"), ...args], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, ...extra },

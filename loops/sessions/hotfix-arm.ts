@@ -381,7 +381,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const mode = libChild("permission_mode", [], h.dir, env, { read: true });
   if (mode.status !== 0) die("hotfix: the machine config didn't load");
   const pmode = mode.out;
-  const wrapper = join(LOOPS_DIR, "session.sh");
+  const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   const fixArgs = fix ? [fix] : [];
   const inDir: Env = { ...env, PWD: dir };

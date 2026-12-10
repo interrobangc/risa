@@ -274,11 +274,11 @@ describe("which process pnpm prd end ends (B-810)", () => {
   // 30: session.sh prd-t (a reopen); 31: its claude; 40: a stray claude; 50: sleep.
   const table = new Map([
     [10, { ppid: 1, args: "launchd" }],
-    [20, { ppid: 10, args: "bash /r/loops/session.sh prd-t -- x" }],
+    [20, { ppid: 10, args: "bash /r/loops/sessions/session.sh prd-t -- x" }],
     [21, { ppid: 20, args: "claude-stub --remote-control prd-t" }],
     [22, { ppid: 21, args: "bash -c pnpm prd end prd-t" }],
     [23, { ppid: 22, args: "bash /bin/claude-stub" }],
-    [30, { ppid: 10, args: "/r/loops/session.sh prd-t -- x" }],
+    [30, { ppid: 10, args: "/r/loops/sessions/session.sh prd-t -- x" }],
     [31, { ppid: 30, args: "claude-stub" }],
     [40, { ppid: 10, args: "claude-stub" }],
     [50, { ppid: 10, args: "sleep 30" }],
@@ -293,8 +293,8 @@ describe("which process pnpm prd end ends (B-810)", () => {
   const rec = (pid) => ({ pid, dir: "/w", started: "2026-11-26T00:00:00Z" });
 
   it("reads session.sh's name from its command line, as the command or bash's script", () => {
-    expect(wrapperName("bash /r/loops/session.sh prd-t -- x")).toBe("prd-t");
-    expect(wrapperName("/r/loops/session.sh plan-v")).toBe("plan-v");
+    expect(wrapperName("bash /r/loops/sessions/session.sh prd-t -- x")).toBe("prd-t");
+    expect(wrapperName("/r/loops/sessions/session.sh plan-v")).toBe("plan-v");
     expect(wrapperName("claude-stub session.sh prd-t")).toBeNull();
     expect(wrappedAs(21, table, "claude-stub")).toBe("prd-t");
     // A claude inside a session's shell isn't that session's claude.
@@ -442,7 +442,7 @@ beforeAll(() => {
       "prd.sh",
       "lib.sh",
       "backlog-config.sh",
-      "session.sh",
+      "sessions/session.sh",
       "sessions/end-session.sh",
       "prompt.sh",
       "inbox-settings.json",
@@ -562,7 +562,7 @@ describe("session.sh", () => {
     mkdirSync(sessions, { recursive: true });
     const claim = { pid: other.pid, started: new Date(proc?.startedMs ?? 0).toISOString() };
     writeFileSync(join(sessions, "coordinator.pending"), JSON.stringify(claim));
-    const r = run("session.sh", ["coordinator", "--", "x"], { STUB_NAME: "coordinator" });
+    const r = run("sessions/session.sh", ["coordinator", "--", "x"], { STUB_NAME: "coordinator" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(new RegExp(`coordinator is already starting or started \\(pid ${other.pid}\\)`));
     expect(existsSync(join(state, "pid"))).toBe(false);
@@ -572,7 +572,7 @@ describe("session.sh", () => {
     other.stopGroup();
     await until(() => processOf(/** @type {number} */ (other.pid)) === null);
     const ticks = String(Math.round(scaledWait(10_000) / 100));
-    const first = spawnGroup("bash", [scripts("session.sh"), "coordinator", "--", "x"], {
+    const first = spawnGroup("bash", [scripts("sessions/session.sh"), "coordinator", "--", "x"], {
       cwd: main,
       env: { ...env, STUB_MODE: "wait", STUB_TICKS: ticks },
       stdio: "ignore",
@@ -593,7 +593,7 @@ describe("session.sh", () => {
       join(sessions, "prd-t.json"),
       JSON.stringify({ pid: 1, rotating: true, ended: "2026-11-20T00:00:00Z", exit: 0 }),
     );
-    const r = run("session.sh", ["prd-t", "--auto", "--", "--remote-control", "prd-t", "a prompt"], {
+    const r = run("sessions/session.sh", ["prd-t", "--auto", "--", "--remote-control", "prd-t", "a prompt"], {
       STUB_NAME: "prd-t",
       STUB_EXIT: "3",
     });
@@ -623,7 +623,9 @@ describe("session.sh", () => {
   });
 
   it("records --managed (the dispatcher's), and by hand without it", () => {
-    const r = run("session.sh", ["plan-m", "--auto", "--managed", "--", "x"], { STUB_NAME: "plan-m" });
+    const r = run("sessions/session.sh", ["plan-m", "--auto", "--managed", "--", "x"], {
+      STUB_NAME: "plan-m",
+    });
     expect(r.status).toBe(0);
     expect(JSON.parse(readFileSync(join(state, "record-at-start"), "utf8"))).toMatchObject({
       kind: "plan",
@@ -640,16 +642,16 @@ describe("session.sh", () => {
       "",
     ]);
     expect(record("plan-m")).toMatchObject({ managed: true, exit: 0 });
-    expect(run("session.sh", ["plan-m", "--", "x"], { STUB_NAME: "plan-m" }).status).toBe(0);
+    expect(run("sessions/session.sh", ["plan-m", "--", "x"], { STUB_NAME: "plan-m" }).status).toBe(0);
     expect(record("plan-m")).toMatchObject({ managed: false, auto: false });
   });
 
   it("leaves a newer session's record live when an older one under the same name exits", async () => {
-    const first = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+    const first = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
     const firstPid = stubPid();
     rmSync(join(state, "ready"));
-    const second = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+    const second = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")) && stubPid() !== firstPid);
     const secondPid = stubPid();
     process.kill(firstPid, "SIGTERM");
@@ -666,7 +668,7 @@ describe("session.sh", () => {
   });
 
   it("takes the kind and topic from a planner's name, and refuses a name it can't type", () => {
-    expect(run("session.sh", ["plan-u", "--", "x"], { STUB_NAME: "plan-u" }).status).toBe(0);
+    expect(run("sessions/session.sh", ["plan-u", "--", "x"], { STUB_NAME: "plan-u" }).status).toBe(0);
     expect(record("plan-u")).toMatchObject({
       kind: "plan",
       topic: "u",
@@ -674,10 +676,10 @@ describe("session.sh", () => {
       managed: false,
       exit: 0,
     });
-    const r = run("session.sh", ["other", "--", "x"]);
+    const r = run("sessions/session.sh", ["other", "--", "x"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery/);
-    const bad = run("session.sh", ["other", "--kind", "nope", "--", "x"]);
+    const bad = run("sessions/session.sh", ["other", "--kind", "nope", "--", "x"]);
     expect(bad.status).toBe(1);
     expect(bad.stderr).toMatch(
       /--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery\|inbox\|tender\|coordinator \(nope\)/,
@@ -691,9 +693,13 @@ describe("session.sh", () => {
     ["slice-trim-2", "slice", "trim"],
     ["recover", "recovery", undefined],
   ])("records %s as kind %s, with its model", (name, kind, topic) => {
-    const r = run("session.sh", [name, "--", "--model", "sonnet", "--remote-control", name, "a prompt"], {
-      STUB_NAME: name,
-    });
+    const r = run(
+      "sessions/session.sh",
+      [name, "--", "--model", "sonnet", "--remote-control", name, "a prompt"],
+      {
+        STUB_NAME: name,
+      },
+    );
     expect(r.status).toBe(0);
     const rec = record(name);
     expect(rec).toMatchObject({ kind, model: "sonnet", exit: 0 });
@@ -701,18 +707,18 @@ describe("session.sh", () => {
   });
 
   it("reads --model=<m>, and a later session with no model clears the old one", () => {
-    expect(run("session.sh", ["backlog", "--", "--model=haiku", "x"], { STUB_NAME: "backlog" }).status).toBe(
-      0,
-    );
+    expect(
+      run("sessions/session.sh", ["backlog", "--", "--model=haiku", "x"], { STUB_NAME: "backlog" }).status,
+    ).toBe(0);
     expect(record("backlog").model).toBe("haiku");
-    expect(run("session.sh", ["backlog", "--", "x"], { STUB_NAME: "backlog" }).status).toBe(0);
+    expect(run("sessions/session.sh", ["backlog", "--", "x"], { STUB_NAME: "backlog" }).status).toBe(0);
     expect(record("backlog").model).toBeUndefined();
   });
 });
 
 describe("liveness", () => {
   it("is live while the session runs, ended after, and never for a reused pid", async () => {
-    const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+    const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
     const node = (args) =>
       spawnSync("node", [scripts("sessions/sessions.mjs"), ...args], { encoding: "utf8", env });
@@ -735,12 +741,12 @@ describe("liveness", () => {
 
   it("gives prd and plan sessions the context hook and a hotfix none, whatever it inherited", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
-    expect(run("session.sh", ["prd-t", "--", "go"]).status).toBe(0);
+    expect(run("sessions/session.sh", ["prd-t", "--", "go"]).status).toBe(0);
     expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
-    expect(run("session.sh", ["plan-t", "--", "go"]).status).toBe(0);
+    expect(run("sessions/session.sh", ["plan-t", "--", "go"]).status).toBe(0);
     expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
-    expect(run("session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
+    expect(run("sessions/session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
     // Only the conversation id it records (RISA-1186): no settings.
     expect(argsOf()).toEqual([
       "--session-id",
@@ -756,18 +762,18 @@ describe("liveness", () => {
       `#!/usr/bin/env bash\necho "\${RISA_SESSION_NAME:-none} \${RISA_CONTEXT_HOOK:-none}" > "$STUB_STATE/env"\n`,
     );
     chmodSync(shown, 0o755);
-    expect(run("session.sh", ["hotfix-t", "--", "go"], { ...inherited, RISA_CLAUDE_BIN: shown }).status).toBe(
-      0,
-    );
+    expect(
+      run("sessions/session.sh", ["hotfix-t", "--", "go"], { ...inherited, RISA_CLAUDE_BIN: shown }).status,
+    ).toBe(0);
     expect(readFileSync(join(state, "env"), "utf8").trim()).toBe("none none");
-    expect(run("session.sh", ["prd-t", "--", "go"], { RISA_CLAUDE_BIN: shown }).status).toBe(0);
+    expect(run("sessions/session.sh", ["prd-t", "--", "go"], { RISA_CLAUDE_BIN: shown }).status).toBe(0);
     expect(readFileSync(join(state, "env"), "utf8").trim()).toBe(`prd-t ${scripts("sessions/context.mjs")}`);
   });
 
   it("gives a backlog session the context hook, a named one too", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
     for (const name of ["backlog", "backlog-tax"]) {
-      expect(run("session.sh", [name, "--", "--model", "opus", "go"]).status).toBe(0);
+      expect(run("sessions/session.sh", [name, "--", "--model", "opus", "go"]).status).toBe(0);
       expect(argsOf()).toEqual([
         BACKLOG_ALLOWED,
         "--settings",
@@ -796,7 +802,7 @@ describe("pnpm prd end", () => {
     // Its empty mailbox folder goes with it (RISA-2726).
     const box = join(loops, ".messages-to", "prd-t");
     mkdirSync(box, { recursive: true });
-    const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+    const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
     const r = run("prd.sh", ["end", "prd-t"]);
     expect(r.status).toBe(0);
@@ -836,7 +842,7 @@ describe("pnpm prd end", () => {
   it("with no name, ends the calling shell's own session: its worktree's record", async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "prd-w", "--", "x"],
+      [scripts("sessions/session.sh"), "prd-w", "--", "x"],
       { STUB_MODE: "end" },
       join(loops, "w"),
     );
@@ -857,7 +863,7 @@ describe("pnpm prd end", () => {
   });
 
   it("kills a session that ignores TERM after the wait", async () => {
-    const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "stubborn" });
+    const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "stubborn" });
     await until(() => existsSync(join(state, "ready")));
     const r = run("prd.sh", ["end", "prd-t"], { RISA_END_WAIT: "1" });
     expect(r.stdout).toMatch(/ignored TERM for 1s: killed it/);
@@ -889,7 +895,7 @@ describe("pnpm prd end", () => {
   it("ends the live reopened session when the record names an older pid, and records its end (B-810)", async () => {
     const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
     try {
-      const s = start("bash", [scripts("session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+      const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
       await until(() => existsSync(join(state, "ready")));
       // The record went back to an older session's pid, still a running process.
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -923,14 +929,14 @@ describe("sessions start through the wrapper", () => {
   it("pnpm prd start prints a command through session.sh", () => {
     const r = run("prd.sh", ["start", "w"]);
     expect(r.stdout).toContain(
-      `cd ${join(loops, "w")} && ${scripts("session.sh")} prd-w -- --model opus --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
+      `cd ${join(loops, "w")} && ${scripts("sessions/session.sh")} prd-w -- --model opus --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
     );
   });
 
   it("pnpm prd plan --open records a planner; without --open it prints the wrapped command", () => {
     const printed = run("prd.sh", ["plan", "v"]);
     expect(printed.stdout).toContain(
-      `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v -- --model opus --remote-control plan-v`,
+      `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v -- --model opus --remote-control plan-v`,
     );
     expect(run("prd.sh", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
     expect(record("plan-v")).toMatchObject({ pid: stubPid(), kind: "plan", topic: "v", exit: 0 });
@@ -1002,9 +1008,13 @@ describe("sessions start through the wrapper", () => {
   });
 
   it("titles no other session's tab: a backlog-<name> one keeps its name", () => {
-    const r = run("session.sh", ["backlog-notes", "--", "--remote-control", "backlog - notes", "x"], {
-      RISA_TAB_TITLE: "always",
-    });
+    const r = run(
+      "sessions/session.sh",
+      ["backlog-notes", "--", "--remote-control", "backlog - notes", "x"],
+      {
+        RISA_TAB_TITLE: "always",
+      },
+    );
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("\x1b]0;");
     expect(record("backlog-notes")).toMatchObject({ kind: "backlog", remote: "backlog - notes" });
@@ -1018,7 +1028,7 @@ describe("sessions start through the wrapper", () => {
     const mode = { RISA_MACHINE_CONFIG: machine };
     const printed = run("prd.sh", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
-      `cd ${join(loops, "hotfix-trim")} && ${scripts("session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
+      `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
     // No machine config: auto, the default.
     expect(run("prd.sh", ["hotfix", "trim"]).stdout).toContain(
@@ -1116,7 +1126,7 @@ describe("sessions start through the wrapper", () => {
       expect(args.slice(0, 1)).toEqual(["--command"]);
       expect(args.slice(2, 5)).toEqual(["--title", "plan-v", "--background"]);
       expect(args[1]).toBe(
-        `cd ${join(loops, "plan-v")} && ${scripts("session.sh")} plan-v --kind plan --topic v --` +
+        `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v --kind plan --topic v --` +
           ` --model sonnet --remote-control plan-v "$(${scripts("prompt.sh")} plan v)"`,
       );
       // Nothing ran in place: no claude call, no session record.
@@ -1219,9 +1229,9 @@ describe("the inbox session", () => {
   });
 
   it("session.sh knows the inbox kind, and an unknown kind fails with every kind named", () => {
-    expect(run("session.sh", ["inbox", "--", "x"]).status).toBe(0);
+    expect(run("sessions/session.sh", ["inbox", "--", "x"]).status).toBe(0);
     expect(record("inbox").kind).toBe("inbox");
-    const r = run("session.sh", ["nobody", "--", "x"]);
+    const r = run("sessions/session.sh", ["nobody", "--", "x"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain(
       "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (none from the name nobody)",

@@ -114,7 +114,7 @@ function stubTool(/** @type {string} */ tool) {
   put("new.sh", NEW);
   put("prompt.sh", PROMPT);
   put("sessions/open-session.sh", START);
-  put("session.sh", START);
+  put("sessions/session.sh", START);
   put("sessions/captain.mjs", CAPTAIN);
   put("sessions/planner-model.ts", PLANNER);
 }
@@ -593,7 +593,7 @@ function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
     got.map((l) => [l.how, rel(l.dir), l.name, l.model]),
     `${at}the session started`,
   ).toEqual(w.launch ? [w.launch] : []);
-  if (w.launch) expect(got[0].script, `${at}session.sh's tool`).toBe(`${tool}loops/session.sh`);
+  if (w.launch) expect(got[0].script, `${at}session.sh's tool`).toBe(`${tool}loops/sessions/session.sh`);
   if (w.flags) expect(got[0].flags, `${at}the session's flags`).toEqual(w.flags);
   if (w.prompt) expect(got[0].prompt, `${at}the prompt's arguments`).toEqual(w.prompt);
   expect(

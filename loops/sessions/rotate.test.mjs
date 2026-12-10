@@ -531,7 +531,7 @@ describe("pnpm prd rotate", () => {
       expect(plans("save", "s").status).toBe(0);
       const s = start(
         "bash",
-        [scripts("session.sh"), "prd-s", "--", "x"],
+        [scripts("sessions/session.sh"), "prd-s", "--", "x"],
         { ...storeEnv, STUB_MODE: "wait", STUB_NAME: "prd-s" },
         swt,
       );
@@ -644,7 +644,7 @@ Intro.
   const rpSession = async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "prd-rp", "--", "x"],
+      [scripts("sessions/session.sh"), "prd-rp", "--", "x"],
       { STUB_MODE: "wait", STUB_NAME: "prd-rp" },
       rpDir(),
     );

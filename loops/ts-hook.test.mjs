@@ -129,7 +129,11 @@ describe("ts-hook", () => {
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
       if (preset) e.NODE_OPTIONS = preset;
       // No session name: the shortest refusal, after lib.sh's and the Node check's starts.
-      const r = runGroup(join(pkg, "loops", "session.sh"), [], { cwd: project, env: e, encoding: "utf8" });
+      const r = runGroup(join(pkg, "loops", "sessions", "session.sh"), [], {
+        cwd: project,
+        env: e,
+        encoding: "utf8",
+      });
       expect(r.stderr).toContain("usage: session.sh");
       const runs = readFileSync(log, "utf8").trim().split("\n");
       expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("-v");

@@ -141,7 +141,7 @@ describe("pnpm prd rotate --self", () => {
       const s = start(
         "bash",
         [
-          scripts("session.sh"),
+          scripts("sessions/session.sh"),
           "inbox",
           "--kind",
           "inbox",
@@ -235,7 +235,7 @@ describe("pnpm prd rotate --self", () => {
         const s = start(
           "bash",
           [
-            rel("session.sh"),
+            rel("sessions/session.sh"),
             "inbox",
             "--kind",
             "inbox",

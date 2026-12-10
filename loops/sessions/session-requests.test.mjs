@@ -468,11 +468,16 @@ describe("the decision", () => {
 describe("the open line", () => {
   const sh = (/** @type {string} */ s) => `'${s}'`;
   const line = (extra) =>
-    requestLine({ request: req("r1", "tides", extra), main: "/m", wrapper: "/t/loops/session.sh", sh });
+    requestLine({
+      request: req("r1", "tides", extra),
+      main: "/m",
+      wrapper: "/t/loops/sessions/session.sh",
+      sh,
+    });
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 
@@ -710,7 +715,7 @@ describe("session.sh's role (through the wrapper)", () => {
       delete env[k];
   });
   const run = (/** @type {string[]} */ opts) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), "backlog-tides", ...opts, "--", "a prompt"], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), "backlog-tides", ...opts, "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
       env,

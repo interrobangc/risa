@@ -47,7 +47,7 @@ echo "rm $?" >> "$STUB_STATE/log"
     writeFileSync(stub, SELF_STUB);
     chmodSync(stub, 0o755);
     const state = join(root, "state");
-    runGroup("bash", [join(main, "loops/session.sh"), `prd-${topic}`, "--", "x"], {
+    runGroup("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
       cwd: join(loops, topic),
       encoding: "utf8",
       env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/rm.sh"), RM_NAME: topic },

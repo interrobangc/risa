@@ -118,7 +118,7 @@ describe("one tick per action", () => {
     const [open] = openCalls();
     expect(open).toEqual([
       "--command",
-      `cd ${join(loops, "a")} && ${scripts("session.sh")} prd-a --auto --managed -- --model opus --remote-control prd-a "$(${scripts("prompt.sh")} orchestrator a --auto)"`,
+      `cd ${join(loops, "a")} && ${scripts("sessions/session.sh")} prd-a --auto --managed -- --model opus --remote-control prd-a "$(${scripts("prompt.sh")} orchestrator a --auto)"`,
       "--title",
       "prd-a",
       "--background",
@@ -138,7 +138,7 @@ describe("one tick per action", () => {
     expect(calls("new")).toEqual(["plan p"]);
     const [open] = openCalls();
     expect(open[1]).toBe(
-      `cd ${join(loops, "plan-p")} && ${scripts("session.sh")} plan-p --auto --managed -- --model opus --remote-control plan-p "$(${scripts("prompt.sh")} plan p --auto)"`,
+      `cd ${join(loops, "plan-p")} && ${scripts("sessions/session.sh")} plan-p --auto --managed -- --model opus --remote-control plan-p "$(${scripts("prompt.sh")} plan p --auto)"`,
     );
     expect(open[1]).not.toMatch(/B-\d/);
   });

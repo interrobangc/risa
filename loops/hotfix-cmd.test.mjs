@@ -108,7 +108,7 @@ describe("prd.sh hotfix: the name check and --item", () => {
     for (const [f, text] of [
       ["new.sh", NEW_SH],
       ["sessions/open-session.sh", OPEN_SH],
-      ["session.sh", SESSION_SH],
+      ["sessions/session.sh", SESSION_SH],
       ["prompt.sh", PROMPT_SH],
       ["dispatch/run.ts", RUN_TS],
     ]) {

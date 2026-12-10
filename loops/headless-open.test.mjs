@@ -32,7 +32,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
 describe("chooseCommand for a headless record", () => {
-  const WRAP = "/o/loops/session.sh";
+  const WRAP = "/o/loops/sessions/session.sh";
   const PROMPT = `"$(/o/loops/prompt.sh plan T)"`;
   const record = {
     headless: "true",
@@ -162,7 +162,7 @@ const LOOPS_COPY = {
   ],
   extra: [
     "lib.sh",
-    "session.sh",
+    "sessions/session.sh",
     "inbox-settings.json",
     "context-settings.json",
     "sessions/open-session.sh",
@@ -338,7 +338,7 @@ describe("open-session.sh on a headless record", () => {
       expect(rec[k]).toBeUndefined();
     const line = readFileSync(join(state, "osascript-args"), "utf8").split("\n")[1];
     expect(line).toBe(
-      `cd ${worktree} && exec ${join(tool, "loops/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
+      `cd ${worktree} && exec ${join(tool, "loops/sessions/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
     );
   });
 });

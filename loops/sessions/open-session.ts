@@ -4,18 +4,18 @@
 //
 //   - a saved Claude conversation for that path (a transcript in the projects
 //     folder of the Claude config folder that session's claude gets, host.mjs):
-//       cd <dir> && <this checkout>/loops/session.sh <session> [--auto] [--managed] -- [--model <m>] --permission-mode <p> --continue --remote-control <session>
+//       cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] -- [--model <m>] --permission-mode <p> --continue --remote-control <session>
 //     A hotfix whose record carries its conversation's id (session.sh's
 //     `session`) resumes that one: --resume <id> in place of --continue, since
 //     one started from inside a backlog session is saved as that session's child,
 //     which --continue doesn't pick though the folder has its transcript
 //     (RISA-1186).
 //   - otherwise a fresh session with the resume prompt:
-//       prd:  cd <dir> && loops/session.sh prd-<topic> [--auto] [--managed] -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
+//       prd:  cd <dir> && loops/sessions/session.sh prd-<topic> [--auto] [--managed] -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
-//       plan: cd <dir> && loops/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design-fable` row> --permission-mode <p> --remote-control plan-<topic> \
+//       plan: cd <dir> && loops/sessions/session.sh plan-<topic> [--auto] [--managed] -- --model <opus, or fable for a `design-fable` row> --permission-mode <p> --remote-control plan-<topic> \
 //               "$(loops/prompt.sh plan <topic> [--auto])"
-//       hotfix: cd <dir> && loops/session.sh hotfix-<name> -- --model <recorded> --permission-mode <p> --remote-control hotfix-<name> \
+//       hotfix: cd <dir> && loops/sessions/session.sh hotfix-<name> -- --model <recorded> --permission-mode <p> --remote-control hotfix-<name> \
 //               "$(loops/prompt.sh hotfix <name>)"
 //   - a backlog or recovery session, always fresh in the main checkout (it holds
 //     many conversations, so --continue could resume the wrong one), on its
@@ -23,11 +23,11 @@
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
-//       cd <main> && <this checkout>/loops/session.sh tender --kind tender [--managed] -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh tender --kind tender [--managed] -- --model <m> --permission-mode <p> --remote-control tender "$(loops/prompt.sh tender)"
 //   - the coordinator (the project's standing session, kind and name
 //     `coordinator`), always fresh in the main checkout under the Remote Control
 //     name `coordinator (<project>)` (risa.json's name), on opus whatever the record says:
-//       cd <main> && <this checkout>/loops/session.sh coordinator --kind coordinator [--managed] -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
+//       cd <main> && <this checkout>/loops/sessions/session.sh coordinator --kind coordinator [--managed] -- --model opus --permission-mode <p> --remote-control 'coordinator (<project>)' "$(loops/prompt.sh coordinator)"
 //   - the inbox session, always fresh through the launcher's `risa inbox` (which checks its
 //     bare directory and gives it its settings), in its recorded directory, on
 //     the inbox command's model (Sonnet at low effort) whatever the record says, so
@@ -82,7 +82,7 @@
 //     layer's choice for its kind) and a transcript of its sessionId under that
 //     folder's projects: mode `resume`, its conversation woken headless with the
 //     resume prompt (the carry-on prompt with --carry-on) as the only claude arg:
-//       cd <dir> && <this checkout>/loops/session.sh <session> --headless --resume [--auto] [--managed] -- "<prompt>"
+//       cd <dir> && <this checkout>/loops/sessions/session.sh <session> --headless --resume [--auto] [--managed] -- "<prompt>"
 //   - dead otherwise (rotating, an account swap, no transcript): mode `fresh`,
 //     the fresh command above with --headless (it keeps the resume prompt).
 // Both headless launches carry `fallback`: today's fresh tab command, which the
@@ -140,7 +140,7 @@ export function runThrough(planText: string) {
 const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 /** The wrapper beside this file: the opener's own checkout, which every worktree may not have yet. */
-const ownSessionSh = fileURLToPath(new URL("../session.sh", import.meta.url));
+const ownSessionSh = fileURLToPath(new URL("./session.sh", import.meta.url));
 
 /** The model orchestrator, backlog and hotfix sessions start on when none is recorded (prd.sh's agent_model). */
 const DEFAULT_MODEL = "opus";
