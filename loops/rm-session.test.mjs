@@ -1,5 +1,5 @@
 // `pnpm prd rm` and the sessions of the worktree it removes, against
-// rotate-fixture.mjs's throwaway repo.
+// test-support/rotate-fixture.mjs's throwaway repo.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ import {
   backlog,
   env,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

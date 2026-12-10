@@ -1,13 +1,13 @@
 // ready.sh: the "ready to land" report for a PRD branch. A synced branch with a
 // clean worktree is ready (exit 0): its commits, the items it addresses and the
 // PR line; a branch dev has moved past isn't (exit 1), and says to sync. The
-// throwaway repo is land-fixture.mjs's, with a `gh` that knows no PR; no GitHub.
+// throwaway repo is test-support/land-fixture.mjs's, with a `gh` that knows no PR; no GitHub.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
 
 describe("ready.sh, the land report", () => {
   useLandRepo();

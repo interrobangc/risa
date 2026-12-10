@@ -1,5 +1,5 @@
 // The landing check (loops/landing/land-fence.ts): check() with an injected hub, store and config, and
-// land.sh on the land fixture's throwaway repo (land-fixture.mjs) with a `pglite:` hub and a
+// land.sh on the land fixture's throwaway repo (test-support/land-fixture.mjs) with a `pglite:` hub and a
 // temp inbox store whose marker lists `claims`. Projects and machines are fictional
 // (fixture, galley, pantry).
 import { spawnSync } from "node:child_process";
@@ -23,7 +23,17 @@ import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-
 import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { check, run } from "./land-fence.ts";
-import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  config,
+  landWith,
+  branch,
+  GH_CI,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";

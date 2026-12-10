@@ -1,5 +1,5 @@
 // `pnpm prd rotate` on a standing topic (RISA-952): its close when nothing
-// runnable waits, against rotate-fixture.mjs's throwaway repo and stub claude.
+// runnable waits, against test-support/rotate-fixture.mjs's throwaway repo and stub claude.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +19,7 @@ import {
   until,
   liveSession,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolCmd } from "./config.mjs";
-import { gitInit } from "./git-init.mjs";
+import { gitInit } from "./test-support/git-init.mjs";
 import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./workers.mjs";
 import { tempDir } from "./test-temp.mjs";

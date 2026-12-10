@@ -1,7 +1,7 @@
 // `rm` on a merged slice worktree whose pulled store plan copy (inbox.planning,
 // backlog/plan-copy.mjs) was only reformatted, as a slice's format step leaves it (RISA-1348):
 // no unsaved edit, so rm goes on and the copy goes with the worktree; a real edit still
-// refuses with the save hint. rotate-fixture.mjs's throwaway repo, with Risa's own
+// refuses with the save hint. test-support/rotate-fixture.mjs's throwaway repo, with Risa's own
 // Prettier linked in as the project's, a temp bare repo for the private store and a config
 // of the test's own (RISA_CONFIG) with the clones in a temp folder: no ~/.risa read.
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../backlog/format.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { env, git, loops, main, root, run, useRotateRepo } from "./rotate-fixture.mjs";
+import { env, git, loops, main, root, run, useRotateRepo } from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();

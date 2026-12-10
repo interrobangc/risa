@@ -3,7 +3,7 @@
 // out of the slices that die, contextHold never holds one, and prompt.sh slice
 // refuses a second agent while it runs. A merged slice's clean worktree doesn't
 // stop a rotation either (RISA-1338), untracked files and all (RISA-1420), nor
-// does one whose _Status_ row reads `held` (RISA-1711). Against rotate-fixture.mjs's throwaway
+// does one whose _Status_ row reads `held` (RISA-1711). Against test-support/rotate-fixture.mjs's throwaway
 // repo; the headless record's pid is a real sleeping process of the test's, so
 // `ps` has a start to read. No claude runs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -26,7 +26,7 @@ import {
   sessions,
   useRotateRepo,
   wt,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();

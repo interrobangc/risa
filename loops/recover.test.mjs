@@ -1,7 +1,7 @@
 // `pnpm prd recover --dry-run` (recover.sh, recover-lib.mjs, inventory-facts.mjs,
 // inventory.mjs): what it finds and plans after a cold boot, with everything up, with
 // a live or dead dispatcher, a down record or a cut-off landing; and that it changes
-// nothing on disk. The throwaway repo and fakes are recover-fixture.mjs's.
+// nothing on disk. The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ import {
   env,
   state,
   useRecoverRepo,
-} from "./recover-fixture.mjs";
+} from "./test-support/recover-fixture.mjs";
 
 describe("recover --dry-run", () => {
   useRecoverRepo();

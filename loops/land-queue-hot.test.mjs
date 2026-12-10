@@ -2,7 +2,7 @@
 // head (a hot entry passed it, or its entry is gone) stops its gate, cancels its run and
 // goes back to the queue, by the watcher's tick or at `commit`; `--hot` with `--by-user`
 // or `--by-coordinator` joins ahead of every entry but a head that has begun its merge.
-// On land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue:
+// On test-support/land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue:
 // true })). The stub gh answers for three PRs (#7 prd/throwaway-x, #8 prd/throwaway-y,
 // #9 prd/throwaway-z), a merge pushing the branch to origin's dev and logging it; with
 // MERGE_HOLD set, a merge waits for that file. Landings that run together go through one
@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
-import { root, repo, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, queueFile, git, commit, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // Three landings a test, one after another behind the queue: six times the base.

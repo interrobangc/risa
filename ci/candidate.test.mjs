@@ -6,7 +6,7 @@ import { copyFixture, removeTemp, runGroup, tempDir } from "../loops/test-temp.m
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, withOldGit } from "../loops/git-init.mjs";
+import { gitInit, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
 import { EXIT, exitFor } from "./ci-io.mjs";
 

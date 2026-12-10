@@ -16,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   steps,

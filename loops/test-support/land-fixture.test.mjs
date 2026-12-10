@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { commit, git, landTemplate, root, templateKey, usePreparedLandRepo } from "./land-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 // A stand-in for buildTemplate: logs each build and leaves a marker naming WHO.
 const builder =

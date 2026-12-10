@@ -652,7 +652,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The repo paths of the fixture modules (FIXTURE) TEST imports by a relative path
- * (`./recover-fixture.mjs`): its helpers.
+ * (`./test-support/recover-fixture.mjs`): its helpers.
  * @param {{ file: string, text: string }} test
  * @returns {string[]}
  */

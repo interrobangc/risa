@@ -1,6 +1,6 @@
 // What serve and dev-sync start and do (ddd-command-router-1-3-2 slice 1, US 7), each case through
 // both doors (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp
-// project, stubs and markers are arms-record.ts's. Each case checks what it did, as data: the exit
+// project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; serve's hook start (its arguments, run from the main checkout), the migrationsBehind hook's
 // (the checkout it was asked about) and the served file each checkout holds after (the kind of
 // each line); dev-sync's trunk after (unchanged, moved to origin's tip, or a new commit and its
@@ -10,12 +10,23 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withFilesList } from "./arms-checkout.ts";
-import { BACKLOG, PRD, SAMPLE, TRUNK, git, gitDir, installed, local, nvmrc, runs } from "./arms-record.ts";
+import {
+  BACKLOG,
+  PRD,
+  SAMPLE,
+  TRUNK,
+  git,
+  gitDir,
+  installed,
+  local,
+  nvmrc,
+  runs,
+} from "./test-support/arms-record.ts";
 import { testTempDir } from "./test-temp.mjs";
 
-/** @typedef {import("./arms-record.ts").Project} Project */
-/** @typedef {import("./arms-record.ts").Case} Case */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Project} Project */
+/** @typedef {import("./test-support/arms-record.ts").Case} Case */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; serve's hook arguments; the checkout the migrationsBehind hook
  * was asked about (from <root>/repo); the kinds of each checkout's served lines (main, .loops/t,

@@ -1,5 +1,5 @@
 // `pnpm prd rotate --self`'s hand-off once its tab is open, and the inbox session, against
-// rotate-fixture.mjs's throwaway repo and stub claude (split from rotate-self.test.mjs).
+// test-support/rotate-fixture.mjs's throwaway repo and stub claude (split from rotate-self.test.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,7 +30,7 @@ import {
   until,
   useRotateSelf,
   wt,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 useRotateSelf();
 

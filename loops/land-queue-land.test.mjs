@@ -1,7 +1,7 @@
 // landing/land.sh in the landing queue (landing-queue, slice 3): the landing joins the project's
 // queue after the refusals that test nothing, syncs and tests only at the head, asks the
 // queue's go before the merge, pushes a local landing itself, and leaves as soon as its
-// merge has gone in. On land-fixture.mjs's throwaway repo with the queue on a file
+// merge has gone in. On test-support/land-fixture.mjs's throwaway repo with the queue on a file
 // (useLandRepo({ queue: true }): RISA_LAND_QUEUE_FILE). The stub gh here answers for two
 // PRs (#7 prd/throwaway-x, #8 prd/throwaway-y), a merge pushing the branch to origin's
 // dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
@@ -17,7 +17,16 @@ import { storeNameOf } from "./peers.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { recordVerdict } from "./skeptics.mjs";
 import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  config,
+  queueFile,
+  git,
+  commit,
+  GH_CI,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // Each test runs one to three landings (each dozens of node and git starts), some side

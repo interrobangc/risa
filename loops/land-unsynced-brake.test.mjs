@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice, withdrawNotice } from "./notices.mjs";
-import { root, git, commit } from "./land-fixture.mjs";
+import { root, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   steps,

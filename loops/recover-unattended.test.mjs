@@ -1,7 +1,7 @@
 // `pnpm prd recover --unattended` (recover.sh): its own lock, the gated dispatcher
 // and its kept intent, the agent in a background tab, the reports it files, the
 // migrate marker, and down --stay. The throwaway repo and fakes are
-// recover-fixture.mjs's.
+// test-support/recover-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ import {
   env,
   state,
   useRecoverRepo,
-} from "./recover-fixture.mjs";
+} from "./test-support/recover-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 
 // RISA-1171: the reopen test runs recover twice, each waiting on the reopened

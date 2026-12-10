@@ -1,7 +1,7 @@
 // docs_only (lib.sh), CI's lists on dev, and land.sh's PR path, migration check and
 // doc budget: a Markdown-only prd/ diff lands with
 // no Codex verdict, a code diff still needs one. The throwaway repo is
-// land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
+// test-support/land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
 // install, the run log and the other effects past the merge), land-gate (the CI
 // gate), land-unsynced (an unsynced tip), land-force (--force and --no-review),
 // land-resume (--resume), land-to-test (the to-test file and done-marking), split so
@@ -12,7 +12,17 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "../land-fixture.mjs";
+import {
+  root,
+  repo,
+  config,
+  git,
+  commit,
+  landWith,
+  land,
+  branch,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-temp.mjs";
 
 useLandRepo();
