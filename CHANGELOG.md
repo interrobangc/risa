@@ -4,6 +4,23 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.0
+
+### Changes a project may need to act on
+
+- **Account lock:** the machine's `accountMode` setting is new. Locked starts open on the machine's default account, and locked lane moves go only to the default account. A project that wants account locking sets the `accountMode` setting. (RISA-3305)
+- **`risa bye` ignores the harness's git wrapper:** `risa bye` no longer counts the `sh -c` wrapper Claude Code runs around its own git calls as an open job, so it stops refusing in every project. A wrapper around anything else still counts. A project does nothing. (RISA-3283, RISA-3245)
+- **`testDb` value:** `test-db.mjs` and its test moved into `loops/test-support/`. The `testDb` value ran it from either path for a while and now names only `loops/test-support/test-db.mjs`. A project that sets `testDb` points it at `loops/test-support/test-db.mjs`. (RISA-3249, RISA-3265)
+- **`prd.sh` removed:** `prd.sh` is gone, along with its test, its map entry and its doc mentions. A project that runs `prd.sh` directly stops doing so. (RISA-1940)
+- **Route table's bash kind and `RISA_FRONT_PID` removed:** a project that reads `RISA_FRONT_PID` or relies on the route table's bash kind stops. (RISA-1940)
+
+### Other changes
+
+- **Slice and plan checks follow the front door:** the plan check picks command tests by the front door. The slice check follows the front door too, and its `prd.sh` diff narrowing is gone. A `prd.sh` case-arm change now names every test that runs it in the slice check. (RISA-1940)
+- **Cost and prompt code reorganized:** the cost ledger and the standing ledger moved into `loops/cost/`. The slice brief moved into `loops/prompts/`, and the prompt renderer moved there as TypeScript. (RISA-2826, RISA-2647)
+- **Test support moved:** `test-hub.ts` moved into `loops/test-support/`. (RISA-3234)
+- **Strict type-checking:** the commands, sessions and test-support contexts, plus bye, activity, slice-session, tend and watch, now type-check strict. (RISA-3032, RISA-3237)
+
 ## v0.19.3
 
 - **The dispatcher and the watchdog job start the front door:** the lander's check, review, land and job steps, the urgent hotfix open and the pickup sync run `loops/cli.ts` instead of `loops/prd.sh`; a newly installed watchdog login job runs `<release>/bin/risa --no-pin watchdog`, and one already installed naming prd.sh is still read (the next `risa install` rewrites it). `risa --no-pin install`, `--root` and `db migrate --db` now work as without the option. Names, flags, output and exit codes are unchanged; a project does nothing. (RISA-2998, RISA-2999, RISA-3189)
