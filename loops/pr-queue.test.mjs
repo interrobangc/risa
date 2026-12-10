@@ -51,7 +51,7 @@ const drifted = () => {
   git("push", "-q", "origin", "dev");
 };
 
-describe("pr.sh with the landing queue", () => {
+describe("landing/pr.sh with the landing queue", () => {
   it("live: opens the PR on the unsynced branch, says the queue's head syncs it, exits zero", () => {
     drifted();
     expect(queueFile).toBeTruthy();

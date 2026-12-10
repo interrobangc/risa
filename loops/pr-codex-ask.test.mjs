@@ -69,7 +69,7 @@ const rowFlags = (flags) => {
 };
 const NO_ASK = "no Codex review: a topic wave is gated by its code review (`risa prompt skeptic code`)";
 
-describe("pr.sh's Codex ask", () => {
+describe("landing/pr.sh's Codex ask", () => {
   it("asks once for a standing row's PR", () => {
     rowFlags(["standing"]);
     branch({ "web/b.ts": "2" });
