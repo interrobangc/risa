@@ -24,6 +24,10 @@
 # its end. A dead one isn't running.
 #
 # An ended session's mailbox folder (.loops/.messages-to/<name>) goes once empty (RISA-2726).
+#
+# A session that ends itself (no name, or its own) marks its record selfEnded (the time) first:
+# an end on purpose, no death, so the dispatcher neither reopens nor counts it until new work
+# appears (dispatch-pick.mjs rule 2, RISA-3188). session.sh clears the mark at the next start.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
@@ -57,6 +61,12 @@ drop_mailbox() {
     echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2
   return 0
 }
+# mark_self NAME → marks NAME's record as ended by itself (RISA-3188). It never fails the end.
+mark_self() {
+  node "$bin/sessions/sessions.mjs" set "$1" selfEnded="$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /dev/null 2>&1 ||
+    echo "warning: couldn't mark $1's record as ended by itself" >&2
+  return 0
+}
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
   node "$bin/sessions/sessions.mjs" live "$1" > /dev/null 2>&1 || {
@@ -70,11 +80,14 @@ stop_headless() {
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $name ]]; then
   [[ -n $(node "$bin/sessions/sessions.mjs" get "$name" 2>/dev/null) ]] || die "end: no session record $name"
+  # Its own session, named: the record's pid is this shell's ancestor claude.
+  own=$(node "$bin/sessions/sessions.mjs" ancestor 2> /dev/null || true)
+  [[ -z $own || $own != "$(node "$bin/sessions/sessions.mjs" get "$name" pid 2> /dev/null)" ]] || mark_self "$name"
   ! headless "$name" || stop_headless "$name"
   rc=0
   found=$(checked "$name") || rc=$?
@@ -98,12 +111,14 @@ else
   pid=${found%% *}
   if [[ ${found#* } == record ]]; then
     name=$session
+    mark_self "$name"
     ! headless "$name" || stop_headless "$name"
     found=$(checked "$name") || exit 1
     pid=${found%% *} how=${found#* }
   else
     # The ancestor may be a headless session whose record names its pid.
     caller=$(node "$bin/sessions/sessions.mjs" caller 2>/dev/null || true)
+    [[ -z $caller ]] || mark_self "${caller%%$'\t'*}"
     if [[ -n $caller ]] && headless "${caller%%$'\t'*}"; then stop_headless "${caller%%$'\t'*}"; fi
     name="this shell's claude" how="the calling shell's ancestor"
   fi

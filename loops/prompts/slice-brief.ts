@@ -23,7 +23,8 @@
 //   node slice-brief.ts <n> <topic> --commit            (the plan on stdin)
 //     [--topic-items <json>]  prints what the prompt's commit-subject line ends with:
 //     the slice's backlog ids (the plan's _Status_ "Commit ids per slice", else its
-//     Build label, else the topic's one open item from `backlog list --prd <topic>
+//     heading, Build label or User stories line, else its _Status_ table row's Item,
+//     else the topic's one open item from `backlog list --prd <topic>
 //     --json`), or, naming none, to ask the orchestrator; never an id the slice's
 //     text merely mentions (RISA-2002, RISA-2394, RISA-2644)
 import { readFileSync } from "node:fs";
@@ -108,25 +109,92 @@ export function sliceSection(planText: string, n: number | string) {
   return { heading: h.text, text, wave, architecture, rules };
 }
 
+/** The ids `text` names, normalized (a former id read as its own), each once. */
+function idsIn(text: string, ids: Ids) {
+  const found = text.match(new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g")) ?? [];
+  return [...new Set(found.map((id) => (ids.normalize ? ids.normalize(id) : id)))];
+}
+
 /**
- * The backlog ids a slice's section builds: those in its Build label
- * ("**Build (RISA-12):**"); none without one, never an id the rest of its Build
- * line or body mentions (a test's describe name, a cited item: RISA-2644).
+ * The backlog ids a slice's section builds, from the first place naming one
+ * (RISA-2090): its heading's closing parenthetical ("### Slice 265: X (B-1872)"),
+ * its Build label ("**Build (RISA-12):**"), or its User stories line's
+ * parenthetical ("User stories: 5 (RISA-2754)"). Never an id the rest of a Build
+ * line or the body mentions (a test's describe name, a cited item: RISA-2644).
  * @param ids the backlog's
- *   ids (default: this repo's config, read only when there is a Build line)
+ *   ids (default: this repo's config, read only when there is a line to read)
  */
 export function sliceItems(sectionText: string, ids?: Ids) {
-  const line = sectionText.split("\n").find((l) => /^\s*(?:[-*]\s+)?\*\*Build\b/i.test(l));
-  if (!line) return [];
-  ids ??= backlogIds();
-  const find = (text: string) => [
-    ...new Set(
-      (text.match(new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g")) ?? []).map((id) =>
-        ids.normalize ? ids.normalize(id) : id,
-      ),
-    ),
-  ];
-  return find(/\*\*Build\b(.*?)\*\*/i.exec(line)?.[1] ?? "");
+  const lines = sectionText.split("\n");
+  const heading = HEADING.exec(lines[0] ?? "");
+  const end = heading && /\(([^()]*)\)\s*$/.exec(heading[2]);
+  if (end) {
+    const found = idsIn(end[1], (ids ??= backlogIds()));
+    if (found.length) return found;
+  }
+  const lead = /^\s*(?:[-*]\s+)?(?:\*\*)?(build\b|user stories\s*(?:\*\*)?:)/i;
+  for (const line of lines) {
+    const m = lead.exec(line);
+    if (!m) continue;
+    // A Build label's own words ("Build (RISA-12; covers RISA-13):"), or a User
+    // stories line's first parenthetical: never the text after the label.
+    const label = /^build$/i.test(m[1])
+      ? (/\*\*Build\b(.*?)\*\*/i.exec(line) ?? /^\s*(?:[-*]\s+)?Build\s*(\([^()]*\))\s*:/i.exec(line))?.[1]
+      : /\(([^()]*)\)/.exec(line)?.[1];
+    const found = idsIn(label ?? "", (ids ??= backlogIds()));
+    if (found.length) return found;
+  }
+  return [];
+}
+
+/**
+ * Slice n's ids from the plan's _Status_ table's Item column
+ * ("| Slice | Wave | Item | … |", a row "| 492 | 113 | RISA-2090 (+2219, 2313) | …"):
+ * the cell's ids, and the bare numbers of a "(+…)" after one, under its prefix
+ * (RISA-2090). [] without such a table or row.
+ */
+export function statusTableItems(planText: string, n: number | string, ids?: Ids) {
+  const lines = planText.split(/\r?\n/);
+  const hs = headings(lines);
+  const status = hs.find((o) => o.level >= 2 && norm(o.text) === "status");
+  if (!status) return [];
+  const end = sectionEnd(lines, hs, status);
+  const cells = (l: string) =>
+    l
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((c) => c.trim());
+  let slice = -1;
+  let item = -1;
+  for (let i = status.at + 1; i < end; i++) {
+    if (!/^\s*\|/.test(lines[i])) {
+      slice = item = -1;
+      continue;
+    }
+    const row = cells(lines[i]);
+    if (slice < 0) {
+      // A header row naming both columns starts a table to read.
+      const names = row.map((c) => norm(c));
+      if (names.includes("slice") && names.includes("item")) {
+        slice = names.indexOf("slice");
+        item = names.indexOf("item");
+      }
+      continue;
+    }
+    if (!new RegExp(`^(?:slice\\s+)?${Number(n)}$`, "i").test(row[slice] ?? "")) continue;
+    const cell = row[item] ?? "";
+    ids ??= backlogIds();
+    const found = idsIn(cell, ids);
+    if (!found.length) return [];
+    // "RISA-2090 (+2219, 2313)": the bare numbers take the id's prefix.
+    const prefix = /^(.*?)\d+$/.exec(found[0])![1];
+    const more = /\(\s*\+([^()]*)\)/.exec(cell)?.[1] ?? "";
+    const bare = (more.match(/(?<![\w-])\d+\b/g) ?? []).map((k) => `${prefix}${k}`);
+    return [...new Set([...found, ...idsIn(more, ids), ...bare])];
+  }
+  return [];
 }
 
 /** Statuses an item a topic builds now can't have: finished, or not yet claimed. */
@@ -172,11 +240,8 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
   let at = status.at + 1;
   while (at < end && !/commit ids per slice/i.test(lines[at])) at++;
   if (at >= end) return [];
-  ids ??= backlogIds();
-  const idRe = new RegExp(`\\b${ids.lookupPattern ?? ids.pattern}\\b`, "g");
-  const idsIn = (text: string) => [
-    ...new Set((text.match(idRe) ?? []).map((id) => (ids.normalize ? ids.normalize(id) : id))),
-  ];
+  const known = ids ?? backlogIds();
+  const idsOf = (text: string) => idsIn(text, known);
   // The entry's slice, or its range ("1–3 RISA-n"): every slice in it takes its ids.
   const sliceOf = (text: string) => {
     const m = /^\s*(?:\*\*)?(?:slices?\s+)?(\d+)(?:\s*[–-]\s*(\d+))?\b/i.exec(text);
@@ -190,11 +255,11 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
   const label = /commit ids per slice/i.exec(lines[at]);
   // A parenthetical on the label itself ("Commit ids per slice (RISA-n):") is no entry.
   const after = lines[at].slice(label!.index + label![0].length).replace(/^\s*\([^)]*\)/, "");
-  if (!labelHeading && idsIn(after).length) {
+  if (!labelHeading && idsOf(after).length) {
     // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
     for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
       const m = sliceOf(entry);
-      if (m?.has(n)) return idsIn(entry.slice(m.length));
+      if (m?.has(n)) return idsOf(entry.slice(m.length));
     }
     return [];
   }
@@ -214,24 +279,27 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
     const head = cells ? (cells[0] ?? "") : line.replace(/^\s*(?:[-*]|\d+\.)\s+/, "");
     const m = sliceOf(head);
     if (!m?.has(n)) continue;
-    const found = idsIn(cells ? cells.slice(1).join("|") : head.slice(m.length));
+    const found = idsOf(cells ? cells.slice(1).join("|") : head.slice(m.length));
     if (found.length) return found;
   }
   return [];
 }
 
 /**
- * The ids slice n's commits end with: the plan's _Status_ list of commit ids per
- * slice, else its section's Build label, else the topic's open item when it has
- * exactly one (RISA-2002, RISA-2394, RISA-2644). Several open items name none:
- * which is the slice's is the orchestrator's to say.
+ * The ids slice n's commits end with, from the first place naming one: the plan's
+ * _Status_ list of commit ids per slice, the section's heading, Build label or
+ * User stories line, the _Status_ table's Item column; else the topic's open item
+ * when it has exactly one (RISA-2002, RISA-2394, RISA-2644, RISA-2090). Several
+ * open items name none: which is the slice's is the orchestrator's to say.
  * @param topic the topic's open items (topicItems)
  */
 export function commitItems(planText: string, n: number | string, ids?: Ids, topic: string[] = []) {
   const fromStatus = statusItems(planText, n, ids);
   if (fromStatus.length) return fromStatus;
-  const fromLabel = sliceItems(sliceSection(planText, n)?.text ?? "", ids);
-  if (fromLabel.length) return fromLabel;
+  const fromSection = sliceItems(sliceSection(planText, n)?.text ?? "", ids);
+  if (fromSection.length) return fromSection;
+  const fromTable = statusTableItems(planText, n, ids);
+  if (fromTable.length) return fromTable;
   return topic.length === 1 ? [...topic] : [];
 }
 

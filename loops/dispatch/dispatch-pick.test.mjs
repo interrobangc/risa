@@ -20,6 +20,7 @@ import {
   parkedRow,
   pick,
   planRestartsKept,
+  selfEndMemory,
   spentRow,
   standingMemory,
   standingRun,
@@ -70,6 +71,34 @@ describe("worktreeKind and hotCollision", () => {
     expect(hotCollision(["loops/open-session."], ["loops/open-session.mjs"])).toBe("loops/open-session.mjs");
     expect(hotCollision(["web/"], ["scripts/"])).toBeNull();
     expect(hotCollision([], ["scripts/"])).toBeNull();
+  });
+});
+
+describe("a hot-file hold, in the pick and the dry run (RISA-3138)", () => {
+  // A running topic holding a hot prefix, and a planned one whose hot paths fall under it.
+  const held = (/** @type {string[]} */ ddd, caps = { prds: 3 }) => ({
+    rows: [
+      row("fixes-bug", "running", { hot: ["loops/landing/land-skeptic"], flags: ["standing"] }),
+      row("ddd", "planned", { hot: ["context:landing"], hotPaths: ddd }),
+    ],
+    ...runningFacts(["fixes-bug"]),
+    caps,
+  });
+
+  it("names the topic and the file holding it back, behind another block too, and starts it once they don't overlap", () => {
+    const p = go(held(["loops/landing/"]));
+    expect(p.action).not.toBe("start");
+    expect(formatPick(p)).toContain("  ddd: shares loops/landing/land-skeptic with fixes-bug");
+
+    // A full lane hides nothing: the hold is named beside it.
+    const full = go(held(["loops/landing/"], { prds: 1 }));
+    expect(full.action).not.toBe("start");
+    expect(whyOf(full, "ddd")).toBe(
+      "no free slot (1 of 1 running); and it shares loops/landing/land-skeptic with fixes-bug",
+    );
+
+    const free = go(held(["loops/store/"]));
+    expect(free).toMatchObject({ action: "start", topic: "ddd" });
   });
 });
 
@@ -169,6 +198,47 @@ describe("rule 2: dead sessions", () => {
     // Claimed items (in progress, not waiting) still need it.
     expect(died([std({ open: 2 })]).action).toBe("reopen");
     expect(died([std()], [prdWt("fx"), { name: "fx-3", branch: "slice/fx/3" }]).action).toBe("reopen");
+  });
+
+  // RISA-3188: an orchestrator that found nothing sliceable and ran `end` was reopened twice, then asked about.
+  it("doesn't reopen or count a self-ended standing orchestrator until new sliceable work appears; a crash still reopens", () => {
+    const fx = (ids) => row("fx", "running", { flags: ["standing"], waiting: ids.length, waitingIds: ids });
+    const hotRow = row("h", "running", { hot: ["loops/x"] });
+    const at = (ids, waited, extra = {}, end = "2026-01-01T00:59:00Z") => ({
+      rows: [fx(ids), hotRow],
+      worktrees: [prdWt("fx"), prdWt("h")],
+      sessions: [session("prd-fx", { live: false, selfEnded: end }), session("prd-h")],
+      reopens: { "prd-fx": MAX_REOPENS },
+      waited,
+      ...extra,
+    });
+    const waits = { "X-1": "wait j1 (ci)", "X-2": "wait j2 (ci)" };
+    const ended = at(["X-1", "X-2"], waits);
+    const selfEnds = selfEndMemory({}, ended);
+    expect(selfEnds).toEqual({
+      "prd-fx": { at: "2026-01-01T00:59:00Z", items: ["X-1", "X-2"], by: ["h"], waited: ["X-1", "X-2"] },
+    });
+    // The same end keeps its snapshot; a later one (reopened, ended again unseen) takes its own.
+    expect(selfEndMemory(selfEnds, at(["X-1", "X-2", "X-3"], waits))).toEqual(selfEnds);
+    const again = at(["X-1", "X-2", "X-3"], { ...waits, "X-3": "wait j3 (ci)" }, {}, "2026-01-01T02:05:00Z");
+    const later = selfEndMemory(selfEnds, again);
+    expect(later["prd-fx"]).toMatchObject({ at: "2026-01-01T02:05:00Z", items: ["X-1", "X-2", "X-3"] });
+    expect(go({ ...again, reopens: { "prd-fx": 1 }, selfEnds: later }).action).toBe("none");
+    // Past MAX_REOPENS too: neither reopened nor asked about.
+    const p = go({ ...ended, selfEnds });
+    expect(p.action).toBe("none");
+    expect(whyOf(p, "fx")).toMatch(/ended itself with nothing sliceable: not reopened or counted/);
+    // Sliceable again: a wait clears, a new item, or the hot-file holder ends: the usual reopen (its count's).
+    const fresh = { reopens: {}, selfEnds };
+    expect(go(at(["X-1", "X-2"], { "X-1": waits["X-1"] }, fresh)).action).toBe("reopen");
+    expect(go(at(["X-1", "X-2", "X-3"], waits, fresh)).action).toBe("reopen");
+    const hEnded = at(["X-1", "X-2"], waits, fresh);
+    expect(go({ ...hEnded, rows: [fx(["X-1", "X-2"])], worktrees: [prdWt("fx")] }).action).toBe("reopen");
+    // A crash (no mark) with the same work is a death, counted.
+    const crash = go({ ...at(["X-1", "X-2"], waits, fresh), sessions: [session("prd-fx", { live: false })] });
+    expect(crash).toMatchObject({ action: "reopen", why: "prd-fx died (reopen 1 of 2)" });
+    // The snapshot goes once the mark does (its next start).
+    expect(selfEndMemory(selfEnds, { ...ended, sessions: [session("prd-fx")] })).toEqual({});
   });
 
   it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {
