@@ -419,7 +419,11 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "help");
       expect(repoDiffTests(dir, "HEAD~1")).toEqual({
         mode: "narrow",
-        tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"],
+        tests: [
+          "loops/db-reader.test.mjs",
+          "loops/prd-help.test.mjs",
+          "loops/shared/is-main-guards.test.mjs",
+        ],
       });
       expect(repoDiffTests(dir, "no-such-base")).toBeNull();
     } finally {
