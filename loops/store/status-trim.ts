@@ -310,7 +310,7 @@ export function trimStatus(
     }
     landedWaves = [...landed].sort((a, b) => a - b);
     const goes = (r: (typeof rows)[number]) =>
-      r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
+      r.slice !== null && r.wave !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
     goneRows = rows.filter(goes).map((r) => r.slice as number);
     stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => r.slice as number);
@@ -512,9 +512,9 @@ export async function main(
   }
   if (!repo) {
     try {
-      repo = git(process.cwd(), "rev-parse", "--show-toplevel");
+      repo = git(process.cwd(), "rev-parse", "--show-toplevel") as string;
     } catch {
-      repo = process.cwd();
+      repo = process.cwd() as string;
     }
   }
   const planFile = join(repo, "plans", `${topic}-plan.md`);
