@@ -3,7 +3,7 @@
 # orchestrator gives a slice agent; its fields come from slice-fields.mjs.
 # Sourced by prompt.sh after shared.sh and topic.sh, with $topic set. The
 # slice's section, its wave's intro and what it cites from the PRD are embedded
-# at the end (slice-brief.mjs), so the agent never reads the whole plan or PRD.
+# at the end (slice-brief.ts), so the agent never reads the whole plan or PRD.
 n=${3:?slice number}
 continuing=""
 for flag in "${@:4}"; do
@@ -110,7 +110,7 @@ fi
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
 [[ -n $prd_read ]] && prd_file=$here/$plans_dir/$topic-prd.md
-brief=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
+brief=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
 if [[ -n $brief ]]; then
   if [[ -n $prd_read ]]; then
     from="$plans_dir/$topic-plan.md and $plans_dir/$topic-prd.md" whole="the whole plan or PRD"
@@ -124,7 +124,7 @@ fi
 # How a commit subject ends: the slice's backlog ids from its Build label, else the
 # topic's one open item (the main checkout's backlog, a side's slice included), or,
 # naming none, to ask the orchestrator; never an id the slice's text only mentions
-# (slice-brief.mjs --commit, RISA-2002, RISA-2644).
+# (slice-brief.ts --commit, RISA-2002, RISA-2644).
 # Either step failing still writes the brief, without items, but says why on
 # stderr (RISA-2776).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
@@ -136,7 +136,7 @@ if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topi
   topic_items=""
 fi
 rm -f "$topic_items_err"
-commit_tail=$(node "$(dirname "$0")/slice-brief.mjs" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
+commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
 # Once the worktree exists, what it really has wins (new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
