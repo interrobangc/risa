@@ -123,7 +123,9 @@
 # rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
-# (--by-user). A `no` refuses with its why. On a known brake or an unsynced tip,
+# (--by-user). A `no` refuses with its why. A project with no CI workflow (no
+# .github/workflows/*.yml on the trunk or the tip) has no CI gate to force: it lands
+# with no tier, no --force and no skeptic, and says so (RISA-3192). On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
 # (GitHub, the fetch of origin/dev, the notice board). Codex out of credits takes
 # no land skeptic: --no-review then lands on the code skeptic's go for the tip, as a topic
@@ -143,6 +145,11 @@
 # --no-review skips only the verdict. A prd/ branch
 # whose whole diff is Markdown (lib.sh, docs_only) needs no verdict: it still
 # goes through its open PR, and land says it skipped the verdict.
+# The PR's merge (merge_pr) is tried again on a transient GitHub error (lib.sh,
+# gh_transient: an HTTP 5xx, GraphQL's "Something went wrong", a timeout), 3 tries
+# in all, RISA_LAND_MERGE_SLEEP seconds apart (2, then 4; the tests' 0); after each
+# such error it first reads the PR, and a PR GitHub merged despite its error is
+# landed, never merged twice (RISA-2103). Any other error stops at once.
 # A topic wave (a prd/ branch whose registry row isn't `standing`, its diff not
 # Markdown only; no registry or no row counts as a topic) lands on its code review
 # instead of Codex (code_gate; landing/land-skeptic.ts code): a `go` or `override` recorded
@@ -965,7 +972,24 @@ if [[ -z $resume ]]; then
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;
   # --force --by-user skips it as it skips the cross-repo gate. Again before the journal.
   land_fence
-  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
+  # no_ci_workflow → whether the project has no CI workflow (RISA-3192): no .yml or
+  # .yaml under .github/workflows/ on the trunk nor on the branch's tip. A tree that
+  # can't be read is a workflow (fail closed).
+  no_ci_workflow() {
+    local ref files
+    for ref in "$drift_ref" "$branch"; do
+      files=$(git -C "$main" ls-tree -r --name-only "$ref" -- .github/workflows/ 2> /dev/null) || return 1
+      ! grep -qE '\.ya?ml$' <<< "$files" || return 1
+    done
+  }
+  # A project with no CI workflow has no CI gate to pass: it lands with no CI tier,
+  # needing neither --force nor a skeptic for it, and the report says so.
+  if [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]] && no_ci_workflow; then
+    [[ -z $tier ]] || echo "--tier $tier dropped: the project has no CI workflow"
+    tier="" why=""
+    checkline="none needed (the project has no CI workflow)"
+    echo "check: $checkline"
+  elif [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force ]]; then
     proposed=$(propose_tier "$drift_ref" "$branch" "$tier") || {
       refuse_cause=tier
       die "unknown tier $tier (none, static, unit, integration, components, full)"
@@ -2440,8 +2464,33 @@ fi
 
 journal_start push
 land_push_trunk
+# merge_pr → the merge ("${merge[@]}"), tried again on a transient GitHub error up
+# to merge_tries in all; after each such error the PR's state is read first, and a
+# MERGED one counts as merged (a 502 can land the merge). False on any other error,
+# or when the tries run out.
+merge_tries=3
+merge_pr() {
+  local try=1 f err prs
+  f=$(mktemp "${TMPDIR:-/tmp}/risa-land-merge.XXXXXX")
+  while :; do
+    "${merge[@]}" 2>"$f" && { rm -f "$f"; return 0; }
+    err=$(<"$f")
+    [[ -z $err ]] || printf '%s\n' "$err" >&2
+    gh_transient "$err" || { rm -f "$f"; return 1; }
+    /bin/sleep "${RISA_LAND_MERGE_SLEEP:-$((2 * try))}"
+    prs=$(host_cli gh pr view "$number" -R "$repo" --json state -q .state 2>/dev/null) || prs=""
+    if [[ $prs == MERGED ]]; then
+      echo "PR #$number merged despite GitHub's error"
+      rm -f "$f"
+      return 0
+    fi
+    ((try < merge_tries)) || { rm -f "$f"; return 1; }
+    try=$((try + 1))
+    echo "a transient GitHub error on the merge: trying again ($try/$merge_tries)" >&2
+  done
+}
 journal_step merge
-"${merge[@]}" || {
+merge_pr || {
   refuse_cause=gh
   die "gh couldn't merge PR #$number ($url): see the PR, then \`${prd_cmd} land --resume $branch\` (it finishes the landing if the merge went in, else undoes it)"
 }

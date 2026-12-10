@@ -169,6 +169,49 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(commitItems(plan, 2, ids, topicItems("not json"))).toEqual([]);
   });
 
+  describe("where else the plan names it (RISA-2090)", () => {
+    const former = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
+    const own = backlogIds({ backlog: { idPrefix: "B" } });
+    const status = (row) =>
+      `# P\n\n## Status\n\n| Slice | Wave | Item | Model |\n| --- | --- | --- | --- |\n| 4 | 1 | RISA-50 | opus |\n${row}\n\n`;
+
+    it.each([
+      ["a ### heading's end, a former B- id", "### Slice 7: X (B-1872)\n\nText.", former, ["RISA-1872"]],
+      ["a ## heading's end, the project's own B- id", "## Slice 7: X (B-1872)\n\nText.", own, ["B-1872"]],
+      ["a heading's end, a RISA- id", "## Slice 7: X (RISA-1872)\n\nText.", former, ["RISA-1872"]],
+      [
+        "a plain Build label",
+        "## Slice 7: X\n\nBuild (RISA-60; covers RISA-61): see RISA-9.",
+        former,
+        ["RISA-60", "RISA-61"],
+      ],
+      [
+        "a User stories line",
+        "## Slice 7: X\n\nUser stories: 5 (RISA-2754)\n\nSee RISA-9.",
+        former,
+        ["RISA-2754"],
+      ],
+    ])("reads %s", (_, section, ids, want) => {
+      expect(commitItems(`# P\n\n${section}\n`, 7, ids, ["RISA-1", "RISA-2"])).toEqual(want);
+    });
+
+    it("reads the Status table row's Item column, its (+n) numbers under the id's prefix", () => {
+      const plan = `${status("| 7 | 2 | RISA-2090 (+2219, 2313) | opus |")}## Slice 7: X\n\nNo id; RISA-9 is mentioned.\n`;
+      expect(commitItems(plan, 7, former, ["RISA-1", "RISA-2"])).toEqual([
+        "RISA-2090",
+        "RISA-2219",
+        "RISA-2313",
+      ]);
+    });
+
+    it("takes the one open topic item only when the plan names none, else asks", () => {
+      const plan = `${status("| 7 | 2 | | opus |")}## Slice 7: X\n\nBuild: see RISA-9.\n`;
+      expect(commitItems(plan, 7, former, ["RISA-30"])).toEqual(["RISA-30"]);
+      expect(commitItems(plan, 7, former, ["RISA-30", "RISA-31"])).toEqual([]);
+      expect(commitItems(plan, 7, former, [])).toEqual([]);
+    });
+  });
+
   it("prints the commit line's end from the command line", () => {
     const id = `${backlogIds().prefix}12`;
     const fixes = `# P\n\n## Slice 1: A\n\n**Build (${id}):** x.\n\n## Slice 2: B\n\nNo id.\n`;

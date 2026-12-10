@@ -49,7 +49,7 @@ export const commit = (files, msg) => {
 // off $PR_HEAD still answer $PR_HEAD, as GitHub lags a push) and Codex has said nothing ("waiting"), unless $PR_COMMENTS holds its
 // summary comment (a JSON array of comment nodes; $PR_REACTIONS, the PR's reactions). A merge is logged to
 // $GH_MERGE_LOG, and the PR's state (a resume's question) is $GH_PR_STATE, else
-// MERGED once that log has a line, else OPEN. A merge fast-forwards origin's dev
+// MERGED once that log has a line, else OPEN. $GH_MERGE_FLAKY (a file) scripts the next merges, a line each: `fail <error>` fails one with that error, merging nothing; `after <error>` merges, then fails with it, as GitHub can. A merge fast-forwards origin's dev
 // to the branch; with $GH_MERGE_REAL set it writes a two-parent merge of it there, as GitHub does,
 // and gives the local dev a commit of its own, so the landing's dev-sync merges origin's. With $GH_NO_PR set the branch has no
 // open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
@@ -59,9 +59,13 @@ case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
   "pr create") [[ -z "$GH_CREATE_FAIL" ]] || { echo "create refused" >&2; exit 1; }; echo "$*" >> "$GH_CREATE_LOG"; echo https://example.test/pr/7 ;;
-  "pr merge") [[ -z "$GH_MERGE_FAIL" ]] || { echo "merge refused" >&2; exit 1; }; if [[ -z "$GH_MERGE_REAL" ]]; then git push -q origin prd/throwaway-x:dev
+  "pr merge") [[ -z "$GH_MERGE_FAIL" ]] || { echo "merge refused" >&2; exit 1; }
+    if [[ -s "$GH_MERGE_FLAKY" ]]; then read -r how said < "$GH_MERGE_FLAKY"; tail -n +2 "$GH_MERGE_FLAKY" > "$GH_MERGE_FLAKY.t"; mv "$GH_MERGE_FLAKY.t" "$GH_MERGE_FLAKY"
+      [[ $how == after ]] || { echo "$said" >&2; exit 1; }; fi
+    if [[ -z "$GH_MERGE_REAL" ]]; then git push -q origin prd/throwaway-x:dev
     else git fetch -q origin dev && m=$(git commit-tree "$(git merge-tree --write-tree origin/dev prd/throwaway-x)" -p origin/dev -p prd/throwaway-x -m "Merge pull request #7") && git push -q origin "$m:refs/heads/dev" && git commit -q --allow-empty -m "dev's own commit" || exit 1; fi
-    [[ -z "$GH_MERGE_LOG" ]] || echo merged >> "$GH_MERGE_LOG"; [[ -z "$GH_BREAK_SYNC" ]] || touch "$(git rev-parse --absolute-git-dir)/REVERT_HEAD" ;;
+    [[ -z "$GH_MERGE_LOG" ]] || echo merged >> "$GH_MERGE_LOG"; [[ -z "$GH_BREAK_SYNC" ]] || touch "$(git rev-parse --absolute-git-dir)/REVERT_HEAD"
+    [[ $how != after ]] || { echo "$said" >&2; exit 1; } ;;
   "pr comment") ;;
   "pr edit") while (($#)); do [[ $1 != --body ]] || printf '%s' "$2" > "$GH_PR_BODY"; shift; done ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
@@ -395,6 +399,8 @@ function buildTemplate(dir) {
     {
       "web/a.ts": "1",
       "README.md": "r",
+      // A CI workflow, so the CI gate runs: a project with none lands without one (RISA-3192).
+      ".github/workflows/ci.yml": "name: CI\n",
       "backlog/backlog.mjs": BACKLOG(items),
     },
     "base",

@@ -253,6 +253,9 @@ export function tick(
     // The standing memory brought up to this tick's facts (RISA-1569): parked, kept or forgotten.
     if (JSON.stringify(g.standing) !== JSON.stringify(g.state.standing ?? {}))
       updateState(p.state, (s) => void (s.standing = g.standing));
+    // So are the self-ended orchestrators' snapshots (RISA-3188).
+    if (JSON.stringify(g.selfEnds) !== JSON.stringify(g.state.selfEnds ?? {}))
+      updateState(p.state, (s) => void (s.selfEnds = g.selfEnds));
     // The coordinator's messages (RISA-2257): a key whose cause passed goes, and a start it
     // ordered that is parked on another topic's hot files is told to its mailbox once.
     const told = coordinatorTells(g.state.coordinatorTold, facts);
