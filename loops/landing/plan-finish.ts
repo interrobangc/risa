@@ -72,7 +72,7 @@ export function plansLeak(repo: string, trunk: string, branch: string, plans: st
     encoding: "utf8",
   });
   const folder = plans.replace(/\/+$/, "") + "/";
-  return out.split("\n").filter((f) => f.startsWith(folder));
+  return out.split("\n").filter((f: string) => f.startsWith(folder));
 }
 
 /** finishPlan's input. */
@@ -198,7 +198,7 @@ export function finishPlan({
           // The card as the saved PRD was formatted (RISA-3160): Prettier rewrites a quote's `land-*`.
           format: (md: string) => formatted(repo, planPath(config, topic, "prd") ?? `${topic}-prd.md`, md),
         });
-        if (!v.ok) return refuse(v.reason);
+        if (!v.ok) return refuse(v.reason!);
         card = { dir, ask: v.ask };
       }
     } catch (e) {
@@ -210,7 +210,7 @@ export function finishPlan({
   if (card) {
     try {
       const stamped: { ok: boolean; reason?: string } = stampCard(card.dir, card.ask, { topic, now });
-      if (!stamped.ok) return refuse(stamped.reason);
+      if (!stamped.ok) return refuse(stamped.reason!);
     } catch (e) {
       if (hubFailed(e)) return unread(e as Error);
       throw e;
@@ -277,7 +277,7 @@ if (isMain(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (e) {
-    console.error(e instanceof SkepticError ? e.message : `plan-finish: ${e.message}`);
+    console.error(e instanceof SkepticError ? e.message : `plan-finish: ${(e as Error).message}`);
     process.exitCode = 2;
   }
 }
