@@ -25,27 +25,26 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { drainLineFor, planOf } from "./dispatch/drain-core.mjs";
-import { accountKey, claudeState } from "./host.mjs";
-import { accountsOf } from "./machine.mjs";
-import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "./usage.mjs";
+import { drainLineFor, planOf } from "../dispatch/drain-core.mjs";
+import { accountKey, claudeState } from "../host.mjs";
+import { accountsOf } from "../machine.mjs";
+import { STALL_NO_RESET_MS, mergeReadings, readReadings, staleMsOf, timeOf } from "../usage.mjs";
 
 /** How long a login answer holds while its `.claude.json` doesn't change. */
 export const LOGIN_TTL_MS = 5 * 60_000;
 /** The time limit on one `claude auth status` call. */
 export const LOGIN_LIMIT_MS = 10_000;
 
-/** @typedef {{ loggedIn: boolean | null, fingerprint: string | null, plan: string | null }} Login */
-/** @typedef {{ name: string, dir: string }} Account */
-/** @typedef {(opts: { env: Record<string, string | undefined>, limitMs: number }) => string} Run */
+export type Login = { loggedIn: boolean | null; fingerprint: string | null; plan: string | null };
+export type Account = { name: string; dir: string };
+export type Run = (opts: { env: Record<string, string | undefined>; limitMs: number }) => string;
 
-/** @type {Login} */
-const UNKNOWN = Object.freeze({ loggedIn: null, fingerprint: null, plan: null });
+const UNKNOWN: Login = Object.freeze({ loggedIn: null, fingerprint: null, plan: null });
 
-const text = (/** @type {unknown} */ v) => (typeof v === "string" && v ? v : null);
+const text = (v: unknown) => (typeof v === "string" && v ? v : null);
 
 /** The login's fingerprint: 16 hex of SHA-256 over "email\norgId"; null when either is missing. Pure. */
-export function fingerprintOf(/** @type {{ email?: unknown, orgId?: unknown }} */ { email, orgId } = {}) {
+export function fingerprintOf({ email, orgId }: { email?: unknown; orgId?: unknown } = {}) {
   const e = text(email);
   const o = text(orgId);
   if (!e || !o) return null;
@@ -53,7 +52,7 @@ export function fingerprintOf(/** @type {{ email?: unknown, orgId?: unknown }} *
 }
 
 /** `claude auth status --json`'s output as a login, or null when it isn't one. Pure. */
-export function parseLogin(/** @type {string} */ out) {
+export function parseLogin(out: string) {
   let j;
   try {
     j = JSON.parse(out);
@@ -70,7 +69,7 @@ export function parseLogin(/** @type {string} */ out) {
 }
 
 /** The environment `claude` runs with for ACCOUNT: its folder, or none for the default. */
-function accountEnv(/** @type {Account} */ account, /** @type {Record<string, string | undefined>} */ env) {
+function accountEnv(account: Account, env: Record<string, string | undefined>) {
   const built = { ...env };
   const key = accountKey(account.dir, env);
   if (key) built.CLAUDE_CONFIG_DIR = key;
@@ -79,7 +78,7 @@ function accountEnv(/** @type {Account} */ account, /** @type {Record<string, st
 }
 
 /** ACCOUNT's `.claude.json` modification time, null when it is missing. */
-function stateTime(/** @type {Account} */ account, /** @type {Record<string, string | undefined>} */ env) {
+function stateTime(account: Account, env: Record<string, string | undefined>) {
   try {
     return statSync(claudeState(accountEnv(account, env))).mtimeMs;
   } catch {
@@ -87,10 +86,10 @@ function stateTime(/** @type {Account} */ account, /** @type {Record<string, str
   }
 }
 
-/** The real `claude auth status --json`: its output, even on a non-zero exit; throws on a failed start or the limit. @type {Run} */
-export const runClaude = ({ env, limitMs }) => {
+/** The real `claude auth status --json`: its output, even on a non-zero exit; throws on a failed start or the limit. */
+export const runClaude: Run = ({ env, limitMs }) => {
   const r = spawnSync("claude", ["auth", "status", "--json"], {
-    env: /** @type {NodeJS.ProcessEnv} */ (env),
+    env: env as NodeJS.ProcessEnv,
     encoding: "utf8",
     timeout: limitMs,
     stdio: ["ignore", "pipe", "ignore"],
@@ -104,22 +103,27 @@ export const runClaude = ({ env, limitMs }) => {
  * ACCOUNT's login: asked of `claude` when CACHE has no answer, the folder's `.claude.json`
  * changed since, or the answer is LOGIN_TTL_MS old; a failed, slow or unparsable call
  * returns the cached answer (all nulls with none) and waits as long to ask again.
- * @param {Account} account
- * @param {{ run?: Run, cache?: Map<string, { login: Login, mtime: number | null, at: number }>,
- *   now?: number, env?: Record<string, string | undefined> }} [opts]
- * @returns {Login}
  */
 export function loginOf(
-  account,
-  { run = runClaude, cache = new Map(), now = Date.now(), env = process.env } = {},
-) {
+  account: Account,
+  {
+    run = runClaude,
+    cache = new Map(),
+    now = Date.now(),
+    env = process.env,
+  }: {
+    run?: Run;
+    cache?: Map<string, { login: Login; mtime: number | null; at: number }>;
+    now?: number;
+    env?: Record<string, string | undefined>;
+  } = {},
+): Login {
   const built = accountEnv(account, env);
   const id = accountKey(account.dir, env) ?? "~/.claude";
   const mtime = stateTime(account, env);
   const hit = cache.get(id);
   if (hit && hit.mtime === mtime && now - hit.at < LOGIN_TTL_MS) return { ...hit.login };
-  /** @type {Login | null} */
-  let login;
+  let login: Login | null;
   try {
     login = parseLogin(String(run({ env: built, limitMs: LOGIN_LIMIT_MS })));
   } catch {
@@ -130,14 +134,14 @@ export function loginOf(
   return { ...kept };
 }
 
-const iso = (/** @type {number | null} */ ms) => (ms === null ? null : new Date(ms).toISOString());
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 /** A merged window as the fact carries it. */
-const windowFact = (/** @type {{ percent: number, resetsAt: number | null } | null} */ w) =>
+const windowFact = (w: { percent: number; resetsAt: number | null } | null) =>
   w ? { percent: w.percent, resetsAt: iso(w.resetsAt) } : null;
 
 /** The newest time in READING (its own `at`, or any window's), null with none. */
-function newestOf(/** @type {any} */ reading) {
+function newestOf(reading: any) {
   const times = [reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)]
     .map((t) => (t == null ? null : timeOf(t)))
     .filter((t) => t !== null);
@@ -145,15 +149,12 @@ function newestOf(/** @type {any} */ reading) {
 }
 
 /** A repo entry's usage folder: `<main checkout>/.loops/.usage`. */
-const usageFolder = (/** @type {string | { path: string }} */ repo) =>
+const usageFolder = (repo: string | { path: string }) =>
   join(typeof repo === "string" ? repo : repo.path, ".loops", ".usage");
 
 /**
  * One `account` fact per account in the machine config.
- * @param {{ machine: any, repos?: (string | { path: string })[], sessions?: any[], now?: number,
- *   run?: Run, cache?: Map<string, any>, env?: Record<string, string | undefined>,
- *   read?: (dir: string) => any[] }} opts
- *   repos: the main checkouts (or machine config entries) whose readings count, by
+ * repos: the main checkouts (or machine config entries) whose readings count, by
  *   default the machine config's; sessions: this machine's session facts (or
  *   `{ fact }` rows); read: a folder's readings (usage.mjs readReadings)
  */
@@ -166,10 +167,19 @@ export function scanAccounts({
   cache = new Map(),
   env = process.env,
   read = readReadings,
+}: {
+  machine: any;
+  repos?: (string | { path: string })[];
+  sessions?: any[];
+  now?: number;
+  run?: Run;
+  cache?: Map<string, any>;
+  env?: Record<string, string | undefined>;
+  read?: (dir: string) => any[];
 }) {
   const all = [...new Set(repos.map(usageFolder))].flatMap((d) => read(d));
   const staleMs = staleMsOf(env);
-  return accountsOf(machine).map((/** @type {Account} */ a) => {
+  return accountsOf(machine).map((a: Account) => {
     const key = accountKey(a.dir, env);
     const mine = all.filter((r) => (r.account ?? null) === key);
     const merged = mergeReadings(mine, { now, staleMs });
