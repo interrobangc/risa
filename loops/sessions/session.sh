@@ -650,7 +650,7 @@ if $headless; then
   exit 0
 fi
 
-# A standing session's start runs the standing sweep (cost-standing.mjs, RISA-1546):
+# A standing session's start runs the standing sweep (cost/cost-standing.ts, RISA-1546):
 # the last sessions' tagged transcripts into the hub's cost rows. In the background,
 # in this session's own process group (no setsid or nohup), from the main checkout,
 # its output to the session's log (<sessions>/<name>.log); it never stops the session.

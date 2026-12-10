@@ -1,4 +1,4 @@
-// cost-standing.mjs (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
+// cost-standing.ts (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
 // sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and a `pglite:` hub folder for
 // this file (a dead port stands in for a down hub, a hub migrated short of cost-kinds for
 // an old one), `cost.mjs ledger --standing`, and session.sh starting it for standing
@@ -18,25 +18,25 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
 import {
   STALE_LOCK_MS,
   backfillNamed,
   standingTranscripts,
   sweepPaths,
   sweepStanding,
-} from "./cost-standing.mjs";
-import { writeLedger } from "./cost.mjs";
-import { claudeTag } from "./sessions/heartbeat.mjs";
-import { projectFolder } from "./host.mjs";
-import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { ROOT, copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+} from "./cost-standing.ts";
+import { writeLedger } from "../cost.mjs";
+import { claudeTag } from "../sessions/heartbeat.mjs";
+import { projectFolder } from "../host.mjs";
+import { costKindsSchema, costRows } from "./hub-cost.ts";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -234,7 +234,7 @@ describe("sweepStanding", () => {
     expect(calls).toEqual([]);
     expect(existsSync(fx.stamp) || existsSync(none.stamp)).toBe(false);
     for (const env of [fx.env, none.env]) {
-      const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+      const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
         encoding: "utf8",
         env,
       });
@@ -279,7 +279,7 @@ describe("sweepStanding", () => {
     expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubDown" }),
     );
-    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -317,7 +317,7 @@ describe("sweepStanding", () => {
     mkdirSync(fx.lock, { recursive: true });
     const p = project();
     expect(sweepStanding({ main: fx.main, project: p, env: fx.env, hub })).toEqual({ status: "running" });
-    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -373,7 +373,7 @@ describe("sweepStanding", () => {
   it("ledger --standing puts the rows under the checkout's project", () => {
     const fx = fixture();
     const name = loadConfig({ env: fx.env }).config.name;
-    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "ledger", "--standing"], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "ledger", "--standing"], {
       encoding: "utf8",
       env: fx.env,
     });
@@ -497,7 +497,7 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
     );
     put(fx.files.recovery.replace("r1", "b9"), jsonl(user("b"), reply("rp-b9", 60)));
     sweepStanding({ main: fx.main, project: name, env: fx.env });
-    const r = runGroup(process.execPath, [join(HERE, "cost.mjs"), "report"], {
+    const r = runGroup(process.execPath, [join(HERE, "..", "cost.mjs"), "report"], {
       encoding: "utf8",
       env: { ...fx.env, RISA_CONFIG: configPath },
     });

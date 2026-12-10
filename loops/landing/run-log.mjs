@@ -51,7 +51,7 @@ export const noRotation = new Set(["failed", "refused"]);
  * Where the run log is for ENV and the main checkout MAIN: RISA_RUN_LOG, else
  * .run-log.jsonl beside the sessions folder (RISA_SESSIONS_DIR: the inbox runs outside a
  * repo), else <main>/.loops/.run-log.jsonl. The hook's tag writer (heartbeat.mjs) and the
- * standing sweep (cost-standing.mjs) both find it here.
+ * standing sweep (cost/cost-standing.ts) both find it here.
  * @param {NodeJS.ProcessEnv} env @param {string} [main]
  */
 export function runLogPath(env, main) {
