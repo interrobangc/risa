@@ -59,7 +59,7 @@ const repoAt = (/** @type {string} */ dir) => {
   // and the loops/ modules the backlog command imports (context-map.mjs, RISA-1908).
   copyLoops(dir, {
     roots: ["loops/landing/pin.mjs", "backlog/backlog.mjs"],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [...readdirSync(HERE).filter((f) => f.endsWith(".sh")), "shared/lib.sh"],
     shell: false,
   });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {
