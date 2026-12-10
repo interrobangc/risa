@@ -187,6 +187,7 @@ esac`,
     expect(launchctlCalls()).toEqual([
       `print gui/${uid}/${LABEL}`,
       `bootout gui/${uid}/${LABEL}`,
+      `print gui/${uid}/${LABEL}`,
       `bootstrap gui/${uid} ${file()}`,
     ]);
   });
