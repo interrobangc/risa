@@ -17,7 +17,7 @@
 //       takeLock: atomic, a dead holder's taken over). Exit 0 when <pid> holds
 //       it; else prints the live holder's pid and exits 75.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /**
  * What a `down` stops now: stacks with a running container, dev servers that

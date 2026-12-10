@@ -6,9 +6,9 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIRS = ["loops", "ci", "backlog", "release"];
 
 // Files still on the old guard (none now); kept for a later need.
@@ -50,7 +50,7 @@ const isModule = (name) =>
 /**
  * The modules (path from the root to source) of each folder of DIRS under
  * `root`, and of each direct subfolder (never node_modules) holding a `.ts`
- * module: a code folder.
+ * module (a code folder), and of loops/shared/.
  * @param {string} [root]
  */
 function sources(root = ROOT) {
@@ -65,7 +65,7 @@ function sources(root = ROOT) {
       if (entry.isFile() && isModule(entry.name)) files.set(rel, readFileSync(join(root, rel), "utf8"));
       else if (entry.isDirectory() && entry.name !== "node_modules") {
         const inner = modules(rel);
-        if (inner.some((e) => e.name.endsWith(".ts")))
+        if (rel === "loops/shared" || inner.some((e) => e.name.endsWith(".ts")))
           for (const e of inner) files.set(`${rel}/${e.name}`, readFileSync(join(root, rel, e.name), "utf8"));
       }
     }
@@ -106,6 +106,7 @@ describe("entry point guards", () => {
     const files = sources();
     expect(files.has("loops/dispatch/main.ts")).toBe(true);
     expect(files.has("loops/cli.ts")).toBe(true);
+    expect(files.has("loops/shared/run-group.mjs")).toBe(true);
   });
 
   describe("on a temp tree", () => {

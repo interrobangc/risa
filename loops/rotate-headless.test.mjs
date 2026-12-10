@@ -1,5 +1,5 @@
 // rotate-into.sh for a headless orchestrator (RISA-438), against
-// rotate-fixture.mjs's throwaway repo and a stub claude of this file's that
+// test-support/rotate-fixture.mjs's throwaway repo and a stub claude of this file's that
 // answers `--bg`, `agents --json` and `stop` as the spike saw Claude Code do
 // (`risa research show self-recovery-4-spike`), logging each call. The old and new
 // sessions' pids are real sleeping processes of the test's, so `ps` has a
@@ -12,7 +12,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, w
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listNotices } from "./notices.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   root,
   main,
@@ -29,7 +29,7 @@ import {
   run,
   tabEnv,
   until,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();

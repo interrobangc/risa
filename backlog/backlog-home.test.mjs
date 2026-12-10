@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig, planningStore } from "../loops/config.mjs";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";

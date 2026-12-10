@@ -25,7 +25,7 @@ import {
   writeMarker,
   writeWave,
 } from "./lander-store.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN = 60_000;

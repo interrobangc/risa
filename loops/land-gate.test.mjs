@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, usePreparedLandRepo } from "./land-fixture.mjs";
+import { root, repo, git, commit, usePreparedLandRepo } from "./test-support/land-fixture.mjs";
 import {
   TEST,
   failing,

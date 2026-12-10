@@ -6,7 +6,7 @@
 //     HEAD against its merge-base with origin/main, else main (one skip line with
 //     neither). Exit 1 on a failure, 2 when git fails.
 import { execFileSync } from "node:child_process";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>

@@ -20,6 +20,7 @@
 // branch, a repo topic's on plan/<topic>, and rm.sh removes a detached one, refusing
 // over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
+// Tests ./new.sh
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -34,11 +35,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { redoModel } from "./sessions/slice-redo.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 

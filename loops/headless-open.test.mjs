@@ -18,13 +18,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
 import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -151,7 +151,7 @@ const LOOPS_COPY = {
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
+    "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
     "loops/sessions/session-names.mjs",
@@ -161,7 +161,7 @@ const LOOPS_COPY = {
     "loops/message-pickup.mjs",
   ],
   extra: [
-    "lib.sh",
+    "shared/lib.sh",
     "sessions/session.sh",
     "inbox-settings.json",
     "context-settings.json",

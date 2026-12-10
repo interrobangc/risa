@@ -13,7 +13,7 @@ import { connect, migrate, versionBelow } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-11-30T09:00:00.000Z";
 const NOW = Date.parse(T0);

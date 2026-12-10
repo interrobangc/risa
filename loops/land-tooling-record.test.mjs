@@ -1,16 +1,16 @@
 // landing/land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
 // (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
-// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
+// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On test-support/land-fixture.mjs's throwaway repo with the queue on a file, as
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
+import { root, repo, config, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 vi.setConfig({
@@ -90,7 +90,7 @@ const prdBranch = () => {
 };
 /** Writes the worktree's check record (`check`'s file, lib.sh's checked_file) as LINE. */
 const record = (line) => {
-  const file = run("bash", ["-c", 'source loops/lib.sh && checked_file "$1"', "_", wt()], {
+  const file = run("bash", ["-c", 'source loops/shared/lib.sh && checked_file "$1"', "_", wt()], {
     cwd: repo,
     env: env(),
   });

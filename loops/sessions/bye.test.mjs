@@ -12,11 +12,11 @@ import { createAsk, dismissAsk, getAsk } from "../asks.mjs";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../notices.mjs";
 import { writeRecord } from "./sessions.mjs";
-import "../config-fixture.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import "../test-support/config-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).

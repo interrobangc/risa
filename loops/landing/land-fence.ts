@@ -23,7 +23,7 @@
 //   node landing/land-fence.ts check --branch <b> [--main <main checkout>]
 //       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
 //       config that doesn't load. --main is taken as landing/cross-gate.ts takes it, and unused.
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
 import { targetOf } from "../fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";

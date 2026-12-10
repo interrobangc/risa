@@ -17,9 +17,9 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -97,7 +97,7 @@ beforeAll(() => {
     roots: [
       "loops/slice-fields.mjs",
       "loops/config.mjs",
-      "loops/is-main.mjs",
+      "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",
     ],
     extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
@@ -139,7 +139,7 @@ const refused = (r, what) => {
 
 describe("the reading", () => {
   const lib = (body, extra = {}) =>
-    spawnSync("bash", ["-c", `source loops/lib.sh; ${body}`], {
+    spawnSync("bash", ["-c", `source loops/shared/lib.sh; ${body}`], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },

@@ -22,7 +22,7 @@ import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));
 // Nothing listens on port 1.

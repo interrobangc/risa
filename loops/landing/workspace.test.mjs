@@ -14,10 +14,10 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { processTable } from "../sessions/sessions.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { blockers, dryRunLines, main, otherMentions } from "./workspace.ts";
 import { editJsonFile, migratePlan } from "./workspace-steps.ts";
 

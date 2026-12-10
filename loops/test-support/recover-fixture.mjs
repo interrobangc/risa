@@ -26,10 +26,10 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
-import { displayName } from "./sessions/session-names.mjs";
+import { loadConfig } from "../config.mjs";
+import { displayName } from "../sessions/session-names.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
-import { MIN_CLAUDE } from "./skeptic-agents.ts";
+import { MIN_CLAUDE } from "../skeptic-agents.ts";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 
@@ -41,7 +41,7 @@ export const RECOVER = displayName({
   project: loadConfig().config.name,
 });
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 export const DEAD_PID = "999999"; // above macOS's and Linux's default pid_max

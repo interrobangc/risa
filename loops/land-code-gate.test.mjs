@@ -1,12 +1,21 @@
 // landing/land.sh's code-review gate (skeptic-placement): a topic wave (a prd/ branch whose row
 // isn't standing, its diff not Markdown only) lands on a code-review go or override for
-// its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
+// its tip, in place of Codex. The throwaway repo is test-support/land-fixture.mjs's; the CI gate
 // reads a green verdict on the tip from the fake gh, and Codex has said nothing.
 import { join } from "node:path";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, landWith, GH_CI, usePreparedLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  branch,
+  landWith,
+  GH_CI,
+  usePreparedLandRepo,
+} from "./test-support/land-fixture.mjs";
 import { codeGo } from "./landing/land-skeptic.ts";
 import { FIX_FIRST, recordVerdict } from "./skeptics.mjs";
 

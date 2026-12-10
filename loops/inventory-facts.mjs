@@ -20,7 +20,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.mjs";
 import { listRecords } from "./landing/land-journal.mjs";
 import { branchKinds, sharedNames, toolCmd } from "./config.mjs";

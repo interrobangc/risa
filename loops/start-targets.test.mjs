@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import {
   calls,
   dstate,
@@ -20,9 +20,9 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch/dispatch-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 useDispatchRepo();
 
@@ -129,7 +129,7 @@ describe("prd.sh's plan and hotfix opens", () => {
       git(main, "config", k, v);
     copyLoops(main, {
       roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     for (const [f, text] of [

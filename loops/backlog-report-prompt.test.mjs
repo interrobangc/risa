@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 /** The `- **Reports**` line of a rendered backlog prompt. */
 const reportsLine = (/** @type {string} */ out) =>

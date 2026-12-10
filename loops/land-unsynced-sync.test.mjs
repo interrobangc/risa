@@ -5,8 +5,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { runGroup } from "./test-temp.mjs";
-import { root, repo, git, commit } from "./land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
+import { root, repo, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   inWt,

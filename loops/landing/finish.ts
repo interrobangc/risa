@@ -65,7 +65,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "../config.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { listRecords } from "./land-journal.mjs";

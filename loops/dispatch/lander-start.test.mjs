@@ -14,14 +14,14 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as reg from "../../backlog/registry.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands } from "./lander-start.ts";
 import { readMarker, readWave, writeWave } from "./lander-store.ts";
 import { claimPending, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

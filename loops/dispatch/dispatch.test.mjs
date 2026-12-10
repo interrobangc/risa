@@ -7,8 +7,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { relativeImports } from "../test-backlog-files.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { relativeImports } from "../test-support/test-backlog-files.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import {
   HELPER_SESSION,

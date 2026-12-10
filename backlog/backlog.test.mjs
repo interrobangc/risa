@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 

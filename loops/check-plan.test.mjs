@@ -25,7 +25,7 @@ import { hotTopics } from "./card-gate.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -120,14 +120,14 @@ describe("proposeTier", () => {
     [["web/a.js", "server/a.js"], "test", "web code (web/a.js)"],
     [["tools/harness/run.sh"], "test", "the browser harness (tools/harness/run.sh)"],
     [["e2e/a.spec.js"], "test", "the browser harness (e2e/a.spec.js)"],
-    [["loops/lib.sh"], "test", "the browser harness (loops/lib.sh)"],
+    [["loops/shared/lib.sh"], "test", "the browser harness (loops/shared/lib.sh)"],
     [["db/migrations/1.sql"], "e2e", "a migration (db/migrations/1.sql)"],
     [["db/seed/FIXTURES.js"], "e2e", "the fixtures (db/seed/FIXTURES.js)"],
     [["web/package.json"], "e2e", "a package.json (web/package.json)"],
     [["web/a.js", "lock.json"], "e2e", "the lockfile (lock.json)"],
     [["other/a.js"], "e2e", "a file no rule covers (other/a.js)"],
     [[CONFIG_NAME], "none", "project config only"],
-    [[CONFIG_NAME, "loops/lib.sh"], "test", "the browser harness (loops/lib.sh)"],
+    [[CONFIG_NAME, "loops/shared/lib.sh"], "test", "the browser harness (loops/shared/lib.sh)"],
     [[], "none", "no changes"],
   ])("%j proposes %s: %s", (files, tier, reason) => {
     expect(proposeTier(files)).toEqual({ tier, reason });
@@ -514,7 +514,7 @@ describe("the rules file", () => {
         root: dir,
       });
       expect(bare.needsBrowserHarness(["loops/browser.sh", "tools/harness/a"])).toBe(false);
-      expect(bare.proposeTier(["loops/lib.sh"]).tier).toBe("none");
+      expect(bare.proposeTier(["loops/shared/lib.sh"]).tier).toBe("none");
     } finally {
       removeTemp(dir);
     }
@@ -711,6 +711,10 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       "loops/mktemp-template.test.mjs",
       "loops/platform.test.mjs",
     ]);
+    expect(guardTests(["loops/shared/lib.sh"], tracked)).toEqual([
+      "loops/mktemp-template.test.mjs",
+      "loops/platform.test.mjs",
+    ]);
   });
 
   it("selects a guard only when the repo has it, and not a changed guard again", () => {
@@ -721,8 +725,8 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   });
 
   it("the by-name guards read a .ts file and a file one folder down (slice 1)", () => {
-    const isMain = "loops/is-main-guards.test.mjs";
-    const fixtures = "loops/test-backlog-files.test.mjs";
+    const isMain = "loops/shared/is-main-guards.test.mjs";
+    const fixtures = "loops/test-support/test-backlog-files.test.mjs";
     const tracked = [isMain, fixtures];
     expect(guardTests(["loops/dispatch/tick.ts"], tracked)).toEqual([isMain, fixtures].sort());
     expect(guardTests(["loops/cli.ts"], tracked)).toEqual([isMain, fixtures].sort());
@@ -814,13 +818,17 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
   const RUNS = [
     { file: "loops/serve-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n' },
     { file: "loops/stack-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);\n' },
-    { file: "loops/recover-down.test.mjs", text: 'import { recover } from "./recover-fixture.mjs";\n' },
+    {
+      file: "loops/recover-down.test.mjs",
+      text: 'import { recover } from "./test-support/recover-fixture.mjs";\n',
+    },
   ];
   const HELPERS = [
     {
-      file: "loops/recover-fixture.mjs",
+      file: "loops/test-support/recover-fixture.mjs",
       text:
         "// The permission mode session.sh gives claude.\n" +
+        'const HERE = new URL("..", import.meta.url).pathname;\n' +
         'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
         'copyLoopsFolders(join(main, "loops"));\n' +
         'spawnSync("bash", [join(main, "loops/prd.sh"), "recover"]);\n',
@@ -884,7 +892,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       ...RUNS,
       {
         file: "loops/recover-unattended.test.mjs",
-        text: 'import { recover, PRD } from "./recover-fixture.mjs";\n',
+        text: 'import { recover, PRD } from "./test-support/recover-fixture.mjs";\n',
       },
       { file: "loops/other.test.mjs", text: 'import { x } from "./other-fixture.mjs";\n' },
     ];

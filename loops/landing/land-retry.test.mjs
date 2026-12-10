@@ -8,12 +8,12 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { landRetries, retrySignal } from "./land-retry.ts";
 import { readRunLog, reportHash } from "../report.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "land-retry.ts");
@@ -198,7 +198,7 @@ const FINISH_LOOPS = {
     "machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
-  extra: ["rm.sh", "sessions/end-session.sh", "lib.sh", "stack-lib.sh", "backlog-config.sh"],
+  extra: ["rm.sh", "sessions/end-session.sh", "shared/lib.sh", "stack-lib.sh", "backlog-config.sh"],
 };
 
 const PLAN = `# Plan: T

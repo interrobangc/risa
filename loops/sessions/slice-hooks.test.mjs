@@ -5,11 +5,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { gitInit } from "../git-init.mjs";
+import { gitInit } from "../test-support/git-init.mjs";
 import { toolCmd } from "../config.mjs";
 import { sliceReminder } from "./slice-context.ts";
 import { handoffPath, readHandoff } from "./slice-handoff.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const CONTEXT_HOOK = new URL("./slice-context.ts", import.meta.url).pathname;
 const HANDOFF_HOOK = new URL("./slice-handoff.mjs", import.meta.url).pathname;

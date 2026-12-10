@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { installDir } from "./ship.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));

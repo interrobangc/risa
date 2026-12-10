@@ -1,11 +1,11 @@
-// `pnpm prd rotate --self`, against rotate-fixture.mjs's throwaway repo and stub claude;
+// `pnpm prd rotate --self`, against test-support/rotate-fixture.mjs's throwaway repo and stub claude;
 // the hand-off's outcome in its tab and the inbox session are rotate-self-sessions.test.mjs's.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import {
   ADMIRALS,
   BACKLOG_ALLOWED,
@@ -35,7 +35,7 @@ import {
   useRotateSelf,
   env,
   wt,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 useRotateSelf();
 

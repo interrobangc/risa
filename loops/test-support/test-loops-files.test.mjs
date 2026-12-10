@@ -143,12 +143,12 @@ describe("the modules a shell script runs (RISA-2875)", () => {
     tree(root, {
       "loops/start.sh": [
         "#!/usr/bin/env bash",
-        'source "$(dirname "$0")/lib.sh"',
+        'source "$(dirname "$0")/shared/lib.sh"',
         'node "$(dirname "$0")/sessions/redo.ts" model "$1"',
         '# node "$(dirname "$0")/commented.mjs" never runs',
         'node "$(dirname "$0")/$name.mjs"',
       ].join("\n"),
-      "loops/lib.sh": 'node "$loops_lib_dir/landing/cross.ts" project\n',
+      "loops/shared/lib.sh": 'node "$loops_lib_dir/landing/cross.ts" project\n',
       "loops/sessions/redo.ts": 'import { a } from "../a.mjs";\n',
       "loops/a.mjs": "export const a = 1;\n",
       "loops/landing/cross.ts": "export {};\n",
@@ -158,8 +158,8 @@ describe("the modules a shell script runs (RISA-2875)", () => {
     expect(loopsFiles({ roots: [], extra: ["start.sh"], root })).toEqual([
       "a.mjs",
       "landing/cross.ts",
-      "lib.sh",
       "sessions/redo.ts",
+      "shared/lib.sh",
       "start.sh",
     ]);
   });
@@ -170,7 +170,12 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 
   it("brings this checkout's sessions/slice-redo.ts with new.sh, which runs it on every slice start", () => {
     expect(loopsFiles({ roots: [], extra: ["new.sh"] })).toEqual(
-      expect.arrayContaining(["new.sh", "lib.sh", "sessions/slice-redo.ts", "dispatch/drain-core.mjs"]),
+      expect.arrayContaining([
+        "new.sh",
+        "shared/lib.sh",
+        "sessions/slice-redo.ts",
+        "dispatch/drain-core.mjs",
+      ]),
     );
   });
 });
@@ -198,7 +203,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
   it("every fixture listing loops/ to copy it uses loopsCopyFilter", () => {
     /** Files whose listing copy never holds prd.sh, each with why. */
     const exceptions = {
-      // Copies only the settings JSON; its scripts come from rotate-fixture.mjs.
+      // Copies only the settings JSON; its scripts come from test-support/rotate-fixture.mjs.
       "loops/rotate-slice-self.test.mjs": "JSON only",
     };
     const walk = (/** @type {string} */ dir) =>
@@ -214,7 +219,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
     let sites = 0;
     for (const file of walk(join(ROOT, "loops"))) {
       const rel = relative(ROOT, file);
-      if (rel === "loops/test-loops-files.test.mjs" || rel in exceptions) continue;
+      if (rel === "loops/test-support/test-loops-files.test.mjs" || rel in exceptions) continue;
       for (const m of readFileSync(file, "utf8").matchAll(site)) {
         if (/backlog/i.test(m[1])) continue;
         sites++;
@@ -244,6 +249,14 @@ describe("copyLoopsFolders", () => {
     });
     expect(copyLoopsFolders(dest, root)).toEqual(["sub"]);
     expect(listing(dest)).toEqual(["sub/a.ts", "sub/helper.mjs"]);
+  });
+
+  it("copies loops/shared/, which holds no TypeScript", () => {
+    const root = testTempDir("clf-root-");
+    const dest = testTempDir("clf-dest-");
+    tree(root, { "loops/shared/is-main.mjs": "export const m = 1;\n" });
+    expect(copyLoopsFolders(dest, root)).toEqual(["shared"]);
+    expect(listing(dest)).toEqual(["shared/is-main.mjs"]);
   });
 
   it("copies nothing and returns an empty list with no code folder", () => {

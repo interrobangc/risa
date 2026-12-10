@@ -1,7 +1,7 @@
 // landing/land.sh's tooling gate (landing-queue-2, slice 4; RISA-1585): with the landing queue
 // live, a tier-none landing whose diff check-plan calls tooling runs the project's
 // tooling tests at the head, on the branch's tip, and their exit code is the gate's
-// verdict; Markdown only, or not live, runs none. On land-fixture.mjs's throwaway repo
+// verdict; Markdown only, or not live, runs none. On test-support/land-fixture.mjs's throwaway repo
 // with the queue on a file (useLandRepo({ queue: true })); the config's
 // commands.toolingTests is a fixture script that logs the commit it ran on and copies the
 // queue file, exiting $TOOLING_RC. The stub gh answers for PR #7 (prd/throwaway-x), a
@@ -13,9 +13,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice } from "./notices.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
+import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // One landing a test: four times the base, as the other landing-queue tests.

@@ -84,7 +84,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";

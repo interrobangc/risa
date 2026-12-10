@@ -13,7 +13,7 @@
 //   in a subfolder keeps its path (dispatch/base.ts); one under node_modules never counts.
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
-//   `source "$loops_lib_dir/lib.sh"`) joins, and that module's imports follow, so a new
+//   `source "$loops_lib_dir/shared/lib.sh"`) joins, and that module's imports follow, so a new
 //   module new.sh spawns no longer breaks the fixtures that copy new.sh (stack.test.mjs:
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
 //   opts.shell false skips this, for a fixture that keeps a script's modules out on
@@ -23,7 +23,7 @@
 //   declaration file, so a .ts module prd.sh needs is never dropped.
 // - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
-//   TypeScript, copied beside them into DEST (the loops folder the site copies into).
+//   TypeScript, and shared/, copied beside them into DEST (the loops folder the site copies into).
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
 //   that stubs a file (sessions/open-session.sh, prd.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -56,7 +56,7 @@ export const SESSION_SH = {
     "config.mjs",
     "skeptic-agents.ts",
   ].map((f) => `loops/${f}`),
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 /**
@@ -145,7 +145,7 @@ export function copyLoops(repo, opts = {}) {
 
 /**
  * Copies the code subfolders of ROOT/loops (a folder, never node_modules, holding at least
- * one TypeScript file loopsCopyFilter takes) into DEST/<folder>, each file loopsCopyFilter
+ * one TypeScript file loopsCopyFilter takes, or shared/) into DEST/<folder>, each file loopsCopyFilter
  * takes. The flat copies call it beside what they copy; with no such folder it does nothing.
  * @param {string} dest the loops folder the site copies into
  * @param {string} [root]
@@ -159,7 +159,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
     const files = readdirSync(join(from, e.name), { withFileTypes: true })
       .filter((f) => f.isFile() && loopsCopyFilter(f.name))
       .map((f) => f.name);
-    if (!files.some((f) => f.endsWith(".ts"))) continue;
+    if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts"))) continue;
     mkdirSync(join(dest, e.name), { recursive: true });
     for (const f of files) copyFileSync(join(from, e.name, f), join(dest, e.name, f));
     done.push(e.name);

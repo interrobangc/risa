@@ -20,7 +20,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
@@ -29,7 +29,7 @@ import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./store/live-back
 import { consoleTo, send, sendResult } from "./message.mjs";
 import { MAX_QUEUED, MessageError, consoleSig, storeFileFor } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1.

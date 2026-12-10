@@ -14,7 +14,7 @@ import {
   unpinnedDocs,
   unreleasedLines,
 } from "./docs-headings.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const tmp = realpathSync(tempDir("docs-headings-"));
 afterAll(() => removeTemp(tmp));

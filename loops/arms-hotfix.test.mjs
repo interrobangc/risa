@@ -1,6 +1,6 @@
 // What `risa hotfix` starts and writes (ddd-command-router-1-3-3 slice 2). Each case runs through
 // both doors, bin/risa and `bash loops/prd.sh`, which must print the same, each in a fresh temp
-// project of its own (arms-record.ts's harness, as plan and inbox's): a git repo with the sample
+// project of its own (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample
 // config, a copy of loops/ and bin/risa, a topic's worktree .loops/t (with a `sub` folder), a real
 // machine config naming the repo (ROOT/machine.json), and every program the command starts or
 // reads replaced by a stub: new.sh (makes only the hotfix's folder), open-session.sh (exit
@@ -29,11 +29,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, installed, launches, runs } from "./arms-record.ts";
-import { runGroup, spawnGroup } from "./test-temp.mjs";
+import { SAMPLE, installed, launches, runs } from "./test-support/arms-record.ts";
+import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
-/** @typedef {import("./arms-record.ts").Project} Project */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Project} Project */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the sessions started ([how, model, flags before `--`]), all in
  * .loops/hotfix-x as hotfix-x, with PERM (auto unless named) and PROMPT's arguments; whether new.sh
@@ -715,7 +715,7 @@ function after(/** @type {Project} */ f) {
 
 /** C as the harness's case: the stubs, the machine config and a sub folder before C's own set-up; its environment, place, tool, markers and the after lines. */
 const harnessCase = (/** @type {HotfixCase} */ c) =>
-  /** @type {import("./arms-record.ts").Case} */ ({
+  /** @type {import("./test-support/arms-record.ts").Case} */ ({
     name: c.name,
     args: c.args,
     at: c.at === "sub" ? ".loops/t/sub" : c.at,

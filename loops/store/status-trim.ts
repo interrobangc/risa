@@ -56,7 +56,7 @@ import { branchKinds, toolCmd } from "../config.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../doc.mjs";
 import { docBudgetHook } from "../hooks.mjs";
 import { loadPrettier } from "../check-plan-format.mjs";

@@ -4,7 +4,7 @@
 // inbox store's copy with `inbox.planning`, else the main checkout's file.
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { loadConfig } from "../config.mjs";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry, plannerModel } from "../../backlog/registry.mjs";

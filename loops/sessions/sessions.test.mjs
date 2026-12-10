@@ -44,7 +44,7 @@ import {
   wrapperName,
   writeRecord,
 } from "./sessions.mjs";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -56,11 +56,11 @@ const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 const INBOX_SETTINGS = expect.stringMatching(
   /^\{.*"effortLevel":"low".*"disableClaudeAiConnectors":true.*\}$/,
 );
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
-import { copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -440,7 +440,7 @@ beforeAll(() => {
     ].map((f) => `loops/${f}`),
     extra: [
       "prd.sh",
-      "lib.sh",
+      "shared/lib.sh",
       "backlog-config.sh",
       "sessions/session.sh",
       "sessions/end-session.sh",

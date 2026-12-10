@@ -41,7 +41,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { branchKinds } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */
 export const rotateOutcomes = ["opened", "failed", "closed", "replan", "refused"];

@@ -8,13 +8,13 @@
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
 import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
-import { copyBacklog } from "../loops/test-backlog-files.mjs";
-import { copyLoops } from "../loops/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
+import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB, archiveText, backlogText, rowsOf, snapshotOf, writeBacklog } from "./backlog-home.mjs";
 import { normal, toRows, toTexts } from "./backlog-rows.mjs";

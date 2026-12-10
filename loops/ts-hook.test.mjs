@@ -13,9 +13,9 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROOT } from "./test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { ROOT } from "./test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { ownsUrl, strip } from "./ts-hook.mjs";
 
 /** A project with Risa installed under node_modules/risa: bin/risa, package.json and what `risa doc` reads. */

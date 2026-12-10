@@ -88,8 +88,8 @@
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
-# shellcheck source=lib.sh
-source "$here/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$here/shared/lib.sh"
 
 mode=${1:?mode}; why=${2:-}; shift 2
 [[ ${1:-} == -- ]] && shift
@@ -248,7 +248,7 @@ if [[ -n $breach ]]; then
   {
     if [[ $breach == budget ]]; then
       echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (${basis:+$basis; }the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
-      # The files done: the last progress line of Vitest's (loops/test-progress.mjs) in
+      # The files done: the last progress line of Vitest's (loops/test-support/test-progress.mjs) in
       # the step's own output, never an earlier step's (RISA-2396).
       done_line=$(tail -c +$((step_at + 1)) "$out" 2>/dev/null | grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' | tail -n 1)
       [[ -z $done_line ]] || echo "${done_line#Vitest: } when it was stopped."

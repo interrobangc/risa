@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
   T0,
   calls,
@@ -47,7 +47,7 @@ import { machineFileFor } from "../fleet-machine.mjs";
 import { awayFacts, hereOf, placeTick, queueNow } from "../fleet-queue.mjs";
 import { HOMES_FILE, homeTick } from "../home.mjs";
 import { readinessOf } from "./ready.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 // ---- placeTick -----------------------------------------------------------------
 

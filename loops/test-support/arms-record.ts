@@ -31,11 +31,11 @@ import {
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
 
-const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
+const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 export const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(availableParallelism(), 12));
 const NODE = process.execPath;
@@ -155,7 +155,7 @@ export const gitDir = (dir: string): string => git(dir, "rev-parse", "--absolute
 function installTool(dir: string): void {
   copyLoops(dir, {
     roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));

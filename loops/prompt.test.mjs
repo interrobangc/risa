@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { roleDoc } from "./doc.mjs";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -161,7 +161,7 @@ beforeAll(() => {
       "loops/skeptic.mjs",
       "loops/dispatch/slice-budget.ts",
     ],
-    extra: ["prompt.sh", "lib.sh", "backlog-config.sh"],
+    extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   // A machine config of the `none` flavor, not this machine's: prompt.sh's flavor line
   // (flavor.mjs, through captain.mjs) stays off, as every expectation here assumes.

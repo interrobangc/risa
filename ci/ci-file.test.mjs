@@ -4,9 +4,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { quarantineCheckHook } from "../loops/hooks.mjs";
-import { runGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 
 import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";

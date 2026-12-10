@@ -25,8 +25,8 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test

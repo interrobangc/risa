@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { checkRepo } from "./line-limit.mjs";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
@@ -41,17 +41,46 @@ type Package = {
 /** Test files Risa's own run skips: each names nothing of its own folder. */
 export const RISA_EXCEPTIONS: readonly string[] = [
   "backlog/origin.test.mjs",
+  "loops/arms-hotfix.test.mjs",
+  "loops/backlog-lock.test.mjs",
   "loops/commands/bin-risa.test.mjs",
+  "loops/context-headless.test.mjs",
+  "loops/dev-sync.test.mjs",
   "loops/dispatch/dispatch-home.test.mjs",
   "loops/dispatch/dispatch-items-landed.test.mjs",
   "loops/dispatch/dispatch-published.test.mjs",
   "loops/dispatch/dispatch-release.test.mjs",
   "loops/dispatch/dispatch-restart.test.mjs",
   "loops/dispatch/dispatch-wake.test.mjs",
+  "loops/heartbeat-ask.test.mjs",
+  "loops/land-install-log.test.mjs",
+  "loops/shared/is-main-guards.test.mjs",
   "loops/land-causes.test.mjs",
+  "loops/land-queue-hot.test.mjs",
+  "loops/land-rerun.test.mjs",
+  "loops/land-resume.test.mjs",
+  "loops/land-services.test.mjs",
+  "loops/land-store.test.mjs",
+  "loops/land-to-test.test.mjs",
+  "loops/land-tooling-record.test.mjs",
+  "loops/land-unsynced-sync-instead.test.mjs",
+  "loops/land-unsynced-sync.test.mjs",
+  "loops/land-unsynced.test.mjs",
+  "loops/line-limit-land.test.mjs",
   "loops/mktemp-template.test.mjs",
+  "loops/open-session-carry.test.mjs",
+  "loops/pr-codex-ask.test.mjs",
+  "loops/pr-queue.test.mjs",
+  "loops/prompt-blocked-wait.test.mjs",
+  "loops/scratch-tests.test.mjs",
+  "loops/serve-typegen-lock.test.mjs",
+  "loops/sessions-caller-adopt.test.mjs",
   "loops/sessions/tend.test.mjs",
   "loops/silent-catches.test.mjs",
+  "loops/slice-config-env.test.mjs",
+  "loops/watch-handback.test.mjs",
+  "loops/watch-lost-handoff.test.mjs",
+  "loops/watch-noop-handoff.test.mjs",
 ];
 
 /** A failure per package PKG makes a project install: any but an optional peer. */

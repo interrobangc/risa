@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 
@@ -34,7 +34,7 @@ mkdirSync(home);
 /** Sources the repo's lib.sh from CWD, then runs SCRIPT; its stdout and the Node calls it made. */
 const source = (/** @type {string} */ cwd, script = ":", /** @type {Record<string, string>} */ more = {}) => {
   writeFileSync(calls, "");
-  const r = spawnSync("bash", ["-c", `source "${main}/loops/lib.sh"\n${script}`], {
+  const r = spawnSync("bash", ["-c", `source "${main}/loops/shared/lib.sh"\n${script}`], {
     cwd,
     encoding: "utf8",
     env: {

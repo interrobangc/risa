@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
-import { spawnGroup } from "../test-temp.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import {
   loops,
   sessions,

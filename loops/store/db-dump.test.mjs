@@ -25,11 +25,11 @@ import {
   stampOf,
 } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
 import { run as tenderRun } from "../state-tender.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/fictional-pg/bin";
 const SECRET = "sea-salt-secret";

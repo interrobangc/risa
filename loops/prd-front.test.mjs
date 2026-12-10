@@ -11,9 +11,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { startLines } from "./test-support/start-lines.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
@@ -81,7 +81,7 @@ function stubLoops(/** @type {string} */ loops) {
   const at = text.lastIndexOf("\ncase $cmd in\n") + "\ncase $cmd in\n".length;
   if (at < "\ncase $cmd in\n".length) throw new Error("prd.sh: no command case");
   writeFileSync(prd, text.slice(0, at) + ARM + text.slice(at), { mode: 0o755 });
-  const lib = join(loops, "lib.sh");
+  const lib = join(loops, "shared/lib.sh");
   writeFileSync(
     lib,
     `${readFileSync(lib, "utf8")}\n[[ -z \${STUB_LOG:-} ]] || echo "lib $$" >>"$STUB_LOG"\n`,
@@ -103,7 +103,7 @@ function fixture() {
     ["commit.gpgsign", "false"],
   ])
     git(repo, "config", k, v);
-  copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+  copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
@@ -247,7 +247,7 @@ describe("prd.sh run by path, through the front door", () => {
 
     // The RISA_* variables, as the bash file gave them before the front door.
     const release = join(f.home, ".risa/releases/v9.9.9");
-    copyLoops(release, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(release, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     stubLoops(join(release, "loops"));
     const other = join(f.root, "other");
     mkdirSync(other);

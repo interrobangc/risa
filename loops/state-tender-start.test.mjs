@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.mjs";
 import { LOCK_FILE } from "./state-tender.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const DEAD_PID = 99_999_999;

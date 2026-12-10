@@ -95,7 +95,7 @@ import {
   stopPid,
   tickAgeS,
 } from "../dispatch/dispatch-tick.ts";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
 import {
   REPORT_MIN,

@@ -17,7 +17,7 @@ import { checkPlanFor } from "../check-plan.mjs";
 import { loadConfig } from "../config.mjs";
 import { devBrought as brought } from "./dev-brought.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 // The sample, with CI's two lists named.
@@ -381,7 +381,7 @@ describe("the command line", () => {
 
 // A guard test reads files by listing them, so file-disjointness can't see it (RISA-1997).
 describe("a guard test crossing", () => {
-  const GUARD = "loops/test-loops-files.test.mjs";
+  const GUARD = "loops/test-support/test-loops-files.test.mjs";
 
   it("refuses when the branch changed the guard and dev brought a file it reads", () => {
     on("branch");

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { READER_MISSING, dbMain, readerLine } from "./db-cli.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { READER, readerStatements, schemaOwner } from "./hub-reader.ts";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const URL = "postgres://fleet:crumb-secret@hub.bakery.example:5432/fleet";
 const FILES = migrationFiles();

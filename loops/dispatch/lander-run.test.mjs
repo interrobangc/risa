@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "../store/hub-db.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import {
@@ -20,7 +20,7 @@ import {
   tickAll,
 } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

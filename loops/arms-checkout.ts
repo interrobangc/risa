@@ -49,7 +49,7 @@ interface Lib {
  */
 function libArgv(fn: string, args: string[], lib: Lib = {}): string[] {
   const q = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
-  const sources = [`source ${q(`${LOOPS_DIR}/lib.sh`)}`];
+  const sources = [`source ${q(`${LOOPS_DIR}/shared/lib.sh`)}`];
   if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/landing/unsynced.sh`)}`);
   const call = lib.read ? `${fn} "$@" || exit $?` : `${fn} "$@"`;
   const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", call].join("\n");

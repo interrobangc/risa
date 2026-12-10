@@ -99,7 +99,7 @@ import { createRequire } from "node:module";
 import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** The CLI's exit when no tab can open here. */
 export const NO_TABS = 3;

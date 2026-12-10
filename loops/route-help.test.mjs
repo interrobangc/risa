@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 import { helpAsked, lookup, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { NAME_ORDER, commandUsage } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -98,7 +98,7 @@ describe("help through bin/risa when the config doesn't load", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", sample.branches.trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     if (config !== null) writeFileSync(join(repo, "risa.json"), config);
     const home = join(root, "home");

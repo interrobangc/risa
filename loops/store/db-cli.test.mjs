@@ -8,8 +8,8 @@ import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "../machine.mjs";
-import { hermeticEnv } from "../test-env.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { hermeticEnv } from "../test-support/test-env.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 const RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));

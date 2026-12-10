@@ -222,7 +222,7 @@
     {
       "name": "shared",
       "purpose": "Small helpers every context uses: lib.sh and the main guard.",
-      "modules": ["loops/is-main.mjs", "loops/lib.sh", "loops/run-group.mjs"]
+      "modules": ["loops/shared/is-main.mjs", "loops/shared/lib.sh", "loops/shared/run-group.mjs"]
     },
     {
       "name": "store",
@@ -233,29 +233,29 @@
       "name": "test-support",
       "purpose": "Modules only tests use: test setup and limits, temp folders, fixture repos and the file finders that copy modules into them.",
       "modules": [
-        "loops/arms-record.ts",
-        "loops/config-fixture.mjs",
+        "loops/test-support/arms-record.ts",
+        "loops/test-support/config-fixture.mjs",
         "loops/dispatch/dispatch-fixture.mjs",
-        "loops/git-init.mjs",
-        "loops/land-fixture.mjs",
+        "loops/test-support/git-init.mjs",
+        "loops/test-support/land-fixture.mjs",
         "loops/test-support/land-gate-fixture.mjs",
         "loops/test-support/land-unsynced-fixture.mjs",
         "loops/test-support/old-git.sh",
-        "loops/recover-fixture.mjs",
-        "loops/rotate-fixture.mjs",
+        "loops/test-support/recover-fixture.mjs",
+        "loops/test-support/rotate-fixture.mjs",
         "loops/test-support/second-repo-gh.sh",
         "loops/test-support/start-lines.ts",
-        "loops/test-backlog-files.mjs",
+        "loops/test-support/test-backlog-files.mjs",
         "loops/test-db.mjs",
-        "loops/test-env.mjs",
-        "loops/test-global-setup.mjs",
+        "loops/test-support/test-env.mjs",
+        "loops/test-support/test-global-setup.mjs",
         "loops/test-hub.ts",
-        "loops/test-limits.mjs",
-        "loops/test-loops-files.mjs",
-        "loops/test-progress.mjs",
-        "loops/test-quarantine.mjs",
-        "loops/test-setup.mjs",
-        "loops/test-temp.mjs",
+        "loops/test-support/test-limits.mjs",
+        "loops/test-support/test-loops-files.mjs",
+        "loops/test-support/test-progress.mjs",
+        "loops/test-support/test-quarantine.mjs",
+        "loops/test-support/test-setup.mjs",
+        "loops/test-support/test-temp.mjs",
         "loops/test-support/test-type-fields.mjs"
       ]
     }

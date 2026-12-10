@@ -9,8 +9,8 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, main;
@@ -30,7 +30,7 @@ beforeAll(() => {
     roots: ["config.mjs", "landing/cross.ts", "machine.mjs", "flavor.mjs", "doc.mjs"].map(
       (f) => `loops/${f}`,
     ),
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   execFileSync("git", ["init", "-q", "-b", "dev", main]);

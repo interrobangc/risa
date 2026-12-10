@@ -45,8 +45,8 @@
 # only) never pushes dev and measures the sync against origin/dev instead, so a
 # throwaway branch cut from origin/dev can be opened while local dev is ahead.
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/../lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/../shared/lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 use_node || true

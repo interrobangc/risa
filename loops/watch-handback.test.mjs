@@ -9,9 +9,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.mjs";
-import { gitInit } from "./git-init.mjs";
+import { gitInit } from "./test-support/git-init.mjs";
 import { backgroundOut, readHandoff, reportOf, subagentSlice } from "./sessions/slice-handoff.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPORT = "Slice 2 is done: the widget sorts by name. Check passed; commit abc1234.";

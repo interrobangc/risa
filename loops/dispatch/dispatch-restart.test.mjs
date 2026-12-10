@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { dispatcherPart } from "../status-extra.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import "../config-fixture.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import "../test-support/config-fixture.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 // The opener: records its arguments, then runs the --command line detached.
 const OPEN_SH = `#!/usr/bin/env bash

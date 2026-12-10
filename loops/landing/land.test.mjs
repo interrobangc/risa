@@ -1,7 +1,7 @@
 // docs_only (lib.sh), CI's lists on dev, and land.sh's PR path, migration check and
 // doc budget: a Markdown-only prd/ diff lands with
 // no Codex verdict, a code diff still needs one. The throwaway repo is
-// land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
+// test-support/land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
 // install, the run log and the other effects past the merge), land-gate (the CI
 // gate), land-unsynced (an unsynced tip), land-force (--force and --no-review),
 // land-resume (--resume), land-to-test (the to-test file and done-marking), split so
@@ -11,14 +11,24 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "../land-fixture.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import {
+  root,
+  repo,
+  config,
+  git,
+  commit,
+  landWith,
+  land,
+  branch,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 
 const docsOnly = () =>
-  spawnSync("bash", ["-c", "source loops/lib.sh && docs_only dev feature"], {
+  spawnSync("bash", ["-c", "source loops/shared/lib.sh && docs_only dev feature"], {
     cwd: repo,
     encoding: "utf8",
   }).status === 0;
@@ -61,7 +71,7 @@ describe("CI's two lists on dev", () => {
   const QUARANTINE = paths.quarantine;
   const LISTS = [QUARANTINE, paths.brakeList];
   const lib = (/** @type {string} */ body) =>
-    spawnSync("bash", ["-c", `source loops/lib.sh && ${body}`], { cwd: repo, encoding: "utf8" });
+    spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${body}`], { cwd: repo, encoding: "utf8" });
 
   it.each(LISTS)("a dev commit changing only %s is not drift", (list) => {
     branch({ "web/b.ts": "2" });

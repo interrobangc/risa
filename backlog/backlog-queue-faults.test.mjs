@@ -5,8 +5,8 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listMessages } from "../loops/messages.mjs";
-import { scaledWait } from "../loops/test-limits.mjs";
-import { runGroup } from "../loops/test-temp.mjs";
+import { scaledWait } from "../loops/test-support/test-limits.mjs";
+import { runGroup } from "../loops/test-support/test-temp.mjs";
 import { put, refused, unfiled } from "./backlog-queue.mjs";
 import {
   BACKLOG,

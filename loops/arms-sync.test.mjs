@@ -26,9 +26,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { ROOT, copyBacklog, reachable, underDir } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -79,7 +79,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/landing/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
-    extra: ["prd.sh", "lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).

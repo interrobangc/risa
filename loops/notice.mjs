@@ -24,7 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { branchKinds, toolCmd } from "./config.mjs";
 import { gateLine, line as outageLine } from "./store/hub-outage.ts";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   NoticeError,
   createNotice,

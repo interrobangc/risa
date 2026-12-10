@@ -9,7 +9,7 @@ import { toolingProjects } from "./tooling-tests.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let dir, file;
@@ -21,7 +21,7 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const lib = (code, path = process.env.PATH) =>
-  spawnSync("bash", ["-c", `set -euo pipefail; source "${HERE}/lib.sh"; ${code}`], {
+  spawnSync("bash", ["-c", `set -euo pipefail; source "${HERE}/shared/lib.sh"; ${code}`], {
     encoding: "utf8",
     env: { ...process.env, PATH: path },
   });
@@ -67,7 +67,7 @@ describe("file_mtime", () => {
           .filter((l) => /stat -f %m/.test(l) && !l.trimStart().startsWith("#"))
           .map(() => f),
       );
-    expect(sites).toEqual(["lib.sh"]);
+    expect(sites).toEqual(["shared/lib.sh"]);
   });
 });
 
@@ -85,7 +85,7 @@ describe("what pnpm test:tooling runs", () => {
   const BASE = ["tools:unit"];
   const WITH = [...BASE, "tools:browser"];
 
-  it.each(["loops/browser.sh", "loops/lib.sh", "tools/harness/run.sh", "e2e/a.spec.js"])(
+  it.each(["loops/browser.sh", "loops/shared/lib.sh", "tools/harness/run.sh", "e2e/a.spec.js"])(
     "adds the browser harness for %s",
     (f) => {
       expect(toolingProjects(["docs/x.md", f], [], opts)).toEqual(WITH);
@@ -120,7 +120,7 @@ describe("what pnpm test:tooling runs", () => {
 describe("lib.sh under CDPATH", () => {
   it("resolves its own folder once, sourced by a relative path", () => {
     // A CDPATH that matches the relative folder makes `cd` print it.
-    const r = spawnSync("bash", ["-c", 'source loops/lib.sh && printf "%s|" "$loops_lib_dir"'], {
+    const r = spawnSync("bash", ["-c", 'source loops/shared/lib.sh && printf "%s|" "$loops_lib_dir"'], {
       cwd: join(HERE, ".."),
       encoding: "utf8",
       env: { ...process.env, CDPATH: join(HERE, "..") },

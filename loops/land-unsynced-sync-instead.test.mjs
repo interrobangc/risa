@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { scaledWait } from "./test-limits.mjs";
-import { root, repo, git, commit } from "./land-fixture.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { root, repo, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   inWt,

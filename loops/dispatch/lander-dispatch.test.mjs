@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { toolCmd } from "../config.mjs";
 import { pick } from "./dispatch-pick.mjs";
 import {
@@ -44,9 +44,9 @@ import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts"
 import { tickAll } from "./lander.ts";
 import { chooseCommand } from "../sessions/open-session.ts";
 import { readRecord, writeRecord } from "../sessions/sessions.mjs";
-import { ROOT } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();

@@ -15,7 +15,7 @@ import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));

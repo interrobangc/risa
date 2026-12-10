@@ -30,7 +30,7 @@ function untemplated(text) {
 
 describe("mktemp templates", () => {
   it("finds the scripts", () => {
-    expect(SCRIPTS).toContain("loops/lib.sh");
+    expect(SCRIPTS).toContain("loops/shared/lib.sh");
     expect(SCRIPTS.length).toBeGreaterThan(5);
   });
 

@@ -14,7 +14,7 @@
 import { accessSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { lookup, recordOf } from "../route.ts";
 import type { Route } from "../routes.ts";
 

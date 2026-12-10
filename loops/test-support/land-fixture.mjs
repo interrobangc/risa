@@ -26,7 +26,7 @@ import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
 export let root, repo, config;
 /** With useLandRepo({ queue: true }), each test's landing queue file (RISA_LAND_QUEUE_FILE). */

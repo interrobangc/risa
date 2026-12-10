@@ -6,12 +6,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { fact, factList, runHook } from "./hooks.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { inventory } from "./inventory.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -63,11 +63,15 @@ describe("runHook", () => {
     writeFileSync(join(project, "tools/risa.json"), JSON.stringify(raw));
     const env = { ...process.env, RISA_CONFIG: join(project, "tools/risa.json"), RISA_MACHINE_CONFIG: "" };
     expect(fact("top", runHook("stackStatus", [], { env }).out)).toBe(project);
-    const sh = execFileSync("bash", ["-c", `source "${join(HERE, "lib.sh")}" && stack_hook stackStatus`], {
-      cwd: root,
-      encoding: "utf8",
-      env,
-    });
+    const sh = execFileSync(
+      "bash",
+      ["-c", `source "${join(HERE, "shared/lib.sh")}" && stack_hook stackStatus`],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      },
+    );
     expect(fact("top", sh.trim())).toBe(project);
 
     // A worktree of the project with its own config: stack hooks still run from
@@ -94,7 +98,7 @@ describe("runHook", () => {
     expect(fact("top", runHook("stackStatus", [], { env: wtEnv }).out)).toBe(project);
     const both = execFileSync(
       "bash",
-      ["-c", `source "${join(HERE, "lib.sh")}" && stack_hook stackStatus && run_hook checkAreas`],
+      ["-c", `source "${join(HERE, "shared/lib.sh")}" && stack_hook stackStatus && run_hook checkAreas`],
       { cwd: wt, encoding: "utf8", env: wtEnv },
     );
     expect(factList("top", both.trim())).toEqual([project, wt]);
@@ -105,7 +109,7 @@ describe("runHook", () => {
     const env = withHooks("strict", { stackStatus: 'echo "top=$PWD"' });
     const sh = execFileSync(
       "bash",
-      ["-c", `set -euo pipefail; source "${join(HERE, "lib.sh")}"; stack_hook stackStatus`],
+      ["-c", `set -euo pipefail; source "${join(HERE, "shared/lib.sh")}"; stack_hook stackStatus`],
       { cwd: root, encoding: "utf8", env },
     );
     expect(fact("top", sh.trim())).toBe(root);

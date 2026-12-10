@@ -14,7 +14,7 @@ import {
   parseFindings,
   recordVerdict,
 } from "./skeptics.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.mjs");
 const TIP = "a".repeat(40);

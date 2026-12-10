@@ -29,7 +29,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch/dispatch-fixture.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 useDispatchRepo();
 

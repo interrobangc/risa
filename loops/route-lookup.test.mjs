@@ -19,8 +19,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -65,7 +65,7 @@ function fixture(/** @type {Record<string, string>} */ files = {}) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "bin"), { recursive: true });
   expect(runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo], { limit: 60 }).status).toBe(0);
-  copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+  copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
   copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
   chmodSync(join(repo, "bin/risa"), 0o755);
   copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));

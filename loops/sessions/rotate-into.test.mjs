@@ -1,11 +1,11 @@
-// sessions/rotate-into.sh, the line the opener prints, against rotate-fixture.mjs's
+// sessions/rotate-into.sh, the line the opener prints, against test-support/rotate-fixture.mjs's
 // throwaway repo and stub claude.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import {
   shown,
   git,
@@ -28,7 +28,7 @@ import {
   liveSession,
   printedLine,
   useRotateRepo,
-} from "../rotate-fixture.mjs";
+} from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

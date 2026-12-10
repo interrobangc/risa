@@ -25,8 +25,8 @@ import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
 import { skepticAgents } from "../skeptic-agents.ts";
 import { recordVerdict } from "../skeptics.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
@@ -79,7 +79,7 @@ beforeAll(() => {
       "machine.mjs",
       "config.mjs",
     ].map((f) => `loops/${f}`),
-    extra: ["lib.sh", "sessions/session.sh"],
+    extra: ["shared/lib.sh", "sessions/session.sh"],
   });
   env = {
     ...process.env,

@@ -29,7 +29,7 @@ import {
 } from "./hub-rotate.mjs";
 import { hubEnv } from "./live-backend.mjs";
 import { urlParts } from "./pg-tools.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // Fictional: a hub on a made-up tailnet address, and made-up passwords.
 const OLD = "postgres://fleet:old-pass@100.64.9.9:5432/fleet";

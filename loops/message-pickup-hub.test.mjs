@@ -19,7 +19,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
@@ -43,8 +43,8 @@ import {
   parseQueue,
   storeFileFor,
 } from "./messages.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",

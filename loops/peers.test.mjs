@@ -11,7 +11,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { peersOf } from "./peers.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const PEERS = fileURLToPath(new URL("./peers.mjs", import.meta.url));
 const root = realpathSync(tempDir("peers-"));

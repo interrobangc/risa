@@ -16,11 +16,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
 import { LABEL, plist } from "./dispatch/autostart.ts";
 import { codeHash, codeTarget } from "./dispatch.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { createRequest } from "./sessions/session-requests.ts";
 import { processOf } from "./sessions/sessions.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,

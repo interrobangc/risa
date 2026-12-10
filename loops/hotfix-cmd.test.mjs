@@ -28,10 +28,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -101,7 +101,7 @@ describe("prd.sh hotfix: the name check and --item", () => {
       git(main, "config", k, v);
     copyLoops(main, {
       roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });

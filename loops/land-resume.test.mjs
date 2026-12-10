@@ -1,12 +1,12 @@
 // landing/land.sh's --resume (land.test.mjs has the rest; land-force has --force and --no-review):
-// the throwaway repo is land-fixture.mjs's.
+// the throwaway repo is test-support/land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 

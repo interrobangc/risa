@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ship } from "./ship.mjs";
 
 const PKG = (/** @type {string} */ v) =>

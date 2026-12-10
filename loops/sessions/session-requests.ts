@@ -49,7 +49,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";

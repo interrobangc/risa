@@ -7,7 +7,7 @@ import { formatted } from "../backlog/plan-copy.mjs";
 import { answerAsk, createAsk } from "./asks.mjs";
 import { verifyCard } from "./card-gate.mjs";
 import { cardSection } from "./card-section.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-11-20T09:00:00Z");
 const TEXT = "**Build:** the sweep skips land-*, pr-* branches.\n\n**Won't do:** a new flag.";

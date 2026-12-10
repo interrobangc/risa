@@ -167,7 +167,7 @@ bounded() {
   trap 'bounded_late=1' USR1
   (
     trap 'kill "$s" 2> /dev/null; exit 0' TERM
-    # The real sleep, never PATH's: a test's fake sleep (recover-fixture.mjs) returns
+    # The real sleep, never PATH's: a test's fake sleep (test-support/recover-fixture.mjs) returns
     # at once and logs each call.
     /bin/sleep "$secs" &
     s=$!
@@ -208,8 +208,8 @@ here=$PWD
 if [[ -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$here" rev-parse --git-dir > /dev/null 2>&1; then
   cd "$RISA_MAIN" > /dev/null || exit 2
 fi
-# shellcheck source=lib.sh
-source "$bin/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$bin/shared/lib.sh"
 # Every stop before claude names its reason in the trace too (RISA-2311): a start in a
 # tab that then closes leaves it in the log. Lines from before the log is known are
 # written there once it is (below).

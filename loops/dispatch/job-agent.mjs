@@ -677,7 +677,7 @@ export function stopHook(input, env = process.env, now = Date.now()) {
   return file;
 }
 
-/** Whether this module is the script node runs (through any symlink), as is-main.mjs reads it. */
+/** Whether this module is the script node runs (through any symlink), as shared/is-main.mjs reads it. */
 const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));

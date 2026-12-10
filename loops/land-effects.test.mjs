@@ -1,7 +1,7 @@
 // landing/land.sh's effects past the merge: the main checkout's registry marked from a
 // worktree, the landing notice, the main checkout's install, the run log, a hotfix
 // without --pr or --local, the PR opened when none is, and the .risa-types relink.
-// The throwaway repo is land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
+// The throwaway repo is test-support/land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
 // in land.test.mjs; split so Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
 import {
@@ -18,10 +18,10 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { sampleFoldersConfig } from "./config-fixture.mjs";
-import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { sampleFoldersConfig } from "./test-support/config-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { writeRecord } from "./sessions/sessions.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 // The notice board's directory, which landing/land.sh reads from the environment.
@@ -282,7 +282,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
         "bash",
         [
           "-c",
-          'source loops/lib.sh && main_install "$@" || echo "why=$install_why"',
+          'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
           "_",
           sha,
           "pnpm-lock.yaml",

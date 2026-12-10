@@ -1,7 +1,7 @@
 // pr.sh: it pushes the branch and opens its PR into dev, or updates the open
 // one, titled with the landing subject and listing the backlog items; it
 // refuses a plan/ branch and a branch dev has moved past. The throwaway repo is
-// land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
+// test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
 // logs what pr.sh asks of it; no GitHub.
 import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty), its head prd/throwaway-x's tip and
@@ -327,7 +327,7 @@ describe("pr.sh", () => {
 // backlog_run (lib.sh), pr.sh's and ready.sh's backlog call: the config `risa backlog`
 // takes (backlog-config.sh, shared with bin/risa), not the worktree's own risa.json.
 describe("backlog_run", () => {
-  const LIB = fileURLToPath(new URL("../lib.sh", import.meta.url));
+  const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
   const FIXTURE = fileURLToPath(new URL("../fixture-project", import.meta.url));
   const backlog = (title) =>
     `# Backlog\n\n## PRDs\n\n## Items\n\n### B-1 · bug · ${title}\n\n- status: ready\n- prd: x\n- owner:\n- commit:\n`;

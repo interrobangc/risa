@@ -8,12 +8,12 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -28,7 +28,7 @@ const SCRIPTS = {
     "machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "4d2a6c1e-8b3f-4e7a-9c5d-2f1e0a9b8c7d";
 const STARTED = "2026-11-30T09:00:00.000Z";

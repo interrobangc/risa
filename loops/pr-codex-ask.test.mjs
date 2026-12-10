@@ -1,14 +1,14 @@
 // landing/pr.sh's Codex ask: a hotfix's PR and a fix topic's (a `standing` row) get one
 // "@codex review" comment per run unless the head's verdict carries (RISA-2270);
 // a topic's PR gets none, its code review gating it; a failed ask warns and the
-// URL still prints. The throwaway repo is land-fixture.mjs's, with a `gh` that
+// URL still prints. The throwaway repo is test-support/land-fixture.mjs's, with a `gh` that
 // logs each call; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 // Each call's first two words and its fifth (a comment's PR) go to $GH_LOG; with $COMMENT_FAILS a comment fails.

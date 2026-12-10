@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
 import { loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const IDENTITY = {

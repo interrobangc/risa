@@ -34,7 +34,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { pinIn, pinInText, pinnedConfig } from "./landing/pin.mjs";
 
 /** The link's name in the project root. */

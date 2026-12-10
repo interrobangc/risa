@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { routes } from "./routes.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout

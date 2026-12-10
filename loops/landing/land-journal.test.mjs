@@ -3,7 +3,7 @@
 // itself, killed after each step and resumed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { decide, listRecords, LOCAL_STEPS, PR_STEPS, readRecord, recordStep } from "./land-journal.mjs";

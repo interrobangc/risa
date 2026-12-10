@@ -13,10 +13,10 @@ import { fileURLToPath } from "node:url";
 
 import { beforeEach } from "vitest";
 
-import { parseQuarantine } from "../ci/ci-lists.mjs";
-import { backlogIds, loadConfig } from "./config.mjs";
+import { parseQuarantine } from "../../ci/ci-lists.mjs";
+import { backlogIds, loadConfig } from "../config.mjs";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A listed test's key: its file and full name, tab-separated (neither holds a tab). */
 const key = (/** @type {string} */ file, /** @type {string} */ name) => `${file}\t${name}`;

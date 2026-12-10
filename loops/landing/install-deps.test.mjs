@@ -19,8 +19,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { install, installDeps, peersCommand } from "./install.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const COMMAND =
   "npm install --prefix loops --no-save --no-package-lock --ignore-scripts --no-audit --no-fund db-client@1.0.0";

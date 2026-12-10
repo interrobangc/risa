@@ -15,11 +15,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
   agentPrompt,
   CLEAN_END_WAIT,
@@ -34,7 +34,7 @@ import {
   OUTSIDE_NAME_MAX,
 } from "./job-agent.mjs";
 import { readRecords } from "./job.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -52,7 +52,7 @@ const SCRIPTS = {
     "loops/message-pickup.mjs",
   ],
   extra: [
-    "lib.sh",
+    "shared/lib.sh",
     "sessions/session.sh",
     "sessions/open-session.sh",
     "sessions/end-session.sh",

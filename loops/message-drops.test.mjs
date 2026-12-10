@@ -2,13 +2,13 @@
 // sender. The hub's pickup (loops/message-pickup.mjs) on one in-memory PGlite hub, its rows
 // signed by keys made here; the outbox's 7-day expiry (loops/outbox.mjs drain) with the hub
 // down; and messages.mjs dropNotice itself. The projects (sample, other), machines (alpha,
-// beta) and session names are fictional; temp dirs come from loops/test-temp.mjs.
+// beta) and session names are fictional; temp dirs come from loops/test-support/test-temp.mjs.
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
@@ -16,7 +16,7 @@ import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SESSION_KEEP_MS, pickup } from "./message-pickup.mjs";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
 import { KEEP_MS, drain, entries, put } from "./outbox.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const quiet = () => {};
 /** @type {any} */ let db;

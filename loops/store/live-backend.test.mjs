@@ -27,7 +27,7 @@ import {
   parseMarker,
   saveClaims,
 } from "./live-backend.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

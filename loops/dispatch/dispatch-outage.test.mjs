@@ -28,9 +28,9 @@ import {
 import { connect, migrate } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { ROOT } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 
 // Nothing listens on port 1.

@@ -14,7 +14,7 @@ import { cacheNote, claimsListed } from "./fleet.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { CLAIMS_CACHE, MARKER_FILE, cacheDir, markerText } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

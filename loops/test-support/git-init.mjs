@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const OLD_GIT = new URL("./test-support/old-git.sh", import.meta.url).pathname;
+const OLD_GIT = new URL("./old-git.sh", import.meta.url).pathname;
 
 /**
  * Runs `git init ARGS` (spawnSync's OPTIONS) and returns its result; throws, naming

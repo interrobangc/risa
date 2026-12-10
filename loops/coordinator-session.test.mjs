@@ -19,12 +19,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -33,13 +33,13 @@ const SCRIPT_ROOTS = [
   "loops/config.mjs",
   "loops/sessions/sessions.mjs",
   "loops/host.mjs",
-  "loops/is-main.mjs",
+  "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
   "loops/flavor.mjs",
   "loops/sessions/session-names.mjs",
   "loops/machine.mjs",
 ];
-const SCRIPT_EXTRA = ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
+const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"

@@ -2,7 +2,7 @@
 // fixture logs (old flake and check lines included), malformed lines counted and
 // skipped, and --since; the landing refusals by cause, with the permission denials
 // landing/land-denials.mjs reads from fictional transcripts, and landing/land.sh's cause on a fixture
-// landing (land-fixture.mjs); a logged other read by its why (landing/refusal-cause.mjs). The
+// landing (test-support/land-fixture.mjs); a logged other read by its why (landing/refusal-cause.mjs). The
 // CLI reads only the temp files it's given.
 import { spawnSync } from "node:child_process";
 import {
@@ -19,7 +19,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { projectFolder } from "./host.mjs";
 import { landDenials, projectFolders, readDenials } from "./landing/land-denials.mjs";
-import { branch as landBranch, commit, git, root, repo, useLandRepo } from "./land-fixture.mjs";
+import { branch as landBranch, commit, git, root, repo, useLandRepo } from "./test-support/land-fixture.mjs";
 import {
   branchKind,
   checkName,
@@ -30,8 +30,8 @@ import {
   usualTime,
 } from "./metrics.mjs";
 import { causeOfWhy } from "./landing/refusal-cause.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 // landing/land.sh's refusal whys (fictional branches, PRs and SHAs), by the cause each names.
 const WHY_CAUSES = {

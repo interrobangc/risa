@@ -25,7 +25,7 @@ import {
 } from "./fleet-claims.mjs";
 import { machineFileFor, machineText } from "./fleet-machine.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);

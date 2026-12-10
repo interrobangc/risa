@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-trim.ts";
 import { loadConfig } from "../config.mjs";
-import { sampleFoldersConfig } from "../config-fixture.mjs";
+import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;

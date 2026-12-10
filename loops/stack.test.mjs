@@ -19,11 +19,16 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG, fixtureTierData, STUB_HOOK_COPY, stubHookConfig } from "./config-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import {
+  FIXTURE_CONFIG,
+  fixtureTierData,
+  STUB_HOOK_COPY,
+  stubHookConfig,
+} from "./test-support/config-fixture.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { stackDownAtHandoff } from "./sessions/handoff-stack.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The environment without the project's own variables (its NAME_ prefix): a run
@@ -139,7 +144,7 @@ echo "$?" > "$STUB_STATE/code"
       "slice-fields.mjs",
       "config.mjs",
       "landing/run-log.mjs",
-      "is-main.mjs",
+      "shared/is-main.mjs",
       "sessions/sessions.mjs",
       "host.mjs",
       "cost.mjs",

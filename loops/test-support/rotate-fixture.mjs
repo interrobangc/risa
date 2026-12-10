@@ -22,10 +22,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { namesOf } from "./flavor.mjs";
+import { loadConfig } from "../config.mjs";
+import { namesOf } from "../flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { displayName } from "./sessions/session-names.mjs";
+import { displayName } from "../sessions/session-names.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-temp.mjs";
@@ -37,7 +37,7 @@ export const ADMIRALS = namesOf("backlog");
 export const shown = (name, kind, remote) =>
   displayName({ name, kind, remote, project: loadConfig().config.name });
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 

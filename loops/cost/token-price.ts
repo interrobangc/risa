@@ -20,7 +20,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeProjects } from "../host.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** One model's prices: US dollars per million tokens, by kind. */
 export type Price = { input: number; output: number; write5m: number; write1h: number; read: number };

@@ -15,12 +15,12 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { coordinatorLive, formatNotes, lastResume } from "./coordinator.mjs";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS, notesSchema } from "../store/hub-ops.mjs";
 import { hubCall } from "../store/hub.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./coordinator.mjs", import.meta.url));
 const MESSAGE_CLI = fileURLToPath(new URL("../message.mjs", import.meta.url));

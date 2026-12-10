@@ -15,8 +15,8 @@
 #
 # Exits 0 when the branch can land, 1 when something still blocks it.
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/../lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/../shared/lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 

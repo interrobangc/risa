@@ -8,7 +8,7 @@
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines to a log. Each
 // case runs through both doors, bin/risa and `bash loops/prd.sh`, which must give the same, and
-// checks what it did, as data (arms-record.ts's startsIn): the exit code, the programs started and
+// checks what it did, as data (test-support/arms-record.ts's startsIn): the exit code, the programs started and
 // the helpers run (each its file, folder, arguments and the variables the case is about), the
 // Node put first on PATH, the hook's own lines (its stdin) and the session command printed. Temp
 // paths read <root>, a commit <sha>. No output is compared as text.
@@ -27,10 +27,10 @@ import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { launches, startsIn } from "./arms-record.ts";
+import { launches, startsIn } from "./test-support/arms-record.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -135,7 +135,7 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
     roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
@@ -206,8 +206,8 @@ function project(/** @type {{ config?: (c: any) => void }} */ opts = {}) {
  * @property {{ signal: NodeJS.Signals, frames: number }} [stop] read FRAMES time lines, then signal the group
  * @property {boolean} [stderrSet] the stderr holds the bash's own file and line: only "not empty" is kept
  */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
-/** @typedef {import("./arms-record.ts").Start} Start */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Start} Start */
 /**
  * What a case does: its exit code; the programs it started (stdout) and the helpers it ran (the
  * log), each [file from the tool, folder from <root>, ...arguments], a trailing object the

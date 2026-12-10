@@ -42,7 +42,7 @@ import {
   withAskLock,
 } from "./asks.mjs";
 import { toolCmd } from "./config.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ASKS = new URL("./asks.mjs", import.meta.url).href;
 let dir;

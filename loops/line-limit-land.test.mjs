@@ -1,14 +1,14 @@
 // RISA-2326: `risa land`'s splits step files one `Split <path>` chore per code file a
 // prd/ or hotfix/ landing's merge pushed past the line limit, once (an open item naming
 // the split skips it), only in a repo with a lines:check script; a backlog that can't
-// file never fails the landing. The throwaway repo is land-fixture.mjs's; the stub
+// file never fails the landing. The throwaway repo is test-support/land-fixture.mjs's; the stub
 // backlog logs each add and lists them back as open items.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { GH_CI, commit, config, git, repo, root, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { GH_CI, commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 

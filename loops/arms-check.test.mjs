@@ -1,19 +1,30 @@
 // What check starts and does (ddd-command-router-1-3-2 slice 1, US 7), each case through both
 // doors (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp
-// project, stubs and markers are arms-record.ts's. Each case checks what it did, as data: the exit
+// project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; the helpers it ran and where (the plan checker, the check hook's --steps and --files, the
 // budget, the times summary), each with its arguments; the lease it started (the check's mode,
 // reason, base and tooling files) with the variables the check hands on; and the record file it
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
 // with CDPATH unset and PATH as given. No output is compared as text.
+// Tests ./arms-checkout.ts through bin/risa and ./prd.sh
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PRD, SAMPLE, TRUNK, git, gitDir, installed, local, nvmrc, runs } from "./arms-record.ts";
+import {
+  PRD,
+  SAMPLE,
+  TRUNK,
+  git,
+  gitDir,
+  installed,
+  local,
+  nvmrc,
+  runs,
+} from "./test-support/arms-record.ts";
 
-/** @typedef {import("./arms-record.ts").Project} Project */
-/** @typedef {import("./arms-record.ts").Case} Case */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Project} Project */
+/** @typedef {import("./test-support/arms-record.ts").Case} Case */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
 /**
  * A check that reached its plan: MODE (full, quick, slice), BASE its marker, WHY, in worktree WT
  * (t or t-1), the plan run from FROM (default: the worktree); TOOLING the tooling's test files
@@ -319,7 +330,7 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
   const at = `${c.name}: `;
   const tool = c.tool ? "<root>/home/.risa/releases/v9.9.9/" : "<root>/repo/";
   /** A start as [file, folder, ...args], the tool's paths from it, the others from <root>. */
-  const flat = (/** @type {import("./arms-record.ts").Start} */ s) =>
+  const flat = (/** @type {import("./test-support/arms-record.ts").Start} */ s) =>
     [s.file, s.pwd, ...s.args].map((a) => a.replaceAll(`${tool}loops/`, "loops/").replaceAll("<root>/", ""));
   expect(seen.code, `${at}exit code (stderr: ${seen.err})`).toBe(w.code);
   // The times summary prints its log, so its start shows on stdout too.

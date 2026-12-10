@@ -1,5 +1,5 @@
 // The landing check (loops/landing/land-fence.ts): check() with an injected hub, store and config, and
-// land.sh on the land fixture's throwaway repo (land-fixture.mjs) with a `pglite:` hub and a
+// land.sh on the land fixture's throwaway repo (test-support/land-fixture.mjs) with a `pglite:` hub and a
 // temp inbox store whose marker lists `claims`. Projects and machines are fictional
 // (fixture, galley, pantry).
 import { spawnSync } from "node:child_process";
@@ -17,14 +17,24 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { check, run } from "./land-fence.ts";
-import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  config,
+  landWith,
+  branch,
+  GH_CI,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({

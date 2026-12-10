@@ -21,8 +21,8 @@ import {
   setRank,
 } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("fleet-prompt-"));
 afterAll(() => removeTemp(root));

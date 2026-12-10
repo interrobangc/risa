@@ -16,10 +16,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -29,14 +29,14 @@ const LOOPS_COPY = {
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
+    "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 const STUB = `#!/usr/bin/env node

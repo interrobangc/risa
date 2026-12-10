@@ -11,8 +11,8 @@ import { flavorLine } from "./flavor.mjs";
 import { writeRecord } from "./dispatch/job.mjs";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("prompt-watches-"));
 afterAll(() => removeTemp(root));

@@ -18,13 +18,13 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { backlogIds, loadConfig } from "../config.mjs";
-import { FIXTURE_CONFIG, stubHookConfig } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
 import { starterProblem } from "./ship-starter.ts";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RULE = /`--by user`.*`--by coordinator --for <id>`/;
@@ -238,7 +238,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     runGroup("bash", args, { cwd: main, encoding: "utf8", env });
   const hotfix = (/** @type {string[]} */ ...args) => bash(join(main, "loops/prd.sh"), "hotfix", ...args);
   const subject = (/** @type {string} */ branch) =>
-    bash("-c", 'source "$1/loops/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
+    bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
     execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], { cwd: main, encoding: "utf8", env });
   const items = () => JSON.parse(backlog("list", "--all", "--json"));
@@ -265,7 +265,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       git("config", k, v);
     copyLoops(main, {
       roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     const stubs = {

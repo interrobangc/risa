@@ -23,7 +23,7 @@
 //                              unlike its record's remote (RISA_SESSIONS_DIR)
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import {
   DEFAULT_FLAVOR,
   FLAVORS,

@@ -6,10 +6,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -59,7 +59,7 @@ const repoAt = (/** @type {string} */ dir) => {
   // and the loops/ modules the backlog command imports (context-map.mjs, RISA-1908).
   copyLoops(dir, {
     roots: ["loops/landing/pin.mjs", "backlog/backlog.mjs"],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [...readdirSync(HERE).filter((f) => f.endsWith(".sh")), "shared/lib.sh"],
     shell: false,
   });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {

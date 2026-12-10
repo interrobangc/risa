@@ -1,7 +1,7 @@
 // lint-rules.mjs: Risa's local ESLint plugin, three rules over test files
 // (eslint.config.mjs turns them on for *.test.mjs).
 //   risa/run-group: a test starts child processes through runGroup or
-//     spawnGroup (loops/test-temp.mjs), so nothing outlives a killed test; an
+//     spawnGroup (loops/test-support/test-temp.mjs), so nothing outlives a killed test; an
 //     import or require of node:child_process is flagged.
 //   risa/fixture-copy: a test copies loops/ and backlog/ through copyLoops,
 //     copyLoopsFolders or copyBacklog, never a list of its own; a copyFileSync,
@@ -13,7 +13,7 @@
 //     the test sits in loops/ or backlog/ and the path doesn't climb out with ".."
 //     or enter sample-project/ or fixture-project/ (test data, not code).
 //   risa/fixed-timeout: a test's time limit scales with the machine's load
-//     (scaledWait, BASE in loops/test-limits.mjs), never a fixed clock: a number
+//     (scaledWait, BASE in loops/test-support/test-limits.mjs), never a fixed clock: a number
 //     (or arithmetic of numbers only) as the timeout of it/test/describe (third
 //     argument, or `timeout` in an options object, directly or through a
 //     const) or a before*/after* hook
@@ -223,7 +223,7 @@ const runGroup = {
     type: "problem",
     docs: { description: "start a test's child processes through runGroup or spawnGroup" },
     messages: {
-      runGroup: "start child processes through runGroup or spawnGroup (loops/test-temp.mjs)",
+      runGroup: "start child processes through runGroup or spawnGroup (loops/test-support/test-temp.mjs)",
     },
     schema: [],
   },
@@ -338,7 +338,8 @@ const fixedTimeout = {
     type: "problem",
     docs: { description: "scale a test's time limit with the load, never a fixed clock" },
     messages: {
-      fixedTimeout: "a fixed time limit: scale it with scaledWait (loops/test-limits.mjs), from BASE",
+      fixedTimeout:
+        "a fixed time limit: scale it with scaledWait (loops/test-support/test-limits.mjs), from BASE",
     },
     schema: [],
   },
@@ -539,7 +540,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/install-deps.test.mjs",
     "loops/landing/install-steps.test.mjs",
     "loops/landing/install.test.mjs",
-    "loops/is-main.test.mjs",
+    "loops/shared/is-main.test.mjs",
     "loops/dispatch/job-agent.test.mjs",
     "loops/dispatch/job-then.test.mjs",
     "loops/dispatch/job-tick.test.mjs",
@@ -665,9 +666,9 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/tag-proposal.test.mjs",
     "loops/tender-prompt.test.mjs",
     "loops/tender-session.test.mjs",
-    "loops/test-global-setup.test.mjs",
-    "loops/test-limits.test.mjs",
-    "loops/test-temp.test.mjs",
+    "loops/test-support/test-global-setup.test.mjs",
+    "loops/test-support/test-limits.test.mjs",
+    "loops/test-support/test-temp.test.mjs",
     "loops/tidy-asks.test.mjs",
     "loops/tidy-cli.test.mjs",
     "loops/tidy-jobs.test.mjs",
@@ -813,7 +814,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/status-extra.test.mjs",
     "loops/store/db-drill.test.mjs",
     "loops/store/db-rotate.test.mjs",
-    "loops/test-temp.test.mjs",
+    "loops/test-support/test-temp.test.mjs",
     "loops/tidy-asks.test.mjs",
     "release/ship-install.test.mjs",
     "release/ship-smoke.test.mjs",

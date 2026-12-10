@@ -17,11 +17,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

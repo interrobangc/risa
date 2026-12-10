@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice } from "./notices.mjs";
-import { root, repo, config, git, commit, usePreparedLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, usePreparedLandRepo } from "./test-support/land-fixture.mjs";
 import {
   TEST,
   failing,
@@ -18,8 +18,8 @@ import {
   gateTip,
   prepareGateRepo,
 } from "./test-support/land-gate-fixture.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { spawnGroup } from "./test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { spawnGroup } from "./test-support/test-temp.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 

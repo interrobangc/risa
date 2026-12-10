@@ -16,13 +16,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -33,13 +33,13 @@ const LOOPS_COPY = {
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
+    "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
-  extra: ["lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.

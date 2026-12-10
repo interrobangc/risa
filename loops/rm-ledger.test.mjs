@@ -22,12 +22,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));

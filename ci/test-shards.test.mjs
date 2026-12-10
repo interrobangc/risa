@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { testTempDir } from "../loops/test-temp.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { TimedSequencer, assignShards, readSeconds } from "./test-shards.mjs";
 
 /** Fictional seconds: one slow file, a few middling ones and many quick ones. */

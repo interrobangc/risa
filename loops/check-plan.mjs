@@ -85,7 +85,7 @@ import {
   sliceRows,
   sliceSections,
 } from "./slice-fields.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,
@@ -103,7 +103,7 @@ import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 const CORE_TOOLING = ["loops", "backlog"];
 
 /** What the browser harness test (the core's browser.test.mjs, the gate's) exercises of the core. */
-const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/lib.sh", "loops/lease.sh"];
+const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/shared/lib.sh", "loops/lease.sh"];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
@@ -498,16 +498,19 @@ export const GUARD_TESTS = [
   // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
   // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
   {
-    test: "loops/is-main-guards.test.mjs",
+    test: "loops/shared/is-main-guards.test.mjs",
     reads: /^(loops|ci|backlog|release)\/([^/]+\/)?[^/]+(?<!\.test|\.d)\.(mjs|ts)$/,
   },
   // The core's CI modules name no backlog id.
   { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
   // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs): any .mjs or .ts
   // file under loops/ or ci/, or one in backlog/.
-  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/ },
+  {
+    test: "loops/test-support/test-backlog-files.test.mjs",
+    reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/,
+  },
   // Every loops/ test file's loopsCopyFilter goes with copyLoopsFolders: it lists the test files (RISA-1997).
-  { test: "loops/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
+  { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/doc-sections.test.mjs",
@@ -652,7 +655,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The repo paths of the fixture modules (FIXTURE) TEST imports by a relative path
- * (`./recover-fixture.mjs`): its helpers.
+ * (`./test-support/recover-fixture.mjs`): its helpers.
  * @param {{ file: string, text: string }} test
  * @returns {string[]}
  */
@@ -673,7 +676,8 @@ const FIXTURE = /-fixture\.[cm]?[jt]s$/;
 /**
  * Whether a helper module runs SCRIPT for the tests importing it (RISA-1404): its text
  * runs it as a test's would (runsScript), or it copies its own folder whole into a
- * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync), the script's folder, and
+ * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync; HERE its own folder, or its
+ * parent when set from ".."), the script's folder, and
  * names the script: a fixture that copies every file can't name the ones it drives but
  * by its text (`recover-fixture.mjs` runs prd.sh recover, which runs session.sh).
  * @param {{ file: string, text: string }} helper
@@ -681,7 +685,9 @@ const FIXTURE = /-fixture\.[cm]?[jt]s$/;
  */
 export function helperRuns(helper, script) {
   if (textRuns(helper.text, script, true)) return true;
-  if (dirname(helper.file) !== dirname(script)) return false;
+  const up = /\bHERE\s*=\s*new URL\(\s*"\.\."/.test(helper.text);
+  const here = up ? dirname(dirname(helper.file)) : dirname(helper.file);
+  if (here !== dirname(script)) return false;
   if (!/\breaddirSync\(\s*HERE\s*\)/.test(helper.text) || !/\b(copyFileSync|cpSync)\(/.test(helper.text))
     return false;
   const base = basename(script);
@@ -732,7 +738,7 @@ const DATA_CALL = /^(expect|each|to[A-Z]\w*|describe|it|test)$/;
 /**
  * Whether a test runs SCRIPT (RISA-1440), not just mentions it: its file is named for the
  * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/landing/land.sh), or its text
- * sources it (`source loops/lib.sh`), or has a string ending in its path (`"lib.sh"`,
+ * sources it (`source loops/shared/lib.sh`), or has a string ending in its path (`"shared/lib.sh"`,
  * `"./prd.sh"`, `"bin/risa"`) as an argument of a spawn, exec, join, URL, run or copy
  * call, or among a fixture's file list (an array of two or more file names, not inside an
  * `expect` or `it.each`, however deep). A mention in a comment, a test title or a command line held as

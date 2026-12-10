@@ -22,8 +22,8 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo as makeSampleRepo, sampleData } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // The sample repo, with the backlog/ modules (and their loops/ ones) that
 // check-plan-format.mjs, which the hook runs before any step, imports: found from
@@ -1102,7 +1102,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     'export * from "./importer-tests.real.mjs";',
     'import { spawnSync } from "node:child_process";',
     'import { readFileSync } from "node:fs";',
-    'import { isMain } from "./is-main.mjs";',
+    'import { isMain } from "./shared/is-main.mjs";',
     "if (isMain(import.meta.url)) {",
     "  const args = process.argv.slice(2);",
     "  const fail = process.env.STUB_FAIL;",

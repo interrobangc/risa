@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
@@ -15,7 +15,7 @@ import { LEASE_MS } from "./land-queue.ts";
 import { main } from "./land-queue-cli.ts";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
 const SPEED = 100;

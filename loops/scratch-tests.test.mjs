@@ -5,7 +5,7 @@
 import { matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CONFIG = new URL("../vitest.config.mjs", import.meta.url).href;

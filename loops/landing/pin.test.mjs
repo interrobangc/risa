@@ -5,10 +5,10 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { startLines } from "../dispatch.mjs";
 import { pinWarning, pinWarningAt, runningRelease } from "./pin.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const WARNING = "risa version: this project pins v0.1.8 (risaVersion) but release v0.2.0 is running";
 

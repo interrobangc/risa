@@ -12,6 +12,7 @@
 // merely stalled past 10 s; a guard whose taker still runs stands (RISA-1286).
 // On CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't exclusive, and two
 // callers at once both took a free lock; it is made with _mkdir_excl (RISA-1593).
+// Tests ./shared/lib.sh
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -27,9 +28,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import "./test-support/config-fixture.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;
@@ -39,7 +40,7 @@ beforeEach(() => {
   repo = join(root, "repo");
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   cpSync(HERE, join(repo, "loops"), { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });
-  const name = execFileSync("bash", ["-c", "source loops/lib.sh && echo $project_name"], {
+  const name = execFileSync("bash", ["-c", "source loops/shared/lib.sh && echo $project_name"], {
     cwd: repo,
     encoding: "utf8",
   }).trim();
@@ -86,7 +87,7 @@ const waiter = (
 ) =>
   new Promise((resolve) => {
     const every = (kind) => all.map((w) => `[[ -e $B/${kind}-${w} ]]`).join(" && ");
-    const script = `source loops/lib.sh
+    const script = `source loops/shared/lib.sh
 _backlog_lock_seen_stale() {
   touch "$B/seen-$ID"
   until ${every("seen")}; do sleep 0.05; done

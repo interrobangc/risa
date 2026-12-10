@@ -24,16 +24,18 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME } from "./config.mjs";
+import { CONFIG_NAME } from "../config.mjs";
 
 /** The config the throwaway repos use: the fixture project's, never the checkout's. */
-export const FIXTURE_CONFIG = fileURLToPath(new URL(`./fixture-project/${CONFIG_NAME}`, import.meta.url));
+export const FIXTURE_CONFIG = fileURLToPath(new URL(`../fixture-project/${CONFIG_NAME}`, import.meta.url));
 
 /** The sample project's stub for every stack hook. */
-export const STUB_HOOK = fileURLToPath(new URL("./sample-project/tools/stack-hook.sh", import.meta.url));
+export const STUB_HOOK = fileURLToPath(new URL("../sample-project/tools/stack-hook.sh", import.meta.url));
 
 /** The sample project's browser hook: a plain runner with no browser behind it. */
-export const BROWSER_HOOK = fileURLToPath(new URL("./sample-project/tools/browser-hook.sh", import.meta.url));
+export const BROWSER_HOOK = fileURLToPath(
+  new URL("../sample-project/tools/browser-hook.sh", import.meta.url),
+);
 
 const STUB_VERBS = {
   stackUp: "stack up",

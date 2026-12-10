@@ -41,9 +41,9 @@ import {
 } from "./drain-core.mjs";
 import { resumeDecision } from "./resume-decision.ts";
 import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
-import { stubHookConfig } from "../config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");

@@ -18,7 +18,7 @@ import { createAsk } from "../asks.mjs";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.mjs";
 import { KEEP_OPTIONS } from "./keep-alive.mjs";
-import { spawnGroup } from "../test-temp.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { mailboxDir } from "../messages.mjs";
 import {
   root,

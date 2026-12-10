@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import * as fmt from "../../backlog/format.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { PHASES, nextPhases, noticeText, previousTag, recordPhase, reportText } from "./ship.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-28T10:00:00.000Z";
 // The ids carry the fixture config's prefix: format.mjs parses with it.

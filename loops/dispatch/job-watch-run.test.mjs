@@ -12,7 +12,7 @@ import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../messages.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 

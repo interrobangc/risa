@@ -15,7 +15,7 @@ import { markerText } from "./live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { tenderFacts } from "../state-tender.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SECRET = "sea-salt-secret";
 const HUB_HOST = "100.101.102.103";
