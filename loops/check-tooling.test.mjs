@@ -10,7 +10,6 @@ import {
   diffHunks,
   diffTests,
   helpCommands,
-  prdChange,
   repoDiffTests,
   toolingStep,
   usageChange,
@@ -204,31 +203,8 @@ describe("toolingStep with --ran (RISA-1369)", () => {
 });
 
 // RISA-1515: after a Check field that is a command, the tooling step runs only the
-// tests the slice's diff reaches (diffTests), not the whole tooling suite. A fictional
-// prd.sh, its help in `cat <<USAGE` and its dispatch's case arms (RISA-1570), and a
-// handful of test files.
-const PRD = (extra = "", arms = "") => `#!/usr/bin/env bash
-usage() {
-  cat <<USAGE
-\${prd_cmd} <command>
-    status                    every worktree
-    db dump                   pg_dump the hub
-                              the newest 7 kept${extra}
-    widget make <name>        a widget
-USAGE
-}
-case "$1" in help) usage ;; esac
-shared() { echo "the shared part"; }
-case $cmd in
-  status | ls) exec "$bin/ls.sh" "$@" ;;
-  stack) exec "$bin/stack.sh" "$@" ;;
-  queue)
-    exec node "$bin/queue.mjs" "$@"
-    ;;${arms}
-  help | -h | --help) usage ;;
-  *) usage >&2; exit 1 ;;
-esac
-`;
+// tests the slice's diff reaches (diffTests), not the whole tooling suite. A handful of
+// test files, some starting commands by the front door (loops/cli.ts).
 const READER = `
     db reader [--rotate]      the read-only role
                               its URL, never the terminal`;
@@ -236,10 +212,16 @@ const READER = `
 const TESTS = [
   {
     file: "loops/prd-help.test.mjs",
-    text: `spawnSync("bash", [PRD_SH, "help"]);\nconst PRD_SH = new URL("./prd.sh", import.meta.url).pathname;`,
+    text: `spawnSync(process.execPath, [FRONT, "help"]);\nconst FRONT = new URL("./cli.ts", import.meta.url).pathname;`,
   },
-  { file: "loops/stack.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);` },
-  { file: "loops/queue.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "queue", "t"]);` },
+  {
+    file: "loops/stack.test.mjs",
+    text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);`,
+  },
+  {
+    file: "loops/queue.test.mjs",
+    text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "queue", "t"]);`,
+  },
   { file: "loops/db-reader.test.mjs", text: `run(["db", "reader", "--dry-run"]);` },
   {
     file: "loops/hub-read.test.mjs",
@@ -267,80 +249,32 @@ const hunksOf = (before, after) => {
 };
 
 describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () => {
-  it("reads help lines alone in prd.sh as the commands they belong to, and any other change as none", () => {
-    expect(helpCommands(PRD(), PRD(READER), hunksOf(PRD(), PRD(READER)))).toEqual(["db reader"]);
-    const kept = PRD().replace("newest 7", "newest 8").replace("every worktree", "each worktree");
-    expect(helpCommands(PRD(), kept, hunksOf(PRD(), kept))).toEqual(["db dump", "status"]);
-    const code = PRD().replace("help) usage ;;", "help|-h) usage ;;");
-    expect(helpCommands(PRD(), code, hunksOf(PRD(), code))).toBeNull();
+  it("reads help lines alone in the help-text module as the commands they belong to, and any other change as none", () => {
+    expect(helpCommands(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)))).toEqual(["db reader"]);
+    const kept = USAGE().replace("newest 7", "newest 8").replace("every worktree", "each worktree");
+    expect(helpCommands(USAGE(), kept, hunksOf(USAGE(), kept))).toEqual(["db dump", "status"]);
+    const code = USAGE("", "\n  // one line a command");
+    expect(helpCommands(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
   });
 
-  it("selects for docs, CHANGELOG.md and prd.sh's help lines only the tests reading its help or naming those commands", () => {
-    const help = helpCommands(PRD(), PRD(READER), hunksOf(PRD(), PRD(READER)));
-    const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/prd.sh"], TESTS, {
-      prd: { help, cases: [] },
+  it("selects for docs, CHANGELOG.md and the help-text module's help lines only the tests reading its help or naming those commands", () => {
+    const help = helpCommands(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)));
+    const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/usage.ts"], TESTS, {
+      usage: { help },
       guards: GUARDS,
     });
     expect(r).toEqual({ mode: "narrow", tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs"] });
   });
 
-  it("selects every test running prd.sh for a change outside its help, not the whole suite", () => {
-    const r = diffTests(["loops/prd.sh"], TESTS, { prd: null, guards: GUARDS });
+  it("selects every test starting a command for the help-text module changed outside its text, not the whole suite", () => {
+    const r = diffTests(["loops/usage.ts"], TESTS, { usage: null, guards: GUARDS });
     expect(r).toEqual({
       mode: "narrow",
       tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
     });
   });
 
-  it("reads prd.sh's changed case arms as their commands, and a change outside any arm as none (RISA-1570)", () => {
-    const body = PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
-    expect(prdChange(PRD(), body, hunksOf(PRD(), body))).toEqual({ help: null, cases: ["queue"] });
-    const label = PRD().replace("status | ls)", "status | ls | st)");
-    expect(prdChange(PRD(), label, hunksOf(PRD(), label))).toEqual({
-      help: null,
-      cases: ["ls", "st", "status"],
-    });
-    const added = PRD(READER, '\n  db) exec node "$bin/db.mjs" "$@" ;;');
-    expect(prdChange(PRD(), added, hunksOf(PRD(), added))).toEqual({ help: ["db reader"], cases: ["db"] });
-    const helps = PRD().replace("help | -h | --help) usage ;;", "help | -h | --help) usage; exit 0 ;;");
-    expect(prdChange(PRD(), helps, hunksOf(PRD(), helps))).toEqual({ help: null, cases: ["help"] });
-    for (const outside of [
-      PRD().replace("the shared part", "the common part"),
-      PRD().replace("*) usage >&2; exit 1 ;;", "*) usage >&2; exit 2 ;;"),
-      PRD().replace("case $cmd in", "case $cmd in\n  # the commands"),
-      PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"') +
-        "echo done\n",
-    ])
-      expect(prdChange(PRD(), outside, hunksOf(PRD(), outside))).toBeNull();
-  });
-
-  it("selects for one prd.sh case arm only the tests naming its command; outside any arm, every test running prd.sh (RISA-1570)", () => {
-    const body = PRD().replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
-    const prd = prdChange(PRD(), body, hunksOf(PRD(), body));
-    expect(diffTests(["loops/prd.sh"], TESTS, { prd, guards: GUARDS })).toEqual({
-      mode: "narrow",
-      tests: ["loops/queue.test.mjs"],
-    });
-    const shared = PRD().replace("the shared part", "the common part");
-    expect(
-      diffTests(["loops/prd.sh"], TESTS, {
-        prd: prdChange(PRD(), shared, hunksOf(PRD(), shared)),
-        guards: GUARDS,
-      }),
-    ).toEqual({
-      mode: "narrow",
-      tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
-    });
-    const nobody = PRD().replace("status | ls)", "status | ls | st)");
-    expect(
-      diffTests(["loops/prd.sh"], TESTS, {
-        prd: prdChange(PRD(), nobody, hunksOf(PRD(), nobody)),
-        guards: GUARDS,
-      }).tests,
-    ).toEqual(["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"]);
-  });
-
-  it("selects every test running prd.sh for the route table or its lookup, as for prd.sh changed outside any arm", () => {
+  it("selects every test starting a command by the front door for the route table or its lookup, a fixture spawning loops/cli.ts among them", () => {
     const runs = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
     for (const f of ["loops/routes.ts", "loops/route.ts"]) {
       expect(diffTests([f], TESTS, { guards: GUARDS })).toEqual({ mode: "narrow", tests: runs });
@@ -473,12 +407,12 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
       mkdirSync(join(dir, "loops/shared"));
-      writeFileSync(join(dir, "loops/prd.sh"), PRD());
+      writeFileSync(join(dir, "loops/usage.ts"), USAGE());
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n");
       for (const t of TESTS) writeFileSync(join(dir, t.file), t.text);
       git("add", "-A");
       git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
-      writeFileSync(join(dir, "loops/prd.sh"), PRD(READER));
+      writeFileSync(join(dir, "loops/usage.ts"), USAGE(READER));
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n\nReading the hub.\n");
       writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
       git("add", "-A");
@@ -563,50 +497,37 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     }
   };
 
-  it("selects for one command's lines in the help-text module the tests reading help or naming it, no other prd.sh test", () => {
+  it("selects for one command's lines in the help-text module the tests reading help or naming it, no other command test", () => {
     expect(usageChange(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)))).toEqual({
       help: ["db reader"],
-      cases: [],
     });
-    expect(
-      repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) }),
-    ).toEqual({
+    expect(repoDiff({ "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) })).toEqual({
       mode: "narrow",
       tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs", "loops/shared/is-main-guards.test.mjs"],
     });
   });
 
-  it("selects every test running prd.sh for the help-text module changed outside its text, or loops/cli.ts", () => {
+  it("selects every test starting a command for the help-text module changed outside its text, or loops/cli.ts", () => {
     const code = USAGE("", "\n  // one line a command");
     expect(usageChange(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
-    expect(
-      repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": code }),
-    ).toEqual({ mode: "narrow", tests: GUARDED });
-    expect(repoDiff({ "loops/prd.sh": PRD() }, { "loops/cli.ts": "export {};\n" })).toEqual({
+    expect(repoDiff({ "loops/usage.ts": USAGE() }, { "loops/usage.ts": code })).toEqual({
+      mode: "narrow",
+      tests: GUARDED,
+    });
+    expect(repoDiff({}, { "loops/cli.ts": "export {};\n" })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
     expect(scriptTests(["loops/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
-    expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, null, [], null).tests).toEqual(RUNS);
+    expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, [], null).tests).toEqual(RUNS);
   });
 
-  it("selects every test running prd.sh for the converted commands' module, loops/arms.ts (ddd-command-router-1-3)", () => {
-    expect(repoDiff({ "loops/prd.sh": PRD() }, { "loops/arms.ts": "export {};\n" })).toEqual({
+  it("selects every test starting a command for the converted commands' module, loops/arms.ts (ddd-command-router-1-3)", () => {
+    expect(repoDiff({}, { "loops/arms.ts": "export {};\n" })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
     expect(scriptTests(["loops/arms.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
-  });
-
-  it("reads a prd.sh with no heredoc as no help lines: one changed arm selects its command's tests", () => {
-    const bare = PRD().replace(/usage\(\) \{[\s\S]*?\n\}\n/, 'usage() { node "$bin/usage.ts"; }\n');
-    expect(bare).not.toContain("USAGE");
-    const arm = bare.replace('exec node "$bin/queue.mjs" "$@"', 'exec node "$bin/queue.mjs" --all "$@"');
-    expect(prdChange(bare, arm, hunksOf(bare, arm))).toEqual({ help: null, cases: ["queue"] });
-    expect(repoDiff({ "loops/prd.sh": bare }, { "loops/prd.sh": arm })).toEqual({
-      mode: "narrow",
-      tests: ["loops/queue.test.mjs"],
-    });
   });
 });
 
@@ -654,7 +575,10 @@ describe("capScriptTests: a slice quick check's script tests under its cap (RISA
     { file: "loops/drain-land.test.mjs", text: `spawnSync("bash", [join(here, "land.sh"), "t"]);` },
   ];
   const OTHER = [
-    { file: "loops/stack.test.mjs", text: `spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);` },
+    {
+      file: "loops/stack.test.mjs",
+      text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack"]);`,
+    },
     { file: "loops/drain.test.mjs", text: `import { drain } from "./drain.mjs";` },
   ];
   const PLATFORM = [{ test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ }];

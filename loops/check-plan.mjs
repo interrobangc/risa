@@ -87,14 +87,7 @@ import {
   sliceSections,
 } from "./slice-fields.mjs";
 import { isMain } from "./shared/is-main.mjs";
-import {
-  PRD_SH,
-  ROUTE_FILES,
-  USAGE_TS,
-  namesCommand,
-  repoOptionChanges,
-  repoUsageChange,
-} from "./prd-commands.mjs";
+import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { runningTopics } from "./card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
@@ -565,23 +558,13 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ test: string, reads: RegExp }[]} [guards]
- * @param {import("./prd-commands.mjs").PrdChange | null} [_prd] no longer read: a prd.sh
- *   diff narrows nothing here (RISA-1940); the slot keeps the later arguments' places
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
  * @param {string[]} [help] the changed command files whose options or usage lines changed
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
  */
-export function scriptTests(
-  changed,
-  tests,
-  guards = GUARD_TESTS,
-  _prd = null,
-  helpers = [],
-  usage = null,
-  help = [],
-) {
+export function scriptTests(changed, tests, guards = GUARD_TESTS, helpers = [], usage = null, help = []) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
@@ -697,7 +680,7 @@ export function helperRuns(helper, script) {
  * The scripts a test starts a command by (RISA-1940): the front door, bin/risa that runs
  * it, and loops/prd.sh while it exists.
  */
-export const FRONT_DOOR = ["loops/cli.ts", "bin/risa", PRD_SH];
+export const FRONT_DOOR = ["loops/cli.ts", "bin/risa", "loops/prd.sh"];
 
 /**
  * Whether TEST starts a command by the front door (FRONT_DOOR, RISA-1940): it runs one of
@@ -708,21 +691,18 @@ export const FRONT_DOOR = ["loops/cli.ts", "bin/risa", PRD_SH];
 export const startsCommand = (test) => FRONT_DOOR.some((script) => runsScript(test, script));
 
 /**
- * The command tests a diff reaches when prd-commands.mjs's prdChange or usageChange read the
- * commands it touched (RISA-1515, RISA-1570): for help lines, the tests starting a command
- * (startsCommand) that run help and those naming the commands; for case arms, the tests
- * starting a command that name the arm's commands. None of them: every test starting a command.
+ * The command tests a help-text diff reaches when prd-commands.mjs's usageChange read the
+ * commands it touched (RISA-1515, RISA-1570): the tests starting a command (startsCommand)
+ * that run help and those naming the commands. None of them: every test starting a command.
  * @param {{ file: string, text: string }[]} tests
  * @param {import("./prd-commands.mjs").PrdChange} prd
  * @returns {{ file: string, text: string }[]}
  */
-export function prdTests(tests, { help, cases }) {
+export function prdTests(tests, { help }) {
   const runs = tests.filter(startsCommand);
   const picked = tests.filter(
     (t) =>
-      (help &&
-        ((runs.includes(t) && /["'`]help["'`]/.test(t.text)) || help.some((c) => namesCommand(t, c)))) ||
-      (runs.includes(t) && cases.some((c) => namesCommand(t, c))),
+      help && ((runs.includes(t) && /["'`]help["'`]/.test(t.text)) || help.some((c) => namesCommand(t, c))),
   );
   return picked.length ? picked : runs;
 }
@@ -822,7 +802,7 @@ function textRuns(text, script, helper = false) {
       (t, start) => pathArgument(t, start) && new RegExp(`${parts}$`).test(t.slice(0, start)),
     ) ||
     (literalRuns(text, escapeRe(base), pathPart) &&
-      (textRuns(text, FRONT_DOOR[0], helper) || textRuns(text, PRD_SH, helper)))
+      (textRuns(text, FRONT_DOOR[0], helper) || textRuns(text, FRONT_DOOR[2] ?? "", helper)))
   );
 }
 
@@ -960,7 +940,7 @@ function scriptTestsCli(
     }
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
-  const found = scriptTests(changed, tests, GUARD_TESTS, null, helpers, usage, help);
+  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help);
   const {
     mode,
     tests: picked,

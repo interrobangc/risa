@@ -24,8 +24,7 @@
 // `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
 // tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
 // changed module's importers (one hop, importer-tests.mjs), a changed script's tests
-// (check-plan.mjs's runsScript; help lines and case arms alone in loops/prd.sh, the
-// tests reading its help or naming the commands they changed, prd-commands.mjs), the
+// (check-plan.mjs's runsScript), the
 // guard tests listing a changed file's folder; Markdown none; a root config or lint-rule file
 // (CONFIG_FILES, RISA-2396) its readers and the cheapest by ci/test-times.json, CONFIG_CAP in
 // all, naming the count left to the wave's CI run (and marking the check capped,
@@ -43,19 +42,20 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GUARD_TESTS, guardTests, helpTests, isDocsFile, prdTests, runsScript } from "./check-plan.mjs";
+import {
+  GUARD_TESTS,
+  guardTests,
+  helpTests,
+  isDocsFile,
+  prdTests,
+  runsScript,
+  startsCommand,
+} from "./check-plan.mjs";
 import { loadConfig } from "./config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
 import { isMain } from "./shared/is-main.mjs";
-import {
-  PRD_SH,
-  ROUTE_FILES,
-  USAGE_TS,
-  repoOptionChanges,
-  repoPrdChange,
-  repoUsageChange,
-} from "./prd-commands.mjs";
+import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-support/test-limits.mjs";
 import { PROGRESS, streamed, unhandledError } from "./tooling-run.mjs";
 
@@ -65,7 +65,6 @@ export {
   helpCommands,
   namesCommand,
   optionChange,
-  prdChange,
   usageChange,
 } from "./prd-commands.mjs";
 export { unhandledError } from "./tooling-run.mjs";
@@ -125,14 +124,12 @@ const configTests = (f, tests, modules) => [
 /**
  * The tooling tests a slice's diff reaches (RISA-1515), for a slice check with no Check
  * files to narrow its tooling step to: each changed test file; a changed module's
- * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript), and
- * for prd.sh changed only in its help lines and case arms (`prd`: the commands
- * prd-commands.mjs's prdChange read, null for any other change) only the tests naming
- * those commands (check-plan.mjs's prdTests, RISA-1570); a changed route table or
- * lookup (ROUTE_FILES) its importers' tests and every test running prd.sh; the
+ * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript); a changed route table or
+ * lookup (ROUTE_FILES) its importers' tests and every test starting a command by the front
+ * door (check-plan.mjs's startsCommand, RISA-1940); the
  * help-text module (USAGE_TS) its importers' tests and, changed only in its usage text
  * (`usage`, prd-commands.mjs's usageChange), the tests prdTests picks for those help
- * lines, else every test running prd.sh; a command file in `help` (its options or usage
+ * lines, else every test starting a command; a command file in `help` (its options or usage
  * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
  * too (check-plan.mjs's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
@@ -152,14 +149,13 @@ const configTests = (f, tests, modules) => [
  * leaves to the wave's CI run.
  * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ prd?: import("./prd-commands.mjs").PrdChange | null, usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[], moves?: import("./importer-tests.mjs").Moves | null, seconds?: Record<string, number>, cap?: number }} [opts]
+ * @param {{ usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[], moves?: import("./importer-tests.mjs").Moves | null, seconds?: Record<string, number>, cap?: number }} [opts]
  * @returns {{ mode: "narrow", tests: string[], left?: string[] } | { mode: "full", unplaced: string[] }}
  */
 export function diffTests(
   changed,
   tests,
   {
-    prd = null,
     usage = null,
     help = [],
     guards = GUARD_TESTS,
@@ -190,15 +186,14 @@ export function diffTests(
       continue;
     }
     if (ROUTE_FILES.includes(f))
-      hits = [...importerTests([f], tests), ...tests.filter((t) => runsScript(t, PRD_SH)).map((t) => t.file)];
+      hits = [...importerTests([f], tests), ...tests.filter(startsCommand).map((t) => t.file)];
     else if (f === USAGE_TS)
       hits = [
         ...importerTests([f], tests),
-        ...(usage ? prdTests(tests, usage) : tests.filter((t) => runsScript(t, PRD_SH))).map((t) => t.file),
+        ...(usage ? prdTests(tests, usage) : tests.filter(startsCommand)).map((t) => t.file),
       ];
     else if (MODULE.test(f)) hits = importerTests([f], tests);
     else if (DATA.test(f)) hits = dataTests(f, tests, modules);
-    else if (f === PRD_SH && prd) hits = prdTests(tests, prd).map((t) => t.file);
     else if (SCRIPT_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/"))
       hits = tests.filter((t) => runsScript(t, f)).map((t) => t.file);
     else hits = [];
@@ -256,7 +251,6 @@ export function repoDiffTests(root, base, list) {
   if ((diff && diff.status !== 0) || ls.status !== 0) return null;
   const changed = (listed ?? diff?.stdout ?? "").split("\n").filter(Boolean);
   const moves = repoMoves(root, base, changed);
-  const prd = changed.includes(PRD_SH) ? repoPrdChange(root, base) : null;
   const usage = changed.includes(USAGE_TS) ? repoUsageChange(root, base) : null;
   const files = ls.stdout.split("\0");
   const read = (/** @type {string[]} */ names) =>
@@ -276,7 +270,6 @@ export function repoDiffTests(root, base, list) {
       ? read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)))
       : [];
   return diffTests(changed, tests, {
-    prd,
     usage,
     help: repoOptionChanges(root, base, changed),
     modules,

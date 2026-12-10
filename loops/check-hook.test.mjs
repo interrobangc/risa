@@ -919,9 +919,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   const PLAN =
     "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 7: prd.sh, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 6: the route table\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
@@ -947,8 +946,171 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
-        "loops/sample-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "sample"]);\n',
-        "loops/stack-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);\n',
+        "loops/sample-run.test.mjs": 'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "sample"]);\n',
+        "loops/stack-run.test.mjs":
+          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);\n',
+        "loops/routes.ts": "export const ROUTES = [];\n",
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, {
+      staticCheck: "true",
+      testFile: "echo test file:",
+      affectedTests: "sh related.sh vitest related --run",
+    });
+    writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    base = git("rev-parse", "HEAD").stdout.trim();
+    for (const [n, file] of [
+      [7, "src/m.mjs"],
+      [8, "src/p.mjs"],
+      [9, "src/p.mjs"],
+      [10, "src/q.test.mjs"],
+    ]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      writeFileSync(join(q, file), "export const changed = 2;\n");
+      git("commit", "-qam", `slice ${n}`);
+    }
+  });
+  const on = (n, extra = {}) => {
+    git("checkout", "-q", `part/t/${n}`);
+    return hook(["slice", base, "0"], extra, q, q);
+  };
+
+  it("runs the Check file and the changed module's own test in one unit step", () => {
+    const r = on(7);
+    expect(r.status, r.err).toBe(0);
+    expect(r.testFile).toBeNull();
+    expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
+  });
+
+  it("fails the quick check when the changed module's own test fails, though the Check file passes", () => {
+    const r = on(7, { STUB_FAILING: "src/m.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.step).toBe("unit");
+    expect(r.failed).toEqual(["sh stub-tests.sh"]);
+  });
+
+  it("runs a quarantined test the Check field names, and fails on its failure", () => {
+    const r = on(8, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.tested).toContain("src/q.test.mjs");
+    expect(on(8).status).toBe(0);
+  });
+
+  it("leaves a Check file's quarantined test skipped, with a line, when the slice neither names its id nor changes it", () => {
+    const r = on(9, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.skipped).toContain("src/q.test.mjs");
+    expect(r.tested).not.toContain("src/q.test.mjs");
+    const told = r.out.split("\n").filter((l) => !/^(ran|skipped|test file):/.test(l));
+    expect(told.filter((l) => named(l).includes("src/q.test.mjs") && l.includes("SAM-1"))).toHaveLength(1);
+  });
+
+  it("runs a Check file's quarantined test when the slice changes that test file", () => {
+    const r = on(10, { STUB_FAILING: "src/q.test.mjs" });
+    expect(r.status).toBe(1);
+    expect(r.tested).toContain("src/q.test.mjs");
+  });
+
+  it("runs a Check file's quarantined test, with a line, when the slice's Build can't be read", () => {
+    // The fixture's slice-fields.mjs fails --get build and passes the rest to the real one.
+    const real = join(q, "loops/slice-fields-real.mjs");
+    const wrapper = join(q, "loops/slice-fields.mjs");
+    const text = readFileSync(wrapper, "utf8");
+    writeFileSync(real, text);
+    writeFileSync(
+      wrapper,
+      [
+        'import { spawnSync } from "node:child_process";',
+        'export * from "./slice-fields-real.mjs";',
+        "const args = process.argv.slice(2);",
+        'if (process.argv[1]?.endsWith("/slice-fields.mjs")) {',
+        '  if (args.includes("build")) process.exit(1);',
+        '  const r = spawnSync(process.execPath, [new URL("./slice-fields-real.mjs", import.meta.url).pathname, ...args], { stdio: "inherit" });',
+        "  process.exit(r.status ?? 1);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    try {
+      const r = on(9, { STUB_FAILING: "src/q.test.mjs" });
+      expect(r.status).toBe(1);
+      expect(r.tested).toContain("src/q.test.mjs");
+      expect(r.out.split("\n").filter((l) => l.includes("--get build"))).toHaveLength(1);
+    } finally {
+      writeFileSync(wrapper, text);
+      rmSync(real);
+    }
+  });
+
+  it("leaves a quarantined test the Check field doesn't name skipped", () => {
+    const r = on(8, { STUB_FAILING: "src/p.test.mjs" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.skipped).toEqual(["src/p.test.mjs"]);
+    expect(r.tested).not.toContain("src/p.test.mjs");
+  });
+
+  it("runs only the Check file, its quarantined tests too, with affectedTests unset", () => {
+    const cfg = JSON.parse(readFileSync(join(q, "risa.json"), "utf8"));
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(
+      join(q, "risa.json"),
+      JSON.stringify({ ...cfg, commands: { ...commands, testFile: "sh stub-tests.sh" } }),
+    );
+    try {
+      const r = on(8, { STUB_FAILING: "src/q.test.mjs,src/p.test.mjs" });
+      expect(r.status).toBe(1);
+      expect(r.tested).toEqual(["src/q.test.mjs"]);
+      expect(r.skipped).toEqual([]);
+      expect(r.failed).toEqual(["src/q.test.mjs"]);
+    } finally {
+      writeFileSync(join(q, "risa.json"), JSON.stringify(cfg));
+    }
+  });
+});
+
+describe("a slice check narrows affected tests past the cap (RISA-1464)", () => {
+  // A sample repo whose affectedTests stub stands in for `vitest related`: its
+  // `list --changed` prints $STUB_LIST, a run echoes the files it is given. The
+  // slice changes src/hub.mjs, which two tests import directly and one through
+  // src/mid.mjs, and adds a test.
+  const PLAN =
+    "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 6: the route table\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
+  const STUB_RELATED = [
+    "#!/bin/sh",
+    'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
+    "shift 3",
+    'echo "affected: $*"',
+    "",
+  ].join("\n");
+  const LIST = "src/hub.test.mjs,src/user.test.mjs,src/far.test.mjs,src/new.test.mjs,src/z.test.mjs";
+  let cap, base;
+  const git = (...a) => spawnSync("git", ["-C", cap, ...a], { encoding: "utf8" });
+  beforeAll(() => {
+    cap = join(root, "cap");
+    makeRepo(cap, {
+      files: {
+        ...sampleData(),
+        "work/plans/t-plan.md": PLAN,
+        "related.sh": STUB_RELATED,
+        "src/hub.mjs": "export const hub = 1;\n",
+        "src/mid.mjs": 'export { hub } from "./hub.mjs";\n',
+        "src/hub.test.mjs": 'import { hub } from "./hub.mjs";\n',
+        "src/user.test.mjs": 'import { it } from "vitest";\nconst m = await import("../src/hub.mjs");\n',
+        "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
+        "src/c.test.mjs": "// the Check file\n",
+        "src/z.test.mjs": "// hub.mjs, mentioned only\n",
+        "loops/sample-run.test.mjs": 'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "sample"]);\n',
+        "loops/stack-run.test.mjs":
+          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);\n',
+        "loops/routes.ts": "export const ROUTES = [];\n",
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -974,17 +1136,10 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-    // RISA-1570: slice 5 changes a line inside prd.sh's sample arm alone, slice 6 a line outside its cases.
-    const prd = readFileSync(join(cap, "loops/prd.sh"), "utf8");
-    for (const [branch, changed] of [
-      ["part/t/5", prd.replace(/^( {4}echo sample)$/m, "$1 # the arm")],
-      ["part/t/6", prd.replace(/^set -euo pipefail$/m, "set -euo pipefail # the top")],
-    ]) {
-      expect(changed, branch).not.toBe(prd);
-      git("checkout", "-q", "-B", branch, base);
-      writeFileSync(join(cap, "loops/prd.sh"), changed);
-      git("commit", "-qam", branch);
-    }
+    // RISA-1940: slice 6 changes the route table, which every test starting a command follows.
+    git("checkout", "-q", "-B", "part/t/6", base);
+    writeFileSync(join(cap, "loops/routes.ts"), "export const ROUTES = [1];\n");
+    git("commit", "-qam", "part/t/6");
     // RISA-1689: slice 7 is slice 6 with a Check file and a new test.
     git("checkout", "-q", "-B", "part/t/7", "part/t/6");
     writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
@@ -1036,9 +1191,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(capped("part/t/3", "3")).toEqual({ affected: files, count: 4, capped: true });
   });
 
-  it("names every test running prd.sh for a change in one of its cases or outside them: no narrowing by its diff (RISA-1940)", () => {
-    for (const branch of ["part/t/5", "part/t/6"])
-      expect(capped(branch, "2").affected).toEqual(["loops/sample-run.test.mjs", "loops/stack-run.test.mjs"]);
+  it("names every test starting a command by the front door for a change to the route table (RISA-1940)", () => {
+    expect(capped("part/t/6", "2").affected).toEqual([
+      "loops/sample-run.test.mjs",
+      "loops/stack-run.test.mjs",
+    ]);
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {
