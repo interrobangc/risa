@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
-import { dispatcherPart } from "../status-extra.mjs";
+import { dispatcherPart } from "../commands/status-extra.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";

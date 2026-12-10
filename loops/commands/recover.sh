@@ -69,7 +69,7 @@
 # file holding the current epoch second, in place of the clock).
 set -euo pipefail
 # shellcheck source=stack-lib.sh
-source "$(dirname "$0")/../stack-lib.sh"
+source "$(dirname "$0")/stack-lib.sh"
 bin=$(dirname "$0")
 
 dry=0 format=--text at="" wait=0 agent=1 unattended=0

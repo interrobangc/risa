@@ -1,6 +1,6 @@
 // rm.sh keeps a topic's cost ledger on the hub (cost/cost.ts, RISA-560; cost-measure slice 3,
 // RISA-1542): against a throwaway repo with the loops scripts and the migrations copied in
-// (stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
+// (commands/stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
 // RISA_CLAUDE_PROJECTS and a `pglite:` hub folder for this file, rm of a prd/<t> worktree
 // puts one cost row per assistant message on the hub, dated, and writes no .loops/.cost
 // file; a dead hub (nothing on port 1) refuses a prd/ worktree's rm, removing nothing, and

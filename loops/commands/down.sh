@@ -26,7 +26,7 @@
 #                deletes the mark)
 set -euo pipefail
 # shellcheck source=stack-lib.sh
-source "$(dirname "$0")/../stack-lib.sh"
+source "$(dirname "$0")/stack-lib.sh"
 bin=$(dirname "$0")
 
 stay=0 why=""

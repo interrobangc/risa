@@ -1,5 +1,5 @@
 // A slice's stack comes down at its hand-off (RISA-3108): the orchestrator's read of a
-// final hand-off (`watch --handoff <n>`) runs `stack.sh down <topic>-<n> --if-up` for the
+// final hand-off (`watch --handoff <n>`) runs `commands/stack.sh down <topic>-<n> --if-up` for the
 // slice's worktree, so the slice agent never runs `stack down` itself (Claude's auto-mode
 // classifier denied it). A worktree with no stack, or none at all, is a quiet no-op; a
 // failed stack down says so with the line to run, and never fails the read. A fix
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config.mjs";
 
-const STACK_SH = fileURLToPath(new URL("../stack.sh", import.meta.url));
+const STACK_SH = fileURLToPath(new URL("../commands/stack.sh", import.meta.url));
 
 /** What the stack down said: its line (empty when there was no stack) and whether it failed. */
 export type HandoffStack = { said: string; failed: boolean };

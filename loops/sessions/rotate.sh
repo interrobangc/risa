@@ -99,8 +99,8 @@
 # leads its prompt (--brief-path: .loops/.briefs/slice-<topic>-<n>.md).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../stack-lib.sh
-source "$bin/stack-lib.sh"
+# shellcheck source=../commands/stack-lib.sh
+source "$bin/commands/stack-lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
 # rotate_log OUTCOME [LINE] → the run's one rotate event (landing/run-log.mjs), once the topic or the

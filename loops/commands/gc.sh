@@ -64,7 +64,7 @@ fi
 
 failed=0
 for name in ${remove[@]+"${remove[@]}"}; do
-  "$bin/rm.sh" "$name" || { echo "kept $name (see above)" >&2; failed=$((failed + 1)); }
+  "$bin/../rm.sh" "$name" || { echo "kept $name (see above)" >&2; failed=$((failed + 1)); }
 done
 for name in ${down[@]+"${down[@]}"}; do
   "$bin/stack.sh" down "$name" || { echo "couldn't take down $name's stack (see above)" >&2; failed=$((failed + 1)); }

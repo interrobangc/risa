@@ -85,8 +85,8 @@
 #
 #   loops/rm.sh <name> [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
-# shellcheck source=stack-lib.sh
-source "$(dirname "$0")/stack-lib.sh"
+# shellcheck source=commands/stack-lib.sh
+source "$(dirname "$0")/commands/stack-lib.sh"
 
 name=${1:?name}; shift
 force="" keep="" registry=1 replan=""

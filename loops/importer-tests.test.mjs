@@ -40,8 +40,8 @@ describe("importerTests", () => {
 // Fixture tests copying modules at runtime (RISA-3085), and one copying none.
 const FIXTURES = [
   {
-    file: "loops/ls.test.mjs",
-    text: 'import { copyBacklog } from "./test-support/test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
+    file: "loops/commands/ls.test.mjs",
+    text: 'import { copyBacklog } from "../test-support/test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
   },
   {
     file: "loops/landing/pin.test.mjs",
@@ -60,7 +60,7 @@ const FIXTURES = [
 
 describe("importerTests on fixture copies (RISA-3085)", () => {
   it("picks a test calling copyBacklog for a change to backlog/backlog.mjs", () => {
-    expect(importerTests(["backlog/backlog.mjs"], FIXTURES)).toEqual(["loops/ls.test.mjs"]);
+    expect(importerTests(["backlog/backlog.mjs"], FIXTURES)).toEqual(["loops/commands/ls.test.mjs"]);
   });
 
   it("picks a test calling copyLoops for a change to an entry point it names literally", () => {

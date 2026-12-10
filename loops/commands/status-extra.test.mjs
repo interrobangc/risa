@@ -13,14 +13,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAsk, settleAsk } from "./asks.mjs";
-import { LABEL, plist } from "./dispatch/autostart.ts";
-import { codeHash, codeTarget } from "./dispatch.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { createRequest } from "./sessions/session-requests.ts";
-import { processOf } from "./sessions/sessions.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { createAsk, settleAsk } from "../asks.mjs";
+import { LABEL, plist } from "../dispatch/autostart.ts";
+import { codeHash, codeTarget } from "../dispatch.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { createRequest } from "../sessions/session-requests.ts";
+import { processOf } from "../sessions/sessions.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,
@@ -46,7 +46,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // Never the machine's jobs folder (a `risa job run` exports it): its live waits would print.
 delete process.env.RISA_JOBS_DIR;
 // The tool's own code hash: a running dispatcher that started on it is current.
-const TOOL_HASH = codeHash(join(HERE, ".."));
+const TOOL_HASH = codeHash(join(HERE, "../.."));
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const ago = (ms) => new Date(NOW - ms).toISOString();
 const H = 3600_000;
@@ -343,7 +343,7 @@ describe("the dispatcher's part", () => {
       `DISPATCHER: running (pid ${process.pid}), code current\n\n`,
     );
     expect(dispatcherPart(files(), { now: NOW, current: () => "def" })).toBe(
-      `DISPATCHER: running (pid ${process.pid}), code stale (abc; the tool's checkout has def: it re-execs onto ${join(HERE, "..", "loops", "dispatch.mjs")} before its next tick)\n\n`,
+      `DISPATCHER: running (pid ${process.pid}), code stale (abc; the tool's checkout has def: it re-execs onto ${join(HERE, "../..", "loops", "dispatch.mjs")} before its next tick)\n\n`,
     );
     // A record of another pid, or none: a dispatcher from before the code check.
     writeFileSync(files().state, JSON.stringify({ code: { hash: "abc", pid: 4, at: ago(H) } }));
@@ -932,8 +932,8 @@ describe("status --short (RISA-1322)", () => {
         git(repo, "config", k, v);
       // The scripts and their Node parts (tests left out), and the backlog CLI.
       const noTests = (/** @type {string} */ src) => !/\.test\.mjs$/.test(src) && !/node_modules/.test(src);
-      cpSync(HERE, join(repo, "loops"), { recursive: true, filter: noTests });
-      cpSync(join(HERE, "../backlog"), join(repo, "backlog"), { recursive: true, filter: noTests });
+      cpSync(join(HERE, ".."), join(repo, "loops"), { recursive: true, filter: noTests });
+      cpSync(join(HERE, "../../backlog"), join(repo, "backlog"), { recursive: true, filter: noTests });
       mkdirSync(join(repo, "plans"));
       writeFileSync(join(repo, "plans/backlog.md"), BACKLOG);
       writeFileSync(join(repo, ".gitignore"), ".loops/\n");
@@ -972,7 +972,7 @@ describe("status --short (RISA-1322)", () => {
       };
     }, 60_000);
     const status = (/** @type {string[]} */ args) =>
-      runGroup("bash", [join(repo, "loops", "ls.sh"), ...args], {
+      runGroup("bash", [join(repo, "loops", "commands", "ls.sh"), ...args], {
         cwd: repo,
         encoding: "utf8",
         env,

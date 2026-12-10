@@ -205,7 +205,9 @@ describe("the front door's pass starts", () => {
     for (const word of ["doc", "stack"]) {
       const r = run(f, [word, "x"], { env: { STUB_LOG: log } });
       expect(r.status, r.err).toBe(0);
-      expect(logOf(log)).toContain(`ran ${word === "doc" ? "loops/doc.mjs" : "loops/stack.sh"} ${r.pid}`);
+      expect(logOf(log)).toContain(
+        `ran ${word === "doc" ? "loops/doc.mjs" : "loops/commands/stack.sh"} ${r.pid}`,
+      );
     }
   });
 
@@ -343,7 +345,7 @@ describe("the front door's steps before a start", () => {
   it("a start that can't happen: one line and the shell's code, never Node's abort", () => {
     const f = fixture();
     rmSync(join(f.repo, "loops/doc.mjs"));
-    chmodSync(join(f.repo, "loops/stack.sh"), 0o644);
+    chmodSync(join(f.repo, "loops/commands/stack.sh"), 0o644);
     const doc = run(f, ["doc", "x"]);
     expect(doc).toMatchObject({
       status: 127,
@@ -356,7 +358,7 @@ describe("the front door's steps before a start", () => {
       status: 126,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/stack.sh: Permission denied\n`,
+      err: `risa: ${f.repo}/loops/commands/stack.sh: Permission denied\n`,
     });
   });
 

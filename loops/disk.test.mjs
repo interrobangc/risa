@@ -1,5 +1,5 @@
 // The disk guard (lib.sh: free_gb, require_disk, disk_line) and its callers:
-// new.sh for a stacked worktree, stack.sh up, browser.sh's check build, and the
+// new.sh for a stacked worktree, commands/stack.sh up, browser.sh's check build, and the
 // status line. A throwaway repo with these scripts copied in, fake pnpm, lsof
 // and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
 // standing in for the real reading: nothing here touches real containers,
@@ -100,7 +100,12 @@ beforeAll(() => {
       "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",
     ],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [
+      ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+      ...readdirSync(join(HERE, "commands"))
+        .filter((f) => f.endsWith(".sh"))
+        .map((f) => `commands/${f}`),
+    ],
   });
   // The stack hooks (serve among them, which browser.sh calls to start and build
   // the check server) on the sample project's stub, logging to FAKE_LOG.
@@ -197,10 +202,10 @@ describe("new.sh", () => {
   });
 });
 
-describe("stack.sh up", () => {
+describe("commands/stack.sh up", () => {
   it("refuses below the line and changes nothing", () => {
     const dir = join(loops, "t-1");
-    const r = sh("stack.sh", ["up"], { cwd: dir, env: LOW });
+    const r = sh("commands/stack.sh", ["up"], { cwd: dir, env: LOW });
     refused(r, "a stack for t-1");
     expect(existsSync(join(dir, ".sample-stack"))).toBe(false);
     expect(leases()).toEqual(["1"]);
@@ -209,8 +214,11 @@ describe("stack.sh up", () => {
 
   it("refuses to restart a stopped stack below the line, and starts it above", () => {
     const dir = join(loops, "t-2");
-    refused(sh("stack.sh", ["up"], { cwd: dir, env: LOW }), "a stack for t-2");
-    const r = sh("stack.sh", ["up"], { cwd: dir, env: { RISA_FREE_GB: "9", RISA_MIN_FREE_GB: "8" } });
+    refused(sh("commands/stack.sh", ["up"], { cwd: dir, env: LOW }), "a stack for t-2");
+    const r = sh("commands/stack.sh", ["up"], {
+      cwd: dir,
+      env: { RISA_FREE_GB: "9", RISA_MIN_FREE_GB: "8" },
+    });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/already has a stack/);
     expect(calls()).toMatch(/^stack up t-2 /m);
@@ -240,9 +248,9 @@ describe("browser.sh's check build", () => {
 
 describe("pnpm prd status", () => {
   it("prints the disk line, flagged when low", () => {
-    const ok = sh("ls.sh", [], { env: { RISA_FREE_GB: "120" } });
+    const ok = sh("commands/ls.sh", [], { env: { RISA_FREE_GB: "120" } });
     expect(ok.stdout).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
-    const low = sh("ls.sh", [], { env: LOW });
+    const low = sh("commands/ls.sh", [], { env: LOW });
     expect(low.stdout).toMatch(
       /^disk: 9 GB free \(line 10 GB\) · LOW: new stacks and check builds are refused: pnpm prd reclaim$/m,
     );

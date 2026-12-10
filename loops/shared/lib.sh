@@ -1096,8 +1096,8 @@ load_gate_wait() {
 }
 
 # The disk guard: free space on the volume holding the main checkout, against
-# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), stack.sh up
-# and browser.sh's check build call require_disk; ls.sh prints disk_line.
+# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), commands/stack.sh up
+# and browser.sh's check build call require_disk; commands/ls.sh prints disk_line.
 # RISA_FREE_GB stands in for the reading (tests).
 
 # min_free_gb → the line, in whole GB.

@@ -28,7 +28,7 @@
 // The plan is pure (tendPlan) over facts the CLI gathers from the main checkout's .loops,
 // found from the asks folder (RISA_ASKS_DIR, as asks.mjs factsPaths does): the dispatcher's
 // state (.dispatch.json: `stuck.sessions`, dispatch-stuck's StuckEntry, and `stopped`, its
-// stop mark), its lock (.dispatch.lock, status-extra's lockPid; alive or not), the open asks
+// stop mark), its lock (.dispatch.lock, commands/status-extra's lockPid; alive or not), the open asks
 // of the dispatcher's stall session (STUCK_SESSION), the session records (RISA_SESSIONS_DIR)
 // and the tender's own state (.loops/.tender.json: { marks: { <key>: { mark, at } },
 // restarts: [<ISO>…] }), whether a coordinator is live (the same records), the project's
@@ -108,7 +108,7 @@ import {
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
-import { lockPid } from "../status-extra.mjs";
+import { lockPid } from "../commands/status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";
 import { WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";

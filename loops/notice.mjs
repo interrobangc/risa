@@ -9,7 +9,7 @@
 //                             each shown to a session once (none: every call lists them all);
 //                             from a slice branch nothing: notices are for top-level
 //                             sessions, never a slice, whose seen-set it leaves alone (RISA-1479)
-//   status                    (ls.sh) every live notice under a heading
+//   status                    (commands/ls.sh) every live notice under a heading
 //
 // The hub outage line (loops/store/hub-outage.ts, never a stored notice) comes first in each:
 // `status` above the count (alone with no notices, or with no RISA_NOTICES_DIR), `notices`

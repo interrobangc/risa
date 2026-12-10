@@ -6,12 +6,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 const BACKLOG = `# Backlog tracker
@@ -59,7 +59,13 @@ const repoAt = (/** @type {string} */ dir) => {
   // and the loops/ modules the backlog command imports (context-map.mjs, RISA-1908).
   copyLoops(dir, {
     roots: ["loops/landing/pin.mjs", "backlog/backlog.mjs"],
-    extra: [...readdirSync(HERE).filter((f) => f.endsWith(".sh")), "shared/lib.sh"],
+    extra: [
+      ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+      ...readdirSync(join(HERE, "commands"))
+        .filter((f) => f.endsWith(".sh"))
+        .map((f) => `commands/${f}`),
+      "shared/lib.sh",
+    ],
     shell: false,
   });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {
@@ -106,7 +112,7 @@ afterAll(() => removeTemp(root));
 
 /** `prd status` from the tool at TOOL, on the config with risaVersion PIN. */
 const status = (/** @type {string} */ tool, /** @type {string | null} */ pin = null) =>
-  spawnSync("bash", [join(tool, "loops", "ls.sh")], {
+  spawnSync("bash", [join(tool, "loops", "commands", "ls.sh")], {
     cwd: tool,
     encoding: "utf8",
     env:
@@ -126,7 +132,7 @@ describe("prd status: holds", () => {
 
   it("--short groups holds sharing a reason after its date and setter; full status keeps a line a hold (RISA-1956)", () => {
     const holds = (/** @type {string[]} */ args) => {
-      const r = runGroup("bash", [join(main, "loops", "ls.sh"), ...args], {
+      const r = runGroup("bash", [join(main, "loops", "commands", "ls.sh"), ...args], {
         cwd: main,
         encoding: "utf8",
         env,
@@ -203,7 +209,7 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
     git(main, "worktree", "add", "-q", join(main, ".loops", "feat"), "-b", "feat");
   }, 60_000);
   const run = (/** @type {Record<string, string>} */ extra) =>
-    spawnSync("bash", [join(main, "loops", "ls.sh")], {
+    spawnSync("bash", [join(main, "loops", "commands", "ls.sh")], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: hooked, RISA_STATUS_BOUND: "1", ...extra },
