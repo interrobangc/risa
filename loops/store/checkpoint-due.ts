@@ -82,7 +82,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   const listed = backlog(["prd", "list", "--json"]);
-  let rows: Row[];
+  let rows!: Row[];
   try {
     if (listed.status !== 0) throw new Error();
     rows = JSON.parse(listed.stdout);
