@@ -143,7 +143,7 @@ export async function main(
       }
       throw e;
     }
-  const project = named ?? storeNameOf(config);
+  const project = named ?? storeNameOf(config!);
   const live = io.live ?? (named ? true : queueLive({ config, store: io.store, env }));
   const call = io.call ?? defaultCall(env);
   const base = { project, env, call, live };
