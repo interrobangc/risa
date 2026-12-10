@@ -814,13 +814,17 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
   const RUNS = [
     { file: "loops/serve-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n' },
     { file: "loops/stack-run.test.mjs", text: 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack"]);\n' },
-    { file: "loops/recover-down.test.mjs", text: 'import { recover } from "./recover-fixture.mjs";\n' },
+    {
+      file: "loops/recover-down.test.mjs",
+      text: 'import { recover } from "./test-support/recover-fixture.mjs";\n',
+    },
   ];
   const HELPERS = [
     {
-      file: "loops/recover-fixture.mjs",
+      file: "loops/test-support/recover-fixture.mjs",
       text:
         "// The permission mode session.sh gives claude.\n" +
+        'const HERE = new URL("..", import.meta.url).pathname;\n' +
         'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n' +
         'copyLoopsFolders(join(main, "loops"));\n' +
         'spawnSync("bash", [join(main, "loops/prd.sh"), "recover"]);\n',
@@ -884,7 +888,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       ...RUNS,
       {
         file: "loops/recover-unattended.test.mjs",
-        text: 'import { recover, PRD } from "./recover-fixture.mjs";\n',
+        text: 'import { recover, PRD } from "./test-support/recover-fixture.mjs";\n',
       },
       { file: "loops/other.test.mjs", text: 'import { x } from "./other-fixture.mjs";\n' },
     ];
