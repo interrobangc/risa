@@ -812,12 +812,12 @@ describe("the report's size and speed numbers (RISA-2923)", () => {
     // Under its budget by the numbers, so only docSizes' flag can make it over.
     const row = { name: "loop.md", bytes: 1, budget: 40, over: true };
     vi.resetModules();
-    vi.doMock("./docs-budget.mjs", () => ({ BUDGETS: {}, docSizes: () => [row] }));
+    vi.doMock("../docs-budget.mjs", () => ({ BUDGETS: {}, docSizes: () => [row] }));
     try {
-      const fresh = await import("./cost/ceilings.ts");
+      const fresh = await import("./ceilings.ts");
       expect(fresh.docMeasures("docs")).toEqual([expect.objectContaining({ name: "loop.md", over: true })]);
     } finally {
-      vi.doUnmock("./docs-budget.mjs");
+      vi.doUnmock("../docs-budget.mjs");
       vi.resetModules();
     }
   });
