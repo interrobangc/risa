@@ -27,7 +27,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting â‰
 
 ## Recorded sessions
 
-Session scripts: `loops/sessions/` (`bin`: `loops/`); another release's: `releaseScript`; `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
+Session scripts: `loops/sessions/` (`bin`: `loops/`), commands: `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat fallback for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** a tab runs a launcher (`.launch` â†’ `.ran`); live 60 s in 3 min, 1 retry, else failed.
 
