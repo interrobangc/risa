@@ -101,7 +101,7 @@ exit 0
 
 export let root, main, loops, log, env, state;
 export const recover = (args = [], extra = {}) =>
-  spawnSync("bash", [join(main, "loops/prd.sh"), "recover", ...args], {
+  spawnSync(process.execPath, [join(main, "loops/cli.ts"), "recover", ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },

@@ -1,7 +1,7 @@
 // prd.sh sync on a branch that still tracks plan files the trunk moved to the store
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). test-support/land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
-// Tests ./arms-checkout.ts through ./prd.sh sync.
+// Tests ./arms-checkout.ts through the front door (cli.ts) sync.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,7 +36,7 @@ describe("prd.sh sync and plans moved to the store", () => {
   const storeCommits = () =>
     Number(execFileSync("git", ["-C", store, "rev-list", "--count", BRANCH]).toString());
   const syncWith = (/** @type {Record<string, string>} */ extra, /** @type {string[]} */ ...args) =>
-    runGroup("bash", [join(wt(), "loops/prd.sh"), "sync", ...args], {
+    runGroup(process.execPath, [join(wt(), "loops/cli.ts"), "sync", ...args], {
       cwd: wt(),
       encoding: "utf8",
       env: {
