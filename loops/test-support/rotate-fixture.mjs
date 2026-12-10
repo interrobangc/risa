@@ -70,10 +70,10 @@ case \${STUB_MODE:-exit} in
     trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term"; exit 143' TERM
     touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
   stubborn) trap '' TERM; touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
-  rotate) bash "$PRD_SH" rotate > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code" ;;
+  rotate) "$NODE" "$FRONT" rotate > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code" ;;
   self)
     trap 'cat "$RISA_SESSIONS_DIR/$STUB_NAME.json" > "$STUB_STATE/record-at-term" 2>/dev/null; exit 143' TERM
-    bash "$PRD_SH" rotate --self \${STUB_ARGS:-} > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code"
+    "$NODE" "$FRONT" rotate --self \${STUB_ARGS:-} > "$STUB_STATE/rotate.out" 2>&1; echo "$?" > "$STUB_STATE/rotate.code"
     [[ -n \${STUB_STAY:-} ]] || exit 0
     touch "$STUB_STATE/ready"; for i in $(seq 200); do sleep 0.1; done ;;
 esac
@@ -99,7 +99,11 @@ export const record = (name) => JSON.parse(readFileSync(join(sessions, `${name}.
 export const stubPid = () => Number(readFileSync(join(state, "pid"), "utf8").trim());
 export const stateFile = (f) => readFileSync(join(state, f), "utf8");
 export const run = (script, args, extra = {}, cwd = main) =>
-  spawnSync("bash", [scripts(script), ...args], { cwd, encoding: "utf8", env: { ...env, ...extra } });
+  spawnSync(script.endsWith(".ts") ? process.execPath : "bash", [scripts(script), ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...env, ...extra },
+  });
 export const backlog = (...args) =>
   execFileSync("node", [join(main, "backlog/backlog.mjs"), ...args], {
     cwd: main,
@@ -224,7 +228,8 @@ export function useRotateRepo() {
       RISA_ROTATE_START_WAIT: waitSecs(3),
       BACKLOG_BY: "",
       STUB_STATE: state,
-      PRD_SH: scripts("prd.sh"),
+      FRONT: scripts("cli.ts"),
+      NODE: process.execPath,
       RISA_CONFIG: config,
       SAMPLE_STACK_STATE: join(root, "stack-state"),
     };
