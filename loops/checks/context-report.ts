@@ -7,8 +7,9 @@
 // calls (a .sh running a module) aren't read.
 //   node loops/checks/context-report.ts     pairs by count (ten), problems (fifteen)
 //   node loops/checks/context-report.ts --all  every pair with its imports, every problem
-// A crossing in a pair not listed in loops/checks/context-pairs.json fails, and so does a
-// listed pair with no crossing (judgePairs); imports into `shared` stay exempt.
+// loops/checks/context-pairs.json gives each allowed pair its number of crossing imports.
+// A crossing in a pair not listed there fails, and so does a listed pair with no crossing,
+// or with more or fewer than its number (judgePairs); imports into `shared` stay exempt.
 // It exits 0 on crossings alone and 1 on a problem: a module the map leaves out, a
 // listed path with no file (each a `contexts:` line, last), a map that can't be read,
 // a path listed twice or a context the map doesn't define. A usage error exits 2.
@@ -139,36 +140,50 @@ export function reportLines(result: CrossResult, { all = false }: { all?: boolea
   return lines;
 }
 
+/** A listed pair's crossing imports, off its number. */
+type Count = { pair: string; count: number; ceiling: number };
+
 /**
- * RESULT's crossing pairs, those leaving `shared` included, judged against ALLOWED (`from -> to` names): `unlisted`, each pair
- * not allowed with one import of it; `empty`, each allowed pair with no crossing. Sorted.
+ * RESULT's crossing pairs, those leaving `shared` included, judged against ALLOWED (`from -> to` name to its
+ * number of imports): `unlisted`, each pair not allowed with one import of it; `empty`, each allowed pair with
+ * no crossing; `over` and `under`, each with more or fewer crossings than its number. Sorted.
  */
 export function judgePairs(
   result: CrossResult,
-  allowed: string[],
-): { unlisted: { pair: string; example: string }[]; empty: string[] } {
-  const seen = new Map<string, string>();
+  allowed: Record<string, number>,
+): { unlisted: { pair: string; example: string }[]; empty: string[]; over: Count[]; under: Count[] } {
+  const seen = new Map<string, Edge[]>();
   for (const e of [...result.edges, ...result.fromShared]) {
     const pair = `${e.fromContext} -> ${e.toContext}`;
-    if (!seen.has(pair)) seen.set(pair, `${e.from} -> ${e.to}`);
+    seen.set(pair, [...(seen.get(pair) ?? []), e]);
   }
-  const listed = new Set(allowed);
+  const listed = new Map(Object.entries(allowed));
+  const counted = [...listed]
+    .map(([pair, ceiling]) => ({ pair, count: seen.get(pair)?.length ?? 0, ceiling }))
+    .sort((a, b) => a.pair.localeCompare(b.pair));
   return {
     unlisted: [...seen]
       .filter(([pair]) => !listed.has(pair))
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([pair, example]) => ({ pair, example })),
-    empty: [...listed].filter((p) => !seen.has(p)).sort(),
+      .map(([pair, [e]]) => ({ pair, example: `${e.from} -> ${e.to}` })),
+    empty: counted.filter((c) => !c.count).map((c) => c.pair),
+    over: counted.filter((c) => c.count > c.ceiling),
+    under: counted.filter((c) => c.count && c.count < c.ceiling),
   };
 }
 
-/** The allowed pairs in ROOT's list; throws a message naming the file when it can't be read. */
-function loadPairs(root: string): string[] {
+/** The allowed pairs' numbers in ROOT's list; throws a message naming the file when it can't be read. */
+function loadPairs(root: string): Record<string, number> {
   try {
-    const parsed = JSON.parse(readFileSync(join(root, PAIRS_PATH), "utf8"));
-    if (!Array.isArray(parsed?.allowed) || parsed.allowed.some((p: unknown) => typeof p !== "string"))
-      throw new Error('expected { "allowed": ["<from> -> <to>", …] }');
-    return parsed.allowed;
+    const allowed = JSON.parse(readFileSync(join(root, PAIRS_PATH), "utf8"))?.allowed;
+    if (
+      typeof allowed !== "object" ||
+      allowed === null ||
+      Array.isArray(allowed) ||
+      Object.values(allowed).some((n) => !Number.isInteger(n) || (n as number) < 1)
+    )
+      throw new Error('expected { "allowed": { "<from> -> <to>": <count>, … } }');
+    return allowed;
   } catch (err) {
     throw new Error(`contexts: can't read ${PAIRS_PATH}: ${(err as Error).message}`, { cause: err });
   }
@@ -201,15 +216,23 @@ export function main(argv: string[], root: string): { lines: string[]; code: num
   ];
   if (broken.length) return { lines: broken, code: 1 };
   const lines = reportLines(result, { all: argv.includes("--all") });
-  const { unlisted, empty } = judgePairs(result, allowed);
+  const { unlisted, empty, over, under } = judgePairs(result, allowed);
   lines.push(
     ...unlisted.map(
       (u) =>
         `contexts: unlisted pair ${u.pair} (${u.example}): rework the import or add the pair to ${PAIRS_PATH}`,
     ),
     ...empty.map((p) => `contexts: empty pair ${p}: remove it from ${PAIRS_PATH}`),
+    ...over.map(
+      (c) =>
+        `contexts: pair ${c.pair} has ${c.count} crossing imports, over its number ${c.ceiling}: rework an import or raise it in ${PAIRS_PATH}`,
+    ),
+    ...under.map(
+      (c) =>
+        `contexts: pair ${c.pair} has ${c.count} crossing imports, under its number ${c.ceiling}: lower it to ${c.count} in ${PAIRS_PATH}`,
+    ),
   );
-  const failed = result.unmapped.length || result.missing.length || unlisted.length || empty.length;
+  const failed = [result.unmapped, result.missing, unlisted, empty, over, under].some((l) => l.length);
   return { lines, code: failed ? 1 : 0 };
 }
 
