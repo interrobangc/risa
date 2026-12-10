@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { cloneName, storeFor } from "../backlog/inbox-store.mjs";
-import { root, repo, config, git, commit, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 

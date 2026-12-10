@@ -1,11 +1,11 @@
 // `pnpm prd down` when the dispatcher won't stop (down.sh): it stops nothing else,
 // keeps the record and says how to retry; the retry stops them all. The throwaway
-// repo and fakes are recover-fixture.mjs's.
+// repo and fakes are test-support/recover-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { calls, put, main, loops, env, state, useRecoverRepo } from "./recover-fixture.mjs";
+import { calls, put, main, loops, env, state, useRecoverRepo } from "./test-support/recover-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 
 describe("down when the dispatcher won't stop", () => {

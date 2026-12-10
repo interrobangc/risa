@@ -1,12 +1,12 @@
 // landing/land.sh's to-test file and its done-marking at a topic's last landing. The
-// throwaway repo is land-fixture.mjs's; land.test.mjs has landing/land.sh's PR path and the
+// throwaway repo is test-support/land-fixture.mjs's; land.test.mjs has landing/land.sh's PR path and the
 // rest, split so Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 

@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { gitInit, withOldGit } from "../git-init.mjs";
+import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
   agentTranscript,
   backlogUrgentReminder,

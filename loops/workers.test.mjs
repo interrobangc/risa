@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gitInit, withOldGit } from "./git-init.mjs";
+import { gitInit, withOldGit } from "./test-support/git-init.mjs";
 import { factsOf, gitProgress, processCwds, readLeases, selfOf, workerFacts } from "./workers.mjs";
 import { tempDir } from "./test-temp.mjs";
 

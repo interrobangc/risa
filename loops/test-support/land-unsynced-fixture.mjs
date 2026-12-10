@@ -10,7 +10,7 @@ import { beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
+import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
 
 /** Call once at the top of a test file, as useLandRepo. */
 export function useUnsyncedRepo() {

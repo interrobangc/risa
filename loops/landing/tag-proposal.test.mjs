@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "../asks.mjs";
-import { gitInit } from "../git-init.mjs";
+import { gitInit } from "../test-support/git-init.mjs";
 import { createMessage, listMessages, markDone } from "../messages.mjs";
 import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
 import {

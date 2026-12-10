@@ -1,4 +1,4 @@
-// landing/land.sh's one rerun for a flake in the branch's own files, on land-fixture.mjs's
+// landing/land.sh's one rerun for a flake in the branch's own files, on test-support/land-fixture.mjs's
 // throwaway repo, with no queue. The stubbed CI is wrapped: a read of the requested
 // run's verdict (run 902) is logged as a request, and the verdict it returns becomes
 // the tip's newest, as a finished run's would.
@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 

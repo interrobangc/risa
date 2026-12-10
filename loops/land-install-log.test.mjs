@@ -1,6 +1,6 @@
 // RISA-1310: main_install (lib.sh) keeps a failed install's log at one fixed path in
 // the main checkout's git dir, overwritten each run and removed on success, not a
-// mktemp file in $TMPDIR per run. The throwaway repo is land-fixture.mjs's; a stub
+// mktemp file in $TMPDIR per run. The throwaway repo is test-support/land-fixture.mjs's; a stub
 // pnpm stands in for the install, failing when INSTALL_FAIL is set.
 // ($TMPDIR still gets the config cache, risa-cache-<uid>: only install logs count.)
 import { spawnSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { commit, git, repo, root, useLandRepo } from "./land-fixture.mjs";
+import { commit, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 useLandRepo();

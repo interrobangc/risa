@@ -1,6 +1,6 @@
 // The landing hook (landing/land.sh restart_services): after a landing, the restart of this
 // machine's services that opt in (service-landed.mjs request). The throwaway repo is
-// land-fixture.mjs's; RISA_SERVICES_CONFIG is a temp file here (the fixture's default
+// test-support/land-fixture.mjs's; RISA_SERVICES_CONFIG is a temp file here (the fixture's default
 // is none) and RISA_SERVICE_LANDED_NO_SPAWN=1 stubs the detached waiter, so nothing
 // restarts and nothing reads the real ~/.risa.
 import { spawnSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { commit, config, git, repo, root, useLandRepo } from "./land-fixture.mjs";
+import { commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 

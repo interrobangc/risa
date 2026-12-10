@@ -198,7 +198,7 @@ describe("prd.sh's route lookup in fixtures (RISA-1902)", () => {
   it("every fixture listing loops/ to copy it uses loopsCopyFilter", () => {
     /** Files whose listing copy never holds prd.sh, each with why. */
     const exceptions = {
-      // Copies only the settings JSON; its scripts come from rotate-fixture.mjs.
+      // Copies only the settings JSON; its scripts come from test-support/rotate-fixture.mjs.
       "loops/rotate-slice-self.test.mjs": "JSON only",
     };
     const walk = (/** @type {string} */ dir) =>

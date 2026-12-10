@@ -2,7 +2,7 @@
 // landing that closes a quarantined item makes its quarantine commit at the head, before
 // it leaves (RISA-1578); a resume that still owes it takes the queue for it, as an
 // ordinary entry; a hot landing that lost the head rejoins without hot (RISA-1583). On
-// land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue: true })):
+// test-support/land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue: true })):
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
 // copies the queue file when the quarantine commit arrives.
@@ -15,7 +15,16 @@ import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./peers.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  config,
+  queueFile,
+  git,
+  commit,
+  GH_CI,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // One or two landings a test, one after another: four times the base.

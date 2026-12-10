@@ -1,6 +1,6 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
 // (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp project and
-// markers are arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
+// markers are test-support/arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.mjs and machine.mjs are the real ones (the front door imports the
@@ -14,13 +14,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, git, installed, launches, nvmrc, runs } from "./arms-record.ts";
+import { SAMPLE, git, installed, launches, nvmrc, runs } from "./test-support/arms-record.ts";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 
-/** @typedef {import("./arms-record.ts").Project} Project */
-/** @typedef {import("./arms-record.ts").Case} Case */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Project} Project */
+/** @typedef {import("./test-support/arms-record.ts").Case} Case */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the session started ([how, folder, name, model], folders from
  * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order

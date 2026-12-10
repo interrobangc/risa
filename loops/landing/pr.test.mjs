@@ -1,7 +1,7 @@
 // pr.sh: it pushes the branch and opens its PR into dev, or updates the open
 // one, titled with the landing subject and listing the backlog items; it
 // refuses a plan/ branch and a branch dev has moved past. The throwaway repo is
-// land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
+// test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
 // logs what pr.sh asks of it; no GitHub.
 import { chmodSync, cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-temp.mjs";
 
 useLandRepo();

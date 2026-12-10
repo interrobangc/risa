@@ -1,6 +1,6 @@
 // RISA-1416: a landing drops the quarantine lines naming the items it closes from
 // the trunk (loops/landing/land-quarantine.ts, land.sh's drop_quarantine), on both paths; lines
-// naming other items stay. The throwaway repo is land-fixture.mjs's: B-1 is the
+// naming other items stay. The throwaway repo is test-support/land-fixture.mjs's: B-1 is the
 // topic's done item, B-2 an open one.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../config-fixture.mjs";
 import { dropLanded } from "./land-quarantine.ts";
-import { root, repo, git, commit, branch, useLandRepo } from "../land-fixture.mjs";
+import { root, repo, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
 
 useLandRepo();
 const { paths } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));

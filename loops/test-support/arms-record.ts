@@ -31,11 +31,11 @@ import {
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 
-const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
+const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 export const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(availableParallelism(), 12));
 const NODE = process.execPath;

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { sharedNames } from "./config.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { root, repo, git, commit, landWith, branch } from "./land-fixture.mjs";
+import { root, repo, git, commit, landWith, branch } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   wt,
