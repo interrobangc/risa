@@ -60,14 +60,15 @@ function caseLabels() {
 }
 
 /**
- * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>` and
+ * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>`
+ * (bin/risa's `${pre[0]:-}`, its arguments past a leading --no-pin) and
  * `args[0] === "<word>"` test, and whether its line reads more arguments.
  */
 function chainWords() {
   const out = [];
   for (const line of BIN.split("\n"))
-    for (const m of line.matchAll(/\$\{1:-\} == ([^\s\]]+)/g))
-      out.push({ word: m[1], args: /\$\{[2-9*@]|\$[*@2-9]/.test(line) });
+    for (const m of line.matchAll(/\$\{(?:1|pre\[0\]):-\} == ([^\s\]]+)/g))
+      out.push({ word: m[1], args: /\$\{(?:[2-9*@]|pre\[[1-9*@]\])|\$[*@2-9]/.test(line) });
   for (const line of LAUNCH.split("\n"))
     for (const m of line.matchAll(/args\[0\] === "([^"]+)"/g))
       out.push({ word: m[1], args: /args\[[1-9]\]|args\.slice\(/.test(line) });
