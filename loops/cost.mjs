@@ -29,7 +29,7 @@
 //     Every report form, after printing, writes `cost: unpriced model ids: …` to stderr and
 //     exits 1 when its rows have a model id loops/cost/token-price.ts doesn't price (RISA-1899)
 //   node loops/cost.mjs ledger <topic>              put the topic's transcript rows on the hub
-//   node loops/cost.mjs ledger --standing           the standing sweep (cost-standing.mjs): the
+//   node loops/cost.mjs ledger --standing           the standing sweep (cost/cost-standing.ts): the
 //                                                   tagged backlog, inbox, coordinator, tender,
 //                                                   hotfix, side and recovery transcripts changed
 //                                                   since its last run; quiet
@@ -90,7 +90,7 @@ import { churnByTopic } from "./cost/cost-churn.ts";
 import { runLogPath } from "./landing/run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
-import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
+import { backfillNamed, sweepStanding } from "./cost/cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost.ts";
 import { hubEnv } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";

@@ -56,11 +56,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { folderTopic, hubConfigured, parseTranscript } from "./cost.mjs";
-import { claudeProjects, projectFolder } from "./host.mjs";
-import { putCostRows } from "./cost/hub-cost.ts";
-import { hubEnv } from "./store/live-backend.mjs";
-import { appendEvent, runLogPath } from "./landing/run-log.mjs";
+import { folderTopic, hubConfigured, parseTranscript } from "../cost.mjs";
+import { claudeProjects, projectFolder } from "../host.mjs";
+import { putCostRows } from "./hub-cost.ts";
+import { hubEnv } from "../store/live-backend.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -69,10 +69,10 @@ export const STALE_LOCK_MS = 10 * 60 * 1000;
 export const BACKFILL_WAIT_MS = Math.min(30_000, STALE_LOCK_MS);
 const BACKFILL_RETRY_MS = 1000;
 
-const pause = (/** @type {number} */ ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** The subagents folder beside a session transcript: <dir>/<id>/subagents. */
-const subagentsOf = (/** @type {string} */ transcript) =>
+const subagentsOf = (transcript: string) =>
   join(dirname(transcript), basename(transcript).replace(/\.jsonl$/, ""), "subagents");
 
 const AGENT = /^agent-[^/\\]*\.jsonl$/;
@@ -83,13 +83,17 @@ const STANDING = new Set(["backlog", "inbox", "coordinator", "tender"]);
 /**
  * The transcripts the sweep reads: each `session-claude` event's transcript and its
  * subagents' files that FILES holds, with mtime at or after SINCE, one per path.
- * @param {any[]} events the run log's events
- * @param {{ since?: number | null, files: Map<string, number>, skip?: (transcript: string) => boolean }} opts
- * @returns {{ path: string, kind: string, subagent: boolean, line?: string }[]}
+ * EVENTS: the run log's events.
  */
-export function standingTranscripts(events, { since = null, files, skip = () => false }) {
-  /** @type {{ path: string, kind: string, subagent: boolean, line?: string }[]} */
-  const out = [];
+export function standingTranscripts(
+  events: any[],
+  {
+    since = null,
+    files,
+    skip = () => false,
+  }: { since?: number | null; files: Map<string, number>; skip?: (transcript: string) => boolean },
+): { path: string; kind: string; subagent: boolean; line?: string }[] {
+  const out: { path: string; kind: string; subagent: boolean; line?: string }[] = [];
   const seen = new Set();
   const paths = [...files.keys()];
   for (const e of events) {
@@ -117,24 +121,21 @@ export function standingTranscripts(events, { since = null, files, skip = () => 
   return out;
 }
 
-/**
- * The sweep's files for the checkout MAIN.
- * @param {string} main @param {NodeJS.ProcessEnv} [env]
- */
-export function sweepPaths(main, env = process.env) {
+/** The sweep's files for the checkout MAIN. */
+export function sweepPaths(main: string, env: NodeJS.ProcessEnv = process.env) {
   const log = runLogPath(env, main);
   return { log, stamp: join(main, ".loops/.cost-sweep.json"), lock: join(dirname(log), ".cost-sweep.lock") };
 }
 
 /** The run log's events, [] when there is none; a line that isn't JSON is skipped. */
-function readEvents(/** @type {string} */ log) {
+function readEvents(log: string) {
   let text;
   try {
     text = readFileSync(log, "utf8");
   } catch {
     return [];
   }
-  return text.split("\n").flatMap((line) => {
+  return text.split("\n").flatMap((line: string) => {
     if (!line.includes('"session-claude"')) return [];
     try {
       return [JSON.parse(line)];
@@ -145,10 +146,9 @@ function readEvents(/** @type {string} */ log) {
 }
 
 /** The mtime (ms) of each tagged transcript and subagent file that exists. */
-function filesOf(/** @type {any[]} */ events) {
-  /** @type {Map<string, number>} */
-  const files = new Map();
-  const mtime = (/** @type {string} */ p) => {
+function filesOf(events: any[]) {
+  const files = new Map<string, number>();
+  const mtime = (p: string) => {
     try {
       const s = statSync(p);
       if (s.isFile()) files.set(p, s.mtimeMs);
@@ -173,7 +173,7 @@ function filesOf(/** @type {any[]} */ events) {
 }
 
 /** The stamp's time (ms), else null. */
-function readStamp(/** @type {string} */ stamp) {
+function readStamp(stamp: string) {
   try {
     const t = Date.parse(JSON.parse(readFileSync(stamp, "utf8"))?.since);
     return Number.isFinite(t) ? t : null;
@@ -183,14 +183,14 @@ function readStamp(/** @type {string} */ stamp) {
 }
 
 /** Takes the lock folder LOCK: true when taken, false when a fresh run holds it. */
-function takeLock(/** @type {string} */ lock, /** @type {number} */ now) {
+function takeLock(lock: string, now: number) {
   mkdirSync(dirname(lock), { recursive: true });
   for (let tries = 0; tries < 2; tries++) {
     try {
       mkdirSync(lock);
       return true;
     } catch (e) {
-      if (/** @type {any} */ (e)?.code !== "EEXIST") throw e;
+      if ((e as any)?.code !== "EEXIST") throw e;
     }
     let age;
     try {
@@ -205,7 +205,7 @@ function takeLock(/** @type {string} */ lock, /** @type {number} */ now) {
 }
 
 /** The mtime (ms) of the lock folder LOCK, else null. */
-function lockTime(/** @type {string} */ lock) {
+function lockTime(lock: string) {
   try {
     return statSync(lock).mtimeMs;
   } catch {
@@ -214,12 +214,7 @@ function lockTime(/** @type {string} */ lock) {
 }
 
 /** A parsed row as the hub's: line (LINE, else a standing kind's), kind and subagent set. */
-const standingRow = (
-  /** @type {any} */ r,
-  /** @type {string} */ kind,
-  /** @type {boolean} */ subagent,
-  /** @type {string | undefined} */ line,
-) => ({
+const standingRow = (r: any, kind: string, subagent: boolean, line: string | undefined) => ({
   id: r.id,
   model: r.model,
   input: r.input,
@@ -238,11 +233,20 @@ const standingRow = (
 /**
  * Sweeps the checkout MAIN's tagged standing transcripts onto the hub as PROJECT's rows.
  * Throws HubDown or HubOld from a put, the stamp left as it was.
- * @param {{ main: string, project: string, env?: NodeJS.ProcessEnv,
- *   hub?: (op: string, args?: any) => any, now?: () => number }} opts
- * @returns {{ status: "no-hub" | "running" | "nothing" } | { status: "put", rows: number, files: number }}
  */
-export function sweepStanding({ main, project, env = process.env, hub, now = Date.now }) {
+export function sweepStanding({
+  main,
+  project,
+  env = process.env,
+  hub,
+  now = Date.now,
+}: {
+  main: string;
+  project: string;
+  env?: NodeJS.ProcessEnv;
+  hub?: (op: string, args?: any) => any;
+  now?: () => number;
+}): { status: "no-hub" | "running" | "nothing" } | { status: "put"; rows: number; files: number } {
   if (!hubConfigured(env)) return { status: "no-hub" };
   const { log, stamp, lock } = sweepPaths(main, env);
   const taken = now();
@@ -253,17 +257,16 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
     // carry an mtime below it; one after the lock was made carries the lock's or later.
     const start = Math.min(taken, Math.floor(lockTime(lock) ?? taken));
     const events = readEvents(log);
-    /** @type {Map<string, boolean>} each projects folder's answer, read once */
-    const topical = new Map();
-    const skip = (/** @type {string} */ t) => {
+    /** Each projects folder's answer, read once. */
+    const topical = new Map<string, boolean>();
+    const skip = (t: string) => {
       const folder = dirname(t);
       if (!topical.has(folder)) topical.set(folder, folderTopic(main, folder) !== null);
-      return /** @type {boolean} */ (topical.get(folder));
+      return topical.get(folder) as boolean;
     };
     const read = standingTranscripts(events, { since: readStamp(stamp), files: filesOf(events), skip });
     if (!read.length) return { status: "nothing" };
-    /** @type {Map<string, Map<string, any>>} */
-    const byKind = new Map();
+    const byKind = new Map<string, Map<string, any>>();
     for (const { path, kind, subagent, line } of read) {
       let text;
       try {
@@ -272,7 +275,7 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
         continue; // gone since it was listed
       }
       if (!byKind.has(kind)) byKind.set(kind, new Map());
-      const rows = /** @type {Map<string, any>} */ (byKind.get(kind));
+      const rows = byKind.get(kind) as Map<string, any>;
       for (const r of parseTranscript(text, { file: path }).rows)
         rows.set(r.id, standingRow(r, kind, subagent, line));
     }
@@ -293,7 +296,7 @@ export function sweepStanding({ main, project, env = process.env, hub, now = Dat
 const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
 
 /** The first N lines of the file PATH ([] when unreadable), read in chunks. */
-function headLines(/** @type {string} */ path, n = 20) {
+function headLines(path: string, n = 20) {
   let fd;
   try {
     fd = openSync(path, "r");
@@ -318,7 +321,7 @@ function headLines(/** @type {string} */ path, n = 20) {
 }
 
 /** The name in a transcript's custom title (`backlog - <name>`), else null. */
-function namedBacklog(/** @type {string} */ path) {
+function namedBacklog(path: string) {
   for (const line of headLines(path)) {
     if (!line.includes('"custom-title"')) continue;
     let e;
@@ -339,15 +342,16 @@ function namedBacklog(/** @type {string} */ path) {
  * per id, and removes the sweep's stamp, both under the sweep's lock. FOUND: the named
  * transcripts; TAGGED: the events appended. A fresh run holding the lock past WAITMS
  * (capped at STALE_LOCK_MS; PAUSE between tries): { status: "running" }, nothing done.
- * @param {string} main
- * @param {{ env?: NodeJS.ProcessEnv, now?: () => number, waitMs?: number,
- *   pause?: (ms: number) => void }} [opts]
- * @returns {{ status: "running" } | { status: "tagged", tagged: number, found: number }}
  */
 export function backfillNamed(
-  main,
-  { env = process.env, now = Date.now, waitMs = BACKFILL_WAIT_MS, pause: wait = pause } = {},
-) {
+  main: string,
+  {
+    env = process.env,
+    now = Date.now,
+    waitMs = BACKFILL_WAIT_MS,
+    pause: wait = pause,
+  }: { env?: NodeJS.ProcessEnv; now?: () => number; waitMs?: number; pause?: (ms: number) => void } = {},
+): { status: "running" } | { status: "tagged"; tagged: number; found: number } {
   const folder = join(claudeProjects(env), projectFolder(main));
   const { log, stamp, lock } = sweepPaths(main, env);
   const retries = Math.floor(Math.min(waitMs, STALE_LOCK_MS) / BACKFILL_RETRY_MS);
@@ -359,8 +363,8 @@ export function backfillNamed(
     let names = [];
     try {
       names = readdirSync(folder, { withFileTypes: true })
-        .filter((d) => d.isFile() && d.name.endsWith(".jsonl"))
-        .map((d) => d.name)
+        .filter((d: { name: string; isFile(): boolean }) => d.isFile() && d.name.endsWith(".jsonl"))
+        .map((d: { name: string }) => d.name)
         .sort();
     } catch {
       // no project folder
