@@ -255,11 +255,12 @@ describe("restart and stop on launchd", () => {
     expect(logged()).toEqual([
       `launchctl print ${domain}/${LABEL}`,
       `launchctl bootout ${domain}/${LABEL}`,
+      `launchctl print ${domain}/${LABEL}`,
       `launchctl bootstrap ${domain} ${file}`,
     ]);
     writeFileSync(calls, "");
     stop(svc(), { env });
-    expect(logged()).toEqual([`launchctl bootout ${domain}/${LABEL}`]);
+    expect(logged()).toEqual([`launchctl bootout ${domain}/${LABEL}`, `launchctl print ${domain}/${LABEL}`]);
     expect(serviceHost(env).pidOf(LABEL)).toBe(null);
   });
 
@@ -433,7 +434,10 @@ describe("a worktree copy's unit", () => {
     const { file } = restart(c, { env });
     writeFileSync(calls, "");
     remove(c, { env });
-    expect(logged()).toEqual([`launchctl bootout ${domain}/${c.label}`]);
+    expect(logged()).toEqual([
+      `launchctl bootout ${domain}/${c.label}`,
+      `launchctl print ${domain}/${c.label}`,
+    ]);
     expect(existsSync(file)).toBe(false);
     expect(serviceHost(env).pidOf(c.label)).toBe(null);
     expect(() => remove(c, { env })).not.toThrow();
