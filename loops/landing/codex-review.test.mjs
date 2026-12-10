@@ -15,10 +15,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CI_LIST_KEYS } from "./config.mjs";
-import { MAP_PATH } from "./context-map.mjs";
-import { codeGo } from "./landing/land-skeptic.ts";
-import { recordVerdict } from "./skeptics.mjs";
+import { CI_LIST_KEYS } from "../config.mjs";
+import { MAP_PATH } from "../context-map.mjs";
+import { codeGo } from "./land-skeptic.ts";
+import { recordVerdict } from "../skeptics.mjs";
 import {
   CONTEXT_MAP,
   carried,
@@ -33,10 +33,10 @@ import {
   withTestTimes,
 } from "./codex-review.mjs";
 import { applyInMerge } from "./sync-changelog.mjs";
-import { tempDir, testTempDir } from "./test-temp.mjs";
+import { tempDir, testTempDir } from "../test-temp.mjs";
 
 const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
-const path = (name) => new URL(`./codex-review.fixtures/${name}.json`, import.meta.url).pathname;
+const path = (name) => new URL(`../codex-review.fixtures/${name}.json`, import.meta.url).pathname;
 const fixture = (name) => JSON.parse(readFileSync(path(name), "utf8"));
 
 const FIRST = "b131ab720eb31e4ef73c65ccd8e0862246f7cd5d";
@@ -916,14 +916,21 @@ describe("CI's lists", () => {
 
   // RISA-2717: the keys had three copies (codex-review, arms-checkout's sync, lib.sh).
   it("takes its keys from config.mjs alone: dump hands them to lib.sh, and no other copy spells them", () => {
-    const dump = execFileSync(process.execPath, [new URL("./config.mjs", import.meta.url).pathname, "dump"], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: new URL("./sample-project/risa.json", import.meta.url).pathname },
-    });
+    const dump = execFileSync(
+      process.execPath,
+      [new URL("../config.mjs", import.meta.url).pathname, "dump"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          RISA_CONFIG: new URL("../sample-project/risa.json", import.meta.url).pathname,
+        },
+      },
+    );
     const keys = dump.split("\n").filter((l) => l.startsWith("_ciListKeys."));
     expect(keys).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
     // A copy is a line naming every key (the old list's shape); a single key's read is fine.
-    for (const file of ["codex-review.mjs", "arms-checkout.ts", "lib.sh"]) {
+    for (const file of ["codex-review.mjs", "../arms-checkout.ts", "../lib.sh"]) {
       const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       const copies = text.split("\n").filter((line) => CI_LIST_KEYS.every((key) => line.includes(key)));
       expect(copies, file).toEqual([]);

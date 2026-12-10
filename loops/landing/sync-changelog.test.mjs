@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { applyBudgetsInMerge, applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "../test-temp.mjs";
 
 const HEAD = "# Changelog\n\nEach release's changes.\n\n";
 const ACT = "### Changes a project may need to act on";

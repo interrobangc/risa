@@ -191,7 +191,7 @@ const FINISH_LOOPS = {
     "service-release.mjs",
     "landing/cross.ts",
     "check-plan.mjs",
-    "codex-review.mjs",
+    "landing/codex-review.mjs",
     "dispatch/load-gate.mjs",
     "landing/run-log.mjs",
     "host.mjs",

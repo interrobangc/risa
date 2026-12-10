@@ -21,7 +21,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../is-main.mjs";
 
-import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "../codex-review.mjs";
+import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
 import { toolCmd } from "../config.mjs";
 import { FIX_FIRST, NO_ROUND_4, checkRecord, codeNextRound, getRecord, listRecords } from "../skeptics.mjs";
 

@@ -32,7 +32,7 @@ import { isMain } from "../is-main.mjs";
 
 /**
  * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
- * codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
+ * landing/codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
  * into fixtures with loops/ alone, stays a light .mjs reaching no .ts file and no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";
