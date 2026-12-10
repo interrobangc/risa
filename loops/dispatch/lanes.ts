@@ -291,8 +291,13 @@ export function laneAccountsTick(
 ): string[] {
   const f = accountFactsOf(p, opts);
   if (!f || !f.lanes.length) return [];
-  const { mod, mode: _mode, current: _current, ...facts } = f;
-  const step = mod.laneAccountStep({ ...facts, swapLine: mod.swapPercent(opts.env), now: opts.now });
+  const { mod, mode, current, ...facts } = f;
+  const step = mod.laneAccountStep({
+    ...facts,
+    ...(mode === "machine-locked" ? { onto: current } : {}),
+    swapLine: mod.swapPercent(opts.env),
+    now: opts.now,
+  });
   if (dryRun) return step.lines.map((l) => `would move ${l}`);
   for (const c of step.changes)
     writeRecord(p.sessions, c.name, { account: c.account, accountAt: c.accountAt });

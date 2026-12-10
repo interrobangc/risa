@@ -71,6 +71,27 @@ describe("laneAccountStep", () => {
     ).toEqual([]);
   });
 
+  it("with onto, moves only onto that account, whatever the headroom elsewhere", () => {
+    const lanes = [{ name: "prd-dawn", account: "harbor" }];
+    const readings = { harbor: reading(99), lantern: reading(50), quarry: reading(10) };
+    expect(step({ lanes, readings, onto: "lantern" }).changes.map((c) => c.account)).toEqual(["lantern"]);
+    expect(step({ lanes, readings }).changes.map((c) => c.account)).toEqual(["quarry"]);
+    // already on onto: stays
+    expect(
+      step({
+        lanes: [{ name: "prd-dawn", account: "lantern" }],
+        readings: { ...readings, lantern: reading(99) },
+        onto: "lantern",
+      }).changes,
+    ).toEqual([]);
+    // onto unusable (stalled): stays
+    const stall = [{ session: "prd-x", at: NOW - 1000, error: "rate_limit", resetsAt: NOW + HOUR }];
+    expect(
+      step({ lanes, readings: { ...readings, lantern: reading(50, { stalled: stall }) }, onto: "lantern" })
+        .changes,
+    ).toEqual([]);
+  });
+
   it("moves none with no usable other", () => {
     const stall = [{ session: "prd-x", at: NOW - 1000, error: "rate_limit", resetsAt: NOW + HOUR }];
     const r = step({
@@ -261,6 +282,73 @@ describe("the dispatcher's lane step (dispatch.mjs laneAccountsTick)", () => {
     expect(recordOf("prd-dawn")).toMatchObject({ account: "lantern", topic: "dawn" });
     expect(Date.parse(recordOf("prd-dawn").accountAt)).toBeGreaterThan(0);
     expect(recordOf("prd-dusk").account).toBe("lantern");
+  });
+});
+
+describe("the lane step under accountMode (laneAccountsTick)", () => {
+  const run = async (/** @type {Record<string, unknown>} */ config) => {
+    const root = tempDir("lane-account-mode-");
+    try {
+      const usage = join(root, "usage");
+      const sessions = join(root, "sessions");
+      for (const d of [usage, sessions, join(root, "home")]) mkdirSync(d, { recursive: true });
+      const machine = join(root, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [], accounts: ACCOUNTS, ...config }));
+      const now = Date.now();
+      const use = (
+        /** @type {string} */ session,
+        /** @type {string} */ account,
+        /** @type {number} */ percent,
+      ) =>
+        writeFileSync(
+          join(usage, `${session}.json`),
+          JSON.stringify({
+            session,
+            account,
+            windows: { fiveHour: { percent, at: now - 60_000, resetsAt: now + HOUR } },
+          }),
+        );
+      use("prd-dawn", "/acct/harbor", 99);
+      use("prd-dusk", "/acct/lantern", 50);
+      use("prd-dune", "/acct/quarry", 10);
+      const started = new Date(/** @type {any} */ (processOf(process.pid)).startedMs).toISOString();
+      writeFileSync(
+        join(sessions, "prd-dawn.json"),
+        JSON.stringify({
+          pid: process.pid,
+          started,
+          kind: "prd",
+          managed: true,
+          topic: "dawn",
+          account: "harbor",
+        }),
+      );
+      const env = {
+        PATH: process.env.PATH,
+        HOME: join(root, "home"),
+        RISA_MACHINE_CONFIG: machine,
+        RISA_ACCOUNT_STATE: join(root, "account.json"),
+      };
+      const { laneAccountsTick } = await import("./dispatch.mjs");
+      laneAccountsTick(/** @type {any} */ ({ usage, sessions }), {
+        fleet: null,
+        env,
+        now,
+        acct: /** @type {any} */ ({ account: "/acct/lantern" }),
+        dryRun: false,
+      });
+      return JSON.parse(readFileSync(join(sessions, "prd-dawn.json"), "utf8")).account;
+    } finally {
+      removeTemp(root);
+    }
+  };
+
+  it("machine-locked moves a lane to the default though another account has more headroom", async () => {
+    expect(await run({ accountMode: "machine-locked" })).toBe("lantern");
+  });
+
+  it("unset moves it by headroom as today", async () => {
+    expect(await run({})).toBe("quarry");
   });
 });
 
