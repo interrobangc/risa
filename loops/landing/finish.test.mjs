@@ -71,7 +71,7 @@ describe("finishDecision", () => {
     expect(d).toMatchObject({ kind: "act", end: ["prd-t"], rm: true });
   });
 
-  // RISA-1293: with no slice left, an in-progress item is the close-out sweep's (rm.sh), not work left.
+  // RISA-1293: with no slice left, an in-progress item is the close-out sweep's (commands/rm.sh), not work left.
   it("hands a topic whose only open items are in-progress to rm once no slice is left", () => {
     const d = finishDecision(
       facts({ tail: "merged", slicesLeft: [], itemsLeft: ["RC-14"], itemsInProgress: ["RC-14"] }),

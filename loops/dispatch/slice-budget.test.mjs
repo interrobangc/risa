@@ -288,7 +288,7 @@ describe("the slice budget", () => {
     expect((await Promise.all(results)).sort()).toEqual(["full", "ok"]);
   });
 
-  // RISA-2913: a claim given back as new.sh exited let a second start take the slot before the
+  // RISA-2913: a claim given back as commands/new.sh exited let a second start take the slot before the
   // first slice's agent was live; one whose start ran past CLAIM_MS lost it mid-start.
   it("holds a claim from its start until its slice is live, its bound running from its last progress", () => {
     const dir = testTempDir("slice-hold-");
@@ -304,7 +304,7 @@ describe("the slice budget", () => {
     expect(refreshClaim(dir, a, clock)).toBe(true);
     t = CLAIM_MS + 60_000;
     expect(claimSlot(dir, b, read, clock).state).toBe("full");
-    // new.sh exits well; its agent isn't live yet: the slot stays held against a second start.
+    // commands/new.sh exits well; its agent isn't live yet: the slot stays held against a second start.
     expect(refreshClaim(dir, a, { ...clock, untilLive: true })).toBe(true);
     t += 60_000;
     expect(claimSlot(dir, b, read, clock).state).toBe("full");

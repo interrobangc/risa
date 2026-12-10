@@ -1,9 +1,10 @@
 // The disk guard (lib.sh: free_gb, require_disk, disk_line) and its callers:
-// new.sh for a stacked worktree, stack.sh up, browser.sh's check build, and the
+// commands/new.sh for a stacked worktree, commands/stack.sh up, commands/browser.sh's check build, and the
 // status line. A throwaway repo with these scripts copied in, fake pnpm, lsof
 // and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
 // standing in for the real reading: nothing here touches real containers,
 // slots, worktrees or the disk.
+// Tests ./lease.sh's slots through commands/new.sh and commands/stack.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -100,9 +101,14 @@ beforeAll(() => {
       "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",
     ],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    extra: [
+      ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+      ...readdirSync(join(HERE, "commands"))
+        .filter((f) => f.endsWith(".sh"))
+        .map((f) => `commands/${f}`),
+    ],
   });
-  // The stack hooks (serve among them, which browser.sh calls to start and build
+  // The stack hooks (serve among them, which commands/browser.sh calls to start and build
   // the check server) on the sample project's stub, logging to FAKE_LOG.
   env.RISA_CONFIG = stubHookConfig(main);
   // The checks manifest, which the fixture names none of: this test's own (paths.checksManifest).
@@ -166,9 +172,9 @@ describe("the reading", () => {
   });
 });
 
-describe("new.sh", () => {
+describe("commands/new.sh", () => {
   it("refuses a stacked worktree below the line, before leasing a slot or making it", () => {
-    const r = sh("new.sh", ["slice", "t", "2"], { env: LOW });
+    const r = sh("commands/new.sh", ["slice", "t", "2"], { env: LOW });
     refused(r, "a new stack for t-2");
     expect(existsSync(join(loops, "t-2"))).toBe(false);
     expect(leases()).toEqual([]);
@@ -176,7 +182,7 @@ describe("new.sh", () => {
   });
 
   it("refuses under a raised line too", () => {
-    const r = sh("new.sh", ["slice", "t", "2"], {
+    const r = sh("commands/new.sh", ["slice", "t", "2"], {
       env: { RISA_FREE_GB: "40", RISA_MIN_FREE_GB: "50" },
     });
     expect(r.status).not.toBe(0);
@@ -184,23 +190,23 @@ describe("new.sh", () => {
   });
 
   it("never refuses a stackless worktree", () => {
-    const r = sh("new.sh", ["slice", "t", "1"], { env: { RISA_FREE_GB: "1" } });
+    const r = sh("commands/new.sh", ["slice", "t", "1"], { env: { RISA_FREE_GB: "1" } });
     expect(r.status, r.stderr).toBe(0);
     expect(existsSync(join(loops, "t-1"))).toBe(true);
   });
 
   it("makes a stacked worktree at the line", () => {
-    const r = sh("new.sh", ["slice", "t", "2"], { env: ROOMY });
+    const r = sh("commands/new.sh", ["slice", "t", "2"], { env: ROOMY });
     expect(r.status, r.stderr).toBe(0);
     expect(leases()).toEqual(["1"]);
     expect(calls()).toMatch(/^stack up t-2 --slot 1 /m);
   });
 });
 
-describe("stack.sh up", () => {
+describe("commands/stack.sh up", () => {
   it("refuses below the line and changes nothing", () => {
     const dir = join(loops, "t-1");
-    const r = sh("stack.sh", ["up"], { cwd: dir, env: LOW });
+    const r = sh("commands/stack.sh", ["up"], { cwd: dir, env: LOW });
     refused(r, "a stack for t-1");
     expect(existsSync(join(dir, ".sample-stack"))).toBe(false);
     expect(leases()).toEqual(["1"]);
@@ -209,17 +215,20 @@ describe("stack.sh up", () => {
 
   it("refuses to restart a stopped stack below the line, and starts it above", () => {
     const dir = join(loops, "t-2");
-    refused(sh("stack.sh", ["up"], { cwd: dir, env: LOW }), "a stack for t-2");
-    const r = sh("stack.sh", ["up"], { cwd: dir, env: { RISA_FREE_GB: "9", RISA_MIN_FREE_GB: "8" } });
+    refused(sh("commands/stack.sh", ["up"], { cwd: dir, env: LOW }), "a stack for t-2");
+    const r = sh("commands/stack.sh", ["up"], {
+      cwd: dir,
+      env: { RISA_FREE_GB: "9", RISA_MIN_FREE_GB: "8" },
+    });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/already has a stack/);
     expect(calls()).toMatch(/^stack up t-2 /m);
   });
 });
 
-describe("browser.sh's check build", () => {
+describe("commands/browser.sh's check build", () => {
   // t-2 has a stack (a WEB_PORT), so its checks run against a check build.
-  const browser = (extra) => sh("browser.sh", ["clean"], { cwd: join(loops, "t-2"), env: extra });
+  const browser = (extra) => sh("commands/browser.sh", ["clean"], { cwd: join(loops, "t-2"), env: extra });
 
   it("refuses the build below the line, and runs no check", () => {
     const r = browser(LOW);
@@ -240,19 +249,19 @@ describe("browser.sh's check build", () => {
 
 describe("pnpm prd status", () => {
   it("prints the disk line, flagged when low", () => {
-    const ok = sh("ls.sh", [], { env: { RISA_FREE_GB: "120" } });
+    const ok = sh("commands/ls.sh", [], { env: { RISA_FREE_GB: "120" } });
     expect(ok.stdout).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
-    const low = sh("ls.sh", [], { env: LOW });
+    const low = sh("commands/ls.sh", [], { env: LOW });
     expect(low.stdout).toMatch(
       /^disk: 9 GB free \(line 10 GB\) · LOW: new stacks and check builds are refused: pnpm prd reclaim$/m,
     );
   });
 });
 
-// new.sh runs the project's commands from the config, and names branches by its
+// commands/new.sh runs the project's commands from the config, and names branches by its
 // prefixes: a sample config with other ones changes what runs. The stack's own
 // migrate and seed are the stackUp hook's.
-describe("new.sh through the config", () => {
+describe("commands/new.sh through the config", () => {
   it("runs the config's install, hooks install and stack hook, on the config's branch", () => {
     const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
     Object.assign(raw.commands, {
@@ -262,7 +271,7 @@ describe("new.sh through the config", () => {
     raw.branches.prefixes.hotfix = "quick/";
     const sample = join(root, "sample.json");
     writeFileSync(sample, JSON.stringify(raw));
-    const r = sh("new.sh", ["--stack", "hotfix", "q"], { env: { ...ROOMY, RISA_CONFIG: sample } });
+    const r = sh("commands/new.sh", ["--stack", "hotfix", "q"], { env: { ...ROOMY, RISA_CONFIG: sample } });
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toMatch(
       /^hooks-install\nstack down hotfix-q --base dev\ntest-db use hotfix-q\npnpm i --offline\nstack up hotfix-q --slot \d+ --base dev\n/m,

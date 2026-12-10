@@ -202,7 +202,13 @@ describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
         git(wt, "merge", "-q", "--no-ff", "-m", "chore(w): merge slice 6", "slice/w/6");
         const merged = spawnSync(
           "bash",
-          ["-c", `set -euo pipefail; source "$1"; slice_merged "$2"`, "_", scripts("stack-lib.sh"), d],
+          [
+            "-c",
+            `set -euo pipefail; source "$1"; slice_merged "$2"`,
+            "_",
+            scripts("commands/stack-lib.sh"),
+            d,
+          ],
           { cwd: wt, encoding: "utf8", env },
         );
         expect([merged.status, merged.stderr]).toEqual([0, ""]);

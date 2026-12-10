@@ -761,7 +761,7 @@ export function flatten(config) {
  *   has no such key; no `value`: optional and not set
  */
 /**
- * The config keys naming CI's lists, the trunk's to own (a sync takes them: arms-checkout's
+ * The config keys naming CI's lists, the trunk's to own (a sync takes them: commands/arms-checkout.ts's
  * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
  * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
  */
@@ -989,7 +989,7 @@ export const toolCmd = {
  * The names other worktrees, the watchdog and GitHub share, built from the project's
  * name so they keep their values whatever the tool is called: an unsynced worktree,
  * the loaded launchd job and the commit statuses already posted still match. lib.sh,
- * recover.sh and landing/unsynced.sh build the same from `config get name`.
+ * commands/recover.sh and landing/unsynced.sh build the same from `config get name`.
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  */
 export function sharedNames(config = loadConfig().config) {

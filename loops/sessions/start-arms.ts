@@ -1,11 +1,11 @@
 // start-arms.ts: the glue of plan and inbox, the session starts that were prd.sh's arms
 // (ddd-command-router-1-3-3), each a function of the command map's shape (commands.ts). Their
 // own steps are TypeScript; the bash library's functions they call (work_switch,
-// backlog_id_normalize) run through the library runner (arms-checkout.ts), never copied. The
+// backlog_id_normalize) run through the library runner (commands/arms-checkout.ts), never copied. The
 // helpers whose answer they read (the planner's model, the captain, the prompt, the inbox
 // keeper's home, the inbox model) run as children, as the arms ran them.
 //
-// loops/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
+// loops/commands/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
 // helpers run) to what the bash arm did.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
@@ -14,9 +14,9 @@ import type { Command, Start } from "../commands.ts";
 import { LOOPS_DIR } from "../here.ts";
 import type { Env, Here } from "../here.ts";
 import { getValue } from "../config.mjs";
-import { child, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
-import { codeOf, libChild } from "../arms-checkout.ts";
-import { AGENT_MODEL } from "../arms.ts";
+import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
+import { codeOf, libChild } from "../commands/arms-checkout.ts";
+import { AGENT_MODEL } from "../commands/arms.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
 export function shellWord(text: string): string {
@@ -130,7 +130,7 @@ const plan: Command = (_word, args, h, start) => {
   }
   const dir = `${h.loops}/plan-${topic}`;
   if (!isDir(dir)) {
-    const made = shown(join(LOOPS_DIR, "new.sh"), ["plan", topic], h.dir, env);
+    const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["plan", topic], h.dir, env);
     if (made !== 0) return made;
   }
   const session = join(LOOPS_DIR, "sessions", "session.sh");

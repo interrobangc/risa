@@ -28,7 +28,7 @@
 //       with the review id (RISA-3092). None recorded, or none naming slice N: RedoRefusal.
 //
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
-//     (redoModel), or nothing (new.sh's model line takes it first).
+//     (redoModel), or nothing (commands/new.sh's model line takes it first).
 //   node slice-redo.ts brief <main> <topic> <n>   prints slice N's code-blocker rerun
 //     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.sh
 //     names it as the first read, RISA-3100).

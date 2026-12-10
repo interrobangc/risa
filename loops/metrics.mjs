@@ -3,7 +3,7 @@
 //   the run log      .run-log.jsonl (landing/run-log.mjs): slices, landings, browser
 //                    results, Codex verdicts
 //   the check log    .check-times.log (check-times.mjs): every check
-//   the flake log    .browser-flakes.log (browser.sh): each browser check that
+//   the flake log    .browser-flakes.log (commands/browser.sh): each browser check that
 //                    passed only on its retry, "<time>\t<worktree>\t<check>\t<why>\t<log>";
 //                    older lines name a check <name>.mjs, newer <name>.spec.mjs
 //

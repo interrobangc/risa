@@ -930,7 +930,7 @@ describe("CI's lists", () => {
     const keys = dump.split("\n").filter((l) => l.startsWith("_ciListKeys."));
     expect(keys).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
     // A copy is a line naming every key (the old list's shape); a single key's read is fine.
-    for (const file of ["codex-review.mjs", "../arms-checkout.ts", "../shared/lib.sh"]) {
+    for (const file of ["codex-review.mjs", "../commands/arms-checkout.ts", "../shared/lib.sh"]) {
       const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
       const copies = text.split("\n").filter((line) => CI_LIST_KEYS.every((key) => line.includes(key)));
       expect(copies, file).toEqual([]);

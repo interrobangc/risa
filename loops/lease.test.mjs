@@ -18,7 +18,7 @@ import { LEASE_SH, takeLease } from "./lease.mjs";
 
 const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 // check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).
-const CHECK_TS = new URL("./arms-checkout.ts", import.meta.url).pathname;
+const CHECK_TS = new URL("./commands/arms-checkout.ts", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
@@ -1380,7 +1380,7 @@ describe("browser leases and the old path", SLOW, () => {
   it("counts live holders under the old path until they're gone, and lists them", async () => {
     const old = join(root, "old-browser");
     const extra = { RISA_BROWSER_OLD_LEASES: old, RISA_BROWSER_SLOTS: "2" };
-    // An unsynced worktree's browser.sh holding old lease 2 (a lease.sh name file).
+    // An unsynced worktree's flat browser.sh holding old lease 2 (a lease.sh name file).
     const holder = spawn("bash", ["-c", "sleep 30; :", "browser.sh"]);
     children.push(holder);
     mkdirSync(join(old, "2"), { recursive: true });

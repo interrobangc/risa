@@ -13,7 +13,7 @@ done
 # The project's preferences, when it keeps them, are read before exploring.
 prefs_read="Explore the code."
 [[ -z $prefs_doc ]] || prefs_read="Read $prefs_doc and explore the code."
-# With inbox.planning on, the worktree's copy is pulled from the store (new.sh): a rule
+# With inbox.planning on, the worktree's copy is pulled from the store (commands/new.sh): a rule
 # written there is kept by saving it back, never by a commit.
 [[ -z $prefs_doc || $(config_get inbox.planning 2>/dev/null || true) != true ]] ||
   prefs_read="Read $prefs_doc (a rule you write there is kept with \`$backlog_cmd prefs save -m \"<subject>\"\`, never a commit) and explore the code."

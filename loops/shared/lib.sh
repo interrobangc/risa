@@ -3,7 +3,7 @@
 
 # loops_lib_dir → the loops/ folder (this file's folder's parent), absolute,
 # resolved once as it is sourced:
-# `prd` runs it by a relative path, and a later `cd` (new.sh's into a new
+# `prd` runs it by a relative path, and a later `cd` (commands/new.sh's into a new
 # worktree) would point a relative one at another checkout. With CDPATH set, a
 # relative `cd` prints the folder it found, so $(cd … && pwd) would read it
 # twice: every script sources this first, so it goes here.
@@ -136,7 +136,7 @@ machine_repo() {
 # is unset or equals the mark (a found one, inherited from the shell that started
 # this); any other RISA_CONFIG is a pin and stays. The one place a command finds
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
-# (rm.sh re-points it). False, main empty, outside a repo; a machine config that
+# (commands/rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
 # Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
 # session's project) stands in for the current directory, and names the repo when
@@ -354,7 +354,7 @@ trunk=${TRUNK:-$(config_get branches.trunk)}
 # The rest of the project's names, from the config: its name (which the lock and
 # marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
 # plan/, hotfix/ here), the backlog's files and CI's two lists (either may be
-# unset). The protected branches are the git hooks' own constant and tidy.mjs's
+# unset). The protected branches are the git hooks' own constant and commands/tidy.mjs's
 # (from the config), so no script here reads them.
 project_name=$(config_get name)
 prd_prefix=$(config_get branches.prefixes.prd)
@@ -638,7 +638,7 @@ prd_count() {
 }
 
 # end_pid PID LABEL [SECS] → end a session's process: TERM, then KILL after SECS
-# seconds (default 10). For the end command and rm.sh, which ends its caller's own
+# seconds (default 10). For the end command and commands/rm.sh, which ends its caller's own
 # session; say what it ends first, since ending the caller's session may take
 # the output with it.
 end_pid() {
@@ -1092,7 +1092,7 @@ load_gate_wait() {
       return 0
     fi
     sleep "$poll"
-    # A caller's step on each poll (new.sh: its slot claim's progress, RISA-2913).
+    # A caller's step on each poll (commands/new.sh: its slot claim's progress, RISA-2913).
     [[ -z ${load_wait_tick-} ]] || $load_wait_tick
   done
   # Never busy: no wait (reading the load itself can cross a second).
@@ -1103,8 +1103,8 @@ load_gate_wait() {
 }
 
 # The disk guard: free space on the volume holding the main checkout, against
-# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), stack.sh up
-# and browser.sh's check build call require_disk; ls.sh prints disk_line.
+# RISA_MIN_FREE_GB (default 10). commands/new.sh (a stacked worktree), commands/stack.sh up
+# and commands/browser.sh's check build call require_disk; commands/ls.sh prints disk_line.
 # RISA_FREE_GB stands in for the reading (tests).
 
 # min_free_gb → the line, in whole GB.

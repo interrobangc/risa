@@ -15,13 +15,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prdOf } from "./check-times.mjs";
 import { worktreeKind } from "./dispatch/dispatch-pick.mjs";
-import { parentOf } from "./inventory-facts.mjs";
-import { classify } from "./inventory.mjs";
+import { parentOf } from "./commands/inventory-facts.mjs";
+import { classify } from "./commands/inventory.mjs";
 import { branchKind } from "./metrics.mjs";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { protectedBranches } from "./tidy.mjs";
+import { protectedBranches } from "./commands/tidy.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
@@ -147,7 +147,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("rm refuses a PRD worktree while its slice worktree is left", () => {
-    expect(sh(main, "rm.sh", "x").out).toContain("slice worktree x-1 still exists");
+    expect(sh(main, "commands/rm.sh", "x").out).toContain("slice worktree x-1 still exists");
   });
 
   it("slice_merged reads a slice by its prefix and finds it merged into its PRD branch", () => {
@@ -158,7 +158,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     const merged = () =>
       spawnSync(
         "bash",
-        ["-c", `source "${join(main, "loops/stack-lib.sh")}" && slice_merged "$1"`, "_", slice],
+        ["-c", `source "${join(main, "loops/commands/stack-lib.sh")}" && slice_merged "$1"`, "_", slice],
         {
           cwd: main,
           env,

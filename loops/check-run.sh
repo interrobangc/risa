@@ -19,7 +19,7 @@
 # worktree's .loops/.check-last.log (any mode), and exits 124. A gap of over
 # RISA_CHECK_SLEEP_GAP (30 s) between two readings of the clock is the
 # machine asleep: it counts against neither limit, nor in the seconds logged.
-# Time a step spends queued for a lease (lease.sh's take, e.g. browser.sh's
+# Time a step spends queued for a lease (lease.sh's take, e.g. commands/browser.sh's
 # browser lease) isn't silence: the take rewrites $RISA_CHECK_STATE/lease-wait
 # at each poll, and a change there counts as output (RISA-1209). Nor does it
 # count against the budget or in the seconds logged (RISA-3066): each beat,
@@ -33,15 +33,15 @@
 # RISA_CHECK_POLL (tests): the seconds between two readings of the command's
 # output and the clock, and between two looks at the tees after it (25 of them),
 # 0.2.
-# RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (arms-checkout.ts
+# RISA_CHECK_STEPS: the steps COMMAND will run, comma-separated (commands/arms-checkout.ts
 # sets it from check-hook.sh --steps); the budget learns only from runs of those
 # steps. Unset or empty: from runs of any steps.
-# RISA_CHECK_FILES: the count of test files COMMAND will run (arms-checkout.ts
+# RISA_CHECK_FILES: the count of test files COMMAND will run (commands/arms-checkout.ts
 # sets it from check-hook.sh --files; RISA-1462): the budget grows to twice that
 # many at the past runs' seconds a test file, and the log's test files run take
 # it when the command reports none. Unset, empty or not a count: no --files.
 # RISA_CHECK_FILES_LIST: a file of those test files' paths, one per line
-# (arms-checkout.ts sets it and has check-hook.sh --files write it; RISA-2688;
+# (commands/arms-checkout.ts sets it and has check-hook.sh --files write it; RISA-2688;
 # unset when its temp folder can't be made): printed after the budget's line,
 # indented, the first RISA_CHECK_FILES_SHOWN (40) and "… and <n> more", so a
 # passing check says which tests it ran. Unset, missing or no count: none.

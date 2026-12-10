@@ -4,10 +4,10 @@
 // .loops/.hotfix-items naming this start's pid and hotfix, made in one step), its release on every
 // return and refusal (a signal's death leaves a dead pid's link, which a takeover clears), and the claim. The bash library's functions it calls
 // (backlog_run, permission_mode and the takeover lock's _mkdir_excl and _lock_older) run through
-// the library runner (arms-checkout.ts), never copied; new.sh, sessions.mjs, the dispatcher's
+// the library runner (commands/arms-checkout.ts), never copied; commands/new.sh, sessions.mjs, the dispatcher's
 // --tabs-hung, prompt.sh and open-session.sh run as children, as the arm ran them.
 //
-// loops/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
+// loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
 // backlog, the reservations and the sessions records) to what the bash arm did.
 import { spawnSync } from "node:child_process";
 import {
@@ -26,9 +26,9 @@ import { join } from "node:path";
 import type { Command, Start } from "../commands.ts";
 import { LOOPS_DIR } from "../here.ts";
 import type { Env, Here } from "../here.ts";
-import { configText, handedOn, nodeChild, put, refuse } from "../arms-base.ts";
-import { codeOf, libChild } from "../arms-checkout.ts";
-import { AGENT_MODEL } from "../arms.ts";
+import { configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
+import { codeOf, libChild } from "../commands/arms-checkout.ts";
+import { AGENT_MODEL } from "../commands/arms.ts";
 import { shellWord } from "./start-arms.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */
@@ -212,7 +212,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
   }
   // The name, before any worktree, branch or install (RISA-1654): one of the command's own
-  // words (`hotfix list` once made .loops/hotfix-list) or a name new.sh's worktree rule refuses.
+  // words (`hotfix list` once made .loops/hotfix-list) or a name commands/new.sh's worktree rule refuses.
   const nameRule =
     "a hotfix name is lowercase letters, digits and dashes, starting with a letter or digit, and none of list, help, rm, show, status";
   if (["list", "help", "rm", "show", "status"].includes(name) || !/^[a-z0-9][a-z0-9-]*$/.test(name))
@@ -305,7 +305,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         `hotfix: no fix given, so ${session}'s new session starts with none in its prompt: give the fix as the last argument to brief it.\n`,
       );
   } else {
-    const made = shown(join(LOOPS_DIR, "new.sh"), ["hotfix", name], h.dir, env);
+    const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }
   // Who started it (RISA-1562), in its session record, which its prompt and landing/land.sh read: a
