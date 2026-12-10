@@ -21,7 +21,7 @@
 // jobMainOf (RISA-1463): the job's project dir, for `risa ship`'s notify to reinstall
 // a job it finds on another release once it relinks `risa`.
 //
-// The job: /bin/bash <the tool's own loops/prd.sh> watchdog, in DIR (the tool lives
+// The job: <the tool's own release>/bin/risa --no-pin watchdog, in DIR (the tool lives
 // outside the project, so the job runs the release it was installed from), with a PATH of
 // Node 24's folder first, then the folders of docker, gh, git, claude, the host's
 // tab tool (hostTools: osascript or tmux) and pnpm as this shell finds them, then
@@ -30,6 +30,9 @@
 // DIR/.loops/.watchdog.log. On launchd it loads only in a login (Aqua) session; on
 // systemd the timer fires 30 seconds after the user's manager starts, then five
 // minutes after each run.
+//
+// The readers (runsRelease, jobToolOf) also read the old form, a job that runs
+// /bin/bash <release>/loops/prd.sh watchdog (RISA-2999).
 //
 // The host is the host layer's (../host.mjs autostartHost: launchd or systemd, by
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
@@ -56,7 +59,7 @@ import { isMain } from "../is-main.mjs";
 import { sharedNames, toolCmd } from "../config.mjs";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../host.mjs";
 
-/** The tool's own loops/ (one up from this file's dispatch/), whose prd.sh the job runs. */
+/** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** The watchdog's job (launchd's label, systemd's unit name), from the project's name (config.mjs's sharedNames). */
@@ -66,7 +69,7 @@ export const INTERVAL_SECS = 300;
 export const TOOLS = (env = process.env) => ["docker", GH, "git", CLAUDE, ...hostTools(env), "pnpm"];
 /** The host's kind of job. */
 export type Kind = "launchd" | "systemd";
-/** A job's options: tool is the loops/ folder whose prd.sh it runs. */
+/** A job's options: tool is the loops/ folder of the release whose bin/risa it runs. */
 export type JobOpts = { main: string; path: string; label?: string; tool?: string };
 /** otherRelease's answer. */
 export type OtherRelease = { file: string; runs: string | null; log: string | null };
@@ -77,7 +80,7 @@ const xml = (s: string) =>
 
 /**
  * The plist's text. Pure.
- * tool: the loops/ folder whose prd.sh the job runs (default this release's)
+ * tool: the loops/ folder of the release whose bin/risa the job runs (default this release's)
  */
 export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): string {
   const s = (v: string) => `<string>${xml(v)}</string>`;
@@ -90,8 +93,8 @@ export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): stri
   ${s(label)}
   <key>ProgramArguments</key>
   <array>
-    ${s("/bin/bash")}
-    ${s(join(tool, "prd.sh"))}
+    ${s(risaBin(tool))}
+    ${s("--no-pin")}
     ${s("watchdog")}
   </array>
   <key>WorkingDirectory</key>
@@ -127,9 +130,12 @@ const unitWord = (s: string, command = false) => {
 };
 /** systemd's specifiers (%) taken literally. Pure. */
 const unitText = (s: string) => s.replaceAll("%", "%%");
+/** A path as one word of an ExecStart line. Pure. */
+const execWord = (path: string) => unitText(unitWord(path, true));
+/** The bin/risa of the release whose loops/ folder TOOL is. Pure. */
+const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
 /** The ExecStart line for a tool folder. Pure. */
-const execStart = (tool: string) =>
-  `ExecStart=/bin/bash ${unitText(unitWord(join(tool, "prd.sh"), true))} watchdog`;
+const execStart = (tool: string) => `ExecStart=${execWord(risaBin(tool))} --no-pin watchdog`;
 
 /**
  * The systemd service's and timer's text, from plist's options. Pure.
@@ -223,23 +229,39 @@ export function render(kind: Kind, o: JobOpts): string[] {
   return [service, timer];
 }
 
-/** Whether a job's text (where's first file) runs TOOL's prd.sh: this release's by default. Pure. */
+/**
+ * Whether a job's text (where's first file) runs TOOL's release, this one by default:
+ * its release's bin/risa, or (the old form) TOOL's prd.sh. Pure.
+ */
 export function runsRelease(kind: Kind, text: string, tool = HERE): boolean {
-  return kind === "systemd"
-    ? text.split("\n").includes(execStart(tool))
-    : text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`);
+  if (kind === "systemd") {
+    const lines = text.split("\n");
+    return (
+      lines.includes(execStart(tool)) ||
+      lines.includes(`ExecStart=/bin/bash ${execWord(join(tool, "prd.sh"))} watchdog`)
+    );
+  }
+  return (
+    text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`) || jobToolOf(kind, text) === risaBin(tool)
+  );
 }
 
 const unxml = (s: string) =>
   s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
-/** The prd.sh a job's text runs, or null. Pure. */
+/** The entry a job's text runs (a release's loops/prd.sh or bin/risa), or null. Pure. */
 export function jobToolOf(kind: Kind, text: string): string | null {
   if (kind === "systemd") {
-    const m = /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text);
+    const m =
+      /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text) ??
+      /^ExecStart="((?:[^"\\]|\\.)*\/bin\/risa)" --no-pin watchdog$/m.exec(text);
     return m ? m[1].replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1") : null;
   }
-  const m = /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text);
+  const m =
+    /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text) ??
+    /<array>\s*<string>([^<]*\/bin\/risa)<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>/.exec(
+      text,
+    );
   return m ? unxml(m[1]) : null;
 }
 
@@ -290,7 +312,7 @@ function unknownKeyTail(file: string | null): string | null {
  * The installed watchdog job when it runs another release's watchdog than TOOL's (this
  * release's by default; RISA-1436): such a job exits on each machine-config key its
  * release doesn't know, so recovery and the state tender stop with nothing said. Its
- * file, the prd.sh it runs, and its log's last line when that is an unknown-key error.
+ * file, the entry it runs, and its log's last line when that is an unknown-key error.
  * Null when none is installed, it runs this release's, or the host can't be told
  * (no autostart host; under a test, one not named). Reads files only: no launchctl or
  * systemctl.

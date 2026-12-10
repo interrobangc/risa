@@ -30,9 +30,9 @@
 # refuses before anything ends: a task never rotates.
 # The main one (backlog) reopens under a new captain's name (captain.mjs): the
 # --captain its opener titled the tab with, else one drawn here, unlike the last.
-# The inbox session (its live record at that pid, too) reopens through `prd.sh
-# inbox` in its recorded directory, on prd.sh's inbox model (Sonnet at low
-# effort; never the record's, which may be an older default), with no brief. The steps are otherwise the same:
+# The inbox session (its live record at that pid, too) reopens through the release's
+# `bin/risa --no-pin inbox` in its recorded directory, on the inbox's own model
+# (never the record's, which may be an older default), with no brief. The steps are otherwise the same:
 #
 # 1. Marks the record (.loops/.sessions/prd-<topic>.json) rotating, making one
 #    when there is none (a session started before session.sh), so an opener or

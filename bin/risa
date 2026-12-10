@@ -15,10 +15,14 @@ if [[ ! -d $PWD ]]; then
 fi
 self=$(readlink -f "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
+# The checks made here, before or without the launch, read the arguments with one leading
+# `--no-pin` removed (RISA-3189); the launch itself gets them as typed.
+pre=("$@")
+[[ ${1:-} != --no-pin ]] || pre=("${@:2}")
 # `risa install <version>` (loops/landing/install.mjs) goes first, before anything loads a
 # config or follows a pin: it must run in a project whose pinned release is missing.
-if [[ ${1:-} == install ]]; then
-  exec node "$root/loops/landing/install.mjs" "$@"
+if [[ ${pre[0]:-} == install ]]; then
+  exec node "$root/loops/landing/install.mjs" "${pre[@]}"
 fi
 # Node's compile cache (RISA-2585): every node this command starts, itself and its
 # children, reads its modules compiled (and stripped of types) from the cache after the
@@ -71,13 +75,12 @@ rm -f "$launch_outf" "$launch_errf"
 # lookup, as they did before the launch: `risa --root`, this folder; `risa db migrate
 # --db <url>`, the database tool (loops/store/db-cli.ts), which reads no machine config.
 if ((launch_rc != 0 && launch_rc != 2)); then
-  if [[ ${1:-} == --root ]]; then
+  if [[ ${pre[0]:-} == --root ]]; then
     echo "$root"
     exit 0
   fi
-  if [[ ${1:-} == db && ${2:-} == migrate && " ${*:3} " == *" --db "* ]]; then
-    shift
-    exec node "$root/loops/store/db-cli.ts" "$@"
+  if [[ ${pre[0]:-} == db && ${pre[1]:-} == migrate && " ${pre[*]:2} " == *" --db "* ]]; then
+    exec node "$root/loops/store/db-cli.ts" "${pre[@]:1}"
   fi
 fi
 # What the launch said goes to stderr (a pin check that failed open, the pin's refusal,

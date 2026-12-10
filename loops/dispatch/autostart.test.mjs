@@ -16,6 +16,7 @@ import {
   otherReleaseLine,
   pathOf,
   plist,
+  runsRelease,
   unitPathOf,
   units,
 } from "./autostart.ts";
@@ -33,7 +34,7 @@ describe("the plist", () => {
     });
     expect(text).toMatch(new RegExp(String.raw`<key>Label</key>\s*<string>${escaped(LABEL)}</string>`));
     expect(text).toMatch(
-      /<array>\s*<string>\/bin\/bash<\/string>\s*<string>\/opt\/risa\/loops\/prd\.sh<\/string>\s*<string>watchdog<\/string>\s*<\/array>/,
+      /<array>\s*<string>\/opt\/risa\/bin\/risa<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>\s*<\/array>/,
     );
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
@@ -65,7 +66,7 @@ describe("the systemd units", () => {
       "Type=oneshot",
       "WorkingDirectory=/home/someone/my repo",
       "Environment=PATH=/n/bin:/t/bin:/usr/bin",
-      'ExecStart=/bin/bash "/opt/risa tool/loops/prd.sh" watchdog',
+      'ExecStart="/opt/risa tool/bin/risa" --no-pin watchdog',
       "KillMode=process",
       "StandardOutput=append:/home/someone/my repo/.loops/.watchdog.log",
       "StandardError=append:/home/someone/my repo/.loops/.watchdog.log",
@@ -165,7 +166,7 @@ esac`,
     );
     const text = readFileSync(file(), "utf8");
     expect(pathOf(text)).toBe(`${join(root, "node24")}:${tools}:/usr/bin:/bin:/usr/sbin:/sbin`);
-    expect(text).toContain(`<string>${join(HERE, "prd.sh")}</string>`);
+    expect(text).toContain(`<string>${join(HERE, "..", "bin", "risa")}</string>`);
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
     expect(r.stdout).toMatch(/allow the macOS Automation prompt for iTerm2/);
     expect(r.stdout).not.toMatch(/enable-linger/);
@@ -324,7 +325,7 @@ esac`,
     expect(unitPathOf(text)).toBe(
       `${join(root, "node24")}:${tools}:${tmuxDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
     );
-    expect(text).toContain(`ExecStart=/bin/bash "${join(HERE, "prd.sh")}" watchdog`);
+    expect(text).toContain(`ExecStart="${join(HERE, "..", "bin", "risa")}" --no-pin watchdog`);
     expect(readFileSync(timer(), "utf8")).toContain("OnUnitActiveSec=300s");
     expect(systemctlCalls()).toEqual([
       `--user is-active ${LABEL}.timer`,
@@ -403,6 +404,18 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     RISA_SYSTEMCTL: join(root, "no-systemctl"),
   });
 
+  // The old prd.sh form, as installed jobs hold it, written by hand.
+  const oldPlist = (loops) =>
+    `<key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>${join(loops, "prd.sh")}</string>
+    <string>watchdog</string>
+  </array>
+  <key>StandardOutPath</key>
+  <string>${join(root, "main", ".loops", ".watchdog.log")}</string>`;
+  const oldService = (loops) => `[Service]\nExecStart=/bin/bash "${join(loops, "prd.sh")}" watchdog\n`;
+
   it("names another checkout's prd.sh on launchd, and the log's unknown-key error", () => {
     const dir = join(root, "agents");
     const main = join(root, "main");
@@ -413,7 +426,9 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     writeFileSync(join(dir, `${LABEL}.plist`), plist({ main, path: "/usr/bin", tool: HERE }));
     expect(otherRelease({ env })).toBeNull(); // this release's
     const file = join(dir, `${LABEL}.plist`);
-    writeFileSync(file, plist({ main, path: "/usr/bin", tool: "/old/risa-v0.5.0/loops" }));
+    writeFileSync(file, oldPlist(HERE));
+    expect(otherRelease({ env })).toBeNull(); // this release's, in the old form
+    writeFileSync(file, oldPlist("/old/risa-v0.5.0/loops"));
     expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/loops/prd.sh", log: null });
     writeFileSync(join(main, ".loops/.watchdog.log"), "watchdog: ok\nhub: unknown key tool.self\n");
     const r = otherRelease({ env });
@@ -435,9 +450,50 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     };
     write(HERE);
     expect(otherRelease({ env })).toBeNull();
-    write("/old/risa 50%/loops");
+    const file = join(dir, `${LABEL}.service`);
+    writeFileSync(file, oldService(HERE));
+    expect(otherRelease({ env })).toBeNull(); // this release's, in the old form
+    writeFileSync(file, oldService("/old/risa 50%%/loops"));
     expect(otherRelease({ env })).toMatchObject({ runs: "/old/risa 50%/loops/prd.sh", log: null });
     expect(otherRelease({ env, tool: "/old/risa 50%/loops" })).toBeNull();
+  });
+
+  // The bin/risa form, written by hand.
+  const risaPlist = (release) =>
+    `<key>ProgramArguments</key>
+  <array>
+    <string>${release}/bin/risa</string>
+    <string>--no-pin</string>
+    <string>watchdog</string>
+  </array>`;
+  const risaService = (release) => `[Service]\nExecStart="${release}/bin/risa" --no-pin watchdog\n`;
+
+  it("jobToolOf reads a bin/risa job's entry, unescaped", () => {
+    expect(jobToolOf("launchd", risaPlist("/old/a&amp;b"))).toBe("/old/a&b/bin/risa");
+    expect(jobToolOf("systemd", risaService("/old/a 50%% $$x"))).toBe("/old/a 50% $x/bin/risa");
+  });
+
+  it("runsRelease is true for a bin/risa job of this release, false for another's", () => {
+    const release = join(HERE, "..").replace(/\/$/, "");
+    for (const [kind, job] of [
+      ["launchd", risaPlist],
+      ["systemd", risaService],
+    ]) {
+      expect(runsRelease(kind, job(release))).toBe(true);
+      expect(runsRelease(kind, job("/old/risa"))).toBe(false);
+      expect(runsRelease(kind, job("/old/a 50%% $$x"), "/old/a 50% $x/loops")).toBe(kind === "systemd");
+    }
+  });
+
+  it("otherRelease names another release's bin/risa job, and nothing for this one's", () => {
+    const dir = join(root, "risa-agents");
+    mkdirSync(dir, { recursive: true });
+    const env = launchdEnv(dir);
+    const file = join(dir, `${LABEL}.plist`);
+    writeFileSync(file, risaPlist(join(HERE, "..").replace(/\/$/, "")));
+    expect(otherRelease({ env })).toBeNull();
+    writeFileSync(file, risaPlist("/old/risa-v0.5.0"));
+    expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/bin/risa", log: null });
   });
 
   it("jobMainOf reads the job's project dir back from the plist and the service (RISA-1463)", () => {

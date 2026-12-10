@@ -525,8 +525,8 @@ describe("the link step (RISA-1316)", () => {
       `step=autostart job now runs v${VERSION}`,
     ]);
     const text = readFileSync(host.file, "utf8");
-    expect(text).toContain(`<string>${join(dir, "loops", "prd.sh")}</string>`);
-    expect(text).not.toContain(join(old, "loops"));
+    expect(text).toContain(`<string>${join(dir, "bin", "risa")}</string>`);
+    expect(text).not.toContain(`${old}/`);
     expect(text).toMatch(new RegExp(`<key>WorkingDirectory</key>\\s*<string>${host.main}</string>`));
     git("worktree", "remove", "--force", dir);
   }, 60_000);
