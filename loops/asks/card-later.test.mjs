@@ -60,10 +60,11 @@ describe("followOnRow", () => {
 });
 
 /**
- * A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ADD's exit status;
+ * A fake backlog: ITEMS by id ({ status, prd, title }), recording calls; ALIKE, the ids an add
+ * without --anyway stops on (exit 3), printed as backlog's lookAlikeLine prints them;
  * QUEUE: add and set queue as f3 (backlog.mjs queueCommand's words), changing nothing.
  */
-function fake(items, { add = 0, failAdd = false, queue = false } = {}) {
+function fake(items, { alike = [], failAdd = false, queue = false } = {}) {
   const calls = [];
   let next = 100;
   const run = (args) => {
@@ -94,7 +95,15 @@ function fake(items, { add = 0, failAdd = false, queue = false } = {}) {
       return ok("");
     }
     if (args[0] === "add") {
-      if (add) return { status: add, stdout: "look-alike: RISA-9", stderr: "" };
+      if (alike.length && !args.includes("--anyway")) {
+        const lines = alike.map((id) => `  ${id}  ${items[id].status}  ${items[id].prd || "no topic"}  x`);
+        const stderr = [
+          "backlog: this looks like what's already filed; nothing was added:",
+          ...lines,
+          "Note it.",
+        ];
+        return { status: 3, stdout: "", stderr: stderr.join("\n") };
+      }
       const id = `RISA-${next++}`;
       items[id] = { status: "triaged", prd: args[args.indexOf("--prd") + 1], title: args[2] };
       return ok(`filed ${id}`);
@@ -173,7 +182,7 @@ describe("fileLater", () => {
       askId: "a16",
       later,
       rows: [{ topic: "lamp-rules-3", flags: ["hold"] }],
-      run: fake(ITEMS(), { add: 3 }).run,
+      run: fake(ITEMS(), { alike: ["RISA-28"] }).run,
     });
     expect(alike.failed).toHaveLength(2);
     expect(alike.failed[0]).toMatch(/a look-alike exists/);
@@ -235,6 +244,30 @@ describe("fileLater", () => {
     expect(out.row).toBe("lamp-rules-later");
     expect(none.calls[0].slice(0, 3)).toEqual(["prd", "add", "lamp-rules-later"]);
     expect(none.items["RISA-28"].prd).toBe("lamp-rules-later");
+  });
+
+  it("files a dashed numbered row that exists, adding none (RISA-3154)", () => {
+    const text = "Later, if you want it (`documents-later-2`, held for your pick): a photo caption.";
+    const f = fake({});
+    const rows = [{ topic: "documents-later-2", flags: ["hold"] }];
+    const out = fileLater({ topic: "documents-later", askId: "a16", later: laterOf(text), rows, run: f.run });
+    expect(out.failed).toEqual([]);
+    expect(out.row).toBe("documents-later-2");
+    expect(f.calls.filter((c) => c[0] === "prd")).toEqual([]);
+    expect(Object.values(f.items).map((i) => i.prd)).toEqual(["documents-later-2"]);
+  });
+
+  it("files a part whose only look-alike is the carded topic's own item; refuses one elsewhere (RISA-3154)", () => {
+    const later = { row: "lamp-rules-3", parts: [{ text: "a lamp timer", ids: [] }] };
+    const rows = [{ topic: "lamp-rules-3", flags: ["hold"] }];
+    const own = fake(ITEMS(), { alike: ["RISA-24"] });
+    const filed = fileLater({ topic: "fixes-bug", askId: "a16", later, rows, run: own.run });
+    expect(filed.failed).toEqual([]);
+    expect(Object.values(own.items).filter((i) => i.prd === "lamp-rules-3")).toHaveLength(1);
+    const elsewhere = fake(ITEMS(), { alike: ["RISA-24"] });
+    const refused = fileLater({ topic: "lamp-rules-2", askId: "a16", later, rows, run: elsewhere.run });
+    expect(refused.failed[0]).toMatch(/a look-alike exists/);
+    expect(elsewhere.calls.filter((c) => c.includes("--anyway"))).toEqual([]);
   });
 
   it("does nothing for a card with no later parts", () => {

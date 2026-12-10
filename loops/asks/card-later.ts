@@ -22,7 +22,8 @@
 //     part is added (`add feature <text> --prd <row> --status triaged`), one whose title the
 //     row already has left. A part whose add or move the queue already holds is left (a rerun
 //     before the queue drains would queue it twice, and a replayed add skips the look-alike
-//     check); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
+//     check); an add stopped only by TOPIC's own items is filed --anyway (they are its earlier
+//     parts, not look-alikes); an add or move the backlog queued (`queued f<n>: …`, exit 0) is said to be
 //     queued, never filed. Returns { row, lines, failed }: what it did, one line each, and
 //     what it couldn't, which the caller reports loudly (exit 1).
 import { CHECKPOINT_MARKER } from "../../backlog/registry.mjs";
@@ -62,7 +63,11 @@ export function laterOf(text: string): Later {
   const at = lines.findIndex((l) => FIELD.test(l));
   if (at < 0) return { row: null, parts: [], words: [] };
   const m = FIELD.exec(lines[at]) as RegExpExecArray;
-  const candidates = (m[1] ?? "").split(/[,\s]+/).filter((w) => TOPIC.test(w));
+  // A name may come wrapped (`documents-later-2`, **mvp**, "x"): its edges' marks go (RISA-3154).
+  const candidates = (m[1] ?? "")
+    .split(/[,;\s]+/)
+    .map((w) => w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
+    .filter((w) => TOPIC.test(w));
   const named = candidates.find((w) => /-/.test(w)) ?? null;
   const words = candidates.filter((w) => !/-/.test(w));
   const body = [m[2]];
@@ -80,6 +85,20 @@ export function laterOf(text: string): Later {
 export function followOnRow(topic: string) {
   const n = /^(.*)-(\d+)$/.exec(topic);
   return n ? `${n[1]}-${Number(n[2]) + 1}` : `${topic}-later`;
+}
+
+/**
+ * The look-alikes a refused add printed (backlog's lookAlikeLine: `  <id>  <status>  <topic>  <title>`,
+ * or `  unfiled inbox line  <title>`), each { id, topic }; an inbox line's id is null.
+ */
+function lookAlikes(out: string) {
+  return out
+    .split("\n")
+    .filter((l) => /^\s+\S/.test(l) && !/^\s*(?:Note|backlog:)/.test(l))
+    .map((l) => {
+      const m = /^\s+((?:RISA|B)-\d+)\s+\S+(?: \(archived\))?\s+(\S+)/.exec(l);
+      return m ? { id: m[1], topic: m[2] } : { id: null, topic: "" };
+    });
 }
 
 /** An item's status and topic from `show`'s text, or null. */
@@ -176,7 +195,11 @@ export function fileLater({
       lines.push(`"${part.text}" already queued for ${row}`);
       continue;
     }
-    const r = run(["add", "feature", part.text, "--prd", row, "--status", "triaged", ...note]);
+    const add = ["add", "feature", part.text, "--prd", row, "--status", "triaged", ...note];
+    let r = run(add);
+    // An item of the topic being carded is no look-alike for its own later part (RISA-3154).
+    const alike = r.status === 3 ? lookAlikes(`${r.stderr}\n${r.stdout}`) : [];
+    if (alike.length && alike.every((a) => a.id && a.topic === topic)) r = run([...add, "--anyway"]);
     const f = r.status === 0 ? queuedAs(r) : null;
     const id = /\b(?:RISA|B)-\d+\b/.exec(r.stdout)?.[0];
     if (f) lines.push(`"${part.text}" queued (${f}) for ${row}: filed when the backlog files its queue`);
