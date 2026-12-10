@@ -5,7 +5,6 @@
 //   front  bin/risa starts the file directly, before prd.sh and its setup
 //   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
 //          under the project's .loops, set only when unset), words put first, --main
-//   bash   prd.sh keeps an arm for it; the file is loops/prd.sh
 //   ts     the front door (cli.ts) calls its function, in its own process: the file is the
 //          TypeScript module that holds it, and loops/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
@@ -15,9 +14,9 @@
 import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.mjs";
 
 /** How a command is started (see the header). */
-export type Kind = "front" | "pass" | "bash" | "ts";
+export type Kind = "front" | "pass" | "ts";
 
-/** What starts a pass or front file: Node, or the script itself; none for bash or ts. */
+/** What starts a pass or front file: Node, or the script itself; none for ts. */
 export type Runner = "node" | "script" | "";
 
 /** A variable set to `$loops/<dir>` when it is unset. */
@@ -35,7 +34,7 @@ export interface Route {
   /** The context that owns it: a name docs/context-map.json defines. */
   context: string;
   kind: Kind;
-  /** The file that runs it, repo-relative (loops/prd.sh for a bash entry, the module for a ts one). */
+  /** The file that runs it, repo-relative (the module for a ts one). */
   file: string;
   runner: Runner;
   /** pass: variable defaults, in the order they are set. */
@@ -104,19 +103,6 @@ const script = (name: string, context: string, file: string, facts: Facts = {}):
   kind: "pass",
   context,
   file,
-});
-
-/**
- * A bash entry: prd.sh keeps its arm. The table holds none since hotfix moved; the front door's
- * tests splice one into their copy (cli.test.mjs, prd-front.test.mjs), so its bash start stays tested.
- */
-export const bash = (name: string, context: string, facts: Facts = {}): Route => ({
-  ...base,
-  ...facts,
-  name,
-  kind: "bash",
-  context,
-  file: "loops/prd.sh",
 });
 
 /** A ts entry: the front door calls its function (loops/commands.ts); FILE is its module. */
