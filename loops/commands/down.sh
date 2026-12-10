@@ -26,7 +26,7 @@
 #                deletes the mark)
 set -euo pipefail
 # shellcheck source=stack-lib.sh
-source "$(dirname "$0")/stack-lib.sh"
+source "$(dirname "$0")/../stack-lib.sh"
 bin=$(dirname "$0")
 
 stay=0 why=""
@@ -47,7 +47,7 @@ if ((stay)); then
     fs.renameSync(f + ".tmp", f);' "$loops/.stay-down.json" "$why"
   echo "Stay-down: nothing comes back by itself (the watchdog leaves it) until ${prd_cmd} recover by hand."
 fi
-inv=$(node "$bin/commands/inventory-facts.mjs" --main "$main" --json)
+inv=$(node "$bin/inventory-facts.mjs" --main "$main" --json)
 up=$(node "$bin/recover-lib.mjs" record "$record" <<<"$inv")
 echo "Recorded what's up in $record (${prd_cmd} recover brings it back)."
 
@@ -63,7 +63,7 @@ done <<<"$up"
 
 failed=0
 if [[ -n $dispatcher ]]; then
-  if out=$(node "$bin/dispatch.mjs" --stop </dev/null 2>&1) && [[ $out == Stopped* || $out == "No dispatcher"* ]]; then
+  if out=$(node "$bin/../dispatch.mjs" --stop </dev/null 2>&1) && [[ $out == Stopped* || $out == "No dispatcher"* ]]; then
     echo "  stopped the dispatcher (pid $dispatcher)"
   else
     echo "  couldn't stop the dispatcher (pid $dispatcher): $out" >&2

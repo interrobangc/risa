@@ -3,8 +3,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { inventory } from "./commands/inventory.mjs";
-import { calls, drop, loops, put, recover, useRecoverRepo } from "./test-support/recover-fixture.mjs";
+import { inventory } from "./inventory.mjs";
+import { calls, drop, loops, put, recover, useRecoverRepo } from "../test-support/recover-fixture.mjs";
 import { mergeRecord, nextTime, upNow } from "./recover-lib.mjs";
 
 describe("upNow", () => {

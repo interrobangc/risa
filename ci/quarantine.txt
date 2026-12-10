@@ -12,7 +12,7 @@ loops/dispatch/load-gate.test.mjs	the scripts that wait or warn a slice start go
 loops/sessions/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485
 loops/rotate-self.test.mjs	pnpm prd rotate --self a planner (RISA-1395) leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends	RISA-2510
 backlog/backlog-queue.test.mjs	the six on a moved project a queued done --commit <branch> stores the sha the branch had when queued, replayed from another worktree	RISA-2523
-loops/recover-down.test.mjs	down and recover with the dispatcher down records that the dispatcher ran, and stops it	RISA-2600
+loops/commands/recover-down.test.mjs	down and recover with the dispatcher down records that the dispatcher ran, and stops it	RISA-2600
 loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait) returns once the worktree's check lease is released, printing the result it recorded	RISA-2682
 backlog/backlog-hub.test.mjs	ingest on a moved project files the store inbox's lines on the hub and removes them from the store	RISA-2713
 backlog/backlog-frozen.test.mjs	a project with no switch file makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)	RISA-2768
@@ -25,7 +25,7 @@ loops/lease.test.mjs	waiting for a worktree's lease to go (lease.sh wait, pnpm p
 loops/sessions/sessions.test.mjs	the pure part a lookup whose one ps fails probes each pid alone and says so once	RISA-3081
 backlog/backlog-queue.test.mjs	the queue's entries a drain that files an entry right after its link leaves it filed once, under the number put returns	RISA-3104
 loops/sessions/slice-session.test.mjs	new.sh slice and slice-session.ts a dead slice's record and a merged slice hold no slot; live ones do, and a full wait names them	RISA-3109
-loops/recover-down-stuck.test.mjs	down when the dispatcher won't stop the retry, with a dispatcher that stops, stops them all	RISA-3148
+loops/commands/recover-down-stuck.test.mjs	down when the dispatcher won't stop the retry, with a dispatcher that stops, stops them all	RISA-3148
 loops/sessions/sessions.test.mjs	the pure part finds every running pid in one ps call, a gone one among them absent	RISA-3155
 backlog/backlog-queue.test.mjs	the six on a moved project numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already	RISA-3179
 loops/dispatch/job-watch-stop.test.mjs	job stop on a wait still ends stopped when a re-arm slipped in under it and wrote over the stamp	RISA-3182

@@ -6,11 +6,11 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tidy as sortFacts } from "./tidy.mjs";
-import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
-const BACKLOG_CLI = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+const BACKLOG_CLI = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 
 describe("the sorter and done registry rows", () => {
   const row = { flags: [], state: "planned", waiting: 2, notes: "" };
