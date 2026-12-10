@@ -30,7 +30,7 @@
 // once, by hand-run tooling since removed).
 
 import { createHash } from "node:crypto";
-import { commandName, liveHot, loadConfigOrExit, toolCmd } from "../loops/config.mjs";
+import { commandName, liveHot, loadConfigOrExit, neverHot, toolCmd } from "../loops/config.mjs";
 import { BacklogError } from "./format.mjs";
 
 // A broken config: one line named for the command that imported this, and exit 2.
@@ -448,7 +448,7 @@ export function setRow(row, pairs, opts = {}) {
       if (after.includes(r.topic)) throw new BacklogError(`${r.topic} can't come after itself`);
       r.after = after;
     } else if (key === "hot")
-      r.hot = liveHot([...new Set(parseList(value))]); // never NEVER_HOT (RISA-2806)
+      r.hot = liveHot([...new Set(parseList(value))], neverHot(config)); // never a never-hot path (RISA-2806, RISA-3325)
     else if (key === "review") {
       const v = value.trim();
       if (!v || v === NONE) delete r.review;

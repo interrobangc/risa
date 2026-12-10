@@ -112,7 +112,7 @@
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
-import { branchKinds, liveHot, toolCmd } from "../config.mjs";
+import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config.mjs";
 import { WORK_VAR } from "../machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
@@ -235,12 +235,12 @@ export function planRestartsKept(counts = {}, rows = []) {
 /**
  * The first pair of hot-file prefixes that collide (one starts with the other,
  * as plain text), the longer one first; null when none does. A path no topic
- * holds (liveHot) collides with nothing (RISA-2806).
- * @param {string[]} a @param {string[]} b @returns {string | null}
+ * holds (liveHot, NEVER: NEVER_HOT or a project's neverHot) collides with nothing (RISA-2806, RISA-3325).
+ * @param {string[]} a @param {string[]} b @param {readonly string[]} [never] @returns {string | null}
  */
-export function hotCollision(a = [], b = []) {
-  for (const x of liveHot(a))
-    for (const y of liveHot(b)) {
+export function hotCollision(a = [], b = [], never = NEVER_HOT) {
+  for (const x of liveHot(a, never))
+    for (const y of liveHot(b, never)) {
       if (!x || !y) continue;
       if (x.startsWith(y)) return x;
       if (y.startsWith(x)) return y;
