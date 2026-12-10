@@ -29,7 +29,7 @@
 //   or one below cost-kinds throws (HubDown, HubOld) and leaves the stamp, so the next run
 //   reads the same files again (the put is an upsert by message id).
 //
-// The paths, per checkout (sweepPaths): the run log is the hooks' (run-log.mjs runLogPath:
+// The paths, per checkout (sweepPaths): the run log is the hooks' (landing/run-log.mjs runLogPath:
 // RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
 // the lock .cost-sweep.lock beside the run log. `cost.mjs ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
@@ -60,7 +60,7 @@ import { folderTopic, hubConfigured, parseTranscript } from "./cost.mjs";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { putCostRows } from "./cost/hub-cost.ts";
 import { hubEnv } from "./store/live-backend.mjs";
-import { appendEvent, runLogPath } from "./run-log.mjs";
+import { appendEvent, runLogPath } from "./landing/run-log.mjs";
 
 /** A lock older than this is a dead run's. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;

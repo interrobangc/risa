@@ -8,7 +8,7 @@
 //   risa types link --check   exit 0 when `.risa-types` resolves to that folder, else 1
 //                             with one line naming `risa types link`
 //
-// The pin is the project's risaVersion, read as the pin step reads it (pin.mjs's
+// The pin is the project's risaVersion, read as the pin step reads it (landing/pin.mjs's
 // pinnedConfig and pinIn); RISA_NO_PIN and a run from a checkout or another release
 // still link the pin. A project pinning none links this release's own types/. Refused
 // (exit 1, one line, nothing changed): outside a git checkout, a config whose pin
@@ -35,7 +35,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./is-main.mjs";
-import { pinIn, pinInText, pinnedConfig } from "./pin.mjs";
+import { pinIn, pinInText, pinnedConfig } from "./landing/pin.mjs";
 
 /** The link's name in the project root. */
 export const LINK = ".risa-types";
@@ -217,7 +217,7 @@ function showAt(top, rev, file) {
 /**
  * After a landing, sync or dev-sync moved the checkout at CWD from commit BEFORE
  * (RISA-1981): when the move changed the pin (risaVersion in the checkout's own
- * config, before and after read as pin.mjs reads them) in a project that uses the
+ * config, before and after read as landing/pin.mjs reads them) in a project that uses the
  * link (usesLink), links it as `risa types link` does. The checkout's own config is
  * the one read, whatever RISA_CONFIG says. Returns null when there is nothing to say,
  * else one line: the relink, or why it didn't and the hand command. Never throws.

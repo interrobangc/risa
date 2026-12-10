@@ -168,12 +168,12 @@
 // tab and lock) on the target's dispatch.mjs, so it never runs old code past one tick
 // (B-809). Its launches don't wait for that: each start, plan, reopen, resume,
 // keep-alive, requested session and rotate runs the scripts of the release the project
-// pins at launch time (launchBin, pin.mjs's pinTarget), so a pin moved by this tick's
+// pins at launch time (launchBin, landing/pin.mjs's pinTarget), so a pin moved by this tick's
 // pickup, or a release whose code hashes the same as the last, still launches the
 // pinned session.sh (RISA-1125). Its start writes the hash, its folder and whether it follows the link into
 // .dispatch.json (`code`), and `status` says whether the running one's code is
 // current or stale against the same target. Its start (and each re-exec's) logs
-// pin.mjs's warning when the project pins another risa than the release it runs
+// landing/pin.mjs's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
 // Each tick, not while limited, it pushes a headless session's question (RISA-438: the
@@ -302,7 +302,7 @@ import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { createNotice } from "../notices.mjs";
 import { canOpenTabs, tabsHost } from "../host.mjs";
-import { pinWarningAt } from "../pin.mjs";
+import { pinWarningAt } from "../landing/pin.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 import type { backlogIds } from "../config.mjs";
 import {
@@ -447,7 +447,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
 }
 
 /**
- * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (pin.mjs's
+ * The log entry a start (or a re-exec, or a restart) writes: HEAD, then PIN (landing/pin.mjs's
  * warning that the project pins another risa than the release running) when there is one.
  */
 export const startLines = (head: string, pin: string | null) => (pin ? [head, pin] : [head]);

@@ -44,8 +44,8 @@ const FIXTURES = [
     text: 'import { copyBacklog } from "./test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
   },
   {
-    file: "loops/pin.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/pin.mjs"] });\n',
+    file: "loops/landing/pin.test.mjs",
+    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/landing/pin.mjs"] });\n',
   },
   {
     file: "loops/arms.test.mjs",
@@ -64,7 +64,7 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
   });
 
   it("picks a test calling copyLoops for a change to an entry point it names literally", () => {
-    expect(importerTests(["loops/pin.mjs"], FIXTURES)).toEqual(["loops/pin.test.mjs"]);
+    expect(importerTests(["loops/landing/pin.mjs"], FIXTURES)).toEqual(["loops/landing/pin.test.mjs"]);
     expect(importerTests(["loops/arms.ts"], FIXTURES)).toEqual(["loops/arms.test.mjs"]);
   });
 

@@ -10,7 +10,7 @@
 //   risa report "<what>" [--kind fault|inefficiency] [--evidence "<text>"]
 //     [--workaround "<text>"] [--risa] [--upstream] [--session <s>] [--main <m>]
 //
-// Each send appends a `report` event to the run log (run-log.mjs `appendEvent`;
+// Each send appends a `report` event to the run log (landing/run-log.mjs `appendEvent`;
 // RISA_RUN_LOG, else the main checkout's .loops/.run-log.jsonl): report (the kind),
 // hash, target, session, machine. A report whose hash (of kind, what and target, never
 // the evidence or workaround) matches one from the same machine in the last 24 hours
@@ -36,7 +36,7 @@ import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./mach
 import { send } from "./message.mjs";
 import { MessageError } from "./messages.mjs";
 import { storeNameOf } from "./peers.mjs";
-import { appendEvent } from "./run-log.mjs";
+import { appendEvent } from "./landing/run-log.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 
 /** The report kinds; the first is the default. */

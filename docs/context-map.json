@@ -180,11 +180,9 @@
       "modules": [
         "loops/codex-review.mjs",
         "loops/land.sh",
-        "loops/pin.mjs",
         "loops/pr.sh",
         "loops/ready.sh",
         "loops/review.sh",
-        "loops/run-log.mjs",
         "loops/sync-changelog.mjs",
         "loops/unsynced.sh",
         "release/"

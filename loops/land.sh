@@ -330,7 +330,7 @@ if [[ -n $hot ]]; then
 fi
 [[ -z $tier$why$fixes || $branch != "$plan_prefix"* ]] || die "a $plan_prefix branch has no check gate: drop --tier, --why and --fixes"
 pr_seam "$branch"
-# The run log (run-log.mjs): this landing's start, and on every exit its end:
+# The run log (landing/run-log.mjs): this landing's start, and on every exit its end:
 # the exit code, whether it merged, and its seconds. It never fails or stops a landing.
 # The unsynced typecheck's own EXIT trap (unsynced.sh's restore) runs in its own
 # process (lease.sh run … unsynced.sh typecheck), so it never clears this one;

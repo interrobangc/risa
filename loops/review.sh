@@ -33,7 +33,7 @@
 #
 # With --json, stdout carries only the verdict; progress lines go to stderr.
 # A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
-# Each answer on a head goes to the run log once (run-log.mjs), for prd metrics.
+# Each answer on a head goes to the run log once (landing/run-log.mjs), for prd metrics.
 # Out of credits files the user one report per outage, and a real review after
 # it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
 # Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
@@ -169,7 +169,7 @@ if [[ -n $wait ]]; then
   done
 fi
 
-# The run log (run-log.mjs): Codex's answer on this head, once per PR and head
+# The run log (landing/run-log.mjs): Codex's answer on this head, once per PR and head
 # however often it's polled (an out-of-credits answer apart). Never fails.
 case $state in
   clean | findings | out-of-credits)

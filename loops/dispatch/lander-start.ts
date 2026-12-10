@@ -30,7 +30,7 @@ import {
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
-import { runLogPath } from "../run-log.mjs";
+import { runLogPath } from "../landing/run-log.mjs";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";

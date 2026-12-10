@@ -18,15 +18,15 @@
 // with the release being shipped, since a peer's older release may refuse this
 // machine's config (a key it doesn't know).
 //
-//   node pin.mjs [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
-//   node pin.mjs target [<command>]       for bin/risa: the pinned release's folder to
+//   node landing/pin.mjs [--root <tool folder>]   prints the line, or nothing (exit 0 either way)
+//   node landing/pin.mjs target [<command>]       for bin/risa: the pinned release's folder to
 //                                         run, nothing, or the refusal on stderr (exit 2)
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configPath, isVersion } from "./config.mjs";
-import { configFor, mainOf } from "./machine.mjs";
+import { checkoutRoot, configPath, isVersion } from "../config.mjs";
+import { configFor, mainOf } from "../machine.mjs";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
 const bare = (v) => String(v).trim().replace(/^v/, "");
@@ -166,7 +166,7 @@ export function pinTarget({
 const isMain = process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url));
 if (isMain && process.argv[2] === "target") {
   const t = pinTarget({
-    toolRoot: join(dirname(fileURLToPath(import.meta.url)), ".."),
+    toolRoot: join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
     command: process.argv[3],
   });
   if (t.kind === "run") console.log(t.root);
@@ -177,7 +177,9 @@ if (isMain && process.argv[2] === "target") {
 } else if (isMain) {
   const i = process.argv.indexOf("--root");
   const root =
-    i > 0 && process.argv[i + 1] ? process.argv[i + 1] : join(dirname(fileURLToPath(import.meta.url)), "..");
+    i > 0 && process.argv[i + 1]
+      ? process.argv[i + 1]
+      : join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const line = pinWarningAt(root);
   if (line) console.log(line);
 }

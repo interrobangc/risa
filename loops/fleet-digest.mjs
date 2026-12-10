@@ -15,7 +15,7 @@
 // finished item from an unknown one; a blocked row keeps its `waits`. The cut keeps both.
 //
 // `release` is the project's pin, or for a project with no pin (Risa) only its checkout's
-// version; `running` (fleet-backlog) is the release the dispatcher itself runs (pin.mjs
+// version; `running` (fleet-backlog) is the release the dispatcher itself runs (landing/pin.mjs
 // runningRelease of its own folder; null from a checkout), which `backlog to-hub` reads.
 // An older reader ignores the key: parseDigest checks `v` alone.
 //
