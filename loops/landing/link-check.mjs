@@ -3,7 +3,7 @@
 // (RISA-1456): a missing link, or one into the releases folder running an older release,
 // is pointed at the new one (a pinned project runs its pin whatever the link says); any
 // other link (a dev checkout's) is left, and `--no-link` skips it. These say what's left,
-// and name the configured repos whose pin is below the release; release/ship.mjs's
+// and name the configured repos whose pin is below the release; release/ship.ts's
 // notify ends with them (step= lines), and `status` prints linkPart.
 //
 //   binLink(env)          the link: RISA_BIN_LINK (empty: none), else HOME/.local/bin/risa

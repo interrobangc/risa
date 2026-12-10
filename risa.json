@@ -77,10 +77,10 @@
   },
   "hooks": {
     "check": "sh -c 'pnpm check && { [ -z \"$RISA_CHECK_STATE\" ] || echo core:unit tooling:unit > \"$RISA_CHECK_STATE/projects\"; }' --",
-    "shipCheck": "node release/ship.mjs check",
-    "ship": "node release/ship.mjs ship",
-    "shipSmoke": "node release/ship.mjs smoke",
-    "shipNotify": "node release/ship.mjs notify",
+    "shipCheck": "node release/ship.ts check",
+    "ship": "node release/ship.ts ship",
+    "shipSmoke": "node release/ship.ts smoke",
+    "shipNotify": "node release/ship.ts notify",
     "testDb": "node loops/test-db.mjs",
     "docBudget": "node loops/docs-budget.mjs"
   },

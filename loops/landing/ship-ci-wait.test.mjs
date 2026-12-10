@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ciVerdict } from "../../release/ship.mjs";
+import { ciVerdict } from "../../release/ship.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ciPending, waitForCi, waitStep } from "./ship-ci-wait.ts";
 import { runShip } from "./ship.ts";

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Risa's own ship steps (RISA-1053): the commands for risa.json's hooks.shipCheck,
 // hooks.ship, hooks.shipSmoke and hooks.shipNotify (wired in once an installed release
-// knows those keys). loops/ship.mjs owns the phases, the record and the report; this
+// knows those keys). loops/landing/ship.ts owns the phases, the record and the report; this
 // file knows only Risa's release: its v* tags on origin, its package.json and
 // CHANGELOG.md, its release/ branches, and its CI. Run from the main checkout (the hook runner's cwd).
 //
@@ -99,7 +99,7 @@
 //                     installed, nothing. The ship's report and output end with the steps.
 //
 // check and ship take the release base from RISA_SHIP_AT when it is set (RISA-1453;
-// loops/ship.mjs sets it to check's tip=, so a push to main between them moves
+// loops/landing/ship.ts sets it to check's tip=, so a push to main between them moves
 // neither): a commit in origin/main's first parents that changes more than plans/,
 // else a refusal naming it. Unset, both read releaseBase. Over a release commit CI
 // failed, ship ignores a pin no newer than that commit's base (a plain resume's
@@ -112,9 +112,9 @@
 // runs merged with --commit, RISA-1712; filtered to WORKFLOW_NAME there). Exit 0 done, 1 refused or failed, 2 usage.
 import { spawn, spawnSync } from "node:child_process";
 
-/** @typedef {ReturnType<typeof spawn>} ChildProcess */
-/** @typedef {{ ok: false, cancelled?: true, why: string }} CiFail */
-/** @typedef {{ ok: false, files: string[], err: string }} MergeFail */
+type ChildProcess = ReturnType<typeof spawn>;
+type CiFail = { ok: false; cancelled?: true; why: string };
+type MergeFail = { ok: false; files: string[]; err: string };
 import {
   existsSync,
   mkdirSync,
@@ -178,11 +178,9 @@ const parts = versionParts;
 /**
  * Origin's v* tags from `git ls-remote --tags` output: tag → commit (an annotated
  * tag's peeled commit).
- * @returns {Map<string, string>}
  */
-export function parseTags(/** @type {string} */ out) {
-  /** @type {Map<string, string>} */
-  const tags = new Map();
+export function parseTags(out: string): Map<string, string> {
+  const tags: Map<string, string> = new Map();
   for (const line of out.split("\n")) {
     const m = /^([0-9a-f]+)\s+refs\/tags\/(v[^\s^]+)(\^\{\})?$/.exec(line.trim());
     if (!m || !parts(m[2])) continue;
@@ -192,24 +190,23 @@ export function parseTags(/** @type {string} */ out) {
 }
 
 /** The highest of TAGS' names, or null. */
-export function highestTag(/** @type {Iterable<string>} */ tags) {
+export function highestTag(tags: Iterable<string>) {
   let best = null;
   for (const t of tags) if (!best || compareVersions(t, best) > 0) best = t;
   return best;
 }
 
 /** Whether a commit's changed files are only the backlog's (an empty commit is too). */
-export const backlogOnly = (/** @type {string[]} */ files) =>
-  files.every((f) => f.startsWith(BACKLOG_PREFIX));
+export const backlogOnly = (files: string[]) => files.every((f) => f.startsWith(BACKLOG_PREFIX));
 
 /**
  * CI's conclusion on a commit from its runs (WORKFLOW_NAME's already): ok, or why not.
- * @param {import("../ci/ci-io.mjs").Run[] | null} runs
- * @param {string} sha
  * A cancelled newest run is marked (cancelled: true): requireCi runs it again.
- * @returns {{ ok: true } | { ok: false, cancelled?: true, why: string }}
  */
-export function ciVerdict(runs, sha) {
+export function ciVerdict(
+  runs: import("../ci/ci-io.mjs").Run[] | null,
+  sha: string,
+): { ok: true } | { ok: false; cancelled?: true; why: string } {
   const short = sha.slice(0, 8);
   if (!runs) return { ok: false, why: `GitHub can't be read (gh run list failed) for ${short}` };
   if (!runs.length) return { ok: false, why: `no CI run on ${short}` };
@@ -219,22 +216,22 @@ export function ciVerdict(runs, sha) {
   if (newest.conclusion === "success") return { ok: true };
   return {
     ok: false,
-    ...(newest.conclusion === "cancelled" ? { cancelled: /** @type {const} */ (true) } : {}),
+    ...(newest.conclusion === "cancelled" ? { cancelled: true as const } : {}),
     why: `CI didn't pass on ${short} (${newest.conclusion || "no conclusion"}${newest.url ? `: ${newest.url}` : ""})`,
   };
 }
 
-const git = (/** @type {string[]} */ args, cwd = process.cwd()) => {
+const git = (args: string[], cwd = process.cwd()) => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
-const say = (/** @type {string} */ s) => process.stdout.write(`${s}\n`);
+const say = (s: string) => process.stdout.write(`${s}\n`);
 
 export class Refusal extends Error {}
-const refuse = (/** @type {string} */ why) => {
+const refuse = (why: string) => {
   throw new Refusal(why);
 };
-const must = (/** @type {string[]} */ args, /** @type {string} */ what, cwd = process.cwd()) => {
+const must = (args: string[], what: string, cwd = process.cwd()) => {
   const r = git(args, cwd);
   if (!r.ok) refuse(`${what} failed: ${r.err || `git ${args.join(" ")}`}`);
   return r.out;
@@ -253,13 +250,13 @@ const originTags = (cwd = process.cwd()) =>
   parseTags(must(["ls-remote", "--tags", "origin", "refs/tags/v*"], "reading origin's tags", cwd));
 
 /** REF's last BASE_DEPTH commits, newest first (first parents). */
-const firstParents = (/** @type {string} */ ref, cwd = process.cwd()) =>
+const firstParents = (ref: string, cwd = process.cwd()) =>
   must(["log", "--first-parent", `-n${BASE_DEPTH}`, "--format=%H", ref], `reading ${ref}`, cwd)
     .split("\n")
     .filter(Boolean);
 
 /** Whether SHA changes only the backlog's files (against its first parent). */
-const backlogOnlyAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
+const backlogOnlyAt = (sha: string, cwd = process.cwd()) => {
   const parent = git(["rev-parse", "--verify", "-q", `${sha}^`], cwd);
   const files = parent.ok
     ? must(["diff", "--name-only", parent.out, sha], `reading ${sha}`, cwd)
@@ -275,7 +272,7 @@ export function releaseBase(ref = `origin/${TRUNK}`, cwd = process.cwd()) {
 
 /**
  * The base check and ship use (RISA-1453): RISA_SHIP_AT's commit when set (a full or
- * short sha; loops/ship.mjs sets it to the check phase's tip=), so a push to main
+ * short sha; loops/landing/ship.ts sets it to the check phase's tip=), so a push to main
  * between the two moves neither; else releaseBase. RISA_SHIP_AT must name a commit in
  * REF's first parents that changes more than the backlog's files.
  */
@@ -297,14 +294,14 @@ const CI_DEPS = {
   io: realIo,
   listRuns,
   requestRun,
-  /** The project's tiers, lowest first. @returns {readonly string[]} */
-  tiers: () => ciTiers().TIERS,
+  /** The project's tiers, lowest first. */
+  tiers: (): readonly string[] => ciTiers().TIERS,
 };
 
 /** The ci/ ref's branch and tier VERSION's runs on request use: release-v<VERSION>, the highest tier. */
-const releaseRef = (/** @type {string} */ version, /** @type {typeof CI_DEPS} */ deps) => ({
+const releaseRef = (version: string, deps: typeof CI_DEPS) => ({
   branch: `release-v${version}`,
-  tier: /** @type {string} */ (deps.tiers().at(-1)),
+  tier: deps.tiers().at(-1) as string,
 });
 
 /**
@@ -312,16 +309,12 @@ const releaseRef = (/** @type {string} */ version, /** @type {typeof CI_DEPS} */
  * verdict: requestRun's exit code and the run's link (its verdict's run, else the last
  * one requestRun logged).
  */
-async function runOnReleaseRef(
-  /** @type {string} */ sha,
-  /** @type {string} */ version,
-  /** @type {typeof CI_DEPS} */ deps,
-) {
-  /** @type {string | undefined} */ let link;
+async function runOnReleaseRef(sha: string, version: string, deps: typeof CI_DEPS) {
+  let link: string | undefined;
   const real = deps.io();
   const io = {
     ...real,
-    log: (/** @type {string} */ line) => {
+    log: (line: string) => {
       if (/^https?:\/\//.test(line)) link = line;
       real.log(line);
     },
@@ -331,7 +324,7 @@ async function runOnReleaseRef(
       ...releaseRef(version, deps),
       sha,
       waitMin: DEFAULT_WAIT_MIN,
-      onVerdict: (/** @type {any} */ _v, /** @type {any} */ run) => {
+      onVerdict: (_v: any, run: any) => {
         link = run?.url ?? link;
       },
     },
@@ -346,14 +339,10 @@ async function runOnReleaseRef(
  * cancels, RISA-1158), waiting for its verdict:
  * green passes, anything else refuses with the run's link.
  */
-export async function requireCi(
-  /** @type {string} */ sha,
-  /** @type {string} */ version,
-  /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
-) {
+export async function requireCi(sha: string, version: string, deps: typeof CI_DEPS = CI_DEPS) {
   const v = ciVerdict(commitRuns(deps.io(), sha, deps.listRuns), sha);
   if (v.ok) return;
-  if (!(/** @type {CiFail} */ (v).cancelled)) refuse(/** @type {CiFail} */ (v).why);
+  if (!(v as CiFail).cancelled) refuse((v as CiFail).why);
   const { branch, tier } = releaseRef(version, deps);
   say(`CI's newest run on ${sha.slice(0, 8)} was cancelled: running it again as ${branch} (tier ${tier})`);
   const { code, link } = await runOnReleaseRef(sha, version, deps);
@@ -366,11 +355,7 @@ export async function requireCi(
  * passes; else it is requested on releaseRef's ci/ ref, as requireCi's run again is, and
  * anything but green refuses, so nothing is tagged.
  */
-export async function requireReleaseCi(
-  /** @type {string} */ sha,
-  /** @type {string} */ version,
-  /** @type {typeof CI_DEPS} */ deps = CI_DEPS,
-) {
+export async function requireReleaseCi(sha: string, version: string, deps: typeof CI_DEPS = CI_DEPS) {
   const short = sha.slice(0, 8);
   if (ciVerdict(commitRuns(deps.io(), sha, deps.listRuns), sha).ok) {
     say(`CI already passed on the release commit ${short}`);
@@ -390,28 +375,22 @@ export async function requireReleaseCi(
  * newest neither green nor cancelled, as requireCi reads them; null when green, not yet
  * run, still running, cancelled (requireReleaseCi runs it again) or unreadable.
  */
-function redRelease(
-  /** @type {string} */ sha,
-  /** @type {string} */ branch,
-  /** @type {typeof CI_DEPS} */ deps,
-) {
+function redRelease(sha: string, branch: string, deps: typeof CI_DEPS) {
   const runs = commitRuns(deps.io(), sha, deps.listRuns);
   if (!runs?.length || runs.some((r) => r.status !== "completed")) return null;
   const v = ciVerdict(runs, sha);
-  return v.ok || /** @type {CiFail} */ (v).cancelled
-    ? null
-    : `${branch}'s release commit failed: ${/** @type {CiFail} */ (v).why}`;
+  return v.ok || (v as CiFail).cancelled ? null : `${branch}'s release commit failed: ${(v as CiFail).why}`;
 }
 
 /** Refuses a version that isn't above origin's highest tag (TAGS without its own). */
-const requireAbove = (/** @type {string} */ version, /** @type {Map<string, string>} */ tags) => {
+const requireAbove = (version: string, tags: Map<string, string>) => {
   const highest = highestTag([...tags.keys()].filter((t) => t !== `v${version}`));
   if (highest && compareVersions(version, highest) <= 0)
     refuse(`${version} isn't above ${highest}, the highest tag on origin`);
 };
 
 /** The check verb. */
-export async function check(/** @type {string} */ version) {
+export async function check(version: string) {
   fetchTrunk();
   const tags = originTags();
   if (tags.has(`v${version}`))
@@ -425,7 +404,7 @@ export async function check(/** @type {string} */ version) {
 }
 
 /** package.json's text with its version set to VERSION, no other byte changed. */
-export function bumpPackage(/** @type {string} */ text, /** @type {string} */ version) {
+export function bumpPackage(text: string, version: string) {
   const re = /("version"\s*:\s*")([^"]*)(")/;
   if (!re.test(text)) refuse("package.json has no version");
   const next = text.replace(re, `$1${version}$3`);
@@ -440,7 +419,7 @@ export const STAMPED = "loops/store/db-cutover.ts";
  * TEXT with every line `export const FIRST_<NAME>_RELEASE = "unreleased";` holding VERSION
  * in place of `unreleased`, no other byte changed; text with none comes back as it is.
  */
-export function stampFirstReleases(/** @type {string} */ text, /** @type {string} */ version) {
+export function stampFirstReleases(text: string, version: string) {
   return text.replace(/^(export const FIRST_[A-Z0-9_]+_RELEASE = ")unreleased(";)$/gm, `$1${version}$2`);
 }
 
@@ -450,14 +429,14 @@ export function stampFirstReleases(/** @type {string} */ text, /** @type {string
  * one shipping would make its cutover refuse every project pinning this release. One at or
  * below VERSION, or still `unreleased`, passes.
  */
-export function firstReleasesAbove(/** @type {string} */ text, /** @type {string} */ version) {
+export function firstReleasesAbove(text: string, version: string) {
   return [...text.matchAll(/^export const (FIRST_[A-Z0-9_]+_RELEASE) = "([^"]*)";$/gm)]
     .filter(([, , v]) => versionParts(v) && compareVersions(v, version) > 0)
     .map(([, name, v]) => `${name} = "${v}"`);
 }
 
 /** Refuses when TEXT sets a first release above VERSION (firstReleasesAbove). */
-export function requireFirstReleases(/** @type {string} */ text, /** @type {string} */ version) {
+export function requireFirstReleases(text: string, version: string) {
   const above = firstReleasesAbove(text, version);
   if (above.length)
     refuse(
@@ -466,7 +445,7 @@ export function requireFirstReleases(/** @type {string} */ text, /** @type {stri
 }
 
 /** CHANGELOG.md's text with `## Unreleased` become `## v<version>` under a new empty one. */
-export function bumpChangelog(/** @type {string} */ text, /** @type {string} */ version) {
+export function bumpChangelog(text: string, version: string) {
   const re = /^## Unreleased[ \t]*$/m;
   if (!re.test(text)) refuse("CHANGELOG.md has no `## Unreleased` heading");
   return text.replace(re, `## Unreleased\n\n## v${version}`);
@@ -483,11 +462,7 @@ const NAMED = 3;
  * line though a feat or fix commit is among them. Merges and `chore(release)` aren't
  * feat or fix; the section's wording is the human's, so any list line passes.
  */
-export function changelogGap(
-  /** @type {string} */ text,
-  /** @type {string[]} */ subjects,
-  since = "the last tag",
-) {
+export function changelogGap(text: string, subjects: string[], since = "the last tag") {
   const noted = subjects.filter((s) => NOTED.test(s));
   if (!noted.length) return null;
   const at = text.search(/^## Unreleased[ \t]*$/m);
@@ -519,9 +494,8 @@ const LIST_LINE = /^\s*(?:[-*+]|\d+\.)\s+\S/;
  * from `git log --no-merges <prev>..<base>`, newest first) since SINCE (the last tag):
  * list lines only, the act-on subsection first (the `!`, `BREAKING CHANGE:` and config-
  * or command-changing commits), then the others, each from its commit's own text. Pure.
- * @param {{ subject: string, body?: string }[]} commits @param {string} since
  */
-export function draftPrompt(commits, since) {
+export function draftPrompt(commits: { subject: string; body?: string }[], since: string) {
   const listed = commits
     .map((c, i) => {
       const body = (c.body ?? "").trim();
@@ -550,7 +524,7 @@ export function draftPrompt(commits, since) {
  * lines (dropping a preamble or any other line). Refuses a missing or filled
  * _Unreleased_, and a draft with no list line or with a `## ` heading. Pure.
  */
-export function placeDraft(/** @type {string} */ text, /** @type {string} */ draft) {
+export function placeDraft(text: string, draft: string) {
   const lines = draft.replace(/\r\n?/g, "\n").split("\n");
   if (lines.some((l) => /^##(?!#)/.test(l))) refuse("the changelog draft has a `## ` heading");
   const kept = lines.filter((l) => LIST_LINE.test(l) || /^### \S/.test(l) || !l.trim());
@@ -562,7 +536,7 @@ export function placeDraft(/** @type {string} */ text, /** @type {string} */ dra
     .trim();
   const head = /^## Unreleased[ \t]*$/m.exec(text);
   if (!head) refuse("CHANGELOG.md has no `## Unreleased` heading");
-  const at = /** @type {RegExpExecArray} */ (head).index + /** @type {RegExpExecArray} */ (head)[0].length;
+  const at = (head as RegExpExecArray).index + (head as RegExpExecArray)[0].length;
   const next = text.slice(at).search(/^## /m);
   const end = next < 0 ? text.length : at + next;
   if (text.slice(at, end).trim()) refuse("CHANGELOG.md's ## Unreleased is not empty: it is kept as written");
@@ -576,11 +550,7 @@ export function placeDraft(/** @type {string} */ text, /** @type {string} */ dra
  * tag: the gap (changelogGap's reason, or null), whether `## Unreleased` is there at all,
  * the noted count, the tag and the range (`<tag sha>..<base>`, or BASE alone).
  */
-const changelogAt = (
-  /** @type {string} */ base,
-  /** @type {Map<string, string>} */ tags,
-  cwd = process.cwd(),
-) => {
+const changelogAt = (base: string, tags: Map<string, string>, cwd = process.cwd()) => {
   const highest = highestTag(tags.keys());
   const from = highest ? tags.get(highest) : undefined;
   if (highest && from && !git(["cat-file", "-e", `${from}^{commit}`], cwd).ok)
@@ -604,18 +574,14 @@ const changelogAt = (
  * Refuses a release base whose CHANGELOG.md has no `## Unreleased` heading (with feat/fix
  * commits to note); the gap (an empty section the ship drafts, RISA-1800) or null.
  */
-const requireChangelog = (
-  /** @type {string} */ base,
-  /** @type {Map<string, string>} */ tags,
-  cwd = process.cwd(),
-) => {
+const requireChangelog = (base: string, tags: Map<string, string>, cwd = process.cwd()) => {
   const at = changelogAt(base, tags, cwd);
   if (at.gap && !at.heading) refuse(at.gap);
   return at.gap ? at : null;
 };
 
 /** The commits in RANGE (no merges), newest first, as draftPrompt takes them. */
-const commitsIn = (/** @type {string} */ range, /** @type {string} */ cwd) =>
+const commitsIn = (range: string, cwd: string) =>
   must(["log", "--no-merges", "--format=%s%x00%b%x1e", range], `reading ${range}`, cwd)
     .split("\x1e")
     .map((c) => c.replace(/^\n+/, ""))
@@ -628,11 +594,10 @@ const commitsIn = (/** @type {string} */ range, /** @type {string} */ cwd) =>
 /**
  * The default draft (RISA-1800): refuses while the account a new session in MAIN opens on
  * is usage-limited (writerDrain), else one Sonnet print run on PROMPT; its reply.
- * @param {string} prompt @param {{ main: string }} opts
  */
-function claudeDraft(prompt, { main }) {
+function claudeDraft(prompt: string, { main }: { main: string }) {
   const d = writerDrain(main, process.env, Date.now());
-  if (!probeAllowed(/** @type {any} */ (d))) {
+  if (!probeAllowed(d as any)) {
     const at = d.resetsAt ? new Date(d.resetsAt).toISOString() : "the limit resets";
     refuse(`usage-limited: rerun after ${at} (${d.why})`);
   }
@@ -647,9 +612,8 @@ const MD_SCRIPTS = ["loops/docs-budget.mjs", "loops/docs-headings.mjs"];
  * CHANGELOG.md alone in DIR, `--write` up to MAX_WRITE_PASSES passes until `--check`
  * passes, then DIR's own docs-budget.mjs and docs-headings.mjs (a script DIR lacks is
  * skipped with a line). Throws an Error naming the first failure.
- * @param {string} dir
  */
-export function changelogChecks(dir) {
+export function changelogChecks(dir: string) {
   const files = ["CHANGELOG.md"];
   let settled = false;
   for (let pass = 1; pass <= MAX_WRITE_PASSES && !settled; pass++) {
@@ -672,7 +636,7 @@ export function changelogChecks(dir) {
 }
 
 /** The ship's refusal for a draft it can't commit: WHY, the draft if any, and the way out. */
-const draftRefusal = (/** @type {string} */ why, /** @type {string | null} */ draft) =>
+const draftRefusal = (why: string, draft: string | null) =>
   new Refusal(
     `the changelog draft failed: ${why}` +
       (draft ? `\nthe draft:\n${draft.trim()}\n` : "\n") +
@@ -685,18 +649,17 @@ const draftRefusal = (/** @type {string} */ why, /** @type {string | null} */ dr
  * (draftRefusal) on any failure. DEPS' draft and mdChecks are read with no fallback.
  */
 async function draftChangelog(
-  /** @type {string} */ dir,
-  /** @type {string} */ version,
-  /** @type {{ range: string, since: string }} */ gap,
-  /** @type {any} */ deps,
-  /** @type {string} */ main,
+  dir: string,
+  version: string,
+  gap: { range: string; since: string },
+  deps: any,
+  main: string,
 ) {
   const { draft, mdChecks } = deps;
   if (typeof draft !== "function" || typeof mdChecks !== "function")
     throw new Error("ship: deps without draft and mdChecks reached the changelog draft (fail closed)");
   const prompt = draftPrompt(commitsIn(gap.range, dir), gap.since);
-  /** @type {string | null} */
-  let text = null;
+  let text: string | null = null;
   try {
     text = String(await draft(prompt, { main }));
     const log = join(dir, "CHANGELOG.md");
@@ -715,10 +678,10 @@ async function draftChangelog(
   say(`changelog=drafted (${Number(lines.split(/\s/)[0]) || 0} lines)`);
 }
 
-const subjectOf = (/** @type {string} */ version) => `chore(release): v${version}`;
+const subjectOf = (version: string) => `chore(release): v${version}`;
 
 /** The package.json version at a commit, or null. */
-const versionAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
+const versionAt = (sha: string, cwd = process.cwd()) => {
   const r = git(["show", `${sha}:package.json`], cwd);
   try {
     return r.ok ? String(JSON.parse(r.out).version) : null;
@@ -728,14 +691,14 @@ const versionAt = (/** @type {string} */ sha, cwd = process.cwd()) => {
 };
 
 /** Whether SHA is VERSION's release commit: its subject, and package.json at the version. */
-const isRelease = (/** @type {string} */ sha, /** @type {string} */ version, cwd = process.cwd()) =>
+const isRelease = (sha: string, version: string, cwd = process.cwd()) =>
   git(["log", "-1", "--format=%s", sha], cwd).out === subjectOf(version) && versionAt(sha, cwd) === version;
 
 /** The branch VERSION is released from (RISA-1165). */
-export const releaseBranch = (/** @type {string} */ version) => `release/v${version}`;
+export const releaseBranch = (version: string) => `release/v${version}`;
 
 /** The refusal of a merge-back that didn't land: the tag stands; the one command that finishes it. */
-const unmerged = (/** @type {string} */ version, /** @type {string} */ why) =>
+const unmerged = (version: string, why: string) =>
   `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): ` +
   `finish it on an up-to-date ${TRUNK} with git pull --no-ff origin ${releaseBranch(version)} && git push origin ${TRUNK}`;
 
@@ -749,18 +712,19 @@ const CHANGELOG_FILE = "CHANGELOG.md";
  * since the cut, git's result stands. No unmerged file left, it commits; else, or when the
  * rebuild or the commit fails, it aborts the merge and returns the files (or the error).
  * A merge with nothing to merge is as today.
- * @param {string} dir @param {string} commit @param {string} message
- * @returns {{ ok: true } | { ok: false, files: string[], err: string }}
  */
-export function mergeIntoTrunk(dir, commit, message) {
+export function mergeIntoTrunk(
+  dir: string,
+  commit: string,
+  message: string,
+): { ok: true } | { ok: false; files: string[]; err: string } {
   const merged = git(["merge", "-q", "--no-ff", "--no-commit", commit], dir);
   const mid = git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], dir).ok;
   if (!mid) return merged.ok ? { ok: true } : { ok: false, files: [], err: merged.err };
-  /** @param {string} err */
-  const abort = (err) => {
+  const abort = (err: string) => {
     const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
     git(["merge", "--abort"], dir);
-    return /** @type {const} */ ({ ok: false, files, err });
+    return { ok: false, files, err } as const;
   };
   try {
     const base = git(["merge-base", "HEAD", "MERGE_HEAD"], dir);
@@ -788,7 +752,7 @@ export function mergeIntoTrunk(dir, commit, message) {
  * (--no-ff, pushed without force); nothing when the trunk has it already. A conflict
  * or a refused push refuses with unmerged's line.
  */
-function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, /** @type {string} */ dir) {
+function mergeBack(commit: string, version: string, dir: string) {
   const branch = releaseBranch(version);
   fetchTrunk(dir);
   const trunk = must(["rev-parse", `origin/${TRUNK}`], `reading origin/${TRUNK}`, dir);
@@ -802,9 +766,9 @@ function mergeBack(/** @type {string} */ commit, /** @type {string} */ version, 
     refuse(
       unmerged(
         version,
-        /** @type {MergeFail} */ (merged).files.length
-          ? `a conflict in ${/** @type {MergeFail} */ (merged).files.join(", ")}`
-          : /** @type {MergeFail} */ (merged).err || "the merge failed",
+        (merged as MergeFail).files.length
+          ? `a conflict in ${(merged as MergeFail).files.join(", ")}`
+          : (merged as MergeFail).err || "the merge failed",
       ),
     );
   const pushed = git(["push", "-q", "origin", `HEAD:refs/heads/${TRUNK}`], dir);
@@ -817,21 +781,21 @@ const NO_HUB_LINE =
   "migrate: no hub URL on this machine (RISA_HUB_URL or the machine config's hub.url): skipped; run risa db migrate where there is one before machines take the release";
 
 /** The branch a merge-back made by hand goes on (landing-queue): cut from origin's trunk. */
-export const handBranch = (/** @type {string} */ version) => `merge-back/v${version}`;
+export const handBranch = (version: string) => `merge-back/v${version}`;
 
 /** The run-again line of a merge-back that didn't land with the queue live: no line that pushes. */
-const unmergedQueued = (/** @type {string} */ version, /** @type {string} */ why) =>
+const unmergedQueued = (version: string, why: string) =>
   `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): run risa ship ${version} again`;
 
 /** The queue-live conflict line: the merge by hand on handBranch, never on the local trunk. */
-const conflicted = (/** @type {string} */ version, /** @type {string} */ why) =>
+const conflicted = (version: string, why: string) =>
   `v${version} is tagged, but ${releaseBranch(version)} didn't merge back into ${TRUNK} (${why}): ` +
   `make the merge by hand on its own branch, never on the local ${TRUNK}: ` +
   `git switch -c ${handBranch(version)} origin/${TRUNK}, then git merge --no-ff v${version} ` +
   `(resolve and commit, then switch off the branch), and run risa ship ${version} again`;
 
 /** The conflicted files in DIR, the merge aborted: the why of a refusal. */
-const abortMerge = (/** @type {string} */ dir, /** @type {{ err: string }} */ merged) => {
+const abortMerge = (dir: string, merged: { err: string }) => {
   const files = git(["diff", "--name-only", "--diff-filter=U"], dir).out.split("\n").filter(Boolean);
   git(["merge", "--abort"], dir);
   return files.length ? `a conflict in ${files.join(", ")}` : merged.err || "the merge failed";
@@ -841,12 +805,10 @@ const abortMerge = (/** @type {string} */ dir, /** @type {{ err: string }} */ me
  * The queue a ship's merge-back takes (landing-queue): live where the landing fence is
  * (the main checkout CWD's own config, never RISA_CONFIG's), or RISA_LAND_QUEUE_FILE set.
  * OVER (the tests) replaces any field.
- * @param {string} cwd @param {Record<string, any>} [over]
  */
-export function shipQueue(cwd, over = {}) {
+export function shipQueue(cwd: string, over: { log?: (line: string) => void; [k: string]: unknown } = {}) {
   const env = over.env ?? process.env;
-  /** @type {Record<string, any> | null} */
-  let config = null;
+  let config: Record<string, any> | null = null;
   try {
     const path = configIn(cwd);
     config = path ? loadConfig({ path, env }).config : null;
@@ -870,11 +832,14 @@ export function shipQueue(cwd, over = {}) {
  * there), with the pins risa db migrate reads. No hub URL: migrateHub's skip line. A hub
  * still below the queue's migration after it (down, a failed file, a refused contract)
  * stops the ship, the tag kept, saying to run it again.
- * @param {string} dir @param {string} version @param {ReturnType<typeof shipQueue>} q
  */
-export async function migrateForQueue(dir, version, q, out = say) {
-  /** @type {string | null} */
-  let url = null;
+export async function migrateForQueue(
+  dir: string,
+  version: string,
+  q: ReturnType<typeof shipQueue>,
+  out = say,
+) {
+  let url: string | null = null;
   try {
     url = hubUrlOf(loadMachineConfig({ env: q.env }), q.env);
   } catch (e) {
@@ -885,12 +850,11 @@ export async function migrateForQueue(dir, version, q, out = say) {
   const shown = maskUrl(url);
   const folder = join(dir, "db", "migrations");
   const needed = migrationFiles(folder).find((f) => f.name === "landing-queue")?.n ?? 0;
-  const stop = (/** @type {string} */ why) =>
+  const stop = (why: string) =>
     refuse(
       `v${version} is tagged, but the hub at ${shown} could not be migrated to the landing queue's schema ${needed} (${maskUrl(why)}): run risa ship ${version} again once it answers`,
     );
-  /** @type {Awaited<ReturnType<typeof connect>> | null} */
-  let db = null;
+  let db: Awaited<ReturnType<typeof connect>> | null = null;
   try {
     const pins = storePins(q.cwd, q.env, { log: () => {} });
     db = await connect(url);
@@ -917,9 +881,8 @@ const HOLD_CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", imp
  * The hold child for entry ID (landing-queue-2): landing/land-queue-cli.ts hold renewing it for as
  * long as this process lives, in a process of its own since the merge-back's git calls are
  * synchronous and would starve an in-process timer.
- * @param {number} id @param {ReturnType<typeof shipQueue>} q
  */
-function startHold(id, q) {
+function startHold(id: number, q: ReturnType<typeof shipQueue>) {
   const child = spawn(
     process.execPath,
     [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", q.project],
@@ -929,17 +892,17 @@ function startHold(id, q) {
   return child;
 }
 
-const sleepMs = (/** @type {number} */ ms) =>
-  new Promise((r) => /** @type {any} */ (setTimeout(r, ms)).unref());
+const sleepMs = (ms: number) =>
+  new Promise((r) => (setTimeout(r, ms) as unknown as { unref(): void }).unref());
 
 /** Whether CHILD has not ended (as far as this process has heard). */
-const running = (/** @type {ChildProcess | null} */ child) =>
+const running = (child: ChildProcess | null) =>
   Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
 
 /** Stop the hold child CHILD and wait for its end. */
-async function stopHold(/** @type {ChildProcess | null} */ child) {
+async function stopHold(child: ChildProcess | null) {
   if (!running(child)) return;
-  const c = /** @type {ChildProcess} */ (child);
+  const c = child as ChildProcess;
   const ended = new Promise((r) => c.once("exit", r));
   c.kill("SIGTERM");
   const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
@@ -950,7 +913,7 @@ async function stopHold(/** @type {ChildProcess | null} */ child) {
 }
 
 /** One turn of the event loop: a child's exit the synchronous git calls held back is heard. */
-const turn = () => new Promise((r) => /** @type {any} */ (globalThis).setImmediate(r));
+const turn = () => new Promise((r) => (globalThis as any).setImmediate(r));
 
 /**
  * The merge-back with the queue live (landing-queue): the hub migrated, then fetch,
@@ -963,35 +926,35 @@ const turn = () => new Promise((r) => /** @type {any} */ (globalThis).setImmedia
  * the branch deleted. Its own merge is mergeIntoTrunk's (the CHANGELOG rebuilt, RISA-2182);
  * the hand branch's merge of the trunk is git's. Every refusal says to run the ship again; none prints a push. The
  * local trunk never moves.
- * @param {string} commit @param {string} version @param {string} dir
- * @param {ReturnType<typeof shipQueue>} q
  */
-async function queuedMergeBack(commit, version, dir, q) {
+async function queuedMergeBack(
+  commit: string,
+  version: string,
+  dir: string,
+  q: ReturnType<typeof shipQueue>,
+) {
   await migrateForQueue(dir, version, q);
   const branch = releaseBranch(version);
   const hand = handBranch(version);
   const base = { project: q.project, env: q.env, call: q.call, live: true };
-  const down = (/** @type {unknown} */ e) =>
+  const down = (e: unknown) =>
     refuse(
       `v${version} is tagged, but the landing queue could not be taken (${maskUrl(
         e instanceof Error ? e.message : String(e),
       )}): run risa ship ${version} again once the hub answers`,
     );
-  /** @type {number | null} */
-  let id = null;
-  /** @type {ChildProcess | null} */
-  let holder = null;
+  let id: number | null = null;
+  let holder: ChildProcess | null = null;
   /** Wait to be the head; a new entry (or a hold that ended) gets a new hold child. */
   const enterHeld = async () => {
-    /** @type {number | null} */
-    let got;
+    let got: number | null;
     try {
       ({ id: got } = await enter({
         ...base,
         branch,
         kind: "ship",
         machine: q.machine,
-        log: /** @type {any} */ (q).log,
+        log: q.log,
       }));
     } catch (e) {
       if (e instanceof QueueDown) down(e);
@@ -1002,14 +965,14 @@ async function queuedMergeBack(commit, version, dir, q) {
     if (got !== id || !running(holder)) {
       await stopHold(holder);
       id = got;
-      holder = startHold(/** @type {number} */ (id), q);
+      holder = startHold(id as number, q);
     }
   };
   /** Whether the entry is still the head with its hold running: else it waits or joins again. */
   const stillHead = async () => {
     let where;
     try {
-      where = await place({ ...base, id: /** @type {number} */ (id) });
+      where = await place({ ...base, id: id as number });
     } catch (e) {
       if (e instanceof QueueDown) down(e);
       throw e;
@@ -1055,16 +1018,16 @@ async function queuedMergeBack(commit, version, dir, q) {
           refuse(
             conflicted(
               version,
-              /** @type {MergeFail} */ (merged).files.length
-                ? `a conflict in ${/** @type {MergeFail} */ (merged).files.join(", ")}`
-                : /** @type {MergeFail} */ (merged).err || "the merge failed",
+              (merged as MergeFail).files.length
+                ? `a conflict in ${(merged as MergeFail).files.join(", ")}`
+                : (merged as MergeFail).err || "the merge failed",
             ),
           );
       }
       if (!(await stillHead())) continue;
       let held;
       try {
-        held = await queueCommit({ ...base, id: /** @type {number} */ (id) });
+        held = await queueCommit({ ...base, id: id as number });
       } catch (e) {
         if (e instanceof QueueDown) down(e);
         throw e;
@@ -1090,29 +1053,20 @@ async function queuedMergeBack(commit, version, dir, q) {
 }
 
 /** The merge-back, through the landing queue where it is live; else mergeBack as ever. */
-async function landBack(
-  /** @type {string} */ commit,
-  /** @type {string} */ version,
-  /** @type {string} */ dir,
-  /** @type {ReturnType<typeof shipQueue>} */ q,
-) {
+async function landBack(commit: string, version: string, dir: string, q: ReturnType<typeof shipQueue>) {
   if (!q.live) return mergeBack(commit, version, dir);
   return queuedMergeBack(commit, version, dir, q);
 }
 
 /** Runs FN in a temporary worktree of CWD detached at AT, removed on every exit (a signal too). */
-async function inWorktree(
-  /** @type {string} */ cwd,
-  /** @type {string} */ at,
-  /** @type {(dir: string) => void | Promise<void>} */ fn,
-) {
+async function inWorktree(cwd: string, at: string, fn: (dir: string) => void | Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), "risa-ship-"));
   const cleanup = () => {
     git(["worktree", "remove", "--force", dir], cwd);
     rmSync(dir, { recursive: true, force: true });
     git(["worktree", "prune"], cwd);
   };
-  const onSignal = (/** @type {NodeJS.Signals} */ sig) => {
+  const onSignal = (sig: NodeJS.Signals) => {
     cleanup();
     process.exit(sig === "SIGINT" ? 130 : 143);
   };
@@ -1132,16 +1086,16 @@ async function inWorktree(
 const SHIP_DEPS = {
   ...CI_DEPS,
   cwd: () => process.cwd(),
-  /** The landing queue's fields shipQueue takes over (the tests). @type {Record<string, any> | undefined} */
-  queue: undefined,
-  /** The changelog draft's reply to a draftPrompt (RISA-1800). @type {(prompt: string, o: { main: string }) => string | Promise<string>} */
-  draft: claudeDraft,
-  /** The drafted CHANGELOG.md's format and Markdown checks in the release worktree. @type {(dir: string) => void | Promise<void>} */
-  mdChecks: changelogChecks,
+  /** The landing queue's fields shipQueue takes over (the tests). */
+  queue: undefined as Record<string, any> | undefined,
+  /** The changelog draft's reply to a draftPrompt (RISA-1800). */
+  draft: claudeDraft as (prompt: string, o: { main: string }) => string | Promise<string>,
+  /** The drafted CHANGELOG.md's format and Markdown checks in the release worktree. */
+  mdChecks: changelogChecks as (dir: string) => void | Promise<void>,
 };
 
 /** The ship verb. */
-export async function ship(/** @type {string} */ version, /** @type {typeof SHIP_DEPS} */ deps = SHIP_DEPS) {
+export async function ship(version: string, deps: typeof SHIP_DEPS = SHIP_DEPS) {
   const cwd = deps.cwd();
   const tag = `v${version}`;
   const branch = releaseBranch(version);
@@ -1164,8 +1118,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
   const remote = must(["ls-remote", "origin", `refs/heads/${branch}`], `reading origin's ${branch}`, cwd);
   let pushed = remote.split(/\s/)[0] || null;
   let base = pushed;
-  /** @type {ReturnType<typeof requireChangelog>} */
-  let gap = null;
+  let gap: ReturnType<typeof requireChangelog> = null;
   if (pushed) {
     must(["fetch", "-q", "origin", `refs/heads/${branch}`], `fetching ${branch}`, cwd);
     if (!isRelease(pushed, version, cwd))
@@ -1177,8 +1130,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
     if (failed) {
       // A plain resume keeps check's tip= as RISA_SHIP_AT: the failed commit's own base.
       // A pin no newer than that base is stale here, so main's real tip decides.
-      const behind = (/** @type {string} */ sha) =>
-        git(["merge-base", "--is-ancestor", sha, `${pushed}^`], cwd).ok;
+      const behind = (sha: string) => git(["merge-base", "--is-ancestor", sha, `${pushed}^`], cwd).ok;
       base = shipBase(`origin/${TRUNK}`, cwd);
       if (behind(base)) base = releaseBase(`origin/${TRUNK}`, cwd);
       if (behind(base))
@@ -1206,7 +1158,7 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
     gap = requireChangelog(base, tags, cwd);
     await requireCi(base, version, deps);
   }
-  await inWorktree(cwd, /** @type {string} */ (base), async (dir) => {
+  await inWorktree(cwd, base as string, async (dir) => {
     if (pushed)
       say(`${branch} is already on origin with the release commit ${pushed.slice(0, 8)}: reusing it`);
     else {
@@ -1247,11 +1199,11 @@ export async function ship(/** @type {string} */ version, /** @type {typeof SHIP
 }
 
 /** Where a version is installed: HOME/.risa/releases/v<version>. */
-export const installDir = (/** @type {string} */ version, home = process.env.HOME || homedir()) =>
+export const installDir = (version: string, home = process.env.HOME || homedir()) =>
   join(home, ".risa", "releases", `v${version}`);
 
 /** A path with its symlinks resolved, when it exists. */
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -1267,7 +1219,7 @@ const real = (/** @type {string} */ p) => {
 const UNKNOWN_NOTE = /\bunknown {2}.*: not an entry setup knows; left alone$/;
 
 /** A failed step's last lines of output, for its refusal: its notes dropped, unless that leaves none. */
-const tail = (/** @type {{ stdout?: string | null, stderr?: string | null }} */ r) => {
+const tail = (r: { stdout?: string | null; stderr?: string | null }) => {
   const lines = `${r.stderr ?? ""}\n${r.stdout ?? ""}`.trim().split("\n").filter(Boolean);
   const causes = lines.filter((l) => !UNKNOWN_NOTE.test(l.trimEnd()));
   return (causes.length ? causes : lines).slice(-5).join(" | ");
@@ -1283,10 +1235,8 @@ const ACCOUNT_LINKS_EXIT = 3;
 /**
  * Notes each account link problem in R's stderr (its `accounts: ` lines) not in SEEN,
  * as a smoke step that ended on ACCOUNT_LINKS_EXIT; one line when it named none.
- * @param {string} tag @param {string} name
- * @param {{ stderr?: string | null }} r @param {Set<string>} seen
  */
-const noteAccountLinks = (tag, name, r, seen) => {
+const noteAccountLinks = (tag: string, name: string, r: { stderr?: string | null }, seen: Set<string>) => {
   const lines = `${r.stderr ?? ""}`
     .split("\n")
     .map((l) => l.trim())
@@ -1311,11 +1261,7 @@ const STEP_MS = 120_000;
  * loops/landing/install.mjs has nothing to install. A failed run, or one that leaves an
  * optional peer missing (install only warns of that), refuses naming the step.
  */
-function installRelease(
-  /** @type {string} */ version,
-  /** @type {string} */ dir,
-  /** @type {Set<string>} */ seen = new Set(),
-) {
+function installRelease(version: string, dir: string, seen: Set<string> = new Set()) {
   const script = join(dir, "loops", "landing", "install.mjs");
   if (!existsSync(script)) return;
   const name = "loops/landing/install.mjs install";
@@ -1340,7 +1286,7 @@ function installRelease(
 }
 
 /** The hub's schema at URL, through this checkout's hub-db.mjs; HubDown when it can't be reached. */
-export async function readHubSchema(/** @type {string} */ url) {
+export async function readHubSchema(url: string) {
   const db = await connect(url);
   try {
     return await schemaOf(db);
@@ -1354,7 +1300,7 @@ export async function readHubSchema(/** @type {string} */ url) {
  * `loops/store/hub-db.mjs` when that exists, else `loops/hub-db.mjs` (an older release),
  * else 0.
  */
-export async function installFloor(/** @type {string} */ dir) {
+export async function installFloor(dir: string) {
   const stored = join(dir, "loops", "store", "hub-db.mjs");
   const file = existsSync(stored) ? stored : join(dir, "loops", "hub-db.mjs");
   if (!existsSync(file)) return 0;
@@ -1368,19 +1314,34 @@ export async function installFloor(/** @type {string} */ dir) {
  * `bin/risa db migrate`, printing its output, reads the hub's schema and refuses when the
  * hub can't be reached or the schema is below the install's floor; a migrate that fails
  * with the schema at or above it (a refused contract step) is a line and a pass.
- * @param {string} dir the install
- * @param {string} version
- * @param {{ env?: Record<string, string | undefined>, machine?: import("../loops/machine.mjs").Machine | null,
- *   run?: (cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) =>
- *     { status: number | null, stdout?: string | null, stderr?: string | null, error?: Error, signal?: string | null },
- *   readSchema?: (url: string) => Promise<number>, lowest?: number, out?: (l: string) => void }} [deps]
+ * DIR is the install.
  */
-export async function migrateHub(dir, version, deps = {}) {
+export async function migrateHub(
+  dir: string,
+  version: string,
+  deps: {
+    env?: Record<string, string | undefined>;
+    machine?: import("../loops/machine.mjs").Machine | null;
+    run?: (
+      cmd: string,
+      args: string[],
+      opts: { env: Record<string, string | undefined> },
+    ) => {
+      status: number | null;
+      stdout?: string | null;
+      stderr?: string | null;
+      error?: Error;
+      signal?: string | null;
+    };
+    readSchema?: (url: string) => Promise<number>;
+    lowest?: number;
+    out?: (l: string) => void;
+  } = {},
+) {
   const env = deps.env ?? process.env;
   const out = deps.out ?? say;
   const tag = `v${version}`;
-  /** @type {string | null} */
-  let url = null;
+  let url: string | null = null;
   try {
     url = hubUrlOf(deps.machine !== undefined ? deps.machine : loadMachineConfig({ env }), env);
   } catch (e) {
@@ -1425,7 +1386,7 @@ export async function migrateHub(dir, version, deps = {}) {
 }
 
 /** The smoke verb. */
-export async function smoke(/** @type {string} */ version) {
+export async function smoke(version: string) {
   const tag = `v${version}`;
   const dir = installDir(version);
   const tagRef = `refs/tags/${tag}^{commit}`;
@@ -1443,12 +1404,10 @@ export async function smoke(/** @type {string} */ version) {
     mkdirSync(dirname(dir), { recursive: true });
     must(["worktree", "add", "-q", "--detach", dir, tag], `installing ${tag} at ${dir}`);
   }
-  /** @type {Set<string>} */
-  const seen = new Set();
+  const seen: Set<string> = new Set();
   installRelease(version, dir, seen);
   const risa = join(dir, "bin", "risa");
-  /** @type {[string, string, string[]][]} */
-  const steps = [
+  const steps: [string, string, string[]][] = [
     ["loops/machine.mjs check", process.execPath, [join(dir, "loops", "machine.mjs"), "check"]],
     ["bin/risa --root", risa, ["--root"]],
     ["bin/risa doc planner", risa, ["doc", "planner"]],
@@ -1483,23 +1442,19 @@ export const STRIP_ENV = [
 export const NOTIFY_TOPIC = "risa-release";
 
 /** The report a pinned project gets. */
-export const releaseReport = (
-  /** @type {string} */ version,
-  /** @type {string} */ theirs,
-  /** @type {string} */ dir,
-) =>
+export const releaseReport = (version: string, theirs: string, dir: string) =>
   `Risa v${version} is out; this project pins ${theirs} (risaVersion). To take it: read ` +
   `v${version} in ${dir}/CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
   `${version} in the project config.`;
 
 /** The message a project on another machine gets (ship can't read its pin). */
-export const releaseMessage = (/** @type {string} */ version) =>
+export const releaseMessage = (version: string) =>
   `Risa v${version} is out. If this project pins a lower risaVersion, to take it: read ` +
   `v${version} in Risa's CHANGELOG.md, run risa install ${version}, then set risaVersion to ` +
   `${version} in the project config.`;
 
 /** The errors a store read or a send refuses with. */
-const sendError = (/** @type {unknown} */ e) =>
+const sendError = (e: unknown) =>
   e instanceof MessageError ||
   e instanceof StoreError ||
   e instanceof ConfigError ||
@@ -1511,20 +1466,13 @@ const sendError = (/** @type {unknown} */ e) =>
  * names the checkouts here whose config doesn't load (gather's peers leave them out):
  * their store projects have a checkout here too, so get no message (RISA-1111).
  */
-function notifyElsewhere(
-  /** @type {string} */ version,
-  /** @type {string} */ main,
-  /** @type {string[]} */ failed,
-  /** @type {string[]} */ skipped = [],
-) {
+function notifyElsewhere(version: string, main: string, failed: string[], skipped: string[] = []) {
   let facts;
   try {
     facts = gather(main, process.env);
   } catch (e) {
     if (!sendError(e)) throw e;
-    process.stderr.write(
-      `ship notify: the message store can't be read: ${/** @type {Error} */ (e).message}\n`,
-    );
+    process.stderr.write(`ship notify: the message store can't be read: ${(e as Error).message}\n`);
     failed.push("the message store");
     return;
   }
@@ -1537,7 +1485,7 @@ function notifyElsewhere(
       say(`elsewhere=${project}`);
     } catch (e) {
       if (!sendError(e)) throw e;
-      process.stderr.write(`ship notify: messaging ${project} failed: ${/** @type {Error} */ (e).message}\n`);
+      process.stderr.write(`ship notify: messaging ${project} failed: ${(e as Error).message}\n`);
       failed.push(project);
     }
   }
@@ -1547,10 +1495,8 @@ function notifyElsewhere(
  * The store name of the repo whose config is at PATH, read without validating it (as
  * peers.mjs's storeNameOf derives it from a valid one); null when the file isn't JSON
  * or gives no name.
- * @param {string | null} path
- * @returns {string | null}
  */
-export function rawStoreName(path) {
+export function rawStoreName(path: string | null): string | null {
   if (!path) return null;
   try {
     const raw = JSON.parse(readFileSync(path, "utf8"));
@@ -1566,9 +1512,8 @@ export function rawStoreName(path) {
  * Notify's link line: the relinked step (landing/link-check.mjs's relink), the reason a newer
  * link is left, or nothing when it runs the install; with NO_LINK, or a link relink
  * leaves for any other reason (a dev checkout's), linkStep's ask, or null.
- * @param {string} version @param {string} dir @param {boolean} noLink
  */
-function linkLine(version, dir, noLink) {
+function linkLine(version: string, dir: string, noLink: boolean) {
   const link = binLink();
   if (!noLink && link) {
     const r = relink(link, dir);
@@ -1586,18 +1531,15 @@ function linkLine(version, dir, noLink) {
  * install, in the job's own project dir (jobMainOf), as step=autostart job now runs
  * v<version>; a failure is a step line too, never the ship's. No job, or one on this
  * release: null (nothing else installs one).
- * @param {string} version @param {string} dir
- * @returns {Promise<string | null>}
  */
-async function autostartLine(version, dir) {
+async function autostartLine(version: string, dir: string): Promise<string | null> {
   const script = autostartScript(join(dir, "loops"));
   if (!script) return null;
-  /** @type {any} */
-  let a;
+  let a: any;
   try {
     a = await import(pathToFileURL(script).href);
   } catch (e) {
-    return `step=couldn't check the autostart job: ${/** @type {Error} */ (e).message}`;
+    return `step=couldn't check the autostart job: ${(e as Error).message}`;
   }
   const other = a.otherRelease();
   if (!other) return null;
@@ -1622,7 +1564,7 @@ async function autostartLine(version, dir) {
 }
 
 /** The notify verb; NO_LINK (--no-link, or RISA_NO_LINK=1) leaves the `risa` link alone. */
-export async function notify(/** @type {string} */ version, noLink = process.env.RISA_NO_LINK === "1") {
+export async function notify(version: string, noLink = process.env.RISA_NO_LINK === "1") {
   const dir = installDir(version);
   const risa = join(dir, "bin", "risa");
   if (!existsSync(risa)) refuse(`no install at ${dir} (the smoke phase makes it)`);
@@ -1643,15 +1585,13 @@ export async function notify(/** @type {string} */ version, noLink = process.env
   // The shipped release files each report, never the peer's pin (RISA-1362): an
   // older pinned release may refuse this machine's config.
   env.RISA_NO_PIN = "1";
-  /** @type {string[]} */
-  const failed = [];
-  /** @type {string[]} the store names of the repos skipped here */
-  const skipped = [];
+  const failed: string[] = [];
+  /** The store names of the repos skipped here. */
+  const skipped: string[] = [];
   for (const repo of machine?.repos ?? []) {
     if (real(repo.path) === self) continue;
     let config;
-    /** @type {string | null} */
-    let path = null;
+    let path: string | null = null;
     try {
       path = configIn(repo.path);
       if (!path) continue;
@@ -1696,15 +1636,11 @@ export async function notify(/** @type {string} */ version, noLink = process.env
   if (failed.length) refuse(`no report or message reached ${failed.join(", ")}`);
 }
 
-const USAGE = "usage: release/ship.mjs check|ship|smoke|notify <version> (notify: [--no-link])";
-const VERBS = /** @type {Record<string, (v: string, noLink?: boolean) => void | Promise<void>>} */ (
-  /** @type {unknown} */ ({
-    check,
-    ship,
-    smoke,
-    notify,
-  })
-);
+const USAGE = "usage: release/ship.ts check|ship|smoke|notify <version> (notify: [--no-link])";
+const VERBS = { check, ship, smoke, notify } as unknown as Record<
+  string,
+  (v: string, noLink?: boolean) => void | Promise<void>
+>;
 
 if (isMain(import.meta.url)) {
   const [verb, version, ...more] = process.argv.slice(2);
