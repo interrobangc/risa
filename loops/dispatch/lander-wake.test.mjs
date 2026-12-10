@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
-import { doJob, stepWave } from "./lander.ts";
+import { doJob, FRONT, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
 
@@ -371,7 +371,7 @@ describe("resolve", () => {
     const id = f.raise("red-check", 1, { exit: 1 });
     expect(await resolve(["crust", id, "--by", "retry"], f.deps)).toBe(0);
     await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.cmd.slice(1, 3))).toEqual([["check", "--quick"]]);
+    expect(f.started.map((s) => s.cmd.slice(FRONT.length, FRONT.length + 2))).toEqual([["check", "--quick"]]);
     expect(f.agents).toEqual([]);
   }, 60_000);
 
@@ -390,7 +390,7 @@ describe("resolve", () => {
     const head = f.commit(1, "loaf 1, longer\n");
     f.handoff(1, head, T0 + 3_600_000);
     await stepWave("crust", f.deps);
-    expect(f.started.map((s) => [s.cmd[1], s.cwd])).toEqual([["check", f.sliceDir(1)]]);
+    expect(f.started.map((s) => [s.cmd[FRONT.length], s.cwd])).toEqual([["check", f.sliceDir(1)]]);
     f.end("j1");
     await stepWave("crust", f.deps);
     expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
@@ -406,7 +406,7 @@ describe("resolve", () => {
     const w = f.read();
     expect(w.slices.map((/** @type {any} */ s) => s.state)).toEqual(["dropped", "done"]);
     expect(f.commits().slice(0, 2)).toEqual(["fix(crust): loaf 2 (slice 2, BAKE-2)", "init"]);
-    expect(f.started.map((s) => s.cmd.slice(1))).toEqual([["lander", "do", "crust", "pr"]]);
+    expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([["lander", "do", "crust", "pr"]]);
   }, 60_000);
 
   it("ask: no wake while the ask is open, then one with the answer", async () => {
@@ -516,7 +516,9 @@ describe("back", () => {
     expect(f.started).toEqual([]);
     f.end("jL");
     await stepWave("crust", f.deps);
-    expect(f.started.map((s) => s.cmd.slice(1))).toEqual([["lander", "do", "crust", "after-land"]]);
+    expect(f.started.map((s) => s.cmd.slice(FRONT.length))).toEqual([
+      ["lander", "do", "crust", "after-land"],
+    ]);
     f.end("j1");
     await stepWave("crust", f.deps);
     const done = f.read();
