@@ -230,7 +230,7 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
 
     const { s, pid } = await liveSession({ auto: true });
     const fresh = sleeper();
-    const r = run("prd.sh", ["rotate", "w"], { ...hung, STUB_PID: String(fresh) });
+    const r = run("cli.ts", ["rotate", "w"], { ...hung, STUB_PID: String(fresh) });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("rotating it headless instead, with no tab");
     await until(() => {
@@ -251,7 +251,7 @@ describe("rotate.sh, a tab iTerm2 doesn't answer (RISA-2298)", () => {
     process.kill(fresh);
     rmSync(state, { recursive: true, force: true });
     const asks = await liveSession();
-    const u = run("prd.sh", ["rotate", "w"], hung);
+    const u = run("cli.ts", ["rotate", "w"], hung);
     expect(u.status).toBe(124);
     expect(u.stderr).toMatch(/-1712.*nothing was ended.*dismiss the iTerm2 dialog, or restart iTerm2/is);
     expect(spawnSync("kill", ["-0", String(asks.pid)]).status).toBe(0);

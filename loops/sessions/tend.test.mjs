@@ -1,4 +1,4 @@
-// sessions/tend.ts: `tend` through prd.sh on a temp .loops (its own asks, sessions and dispatcher
+// sessions/tend.ts: `tend` through the front door on a temp .loops (its own asks, sessions and dispatcher
 // state; never the real .loops). tendPlan over stub facts is tend-plan.test.mjs.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,8 +15,8 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const MIN = 60_000;
 
-describe("tend through prd.sh", () => {
-  const PRD_SH = new URL("../prd.sh", import.meta.url).pathname;
+describe("tend through the front door", () => {
+  const FRONT = new URL("../cli.ts", import.meta.url).pathname;
   const root = tempDir("tend-test-");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];
@@ -43,7 +43,8 @@ describe("tend through prd.sh", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  const run = (args) => spawnSync("bash", [PRD_SH, "tend", ...args], { cwd: root, encoding: "utf8", env });
+  const run = (args) =>
+    spawnSync(process.execPath, [FRONT, "tend", ...args], { cwd: root, encoding: "utf8", env });
   const json = (args = []) => {
     const r = run(["--json", ...args]);
     expect(r.status, r.stderr).toBe(0);
@@ -114,7 +115,7 @@ describe("tend through prd.sh", () => {
     env.RISA_REPORT_MIN = "0";
     expect(json().items).toEqual([]);
     delete env.RISA_REPORT_MIN;
-    const done = spawnSync("bash", [PRD_SH, "messages", "--done", report.id], {
+    const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
       cwd: root,
       encoding: "utf8",
       env,
@@ -251,7 +252,7 @@ describe("tend through prd.sh", () => {
   });
 
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
-    const child = spawn("bash", [PRD_SH, "tend", "--watch"], {
+    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
       cwd: root,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -270,7 +271,7 @@ describe("tend through prd.sh", () => {
   it("--watch exits 0 naming the key once a report arrives", async () => {
     liveTender();
     liveCoordinator();
-    const child = spawn("bash", [PRD_SH, "tend", "--watch"], {
+    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
       cwd: root,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -346,14 +347,18 @@ describe("tend through prd.sh", () => {
       PATH: `${bin}:${process.env.PATH}`,
     };
     // Plain tend fetches and counts the line.
-    const once = spawnSync("bash", [PRD_SH, "tend", "--json"], { cwd: root, encoding: "utf8", env: wenv });
+    const once = spawnSync(process.execPath, [FRONT, "tend", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+      env: wenv,
+    });
     expect(once.status, once.stderr).toBe(0);
     expect(JSON.parse(once.stdout).items).toEqual([
       expect.objectContaining({ key: "ingest:1", step: "ingest", line: expect.stringMatching(/ ingest$/) }),
     ]);
     expect(fetches()).toBeGreaterThan(0);
     writeFileSync(log, "");
-    const child = spawn("bash", [PRD_SH, "tend", "--watch"], {
+    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
       cwd: root,
       env: wenv,
       stdio: ["ignore", "pipe", "pipe"],

@@ -103,7 +103,7 @@ fi
 
 let root, main, loops, log, state, projects, iterm, env;
 const open = (args, extra = {}) =>
-  spawnSync("bash", [join(main, "loops/prd.sh"), "open", ...args], {
+  spawnSync(process.execPath, [join(main, "loops/cli.ts"), "open", ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },
@@ -174,8 +174,8 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/sessions/open-session.ts", ...SESSION_FILES.roots],
-    extra: ["prd.sh", "sessions/open-session.sh", ...SESSION_FILES.extra],
+    roots: ["loops/cli.ts", "loops/sessions/open-session.ts", ...SESSION_FILES.roots],
+    extra: ["sessions/open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
@@ -435,7 +435,11 @@ describe("backlog, recovery and hotfix sessions", () => {
 
   it("starts one orchestrator per worktree: a resume or a fresh start while one is live is refused, naming it; once it ends a resume starts (RISA-2022)", () => {
     const openGroup = (args) =>
-      runGroup("bash", [join(main, "loops/prd.sh"), "open", ...args], { cwd: main, encoding: "utf8", env });
+      runGroup(process.execPath, [join(main, "loops/cli.ts"), "open", ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      });
     saveConversation("auto");
     // The resumed orchestrator, live: its record as session.sh writes it.
     const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
@@ -954,8 +958,8 @@ describe("pnpm prd open", () => {
     try {
       // spawnSync's stdin and stdout are pipes, as in a tool call.
       const r = spawnSync(
-        "bash",
-        [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open", "trim the 'x' rows"],
+        process.execPath,
+        [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open", "trim the 'x' rows"],
         {
           cwd: main,
           encoding: "utf8",
@@ -972,8 +976,8 @@ describe("pnpm prd open", () => {
       // Neither iTerm2 nor tmux (CI's Linux): it prints the command and exits 0, still no claude.
       rmSync(log, { force: true });
       const none = spawnSync(
-        "bash",
-        [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"],
+        process.execPath,
+        [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
         {
           cwd: main,
           encoding: "utf8",
@@ -1066,7 +1070,7 @@ describe("the opened session's start (RISA-1470)", () => {
 
   it("hotfix --open waits for its session through --session; RISA_OPEN_START_WAIT=0 doesn't wait", () => {
     const hotfix = (extra) =>
-      spawnSync("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"], {
+      spawnSync(process.execPath, [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...extra },
@@ -1099,12 +1103,16 @@ describe("the opened session's start (RISA-1470)", () => {
     const bin = join(root, "fake-claude");
     writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
     chmodSync(bin, 0o755);
-    return runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", "trim", "--by", "user", "--open"], {
-      cwd: main,
-      encoding: "utf8",
-      env: { ...env, FAKE_RUN: "1", RISA_CLAUDE_BIN: bin, RISA_OPEN_START_WAIT: "20", ...extra },
-      hold,
-    });
+    return runGroup(
+      process.execPath,
+      [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env: { ...env, FAKE_RUN: "1", RISA_CLAUDE_BIN: bin, RISA_OPEN_START_WAIT: "20", ...extra },
+        hold,
+      },
+    );
   };
 
   it("hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)", () => {
@@ -1186,9 +1194,9 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
   /** Opens session x on the fake wrapper: PRE CLAIM AFTER, with the opener's ARGS and ENV. */
   const openX = (how, { args = [], env: extra = {}, tail = "" } = {}) =>
     runGroup(
-      "bash",
+      process.execPath,
       [
-        join(main, "loops/prd.sh"),
+        join(main, "loops/cli.ts"),
         "open",
         "--command",
         `cd ${root} && ${wrapper} x ${how}${tail}`,
@@ -1280,9 +1288,9 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
       JSON.stringify({ pid: live.pid, started: new Date().toISOString() }),
     );
     const r = runGroup(
-      "bash",
+      process.execPath,
       [
-        join(main, "loops/prd.sh"),
+        join(main, "loops/cli.ts"),
         "open",
         "--command",
         "true",
@@ -1405,9 +1413,9 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
       };
       const line = requestLine({ request, main: bin, wrapper: reqWrapper, sh });
       const r = runGroup(
-        "bash",
+        process.execPath,
         [
-          join(main, "loops/prd.sh"),
+          join(main, "loops/cli.ts"),
           "open",
           "--command",
           line,

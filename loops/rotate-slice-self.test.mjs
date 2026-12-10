@@ -182,7 +182,7 @@ describe("rotate --self from a headless slice", () => {
   it("stops the session, then starts a fresh headless one from --continue with the brief first", async () => {
     const old = oldSession();
     const brief = briefFile();
-    const r = run("prd.sh", ["rotate", "--self", "--brief", brief], slEnv, dir);
+    const r = run("cli.ts", ["rotate", "--self", "--brief", brief], slEnv, dir);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
     expect(r.stdout).toContain("The hand-off started");
@@ -217,15 +217,15 @@ describe("rotate --self from a headless slice", () => {
   it("refuses as before from a slice shell whose session isn't that headless slice", () => {
     const brief = briefFile();
     // No record at all.
-    let r = run("prd.sh", ["rotate", "--self", "--brief", brief], slEnv, dir);
+    let r = run("cli.ts", ["rotate", "--self", "--brief", brief], slEnv, dir);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("refused on a slice branch");
     // A live headless record, but the calling session isn't it (another session id), or no name.
     const old = oldSession();
-    r = run("prd.sh", ["rotate", "--self"], { ...slEnv, RISA_SESSION_ID: "another" }, dir);
+    r = run("cli.ts", ["rotate", "--self"], { ...slEnv, RISA_SESSION_ID: "another" }, dir);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("refused on a slice branch");
-    r = run("prd.sh", ["rotate", "--self"], { ...slEnv, RISA_SESSION_NAME: "" }, dir);
+    r = run("cli.ts", ["rotate", "--self"], { ...slEnv, RISA_SESSION_NAME: "" }, dir);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("refused on a slice branch");
     expect(calls().filter((c) => c[0] === "stop")).toEqual([]);
@@ -337,7 +337,7 @@ describe("rotate --self from a headless slice", () => {
       const old = oldSession();
       const brief = briefFile();
       const r = run(
-        "prd.sh",
+        "cli.ts",
         ["rotate", "--self", "--brief", brief],
         { ...slEnv, ...storeEnv("clones-a") },
         dir,

@@ -80,7 +80,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       setUp(idle());
       const { s } = await fxSession();
       const log = join(main, "..", "standing-run-log.jsonl");
-      const r = run("prd.sh", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
+      const r = run("cli.ts", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(
         "Closing prd-fx instead of rotating: 1 waiting, under the wave minimum of 3",
@@ -109,7 +109,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it("rotates one with a runnable item as now", async () => {
     setUp(["B-1", "B-2", "B-3"].map((id) => item(id, "fx")).join(""));
     const { s, pid } = await fxSession();
-    const r = run("prd.sh", ["rotate", "fx"], caps);
+    const r = run("cli.ts", ["rotate", "fx"], caps);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
@@ -121,7 +121,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it("closes one whose three items are only two fixes and a feature (RISA-2285)", async () => {
     setUp(item("B-1", "fx") + item("B-2", "fx") + item("B-3", "fx", "triaged", "", "feature"));
     const { s } = await fxSession();
-    const r = run("prd.sh", ["rotate", "fx"], caps);
+    const r = run("cli.ts", ["rotate", "fx"], caps);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Closing prd-fx instead of rotating: 2 waiting");
     expect(r.stdout).toContain("under the wave minimum of 3");
@@ -136,7 +136,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     mkdirSync(goes, { recursive: true });
     writeFileSync(join(goes, "fx.json"), JSON.stringify({ by: "user", why: "ship it", at: "x" }));
     const { s, pid } = await fxSession();
-    const r = run("prd.sh", ["rotate", "fx"], caps);
+    const r = run("cli.ts", ["rotate", "fx"], caps);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
     expect(existsSync(join(goes, "fx.json"))).toBe(false);
@@ -151,7 +151,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   const idle = () => item("B-1", "fx") + ["B-2", "B-3", "B-4", "B-5"].map((id) => item(id, "fy")).join("");
   const rotatesAsNow = async (args) => {
     const { s, pid } = await fxSession();
-    const r = run("prd.sh", ["rotate", "fx", ...args], caps);
+    const r = run("cli.ts", ["rotate", "fx", ...args], caps);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
@@ -181,7 +181,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   it("rotates a non-standing topic as now, with the registry there", async () => {
     setUp("");
     const { s, pid } = await liveSession();
-    const r = run("prd.sh", ["rotate", "w"], caps);
+    const r = run("cli.ts", ["rotate", "w"], caps);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record)`);
     expect(r.stderr).toBe("");
