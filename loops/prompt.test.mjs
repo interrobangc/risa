@@ -501,7 +501,7 @@ describe("slice in a subproject", () => {
   });
 });
 
-// A re-spawned slice agent takes a slice slot as new.sh's starts do (RISA-2912).
+// A re-spawned slice agent takes a slice slot as commands/new.sh's starts do (RISA-2912).
 describe("--continue and the slice budget", () => {
   const budget = (/** @type {string[]} */ ...args) =>
     execFileSync("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main, ...args], {

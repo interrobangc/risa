@@ -40,7 +40,7 @@
 //   - replanClose(rows, topic): whether TOPIC's hand-over after a landing
 //     closes it for a replan (RISA-998): its row is flagged `replan` and is
 //     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
-//     and runs rm.sh --replan; new.sh's refusal of a slice reads the same rows.
+//     and runs rm.sh --replan; commands/new.sh's refusal of a slice reads the same rows.
 //   - handoffOutcome({ record, pid, refusal }): whether `rotate --self`'s
 //     hand-off started (RISA-1082: the opener's "Opened … tab" only says a tab
 //     opened). Started: the record is marked rotating (rotate-into.sh's first

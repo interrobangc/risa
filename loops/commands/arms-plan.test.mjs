@@ -1,6 +1,6 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
 // (bin/risa and the front door, `node loops/cli.ts`), which must print the same. The harness, its temp project and
-// markers are test-support/arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
+// markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.mjs and machine.mjs are the real ones (the front door imports the
@@ -40,7 +40,7 @@ const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
 /** @type {[string, string]} */
 const RAN_MODEL = ["sessions/planner-model.ts", "repo"];
 /** @type {[string, string]} */
-const RAN_NEW = ["new.sh", "repo"];
+const RAN_NEW = ["commands/new.sh", "repo"];
 /** @type {[string, string]} */
 const RAN_INBOX_PROMPT = ["prompt.sh", "repo"];
 
@@ -63,7 +63,7 @@ stub_lines "$@"
 exit "\${STUB_OPEN_EXIT:-0}"
 `;
 
-/** new.sh: what it was given, to the log; makes the planner's folder the arm goes on to use. */
+/** commands/new.sh: what it was given, to the log; makes the planner's folder the arm goes on to use. */
 const NEW = `#!/usr/bin/env bash
 ${SHELL_LINES}
 stub_lines "$@" >> "$STUB_LOG"
@@ -111,7 +111,7 @@ function stubTool(/** @type {string} */ tool) {
     mkdirSync(join(tool, "loops", rel, ".."), { recursive: true });
     writeFileSync(join(tool, "loops", rel), text, { mode: 0o755 });
   };
-  put("new.sh", NEW);
+  put("commands/new.sh", NEW);
   put("prompt.sh", PROMPT);
   put("sessions/open-session.sh", START);
   put("sessions/session.sh", START);
@@ -342,7 +342,7 @@ const PLAN = [
       launch: ["hint", PLAN_P, "plan-p", "fable"],
       ran: [
         ["sessions/planner-model.ts", "repo/.loops/t"],
-        ["new.sh", "repo/.loops/t"],
+        ["commands/new.sh", "repo/.loops/t"],
       ],
     },
     args: ["plan", "p"],
@@ -365,7 +365,7 @@ const PLAN = [
       launch: ["hint", PLAN_P, "plan-p", "fable"],
       ran: [
         ["sessions/planner-model.ts", "repo/sub/dir"],
-        ["new.sh", "repo/sub/dir"],
+        ["commands/new.sh", "repo/sub/dir"],
       ],
     },
     args: ["plan", "p"],

@@ -1,4 +1,4 @@
-// browser.sh, the gate around a project's browser runner: its watchdog, caps,
+// commands/browser.sh, the gate around a project's browser runner: its watchdog, caps,
 // retry, trimmed output, lease and --changed, on the sample project (its browser
 // hook, tools/browser-hook.sh, runs fake checks: Node scripts that print a
 // runner's lines). Its leases and flakes log are moved into the temp dir, so these
@@ -21,9 +21,9 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { stubHookConfig } from "./test-support/config-fixture.mjs";
-import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;
@@ -78,7 +78,7 @@ const SPECS = {
     `console.log("FAIL polls (timed out)\\n  Error: expect(received).toBe(expected)\\n  Timeout 15000ms exceeded while waiting on the predicate\\n  Error: locator.waitFor: Timeout 10000ms exceeded.\\n0/1 passed");`,
     `process.exitCode = 1;`,
   ].join("\n"),
-  // Prints its last line and then never exits: browser.sh stops it (never-exits yes).
+  // Prints its last line and then never exits: commands/browser.sh stops it (never-exits yes).
   spechang: [`console.log("1/1 passed");`, `await new Promise((r) => setTimeout(r, 60_000));`].join("\n"),
   specslow: [
     `for (let i = 0; i < 240; i++) { console.log("tick " + i); await new Promise((r) => setTimeout(r, 250)); }`,
@@ -119,7 +119,7 @@ beforeAll(() => {
   for (const [name, src] of Object.entries(SPECS))
     files[`tools/browser-checks/${name}.mjs`] = `${GUARD}\n${src}\n`;
   makeRepo(repo, { files });
-  BROWSER = join(repo, "loops/browser.sh");
+  BROWSER = join(repo, "loops/commands/browser.sh");
   mkdirSync(join(root, "state"));
   const { RISA_CONFIG: _, ...rest } = process.env;
   env = {
@@ -190,7 +190,7 @@ const until = async (ok, ms = 15_000) => {
   return ok();
 };
 
-// start ARGS → browser.sh in its own process group; `done` resolves once it has
+// start ARGS → commands/browser.sh in its own process group; `done` resolves once it has
 // exited and its output pipes have closed.
 const start = (args, extra = {}) => {
   const child = spawn("bash", [BROWSER, ...args], {
@@ -272,7 +272,7 @@ describe("a check's run", SLOW, () => {
 });
 
 describe("a run that's interrupted or throws", SLOW, () => {
-  // B-704: an interrupted run left the silent fixture's group (browser.sh's
+  // B-704: an interrupted run left the silent fixture's group (commands/browser.sh's
   // output filter and the check) alive for days, in a deleted temp repo.
   it("leaves no fixture behind when the test process that started it is killed", async () => {
     const pidFile = join(env.FAKE_STATE, "specsilent.pid");

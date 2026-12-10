@@ -29,7 +29,7 @@ if [[ ($kind == orchestrator || $kind == plan) && $(config_get inbox.planning 2>
   if [[ $store_status == saved || $store_status == "unsaved: "* ]]; then
     bt='`'
     store_topic=1
-    # The planner's checkout is detached at the trunk (new.sh): a branch only for area docs.
+    # The planner's checkout is detached at the trunk (commands/new.sh): a branch only for area docs.
     store_land="${bt}land${bt} of a plan branch with nothing committed lands nothing."
     [[ $kind != plan ]] ||
       store_land="this checkout is detached at $trunk, with no branch: make one (${bt}git switch -c $plan_prefix$topic${bt}) only to change area docs, and ${bt}land $plan_prefix$topic${bt} (below) finishes the plan."

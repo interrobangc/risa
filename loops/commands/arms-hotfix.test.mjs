@@ -3,7 +3,7 @@
 // project of its own (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample
 // config, a copy of loops/ and bin/risa, a topic's worktree .loops/t (with a `sub` folder), a real
 // machine config naming the repo (ROOT/machine.json), and every program the command starts or
-// reads replaced by a stub: new.sh (makes only the hotfix's folder), open-session.sh (exit
+// reads replaced by a stub: commands/new.sh (makes only the hotfix's folder), open-session.sh (exit
 // STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION), prompt.sh (answers `prompt
 // <its args>`), dispatch/run.ts (--tabs-hung), the backlog command (backlog/backlog.mjs: `show`
 // answers an item whose status STUB_ITEM picks, `add` answers as STUB_ADD says, `set` succeeds)
@@ -36,7 +36,7 @@ import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 /** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the sessions started ([how, model, flags before `--`]), all in
- * .loops/hotfix-x as hotfix-x, with PERM (auto unless named) and PROMPT's arguments; whether new.sh
+ * .loops/hotfix-x as hotfix-x, with PERM (auto unless named) and PROMPT's arguments; whether commands/new.sh
  * made the worktree, and from AT (repo unless named); the backlog command's writes (each run in
  * the main checkout); whether the hung tab was reported; the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
@@ -107,7 +107,7 @@ const SHELL_LINES = `stub_lines() {
 const script = (/** @type {string} */ body) =>
   `#!/usr/bin/env bash\n${SHELL_LINES}\nstub_lines "$@" >> "$STUB_LOG"\n${body}\n`;
 
-/** new.sh: the hotfix's folder in the main checkout's .loops, nothing else. */
+/** commands/new.sh: the hotfix's folder in the main checkout's .loops, nothing else. */
 const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 mkdir -p "$main/.loops/hotfix-$2"`);
 const OPEN_SH = script(`exit "\${STUB_OPEN:-0}"`);
@@ -178,7 +178,7 @@ function stubTool(/** @type {string} */ tool) {
     mkdirSync(dirname(join(tool, rel)), { recursive: true });
     writeFileSync(join(tool, rel), text, { mode: 0o755 });
   };
-  stub("loops/new.sh", NEW_SH);
+  stub("loops/commands/new.sh", NEW_SH);
   stub("loops/sessions/open-session.sh", OPEN_SH);
   stub("loops/sessions/session.sh", SESSION_SH);
   stub("loops/prompt.sh", PROMPT_SH);
@@ -770,7 +770,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   }
   const ran = (/** @type {string} */ file) => seen.logged.filter((s) => s.file === `${tool}${file}`);
   expect(
-    ran("loops/new.sh").map((s) => [s.args, rel(s.pwd)]),
+    ran("loops/commands/new.sh").map((s) => [s.args, rel(s.pwd)]),
     `${at}the worktree made`,
   ).toEqual(w.made ? [[["hotfix", "x"], w.at ?? "repo"]] : []);
   expect(

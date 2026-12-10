@@ -3,7 +3,7 @@
 
 # loops_lib_dir → the loops/ folder (this file's folder's parent), absolute,
 # resolved once as it is sourced:
-# `prd` runs it by a relative path, and a later `cd` (new.sh's into a new
+# `prd` runs it by a relative path, and a later `cd` (commands/new.sh's into a new
 # worktree) would point a relative one at another checkout. With CDPATH set, a
 # relative `cd` prints the folder it found, so $(cd … && pwd) would read it
 # twice: every script sources this first, so it goes here.
@@ -1085,7 +1085,7 @@ load_gate_wait() {
       return 0
     fi
     sleep "$poll"
-    # A caller's step on each poll (new.sh: its slot claim's progress, RISA-2913).
+    # A caller's step on each poll (commands/new.sh: its slot claim's progress, RISA-2913).
     [[ -z ${load_wait_tick-} ]] || $load_wait_tick
   done
   # Never busy: no wait (reading the load itself can cross a second).
@@ -1096,8 +1096,8 @@ load_gate_wait() {
 }
 
 # The disk guard: free space on the volume holding the main checkout, against
-# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), commands/stack.sh up
-# and browser.sh's check build call require_disk; commands/ls.sh prints disk_line.
+# RISA_MIN_FREE_GB (default 10). commands/new.sh (a stacked worktree), commands/stack.sh up
+# and commands/browser.sh's check build call require_disk; commands/ls.sh prints disk_line.
 # RISA_FREE_GB stands in for the reading (tests).
 
 # min_free_gb → the line, in whole GB.

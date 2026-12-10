@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tear down a worktree made by new.sh: take down its stack and data (the stack
+# Tear down a worktree made by commands/new.sh: take down its stack and data (the stack
 # hook's stackDown), drop its test databases (the testDb hook's drop: its own
 # and its integration workers' copies), remove the worktree, its session record
 # (.loops/.sessions/) and release its slot. Then delete its branch if it's
@@ -77,7 +77,7 @@
 # either repo is removed while the side's topic branch isn't merged into the
 # side's trunk, unless --force; then, from the side's main checkout with this
 # file's own path and the side's config (so its trunk, prefixes and hooks are
-# found; RISA_CROSS_HOME names the home's worktree, as new.sh's side run has), it
+# found; RISA_CROSS_HOME names the home's worktree, as commands/new.sh's side run has), it
 # removes each of the side's slice worktrees (<home>-<topic>-<n>), then its topic
 # worktree (--no-registry: the side's registry is never touched; one already gone,
 # by the side's own tidy, is skipped), then drops the marker. Then the home's
@@ -117,7 +117,7 @@ else
   release_services
   echo "no worktree at $dir" >&2; exit 1
 fi
-# A store topic's planner checkout, detached at the trunk (new.sh plan, RISA-1280): no
+# A store topic's planner checkout, detached at the trunk (commands/new.sh plan, RISA-1280): no
 # branch to land or delete, but its topic's plan copy, session record and cost ledger
 # are a plan/ worktree's.
 detached_plan=""
@@ -393,7 +393,7 @@ fi
 
 # The sides go first (read above): from each side's main checkout with this file's
 # own path, the side's config (RISA_CONFIG and its mark) and none of this repo's
-# trunk or main, RISA_CROSS_HOME naming the home's worktree, as new.sh runs a side;
+# trunk or main, RISA_CROSS_HOME naming the home's worktree, as commands/new.sh runs a side;
 # its slice worktrees, then its topic worktree, then its marker. A worktree already
 # gone is skipped; a removal that fails stops here, the home's worktree kept.
 side_rm() {

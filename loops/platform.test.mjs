@@ -85,7 +85,7 @@ describe("what pnpm test:tooling runs", () => {
   const BASE = ["tools:unit"];
   const WITH = [...BASE, "tools:browser"];
 
-  it.each(["loops/browser.sh", "loops/shared/lib.sh", "tools/harness/run.sh", "e2e/a.spec.js"])(
+  it.each(["loops/commands/browser.sh", "loops/shared/lib.sh", "tools/harness/run.sh", "e2e/a.spec.js"])(
     "adds the browser harness for %s",
     (f) => {
       expect(toolingProjects(["docs/x.md", f], [], opts)).toEqual(WITH);

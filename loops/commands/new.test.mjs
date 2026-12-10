@@ -1,7 +1,7 @@
-// new.sh slice reads the slice's section from the committed plan on the prd/ tip: a
+// commands/new.sh slice reads the slice's section from the committed plan on the prd/ tip: a
 // slice whose heading is only in the working tree's plan is refused, no branch made
 // (RISA-1015); once committed it starts, and a topic with no plan file starts as
-// before. prd.sh's <command> --help prints that command's usage and its new.sh
+// before. prd.sh's <command> --help prints that command's usage and its commands/new.sh
 // wrappers refuse an unknown flag, making nothing (RISA-1086). A new slice of a topic
 // flagged replan in the registry is refused, taking no slot; an unflagged topic, no
 // registry, or a resumed slice branch starts as before (RISA-998). A slice whose plan
@@ -35,13 +35,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./test-support/config-fixture.mjs";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { redoModel } from "./sessions/slice-redo.ts";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { redoModel } from "../sessions/slice-redo.ts";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 
 const PLAN = `# Plan: T
 
@@ -55,12 +55,12 @@ const SLICE_2 = `
 Stack: no · Reads: none · Tests: unit · Check: loops/x.test.mjs
 `;
 
-describe("new.sh slice and the committed plan", () => {
+describe("commands/new.sh slice and the committed plan", () => {
   let root, main, loops, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const newSh = (...args) => {
-    const r = spawnSync("bash", [join(main, "loops/new.sh"), ...args], {
+    const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), ...args], {
       cwd: main,
       env,
       encoding: "utf8",
@@ -121,7 +121,7 @@ describe("new.sh slice and the committed plan", () => {
     for (const f of readdirSync(HERE).filter(loopsCopyFilter))
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
-    // The backlog command, for the registry new.sh slice reads (lib.sh's backlog_run).
+    // The backlog command, for the registry commands/new.sh slice reads (lib.sh's backlog_run).
     copyBacklog(main);
     env.RISA_CONFIG = stubHookConfig(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n.env\n.env.*\n.postgres/\n");
@@ -239,7 +239,7 @@ describe("new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  it("passes slice's own --restart, --continue and --redo <why> to new.sh, still refusing others (RISA-1195)", () => {
+  it("passes slice's own --restart, --continue and --redo <why> to commands/new.sh, still refusing others (RISA-1195)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
     for (const flags of [["--restart"], ["--continue"], ["--redo", "code-blocker"]]) {
       const r = prdSh("slice", "t", "3", ...flags);
@@ -303,7 +303,7 @@ describe("new.sh slice and the committed plan", () => {
     const machine = join(root, "machine-2795.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
     try {
-      const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", "w", "1"], {
+      const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), "slice", "w", "1"], {
         cwd: main,
         env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_SLICE_QUEUE: join(root, "queue-2795") },
         encoding: "utf8",
@@ -386,12 +386,16 @@ Intro.
   });
 });
 
-describe("new.sh slice in another repo (RISA-820)", () => {
+describe("commands/new.sh slice in another repo (RISA-820)", () => {
   let root, home, side, off, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const newSh = (...args) => {
-    const r = spawnSync("bash", [join(home, "loops/new.sh"), ...args], { cwd: home, env, encoding: "utf8" });
+    const r = spawnSync("bash", [join(home, "loops/commands/new.sh"), ...args], {
+      cwd: home,
+      env,
+      encoding: "utf8",
+    });
     return { status: r.status, err: r.stderr, out: `${r.stdout}${r.stderr}` };
   };
   const heads = (repo) => git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/");
@@ -626,7 +630,7 @@ ${fields(" · Repo: side")}
   });
 });
 
-describe("new.sh slice of a store topic (inbox.planning)", () => {
+describe("commands/new.sh slice of a store topic (inbox.planning)", () => {
   // A temp bare repo stands in for the private store, holding topic s's plan and PRD
   // (`sample/s-plan.md`, `-prd.md`); the repo has neither, and its clones folder is the
   // test's (RISA_INBOX_STORE), so nothing reads ~/.risa.
@@ -657,7 +661,7 @@ Which PRDs exist.
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const newSlice = (topic, n) => {
-    const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", topic, String(n)], {
+    const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), "slice", topic, String(n)], {
       cwd: main,
       env,
       encoding: "utf8",
@@ -666,7 +670,7 @@ Which PRDs exist.
   };
 
   const newSh = (args, extraEnv = {}) => {
-    const r = spawnSync("bash", [join(main, "loops/new.sh"), ...args], {
+    const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), ...args], {
       cwd: main,
       env: { ...env, ...extraEnv },
       encoding: "utf8",
@@ -746,7 +750,7 @@ Which PRDs exist.
     mkdirSync(join(main, "web"), { recursive: true });
     writeFileSync(join(main, "db/.env"), 'DATABASE_URL="x"\nSEED_USER_PASSWORD="pw-fictional"\n');
     writeFileSync(join(main, "web/.env"), 'BETTER_AUTH_URL="x"\nCRON_SECRET="s"\n');
-    const { storeFor } = await import("../backlog/inbox-store.mjs");
+    const { storeFor } = await import("../../backlog/inbox-store.mjs");
     const prev = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
     Object.assign(process.env, identity);
     try {

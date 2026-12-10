@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Create an isolated worktree in .loops/:
 #
-#   new.sh prd <topic>          .loops/<topic>        prd/<topic>        from the trunk      stack
-#   new.sh slice <topic> <n>    .loops/<topic>-<n>    slice/<topic>/<n>  from prd/<topic>    plan's Stack field
-#   new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from the trunk      no stack
+#   commands/new.sh prd <topic>          .loops/<topic>        prd/<topic>        from the trunk      stack
+#   commands/new.sh slice <topic> <n>    .loops/<topic>-<n>    slice/<topic>/<n>  from prd/<topic>    plan's Stack field
+#   commands/new.sh plan <topic>         .loops/plan-<topic>   plan/<topic>       from the trunk      no stack
 #                               (a store topic's: detached at the trunk, no branch; the row gets draft)
-#   new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from the trunk      no stack
+#   commands/new.sh hotfix <name>        .loops/hotfix-<name>  hotfix/<name>      from the trunk      no stack
 #
 # Options (before the kind): --slot N (pin a slot), --stack / --no-stack
 # (override the default), --base B (branch from B instead), --plan-file F (a
@@ -36,8 +36,8 @@
 #
 # A slice whose plan gives `Repo: <project>` naming another configured project (a
 # side; landing/cross.ts) is made there, only by a `tool.self` home (Risa's own): this
-# file runs from the side's main checkout, `new.sh prd <home>-<topic>` first when
-# the side has no `.loops/<home>-<topic>` (then its marker), then `new.sh
+# file runs from the side's main checkout, `commands/new.sh prd <home>-<topic>` first when
+# the side has no `.loops/<home>-<topic>` (then its marker), then `commands/new.sh
 # --plan-file <the home's plan> slice <home>-<topic> <n>` (with its --redo: the rerun
 # is the side's, its model read from that plan, RISA-2877), so the side's config,
 # trunk, prefixes, PRD cap, leases and hooks hold. An unlisted side, one with work
@@ -62,8 +62,8 @@
 # before (RISA-2288).
 # (start, slice, plan and hotfix wrap this.)
 set -euo pipefail
-# shellcheck source=commands/stack-lib.sh
-source "$(dirname "$0")/commands/stack-lib.sh"
+# shellcheck source=stack-lib.sh
+source "$(dirname "$0")/stack-lib.sh"
 
 slot="" stack="" base="" plan_file="" restart=0 continuing=0 plan_from_store=0 redo=""
 while [[ ${1:-} == --* ]]; do
@@ -105,7 +105,7 @@ progress() {
 # the slot wait ran; a claim not in force is left as it is.
 slice_claim() {
   [[ -n ${sb_queue-} ]] || return 0
-  node "$(dirname "$0")/dispatch/slice-budget.ts" "--$1" "$loops/$topic-$n" --state "$sb_queue" ||
+  node "$(dirname "$0")/../dispatch/slice-budget.ts" "--$1" "$loops/$topic-$n" --state "$sb_queue" ||
     echo "couldn't $1 slice $topic-$n's slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 }
 # A headless start that failed (its session never launched): set, the claim goes back at exit.
@@ -143,7 +143,7 @@ slice_slot_wait() {
   slice_budget() {
     local out rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-budget.XXXXXX") || err=/dev/null
-    out=$(node "$(dirname "$0")/dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>"$err") || rc=$?
+    out=$(node "$(dirname "$0")/../dispatch/slice-budget.ts" --main "$main" --claim "$loops/$topic-$n" --state "$sb_queue" 2>"$err") || rc=$?
     grep -v "^couldn't read whether " "$err" >&2 || true
     ((rc == 0)) || echo "couldn't read the slice budget or claim a slot for $topic-$n (dispatch/slice-budget.ts exited $rc): starting without a claim" >&2
     echo "${out:-unread - - - -}"
@@ -230,14 +230,14 @@ case $kind in
       esac
       shift
     done
-    slice_session=$(dirname "$0")/sessions/slice-session.ts
+    slice_session=$(dirname "$0")/../sessions/slice-session.ts
     # A Sonnet slice's rerun on Opus (RISA-2117): run after the base and drain checks below.
     if [[ -n $redo ]] && ((restart || continuing)); then
       echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1
     fi
     # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
     rerun_model() {
-      node "$(dirname "$0")/sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
+      node "$(dirname "$0")/../sessions/slice-redo.ts" model "$main" "$topic" "$n" ||
         die "couldn't read slice $topic-$n's rerun model (sessions/slice-redo.ts model)"
     }
     # A headless slice's session on an existing worktree: --restart, or --continue.
@@ -265,7 +265,7 @@ case $kind in
     # A rerun (--redo) restarts a slice in flight, as a resume does.
     if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
       rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
-      node "$(dirname "$0")/sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
+      node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
       echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
       exit 1
     fi
@@ -304,10 +304,10 @@ case $kind in
         fi
         exit 1
       fi
-      planned=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
+      planned=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
       # The Model field: the model its agent is spawned on; an unknown one refuses.
-      if ! model=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
-        node "$(dirname "$0")/slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
+      if ! model=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
+        node "$(dirname "$0")/../slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
         exit 1
       fi
       # The Repo field, read as Stack and Model are: a slice in another project (a
@@ -315,7 +315,7 @@ case $kind in
       # (landing/cross.ts finds and names it), and this run ends with its status. In the
       # side, a Repo naming the side itself is its own. No Repo: nothing here runs,
       # so a slice without one needs neither landing/cross.ts nor a machine config.
-      repo=$(node "$(dirname "$0")/slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
+      repo=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
       if [[ -n $repo && $repo != "$project_name" ]]; then
         if [[ $(config_get tool.self 2>/dev/null || true) != true ]]; then
           echo "refused: slice $topic-$n: Repo: $repo is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first" >&2
@@ -331,7 +331,7 @@ case $kind in
         [[ -z $slot ]] || side_opts+=(--slot "$slot")
         [[ -z $stack ]] || { ((stack)) && side_opts+=(--stack) || side_opts+=(--no-stack); }
         if [[ ! -e $(fact worktree "$side_names") ]]; then
-          (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" prd "$side_topic") || exit $?
+          (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/commands/new.sh" prd "$side_topic") || exit $?
           node "$loops_lib_dir/landing/cross.ts" mark "$project_name" "$topic" --main "$side_main" --home-main "$main" >/dev/null
         fi
         side_plan=$(mktemp "${TMPDIR:-/tmp}/risa-side-plan.XXXXXX")
@@ -341,7 +341,7 @@ case $kind in
         # are there, so the side clears the way and starts the slice on the rerun's model.
         side_redo=()
         [[ -z $redo ]] || side_redo=(--redo "$redo")
-        (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/new.sh" --plan-file "$side_plan" \
+        (cd "$side_main" && "${side_env[@]}" bash "$loops_lib_dir/commands/new.sh" --plan-file "$side_plan" \
           ${side_opts[@]+"${side_opts[@]}"} slice "$side_topic" "$n" ${side_redo[@]+"${side_redo[@]}"}) || side_rc=$?
         rm -f "$side_plan"
         exit "$side_rc"
@@ -373,7 +373,7 @@ git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branc
 # that can't be had never refuses (watching never hurts the work).
 if [[ $kind == slice ]]; then
   drain_rc=0
-  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/dispatch/drain-core.mjs" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
+  drain_why=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../dispatch/drain-core.mjs" check "$topic" "$loops/.drain-allow" 2>/dev/null) || drain_rc=$?
   if ((drain_rc == 3)); then echo "refused: slice $topic-$n: $drain_why" >&2; exit 1; fi
 fi
 

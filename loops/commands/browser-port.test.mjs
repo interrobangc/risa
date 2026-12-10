@@ -11,9 +11,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { stubHookConfig } from "./test-support/config-fixture.mjs";
-import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const MANIFEST = `# check cap never-exits e2e
 specpass   30  no   yes
@@ -32,7 +32,7 @@ beforeAll(() => {
       ".nvmrc": `${process.versions.node.split(".")[0]}\n`,
     },
   });
-  browser = join(repo, "loops/browser.sh");
+  browser = join(repo, "loops/commands/browser.sh");
   wt = join(repo, ".loops", "port-1");
   execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "slice/port/1", wt]);
   // In the repo (ignored, under .loops), since the stub finds the worktrees from its config's folder.
@@ -89,7 +89,7 @@ const holdPort = (settle = 2.1) => {
   return { pid, port, stop: r.stopGroup };
 };
 
-/** browser.sh ARGS in the worktree: { out, status, ran } (ran: the runner's calls). */
+/** commands/browser.sh ARGS in the worktree: { out, status, ran } (ran: the runner's calls). */
 const run = async (args, extra = {}) => {
   const log = join(root, "runner.log");
   rmSync(log, { force: true });

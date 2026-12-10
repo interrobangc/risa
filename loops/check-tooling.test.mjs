@@ -173,7 +173,7 @@ describe("toolingStep with --ran (RISA-1369)", () => {
   });
 
   it("starts no Vitest for a file the projects don't hold: a run would find no test file", async () => {
-    const r = await ranStep(["loops/browser.test.mjs"], []);
+    const r = await ranStep(["loops/commands/browser.test.mjs"], []);
     expect(r.code).toBe(0);
     expect(r.runs).toEqual([]);
     expect(r.lines).toHaveLength(1);

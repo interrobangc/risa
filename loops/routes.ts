@@ -146,7 +146,7 @@ export const routes: Route[] = [
   ts("metrics", "cost", "loops/commands/arms.ts"),
   script("land", "landing", "loops/landing/land.sh", { gone: true, notices: true }),
   ts("serve", "commands", "loops/commands/arms-checkout.ts"),
-  script("browser", "commands", "loops/browser.sh", { help: "self", notices: true }),
+  script("browser", "commands", "loops/commands/browser.sh", { help: "self", notices: true }),
   script("rm", "commands", "loops/rm.sh", { gone: true }),
   script("stack", "commands", "loops/commands/stack.sh"),
   script("gc", "commands", "loops/commands/gc.sh"),

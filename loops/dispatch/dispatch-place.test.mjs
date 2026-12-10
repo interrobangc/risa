@@ -573,9 +573,9 @@ describe("a start on a .loops folder that isn't the topic's worktree", () => {
   });
 });
 
-// ---- a start the coordinator ordered whose new.sh fails (RISA-2257) ---------------
+// ---- a start the coordinator ordered whose commands/new.sh fails (RISA-2257) ---------------
 
-describe("a start the coordinator ordered whose new.sh fails", () => {
+describe("a start the coordinator ordered whose commands/new.sh fails", () => {
   useDispatchRepo();
 
   /** @type {NodeJS.ProcessEnv} */
@@ -612,7 +612,7 @@ describe("a start the coordinator ordered whose new.sh fails", () => {
     return told;
   };
 
-  it("tells the coordinator's mailbox once over two ticks, with new.sh's reason; a user's go tells none", async () => {
+  it("tells the coordinator's mailbox once over two ticks, with commands/new.sh's reason; a user's go tells none", async () => {
     const told = await twoTicks("coordinator");
     expect(calls("new")).toEqual(["prd t", "prd t"]);
     expect(told).toHaveLength(1);

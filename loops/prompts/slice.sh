@@ -65,11 +65,11 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   format_cmd=$(side_get commands.format)
   side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
 fi
-# A re-spawned agent (--continue) takes a slice slot as new.sh's starts do (RISA-2912): it
+# A re-spawned agent (--continue) takes a slice slot as commands/new.sh's starts do (RISA-2912): it
 # claims one on the slice's worktree (a side slice's in the side, counted against the side's
 # main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
 # RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
-# The queue folder is new.sh's. A missing budget module or a reading that fails stops it.
+# The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
 if [[ -n $continuing ]]; then
   budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
   if [[ ! -f $budget_cli ]]; then
@@ -137,7 +137,7 @@ if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topi
 fi
 rm -f "$topic_items_err"
 commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
-# Once the worktree exists, what it really has wins (new.sh decides).
+# Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
 fi

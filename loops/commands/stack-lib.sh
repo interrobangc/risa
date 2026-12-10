@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stacks, slots and slices for .loops worktrees, shared by new.sh, stack.sh,
+# Stacks, slots and slices for .loops worktrees, shared by commands/new.sh, stack.sh,
 # rm.sh, ls.sh and gc.sh. Source it; don't run it. (It sources lib.sh.)
 #
 # The stack's facts (its project, ports, env files and containers) and the test

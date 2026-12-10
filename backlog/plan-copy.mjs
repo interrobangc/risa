@@ -20,7 +20,7 @@
 // A store the plan's home can't read throws (a StoreError naming it): no "nothing to pull",
 // and no new store topic started for one the store may already hold. A new standing fixes
 // topic (`fixes-*`, no planning phase) gets its plan seeded with fixesPlan's skeleton, an
-// unsaved copy that `save` writes (new.sh saves a prd worktree's at once; RISA-1233).
+// unsaved copy that `save` writes (commands/new.sh saves a prd worktree's at once; RISA-1233).
 //
 // `pull --keep` adopts the worktree's copies as edits over the store's: it records the
 // store's blobs as the base, as a pull does, but leaves a local copy that differs from

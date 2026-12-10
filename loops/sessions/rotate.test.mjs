@@ -682,7 +682,7 @@ Intro.
     const config = join(root, "no-install.json");
     const raw = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8"));
     writeFileSync(config, JSON.stringify({ ...raw, commands: { ...raw.commands, install: "true" } }));
-    const n = run("new.sh", ["--no-stack", "prd", "rp"], { RISA_CONFIG: config });
+    const n = run("commands/new.sh", ["--no-stack", "prd", "rp"], { RISA_CONFIG: config });
     expect(n.status, n.stderr).toBe(0);
     expect(git(main, "rev-parse", "prd/rp")).toBe(git(main, "rev-parse", "dev"));
     expect(readFileSync(join(rpDir(), "plans/rp-plan.md"), "utf8")).toBe(STATUS);

@@ -1177,11 +1177,11 @@ export function tick(
       // Decided before spendGo (below) takes the go, so a spent go still names the coordinator.
       const ordered = kind === "prd" && coordinatorOrdered(facts, topic);
       if (fresh) {
-        const made = run("bash", [join(bin, "new.sh"), kind, topic], {
+        const made = run("bash", [releaseCommand(bin, "new.sh"), kind, topic], {
           cwd: p.main,
           timeout: SETUP_TIMEOUT_MS,
         });
-        // A new.sh that failed after making the worktree: it goes (forced: it
+        // A commands/new.sh that failed after making the worktree: it goes (forced: it
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";

@@ -1,4 +1,4 @@
-// The slice launcher (RISA-912): its pure parts, and new.sh slice with it in a
+// The slice launcher (RISA-912): its pure parts, and commands/new.sh slice with it in a
 // throwaway repo (a committed plan, the stub stack hook, a stub prompt.sh and the
 // stub claude of headless-slice.test.mjs, which answers `--bg`, `agents --json`
 // and `stop`, logging each call with its CLAUDE_CONFIG_DIR).
@@ -106,7 +106,7 @@ if (a[0] === "--bg") {
 }
 `;
 
-describe("new.sh slice and slice-session.ts", () => {
+describe("commands/new.sh slice and slice-session.ts", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let loops;
@@ -127,7 +127,7 @@ describe("new.sh slice and slice-session.ts", () => {
     return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
   };
   const newSh = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ extra = {}) =>
-    run("bash", [join(main, "loops/new.sh"), ...args], extra);
+    run("bash", [join(main, "loops/commands/new.sh"), ...args], extra);
   const launcher = (/** @type {string[]} */ args) =>
     run("node", [join(main, "loops/sessions/slice-session.ts"), ...args]);
   const calls = () =>
@@ -306,7 +306,7 @@ describe("new.sh slice and slice-session.ts", () => {
     expect(existsSync(join(loops, ".sessions/slice-t-3.json"))).toBe(false);
   });
 
-  it("a --bg that fails prints headless launch failed, and new.sh still exits 0", () => {
+  it("a --bg that fails prints headless launch failed, and commands/new.sh still exits 0", () => {
     const r = newSh(["slice", "t", "4"], { STUB_BG_FAIL: "1" });
     expect(r.status, r.out).toBe(0);
     expect(existsSync(join(loops, "t-4"))).toBe(true);

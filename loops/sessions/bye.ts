@@ -424,7 +424,7 @@ export function openAsksOf(asksDir: string, name: string, machine = thisMachine(
 }
 
 /**
- * The branch a worktree folder NAME under .loops stood for, by new.sh's names: for a
+ * The branch a worktree folder NAME under .loops stood for, by commands/new.sh's names: for a
  * shell whose worktree is gone. A <topic>-<n> name is a slice only when that slice
  * branch is there.
  */

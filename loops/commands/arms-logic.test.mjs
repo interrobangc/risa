@@ -2,7 +2,7 @@
 // (ddd-command-router-1-3 slice 2, RISA-1985). Each case builds its own temp project (a git repo
 // with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch) in which every program the arms start or read is a stub: the design gate
-// (skeptic.mjs), the worktree script (new.sh), the status script (ls.sh), the plan checker
+// (skeptic.mjs), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
 // (check-plan.mjs), the backlog (backlog/backlog.mjs) and the config's testDb hook
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
@@ -151,7 +151,7 @@ function installTool(/** @type {string} */ dir) {
     writeFileSync(join(dir, rel), text, { mode: 0o755 });
   };
   stub("loops/skeptic.mjs", GATE_STUB);
-  stub("loops/new.sh", NEW_STUB);
+  stub("loops/commands/new.sh", NEW_STUB);
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("backlog/backlog.mjs", ROWS_STUB);
@@ -258,7 +258,7 @@ const gate = (/** @type {string} */ arg, from = "repo", env = {}) => [
 ];
 /** The worktree script's start from FROM, its arguments after prd. */
 const made = (/** @type {string} */ from, /** @type {any[]} */ ...rest) => [
-  "loops/new.sh",
+  "loops/commands/new.sh",
   from,
   "prd",
   ...rest,

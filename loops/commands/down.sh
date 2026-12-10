@@ -8,7 +8,7 @@
 #                still recovers
 #             2. stop the dispatcher (dispatch.mjs --stop), so it opens nothing
 #                while the rest goes down; recover reopens it in a tab. One that
-#                won't stop in time (mid new.sh) ends the down there: nothing
+#                won't stop in time (mid commands/new.sh) ends the down there: nothing
 #                else is stopped (a start would race the shutdown), the record
 #                stays, and down says how to retry
 #             3. stop every dev server (the serve hook: serve N --stop)

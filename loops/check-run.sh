@@ -19,7 +19,7 @@
 # worktree's .loops/.check-last.log (any mode), and exits 124. A gap of over
 # RISA_CHECK_SLEEP_GAP (30 s) between two readings of the clock is the
 # machine asleep: it counts against neither limit, nor in the seconds logged.
-# Time a step spends queued for a lease (lease.sh's take, e.g. browser.sh's
+# Time a step spends queued for a lease (lease.sh's take, e.g. commands/browser.sh's
 # browser lease) isn't silence: the take rewrites $RISA_CHECK_STATE/lease-wait
 # at each poll, and a change there counts as output (RISA-1209). Nor does it
 # count against the budget or in the seconds logged (RISA-3066): each beat,

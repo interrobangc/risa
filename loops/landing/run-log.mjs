@@ -3,7 +3,7 @@
 // event: { time, kind, topic, …its own fields }. metrics.mjs reads it.
 //
 // Kinds and who writes them:
-//   slice-start  new.sh, creating a slice worktree: name, branch, slice, base
+//   slice-start  commands/new.sh, creating a slice worktree: name, branch, slice, base
 //   slice-end    rm.sh, removing one: name, branch, merged
 //   land-start   land.sh, once its arguments are read: branch, path
 //   land-end     land.sh, on every exit: branch, path, exit, landed, seconds;
@@ -12,7 +12,7 @@
 //                and step (the landing journal's step at exit; empty before it)
 //   rescue       landing/land-retry.ts, each land --resume and acting finish: command
 //                (land-resume, finish), evidence
-//   browser      browser.sh, each check's result: check, result (pass, ended,
+//   browser      commands/browser.sh, each check's result: check, result (pass, ended,
 //                flaky, fail, timeout), seconds, retried, worktree, mode
 //   codex        landing/review.sh, Codex's verdict once per PR and head: pr, head,
 //                state (clean, findings, out-of-credits), findings, carried
