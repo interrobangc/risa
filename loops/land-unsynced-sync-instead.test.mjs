@@ -81,7 +81,7 @@ describe("land.sh on an unsynced tip", () => {
     });
 
     // RISA-1765: a conflict only in CHANGELOG.md's Unreleased lines is one sync's
-    // rebuild settles (sync-changelog.mjs): land syncs over it in its turn.
+    // rebuild settles (landing/sync-changelog.mjs): land syncs over it in its turn.
     const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
     const NOTES = "one\ntwo\nthree\nfour\nfive\n";
     const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);

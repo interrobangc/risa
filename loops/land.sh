@@ -137,7 +137,7 @@
 # The PR path also refuses unless the PR is open, its head is the branch's
 # local tip, and Codex's verdict on it is clean (the review command): a clean
 # verdict on an older head carries over plain dev merges that leave the PR's
-# diff alone (codex-review.mjs), or over commits that change only Markdown
+# diff alone (landing/codex-review.mjs), or over commits that change only Markdown
 # (docs_re: a Status commit after the approval), and the report names the
 # approved commit; the merge is still pinned to the tip.
 # --no-review skips only the verdict. A prd/ branch
@@ -573,7 +573,7 @@ taken_why() {
 # but the typecheck's merge and the landing's would still stop on it: it sets
 # merge_taken, and callers sync first (sync takes the trunk's copy). So with a
 # CHANGELOG.md conflict only in Unreleased lines, which sync's rebuild settles
-# (sync-changelog.mjs, RISA-1765): it joins merge_taken, and land syncs over it.
+# (landing/sync-changelog.mjs, RISA-1765): it joins merge_taken, and land syncs over it.
 merge_conflicts() {
   merge_conflicts_outside "$drift_ref" "$branch" changelog
 }
@@ -867,7 +867,7 @@ if [[ -z $resume ]]; then
   # brings it in). A merge that stops on a conflict no sync of land's settles refuses at
   # once, naming the files and the sync to run, and, for a topic wave, the code review
   # round the synced tip will need: a merge that resolves a conflict carries no go
-  # (codex-review.mjs's carry). Not after the queue's wait and a sync that stops (RISA-2723).
+  # (landing/codex-review.mjs's carry). Not after the queue's wait and a sync that stops (RISA-2723).
   # A live dev brake whose fix isn't on the trunk refuses first (brake_refusal, skipped
   # on --force and --fixes as elsewhere): the `sync --force` the conflict line asks for
   # would hit it next (RISA-2842).
@@ -2305,7 +2305,7 @@ pr_read_head() {
   local tries=0
   while :; do
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
-    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    v=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
     head=$(field headSha) state=$(field state) url=$(field url)
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
     tries=$((tries + 1))
@@ -2341,7 +2341,7 @@ pr_ready() {
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
-  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   # A clean verdict that only land's own sync staled (RISA-2245): ask Codex again and
   # wait here, the queue's place held, rather than refuse and rejoin at the back.
   if [[ $state == stale && -n ${sync_reread:-} && ${verdict_before:-} == clean && -z $noreview &&
@@ -2414,7 +2414,7 @@ rereview_synced() {
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's synced tip ${tip:0:7}: nothing landed; find out why, then land again"
-  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
   case $rc in
     1) why="Codex found findings on it" ;;

@@ -196,11 +196,11 @@ if [[ -z $codex_ask ]]; then
   echo "no Codex review: a topic wave is gated by its code review (\`risa prompt skeptic code\`)"
   exit 0
 fi
-# A verdict that is clean on the head (codex-review.mjs's carried: over plain dev
+# A verdict that is clean on the head (landing/codex-review.mjs's carried: over plain dev
 # merges and docs-only commits) needs no new review: say which, and ask nothing
 # (RISA-2252, RISA-2270). A new PR, or a state gh can't read, has none: ask.
 carries=""
-[[ -z $number ]] || carries=$(pr_verdict "$number" 2>/dev/null | CODEX_MJS="$loops_lib_dir/codex-review.mjs" node --input-type=module -e '
+[[ -z $number ]] || carries=$(pr_verdict "$number" 2>/dev/null | CODEX_MJS="$loops_lib_dir/landing/codex-review.mjs" node --input-type=module -e '
   import { readFileSync } from "node:fs";
   const { verdictLine } = await import(process.env.CODEX_MJS);
   let v;

@@ -25,7 +25,7 @@ import { topicOfBranch } from "./run-log.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The verdict fields the mark reads (codex-review.mjs's verdict). */
+/** The verdict fields the mark reads (landing/codex-review.mjs's verdict). */
 export type Verdict = {
   state?: string;
   carriedFrom?: string | null;
