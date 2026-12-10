@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { machineKey, publicKeyOf } from "./envelope.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 // A test's faults for linkSync and unlinkSync; the real ones run when unset.
 const faults = vi.hoisted(() => ({ link: null, unlink: null }));

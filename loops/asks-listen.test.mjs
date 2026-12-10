@@ -4,10 +4,10 @@
 // waiter, store form and clock. The projects (sample, other) are fictional.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.mjs";
 import { answerAsk, createAsk } from "./asks.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const PROJECT = "sample";
 const ENV = { RISA_HUB_URL: "pglite:", RISA_MACHINE_NAME: "mac-a" };

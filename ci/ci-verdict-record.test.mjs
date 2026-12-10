@@ -9,8 +9,8 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { EXIT, requestRun } from "./ci.mjs";
 import { tierData } from "./tier-data.mjs";
-import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 const CONFIG_DIR = tempDir("ci-verdict-record-");
 process.env.RISA_CONFIG = sampleFoldersConfig(CONFIG_DIR);

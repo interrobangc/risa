@@ -15,10 +15,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { pick } from "./dispatch/dispatch-pick.mjs";
 import {
   T0,
@@ -33,7 +33,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
 import { AWAY_MARK, awayFacts } from "./fleet-queue.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";

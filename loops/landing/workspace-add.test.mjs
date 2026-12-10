@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));

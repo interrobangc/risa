@@ -5,10 +5,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
+import "./test-support/config-fixture.mjs";
 import { headroomAccount } from "./account.mjs";
 import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;

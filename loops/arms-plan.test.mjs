@@ -1,6 +1,6 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
 // (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp project and
-// markers are arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
+// markers are test-support/arms-record.ts's; the stubs are this file's: new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
 // what it was given. home.mjs and machine.mjs are the real ones (the front door imports the
@@ -14,13 +14,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, git, installed, launches, nvmrc, runs } from "./arms-record.ts";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { SAMPLE, git, installed, launches, nvmrc, runs } from "./test-support/arms-record.ts";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 
-/** @typedef {import("./arms-record.ts").Project} Project */
-/** @typedef {import("./arms-record.ts").Case} Case */
-/** @typedef {import("./arms-record.ts").Seen} Seen */
+/** @typedef {import("./test-support/arms-record.ts").Project} Project */
+/** @typedef {import("./test-support/arms-record.ts").Case} Case */
+/** @typedef {import("./test-support/arms-record.ts").Seen} Seen */
 /**
  * What a case does: its exit code; the session started ([how, folder, name, model], folders from
  * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order
@@ -34,7 +34,7 @@ import { copyLoops } from "./test-loops-files.mjs";
 const PLAN_P = "repo/.loops/plan-p";
 const RELEASE = "home/.risa/releases/v9.9.9";
 /** @type {[string, string]} */
-const RAN_CAPTAIN = ["captain.mjs", "repo"];
+const RAN_CAPTAIN = ["sessions/captain.mjs", "repo"];
 /** @type {[string, string]} */
 const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
 /** @type {[string, string]} */
@@ -113,9 +113,9 @@ function stubTool(/** @type {string} */ tool) {
   };
   put("new.sh", NEW);
   put("prompt.sh", PROMPT);
-  put("open-session.sh", START);
-  put("session.sh", START);
-  put("captain.mjs", CAPTAIN);
+  put("sessions/open-session.sh", START);
+  put("sessions/session.sh", START);
+  put("sessions/captain.mjs", CAPTAIN);
   put("sessions/planner-model.ts", PLANNER);
 }
 
@@ -353,7 +353,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "opus"],
-      ran: [["captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
+      ran: [["sessions/captain.mjs", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
     },
     args: ["plan"],
     at: "wt",
@@ -593,7 +593,7 @@ function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
     got.map((l) => [l.how, rel(l.dir), l.name, l.model]),
     `${at}the session started`,
   ).toEqual(w.launch ? [w.launch] : []);
-  if (w.launch) expect(got[0].script, `${at}session.sh's tool`).toBe(`${tool}loops/session.sh`);
+  if (w.launch) expect(got[0].script, `${at}session.sh's tool`).toBe(`${tool}loops/sessions/session.sh`);
   if (w.flags) expect(got[0].flags, `${at}the session's flags`).toEqual(w.flags);
   if (w.prompt) expect(got[0].prompt, `${at}the prompt's arguments`).toEqual(w.prompt);
   expect(

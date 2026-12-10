@@ -1,11 +1,11 @@
-// What land.sh's CI gate tests share (land-gate.test.mjs, land-gate-brake.test.mjs): the
+// What landing/land.sh's CI gate tests share (land-gate.test.mjs, land-gate-brake.test.mjs): the
 // prepared repo's start, the stub verdicts and the landing call. The throwaway repo
 // itself is land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { root, repo, git, commit, branch, GH_CI } from "../land-fixture.mjs";
+import { root, repo, git, commit, branch, GH_CI } from "./land-fixture.mjs";
 
 export const TEST = "web/x.test.ts";
 
@@ -55,7 +55,7 @@ export function gateHelpers(getTip) {
     return spawnSync(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t",

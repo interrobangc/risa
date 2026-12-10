@@ -9,11 +9,12 @@
 //     for none), the diff's own integration and component test files (space-separated)
 //   node check-plan.mjs --script-tests [--repo DIR] [--base REF] < changed-files
 //   → three lines (scriptTests, below): narrow or full, the test files running a changed
-//     script, themselves or through a fixture module they import (with --base,
-//     loops/prd.sh's narrowed to the commands its diff touches, prdTests) and the guard tests listing a changed file's folder (GUARD_TESTS)
+//     script, themselves or through a fixture module they import (with --base, the
+//     help-text module's command tests narrowed to the commands its diff touches, prdTests)
+//     and the guard tests listing a changed file's folder (GUARD_TESTS)
 //     (space-separated), and the changed scripts no test runs; on stderr a line per
 //     script some tests only mention ("N tests only mention <script>: left to CI"); a test
-//     reading a changed script's source (readsScript) runs it, and with prd.sh narrowed stays.
+//     reading a changed script's source (readsScript) runs it.
 //     With --script-cap N (a slice check whose Check field names its files), past N
 //     tests running changed scripts it keeps only the guard tests (capScriptTests) and
 //     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
@@ -22,7 +23,7 @@
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
 //     With --branch a prd/ branch and the tier data's waveTier set, the wave cap
 //     (waveProposal): a wave before the PRD's last proposes at most waveTier, the last
-//     the highest over the whole PRD (this diff and each earlier landing's, landed.mjs
+//     the highest over the whole PRD (this diff and each earlier landing's, landing/landed.mjs
 //     landingsOf); the last is the plan at the head with no slice left (slicesLeft), or
 //     no plan to read. --standing (a standing topic) proposes the wave's own, as today.
 //   node check-plan.mjs --plan <plan-file>
@@ -72,7 +73,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config.mjs";
-import { landingsOf, slicesLeft } from "./landed.mjs";
+import { landingsOf, slicesLeft } from "./landing/landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import {
   FILE_EXT,
@@ -85,14 +86,13 @@ import {
   sliceRows,
   sliceSections,
 } from "./slice-fields.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   PRD_SH,
   ROUTE_FILES,
   USAGE_TS,
   namesCommand,
   repoOptionChanges,
-  repoPrdChange,
   repoUsageChange,
 } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
@@ -103,7 +103,7 @@ import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 const CORE_TOOLING = ["loops", "backlog"];
 
 /** What the browser harness test (the core's browser.test.mjs, the gate's) exercises of the core. */
-const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/lib.sh", "loops/lease.sh"];
+const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/shared/lib.sh", "loops/lease.sh"];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
@@ -491,23 +491,26 @@ export const isDocsFile = (file) => file.endsWith(".md") || file === CONTEXT_MAP
  * @type {{ test: string, reads: RegExp }[]}
  */
 export const GUARD_TESTS = [
-  // Every mktemp in loops/*.sh and bin/risa names a TMPDIR template (RISA-1307).
-  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/[^/]+\.sh|bin\/risa)$/ },
-  // lib.sh is the only stat -f %m in loops/*.sh.
-  { test: "loops/platform.test.mjs", reads: /^loops\/[^/]+\.sh$/ },
+  // Every mktemp in loops/**/*.sh and bin/risa names a TMPDIR template (RISA-1307).
+  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/.+\.sh|bin\/risa)$/ },
+  // lib.sh is the only stat -f %m in loops/**/*.sh.
+  { test: "loops/platform.test.mjs", reads: /^loops\/.+\.sh$/ },
   // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
   // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
   {
-    test: "loops/is-main-guards.test.mjs",
+    test: "loops/shared/is-main-guards.test.mjs",
     reads: /^(loops|ci|backlog|release)\/([^/]+\/)?[^/]+(?<!\.test|\.d)\.(mjs|ts)$/,
   },
   // The core's CI modules name no backlog id.
   { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
   // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs): any .mjs or .ts
   // file under loops/ or ci/, or one in backlog/.
-  { test: "loops/test-backlog-files.test.mjs", reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/ },
+  {
+    test: "loops/test-support/test-backlog-files.test.mjs",
+    reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/,
+  },
   // Every loops/ test file's loopsCopyFilter goes with copyLoopsFolders: it lists the test files (RISA-1997).
-  { test: "loops/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
+  { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/doc-sections.test.mjs",
@@ -550,12 +553,11 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * source (readsScript, RISA-2486) runs it, as it pins its text. A script no test
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
  * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
- * loops/prd.sh with PRD (the commands its diff touches, prd-commands.mjs's prdChange)
- * keeps only its tests naming them (prdTests, RISA-1570), and always those reading its
- * source (RISA-2486): a moved or deleted arm or help line fails them. A changed route table or lookup
- * (ROUTE_FILES, modules vitest follows) adds every test running prd.sh; a changed help-text
- * module (USAGE_TS) with USAGE (its usage text's commands, usageChange) the tests prdTests
- * picks for them, without it every test running prd.sh. A changed command file whose
+ * A changed route table or lookup (ROUTE_FILES, modules vitest follows) adds every test
+ * starting a command by the front door (FRONT_DOOR, startsCommand, RISA-1940), themselves
+ * or through a fixture they import; a changed help-text module (USAGE_TS) with USAGE (its
+ * usage text's commands, usageChange) the tests prdTests picks for them, without it every
+ * test starting a command. A changed command file whose
  * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
  * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module (FIXTURE, `recover-fixture.mjs`) that runs the script
@@ -563,7 +565,8 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ test: string, reads: RegExp }[]} [guards]
- * @param {import("./prd-commands.mjs").PrdChange | null} [prd]
+ * @param {import("./prd-commands.mjs").PrdChange | null} [_prd] no longer read: a prd.sh
+ *   diff narrows nothing here (RISA-1940); the slot keeps the later arguments' places
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
@@ -574,7 +577,7 @@ export function scriptTests(
   changed,
   tests,
   guards = GUARD_TESTS,
-  prd = null,
+  _prd = null,
   helpers = [],
   usage = null,
   help = [],
@@ -588,6 +591,8 @@ export function scriptTests(
       (t) => runsScript(t, script) || readsScript(t, script) || imports.get(t)?.some((f) => via.has(f)),
     );
   };
+  /** The tests starting a command by the front door, themselves or through a helper they import. */
+  const starting = () => new Set(FRONT_DOOR.flatMap(running));
   const scripts = changed.filter(
     (f) =>
       SCRIPT_DIRS.includes(f.split("/")[0] ?? "") &&
@@ -606,18 +611,15 @@ export function scriptTests(
     const name = base.includes(".") ? base : script;
     const re = new RegExp(`(^|[^\\w.-])${escapeRe(name)}(?![\\w-])`);
     const runs = running(script);
-    const readers = runs.filter((t) => readsScript(t, script));
-    const hits = script === PRD_SH && prd ? [...new Set([...prdTests(tests, prd), ...readers])] : runs;
     const only = tests.filter((t) => !own.has(t.file) && !runs.includes(t) && re.test(t.text)).length;
     if (only) mentioned.push({ script, count: only });
     if (!runs.length) unnamed.push(script);
-    for (const t of hits) if (!own.has(t.file)) picked.add(t.file);
+    for (const t of runs) if (!own.has(t.file)) picked.add(t.file);
   }
   if (changed.some((f) => ROUTE_FILES.includes(f)))
-    for (const t of running(PRD_SH)) if (!own.has(t.file)) picked.add(t.file);
+    for (const t of starting()) if (!own.has(t.file)) picked.add(t.file);
   if (changed.includes(USAGE_TS))
-    for (const t of usage ? prdTests(tests, usage) : running(PRD_SH))
-      if (!own.has(t.file)) picked.add(t.file);
+    for (const t of usage ? prdTests(tests, usage) : starting()) if (!own.has(t.file)) picked.add(t.file);
   for (const t of helpTests(tests, help)) if (!own.has(t.file)) picked.add(t.file);
   for (const f of guardTests(
     changed,
@@ -631,7 +633,7 @@ export function scriptTests(
 /**
  * A slice check's script tests under its cap (RISA-1802): a slice whose Check field
  * names its own test files has its change's test there, so past CAP tests running the
- * changed scripts (34 for loops/land.sh, 6 to 8 minutes of unit step against a 6-minute
+ * changed scripts (34 for loops/landing/land.sh, 6 to 8 minutes of unit step against a 6-minute
  * cutoff) it keeps only the guard tests among PICKED, `capped` saying how many runners
  * it dropped (0 when it kept them all), and leaves them to the wave's CI run and the
  * landing's gate. The guard tests stay: cheap, and the folder rules a script change breaks.
@@ -652,7 +654,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The repo paths of the fixture modules (FIXTURE) TEST imports by a relative path
- * (`./recover-fixture.mjs`): its helpers.
+ * (`./test-support/recover-fixture.mjs`): its helpers.
  * @param {{ file: string, text: string }} test
  * @returns {string[]}
  */
@@ -673,7 +675,8 @@ const FIXTURE = /-fixture\.[cm]?[jt]s$/;
 /**
  * Whether a helper module runs SCRIPT for the tests importing it (RISA-1404): its text
  * runs it as a test's would (runsScript), or it copies its own folder whole into a
- * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync), the script's folder, and
+ * fixture (`readdirSync(HERE)`, then copyFileSync or cpSync; HERE its own folder, or its
+ * parent when set from ".."), the script's folder, and
  * names the script: a fixture that copies every file can't name the ones it drives but
  * by its text (`recover-fixture.mjs` runs prd.sh recover, which runs session.sh).
  * @param {{ file: string, text: string }} helper
@@ -681,7 +684,9 @@ const FIXTURE = /-fixture\.[cm]?[jt]s$/;
  */
 export function helperRuns(helper, script) {
   if (textRuns(helper.text, script, true)) return true;
-  if (dirname(helper.file) !== dirname(script)) return false;
+  const up = /\bHERE\s*=\s*new URL\(\s*"\.\."/.test(helper.text);
+  const here = up ? dirname(dirname(helper.file)) : dirname(helper.file);
+  if (here !== dirname(script)) return false;
   if (!/\breaddirSync\(\s*HERE\s*\)/.test(helper.text) || !/\b(copyFileSync|cpSync)\(/.test(helper.text))
     return false;
   const base = basename(script);
@@ -689,16 +694,30 @@ export function helperRuns(helper, script) {
 }
 
 /**
- * The tests of loops/prd.sh a diff reaches when prd-commands.mjs's prdChange read the
- * commands it touched (RISA-1515, RISA-1570): for help lines, the tests running prd.sh's
- * help and those naming the commands; for case arms, the tests running prd.sh
- * (runsScript) that name the arm's commands. None of them: every test running prd.sh.
+ * The scripts a test starts a command by (RISA-1940): the front door, bin/risa that runs
+ * it, and loops/prd.sh while it exists.
+ */
+export const FRONT_DOOR = ["loops/cli.ts", "bin/risa", PRD_SH];
+
+/**
+ * Whether TEST starts a command by the front door (FRONT_DOOR, RISA-1940): it runs one of
+ * its scripts (runsScript), as a spawn of the running Node or `node` on `join(LOOPS,
+ * "cli.ts")`, a URL to `./cli.ts`, bin/risa or a stand-in for it, or prd.sh.
+ * @param {{ file: string, text: string }} test
+ */
+export const startsCommand = (test) => FRONT_DOOR.some((script) => runsScript(test, script));
+
+/**
+ * The command tests a diff reaches when prd-commands.mjs's prdChange or usageChange read the
+ * commands it touched (RISA-1515, RISA-1570): for help lines, the tests starting a command
+ * (startsCommand) that run help and those naming the commands; for case arms, the tests
+ * starting a command that name the arm's commands. None of them: every test starting a command.
  * @param {{ file: string, text: string }[]} tests
  * @param {import("./prd-commands.mjs").PrdChange} prd
  * @returns {{ file: string, text: string }[]}
  */
 export function prdTests(tests, { help, cases }) {
-  const runs = tests.filter((t) => runsScript(t, PRD_SH));
+  const runs = tests.filter(startsCommand);
   const picked = tests.filter(
     (t) =>
       (help &&
@@ -731,8 +750,8 @@ const DATA_CALL = /^(expect|each|to[A-Z]\w*|describe|it|test)$/;
 
 /**
  * Whether a test runs SCRIPT (RISA-1440), not just mentions it: its file is named for the
- * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/land.sh), or its text
- * sources it (`source loops/lib.sh`), or has a string ending in its path (`"lib.sh"`,
+ * script's stem (`land.test.mjs`, `land-unsynced.test.mjs` for loops/landing/land.sh), or its text
+ * sources it (`source loops/shared/lib.sh`), or has a string ending in its path (`"shared/lib.sh"`,
  * `"./prd.sh"`, `"bin/risa"`) as an argument of a spawn, exec, join, URL, run or copy
  * call, or among a fixture's file list (an array of two or more file names, not inside an
  * `expect` or `it.each`, however deep). A mention in a comment, a test title or a command line held as
@@ -776,8 +795,8 @@ export function readsScript(test, script) {
  * Whether TEXT (a test's or a helper module's) sources SCRIPT or passes its path to a
  * runner call or a fixture list (runsScript). A script with no extension (`bin/risa`)
  * is also run by its path built from its parts, `join(ROOT, "bin", "risa")`, and by a
- * stand-in for it, `join(bin, "risa")`, in a text that runs prd.sh, as the stand-in
- * hands its commands to prd.sh as bin/risa does (RISA-1404).
+ * stand-in for it, `join(bin, "risa")`, in a text that runs the front door (loops/cli.ts)
+ * or prd.sh, as the stand-in hands its commands on as bin/risa does (RISA-1404, RISA-1940).
  * A helper's text doesn't run a script it writes a stub over (`writeFileSync(scripts("prd.sh"), …)`).
  * @param {string} text
  * @param {string} script
@@ -802,7 +821,8 @@ function textRuns(text, script, helper = false) {
       escapeRe(base),
       (t, start) => pathArgument(t, start) && new RegExp(`${parts}$`).test(t.slice(0, start)),
     ) ||
-    (literalRuns(text, escapeRe(base), pathPart) && textRuns(text, PRD_SH, helper))
+    (literalRuns(text, escapeRe(base), pathPart) &&
+      (textRuns(text, FRONT_DOOR[0], helper) || textRuns(text, PRD_SH, helper)))
   );
 }
 
@@ -903,7 +923,7 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
 
 /**
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
- * BASE, loops/prd.sh's and the help-text module's diffs since its merge base read for prdTests,
+ * BASE, the help-text module's diff since its merge base read for prdTests,
  * and the command files' for helpTests.
  */
 function scriptTestsCli(
@@ -938,10 +958,9 @@ function scriptTestsCli(
     } catch {
       // not in the checkout
     }
-  const prd = base && changed.includes(PRD_SH) ? repoPrdChange(repo, base) : null;
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
-  const found = scriptTests(changed, tests, GUARD_TESTS, prd, helpers, usage, help);
+  const found = scriptTests(changed, tests, GUARD_TESTS, null, helpers, usage, help);
   const {
     mode,
     tests: picked,

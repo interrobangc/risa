@@ -19,10 +19,10 @@ import { parentOf } from "./inventory-facts.mjs";
 import { classify } from "./inventory.mjs";
 import { branchKind } from "./metrics.mjs";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
-import { topicOfBranch } from "./run-log.mjs";
+import { topicOfBranch } from "./landing/run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { protectedBranches } from "./tidy.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 
@@ -88,16 +88,16 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("the sample repo has the scripts, not their tests", () => {
-    expect(existsSync(join(main, "loops/lib.sh"))).toBe(true);
+    expect(existsSync(join(main, "loops/shared/lib.sh"))).toBe(true);
     expect(existsSync(join(main, "loops/config.test.mjs"))).toBe(false);
   });
 
   it("pr takes the PRD and hotfix kinds and refuses a draft by their prefixes", () => {
-    expect(sh(main, "pr.sh", "draft/x")).toMatchObject({
+    expect(sh(main, "landing/pr.sh", "draft/x")).toMatchObject({
       status: 1,
       out: expect.stringContaining("lands locally"),
     });
-    expect(sh(main, "pr.sh", "prd/x").out).toContain("prd/x: pr takes a topic/ or quick/ branch");
+    expect(sh(main, "landing/pr.sh", "prd/x").out).toContain("prd/x: pr takes a topic/ or quick/ branch");
   });
 
   it("prd's help names the branches by their prefixes", () => {
@@ -131,9 +131,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("rotate finds a PRD worktree, and refuses a slice's shell, by their prefixes", () => {
-    expect(sh(main, "rotate.sh", "y").out).toContain("rotate: no PRD worktree for y");
-    expect(sh(main, "rotate.sh", "y").out).toContain("on topic/y)");
-    expect(sh(join(main, ".loops/x-1"), "rotate.sh", "--self").out).toContain("refused on a slice branch");
+    expect(sh(main, "sessions/rotate.sh", "y").out).toContain("rotate: no PRD worktree for y");
+    expect(sh(main, "sessions/rotate.sh", "y").out).toContain("on topic/y)");
+    expect(sh(join(main, ".loops/x-1"), "sessions/rotate.sh", "--self").out).toContain(
+      "refused on a slice branch",
+    );
   });
 
   it("rm refuses a PRD worktree while its slice worktree is left", () => {

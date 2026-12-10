@@ -1,16 +1,16 @@
 // `rm.sh <topic>` at the end of a cross-repo topic (RISA-820): the side's slice
 // and topic worktrees and its marker go first, from the side's main checkout;
-// an unmerged side refuses before anything goes. The home is rotate-fixture.mjs's
+// an unmerged side refuses before anything goes. The home is test-support/rotate-fixture.mjs's
 // throwaway repo (trunk dev); the side is a second one beside it (trunk main, its
 // own prefixes), listed in a temp machine config.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { stubHookConfig } from "./config-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { markerPath, writeMarker } from "./landing/cross.ts";
-import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "./rotate-fixture.mjs";
+import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });

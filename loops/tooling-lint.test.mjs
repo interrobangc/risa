@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const LINT = join(import.meta.dirname, "tooling-lint.mjs");
 const SAMPLE_ROOT = dirname(SAMPLE_CONFIG);

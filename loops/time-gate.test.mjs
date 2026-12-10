@@ -4,7 +4,7 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import {
   DEFAULT_LIMITS,
   gatesFrom,

@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { toolCmd } from "../config.mjs";
 import { pick } from "./dispatch-pick.mjs";
 import {
@@ -36,17 +36,17 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+} from "./dispatch-fixture.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import { tickAll } from "./lander.ts";
 import { chooseCommand } from "../sessions/open-session.ts";
-import { readRecord, writeRecord } from "../sessions.mjs";
-import { ROOT } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
@@ -327,7 +327,7 @@ beforeAll(async () => {
   hubUrl = `pglite:${folder}`;
   // The hub child the copy's store spawns, the hub's migrations it reads its schema from, and
   // the packages it loads.
-  copyLoops(main, { roots: ["loops/hub-ops.mjs"] });
+  copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
   cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   if (!existsSync(join(main, "node_modules")))
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
@@ -353,7 +353,7 @@ const useStub = () => {
   mkdirSync(dirname(STUB_MARKER()), { recursive: true });
   writeFileSync(STUB_MARKER(), JSON.stringify({ topic: "crust-stub", wave: 1, startedAt: iso(T0 * 1000) }));
 };
-const useReal = () => cpSync(join(HERE, "dispatch", "lander.ts"), scripts("dispatch/lander.ts"));
+const useReal = () => cpSync(join(HERE, "lander.ts"), scripts("dispatch/lander.ts"));
 
 /** @type {NodeJS.ProcessEnv} */
 let saved;
@@ -520,8 +520,8 @@ describe("a flagged wave after `risa lander start` (RISA-2064)", () => {
       config,
       JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
     );
-    // prd.sh and bin/risa (the lander's `risa`, m1021) answer the row read with the flag;
-    // everything else as the fixture's stub.
+    // The front door (cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
+    // answer the row read with the flag; everything else as the fixture's stub.
     const stub = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
 if [[ $1 == backlog && $2 == prd && $3 == show ]]; then echo '{"topic":"crust","flags":["standing","lander"]}'; exit 0; fi
@@ -529,12 +529,19 @@ if [[ $1 == job && $2 == list ]]; then echo '[]'; exit 0; fi
 if [[ $1 == job && $2 == start ]]; then echo "job j1"; exit 0; fi
 echo "dev-sync: dev already has origin/dev"
 `;
+    const frontStub = `const { appendFileSync } = process.getBuiltinModule("node:fs");
+const a = process.argv.slice(2);
+appendFileSync(process.env.STUB_STATE + "/prd.calls", a.join(" ") + "\\n");
+if (a[0] === "backlog" && a[1] === "prd" && a[2] === "show") console.log('{"topic":"crust","flags":["standing","lander"]}');
+else if (a[0] === "job" && a[1] === "list") console.log("[]");
+else if (a[0] === "job" && a[1] === "start") console.log("job j1");
+else console.log("dev-sync: dev already has origin/dev");
+`;
     const risaBin = join(main, "bin", "risa");
     mkdirSync(dirname(risaBin), { recursive: true });
-    for (const f of [scripts("prd.sh"), risaBin]) {
-      writeFileSync(f, stub);
-      chmodSync(f, 0o755);
-    }
+    writeFileSync(scripts("cli.ts"), frontStub);
+    writeFileSync(risaBin, stub);
+    chmodSync(risaBin, 0o755);
     const machine = join(hubRoot, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], headless: ["prd", "slice", "side"] }));
     const env = {

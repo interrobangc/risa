@@ -5,14 +5,15 @@
 // runs as before; a listener serve's log shows it started for the check build is
 // kept. On the sample project, whose stack and serve hooks are the stub's (only
 // files, no real server).
+// Tests ./browser.sh
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const MANIFEST = `# check cap never-exits e2e
 specpass   30  no   yes

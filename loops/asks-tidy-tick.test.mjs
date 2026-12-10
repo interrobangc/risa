@@ -5,7 +5,7 @@
 // retirement (self-healing, RISA-1294): a report on a done topic (a row flagged done, or an
 // archived row) expires at once, through tidyAsks, the tick (its rows and the archive file) and
 // `asks --tidy` (a fictional registry); an `upstream` one retires by age only, and a question
-// is untouched. The throwaway repo is dispatch-fixture.mjs's; nothing real is started. All of it
+// is untouched. The throwaway repo is dispatch/dispatch-fixture.mjs's; nothing real is started. All of it
 // is fictional.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -28,8 +28,8 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch-fixture.mjs";
-import { tempDir } from "./test-temp.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 useDispatchRepo();
 

@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -26,7 +26,7 @@ import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
-import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
 import { backlogIds } from "../loops/config.mjs";
 import { docBudgetHook } from "../loops/hooks.mjs";
 
@@ -1077,7 +1077,7 @@ describe("ci gate and ci file", () => {
       const line = `git ${args.join(" ")}`;
       if (args[0] === "rev-list") return (w.calls.push(line), { ok: true, out: `${SHA}\n${WAVE}` });
       if (args[0] === "diff" && args[3] === `${SHA}^1`)
-        return (w.calls.push(line), { ok: true, out: "db/src/a.ts\nloops/lib.sh" });
+        return (w.calls.push(line), { ok: true, out: "db/src/a.ts\nloops/shared/lib.sh" });
       if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: "web/b.ts" });
       if (args[0] === "rev-parse" && args.at(-1) === `${SHA}^2`) return { ok: true, out: DEV };
       if (args[0] === "merge-base") return (w.calls.push(line), { ok: args[2] === DEV });

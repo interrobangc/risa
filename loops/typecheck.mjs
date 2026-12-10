@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAP_PATH, contextOf, loadMap } from "./context-map.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** One tsc error line: `path(line,col): error TSnnnn: message`. */
 const ERROR = /^(.+?)\(\d+,\d+\): error TS\d+:/;

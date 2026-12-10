@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, getAsk } from "../asks.mjs";
-import { gitInit } from "../git-init.mjs";
+import { gitInit } from "../test-support/git-init.mjs";
 import { createMessage, listMessages, markDone } from "../messages.mjs";
 import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
 import {
@@ -16,7 +16,7 @@ import {
   shipBriefFile,
   tagStep,
 } from "./tag-proposal.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3_600_000;
 const T0 = 1_900_000_000_000; // a fictional "now", in ms

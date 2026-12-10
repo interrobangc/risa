@@ -1,0 +1,797 @@
+#!/usr/bin/env node
+// Codex's verdict on a pull request's current head, from the PR's state as
+// GitHub's GraphQL API returns it (landing/review.sh fetches it; PR_QUERY below):
+//
+//   waiting   no answer from Codex yet, or a review is running
+//   stale     Codex last reviewed an older head (it reviews a PR's first push
+//             by itself, a later one only on `@codex review`)
+//   findings  Codex reviewed the head and threads of its own are unresolved
+//   clean     Codex reviewed the head and none of its threads is unresolved
+//   too-long  it would be clean, but the query read only the first page of the
+//             review threads or of a thread's comments (unreadPages): an
+//             unseen open thread or later comment may be there, so it isn't
+//   out-of-credits  the head isn't reviewed and Codex's latest word on the PR
+//             is its "reached your Codex usage limits" comment: no review is
+//             coming until credits are added (landing/review.sh doesn't wait for one)
+//
+// A clean verdict on an older head carries forward to the head (carried,
+// below; it needs the repository, so only with --repo and --trunk) when all
+// three hold, even while Codex is reviewing the new head:
+//   1. every commit since the reviewed head is a plain merge of dev: no
+//      conflict resolved (but CHANGELOG.md's Unreleased lines rebuilt as
+//      sync-changelog.mjs does), nothing added, no new work by the branch; with
+//      --docs, or a commit of the branch's own changing only docs files;
+//   2. the PR's own diff against dev is the same as the reviewed one (patch id;
+//      with --docs, over the files that aren't docs); after plain merges, its
+//      diff taken with no context (-U0) is enough: a merge only shifting the
+//      context lines beside a reviewed hunk keeps the go (RISA-2947);
+//   3. the dev changes that came in touch none of the files the PR touches
+//      (with --docs, none of its files that aren't docs).
+// Incoming code in another file that changes what the PR's code means is left
+// to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
+// Markdown), it also carries when the head builds on the reviewed commit and
+// every file changed since matches it: a Status commit after the approval
+// (docsRefusal). With --docs, a commit changing only ci/test-times.json (a
+// durations refresh) carries like docs too (RISA-2427), and so does one changing
+// docs/context-map.json, a merge's conflict there resolved included (RISA-2711),
+// when the trunk has one (mapOn: only Risa's own, RISA-2763).
+// Otherwise it is stale
+// (or waiting) as before.
+//
+// Codex keeps one summary comment per PR up to date, with a machine-readable
+// line `<!-- codex-review-state:v1 {"code_review":{"commit_sha":…,"status":…}} -->`
+// naming the commit it is reviewing ("running") or last reviewed ("completed").
+// While a review runs, the commit it last finished is read from that comment's
+// edit history (userContentEdits). That line is the signal: its 👍 on the PR carries no commit and outlives the
+// review it was for. Findings are inline review threads opening with a
+// priority badge (`![P2 Badge](…)`). Only Codex's own threads count: a human's
+// comment never blocks. Codex doesn't resolve its threads when a fix lands
+// (they turn outdated). An outdated thread stops counting once Codex's state
+// on the head says has_unresolved_findings: false (its summary is trusted for
+// the head); any other open thread, a declined or current one, is replied to
+// and resolved before the verdict is clean; replies alone don't clear it.
+//
+//   node codex-review.mjs [file] [--line|--text] [--repo=<dir> --trunk=<ref>] [--docs=<regex>]
+//     the PR's JSON on stdin when no file; prints the verdict as JSON (--line:
+//     one line; --text: the line and the findings, for people). With --repo
+//     and --trunk (a checkout holding the PR's commits, and dev's ref there) a
+//     clean verdict may carry over dev merges.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { CI_LIST_KEYS, DRIFT_SKIP_KEYS, getValue, loadConfig } from "../config.mjs";
+import { TABLE_FILE } from "../dispatch/load-gate.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { rebuildChangelog } from "./sync-changelog.mjs";
+
+/** Codex's GitHub login (GraphQL's author.login; reactions add "[bot]"). */
+export const CODEX_LOGIN = "chatgpt-codex-connector";
+
+/** The GraphQL query landing/review.sh runs ($owner, $name, $number). */
+export const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number url state headRefName headRefOid
+      reviews(last: 50) { nodes { id author { login } state body submittedAt url commit { oid } } }
+      reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { id isResolved isOutdated path line originalLine
+        comments(first: 50) { pageInfo { hasNextPage } nodes { id author { login } body url createdAt commit { oid } originalCommit { oid } } } } }
+      comments(last: 100) { nodes { id author { login } body createdAt updatedAt url
+        userContentEdits(first: 100) { nodes { editedAt diff } } } }
+      reactions(last: 100) { nodes { content createdAt user { login } } }
+    }
+  }
+}`;
+
+const STATE_LINE = /<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->/s;
+const BADGE = /!\[P(\d)\s+Badge\]/i;
+const OUT_OF_CREDITS = /reached your Codex usage limits/i;
+
+/** Is this login Codex's (with or without the "[bot]" suffix)? */
+export function isCodex(login) {
+  return typeof login === "string" && login.replace(/\[bot\]$/, "") === CODEX_LOGIN;
+}
+
+const nodes = (conn) => conn?.nodes ?? [];
+
+/**
+ * Why the PR's state isn't read whole, or null: PR_QUERY reads one page of the
+ * review threads and of each thread's comments, and either says it has
+ * another. A verdict that would be clean is too-long instead, and nothing
+ * carries: a thread or comment past the page could be an open finding.
+ */
+export function unreadPages(pr) {
+  if (pr.reviewThreads?.pageInfo?.hasNextPage) return "more than one page of review threads";
+  const long = nodes(pr.reviewThreads).filter((t) => t.comments?.pageInfo?.hasNextPage).length;
+  if (long) return `${long} review thread${long === 1 ? "" : "s"} with more than one page of comments`;
+  return null;
+}
+
+/** Accept the full GraphQL response, its `data`, or the pullRequest node. */
+export function pullRequestOf(json) {
+  return json?.data?.repository?.pullRequest ?? json?.repository?.pullRequest ?? json;
+}
+
+/** The priority from a finding's badge (`![P1 Badge]` → "P1"), or null. */
+export function parsePriority(body) {
+  const m = BADGE.exec(body ?? "");
+  return m ? `P${m[1]}` : null;
+}
+
+/** A finding's title: its first line, without the badge markup or bold. */
+export function findingTitle(body) {
+  const first = (body ?? "").split("\n").find((l) => l.trim()) ?? "";
+  return first
+    .replace(/<\/?sub>/g, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
+/** The code-review state in a summary comment's body, or null. */
+function stateIn(body) {
+  try {
+    return JSON.parse(STATE_LINE.exec(body ?? "")?.[1] ?? "null")?.code_review ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Codex's latest code-review state from its summary comment, or null:
+ * { commit_sha, status, has_unresolved_findings, …, updatedAt, completedSha }.
+ * completedSha is the commit of the last review it finished: this state's, or
+ * while a review runs, the latest completed one in the comment's edit history.
+ */
+export function summaryState(pr) {
+  const summaries = nodes(pr.comments).filter((c) => isCodex(c.author?.login) && STATE_LINE.test(c.body));
+  summaries.sort((a, b) =>
+    String(a.updatedAt ?? a.createdAt).localeCompare(String(b.updatedAt ?? b.createdAt)),
+  );
+  const last = summaries.at(-1);
+  if (!last) return null;
+  const code = stateIn(last.body);
+  if (!code) return null;
+  const edits = nodes(last.userContentEdits)
+    .toSorted((a, b) => String(b.editedAt).localeCompare(String(a.editedAt)))
+    .map((e) => stateIn(e.diff));
+  const completed = [code, ...edits].find((c) => c?.status === "completed" && c.commit_sha);
+  return {
+    ...code,
+    updatedAt: last.updatedAt ?? last.createdAt ?? null,
+    completedSha: completed?.commit_sha ?? null,
+  };
+}
+
+/**
+ * The commit Codex last finished reviewing: the summary's (completedSha); with
+ * no summary, its latest review's (a review with findings is a PR review).
+ */
+function reviewedCommit(pr, summary) {
+  if (summary) return summary.completedSha;
+  const reviews = nodes(pr.reviews).filter((r) => isCodex(r.author?.login) && r.commit?.oid);
+  reviews.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  return reviews.at(-1)?.commit.oid ?? null;
+}
+
+/**
+ * Is a Codex review running now (the summary says so, or its 👀 is on the PR)?
+ * A "failed" review (out of credits, say) isn't running.
+ */
+function running(pr, summary) {
+  if (summary?.status && !["completed", "failed"].includes(summary.status)) return true;
+  return nodes(pr.reactions).some((r) => r.content === "EYES" && isCodex(r.user?.login));
+}
+
+/**
+ * When Codex last said it is out of credits, if that is its latest word on the
+ * PR, else null: newer than its other comments and its reviews. Its summary
+ * marks the review it couldn't run "failed" in the same moment (on PR #48, a
+ * second before the limit comment), so a failed summary doesn't count. Nor
+ * does its 👀: Codex puts one on a new push or an `@codex review` before it
+ * finds it has no credits, so a read in between (land's, after it pushes the
+ * tip) would be waiting though no review is coming (RISA-1580); a review that
+ * really starts updates the summary ("running"), which counts.
+ */
+export function outOfCreditsAt(pr) {
+  const codexComments = nodes(pr.comments).filter((c) => isCodex(c.author?.login));
+  const at = (c) => String(c.updatedAt ?? c.createdAt ?? "");
+  const limit = codexComments
+    .filter((c) => OUT_OF_CREDITS.test(c.body ?? ""))
+    .map(at)
+    .toSorted()
+    .at(-1);
+  if (!limit) return null;
+  const counts = (c) => !OUT_OF_CREDITS.test(c.body ?? "") && stateIn(c.body)?.status !== "failed";
+  const other = [
+    ...codexComments.filter(counts).map(at),
+    ...nodes(pr.reviews)
+      .filter((r) => isCodex(r.author?.login))
+      .map((r) => String(r.submittedAt ?? "")),
+  ];
+  return other.some((t) => t > limit) ? null : limit;
+}
+
+/**
+ * Is Codex's state on the head clean: a completed review of headRefOid with
+ * has_unresolved_findings false?
+ */
+function headStateClean(pr) {
+  const s = summaryState(pr);
+  return (
+    s?.status === "completed" &&
+    Boolean(s.commit_sha) &&
+    s.commit_sha === pr.headRefOid &&
+    s.has_unresolved_findings === false
+  );
+}
+
+/**
+ * Codex's unresolved threads, as findings. An outdated one doesn't count when
+ * Codex's state on the head is clean (headStateClean).
+ */
+export function openFindings(pr) {
+  const trustHead = headStateClean(pr);
+  return nodes(pr.reviewThreads)
+    .filter((t) => !t.isResolved && isCodex(nodes(t.comments)[0]?.author?.login))
+    .filter((t) => !(trustHead && t.isOutdated))
+    .map((t) => {
+      const first = nodes(t.comments)[0];
+      return {
+        path: t.path,
+        line: t.line ?? t.originalLine ?? null,
+        priority: parsePriority(first.body),
+        body: findingTitle(first.body),
+        url: first.url,
+        threadId: t.id,
+        outdated: Boolean(t.isOutdated),
+      };
+    });
+}
+
+/**
+ * The verdict on the PR's current head:
+ * { state, findings, headSha, reviewedSha, reviewingSha, summaryAt, number, url }.
+ * reviewingSha is the commit a running review is on; summaryAt is when Codex
+ * last updated its summary (landing/review.sh --again waits for it to change).
+ * findings are listed for "findings", "stale" and "out-of-credits" (still open
+ * from the older review); for "clean" and "waiting" they're empty. A head
+ * Codex hasn't reviewed is "out-of-credits" instead of waiting or stale when
+ * its usage-limit comment is its latest word (outOfCreditsAt). A clean one
+ * is "too-long" (unread names why) when the state isn't read whole. While a review runs,
+ * reviewedSha is the commit of the review before it. This reads the PR's state
+ * only: carried (below) adds the rule that needs the repository.
+ */
+export function verdict(json) {
+  const pr = pullRequestOf(json);
+  const headSha = pr.headRefOid;
+  const summary = summaryState(pr);
+  const reviewedSha = reviewedCommit(pr, summary);
+  const isRunning = running(pr, summary);
+  const base = {
+    headSha,
+    reviewedSha,
+    reviewingSha: isRunning ? (summary?.commit_sha ?? null) : null,
+    summaryAt: summary?.updatedAt ?? null,
+    number: pr.number ?? null,
+    url: pr.url ?? null,
+  };
+  const headReviewed = !isRunning && reviewedSha && reviewedSha === headSha;
+  const limitAt = headReviewed ? null : outOfCreditsAt(pr);
+  if (limitAt)
+    return { state: "out-of-credits", findings: openFindings(pr), outOfCreditsAt: limitAt, ...base };
+  if (isRunning || !reviewedSha) return { state: "waiting", findings: [], ...base };
+  const findings = openFindings(pr);
+  if (reviewedSha !== headSha) return { state: "stale", findings, ...base };
+  if (findings.length) return { state: "findings", findings, ...base };
+  const unread = unreadPages(pr);
+  if (unread) return { state: "too-long", findings, unread, ...base };
+  return { state: "clean", findings, ...base };
+}
+
+/** The CI durations table (load-gate.mjs names it, RISA-2781): a refresh of it alone carries a review like docs (RISA-2392, RISA-2427). */
+export const TEST_TIMES = TABLE_FILE;
+
+/**
+ * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads; not
+ * imported: land's tests stub context-map.mjs as the check):
+ * never a hot file (the user, p202: `pnpm check` catches a bad merge), so a commit or sync
+ * merge changing it carries a review like docs, a conflict in it resolved included
+ * (RISA-2711), in a project whose trunk has one (mapOn, RISA-2763).
+ */
+export const CONTEXT_MAP = "docs/context-map.json";
+
+/** The files beside docs that carry a review: the durations table and the context map. */
+export const CARRIED_FILES = Object.freeze([TEST_TIMES, CONTEXT_MAP]);
+
+const exact = (file) => `^${file.replace(/[.]/g, "\\.")}$`;
+
+/** A docs rule (a RegExp source) widened to CARRIED_FILES (without MAP, only TEST_TIMES), which aren't docs elsewhere. */
+export const withTestTimes = (docs, map = true) =>
+  `(?:${docs})|${CARRIED_FILES.filter((f) => map || f !== CONTEXT_MAP)
+    .map(exact)
+    .join("|")}`;
+
+/** Whether TRUNK in REPO has a context map: a project without one doesn't carry a change to it (RISA-2763). */
+export function mapOn(repo, trunk) {
+  try {
+    execFileSync("git", ["-C", repo, "cat-file", "-e", `${trunk}:${CONTEXT_MAP}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const short = (sha) => (sha ? sha.slice(0, 7) : "none");
+
+/**
+ * CI's lists in CONFIG (the loaded one by default): the files a sync takes from the
+ * trunk. A commit or merge taking only these (the trunk's copy), docs and the
+ * durations table carries a review (RISA-2686). None when no config loads, saying
+ * so on stderr (RISA-2717): no list then carries a go.
+ * @returns {string[]}
+ */
+export function ciListPaths(
+  config,
+  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
+) {
+  let c = config;
+  if (!c)
+    try {
+      c = loadConfig().config;
+    } catch (e) {
+      warn(
+        `codex-review: no CI lists carry a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+      );
+      return [];
+    }
+  return CI_LIST_KEYS.flatMap((key) => {
+    const v = getValue(c, key).value;
+    return typeof v === "string" && v ? [v] : [];
+  });
+}
+
+/**
+ * The files sync's drift test skips (CONFIG's DRIFT_SKIP_KEYS, the loaded config by
+ * default: the backlog's files and CI's lists), the same keys lib.sh's trunk_drift reads.
+ * None when no config loads, saying so on stderr: no file is skipped then.
+ * @returns {string[]}
+ */
+export function driftSkipped(
+  config,
+  warn = (/** @type {string} */ line) => process.stderr.write(`${line}\n`),
+) {
+  let c = config;
+  if (!c)
+    try {
+      c = loadConfig().config;
+    } catch (e) {
+      warn(
+        `codex-review: no backlog files carry a review: the config didn't load (${e instanceof Error ? e.message : e})`,
+      );
+      return [];
+    }
+  return DRIFT_SKIP_KEYS.flatMap((key) => {
+    const v = getValue(c, key).value;
+    return typeof v === "string" && v ? [v] : [];
+  });
+}
+
+/**
+ * Why a clean verdict on reviewedSha does not carry to headSha, or null when
+ * it does (the three rules in the header). repo is a checkout that has both
+ * commits; trunk is dev's ref there. Anything git can't answer is a refusal.
+ * With docs (a RegExp source), commits of the branch's own that change only
+ * files matching it pass rule 1 too, and rules 2 and 3 read only the files
+ * that don't match it (carryCheck says which kinds of commit it saw).
+ * With overlap, rule 3 is waived: trunk may have changed the PR's own files, so
+ * long as rules 1 and 2 hold (plain merges, the PR's diff the same patch). The
+ * code skeptic's go carries so across land's sync at the queue head (RISA-2606);
+ * Codex's verdict keeps rule 3.
+ * Where those refuse, a head whose tree is the reviewed one's but for docs and the files
+ * sync's drift test skips (SKIPPED: driftSkipped; a CI list only in a copy taken from the
+ * trunk) still carries, whatever its commits: the topic's own landing merge and backlog commits brought
+ * in, or a hand merge changing nothing (RISA-3065).
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
+ */
+export function carryRefusal(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  { overlap = false, lists, skipped } = {},
+) {
+  return carryReport(repo, trunk, reviewedSha, headSha, docs, { overlap, lists, skipped }).why;
+}
+
+/**
+ * carryRefusal's whole answer, { why, merges, docs, lists, map } (carryCheck), for a
+ * caller naming what the carry took (land-skeptic.ts's codeGo).
+ * @param {string} repo
+ * @param {string} trunk
+ * @param {string} reviewedSha
+ * @param {string} headSha
+ * @param {string} docs
+ * @param {{ overlap?: boolean, lists?: string[], skipped?: string[] }} [opts]
+ */
+export function carryReport(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  { overlap = false, lists, skipped } = {},
+) {
+  return carryCheck(repo, trunk, reviewedSha, headSha, docs, overlap, lists, skipped);
+}
+
+/**
+ * A merge's tree as sync-changelog.mjs leaves it: merge-tree's, with
+ * CHANGELOG.md rebuilt (rebuildChangelog) when that is the only file that
+ * differs. True when the merge commit's tree is merge-tree's, or is that; a CI
+ * list (takenFrom) may differ from merge-tree's where the merge took theirs' copy, and so may the context
+ * map (FREE: CONTEXT_MAP when docs cover it) in any copy: `pnpm check` judges its merge.
+ */
+function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new Set()) {
+  let tree;
+  try {
+    tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
+  } catch (e) {
+    // A conflict (exit 1): the tree with conflict markers is still the first line.
+    tree = String(e.stdout ?? "").split("\n")[0];
+    if (!/^[0-9a-f]{40,}$/.test(tree)) return false;
+  }
+  const mine = git("rev-parse", `${sha}^{tree}`);
+  if (tree === mine) return true;
+  const blob = (rev, file) => {
+    try {
+      return git("rev-parse", "-q", "--verify", `${rev}:${file}`);
+    } catch {
+      return "";
+    }
+  };
+  const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
+    .split("\0")
+    .filter(
+      (file) => file && !free.has(file) && !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
+    );
+  if (!differ.length) return true;
+  if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
+  const show = (rev) => {
+    try {
+      return run(["show", `${rev}:${CHANGELOG}`]);
+    } catch {
+      return "";
+    }
+  };
+  const branch = show(ours);
+  const trunkText = show(theirs);
+  if (!branch || !trunkText) return false;
+  const rebuilt = rebuildChangelog({ branch, trunk: trunkText, base: show(git("merge-base", ours, theirs)) });
+  return rebuilt !== null && rebuilt === show(sha);
+}
+
+const CHANGELOG = "CHANGELOG.md";
+
+/** A failed git call's own words: its stderr's first line, else the error's message's. */
+function gitError(err) {
+  const e = /** @type {{ stderr?: string | Buffer, message?: string }} */ (err);
+  const text = String(e?.stderr ?? "").trim() || String(e?.message ?? err).trim();
+  return text.split("\n")[0];
+}
+
+/**
+ * carryRefusal's answer, { why, merges, docs, lists, map, context }: why is the refusal or null;
+ * merges and docs count the plain trunk merges and docs-only commits since; lists
+ * names the CI lists (LISTS: ciListPaths) taken from the trunk since; map is whether a
+ * commit since (a merge's own side or the branch's) changed CONTEXT_MAP. A commit's
+ * list counts as taken when its copy is one the trunk had since the commit's
+ * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
+ * is code. context is whether rule 2 held only on the zero-context diff: a clean
+ * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
+ */
+function carryCheck(
+  repo,
+  trunk,
+  reviewedSha,
+  headSha,
+  docs,
+  overlap = false,
+  lists = ciListPaths(),
+  skipped = driftSkipped(),
+) {
+  const run = (args, input) =>
+    execFileSync("git", ["-C", repo, ...args], {
+      encoding: "utf8",
+      input,
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: 1 << 28,
+    });
+  const git = (...args) => run(args).trim();
+  const ok = (...args) => {
+    try {
+      run(args);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false, context: false };
+  // Set once both commits are known and the head builds on the reviewed one.
+  let sameCode = () => false;
+  // Whether the head's code is the reviewed code; git's error, when it couldn't compare,
+  // goes into the refusal that then stands (RISA-3115).
+  let carryError = "";
+  const carries = () => {
+    try {
+      return sameCode();
+    } catch (err) {
+      carryError = gitError(err);
+      return false;
+    }
+  };
+  const refuse = (why) => ({
+    why:
+      why && carries()
+        ? null
+        : why && carryError
+          ? `${why} (git couldn't check for the reviewed code: ${carryError})`
+          : why,
+    ...counts,
+    lists: [...new Set(counts.lists)],
+  });
+  const listSet = new Set(lists);
+  const blob = (rev, file) =>
+    ok("cat-file", "-e", `${rev}:${file}`) ? git("rev-parse", `${rev}:${file}`) : "";
+  /** FILE at SHA is a CI list in a copy the trunk had since their merge base. */
+  const taken = (sha, file) => {
+    if (!listSet.has(file)) return false;
+    const mine = blob(sha, file);
+    const base = git("merge-base", sha, trunk);
+    if (mine === blob(base, file)) return true;
+    return git("rev-list", `${base}..${trunk}`, "--", file)
+      .split("\n")
+      .filter(Boolean)
+      .some((c) => blob(c, file) === mine);
+  };
+  const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
+  try {
+    const rule = docs ? new RegExp(docs) : null;
+    const mapped = mapOn(repo, trunk);
+    const code = (file) => !rule?.test(file) || (file === CONTEXT_MAP && !mapped);
+    const free = new Set(mapped && rule?.test(CONTEXT_MAP) ? [CONTEXT_MAP] : []);
+    const noteMap = (files) => {
+      if (free.size && files.includes(CONTEXT_MAP)) counts.map = true;
+    };
+    // A file of the PR's own diff at TIP that is code: not docs, nor a CI list taken from the trunk.
+    const ownCode = (tip) => (file) => code(file) && !taken(tip, file);
+    for (const rev of [reviewedSha, headSha, trunk])
+      if (!ok("cat-file", "-e", `${rev}^{commit}`))
+        return refuse(`${rev === trunk ? rev : short(rev)} isn't in this checkout`);
+    if (!ok("merge-base", "--is-ancestor", reviewedSha, headSha))
+      return refuse(`the head doesn't build on ${short(reviewedSha)}`);
+    const names = (from, to) =>
+      run(["diff", "--name-only", "--no-renames", "-z", from, to]).split("\0").filter(Boolean);
+
+    // Last of all, a head whose code is the reviewed code carries: only docs and files sync's
+    // drift test skips (the backlog's; a CI list in the trunk's copy) differ, as after the
+    // topic's own landing merge and backlog commits, or a hand merge with an empty diff
+    // (RISA-3065).
+    sameCode = () => {
+      if (reviewedSha === headSha) return false;
+      const skip = new Set(skipped);
+      const changed = names(reviewedSha, headSha);
+      const reviewed = (file) =>
+        !code(file) || (skip.has(file) && (!listSet.has(file) || taken(headSha, file)));
+      if (!changed.every(reviewed)) return false;
+      // The trunk side merged in since the review must hold no code either, as sync's drift
+      // test asks of it: a merge resolving a conflict back to the reviewed side drops the
+      // trunk's code, though the head's tree is the reviewed one's.
+      const trunkWas = git("merge-base", reviewedSha, trunk);
+      const trunkNow = git("merge-base", headSha, trunk);
+      if (!names(trunkWas, trunkNow).every((file) => !code(file) || skip.has(file))) return false;
+      Object.assign(counts, {
+        merges: 0,
+        docs: 0,
+        lists: changed.filter((file) => listSet.has(file)),
+        map: false,
+        context: false,
+      });
+      noteMap(changed);
+      return true;
+    };
+
+    // 1. Only plain merges of dev since the review (and, with docs, docs commits).
+    const since = git("rev-list", "--parents", `${reviewedSha}..${headSha}`, "--not", trunk)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split(" "));
+    if (!since.length) return refuse("no commits of the branch's own since the review");
+    for (const [sha, ...parents] of since) {
+      if ((rule || listSet.size) && parents.length === 1) {
+        const changed = names(parents[0], sha);
+        const other = changed.filter(code).filter((file) => !taken(sha, file));
+        if (other.length)
+          return refuse(
+            `${short(sha)} isn't a merge of ${trunk}${rule ? `, and changes ${some(other)}, not only docs` : ""}`,
+          );
+        counts.lists.push(...changed.filter((file) => listSet.has(file)));
+        noteMap(changed);
+        counts.docs++;
+        continue;
+      }
+      if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
+        return refuse(`${short(sha)} isn't a merge of ${trunk}`);
+      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free))
+        return refuse(
+          `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
+        );
+      const took = names(parents[0], sha);
+      counts.lists.push(...took.filter((file) => listSet.has(file)));
+      noteMap(took);
+      counts.merges++;
+    }
+
+    // 2. The PR's own diff (with docs, its code files') is the reviewed one.
+    const baseWas = git("merge-base", trunk, reviewedSha);
+    const baseNow = git("merge-base", trunk, headSha);
+    const ownWas = names(baseWas, reviewedSha).filter(ownCode(reviewedSha));
+    const ownNow = names(baseNow, headSha).filter(ownCode(headSha));
+    const own = new Set([...ownWas, ...ownNow]);
+    const paths = rule ? ["--", ...[...own].map((f) => `:(literal)${f}`)] : [];
+    const patchId = (base, tip, ...opts) =>
+      run(
+        ["patch-id", "--stable"],
+        run(["diff", "--no-ext-diff", "--no-color", ...opts, base, tip, ...paths]),
+      ).split(" ")[0];
+    const idWas = own.size ? patchId(baseWas, reviewedSha) : "";
+    if (!idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
+    if (idWas !== patchId(baseNow, headSha)) {
+      // A clean sync merge may only shift the hunks' context (a line the trunk added
+      // beside a reviewed one): rule 1 held, so the branch's own +/- lines decide,
+      // compared with no context (RISA-2947, a2086). Any changed +/- line still refuses.
+      const bare = (base, tip) => patchId(base, tip, "-U0");
+      if (!counts.merges || bare(baseWas, reviewedSha) !== bare(baseNow, headSha))
+        return refuse(`the PR's diff against ${trunk} changed`);
+      counts.context = true;
+    }
+
+    // 3. What came in from dev touches none of the PR's (code) files (waived by overlap).
+    if (overlap) return refuse(null);
+    const shared = names(baseWas, baseNow).filter((file) => own.has(file));
+    if (shared.length) return refuse(`${trunk} changed ${some(shared)}, which the PR touches`);
+    return refuse(null);
+  } catch {
+    return refuse("git couldn't compare the commits");
+  }
+}
+
+/**
+ * Why a clean verdict on reviewedSha does not carry to headSha over docs
+ * commits, or null when it does: the head builds on the reviewed commit and
+ * every file changed between them (both sides of a rename) matches docs, the
+ * caller's file rule (a RegExp source; land.sh passes lib.sh's docs_re).
+ */
+export function docsRefusal(repo, docs, reviewedSha, headSha) {
+  const git = (...args) =>
+    execFileSync("git", ["-C", repo, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 1 << 28,
+    });
+  try {
+    const rule = new RegExp(docs);
+    try {
+      git("merge-base", "--is-ancestor", reviewedSha, headSha);
+    } catch {
+      return `the head doesn't build on ${short(reviewedSha)}`;
+    }
+    const other = git("diff", "--name-only", "--no-renames", "-z", reviewedSha, headSha)
+      .split("\0")
+      .filter((file) => file && !rule.test(file));
+    if (other.length)
+      return `${other[0]}${other.length > 1 ? ` and ${other.length - 1} more` : ""} changed since, not only docs`;
+    return null;
+  } catch {
+    return "git couldn't compare the commits";
+  }
+}
+
+/**
+ * The verdict, with a clean one carried: when Codex last finished on an older
+ * head with none of its threads open, and carryRefusal (plain dev merges and,
+ * with docs, docs commits) or,
+ * with docs, docsRefusal (only docs since) finds nothing, the state is "clean"
+ * and carriedFrom names the reviewed commit (carriedOver: "merges", "docs" or
+ * "mixed": plain dev merges and docs commits both, the PR's code diff unchanged),
+ * even while Codex reviews the new head. A refused stale verdict gets
+ * notCarried (why). Without repo and trunk this is verdict().
+ */
+export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
+  const v = verdict(json);
+  if (!repo || !trunk || !["stale", "waiting", "out-of-credits"].includes(v.state)) return v;
+  // A commit changing only ci/test-times.json (a durations refresh) or the trunk's context map carries like docs.
+  const docs = docsOnly && withTestTimes(docsOnly, mapOn(repo, trunk));
+  if (!v.reviewedSha || v.reviewedSha === v.headSha) return v;
+  if (openFindings(pullRequestOf(json)).length) return v;
+  const unread = unreadPages(pullRequestOf(json));
+  if (unread) return { ...v, notCarried: `the review is too long to read whole (${unread})` };
+  const seen = carryCheck(repo, trunk, v.reviewedSha, v.headSha, docs);
+  let why = seen.why;
+  let over = !seen.docs ? "merges" : seen.merges ? "mixed" : "docs";
+  if (why && docs) {
+    const docsWhy = docsRefusal(repo, docs, v.reviewedSha, v.headSha);
+    if (docsWhy) why = `${why}; ${docsWhy}`;
+    else [why, over] = [null, "docs"];
+  }
+  if (why) return { ...v, notCarried: why };
+  const clean = { ...v, state: "clean", findings: [], carriedFrom: v.reviewedSha, carriedOver: over };
+  // The CI lists the carry took from the trunk, named in the line (RISA-2686).
+  if (!why && seen.lists.length && !seen.why) clean.carriedLists = seen.lists;
+  // The context map the carry took, named too (RISA-2711).
+  if (!why && seen.map && !seen.why) clean.carriedMap = true;
+  delete clean.outOfCreditsAt;
+  return clean;
+}
+
+/** One line, for reports: "codex: clean on abc1234". */
+export function verdictLine(v) {
+  switch (v.state) {
+    case "clean":
+      if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
+      if (v.carriedLists?.length || v.carriedMap) {
+        const took = [
+          v.carriedMap && CONTEXT_MAP,
+          v.carriedLists?.length && `the trunk's CI lists (${v.carriedLists.join(", ")})`,
+        ].filter(Boolean);
+        return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges, docs and ${took.join(" and ")} since, the PR's code diff unchanged)`;
+      }
+      if (v.carriedOver === "mixed")
+        return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges and docs commits since, the PR's code diff unchanged)`;
+      return v.carriedOver === "docs"
+        ? `codex: clean on ${short(v.headSha)} (approved on ${short(v.carriedFrom)}: only docs changed since)`
+        : `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges since, the PR's diff unchanged)`;
+    case "findings":
+      return `codex: ${v.findings.length} open finding${v.findings.length === 1 ? "" : "s"} on ${short(v.headSha)}`;
+    case "too-long":
+      return `codex: not clean on ${short(v.headSha)}: the review is too long to read whole (${v.unread}); read the PR on GitHub, then land with --no-review`;
+    case "out-of-credits":
+      return `codex: out of credits, no review of ${short(v.headSha)} is coming (last reviewed ${short(v.reviewedSha)}); land with --no-review on a code skeptic's go for the tip, or add credits and ask again with --again`;
+    case "stale":
+      return `codex: stale (last reviewed ${short(v.reviewedSha)}, head ${short(v.headSha)}${v.notCarried ? `; not carried: ${v.notCarried}` : ""}): review --wait asks again itself (or --again)`;
+    default:
+      return v.reviewingSha
+        ? `codex: reviewing ${short(v.reviewingSha)}${v.reviewingSha === v.headSha ? "" : ` (head ${short(v.headSha)})`}`
+        : `codex: waiting for a review of ${short(v.headSha)}`;
+  }
+}
+
+/** The line, then one line per finding (priority, file:line, title, thread). */
+export function verdictText(v) {
+  const lines = [verdictLine(v)];
+  for (const f of v.findings) {
+    lines.push(
+      `  ${f.priority ?? "P?"} ${f.path}${f.line ? `:${f.line}` : ""}${f.outdated ? " (outdated)" : ""}  ${f.body}`,
+    );
+    lines.push(`     ${f.url}  thread ${f.threadId}`);
+  }
+  return lines.join("\n");
+}
+
+if (isMain(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const file = args.find((a) => !a.startsWith("--"));
+  const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const v = carried(JSON.parse(readFileSync(file ?? 0, "utf8")), {
+    repo: option("repo"),
+    trunk: option("trunk"),
+    docs: option("docs"),
+  });
+  if (args.includes("--line")) console.log(verdictLine(v));
+  else if (args.includes("--text")) console.log(verdictText(v));
+  else console.log(JSON.stringify(v, null, 2));
+}

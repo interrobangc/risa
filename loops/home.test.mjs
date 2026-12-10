@@ -3,7 +3,7 @@
 // repo stands in for the private store; two machines are two names by env
 // (RISA_MACHINE_NAME), each with its own clones (RISA_INBOX_STORE). The dispatcher runs
 // from a copy of the tool with stubs for the backlog (its rows a JSON file), the worktree
-// command and the opener, as dispatch.test.mjs does; never this checkout's config or ~/.risa.
+// command and the opener, as dispatch/dispatch.test.mjs does; never this checkout's config or ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -17,9 +17,9 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HOMES_FILE, REFETCH_MS, claim, homeOf, homeTick, homesOf, machineName, take } from "./home.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
@@ -117,7 +117,7 @@ beforeAll(() => {
       filter: (src) => !/\.test\.mjs$|\/(sample-project|fixture-project|codex-review\.fixtures)$/.test(src),
     });
   writeFileSync(join(tool, "backlog/backlog.mjs"), BACKLOG);
-  writeFileSync(join(tool, "loops/open-session.sh"), OPEN_SH, { mode: 0o755 });
+  writeFileSync(join(tool, "loops/sessions/open-session.sh"), OPEN_SH, { mode: 0o755 });
   writeFileSync(join(tool, "loops/new.sh"), NEW_SH, { mode: 0o755 });
   // An install is a checkout: the dispatcher reads its code's git facts.
   execFileSync("git", ["init", "-q", "-b", "main", tool]);
@@ -142,7 +142,7 @@ beforeAll(() => {
   const bin = join(root, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "claude-stub"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
-  // A stub osascript, as dispatch.test.mjs has: none on Linux, and never the real one here.
+  // A stub osascript, as dispatch/dispatch.test.mjs has: none on Linux, and never the real one here.
   writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   mkdirSync(join(root, "iTerm.app"));
   const inboxDir = join(root, "home/.risa/inbox");

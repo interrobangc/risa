@@ -99,7 +99,7 @@ import { createRequire } from "node:module";
 import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** The CLI's exit when no tab can open here. */
 export const NO_TABS = 3;
@@ -1206,7 +1206,7 @@ export const JOB_RESULT_HOOK = Object.freeze({
   hooks: [
     {
       type: "command",
-      command: `node ${JSON.stringify(join(HERE, "job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      command: `node ${JSON.stringify(join(HERE, "dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
       timeout: 10,
     },
   ],

@@ -6,13 +6,13 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { messagesNote, sessionNote } from "./context.mjs";
+import { messagesNote, sessionNote } from "./sessions/context.mjs";
 import { flavorLine } from "./flavor.mjs";
-import { writeRecord } from "./job.mjs";
+import { writeRecord } from "./dispatch/job.mjs";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("prompt-watches-"));
 afterAll(() => removeTemp(root));
@@ -23,7 +23,7 @@ makeRepo(main, {
   files: { "work/plans/sample-plan.md": PLAN, "work/plans/sample-prd.md": "# PRD: sample\n" },
 });
 // The backlog/ modules the watch module reaches (home.mjs's store).
-copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/context.mjs"] });
+copyBacklog(main, { cli: false, roots: ["loops/dispatch/job-watch.ts", "loops/sessions/context.mjs"] });
 const jobs = join(root, "jobs");
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 
@@ -158,7 +158,7 @@ describe("a wait's message in the hook's note", () => {
     );
     const transcript = join(root, "t.jsonl");
     writeFileSync(transcript, "");
-    const r = spawnSync("node", [join(main, "loops/context.mjs"), "hook"], {
+    const r = spawnSync("node", [join(main, "loops/sessions/context.mjs"), "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
       env: {

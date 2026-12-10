@@ -21,7 +21,7 @@
 // then marks what it tried.
 //
 // Once the store's marker lists `answers` (fleet-state-2-2), the entries are the hub's
-// `answers` rows (loops/hub-ops.mjs answers.add, answers.list, answers.applied), the file
+// `answers` rows (loops/store/hub-ops.mjs answers.add, answers.list, answers.applied), the file
 // left in the store unread: the step lists its project's, applies them as above and sends
 // the marks with answers.applied. Each call goes through live-backend.mjs viaHub (its log
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
@@ -29,10 +29,10 @@
 import { AskError, answerAsk, dismissAsk, getAsk, span } from "./asks.mjs";
 import { machineName } from "./home.mjs";
 import { roleOfKind } from "./host.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./live-backend.mjs";
-import { readDisplayName } from "./session-names.mjs";
-import { defaultDir, isSessionName, readRecord } from "./sessions.mjs";
+import { HubDown } from "./store/hub-db.mjs";
+import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "./store/live-backend.mjs";
+import { readDisplayName } from "./sessions/session-names.mjs";
+import { defaultDir, isSessionName, readRecord } from "./sessions/sessions.mjs";
 
 /** The answers file's format version. */
 export const ANSWERS_V = 1;

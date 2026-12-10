@@ -55,7 +55,7 @@ export function bashSharedNames(path, root) {
     "bash",
     [
       "-c",
-      `source "${join(HERE, "lib.sh")}" && source "${join(HERE, "unsynced.sh")}" && ` +
+      `source "${join(HERE, "shared/lib.sh")}" && source "${join(HERE, "landing/unsynced.sh")}" && ` +
         'basename "$(checked_file .)" && basename "$(unsynced_marker .)" && echo "$project_name-backlog.lock"',
     ],
     { cwd: root, encoding: "utf8", env: { ...process.env, RISA_CONFIG: path } },

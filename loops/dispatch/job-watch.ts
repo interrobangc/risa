@@ -46,7 +46,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config.mjs";
 import { machineName } from "../home.mjs";
-import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "../job.mjs";
+import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
 import {
   RESULT_PREFIX,
   live,
@@ -280,7 +280,7 @@ const projectOf = (main: string, env: Record<string, string | undefined>) => {
  */
 const backlogLive = (main: string) => {
   try {
-    const mod: typeof import("../coordinator-live.mjs") = require("../coordinator-live.mjs");
+    const mod: typeof import("../sessions/coordinator-live.mjs") = require("../sessions/coordinator-live.mjs");
     return mod.backlogLiveIn(join(main, ".loops", ".sessions"));
   } catch {
     return false;

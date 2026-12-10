@@ -4,7 +4,7 @@
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date); the two must give the same. Nothing sync runs is a stub: the bash library and the
 // unsynced-merge script, the plan-files module (backlog/plan-sync.mjs, on a temp bare store), the
-// changelog rebuild (sync-changelog.mjs), what dev brought (landing/dev-brought.ts) and the types relink
+// changelog rebuild (landing/sync-changelog.mjs), what dev brought (landing/dev-brought.ts) and the types relink
 // (types-link.mjs) run as they are; only the notice board is silenced. Each case checks what it
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
@@ -26,9 +26,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { ROOT, copyBacklog, reachable, underDir } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -66,7 +66,7 @@ exec ${JSON.stringify(NODE)} "$@"
 `;
 
 /**
- * The tool in DIR: loops/ (prd.sh, lib.sh, unsynced.sh and what sync runs), backlog's plan files
+ * The tool in DIR: loops/ (prd.sh, lib.sh, landing/unsynced.sh and what sync runs), backlog's plan files
  * module, the ci/ modules the check plan imports, bin/risa.
  */
 function installTool(/** @type {string} */ dir) {
@@ -76,10 +76,10 @@ function installTool(/** @type {string} */ dir) {
       "loops/config.mjs",
       "loops/host.mjs",
       "loops/landing/dev-brought.ts",
-      "loops/sync-changelog.mjs",
+      "loops/landing/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
-    extra: ["prd.sh", "lib.sh", "unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).

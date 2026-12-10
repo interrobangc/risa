@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PLAN_KINDS } from "../backlog/plan-home.mjs";
 import { reformat } from "../backlog/plan-copy.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });

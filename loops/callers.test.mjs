@@ -114,8 +114,9 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
     for (const m of text.matchAll(new RegExp(String.raw`\/prd\.sh["']?\)?[ \t]+${WORD}`, "g")))
       words.add(m[1]);
     for (const m of text.matchAll(/"\$\{?(bin|HERE)\}?\/([^"$`\s]+)"/g)) {
-      if (!shellFolderIsOwn(text, m[1])) continue;
-      const target = join(dirname(file), m[2]);
+      const base = shellFolder(file, text, m[1]);
+      if (base === null) continue;
+      const target = join(base, m[2]);
       if (!exists(target)) out.push(`${file}: calls ${target}, which does not exist`);
     }
   } else {
@@ -147,12 +148,19 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
   return [...new Set(out)];
 }
 
-/** Whether a shell script binds VAR to its own folder. @param {string} text @param {string} name */
-const shellFolderIsOwn = (text, name) =>
-  new RegExp(
-    String.raw`^\s*(?:local\s+)?${name}=\$\((?:cd "\$\()?dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"`,
+/**
+ * The folder (from the repo root) a shell script FILE binds NAME to: its own for `dirname "$0"`,
+ * its parent for `dirname "$0")/..`; else null.
+ * @param {string} file @param {string} text @param {string} name
+ */
+const shellFolder = (file, text, name) => {
+  const m = new RegExp(
+    String.raw`^\s*(?:local\s+)?${name}=\$\((?:cd "\$\()?dirname "\$(?:0|\{BASH_SOURCE\[0\]\})"(\)\/\.\.)?`,
     "m",
-  ).test(text);
+  ).exec(text);
+  if (!m) return null;
+  return m[1] ? dirname(dirname(file)) : dirname(file);
+};
 
 describe("the caller check", () => {
   it("finds no caller of a missing file or a refused command in the repo", () => {
@@ -196,6 +204,12 @@ describe("the caller check", () => {
     ]);
     expect(scanFile("loops/x.sh", 'bin=$(cd "$(dirname "$0")" && pwd)\n"$bin/gone-away.sh" now\n')).toEqual([
       "loops/x.sh: calls loops/gone-away.sh, which does not exist",
+    ]);
+    // A script in loops/sessions/ whose bin is its parent folder, loops/.
+    const parent = 'bin=$(cd "$(dirname "$0")/.." && pwd)\n';
+    expect(scanFile("loops/sessions/x.sh", `${parent}source "$bin/shared/lib.sh"\n`)).toEqual([]);
+    expect(scanFile("loops/sessions/x.sh", `${parent}"$bin/gone-away.sh" now\n`)).toEqual([
+      "loops/sessions/x.sh: calls loops/gone-away.sh, which does not exist",
     ]);
   });
 

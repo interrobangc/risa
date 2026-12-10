@@ -9,7 +9,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 describe("a found config from the PRD worktree, in a slice worktree", () => {
   let root = "";
@@ -37,7 +37,11 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
   };
   // What lib.sh (every risa command's start) leaves in RISA_CONFIG.
   const libConfig = (/** @type {string} */ cwd, env = found()) =>
-    run(cwd, ["bash", "-c", `source "${join(main, "loops/lib.sh")}" && echo "$RISA_CONFIG"`], env).out.trim();
+    run(
+      cwd,
+      ["bash", "-c", `source "${join(main, "loops/shared/lib.sh")}" && echo "$RISA_CONFIG"`],
+      env,
+    ).out.trim();
   // The config Node's loader reads there (a project test's loadConfig).
   const nodeConfig = (/** @type {string} */ cwd, env = found()) =>
     run(
@@ -78,7 +82,7 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
   });
   afterAll(() => removeTemp(root));
 
-  it("lib.sh re-finds the slice's own config; in the PRD worktree it keeps the PRD's", () => {
+  it("shared/lib.sh re-finds the slice's own config; in the PRD worktree it keeps the PRD's", () => {
     expect(libConfig(slice)).toBe(join(slice, "risa.json"));
     expect(libConfig(prd)).toBe(join(prd, "risa.json"));
   });

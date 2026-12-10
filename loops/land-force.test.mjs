@@ -1,5 +1,5 @@
-// land.sh's --force and --no-review (land.test.mjs has the rest; land-resume has --resume):
-// the throwaway repo is land-fixture.mjs's.
+// landing/land.sh's --force and --no-review (land.test.mjs has the rest; land-resume has --resume):
+// the throwaway repo is test-support/land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,11 +7,20 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { declinesSince, markLanded } from "./landing/land-skeptic.ts";
 import { recordVerdict } from "./skeptics.mjs";
-import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  landWith,
+  branch,
+  GH_CI,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 
-describe("land.sh's --force and --no-review", () => {
+describe("landing/land.sh's --force and --no-review", () => {
   const store = () => join(root, "skeptic");
   let tip;
   const record = (over = {}) =>
@@ -192,7 +201,7 @@ describe("land.sh's --force and --no-review", () => {
         const hotLand = () =>
           spawnSync(
             "bash",
-            ["loops/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
+            ["loops/landing/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
             {
               cwd: repo,
               encoding: "utf8",

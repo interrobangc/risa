@@ -5,19 +5,26 @@ import { readdirSync, realpathSync, statSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
-import { thisMachine } from "../live-backend.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
-import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
+import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
+import {
+  blockedOf,
+  inProgressOf,
+  itemsLeft,
+  itemsOf,
+  landedTopics,
+  workItemsLeft,
+} from "../landing/landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
 import { claudeName } from "../host.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
@@ -32,7 +39,7 @@ import {
   runs,
   wrappedAs,
   writeRecord,
-} from "../sessions.mjs";
+} from "../sessions/sessions.mjs";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
@@ -237,7 +244,7 @@ export function worktreesOf(main: string) {
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
+ * Finish's rule (landing/landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
  * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
  * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.

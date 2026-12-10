@@ -6,7 +6,7 @@
 // backlog.mjs asks it.
 //
 // The third home (fleet-backlog): with the switch file `<folder>/backlog-on-hub.json` in
-// the store's clone the backlog is the hub's rows (loops/hub-ops.mjs backlog.*), keyed by
+// the store's clone the backlog is the hub's rows (loops/store/hub-ops.mjs backlog.*), keyed by
 // the store's name for the project. The texts are rendered from one hub read
 // (backlog-rows.mjs toTexts); a write runs the same edit on them and sends the difference
 // at the read's rev, again on a stale answer. Never chosen by whether the hub answers: a
@@ -16,8 +16,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { inboxStore, planningStore, storeNameOf } from "../loops/config.mjs";
-import { hubCall } from "../loops/hub.mjs";
-import { hubEnv } from "../loops/live-backend.mjs";
+import { hubCall } from "../loops/store/hub.mjs";
+import { hubEnv } from "../loops/store/live-backend.mjs";
 import { HUB_VAR } from "../loops/machine.mjs";
 import { MoveRefused, confirmMove, rowsOf, snapshotOf } from "./backlog-confirm.mjs";
 import { StoreError, TRIES, backoffMs, storeFor } from "./inbox-store.mjs";

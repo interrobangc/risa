@@ -26,8 +26,8 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
-import { NO_CLAUDE_STATE } from "./test-env.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { NO_CLAUDE_STATE } from "./test-support/test-env.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -603,7 +603,7 @@ describe("the commands", () => {
       });
     expect(run({}).stdout).toBe("");
     expect(files(dir)).toEqual([]);
-    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "context.mjs") });
+    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "sessions", "context.mjs") });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("5h 5%\n");
     expect(files(dir)).toEqual(["prd-a.json"]);

@@ -21,15 +21,16 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config.mjs";
-import { lastLanding } from "../landed.mjs";
+import { lastLanding } from "../landing/landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
 import { readRunLog } from "../report.mjs";
-import { appendEvent, runLogPath } from "../run-log.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.mjs";
+import { frontDoor } from "../commands/launch.ts";
 
-/** This release's own command (loops/dispatch/lander.ts PRD_SH; not imported, which would be a cycle). */
-const PRD_SH = join(dirname(fileURLToPath(import.meta.url)), "..", "prd.sh");
+/** This release's front door (loops/commands/launch.ts). */
+const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 
 /** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
@@ -124,7 +125,7 @@ export function topicHead(
 
 /**
  * An earlier codex event (newest first in MINE) on the wave's PR and the topic branch's current
- * head: review.sh writes one `--once` per PR and head, so a second job on them writes none
+ * head: landing/review.sh writes one `--once` per PR and head, so a second job on them writes none
  * (RISA-2264). A moved branch matches none, and its finding keeps no head.
  */
 function onHead(wave: any, f: any, deps: any, mine: any[]) {
@@ -180,7 +181,7 @@ export const steps = {
   codex(_step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-codex`,
-      cmd: [PRD_SH, "review", topic, "--wait"],
+      cmd: [...FRONT, "review", topic, "--wait"],
       cwd: deps.topicDir(topic),
     });
     return { job };
@@ -188,7 +189,7 @@ export const steps = {
   land(step: any, { topic, deps }: any) {
     const job = deps.job.start({
       label: `lander-${topic}-land`,
-      cmd: [PRD_SH, "land", topic, "-m", step.subject, ...(step.noReview ? ["--no-review"] : [])],
+      cmd: [...FRONT, "land", topic, "-m", step.subject, ...(step.noReview ? ["--no-review"] : [])],
       cwd: deps.topicDir(topic),
     });
     return { job };

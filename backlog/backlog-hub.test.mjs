@@ -19,12 +19,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config.mjs";
-import { connect, migrate } from "../loops/hub-db.mjs";
-import { OPS } from "../loops/hub-ops.mjs";
-import { hubCall } from "../loops/hub.mjs";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { connect, migrate } from "../loops/store/hub-db.mjs";
+import { OPS } from "../loops/store/hub-ops.mjs";
+import { hubCall } from "../loops/store/hub.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";

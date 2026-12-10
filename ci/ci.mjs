@@ -33,7 +33,7 @@
 //       behind only docs and tooling commits; behind a dev sync, a recheck at the tier
 //       dev brought, carrying the pre-sync verdict), requests the run when there is
 //       none, and decides (gate.mjs). Exit 0 lands; else the verdict kind's code. --out writes
-//       key=value lines for land.sh; --peek reads only: no run, no blame, no filing.
+//       key=value lines for landing/land.sh; --peek reads only: no run, no blame, no filing.
 //   ci cancel <sha>
 //       cancels the commit's live runs on ci/ refs and deletes those refs (land's
 //       watcher, when the trunk moves under a landing's run): exit 0, or 5.
@@ -80,7 +80,7 @@
 //   candidate.mjs, promote.mjs, release-gate.mjs   ci candidate, promote,
 //                   release, override and release-test
 import { toolCmd } from "../loops/config.mjs";
-import { isMain } from "../loops/is-main.mjs";
+import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";
 import { blame, clearFixedNotices, trunkBranch } from "./ci-blame.mjs";

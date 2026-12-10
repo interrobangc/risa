@@ -1,5 +1,5 @@
 // The TypeScript copies of the bash library's rules (loops/arms.ts) held to the bash ones
-// (loops/lib.sh, loops/backlog-config.sh) (ddd-command-router-1-3 slice 8, RISA-1985): other
+// (loops/shared/lib.sh, loops/backlog-config.sh) (ddd-command-router-1-3 slice 8, RISA-1985): other
 // bash still calls the bash copies (land, the worktree scripts), so a fix to one side alone
 // would leave `risa tier` and land disagreeing with every other test green. For each case, in
 // a temp project holding a copy of loops/, `node loops/arms.ts parity <rule> …` must print,
@@ -18,8 +18,8 @@ import { describe, expect, it } from "vitest";
 // Imported, not run here: a change to arms.ts selects this test (vitest related).
 import "./arms.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
@@ -79,7 +79,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
     git(repo, "config", k, v);
   copyLoops(repo, {
     roots: ["loops/arms.ts", "loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["lib.sh", "backlog-config.sh"],
+    extra: ["shared/lib.sh", "backlog-config.sh"],
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
   mkdirSync(join(repo, "backlog"));
@@ -303,7 +303,7 @@ async function answers(/** @type {Case} */ c, /** @type {(f: Project) => void} *
       ...args,
     ],
     dir,
-    { ...env, PARITY_LIB: join(f.repo, "loops/lib.sh") },
+    { ...env, PARITY_LIB: join(f.repo, "loops/shared/lib.sh") },
     join(f.root, "sh.log"),
   );
   rmSync(f.root, { recursive: true, force: true });
@@ -340,7 +340,7 @@ describe("the TypeScript copies of the bash library's rules", () => {
     );
     const rule = '?.flags?.includes("standing") ? 0 : 1)';
     const { ts, sh } = await answers(c, (f) => {
-      const lib = join(f.repo, "loops/lib.sh");
+      const lib = join(f.repo, "loops/shared/lib.sh");
       const text = readFileSync(lib, "utf8");
       expect(text).toContain(rule);
       writeFileSync(lib, text.replace(rule, '?.flags?.includes("standing") ? 1 : 0)'));

@@ -26,10 +26,10 @@ import {
   runsPrdCommand,
 } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch-pick.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import "../config-fixture.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import "../test-support/config-fixture.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 /** The main backlog session's pool: the starfleet admirals (flavor.mjs). */
 const ADMIRALS = namesOf("backlog");
@@ -501,8 +501,8 @@ describe("the tick", () => {
     mkdirSync(join(main, "loops"), { recursive: true });
     mkdirSync(join(main, "backlog"), { recursive: true });
     copyLoops(main);
-    writeFileSync(scripts("open-session.sh"), OPEN_SH);
-    writeFileSync(scripts("rotate.sh"), ROTATE_SH);
+    writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+    writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(root, "load"), "1 1 1");
@@ -711,14 +711,14 @@ describe("the tick", () => {
       liveBacklog();
       askAndAnswer();
       writeFileSync(
-        scripts("open-session.sh"),
+        scripts("sessions/open-session.sh"),
         `#!/usr/bin/env bash\n[[ "$*" != *rotate-into* ]] || { echo "no tab" >&2; exit 1; }\n`,
       );
       try {
         tick();
         tick();
       } finally {
-        writeFileSync(scripts("open-session.sh"), OPEN_SH);
+        writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
       }
       const reports = listAsks(asksDir).filter((a) => a.kind === "report");
       expect(reports).toHaveLength(1);

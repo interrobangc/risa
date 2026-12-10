@@ -81,7 +81,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "./slice-fields.mjs";
 import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
 

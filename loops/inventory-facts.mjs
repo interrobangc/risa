@@ -20,9 +20,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.mjs";
-import { listRecords } from "./land-journal.mjs";
+import { listRecords } from "./landing/land-journal.mjs";
 import { branchKinds, sharedNames, toolCmd } from "./config.mjs";
 import { fact, runHook } from "./hooks.mjs";
 
@@ -337,7 +337,7 @@ export function collectFacts({ main, env = process.env, now = Date.now() }) {
       /* a record being written */
     }
 
-  // Landings cut off midway (land-journal.mjs): one record each.
+  // Landings cut off midway (landing/land-journal.mjs): one record each.
   const landings = listRecords(env.RISA_LANDING_DIR || join(loops, ".landing")).map((r) => ({
     branch: String(r.branch ?? ""),
     path: String(r.path ?? ""),

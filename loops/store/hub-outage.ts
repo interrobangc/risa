@@ -19,9 +19,9 @@
 // Nothing reads this state to decide what to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HubDown } from "../hub-db.mjs";
-import { hubCall } from "../hub.mjs";
-import { cacheDir, hubEnv } from "../live-backend.mjs";
+import { HubDown } from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
+import { cacheDir, hubEnv } from "./live-backend.mjs";
 
 /** The state file and the marks folder, in the cache folder. */
 export const OUTAGE_FILE = "hub-outage.json";
@@ -71,7 +71,7 @@ function readState(env: NodeJS.ProcessEnv): {
 }
 
 /** Write the state whole: a temp file renamed over it. */
-function writeState(env, state) {
+function writeState(env: NodeJS.ProcessEnv, state: ReturnType<typeof readState>) {
   const file = outageFile(env);
   mkdirSync(cacheDir(env), { recursive: true });
   const tmp = `${file}.${process.pid}-${Math.random().toString(36).slice(2)}`;
@@ -89,17 +89,17 @@ function writeState(env, state) {
 }
 
 /** How long ago STATE's last check was, in ms (no check: Infinity). */
-const ageOf = (state, now) => {
+const ageOf = (state: ReturnType<typeof readState>, now: number) => {
   const t = state.lastCheck ? Date.parse(state.lastCheck) : NaN;
   return Number.isNaN(t) ? Infinity : now - t;
 };
 
 /** The default probe: one read-only hub call, made directly, with the probe's limit. */
-const defaultProbe = (env) => () =>
+const defaultProbe = (env: NodeJS.ProcessEnv) => () =>
   hubCall("claims.list", { project: PROBE_PROJECT }, { env: hubEnv(env), timeoutMs: PROBE_TIMEOUT_MS });
 
 /** Whether E is a failure to reach the hub. */
-const isDown = (e) => e instanceof HubDown || (e as any)?.name === "HubDown";
+const isDown = (e: unknown) => e instanceof HubDown || (e as any)?.name === "HubDown";
 
 /** Probe the hub at most once per SPACING_MS and record the result. */
 export function check({
@@ -144,7 +144,7 @@ export function check({
 }
 
 /** The shown outage, { text, since }, or null. */
-function shown(env, now) {
+function shown(env: NodeJS.ProcessEnv, now: number) {
   if (!hubConfigured(env)) return null;
   const state = readState(env);
   if (state.failures < RAISE_AT || !state.since) return null;

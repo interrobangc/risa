@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pick } from "./dispatch-pick.mjs";
 import { listNotices } from "../notices.mjs";
-import { testTempDir, runGroup } from "../test-temp.mjs";
+import { testTempDir, runGroup } from "../test-support/test-temp.mjs";
 import { TAB_PROBE_EVERY_MS, passOverFixes, tabHold } from "./tick-steps.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;

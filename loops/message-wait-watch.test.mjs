@@ -11,11 +11,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
-const CONTEXT = join(HERE, "context.mjs");
+const CONTEXT = join(HERE, "sessions", "context.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 
 const from = { project: "harbor", machine: "test-machine", session: null };

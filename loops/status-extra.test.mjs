@@ -16,11 +16,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAsk, settleAsk } from "./asks.mjs";
 import { LABEL, plist } from "./dispatch/autostart.ts";
 import { codeHash, codeTarget } from "./dispatch.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { createRequest } from "./sessions/session-requests.ts";
-import { processOf } from "./sessions.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { processOf } from "./sessions/sessions.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import {
   againstUsual,
   boundedParts,
@@ -868,7 +868,7 @@ describe("status --short (RISA-1322)", () => {
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
     const line = SHORT_PARTS.watchdog(env);
     expect(line).toMatch(
-      /^watchdog: .*another release's watchdog \(\/old\/risa\/loops\/prd\.sh\).* autostart install\n$/,
+      /^watchdog: .*another release's watchdog \(\/old\/risa\/bin\/risa\).* autostart install\n$/,
     );
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });

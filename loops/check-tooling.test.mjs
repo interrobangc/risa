@@ -17,9 +17,9 @@ import {
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
-const LIMITS = new URL("./test-limits.mjs", import.meta.url).href;
+const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
 
 // Logs "<first|rerun> <testTimeout> <hookTimeout>"; a.test.mjs fails the first run.
 const STUB = `#!/usr/bin/env node
@@ -248,9 +248,9 @@ const TESTS = [
   { file: "loops/exports.test.mjs", text: `import { BUDGETS } from "./docs-budget.mjs";` },
   { file: "loops/budget-cli.test.mjs", text: `import { check } from "./docs-budget.mjs";` },
   { file: "loops/drain.test.mjs", text: `import { drain } from "./drain.mjs";` },
-  { file: "loops/is-main-guards.test.mjs", text: `// every module's main guard` },
+  { file: "loops/shared/is-main-guards.test.mjs", text: `// every module's main guard` },
 ];
-const GUARDS = [{ test: "loops/is-main-guards.test.mjs", reads: /^loops\/[^/]+(?<!\.test)\.mjs$/ }];
+const GUARDS = [{ test: "loops/shared/is-main-guards.test.mjs", reads: /^loops\/[^/]+(?<!\.test)\.mjs$/ }];
 const hunksOf = (before, after) => {
   const dir = realpathSync(tempDir("check-tooling-hunks-"));
   try {
@@ -353,7 +353,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     const r = diffTests(["loops/docs-budget.mjs", "loops/docs/hub.md"], TESTS, { guards: GUARDS });
     expect(r).toEqual({
       mode: "narrow",
-      tests: ["loops/budget-cli.test.mjs", "loops/exports.test.mjs", "loops/is-main-guards.test.mjs"],
+      tests: ["loops/budget-cli.test.mjs", "loops/exports.test.mjs", "loops/shared/is-main-guards.test.mjs"],
     });
   });
 
@@ -380,8 +380,8 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       { file: "loops/context-map.mjs", text: `export const MAP_PATH = "docs/context-map.json";` },
     ];
     expect(diffTests(["loops/lint-rules.mjs"], tests, { guards: GUARDS, cap: 2 }).tests).toEqual([
-      "loops/is-main-guards.test.mjs",
       "loops/lint-rules.test.mjs",
+      "loops/shared/is-main-guards.test.mjs",
     ]);
     // test-purge-2's slice 1: a module's map entry beside the lint change ran every test.
     // RISA-2444: the context map is docs, pulling in no tests (the static step's context check reads it).
@@ -391,7 +391,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
         modules,
         cap: 2,
       }).tests,
-    ).toEqual(["loops/is-main-guards.test.mjs", "loops/lint-rules.test.mjs"]);
+    ).toEqual(["loops/lint-rules.test.mjs", "loops/shared/is-main-guards.test.mjs"]);
     expect(diffTests(["docs/context-map.json"], tests, { guards: GUARDS, modules })).toEqual({
       mode: "narrow",
       tests: [],
@@ -472,6 +472,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
+      mkdirSync(join(dir, "loops/shared"));
       writeFileSync(join(dir, "loops/prd.sh"), PRD());
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n");
       for (const t of TESTS) writeFileSync(join(dir, t.file), t.text);
@@ -539,7 +540,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     ].join("\n");
   const RUNS = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
   // RUNS and the main-guard test a changed .ts file under loops/ now picks (check-plan's GUARD_TESTS).
-  const GUARDED = ["loops/is-main-guards.test.mjs", ...RUNS];
+  const GUARDED = [...RUNS.slice(0, 2), "loops/shared/is-main-guards.test.mjs", ...RUNS.slice(2)];
   /** A repo committing BEFORE (path to text) then AFTER over it: repoDiffTests against the first commit. */
   const repoDiff = (before, after) => {
     const dir = realpathSync(tempDir("check-tooling-usage-"));
@@ -571,7 +572,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       repoDiff({ "loops/prd.sh": PRD(), "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) }),
     ).toEqual({
       mode: "narrow",
-      tests: ["loops/db-reader.test.mjs", "loops/is-main-guards.test.mjs", "loops/prd-help.test.mjs"],
+      tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs", "loops/shared/is-main-guards.test.mjs"],
     });
   });
 
@@ -619,11 +620,11 @@ describe("the slice check's direct importers past its cap (RISA-2416)", () => {
     { file: "loops/help.test.mjs", text: 'import { USAGE } from "./usage.ts";\n' },
     ...["a", "b", "c"].map((n) => ({
       file: `loops/${n}.test.mjs`,
-      text: 'import { tempDir } from "./test-temp.mjs";\n',
+      text: 'import { tempDir } from "./test-support/test-temp.mjs";\n',
     })),
     { file: "loops/other.test.mjs", text: 'import { o } from "./other.mjs";\n' },
   ];
-  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-temp.mjs"];
+  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-support/test-temp.mjs"];
 
   it("keeps a subfolder test of a module under the cap when the sum passes it, dropping only a widely imported one's", () => {
     expect(diffTests(["loops/hub-ops.mjs"], TESTS, { guards: [] }).tests).toContain(
@@ -641,8 +642,8 @@ describe("the slice check's direct importers past its cap (RISA-2416)", () => {
   });
 });
 
-// RISA-1802: a slice whose Check field names its files ran, for one loops/land.sh
-// change, its Check file and the 34 tests running land.sh: 6 to 8 minutes of unit step
+// RISA-1802: a slice whose Check field names its files ran, for one loops/landing/land.sh
+// change, its Check file and the 34 tests running landing/land.sh: 6 to 8 minutes of unit step
 // against the quick check's 6-minute cutoff. Past the script cap those wait for CI.
 describe("capScriptTests: a slice quick check's script tests under its cap (RISA-1802)", () => {
   const LAND = [

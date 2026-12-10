@@ -42,7 +42,7 @@
 //       the role changes (store/db-rotate.ts); --wait (default 120) bounds the wait for the
 //       machines, --without leaves a retired one out.
 //   node db-cli.ts state [--json]   the machines' facts (hub facts.list) as the fleet's
-//       machines, sessions, accounts, shared logins and problems (state-view.mjs), as text
+//       machines, sessions, accounts, shared logins and problems (fleet/state-view.ts), as text
 //       or JSON; the text ends with a `watchdog:` line when this machine's autostart job
 //       runs another release's watchdog (RISA-1436). A hub down: status's lines, exit 1; a
 //       hub without the facts table: a line naming `risa db migrate`, exit 1.
@@ -68,12 +68,12 @@ import {
   migrationFiles,
   redact,
   schemaOf,
-} from "../hub-db.mjs";
-import { hubCall } from "../hub.mjs";
-import { isMain } from "../is-main.mjs";
-import { MARKER_FILE, parseMarker, thisMachine } from "../live-backend.mjs";
+} from "./hub-db.mjs";
+import { hubCall } from "./hub.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
 import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
-import { renderState, stateView } from "../state-view.mjs";
+import { renderState, stateView } from "../fleet/state-view.ts";
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";
@@ -196,7 +196,7 @@ function hubUrl(
 /** The migration numbers the hub records. */
 async function appliedOf(db: Awaited<ReturnType<typeof connect>>): Promise<Set<number>> {
   if (!(await schemaOf(db))) return new Set();
-  return new Set((await db.query("select n from schema_migrations")).map((r) => Number(r.n)));
+  return new Set((await db.query("select n from schema_migrations")).map((r: { n: unknown }) => Number(r.n)));
 }
 
 /** The line while the reader's role is missing or can't use its schema. */
@@ -436,7 +436,7 @@ export async function dbMain(
   try {
     if (verb === "status") {
       const done = await appliedOf(db);
-      const pending = migrationFiles().filter((f) => !done.has(f.n));
+      const pending = migrationFiles().filter((f: { n: number }) => !done.has(f.n));
       out(`hub: ${shown}`);
       out("reachable: yes");
       for (const l of hubLines) out(l);

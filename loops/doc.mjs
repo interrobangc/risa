@@ -24,7 +24,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { ConfigError, loadConfig, toolCommands } from "./config.mjs";
 
 /** The core's generic role docs. */

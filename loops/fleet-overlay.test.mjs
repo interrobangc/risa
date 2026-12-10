@@ -16,7 +16,7 @@ import {
   scripts,
   setRows,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };

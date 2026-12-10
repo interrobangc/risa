@@ -11,10 +11,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, renderClaims } from "../fleet-claims.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
-import { MARKER_FILE, markerText, parseMarker } from "../live-backend.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-11-30T09:00:00.000Z";
 const NOW = Date.parse(T0);

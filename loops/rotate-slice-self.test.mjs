@@ -3,7 +3,7 @@
 // headless one stops it (headless.mjs stop) and starts a fresh one through
 // sessions/slice-session.ts start --continue, the brief first; any other slice shell is
 // refused as before; a fresh start that fails leaves its refusal. Against
-// rotate-fixture.mjs's throwaway repo, with a stub prompt.sh and a stub claude
+// test-support/rotate-fixture.mjs's throwaway repo, with a stub prompt.sh and a stub claude
 // that answers `--bg` (a sleeping node process of its own as the session),
 // `agents --json` and `stop` (which ends the row's process), logging each call.
 import { spawn, spawnSync } from "node:child_process";
@@ -21,8 +21,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import {
   env,
   git,
@@ -34,7 +34,7 @@ import {
   sessions,
   until,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -236,7 +236,10 @@ describe("rotate --self from a headless slice", () => {
   it("a fresh start that fails leaves its refusal for the caller and keeps the brief", () => {
     const old = oldSession();
     const brief = briefFile();
-    const r = run("rotate-into.sh", [NAME, String(old), "--brief", brief], { ...slEnv, STUB_BG_FAIL: "1" });
+    const r = run("sessions/rotate-into.sh", [NAME, String(old), "--brief", brief], {
+      ...slEnv,
+      STUB_BG_FAIL: "1",
+    });
     expect(r.status).toBe(1);
     expect(calls().some((c) => c[0] === "stop" && c[1] === BG)).toBe(true);
     const refusal = readFileSync(join(sessions, `${NAME}.refused`), "utf8");
@@ -313,7 +316,7 @@ describe("rotate --self from a headless slice", () => {
       return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
     };
     const into = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra) =>
-      runGroup("bash", [scripts("rotate-into.sh"), ...args], {
+      runGroup("bash", [scripts("sessions/rotate-into.sh"), ...args], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, ...slEnv, ...extra },

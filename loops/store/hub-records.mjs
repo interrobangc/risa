@@ -1,5 +1,5 @@
 // The fleet's records on the hub (fleet-state-2-2): digests and machine records, each a
-// whole JSON document replaced on each write, in the hub's `records` table (loops/hub-ops.mjs
+// whole JSON document replaced on each write, in the hub's `records` table (loops/store/hub-ops.mjs
 // records.put, records.list, records.delete).
 //
 // putRecord, listRecords and dropRecord ask live-backend.mjs liveBackend(store, MARKERKIND)
@@ -21,8 +21,8 @@
 // when one is configured (RISA_HUB_URL, else the machine's hub.url), so the console, which
 // reads the hub only, sees it. Best effort: a hub that can't serve is viaHub's one line
 // and { mirrored: false }; any other failure is thrown for the caller's line.
-import { HubDown } from "../hub-db.mjs";
-import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "../live-backend.mjs";
+import { HubDown } from "./hub-db.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, liveBackend, viaHub } from "./live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
 
 /** How long a list is remembered in memory. */

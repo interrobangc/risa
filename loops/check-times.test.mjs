@@ -11,7 +11,7 @@ import {
   signalRun,
   summarize,
 } from "./check-times.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const line = (start, branch, mode, secs, exit, run = "", all = "") =>
   [start, "wt", branch, mode, "why", secs, "10.0", "12.0", exit, run, all].join("\t");

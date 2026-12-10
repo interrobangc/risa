@@ -21,8 +21,8 @@ import { loadConfig } from "./config.mjs";
 import { projectFolder } from "./host.mjs";
 import { ceilings, docMeasures, tierMeasures } from "./cost/ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./cost/hub-cost.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";

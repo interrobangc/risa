@@ -1,0 +1,104 @@
+// machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
+// relinks `risa` under running work. Busy is a live check lease holder (`lease.sh
+// holders check`, in each machine repo) or a running landing (a `land.sh` process, by
+// `pgrep -f`): a landing holds a check lease only around its checks, so its process
+// counts on its own. A test fixture running `land.sh` matches too, which only puts a
+// move off. `risa install` asks it right before its relink (install.mjs), and so does
+// the machine move. Both readers are injectable; a reader that fails counts as idle,
+// never as a reason to wait forever.
+import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { machineRepos } from "./link-check.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** The highest numbered check slot folder under ROOT, or 0. */
+const topSlot = (/** @type {string} */ root) => {
+  try {
+    return Math.max(
+      0,
+      ...readdirSync(join(root, "check"))
+        .filter((n) => /^\d+$/.test(n))
+        .map(Number),
+    );
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * `lease.sh holders check`'s output for each lease root: RISA_LEASE_ROOT when set, else
+ * each machine repo's (link-check.mjs machineRepos: a repo's leases live in its main
+ * checkout's .loops/.lease); "" for a root it can't read. With RISA_LEASE_ROOT set,
+ * lease.sh counts no load-free slots (its test mode), so it would list only the shared
+ * and short ones and miss a check in slot 4 or 5 (RISA-1873): RISA_CHECK_SLOTS is raised
+ * to the highest slot folder there, so every slot that exists is listed.
+ * @param {Record<string, string | undefined>} env
+ */
+const leaseHolders = (env) => {
+  let roots = env.RISA_LEASE_ROOT ? [env.RISA_LEASE_ROOT] : [];
+  if (!roots.length) roots = [...new Set(machineRepos(env))].map((repo) => join(repo, ".loops", ".lease"));
+  return roots
+    .map((root) => {
+      const r = spawnSync("bash", [join(HERE, "..", "lease.sh"), "holders", "check"], {
+        env: /** @type {NodeJS.ProcessEnv} */ ({
+          ...env,
+          RISA_LEASE_ROOT: root,
+          RISA_CHECK_SLOTS: String(Math.max(topSlot(root), Number(env.RISA_CHECK_SLOTS) || 2)),
+        }),
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 10_000,
+      });
+      return r.status === 0 ? (r.stdout ?? "") : "";
+    })
+    .join("\n");
+};
+
+/** The `land.sh` processes other than this one, one `pid command` line each. */
+const landProcs = () => {
+  const r = spawnSync("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 10_000,
+  });
+  if (r.status !== 0) return [];
+  return (r.stdout ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid);
+};
+
+/**
+ * Null when the machine is idle, else why it is busy: `a check runs: <holder>` for the
+ * first live holder HOLDERS lists (its `lease N:` or old path lines; a stale one is
+ * left out: the next taker takes it over), else `a landing runs: <process>` for the
+ * first process PROCS names.
+ * @param {{ env?: Record<string, string | undefined>,
+ *   holders?: (env: Record<string, string | undefined>) => string,
+ *   procs?: (env: Record<string, string | undefined>) => string[] }} [opts]
+ * @returns {string | null}
+ */
+export function machineBusy({ env = process.env, holders = leaseHolders, procs = landProcs } = {}) {
+  let text;
+  try {
+    text = holders(env) ?? "";
+  } catch {
+    text = "";
+  }
+  const held = text
+    .split("\n")
+    .map((l) => /^\s+((?:lease \d+|old path)[^:]*):\s*(.*)$/.exec(l))
+    .find((m) => m && !/^stale\b/.test(m[2]));
+  if (held) return `a check runs: ${held[2].trim()}`;
+  /** @type {string[]} */
+  let landings;
+  try {
+    landings = procs(env) ?? [];
+  } catch {
+    landings = [];
+  }
+  return landings.length ? `a landing runs: ${landings[0]}` : null;
+}

@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Codex's review of a branch's open PR into dev: the verdict on its current
+# head (landing/codex-review.mjs) and the open findings. A clean verdict carries over
+# a dev merge that leaves the PR's diff alone (the three rules there), and
+# commits after it that change only Markdown (lib.sh's docs_re, as land.sh),
+# even while Codex reviews the new head, so a sync needs no new wait; --again
+# asks for a review of the head and waits for that one, and --wait on a stale
+# verdict that doesn't carry asks once per head by itself (Codex reviews a PR's
+# first push by itself, a later push only when asked).
+#
+#   review.sh <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>]… [--resolve <threadId>]…
+#
+#   (no option)        print the verdict and the findings (priority, file:line,
+#                      title, thread link and id)
+#   --json             print the verdict as JSON instead
+#   --again            comment "@codex review" on the PR first (Codex reviews
+#                      a later push only when asked); with
+#                      --wait, it first waits (up to 5 min, REVIEW_TAKE_UP
+#                      seconds) for Codex to take it up, and exits 75 if it never does
+#   --reply <id> <text>  reply on a thread first (before any --resolve, so
+#                      --reply X "why" --resolve X answers and closes it in one
+#                      call); repeatable
+#   --resolve <id>     resolve a thread first: a fixed finding (Codex leaves its
+#                      threads open, outdated) or a declined one (reply on the
+#                      thread with the reason first); repeatable
+#   --wait [min]       poll every 60 s (RISA_REVIEW_POLL) until Codex has
+#                      answered on the head (clean, carried or not, or findings), for up to min
+#                      minutes (default 20); a waiting verdict keeps it waiting,
+#                      a stale one (not carried) first asks again once per head, as
+#                      --again (exit 75 if Codex never takes it up), and out of
+#                      credits ends it at once (no review is coming). Run it in
+#                      the background.
+#
+# With --json, stdout carries only the verdict; progress lines go to stderr.
+# A topic means prd/<topic>; prd/, hotfix/ and other branches are taken as given.
+# Each answer on a head goes to the run log once (landing/run-log.mjs), for prd metrics.
+# Out of credits files the user one report per outage, and a real review after
+# it one more (landing/codex-credits.ts: the mark in .loops/.codex-credits.json).
+# Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
+# answered with its usage-limit comment), 75 when --wait times out, 3 for
+# too long to read whole (landing/codex-review.mjs's too-long: never clean) or
+# anything else (no open PR, gh failing, a bad argument).
+set -euo pipefail
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/../shared/lib.sh"
+use_node || true
+
+fail() { echo "$*" >&2; exit 3; }
+# say LINE… → a progress line: stdout, or stderr with --json (stdout is the verdict).
+say() { if ((json)); then echo "$*" >&2; else echo "$*"; fi; }
+
+what="" json=0 wait="" again=0 resolve=() reply=()
+while (($#)); do
+  case $1 in
+    --json) json=1 ;;
+    --again) again=1 ;;
+    --reply)
+      [[ -n ${2:-} && $2 != -* ]] || fail "--reply needs a thread id and a text"
+      [[ -n ${3:-} && $3 != -* ]] || fail "--reply $2 needs a text (not starting with -)"
+      reply+=("$2" "$3")
+      shift 2
+      ;;
+    --resolve) [[ -n ${2:-} && $2 != -* ]] || fail "--resolve needs a thread id"; resolve+=("$2"); shift ;;
+    --wait)
+      wait=20
+      if [[ ${2:-} =~ ^[0-9]+$ ]]; then wait=$2; shift; fi
+      ((wait > 0)) || fail "--wait takes whole minutes over 0"
+      ;;
+    -*) fail "review: unknown option $1 (--json, --wait [min], --again, --reply <threadId> <text>, --resolve <threadId>)" ;;
+    *) [[ -z $what ]] || fail "review: one branch or topic"; what=$1 ;;
+  esac
+  shift
+done
+[[ -n $what ]] || what=$(topic_of "$(here_name)")
+[[ -n $what ]] || fail "which branch? (${prd_cmd} review <topic|branch>)"
+branch=$(pr_branch "$what")
+
+number=$(pr_for "$branch") || fail "gh couldn't list $branch's PRs (gh auth status?)"
+[[ -n $number ]] || fail "no open PR from $branch into $trunk (${prd_cmd} pr ${branch#"$prd_prefix"})"
+
+# Replies first: a declined finding gets its reason before its thread closes.
+for ((i = 0; i < ${#reply[@]}; i += 2)); do
+  id=${reply[i]}
+  # shellcheck disable=SC2016
+  host_cli gh api graphql -f id="$id" -f body="${reply[i + 1]}" \
+    -f query='mutation($id: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $id, body: $body }) { comment { id } } }' \
+    >/dev/null || fail "couldn't reply on thread $id"
+  say "replied $id"
+done
+for id in ${resolve[@]+"${resolve[@]}"}; do
+  # shellcheck disable=SC2016
+  out=$(host_cli gh api graphql -f id="$id" -f query='mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id isResolved } } }' \
+    -q '.data.resolveReviewThread.thread | "resolved \(.id)"') || fail "couldn't resolve thread $id"
+  say "$out"
+done
+# field NAME → a field of the verdict's JSON ($v), or nothing.
+field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
+
+# codex_verdict [--line|--text] → the verdict on the PR's state (stdin). A clean one
+# carries over dev merges and docs-only commits (docs_re), unless --again asked
+# for a review of this head.
+codex_verdict() {
+  if ((again)); then node "$(dirname "$0")/codex-review.mjs" "$@"; return; fi
+  node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
+}
+
+# verdict → sets raw (the PR's state), v (the verdict's JSON) and state.
+verdict() {
+  raw=$(pr_state "$number") || fail "gh couldn't read PR #$number"
+  v=$(codex_verdict <<< "$raw")
+  state=$(field state)
+}
+
+# ask_again → comment "@codex review" on the PR.
+ask_again() {
+  host_cli gh pr comment -R "$(gh_repo)" "$number" --body "@codex review" >/dev/null || fail "couldn't comment on PR #$number"
+}
+take_up=${REVIEW_TAKE_UP:-300}
+
+if ((again)); then
+  [[ -n $wait ]] && { verdict; before=$(field summaryAt); }
+  ask_again
+  say "asked Codex to review PR #$number again"
+  if [[ -n $wait ]]; then
+    # Until Codex takes it up, the last verdict still stands: wait for its
+    # summary to change (it turns "running" within seconds). If it never does,
+    # the old verdict isn't an answer: time out.
+    taken=$(($(date +%s) + take_up))
+    while verdict && [[ $(field summaryAt) == "$before" ]]; do
+      if (($(date +%s) >= taken)); then
+        echo "Codex didn't take up the re-review of PR #$number within ${take_up}s (its summary never changed)" >&2
+        exit 75
+      fi
+      sleep 10
+    done
+  fi
+fi
+
+verdict
+if [[ -n $wait ]]; then
+  poll=${RISA_REVIEW_POLL:-60}
+  deadline=$(($(date +%s) + wait * 60))
+  # The head asked about (--again's, or the wait's own ask).
+  asked=""
+  ((!again)) || asked=$(field headSha)
+  while [[ $state == waiting || $state == stale ]]; do
+    # Codex reviews a PR's first push by itself, but a later one only when
+    # asked (RISA-1766): a stale verdict that doesn't carry (no review under
+    # way, so not waiting) asks again once per head, as --again does, and waits
+    # for that review; a push during the wait asks once more for the new head.
+    # A waiting one waits as it is.
+    if [[ $state == stale && $(field headSha) != "$asked" ]]; then
+      before=$(field summaryAt)
+      ask_again
+      asked=$(field headSha)
+      taken=$(($(date +%s) + take_up))
+      say "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #$number again"
+    elif [[ $state == stale && -n ${taken:-} ]] && [[ $(field summaryAt) == "$before" ]] && (($(date +%s) >= taken)); then
+      echo "Codex didn't take up the re-review of PR #$number within ${take_up}s (its summary never changed)" >&2
+      exit 75
+    fi
+    if (($(date +%s) + poll > deadline)); then
+      codex_verdict --line <<< "$raw" >&2
+      echo "no review of the head within $wait min$([[ $state == stale ]] && echo " (stale though asked again)")" >&2
+      exit 75
+    fi
+    sleep "$poll"
+    verdict
+  done
+fi
+
+# The run log (landing/run-log.mjs): Codex's answer on this head, once per PR and head
+# however often it's polled (an out-of-credits answer apart). Never fails.
+case $state in
+  clean | findings | out-of-credits)
+    answer=review
+    [[ $state != out-of-credits ]] || answer=out-of-credits
+    nfind=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(String((v.findings ?? []).length))' <<< "$v" 2>/dev/null || echo 0)
+    run_log --once pr,head,answer codex "pr:=$number" "head=$(field headSha)" "branch=$branch" "answer=$answer" \
+      "state=$state" "findings:=${nfind:-0}" "carried=$(field carriedFrom)"
+    # The user hears once per outage (landing/codex-credits.ts): out of credits sets
+    # the machine's mark, a real review clears it. Never fails the review.
+    node "$(dirname "$0")/codex-credits.ts" --mark "$loops/.codex-credits.json" \
+      --asks "${RISA_ASKS_DIR:-$loops/.asks}" --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+      --cmd "$prd_cmd" --branch "$branch" --pr "$number" <<< "$v" || true
+    ;;
+esac
+
+if ((json)); then
+  echo "$v"
+else
+  echo "PR #$number $(field url)"
+  codex_verdict --text <<< "$raw"
+fi
+case $state in clean) exit 0 ;; findings) exit 1 ;; out-of-credits) exit 4 ;; too-long) exit 3 ;; *) exit 2 ;; esac

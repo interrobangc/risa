@@ -1,16 +1,16 @@
-// land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
+// landing/land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
 // (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
-// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
+// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On test-support/land-fixture.mjs's throwaway repo with the queue on a file, as
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
+import { root, repo, config, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 vi.setConfig({
@@ -64,7 +64,7 @@ const env = () => ({
 const land = () =>
   runGroup(
     "bash",
-    ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"],
+    ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"],
     {
       cwd: repo,
       encoding: "utf8",
@@ -90,14 +90,14 @@ const prdBranch = () => {
 };
 /** Writes the worktree's check record (`check`'s file, lib.sh's checked_file) as LINE. */
 const record = (line) => {
-  const file = run("bash", ["-c", 'source loops/lib.sh && checked_file "$1"', "_", wt()], {
+  const file = run("bash", ["-c", 'source loops/shared/lib.sh && checked_file "$1"', "_", wt()], {
     cwd: repo,
     env: env(),
   });
   writeFileSync(file, `${line}\n`);
 };
 
-const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
+const JOB = fileURLToPath(new URL("./dispatch/job.mjs", import.meta.url));
 /**
  * The project's tooling tests (the config's toolingTests) as a job in the worktree (or
  * CWD), as `risa job run` runs them (or CMD), with EXTRA in its env; then the tooling
@@ -153,7 +153,7 @@ beforeEach(() => {
   );
 });
 
-describe("land.sh's tooling gate reads a passing check record", () => {
+describe("landing/land.sh's tooling gate reads a passing check record", () => {
   it("a quick pass recorded on the tip, which holds the trunk, isn't run again", () => {
     const tip = prdBranch();
     record(`${tip} quick ${git("rev-parse", "dev")} hotfix hand-off`);
@@ -225,7 +225,7 @@ describe("land.sh's tooling gate reads a passing check record", () => {
   });
 });
 
-describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)", () => {
+describe("landing/land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)", () => {
   it("a pass on an uncommitted tree, then committed unchanged, isn't run again", () => {
     prdBranch();
     change("throwaway-more.sh");

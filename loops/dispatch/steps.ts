@@ -4,9 +4,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dismissAsk, getAsk, listAsks, markPushed, pushText, toPush } from "../asks.mjs";
-import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../captain.mjs";
-import { sessionLabel } from "../session-names.mjs";
-import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../context.mjs";
+import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
+import { sessionLabel } from "../sessions/session-names.mjs";
+import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch-pick.mjs";
 import {
@@ -20,8 +20,8 @@ import {
   stuckWatched,
   transcriptNotifiedAt,
 } from "./dispatch-stuck.ts";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
-import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "../job.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { jobsDir as jobsDirOf, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
@@ -41,13 +41,14 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { isLive, processOf, processTable, readPending, readRecords } from "../sessions.mjs";
+import { isLive, processOf, processTable, readPending, readRecords } from "../sessions/sessions.mjs";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
+import { releaseScript } from "../sessions/release-script.ts";
 import { noPushWhy, pushLineOf } from "./facts.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
@@ -200,7 +201,7 @@ export function contextStep(
       const helper = run(
         "bash",
         [
-          join(HERE, "open-session.sh"),
+          join(HERE, "sessions", "open-session.sh"),
           "--command",
           helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
           "--title",
@@ -220,15 +221,15 @@ export function contextStep(
       const bin = launchBin({ main: p.main, env });
       const r =
         a.type === "rotate"
-          ? run("bash", [join(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
+          ? run("bash", [releaseScript(bin, "rotate.sh"), a.topic, "--mid-wave", "--reason", "context"], {
               cwd: p.main,
             })
           : run(
               "bash",
               [
-                join(bin, "open-session.sh"),
+                releaseScript(bin, "open-session.sh"),
                 "--command",
-                `cd ${sh(p.main)} && ${sh(join(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
+                `cd ${sh(p.main)} && ${sh(releaseScript(bin, "rotate-into.sh"))} ${sh(a.session)} ${a.pid} --reason context${brief}` +
                   (captain ? ` --captain ${captain}` : ""),
                 "--title",
                 captain ?? a.session,
@@ -318,7 +319,7 @@ export function pushStep(
   const helper = run(
     "bash",
     [
-      join(launchBin({ main: p.main, env }), "open-session.sh"),
+      releaseScript(launchBin({ main: p.main, env }), "open-session.sh"),
       "--command",
       helperLine({ main: p.main, ...helperClaude(p.main, env), line }),
       "--title",
@@ -535,7 +536,7 @@ export function stuckStep(
       const helper = run(
         "bash",
         [
-          join(HERE, "open-session.sh"),
+          join(HERE, "sessions", "open-session.sh"),
           "--command",
           helperLine({ main: p.main, ...helperClaude(p.main, env), line: push }),
           "--title",
@@ -550,7 +551,7 @@ export function stuckStep(
       const mid = a.type === "rotate" ? ["--mid-wave"] : [];
       const r = run(
         "bash",
-        [join(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
+        [releaseScript(launchBin({ main: p.main, env }), "rotate.sh"), a.topic, ...mid, "--reason", "stuck"],
         {
           cwd: p.main,
         },
@@ -863,7 +864,7 @@ export function requestStep(
   let why = d.why;
   if (d.action === "open") {
     const bin = launchBin({ main: p.main, env });
-    const line = requestLine({ request, main: p.main, wrapper: join(bin, "session.sh"), sh });
+    const line = requestLine({ request, main: p.main, wrapper: releaseScript(bin, "session.sh"), sh });
     // Stamped first, so its session's start is told from any earlier one (session wait).
     stampRequest(p.requests, request.id, now);
     // The session's name is the opener's start target: its start check and one retry
@@ -872,7 +873,7 @@ export function requestStep(
     const r = run(
       "bash",
       [
-        join(bin, "open-session.sh"),
+        releaseScript(bin, "open-session.sh"),
         "--command",
         line,
         "--title",
@@ -989,7 +990,13 @@ export function jobStep(
   drain: string,
   { dryRun, env, out }: { dryRun: boolean; env: NodeJS.ProcessEnv; out: (l: string) => void },
 ) {
-  const args = [join(HERE, "job.mjs"), "tick", "--drain", drain, ...(dryRun ? ["--dry-run"] : [])];
+  const args = [
+    join(HERE, "dispatch", "job.mjs"),
+    "tick",
+    "--drain",
+    drain,
+    ...(dryRun ? ["--dry-run"] : []),
+  ];
   const r = run("node", args, { cwd: p.main, env });
   for (const l of r.out.split("\n")) if (l.trim()) out(`jobs: ${l}`);
   if (!r.ok)

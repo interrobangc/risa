@@ -1,4 +1,4 @@
-// A resumed ship over a release branch already on origin (release/ship.mjs, RISA-2565):
+// A resumed ship over a release branch already on origin (release/ship.ts, RISA-2565):
 // a release commit CI failed is rebuilt from a main that moved past its base, refused
 // with main unmoved, and reused once green. A throwaway repo with a bare origin; CI is
 // faked through ship's deps.
@@ -6,8 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runGroup, testTempDir } from "../loops/test-temp.mjs";
-import { ship } from "./ship.mjs";
+import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { ship } from "./ship.ts";
 
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;

@@ -10,7 +10,7 @@ import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { projectProblems } from "./project-check.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { readRules } from "./skeptics.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const tmp = realpathSync(tempDir("config-folder-"));

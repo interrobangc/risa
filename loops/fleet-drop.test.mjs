@@ -7,11 +7,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { OPS, recordsSchema } from "./hub-ops.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
+import { OPS, recordsSchema } from "./store/hub-ops.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

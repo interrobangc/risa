@@ -1,4 +1,4 @@
-// The ship's merge-back through the landing queue (release/ship.mjs, landing-queue slice 6):
+// The ship's merge-back through the landing queue (release/ship.ts, landing-queue slice 6):
 // ship() in this process against a throwaway repo with a bare origin, fake CI as
 // release/ship.test.mjs fakes it, the queue on a file (RISA_LAND_QUEUE_FILE) or, for the
 // migrate, on a PGlite hub. Nothing here pushes to the real origin or reaches the real hub.
@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/hub-db.mjs";
-import { runOp } from "../loops/hub-ops.mjs";
+import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
+import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
-import { testTempDir } from "../loops/test-temp.mjs";
-import { readHubSchema, ship } from "./ship.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
+import { readHubSchema, ship } from "./ship.ts";
 
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;

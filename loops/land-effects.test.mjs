@@ -1,7 +1,7 @@
-// land.sh's effects past the merge: the main checkout's registry marked from a
+// landing/land.sh's effects past the merge: the main checkout's registry marked from a
 // worktree, the landing notice, the main checkout's install, the run log, a hotfix
 // without --pr or --local, the PR opened when none is, and the .risa-types relink.
-// The throwaway repo is land-fixture.mjs's. The rest of land.sh's PR-path tests are
+// The throwaway repo is test-support/land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
 // in land.test.mjs; split so Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
 import {
@@ -18,13 +18,13 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { sampleFoldersConfig } from "./config-fixture.mjs";
-import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { writeRecord } from "./sessions.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { sampleFoldersConfig } from "./test-support/config-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
-// The notice board's directory, which land.sh reads from the environment.
+// The notice board's directory, which landing/land.sh reads from the environment.
 const NOTICES_DIR = "RISA_NOTICES_DIR";
 
 // RISA-1001: a topic's worktree whose config names another paths.backlog still
@@ -32,7 +32,7 @@ const NOTICES_DIR = "RISA_NOTICES_DIR";
 // the config `risa backlog` takes). The machine config lists the repo, so its
 // config is found (the current checkout's risa.json); the stub backlog answers only
 // on the main checkout's, its `prd set` logged.
-describe("land.sh and rm.sh mark the main checkout's registry from a worktree", () => {
+describe("landing/land.sh and rm.sh mark the main checkout's registry from a worktree", () => {
   const STUB = `import { appendFileSync, readFileSync } from "node:fs";
 const a = process.argv.slice(2);
 const at = JSON.parse(readFileSync(process.env.RISA_CONFIG, "utf8")).paths.backlog;
@@ -91,7 +91,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
     const r = run(
       wt,
       env,
-      "land.sh",
+      "landing/land.sh",
       "throwaway-x",
       "--local",
       "--force",
@@ -115,7 +115,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
   });
 });
 
-describe("land.sh posts a landing notice", () => {
+describe("landing/land.sh posts a landing notice", () => {
   const board = () => join(root, "notices");
   const notices = () =>
     existsSync(board())
@@ -124,7 +124,7 @@ describe("land.sh posts a landing notice", () => {
           .map((f) => JSON.parse(readFileSync(join(board(), f), "utf8")))
       : [];
   const landFor = (args, extra = {}) =>
-    spawnSync("bash", ["loops/land.sh", ...args], {
+    spawnSync("bash", ["loops/landing/land.sh", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
@@ -191,7 +191,7 @@ describe("land.sh posts a landing notice", () => {
 // checkout only when it is on dev, at the landed tip and clean of those files;
 // otherwise, or when the install fails, it posts a notice and installs nothing.
 // A stub pnpm logs where it ran.
-describe("land.sh brings the main checkout's install up to date", () => {
+describe("landing/land.sh brings the main checkout's install up to date", () => {
   const installs = () => join(root, "installs.log");
   const board = () => join(root, "notices");
   const installed = () => (existsSync(installs()) ? readFileSync(installs(), "utf8") : "");
@@ -214,7 +214,15 @@ describe("land.sh brings the main checkout's install up to date", () => {
   const landPr = (extra) =>
     spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--force", "--no-review", "--by-user"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "-m",
+        "feat(throwaway-x): t",
+        "--force",
+        "--no-review",
+        "--by-user",
+      ],
       { cwd: repo, encoding: "utf8", env: env({ PR_HEAD: git("rev-parse", "prd/throwaway-x"), ...extra }) },
     );
   beforeEach(() => {
@@ -243,7 +251,7 @@ describe("land.sh brings the main checkout's install up to date", () => {
     git("checkout", "-q", "dev");
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
+      ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
       { cwd: repo, encoding: "utf8", env: env() },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -274,7 +282,7 @@ describe("land.sh brings the main checkout's install up to date", () => {
         "bash",
         [
           "-c",
-          'source loops/lib.sh && main_install "$@" || echo "why=$install_why"',
+          'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
           "_",
           sha,
           "pnpm-lock.yaml",
@@ -306,7 +314,7 @@ describe("land.sh brings the main checkout's install up to date", () => {
   });
 });
 
-describe("land.sh's run log", () => {
+describe("landing/land.sh's run log", () => {
   const log = () => join(root, "run-log.jsonl");
   const events = () =>
     existsSync(log())
@@ -319,7 +327,7 @@ describe("land.sh's run log", () => {
     spawnSync(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t (B-1)",
@@ -379,7 +387,7 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
   const refusal = (by) => {
     const dir = join(root, "sessions");
     if (by) writeRecord(dir, "hotfix-throwaway-y", { kind: "hotfix", topic: "throwaway-y", by });
-    const r = runGroup("bash", ["loops/land.sh", "hotfix/throwaway-y", "-m", "fix(web): y"], {
+    const r = runGroup("bash", ["loops/landing/land.sh", "hotfix/throwaway-y", "-m", "fix(web): y"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, RISA_SESSIONS_DIR: dir },
@@ -407,16 +415,16 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
 // The unsynced landing: dev moved on files the branch doesn't touch. A stub
 // `pnpm` logs its steps, and the seam stops the PR path before the merge.
 
-// RISA-1517: `land --pr` with no open PR opens it through pr.sh, then lands it; a
-// pr.sh that fails leaves the old refusal. The stub gh lists no PR until its create.
-describe("land.sh opens the PR itself when none is open", () => {
+// RISA-1517: `land --pr` with no open PR opens it through landing/pr.sh, then lands it; a
+// landing/pr.sh that fails leaves the old refusal. The stub gh lists no PR until its create.
+describe("landing/land.sh opens the PR itself when none is open", () => {
   const log = () => join(root, "gh-create.log");
   const landNoPr = (extra = {}) => {
     branch({ "web/b.ts": "2" });
     return runGroup(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "--pr",
         "-m",
@@ -440,7 +448,7 @@ describe("land.sh opens the PR itself when none is open", () => {
     );
   };
 
-  it("opens one with pr.sh and goes on to land it", () => {
+  it("opens one with landing/pr.sh and goes on to land it", () => {
     const r = landNoPr();
     expect(r.status, r.stderr + r.stdout).toBe(0);
     const created = readFileSync(log(), "utf8");
@@ -452,7 +460,7 @@ describe("land.sh opens the PR itself when none is open", () => {
     expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
   });
 
-  it("dies with the no-PR message when pr.sh fails", () => {
+  it("dies with the no-PR message when landing/pr.sh fails", () => {
     const r = landNoPr({ GH_CREATE_FAIL: "1" });
     expect(r.status).not.toBe(0);
     expect(existsSync(log())).toBe(false);
@@ -498,7 +506,7 @@ describe("a move of risaVersion relinks .risa-types", () => {
     git("checkout", "-q", "dev");
     return runGroup(
       "bash",
-      ["loops/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): y"],
+      ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): y"],
       {
         cwd: repo,
         encoding: "utf8",
@@ -512,7 +520,15 @@ describe("a move of risaVersion relinks .risa-types", () => {
     branch(pin("0.8.2"));
     let r = runGroup(
       "bash",
-      ["loops/land.sh", "throwaway-x", "-m", "fix(throwaway-x): t", "--force", "--no-review", "--by-user"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "-m",
+        "fix(throwaway-x): t",
+        "--force",
+        "--no-review",
+        "--by-user",
+      ],
       { cwd: repo, encoding: "utf8", env: { ...env(), PR_HEAD: git("rev-parse", "prd/throwaway-x") } },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);

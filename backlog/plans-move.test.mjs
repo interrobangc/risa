@@ -4,9 +4,9 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.mjs";
 
 const IDENTITY = {

@@ -18,7 +18,7 @@ import {
   sliceSection,
   squeezeTables,
 } from "./slice-brief.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./slice-brief.mjs", import.meta.url).pathname;
 

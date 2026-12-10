@@ -1,12 +1,12 @@
-// land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
+// landing/land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
 // syncs; test-support/land-unsynced-fixture.mjs).
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { scaledWait } from "./test-limits.mjs";
-import { root, repo, git, commit } from "./land-fixture.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { root, repo, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   inWt,
@@ -21,7 +21,7 @@ import {
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   // landing-ci-only: where a sync fixes the drift and a CI tier runs, land syncs the
   // branch itself and the gate tests the synced tip; no local check runs.
   describe("syncing instead of refusing", () => {
@@ -81,7 +81,7 @@ describe("land.sh on an unsynced tip", () => {
     });
 
     // RISA-1765: a conflict only in CHANGELOG.md's Unreleased lines is one sync's
-    // rebuild settles (sync-changelog.mjs): land syncs over it in its turn.
+    // rebuild settles (landing/sync-changelog.mjs): land syncs over it in its turn.
     const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
     const NOTES = "one\ntwo\nthree\nfour\nfive\n";
     const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);
@@ -152,7 +152,7 @@ describe("land.sh on an unsynced tip", () => {
       let out = "";
       const child = spawn(
         "bash",
-        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
         {
           cwd: repo,
           env: {

@@ -16,27 +16,27 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
-    "loops/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/sessions.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
-    "loops/captain.mjs",
+    "loops/shared/is-main.mjs",
+    "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 const STUB = `#!/usr/bin/env node
@@ -117,7 +117,7 @@ afterAll(() => {
 const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {string[]} */ args) => {
   const sessions = join(root, `${at}-${name}.sessions`);
   rmSync(join(state, "row.json"), { force: true });
-  const r = runGroup("bash", [join(root, at, "loops/session.sh"), name, ...args, "--", "a prompt"], {
+  const r = runGroup("bash", [join(root, at, "loops/sessions/session.sh"), name, ...args, "--", "a prompt"], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_SESSIONS_DIR: sessions },

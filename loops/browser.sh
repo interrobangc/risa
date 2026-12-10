@@ -59,7 +59,7 @@
 # once (RISA-1375). The retry line says why. It first waits (up to 5 min) for the load to
 # drop below that. A pass on the retry is FLAKY: it counts as passing, and is
 # recorded in $main/.loops/.browser-flakes.log so flaky steps can be fixed.
-# Every check's result also goes to the run log (run-log.mjs, RISA_RUN_LOG)
+# Every check's result also goes to the run log (landing/run-log.mjs, RISA_RUN_LOG)
 # for the metrics command.
 #
 # Each run holds a browser lease (lease.sh), the directory $main/.loops/.lease/browser/<N>.
@@ -105,8 +105,8 @@
 # that --suite and --changed append "<check><TAB><result><TAB><retried 0|1>" to,
 # for CI's browser job).
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/shared/lib.sh"
 # shellcheck source=lease.sh
 source "$(dirname "$0")/lease.sh"
 
@@ -546,7 +546,7 @@ run_check() {
   fi
 }
 
-# log_result CHECK → the run log's line for the check just run (run-log.mjs): its
+# log_result CHECK → the run log's line for the check just run (landing/run-log.mjs): its
 # result (pass, ended, flaky, fail, timeout), seconds and whether it was retried.
 # It never fails the run.
 log_result() {

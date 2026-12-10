@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig } from "./config.mjs";
 import {
   STALE_LOCK_MS,
@@ -28,15 +28,15 @@ import {
   sweepStanding,
 } from "./cost-standing.mjs";
 import { writeLedger } from "./cost.mjs";
-import { claudeTag } from "./heartbeat.mjs";
+import { claudeTag } from "./sessions/heartbeat.mjs";
 import { projectFolder } from "./host.mjs";
 import { costKindsSchema, costRows } from "./cost/hub-cost.ts";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
-import { hubCall } from "./hub.mjs";
-import { ROOT, copyBacklog } from "./test-backlog-files.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { SESSION_SH, copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
+import { hubCall } from "./store/hub.mjs";
+import { ROOT, copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -622,13 +622,13 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
       roots: [
         ...SESSION_SH.roots,
         "loops/cost.mjs",
-        "loops/hub-ops.mjs",
-        "loops/context.mjs",
-        "loops/headless.mjs",
+        "loops/store/hub-ops.mjs",
+        "loops/sessions/context.mjs",
+        "loops/sessions/headless.mjs",
       ],
       extra: SESSION_SH.extra,
     });
-    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/hub-ops.mjs"] });
+    copyBacklog(tool, { cli: false, roots: ["loops/cost.mjs", "loops/store/hub-ops.mjs"] });
     symlinkSync(join(ROOT, "node_modules"), join(tool, "node_modules"));
     // A planner's worktree, where its job agents run (a side runs in its caller's cwd).
     const git = (/** @type {string[]} */ ...a) =>
@@ -665,7 +665,7 @@ printf '%s\\n' "$@" > "$STUB_STATE/args-$RISA_SESSION_NAME_STUB"
 
   const sessionLog = (/** @type {string} */ name) => join(tool, ".loops", ".sessions", `${name}.log`);
   const start = (/** @type {string} */ name) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), name, "--", "a prompt"], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
       env: { ...env, RISA_SESSION_NAME_STUB: name },
@@ -713,11 +713,15 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     const sideEnv = { ...env, RISA_CLAUDE_BIN: stub, STUB_TRANSCRIPT: transcript };
     delete sideEnv.RISA_RUN_LOG;
     const session = (/** @type {string} */ name, /** @type {string[]} */ flags, /** @type {object} */ more) =>
-      runGroup("bash", [join(tool, "loops/session.sh"), name, "--kind", "side", ...flags, "--", "a prompt"], {
-        cwd: worktree,
-        encoding: "utf8",
-        env: { ...sideEnv, ...more },
-      });
+      runGroup(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), name, "--kind", "side", ...flags, "--", "a prompt"],
+        {
+          cwd: worktree,
+          encoding: "utf8",
+          env: { ...sideEnv, ...more },
+        },
+      );
     expect(session("side-tab", [], { STUB_ID: "side-tab-id" }).status).toBe(0);
 
     expect(session("side-bg", ["--headless"], {}).status).toBe(1);
@@ -726,7 +730,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     const set = runGroup(
       process.execPath,
       [
-        join(tool, "loops/sessions.mjs"),
+        join(tool, "loops/sessions/sessions.mjs"),
         "set",
         "side-bg",
         "kind=side",
@@ -744,7 +748,7 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
       tool_name: "Bash",
       tool_input: { command: "ls" },
     });
-    runGroup(process.execPath, [join(tool, "loops/context.mjs"), "hook"], {
+    runGroup(process.execPath, [join(tool, "loops/sessions/context.mjs"), "hook"], {
       input,
       encoding: "utf8",
       env: bg,

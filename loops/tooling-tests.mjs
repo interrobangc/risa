@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPlan } from "./check-plan.mjs";
 import { branchKinds, loadConfig } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const git = (root, ...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
@@ -29,7 +29,7 @@ export function changedSinceBase(root) {
   const asked = branchKinds().is(branch, "slice") ? "slice" : "quick";
   const found = spawnSync(
     "bash",
-    ["-c", 'source "$1/lib.sh" && check_base "$2" "$3"', "tooling-tests", HERE, root, asked],
+    ["-c", 'source "$1/shared/lib.sh" && check_base "$2" "$3"', "tooling-tests", HERE, root, asked],
     { encoding: "utf8" },
   );
   const base = found.status === 0 ? found.stdout.trim() : "";

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bumpChangelog, bumpPackage } from "../release/ship.mjs";
+import { bumpChangelog, bumpPackage } from "../release/ship.ts";
 import {
   LAST_HEADINGS,
   headingDiff,
@@ -14,7 +14,7 @@ import {
   unpinnedDocs,
   unreleasedLines,
 } from "./docs-headings.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const tmp = realpathSync(tempDir("docs-headings-"));
 afterAll(() => removeTemp(tmp));

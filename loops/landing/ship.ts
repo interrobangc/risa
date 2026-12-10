@@ -90,8 +90,8 @@ import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "../config.mjs";
 import { startHook } from "../hooks.mjs";
-import { isMain } from "../is-main.mjs";
-import { compareVersions } from "../link-check.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { compareVersions } from "./link-check.mjs";
 import { itemsBetween, notices, putRelease } from "./releases.ts";
 import { DEFAULT_CI_WAIT_MIN, ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { STARTERS, starterProblem } from "./ship-starter.ts";
@@ -461,7 +461,7 @@ async function starterCheck(
  */
 async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> {
   const { factsPaths, goBetweenLive } = await import("../asks.mjs");
-  const { isLive, processOf, readRecords } = await import("../sessions.mjs");
+  const { isLive, processOf, readRecords } = await import("../sessions/sessions.mjs");
   const now = Date.now();
   let sessions = [];
   try {

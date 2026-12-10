@@ -1,11 +1,12 @@
 // dev-sync and the push of dev (lib.sh), against a throwaway main checkout and a
 // bare origin. Nothing here reaches the real repository.
+// Tests ./shared/lib.sh
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import "./test-support/config-fixture.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -37,7 +38,7 @@ const remote = (files, msg = "chore: remote") => {
 };
 const local = (files, msg = `chore(backlog): local${TRAILER}`) => commitIn(repo, files, msg);
 const run = (fn) =>
-  spawnSync("bash", ["-c", `source loops/lib.sh && ${fn}`], { cwd: repo, encoding: "utf8" });
+  spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${fn}`], { cwd: repo, encoding: "utf8" });
 const sync = () => run("dev_sync test");
 const read = (path = INBOX) => readFileSync(join(repo, path), "utf8");
 const committed = (path = INBOX) => git("show", `dev:${path}`);

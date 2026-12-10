@@ -9,13 +9,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KINDS } from "./db-cutover.ts";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
-import { connect, migrate } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
-import { markerText } from "../live-backend.mjs";
+import { connect, migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { markerText } from "./live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
-import { tenderFacts } from "../state-tender.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { tenderFacts } from "../fleet/state-tender.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SECRET = "sea-salt-secret";
 const HUB_HOST = "100.101.102.103";

@@ -1,4 +1,4 @@
-// land.sh's one rerun for a flake in the branch's own files, on land-fixture.mjs's
+// landing/land.sh's one rerun for a flake in the branch's own files, on test-support/land-fixture.mjs's
 // throwaway repo, with no queue. The stubbed CI is wrapped: a read of the requested
 // run's verdict (run 902) is logged as a request, and the verdict it returns becomes
 // the tip's newest, as a finished run's would.
@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 
@@ -26,7 +26,7 @@ if (r.status === 0 && args[0] === "run" && args[1] === "download" && args[2] ===
 process.exit(r.status ?? 1);
 `;
 
-describe("land.sh's one rerun for a flake", () => {
+describe("landing/land.sh's one rerun for a flake", () => {
   const TEST = "web/x.test.ts";
   const requests = () => {
     const log = join(root, "requests.log");
@@ -53,7 +53,7 @@ describe("land.sh's one rerun for a flake", () => {
     writeFileSync(join(root, "fixture.json"), JSON.stringify(fixture));
     return spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
+      ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
       {
         cwd: repo,
         encoding: "utf8",

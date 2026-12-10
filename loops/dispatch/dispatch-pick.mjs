@@ -93,7 +93,7 @@
 //      one early stays possible by hand (`plan`).
 //   7. Starts before plans; within each, row order, but URGENT_TOPIC starts first (rule 5).
 //      `hold`, `done`, `idle` and spent rows are never picked.
-//   8. A landed topic (facts.landed, landed.mjs's landedTopics: its last
+//   8. A landed topic (facts.landed, landing/landed.mjs's landedTopics: its last
 //      landing is in dev with only docs past it and no slice left in its
 //      plan) is never started or reopened, whatever its row says: the guard
 //      beside the `done` flag (B-431: planner-3 landed with its row still
@@ -104,8 +104,8 @@
 //      its landed plan like any row (skeptic-placement, RISA-2207).
 //
 // Hot files collide when a prefix of one topic starts with a prefix of the
-// other, as plain text (`loops/session` and
-// `loops/session.sh`); a topic with no hot files collides with nothing.
+// other, as plain text (`loops/sessions/session` and
+// `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
 import { branchKinds, liveHot, toolCmd } from "../config.mjs";

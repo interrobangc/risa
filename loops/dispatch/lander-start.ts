@@ -17,7 +17,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tabsHost } from "../host.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import {
   LockBusy,
@@ -30,10 +30,10 @@ import {
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
 import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
-import { runLogPath } from "../run-log.mjs";
-import { readHandoff } from "../slice-handoff.mjs";
+import { runLogPath } from "../landing/run-log.mjs";
+import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
+import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
 
 export const steps = {};
 export const jobSteps = {};

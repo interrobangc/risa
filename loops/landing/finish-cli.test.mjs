@@ -17,10 +17,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
-import { scaledWait } from "../test-limits.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -124,7 +124,7 @@ function landedTopic(topic, tail) {
 
 /** A recorded session prd-<t> (the stub under session.sh) in its worktree, idle 20 minutes by its heartbeat. */
 async function idleSession(topic) {
-  const child = spawn("bash", [join(main, "loops/session.sh"), `prd-${topic}`, "--", "x"], {
+  const child = spawn("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
     cwd: join(loops, topic),
     env: { ...env, STUB_NAME: `prd-${topic}` },
     stdio: "ignore",

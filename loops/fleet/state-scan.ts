@@ -1,7 +1,7 @@
 // The process scan (state-tender): every Claude process on this machine as one
 // `session` fact, Risa's or not, with its account and, for a Risa session, its
 // project, name, kind, topic and whether it is busy or idle. It reads and never
-// writes; the tender (state-tender.mjs) publishes what it gives.
+// writes; the tender (state-tender.ts) publishes what it gives.
 //
 //   - envOf(pid): the process's environment as an object, from /proc/<pid>/environ
 //     when there is one, else from `ps eww -o command= -p <pid>` (envFromPs); {} when
@@ -34,7 +34,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "../sessions/activity.ts";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { accountsOf } from "../machine.mjs";
 import type { Machine, MachineAccount } from "../machine.mjs";
 import {
@@ -46,8 +46,8 @@ import {
   processTable,
   readRecords,
   runs,
-} from "../sessions.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+} from "../sessions/sessions.mjs";
+import type { SessionRecord } from "../sessions/sessions.mjs";
 
 export type SessionFact = {
   pid: number;

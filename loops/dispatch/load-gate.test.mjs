@@ -17,8 +17,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CLAIM_MAX_MS,
@@ -37,8 +37,8 @@ import {
 } from "./load-gate.mjs";
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
-import { TEST_TIMES } from "../codex-review.mjs";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { TEST_TIMES } from "../landing/codex-review.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS = new URL("..", import.meta.url).pathname;
@@ -117,7 +117,7 @@ describe("a small check (RISA-2714)", () => {
       estimate: null,
     });
   });
-  it("names the checkout's real table, the one ci/test-times.mjs and codex-review.mjs read (RISA-2781)", () => {
+  it("names the checkout's real table, the one ci/test-times.mjs and landing/codex-review.mjs read (RISA-2781)", () => {
     expect(existsSync(join(HERE, "../..", TABLE_FILE))).toBe(true);
     expect([CI_TABLE_FILE, TEST_TIMES]).toEqual([TABLE_FILE, TABLE_FILE]);
   });

@@ -9,7 +9,7 @@
 // Past the slice check's cap (cappedImporters, RISA-2416), only a changed module whose
 // own importers pass the cap (test-temp.mjs, which hundreds import) loses them: the
 // rest keep theirs. Dropping them all once their sum passed it left a 35-importer
-// loops/hub-ops.mjs change, beside two smaller ones, with none of its tests.
+// loops/store/hub-ops.mjs change, beside two smaller ones, with none of its tests.
 //
 // A move (RISA-2572): a slice check of a move runs the moved file's own tests and its
 // importers', not every test reaching the files that only point at its new path. A move
@@ -39,7 +39,7 @@
 // Fixture copies (RISA-3085): a test whose fixture copies modules at runtime imports them
 // too. A copyBacklog call counts as importing backlog/backlog.mjs, and a copyBacklog or
 // copyLoops call as importing each repo path its arguments name literally (the roots:
-// "loops/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
+// "loops/landing/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
@@ -54,7 +54,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A static import or re-export's specifier, a side-effect import's, or a dynamic import's literal one. */
@@ -63,7 +63,7 @@ const SPECIFIER = /(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\n]+)["']/g;
 const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
 /** A fixture copy's call: copyBacklog or copyLoops, its arguments after. */
 const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
-/** A string literal naming a repo path to a module: "loops/pin.mjs". */
+/** A string literal naming a repo path to a module: "loops/landing/pin.mjs". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
 /** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */
@@ -257,8 +257,8 @@ const fileStem = (f) => f.replace(/\.[^./]*$/, "");
 
 /**
  * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
- * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/land.test.mjs for
- * loops/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
+ * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/landing/land.test.mjs for
+ * loops/landing/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
  * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
  * @param {string[]} changed @param {string[]} tests @param {number} bound
  * @param {Record<string, number>} seconds

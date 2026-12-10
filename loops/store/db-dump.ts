@@ -43,7 +43,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config.mjs";
 import { machineName } from "../home.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import type { Machine } from "../machine.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
@@ -203,7 +203,7 @@ export async function isHubHost(
   url: string,
   {
     interfaces = networkInterfaces(),
-    lookup = async (h) => (await dnsLookup(h, { all: true })).map((a) => a.address),
+    lookup = async (h) => (await dnsLookup(h, { all: true })).map((a: { address: string }) => a.address),
   }: {
     interfaces?: Record<string, { address: string }[] | undefined>;
     lookup?: (host: string) => Promise<string[]>;

@@ -18,7 +18,7 @@ import { checkPlanFor } from "./check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { tierData } from "../ci/tier-data.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SAMPLE_TOOLS = join(HERE, "sample-project", "tools");
@@ -133,7 +133,7 @@ describe("the folder form's rule files by name", () => {
     expect(plan.proposeTier(["web/a.js"]).tier).toBe("test");
     expect(plan.proposeTier(["db/migrations/1.sql"]).tier).toBe("e2e");
     expect(plan.isCiList(DEFAULTS.brakeList) && plan.isCiList(DEFAULTS.quarantine)).toBe(true);
-    const lists = run(main, "bash", ["-c", 'source loops/lib.sh && printf "%s\\n" "${ci_lists[@]}"']);
+    const lists = run(main, "bash", ["-c", 'source loops/shared/lib.sh && printf "%s\\n" "${ci_lists[@]}"']);
     expect(lists.status, lists.stderr).toBe(0);
     expect(lists.stdout).toBe(`${DEFAULTS.brakeList}\n${DEFAULTS.quarantine}\n`);
   });

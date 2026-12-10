@@ -11,8 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { POLL_MS, rotate } from "./db-rotate.ts";
 import { URL_FILE } from "./db-setup.ts";
-import { connect, migrate } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
+import { connect, migrate } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
 import {
   NEXT_KEY,
   NEXT_KIND,
@@ -23,11 +23,11 @@ import {
   stagedUrl,
   withPassword,
 } from "./hub-rotate.mjs";
-import { markerText } from "../live-backend.mjs";
+import { markerText } from "./live-backend.mjs";
 import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
-import { publishFacts } from "../state-facts.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-temp.mjs";
+import { publishFacts } from "../fleet/state-facts.ts";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
@@ -476,7 +476,7 @@ describe("risa db rotate as a child", () => {
     writeFileSync(
       file,
       `import { rotate } from ${JSON.stringify(mod("db-rotate.ts"))};
-import { connect } from ${JSON.stringify(mod("../hub-db.mjs"))};
+import { connect } from ${JSON.stringify(mod("./hub-db.mjs"))};
 const pg = await connect("pglite:" + process.argv[2]);
 const conn = { ...pg, end: async () => {} };
 let said = false;

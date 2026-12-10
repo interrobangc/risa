@@ -33,11 +33,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
 import { configFor } from "../machine.mjs";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.ts";
-import { lastLanding } from "../landed.mjs";
+import { lastLanding } from "./landed.mjs";
 import { planText as planOf } from "../../backlog/plan-home.mjs";
 
 /** git in REPO: its trimmed output, or null when it fails. */

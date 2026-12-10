@@ -19,10 +19,10 @@
 import { join } from "node:path";
 import { AskError } from "./asks.mjs";
 import { ConfigError, checkoutRoot } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { MachineConfigError, mainOf } from "./machine.mjs";
 import { DEDUPE_MS, KINDS, ReportError, SIGNAL_TAG, readRunLog, risaVersion, runReport } from "./report.mjs";
-import { appendEvent } from "./run-log.mjs";
+import { appendEvent } from "./landing/run-log.mjs";
 
 /** How far back rescues count toward one being due, in ms. */
 export const RESCUE_WINDOW_MS = 7 * 86_400_000;

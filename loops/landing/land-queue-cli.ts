@@ -25,15 +25,15 @@
 //                         not live: `no queue: this project has no hub`
 //
 // Any verb takes --project NAME: that project, the queue taken as live and no config read
-// (risa ship's merge-back, which has decided both, starts its hold so: release/ship.mjs).
+// (risa ship's merge-back, which has decided both, starts its hold so: release/ship.ts).
 //
 // The hub can't answer: the fence's line on stderr, exit 75. A usage error or a config that
 // doesn't load: exit 2.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ConfigError, loadConfig } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
-import { thisMachine } from "../live-backend.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { HOT_BY, KINDS } from "./land-queue.ts";
 import {

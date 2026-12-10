@@ -34,8 +34,8 @@ import {
   scripts,
   setRows,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const repos = [{ path: "/fictional/git/pantry" }];

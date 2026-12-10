@@ -83,7 +83,7 @@ import { asksWaiter } from "../asks-listen.mjs";
 import { asksProjectOf, storeFor } from "../asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config.mjs";
-import { coordinatorLive } from "../coordinator-live.mjs";
+import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
   STALE_S,
@@ -95,8 +95,8 @@ import {
   stopPid,
   tickAgeS,
 } from "../dispatch/dispatch-tick.ts";
-import { isMain } from "../is-main.mjs";
-import { COORDINATOR } from "../coordinator-live.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { COORDINATOR } from "./coordinator-live.mjs";
 import {
   REPORT_MIN,
   leftToTender,
@@ -105,8 +105,8 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../messages.mjs";
-import { isLive, processOf, readRecords } from "../sessions.mjs";
-import { thisMachine } from "../live-backend.mjs";
+import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { lockPid } from "../status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";

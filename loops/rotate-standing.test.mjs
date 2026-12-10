@@ -1,9 +1,9 @@
 // `pnpm prd rotate` on a standing topic (RISA-952): its close when nothing
-// runnable waits, against rotate-fixture.mjs's throwaway repo and stub claude.
+// runnable waits, against test-support/rotate-fixture.mjs's throwaway repo and stub claude.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   git,
   plan,
@@ -19,7 +19,7 @@ import {
   until,
   liveSession,
   useRotateRepo,
-} from "./rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -57,7 +57,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
   const fxSession = async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "prd-fx", "--", "x"],
+      [scripts("sessions/session.sh"), "prd-fx", "--", "x"],
       { STUB_MODE: "wait", STUB_NAME: "prd-fx" },
       fxDir(),
     );
@@ -87,7 +87,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       );
       expect(r.stdout).toContain("Removed fx");
       expect(r.stdout).not.toContain("Rotating prd-fx");
-      expect(r.stdout).not.toContain("rotate-into.sh");
+      expect(r.stdout).not.toContain("sessions/rotate-into.sh");
       expect((await s.done).code).toBe(143);
       expect(existsSync(fxDir())).toBe(false);
       // One rotate event: closed (RISA-1040).

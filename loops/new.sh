@@ -471,7 +471,7 @@ else
   fi
   git -C "$main" worktree add -b "$branch" "$dir" "$base"
 fi
-# The run log (run-log.mjs): a slice's start, for the metrics command. Never fails.
+# The run log (landing/run-log.mjs): a slice's start, for the metrics command. Never fails.
 [[ $kind != slice ]] || run_log slice-start "name=$name" "branch=$branch" "slice:=$n" "base=$base"
 cd "$dir"
 # A store topic's slice: the store's plan and PRD into the worktree (`plans pull`,
@@ -601,5 +601,5 @@ fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo
   echo "Start its orchestrator in a new terminal:"
-  echo "  cd $dir && $loops_lib_dir/session.sh prd-$topic -- --model opus --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
+  echo "  cd $dir && $loops_lib_dir/sessions/session.sh prd-$topic -- --model opus --remote-control prd-$topic \"\$($loops_lib_dir/prompt.sh orchestrator $topic)\""
 fi

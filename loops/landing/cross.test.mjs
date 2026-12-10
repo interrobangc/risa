@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
   dropMarker,
   markerFor,
@@ -19,7 +19,7 @@ import {
   sliceRepo,
   writeMarker,
 } from "./cross.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./cross.ts", import.meta.url).pathname;
 const FIELDS_CLI = new URL("../slice-fields.mjs", import.meta.url).pathname;

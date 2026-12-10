@@ -223,9 +223,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = (words: string[], stderr: "inherit" | "ignore" = "ignore") =>
-    nodeChild("sessions.mjs", words, h.dir, env, stderr);
+    nodeChild("sessions/sessions.mjs", words, h.dir, env, stderr);
   const record = (words: string[]): boolean =>
-    shown("node", [join(LOOPS_DIR, "sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
+    shown("node", [join(LOOPS_DIR, "sessions/sessions.mjs"), "set", session, ...words], h.dir, env) === 0;
   const backlog = (words: string[], stdout: "pipe" | "inherit" = "pipe") =>
     libChild("backlog_run", words, h.main, env, { read: true }, { stdout });
   // `who=${by:-$(sessions get … by)}`: the record's starter; its read failing ends the command (errexit).
@@ -308,7 +308,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const made = shown(join(LOOPS_DIR, "new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }
-  // Who started it (RISA-1562), in its session record, which its prompt and land.sh read: a
+  // Who started it (RISA-1562), in its session record, which its prompt and landing/land.sh read: a
   // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
   // start records user from a terminal the user drives, agent otherwise, and a rerun keeps it.
   if (!by && sessions(["get", session, "by"]).out === "")
@@ -381,7 +381,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const mode = libChild("permission_mode", [], h.dir, env, { read: true });
   if (mode.status !== 0) die("hotfix: the machine config didn't load");
   const pmode = mode.out;
-  const wrapper = join(LOOPS_DIR, "session.sh");
+  const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   const fixArgs = fix ? [fix] : [];
   const inDir: Env = { ...env, PWD: dir };
@@ -421,7 +421,12 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       line += ` "$(${q(promptSh)} hotfix ${q(name)}${fix ? ` ${q(fix)}` : ""})"`;
       // 67 (its wrapper still starting 45s after its claim) is a start: the item is claimed.
       const openArgs = ["--command", line, "--title", session, "--background", "--session", session];
-      const rc = shown(join(LOOPS_DIR, "open-session.sh"), [...openArgs, "--claim-wait", "45"], h.dir, env);
+      const rc = shown(
+        join(LOOPS_DIR, "sessions", "open-session.sh"),
+        [...openArgs, "--claim-wait", "45"],
+        h.dir,
+        env,
+      );
       if (rc === 124) {
         // iTerm2 didn't answer the tab's AppleEvent (-1712, a dialog open in it; RISA-2298): the
         // host marked hung (RISA-2142's mark, its one notice). A hotfix the user started needs them

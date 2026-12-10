@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { contextDecision, rotationGate } from "./dispatch/dispatch-context.ts";
 import {
   env as fixtureEnv,
@@ -19,12 +19,12 @@ import {
   scripts,
   sessions as fixtureSessions,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
 import { stuckDecision } from "./dispatch/dispatch-stuck.ts";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 import { landIdleDecide } from "./landing/land-idle.ts";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const AWAY = "fixture's home is mac-b, not mac-a";
 const INBOX_AWAY = "the inbox home is mac-b";

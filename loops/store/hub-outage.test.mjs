@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { HubDown, HubOld } from "../hub-db.mjs";
+import { HubDown, HubOld } from "./hub-db.mjs";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("../notice.mjs", import.meta.url));
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

@@ -41,9 +41,9 @@ import {
 } from "./drain-core.mjs";
 import { resumeDecision } from "./resume-decision.ts";
 import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
-import { stubHookConfig } from "../config-fixture.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "../test-loops-files.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -341,7 +341,7 @@ describe("the allowance (dispatch --allow): one topic past the drain line", () =
 describe("a session in a landing", () => {
   const table = (rows) => new Map(rows.map(([pid, ppid, args]) => [pid, { ppid, args }]));
 
-  it("is one with land.sh, or `prd land`, among its descendants", () => {
+  it("is one with landing/land.sh, or `prd land`, among its descendants", () => {
     expect(isLanding("bash /repo/loops/land.sh prd/x -m done")).toBe(true);
     expect(isLanding("land.sh prd/x")).toBe(true);
     expect(isLanding("bash /repo/loops/prd.sh land prd/x")).toBe(true);

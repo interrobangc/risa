@@ -372,7 +372,7 @@ export function runCli(argv, io) {
   return { code: 0, out, err: "" };
 }
 
-/** Whether node was started with this file, through any symlink (is-main.mjs's test, inlined). */
+/** Whether node was started with this file, through any symlink (shared/is-main.mjs's test, inlined). */
 const isMain = () => {
   const script = process.argv[1];
   if (!script) return false;

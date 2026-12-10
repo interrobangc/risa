@@ -9,7 +9,7 @@
 // real. The project is named as the fleet names it (peers.mjs storeNameOf), else the
 // checkout's folder.
 //
-// Not `ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
+// Not `landing/ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
 // this one is `risa fleet ready` (fleet.mjs's `ready` verb, through readyCli).
 //
 //   risa fleet ready [<project>] [--json] [--no-fetch]   each repo the machine config
@@ -22,7 +22,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../machine.mjs";
 import { storeNameOf } from "../peers.mjs";
 

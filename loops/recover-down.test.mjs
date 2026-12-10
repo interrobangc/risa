@@ -1,7 +1,8 @@
 // `pnpm prd down` then `pnpm prd recover` (down.sh, recover.sh): the down record,
 // what each stops and starts and in what order, the stack engine, --at and --wait;
 // then the same with the dispatcher running (stopped, reopened in a background tab,
-// waited for). The throwaway repo and fakes are recover-fixture.mjs's.
+// waited for). The throwaway repo and fakes are test-support/recover-fixture.mjs's.
+// Tests ./recover.sh and ./down.sh through ./prd.sh
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,9 +20,9 @@ import {
   env,
   state,
   useRecoverRepo,
-} from "./recover-fixture.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+} from "./test-support/recover-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 describe("down and recover", () => {
   useRecoverRepo();
@@ -333,7 +334,7 @@ describe("down and recover with the dispatcher", () => {
       // The agent opened only once the new dispatcher held its lock.
       expect(e.at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
       expect(readFileSync(join(state, "tab-line"), "utf8").trim()).toBe(
-        `cd ${main} && exec ${join(main, "loops/prd.sh")} dispatch`,
+        `cd ${main} && exec ${join(main, "bin/risa")} --no-pin dispatch`,
       );
       const started = readFileSync(join(state, "dispatchers"), "utf8").trim().split("\n").at(-1);
       expect(readFileSync(lock(), "utf8").trim()).toBe(started);

@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backlogIds } from "../config.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.ts";
 import { parse } from "../dispatch.mjs";
-import { HubDown } from "../hub-db.mjs";
-import { asks, dstate, env, loops, main, scripts, useDispatchRepo } from "../dispatch-fixture.mjs";
+import { HubDown } from "../store/hub-db.mjs";
+import { asks, dstate, env, loops, main, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
 

@@ -45,7 +45,7 @@
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
-// (state-tender-start.mjs ensureTender) and prints a line when it starts,
+// (fleet/state-tender-start.ts ensureTender) and prints a line when it starts,
 // replaces or fails to start one.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
@@ -60,7 +60,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.mjs";
 import type { Drain } from "./drain-core.mjs";
 import type { Notice } from "../cost/usage-notice.ts";
@@ -375,7 +375,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { collectFacts } = await import("../inventory-facts.mjs");
-  const { readRecords, isLive, processOf } = await import("../sessions.mjs");
+  const { readRecords, isLive, processOf } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);
@@ -444,7 +444,7 @@ async function main() {
   const p = pathsOf(mainDir, env);
   if (!dry) {
     // The state tender, whatever this run decides; its failure never fails the watchdog.
-    const { ensureTender } = await import("../state-tender-start.mjs");
+    const { ensureTender } = await import("../fleet/state-tender-start.ts");
     const t = await ensureTender({ main: mainDir, env });
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);

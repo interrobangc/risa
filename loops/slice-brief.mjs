@@ -27,7 +27,7 @@
 //     --json`), or, naming none, to ask the orchestrator; never an id the slice's
 //     text merely mentions (RISA-2002, RISA-2394, RISA-2644)
 import { readFileSync } from "node:fs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { backlogIds } from "./config.mjs";
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;

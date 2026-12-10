@@ -12,7 +12,7 @@
 // the folder only: an id found only in the archive is refused (read-only).
 //
 // The hub form (a folder holding the marker file ON_HUB): the asks are rows of the hub's
-// `asks` table (loops/hub-ops.mjs asks.*), called directly (defaultHub, never viaHub: no
+// `asks` table (loops/store/hub-ops.mjs asks.*), called directly (defaultHub, never viaHub: no
 // quiet period, no cache); no file is read or written, and HubDown and HubOld pass through.
 // The project is the store name (config.mjs storeNameOf, which peers.mjs re-exports) of the folder's own checkout's
 // config, wherever the caller runs; the machine is thisMachine(env). An ask read from the
@@ -54,8 +54,8 @@ import {
 import { dirname, join } from "node:path";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.mjs";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
-import { hubCall } from "./hub.mjs";
-import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
+import { hubCall } from "./store/hub.mjs";
+import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
 
 export class AskError extends Error {}
 

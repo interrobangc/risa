@@ -93,7 +93,7 @@ export function inProcHub() {
 }
 
 if (!isMainThread && workerData?.hubWorker) {
-  const { runOp } = await import("../loops/hub-ops.mjs");
+  const { runOp } = await import("../loops/store/hub-ops.mjs");
   parentPort?.on("message", async ({ url, call, port, flag }) => {
     let line;
     try {

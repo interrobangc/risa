@@ -22,7 +22,7 @@
 //   was installed at the start; `doc` last. Nothing to move: no steps.
 // - autostartState(env): the watchdog's autostart job now (dispatch/autostart.ts's where), null
 //   when none is installed or the host can't be told, else { installed, loaded, main,
-//   tool }: its project dir (jobMainOf) and the loops/ folder whose prd.sh it runs.
+//   tool }: its project dir (jobMainOf) and the loops/ folder of the release it runs.
 // - claudeHomes({ machine, env }): the Claude config folders the machine uses: the default
 //   (~/.claude), RISA_CLAUDE_CONFIG_DIR's, CLAUDE_CONFIG_DIR's, each account's, each repo's
 //   claudeConfigDir value or values; absolute, existing ones only, one per real path.
@@ -92,7 +92,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { folderPath } from "../account-links.mjs";
 import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "../config.mjs";
-import { autostartScript } from "../install.mjs";
+import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "../host.mjs";
 import { accountsOf, machineConfigPath } from "../machine.mjs";
 import { servicesPath } from "../service-config.mjs";
@@ -175,12 +175,12 @@ export function autostartState(env: Env = process.env): AutostartState | null {
   } catch {
     return null;
   }
-  const prd = jobToolOf(w.kind, text);
+  const entry = jobToolOf(w.kind, text);
   return {
     installed: true,
     loaded: w.loaded(LABEL),
     main: jobMainOf(w.kind, text),
-    tool: prd ? dirname(prd) : null,
+    tool: entry ? join(dirname(dirname(entry)), "loops") : null,
   };
 }
 

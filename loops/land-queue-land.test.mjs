@@ -1,7 +1,7 @@
-// land.sh in the landing queue (landing-queue, slice 3): the landing joins the project's
+// landing/land.sh in the landing queue (landing-queue, slice 3): the landing joins the project's
 // queue after the refusals that test nothing, syncs and tests only at the head, asks the
 // queue's go before the merge, pushes a local landing itself, and leaves as soon as its
-// merge has gone in. On land-fixture.mjs's throwaway repo with the queue on a file
+// merge has gone in. On test-support/land-fixture.mjs's throwaway repo with the queue on a file
 // (useLandRepo({ queue: true }): RISA_LAND_QUEUE_FILE). The stub gh here answers for two
 // PRs (#7 prd/throwaway-x, #8 prd/throwaway-y), a merge pushing the branch to origin's
 // dev and logging it; the stubbed CI is wrapped to log each requested run's commit.
@@ -14,10 +14,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./peers.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { runGroup } from "./test-temp.mjs";
-import { root, repo, config, queueFile, git, commit, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
+import {
+  root,
+  repo,
+  config,
+  queueFile,
+  git,
+  commit,
+  GH_CI,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // Each test runs one to three landings (each dozens of node and git starts), some side
@@ -157,9 +166,14 @@ const env = (extra = {}) => ({
   RISA_INBOX_STORE: join(root, "clones"),
   ...extra,
 });
-/** One landing, alone: land.sh ARGS. */
+/** One landing, alone: landing/land.sh ARGS. */
 const land = (args, extra = {}) =>
-  runGroup("bash", ["loops/land.sh", ...args], { cwd: repo, encoding: "utf8", env: env(extra), limit: 90 });
+  runGroup("bash", ["loops/landing/land.sh", ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    env: env(extra),
+    limit: 90,
+  });
 /** A driver script run from the repo, R its root: landings side by side. */
 const drive = (script, extra = {}) =>
   runGroup("bash", ["-c", script], {
@@ -169,7 +183,7 @@ const drive = (script, extra = {}) =>
     limit: 120,
   });
 const prd = (topic) =>
-  `bash loops/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
+  `bash loops/landing/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
@@ -218,7 +232,7 @@ beforeEach(() => {
   git("push", "-q", "origin", "dev");
 });
 
-describe("land.sh in the landing queue: prd/ landings", () => {
+describe("landing/land.sh in the landing queue: prd/ landings", () => {
   it("two landings land in the order they joined; the second syncs and tests once, at the head, after the first left", () => {
     const x = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n"), "web/package.json": "{}" });
     prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
@@ -300,7 +314,7 @@ wait`,
   });
 });
 
-describe("land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
+describe("landing/land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
   // Keep minutes: the default hour.
   it.each([
     ["within the bound joins ahead of an entry that queued after it first did", undefined, ["b", "x", "c"]],
@@ -357,7 +371,7 @@ wait`,
   });
 });
 
-describe("land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
+describe("landing/land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
   const codexDir = () => join(root, "codex");
   /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file. */
   const staled = (clean) => {
@@ -407,7 +421,7 @@ describe("land.sh in the landing queue: a sync at the head stales Codex's clean 
   });
 });
 
-describe("land.sh in the landing queue: local landings", () => {
+describe("landing/land.sh in the landing queue: local landings", () => {
   const plan = () => localBranch("plan/throwaway-p", { "plans/throwaway-p-plan.md": "# Plan: p\n" });
   const landPlan = (extra = {}, ...args) =>
     land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
@@ -639,7 +653,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     plan();
     const head = joinAs("prd/throwaway-other");
     const r = drive(
-      `(bash loops/land.sh plan/throwaway-p -m "docs(throwaway-p): t" --force --by-user > "$R/p.out" 2>&1; echo $? > "$R/p.rc") &
+      `(bash loops/landing/land.sh plan/throwaway-p -m "docs(throwaway-p): t" --force --by-user > "$R/p.out" 2>&1; echo $? > "$R/p.rc") &
 ${until(`grep -q "at place 1" "$R/p.out" 2>/dev/null`)}
 sleep 0.5
 git merge-base --is-ancestor plan/throwaway-p dev && echo "merged too soon"

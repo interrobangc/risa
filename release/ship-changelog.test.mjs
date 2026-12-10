@@ -1,4 +1,4 @@
-// The ship's changelog draft (RISA-1800): its pure parts (release/ship.mjs draftPrompt,
+// The ship's changelog draft (RISA-1800): its pure parts (release/ship.ts draftPrompt,
 // placeDraft), the print run's model (loops/fleet-brief.mjs writerArgs), and ship and
 // check drafting an empty ## Unreleased on a throwaway repo with a bare origin (as
 // release/ship.test.mjs builds one), CI faked green. Fictional commits and changelog
@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { writerArgs } from "../loops/fleet-brief.mjs";
-import { testTempDir } from "../loops/test-temp.mjs";
-import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
+import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.ts";
 
 const CHANGELOG =
   "# Changelog\n\nIntro line.\n\n## Unreleased\n\n## v0.3.0\n\n### Other changes\n\n- **Old:** kept (SAM-1).\n";
@@ -77,7 +77,7 @@ describe("writerArgs's model", () => {
 });
 
 describe("ship and check on an empty ## Unreleased", () => {
-  const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
+  const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
   const PKG = (/** @type {string} */ v) => `{\n  "name": "sample-tool",\n  "version": "${v}"\n}\n`;
   const EMPTY = "# Changelog\n\n## Unreleased\n\n## v0.2.0\n\n- An older one.\n";
   let root = "",

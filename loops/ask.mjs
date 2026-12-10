@@ -158,7 +158,7 @@
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { isHeadless } from "./headless.mjs";
+import { isHeadless } from "./sessions/headless.mjs";
 import {
   ARCHIVE_DAYS,
   AskError,
@@ -213,12 +213,19 @@ import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.mjs";
-import { COORDINATOR, coordinatorLiveIn } from "./coordinator-live.mjs";
+import { COORDINATOR, coordinatorLiveIn } from "./sessions/coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
-import { machineFlavor } from "./captain.mjs";
-import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, isLive, processLookup, processTable, readRecord, readRecords } from "./sessions.mjs";
-import { lastPrompt } from "./heartbeat.mjs";
+import { machineFlavor } from "./sessions/captain.mjs";
+import { sessionLabel } from "./sessions/session-names.mjs";
+import {
+  defaultDir,
+  isLive,
+  processLookup,
+  processTable,
+  readRecord,
+  readRecords,
+} from "./sessions/sessions.mjs";
+import { lastPrompt } from "./sessions/heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */

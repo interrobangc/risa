@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
 import {
   MAX_TEXT,
@@ -24,10 +24,10 @@ import {
   storeFileFor,
 } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { processOf } from "./sessions.mjs";
-import { scaledWait } from "./test-limits.mjs";
+import { processOf } from "./sessions/sessions.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "./usage.ts";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");

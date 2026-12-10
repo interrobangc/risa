@@ -264,7 +264,7 @@ export const SHAPE = [
   // Called with a scratch tree (the trunk with a would-be quarantine entry): exits 0 when the
   // project's own stale-entry check accepts its list; else `ci file` lists nothing (RISA-2702).
   ["hooks.quarantineCheck", "command?"],
-  // How to try a landing and what the main checkout needs after one (ready.sh, land.sh).
+  // How to try a landing and what the main checkout needs after one (landing/ready.sh, landing/land.sh).
   ["hooks.landing", "command?"],
   // A ship's phases, each called with the version (ship.ts): its checks, its steps, its smoke test, who it tells.
   ["hooks.shipCheck", "command?"],
@@ -489,7 +489,7 @@ const real = (path) => {
 /**
  * Whether TOOLROOT is an installed copy of the tool, not a checkout being worked on:
  * a package (under node_modules) or a release (a folder in HOME's .risa/releases).
- * No pin.mjs here: it imports this module.
+ * No landing/pin.mjs here: it imports this module.
  * @param {string} toolRoot @param {string | undefined} home
  */
 const installed = (toolRoot, home) =>
@@ -966,7 +966,7 @@ export const toolCmd = {
  * The names other worktrees, the watchdog and GitHub share, built from the project's
  * name so they keep their values whatever the tool is called: an unsynced worktree,
  * the loaded launchd job and the commit statuses already posted still match. lib.sh,
- * recover.sh and unsynced.sh build the same from `config get name`.
+ * recover.sh and landing/unsynced.sh build the same from `config get name`.
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  */
 export function sharedNames(config = loadConfig().config) {

@@ -41,7 +41,7 @@
 # trap EXIT, TERM and INT, and a SIGKILLed holder is taken over).
 #
 # Priority (RISA-1285): a take with RISA_LEASE_PRIORITY=1 in its environment is a
-# landing's or a wave gate's check (land.sh's typecheck, prd.sh check on a prd/
+# landing's or a wave gate's check (landing/land.sh's typecheck, prd.sh check on a prd/
 # or hotfix/ branch). Its waiting mark records priority=1, and while a live one
 # waits, every other taker of the kind yields: it takes no freed slot, so the
 # landing's check takes it. Once no landing waits, the others take slots in
@@ -141,10 +141,10 @@ lease_t0=""
 # Only lib.sh's top, to its lib_base_only line: the repo and the few helpers used
 # here, not the project config's reads (RISA-2254). A script that sourced it whole
 # first keeps it.
-# shellcheck source=lib.sh
+# shellcheck source=shared/lib.sh
 if ! declare -F _mkdir_excl >/dev/null; then
   lib_base_only=1
-  source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+  source "$(dirname "${BASH_SOURCE[0]}")/shared/lib.sh"
   unset lib_base_only
 fi
 

@@ -28,8 +28,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config.mjs";
-import { HubDown } from "../hub-db.mjs";
-import { isMain } from "../is-main.mjs";
+import { frontDoor } from "../commands/launch.ts";
+import { HubDown } from "../store/hub-db.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {
   LockBusy,
@@ -46,11 +47,11 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { thisMachine } from "../live-backend.mjs";
-import { readRecord, readRecords, writeRecord } from "../sessions.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
+import { readRecord, readRecords, writeRecord } from "../sessions/sessions.mjs";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
-import { readHandoff } from "../slice-handoff.mjs";
+import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { readReadings, stallHolds, usageDirOf } from "../usage.mjs";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
@@ -59,11 +60,11 @@ import * as stateSeam from "./lander-state.ts";
 import * as wakeSeam from "./lander-wake.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** This release's orchestration script, for jobs that run one of its commands (check, lander do). */
-export const PRD_SH = join(HERE, "..", "prd.sh");
+/** This release's front door, for jobs that run one of its commands (check, lander do). */
+export const FRONT = frontDoor(join(HERE, "..", ".."));
 /**
  * This release's own command: every `risa` the lander runs (deps.run) goes through it, so the
- * front commands (backlog, job, report), which prd.sh refuses, run too (m1021).
+ * front commands (backlog, job, report) run too (m1021).
  */
 export const RISA_BIN = join(HERE, "..", "..", "bin", "risa");
 /** The seams, in a fixed order. */
@@ -450,7 +451,7 @@ export const HANDLERS: Record<string, (step: any, ctx: any) => any> = {
   check(step, { topic, deps }) {
     const job = deps.job.start({
       label: `lander-${topic}-check-${step.slice}`,
-      cmd: [PRD_SH, "check", "--quick", `lander: slice ${step.slice}`],
+      cmd: [...FRONT, "check", "--quick", `lander: slice ${step.slice}`],
       cwd: deps.sliceDir(topic, step.slice),
     });
     return { job };
@@ -597,7 +598,7 @@ async function stepLocked(topic: string, deps: Deps) {
       else if (jobKinds[step.kind]) {
         const job = deps.job.start({
           label: `lander-${topic}-${step.kind}`,
-          cmd: [PRD_SH, "lander", "do", topic, step.kind],
+          cmd: [...FRONT, "lander", "do", topic, step.kind],
           cwd: deps.topicDir(topic),
         });
         save(applyResult(wave, step, { job }, deps.now()));

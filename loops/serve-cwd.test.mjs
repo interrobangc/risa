@@ -4,12 +4,13 @@
 // repo whose serve hook logs its arguments, and asks as a project's does. Through
 // `risa job run` too (RISA-1367): the job runs its command in the caller's cwd, so
 // the worktree reaches the hook the same way.
+// Tests ./shared/lib.sh through ./prd.sh serve.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const {
   RISA_CONFIG: _c,
@@ -46,7 +47,7 @@ beforeAll(() => {
   writeFileSync(
     join(bin, "risa"),
     `#!/usr/bin/env bash
-if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/job.mjs")} "$@"; fi
+if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/dispatch/job.mjs")} "$@"; fi
 exec bash ${join(main, "loops/prd.sh")} "$@"
 `,
     { mode: 0o755 },

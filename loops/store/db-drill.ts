@@ -30,7 +30,7 @@
 //   answers: for each checkout's project, its answers on the live hub (answers.list)
 //     imported into the scratch database (answers.import) and listed back, compared the
 //     same way.
-//   facts: the tender's facts (state-tender.mjs tenderFacts) published once (facts.publish);
+//   facts: the tender's facts (fleet/state-tender.ts tenderFacts) published once (facts.publish);
 //     this machine's `tender` fact must be listed.
 //   dump: the newest dump (store/db-dump.ts dumpsOf) restored into
 //     `fleet_drill_restore_<stamp>_<pid>` (RESTOREDB: `pg_restore --no-owner` over the
@@ -54,13 +54,13 @@ import { worktreesOf } from "../dispatch.mjs";
 import { laneStep, runningHere } from "../fleet-claims.mjs";
 import { targetOf } from "../fleet-digest.mjs";
 import { machineName } from "../home.mjs";
-import { connect as connectHub, migrate, redact, schemaOf } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
-import { MARKER_FILE, parseMarker } from "../live-backend.mjs";
+import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
+import { MARKER_FILE, parseMarker } from "./live-backend.mjs";
 import { configFor, loadMachineConfig } from "../machine.mjs";
 import { entries, outboxDir } from "../outbox.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
-import { TTL_SEC, tenderFacts } from "../state-tender.mjs";
+import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */
 export const DRILL_PREFIX = "fleet_drill_";

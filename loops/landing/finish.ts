@@ -65,10 +65,10 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore, toolCmd } from "../config.mjs";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
-import { listRecords } from "../land-journal.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
+import { listRecords } from "./land-journal.mjs";
 import {
   blockedOf,
   doneFlags,
@@ -80,8 +80,16 @@ import {
   planLeft,
   tailOf,
   workItemsLeft,
-} from "../landed.mjs";
-import { claudeName, cwdOf, isLive, liveIn, processOf, processTable, readRecords } from "../sessions.mjs";
+} from "./landed.mjs";
+import {
+  claudeName,
+  cwdOf,
+  isLive,
+  liveIn,
+  processOf,
+  processTable,
+  readRecords,
+} from "../sessions/sessions.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -555,7 +563,7 @@ export function applyFinish(
     let failed: string | null = null;
     let failLines: string[] = [];
     for (const s of d.end) {
-      const r = bash("end-session.sh", [s]);
+      const r = bash("sessions/end-session.sh", [s]);
       if (!r.ok) {
         failed = s;
         failLines = r.lines;

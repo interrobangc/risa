@@ -1,4 +1,4 @@
-// land.sh on an unsynced tip, the landing itself (land.test.mjs has the rest): the
+// landing/land.sh on an unsynced tip, the landing itself (land.test.mjs has the rest): the
 // throwaway repo and helpers are test-support/land-unsynced-fixture.mjs's. Its syncs are in
 // land-unsynced-sync and land-unsynced-sync-instead, CI verdicts and dev brakes in land-unsynced-brake, and the
 // worktree's state (restored, left over, missing) in land-unsynced-worktree.
@@ -16,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { root, repo, config, git, commit, branch } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, branch } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   steps,
@@ -27,11 +27,11 @@ import {
   env,
   useUnsyncedRepo,
 } from "./test-support/land-unsynced-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   it("lands over drift on other files: typegen then typecheck, the line printed and in --body", () => {
     started();
     toDev({ "web/dev.ts": "d" });
@@ -170,7 +170,7 @@ describe("land.sh on an unsynced tip", () => {
     commit({ "web/dev.ts": "d" }, "drift");
     const tip = git("rev-parse", "dev");
     const script = [
-      "source loops/unsynced.sh",
+      "source loops/landing/unsynced.sh",
       "drift_skipped=(only.txt)",
       // push_trunk stubbed: pick moves dev from $1 to $2, as a pickup would.
       'push_trunk() { git -C "$main" update-ref "refs/heads/$trunk" "$to"; }',
@@ -346,11 +346,15 @@ exec ${gh}-stub "$@"
     git("checkout", "-q", "dev");
     git("worktree", "add", "-q", join(repo, ".loops", "hotfix-throwaway-y"), "hotfix/throwaway-y");
     commit({ "web/dev.ts": "d" }, "dev work");
-    const r = spawnSync("bash", ["loops/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...process.env, ...env(), PATH: `${join(root, "bin")}:${process.env.PATH}` },
-    });
+    const r = spawnSync(
+      "bash",
+      ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "-m", "fix(web): c"],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: { ...process.env, ...env(), PATH: `${join(root, "bin")}:${process.env.PATH}` },
+      },
+    );
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(git("log", "-1", "--format=%s")).toBe("fix(web): c");
     expect(git("log", "-1", "--format=%b")).toContain(

@@ -14,11 +14,11 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks.mjs";
 import { storeHooks } from "../asks-store.mjs";
 import { cardSection } from "../card-section.mjs";
-import { HubDown } from "../hub-db.mjs";
-import { root, repo, config, git, commit, useLandRepo } from "../land-fixture.mjs";
+import { HubDown } from "../store/hub-db.mjs";
+import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 
@@ -46,7 +46,7 @@ const log = () => join(root, "prd-set.log");
 const set = () => (existsSync(log()) ? readFileSync(log(), "utf8") : "");
 const land = (flags, ...args) => landAs("throwaway-x", flags, ...args);
 const landAs = (topic, flags, ...args) =>
-  spawnSync("bash", ["loops/land.sh", `plan/${topic}`, "-m", `docs(${topic}): t`, ...args], {
+  spawnSync("bash", ["loops/landing/land.sh", `plan/${topic}`, "-m", `docs(${topic}): t`, ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(flags) },

@@ -1,6 +1,6 @@
 // Tests only: a hub to inject into a backlog command run as a child. Loaded with
 // `NODE_OPTIONS=--import=<this file's URL>` (hubHookEnv), it wraps child_process's
-// execFileSync, through which loops/hub.mjs hubCall runs each hub operation, and reads its
+// execFileSync, through which loops/store/hub.mjs hubCall runs each hub operation, and reads its
 // orders from the environment:
 //
 //   T_HUB_LOG       a file: one line `<pid> <op>` per hub call

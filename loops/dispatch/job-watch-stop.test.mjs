@@ -17,14 +17,14 @@ import {
   spawnRunner,
   stop,
   writeRecord,
-} from "../job.mjs";
+} from "./job.mjs";
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
-import { workAlive } from "../job-agent.mjs";
+import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../messages.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-temp.mjs";
+import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("../job.mjs", import.meta.url).pathname;
+const CLI = new URL("./job.mjs", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;

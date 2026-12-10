@@ -19,27 +19,27 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config.mjs",
-  "loops/sessions.mjs",
+  "loops/sessions/sessions.mjs",
   "loops/host.mjs",
-  "loops/is-main.mjs",
-  "loops/captain.mjs",
+  "loops/shared/is-main.mjs",
+  "loops/sessions/captain.mjs",
   "loops/flavor.mjs",
-  "loops/session-names.mjs",
+  "loops/sessions/session-names.mjs",
   "loops/machine.mjs",
 ];
-const SCRIPT_EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
+const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
@@ -83,7 +83,11 @@ beforeEach(() => {
 });
 
 const run = (/** @type {string[]} */ args) =>
-  spawnSync("bash", [join(project, "loops/session.sh"), ...args], { cwd: project, encoding: "utf8", env });
+  spawnSync("bash", [join(project, "loops/sessions/session.sh"), ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env,
+  });
 const rec = (/** @type {string} */ name) =>
   JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
 const seenEnv = () =>
@@ -107,7 +111,7 @@ describe("session.sh coordinator", () => {
     expect(r.status).toBe(0);
     expect(rec("coordinator")).toMatchObject({ kind: "coordinator", model: "opus" });
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
     expect(seen.RISA_SESSION_NAME).toBe("coordinator");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });

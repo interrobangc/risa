@@ -5,7 +5,6 @@
 //   front  bin/risa starts the file directly, before prd.sh and its setup
 //   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
 //          under the project's .loops, set only when unset), words put first, --main
-//   bash   prd.sh keeps an arm for it; the file is loops/prd.sh
 //   ts     the front door (cli.ts) calls its function, in its own process: the file is the
 //          TypeScript module that holds it, and loops/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
@@ -15,9 +14,9 @@
 import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.mjs";
 
 /** How a command is started (see the header). */
-export type Kind = "front" | "pass" | "bash" | "ts";
+export type Kind = "front" | "pass" | "ts";
 
-/** What starts a pass or front file: Node, or the script itself; none for bash or ts. */
+/** What starts a pass or front file: Node, or the script itself; none for ts. */
 export type Runner = "node" | "script" | "";
 
 /** A variable set to `$loops/<dir>` when it is unset. */
@@ -35,7 +34,7 @@ export interface Route {
   /** The context that owns it: a name docs/context-map.json defines. */
   context: string;
   kind: Kind;
-  /** The file that runs it, repo-relative (loops/prd.sh for a bash entry, the module for a ts one). */
+  /** The file that runs it, repo-relative (the module for a ts one). */
   file: string;
   runner: Runner;
   /** pass: variable defaults, in the order they are set. */
@@ -106,19 +105,6 @@ const script = (name: string, context: string, file: string, facts: Facts = {}):
   file,
 });
 
-/**
- * A bash entry: prd.sh keeps its arm. The table holds none since hotfix moved; the front door's
- * tests splice one into their copy (cli.test.mjs, prd-front.test.mjs), so its bash start stays tested.
- */
-export const bash = (name: string, context: string, facts: Facts = {}): Route => ({
-  ...base,
-  ...facts,
-  name,
-  kind: "bash",
-  context,
-  file: "loops/prd.sh",
-});
-
 /** A ts entry: the front door calls its function (loops/commands.ts); FILE is its module. */
 const ts = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
   ...base,
@@ -147,7 +133,7 @@ export const routes: Route[] = [
   front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
   front("types", "config", "loops/types-link.mjs", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
-  front("job", "dispatch", "loops/job.mjs", { help: "lines" }),
+  front("job", "dispatch", "loops/dispatch/job.mjs", { help: "lines" }),
   front("service", "config", "loops/service-cli.mjs"),
   front("report", "asks", "loops/report.mjs", { help: "lines" }),
   front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
@@ -155,10 +141,10 @@ export const routes: Route[] = [
   // prd.sh's case
   script("status", "commands", "loops/ls.sh", { spellings: ["ls"], gone: true }),
   ts("status-watch", "commands", "loops/arms.ts"),
-  script("ready", "landing", "loops/ready.sh", { notices: true }),
+  script("ready", "landing", "loops/landing/ready.sh", { notices: true }),
   ts("watch", "sessions", "loops/arms.ts"),
   ts("metrics", "cost", "loops/arms.ts"),
-  script("land", "landing", "loops/land.sh", { gone: true, notices: true }),
+  script("land", "landing", "loops/landing/land.sh", { gone: true, notices: true }),
   ts("serve", "commands", "loops/arms-checkout.ts"),
   script("browser", "commands", "loops/browser.sh", { help: "self", notices: true }),
   script("rm", "commands", "loops/rm.sh", { gone: true }),
@@ -189,16 +175,16 @@ export const routes: Route[] = [
     defaults: [usageDir],
     main: "before",
   }),
-  script("open", "sessions", "loops/open-session.sh", { help: "self", gone: true }),
-  script("end", "sessions", "loops/end-session.sh", { gone: true }),
+  script("open", "sessions", "loops/sessions/open-session.sh", { help: "self", gone: true }),
+  script("end", "sessions", "loops/sessions/end-session.sh", { gone: true }),
   node("bye", "sessions", "loops/sessions/bye.ts", { help: "self", gone: true }),
-  script("rotate", "sessions", "loops/rotate.sh", { help: "self" }),
-  node("context", "sessions", "loops/context.mjs"),
+  script("rotate", "sessions", "loops/sessions/rotate.sh", { help: "self" }),
+  node("context", "sessions", "loops/sessions/context.mjs"),
   node("session", "sessions", "loops/sessions/session-requests.ts", {
     defaults: [def("RISA_REQUESTS_DIR", ".requests"), sessionsDir],
   }),
-  script("review", "landing", "loops/review.sh"),
-  script("pr", "landing", "loops/pr.sh", { notices: true }),
+  script("review", "landing", "loops/landing/review.sh"),
+  script("pr", "landing", "loops/landing/pr.sh", { notices: true }),
   ts("tier", "checks", "loops/arms.ts"),
   ts("dev-sync", "commands", "loops/arms-checkout.ts"),
   ts("plan", "sessions", "loops/sessions/start-arms.ts", { gone: true }),
@@ -210,7 +196,7 @@ export const routes: Route[] = [
   ts("check", "checks", "loops/arms-checkout.ts", { notices: true }),
   ts("sync", "commands", "loops/arms-checkout.ts", { notices: true }),
   node("tend", "sessions", "loops/sessions/tend.ts", { defaults: [asksDir], gone: true }),
-  node("coordinator", "sessions", "loops/coordinator.mjs", { main: "after" }),
+  node("coordinator", "sessions", "loops/sessions/coordinator.mjs", { main: "after" }),
   ts("ask", "asks", "loops/arms.ts", { gone: true }),
   ts("asks", "asks", "loops/arms.ts", { gone: true }),
   ts("answer", "asks", "loops/arms.ts", { gone: true }),

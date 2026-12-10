@@ -9,7 +9,7 @@
 //     the paths past the limit between BASE and HEAD (new or pushed), one a line.
 //   node loops/line-limit.mjs file-splits --base <sha> --head <sha> --topic <topic>
 //       [--repo <dir>] [--backlog <backlog.mjs>]
-//     the landing's step (land.sh splits): one `Split <path>` chore per path past the
+//     the landing's step (landing/land.sh splits): one `Split <path>` chore per path past the
 //     limit, through the backlog command on the inherited RISA_CONFIG; a path an open
 //     item already names for a split is skipped. Nothing in a repo with no lines:check
 //     script. Exit 1 when the backlog couldn't list or file.
@@ -17,7 +17,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 const CODE = /\.(mjs|cjs|js|mts|cts|ts|tsx|sh)$/;
 

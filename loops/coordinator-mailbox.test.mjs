@@ -14,15 +14,15 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { tell } from "./dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "./job.mjs";
+import { newRecord, writeRecord } from "./dispatch/job.mjs";
 import { declare } from "./dispatch/job-watch-rules.mjs";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTEXT = join(HERE, "context.mjs");
+const CONTEXT = join(HERE, "sessions", "context.mjs");
 const CLI = join(HERE, "message.mjs");
 const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test

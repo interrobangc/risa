@@ -41,12 +41,12 @@
 import { toolCmd } from "./config.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { span } from "./asks.mjs";
-import { updateRecord } from "./context.mjs";
+import { updateRecord } from "./sessions/context.mjs";
 import { claudeAccount, claudeInput } from "./host.mjs";
-import { sessionPidFor } from "./heartbeat.mjs";
-import { readRecord } from "./sessions.mjs";
+import { sessionPidFor } from "./sessions/heartbeat.mjs";
+import { readRecord } from "./sessions/sessions.mjs";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */

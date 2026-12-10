@@ -2,7 +2,7 @@
 # The sample project's stack hooks, for the core's tests: every stack hook
 # (stackUp … stackLeftovers, serve, testDb) as one script, its first word the
 # verb, with no engine, containers or databases behind it: only files.
-# config-fixture.mjs's stubHookConfig points a config's hooks here.
+# loops/test-support/config-fixture.mjs's stubHookConfig points a config's hooks here.
 #
 #   stack up DIR [--slot N] [--base B]   DIR/.sample-stack gets its facts; it runs
 #   stack down DIR [--base B]            its facts; .sample-stack goes

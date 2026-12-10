@@ -5,9 +5,9 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.ts";
-import { planLeft, slicesLeft } from "../landed.mjs";
-import { liveIn } from "../sessions.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { planLeft, slicesLeft } from "./landed.mjs";
+import { liveIn } from "../sessions/sessions.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
 const ago = (min) => new Date(NOW - min * 60_000).toISOString();

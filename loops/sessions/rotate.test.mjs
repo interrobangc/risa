@@ -1,5 +1,5 @@
 // Rotation's pure part (sessions/rotate.ts) and `pnpm prd rotate` (rotate.sh), against
-// rotate-fixture.mjs's throwaway repo and stub claude. The rest of rotation's
+// test-support/rotate-fixture.mjs's throwaway repo and stub claude. The rest of rotation's
 // tests: rotate-standing (a standing topic's run), rotate-into (rotate-into.sh),
 // rotate-self (--self and the inbox session) and rm-done (`pnpm prd rm`'s done
 // flag), split so Vitest's workers spread them.
@@ -20,7 +20,7 @@ import {
 } from "./rotate.ts";
 import { readGoes, spendGo, writeGo } from "../dispatch/wave-min.mjs";
 import { pick } from "../dispatch/dispatch-pick.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../../backlog/inbox-store.mjs";
 import {
   git,
@@ -45,7 +45,7 @@ import {
   printedLine,
   tabEnv,
   useRotateRepo,
-} from "../rotate-fixture.mjs";
+} from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -357,7 +357,7 @@ describe("pnpm prd rotate", () => {
       }),
     ]);
     expect(printedLine(r.stdout)).toBe(
-      `cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
+      `cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
     );
     // Nothing was ended or marked.
     expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
@@ -398,7 +398,7 @@ describe("pnpm prd rotate", () => {
     const out = stateFile("rotate.out");
     expect(stateFile("rotate.code").trim()).toBe("0");
     expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
-    expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("rotate-into.sh")} prd-w ${stubPid()}`);
+    expect(printedLine(out)).toBe(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`);
   });
 
   it("refuses while a requested run has no verdict, naming it, and passes with --mid-wave", async () => {
@@ -531,7 +531,7 @@ describe("pnpm prd rotate", () => {
       expect(plans("save", "s").status).toBe(0);
       const s = start(
         "bash",
-        [scripts("session.sh"), "prd-s", "--", "x"],
+        [scripts("sessions/session.sh"), "prd-s", "--", "x"],
         { ...storeEnv, STUB_MODE: "wait", STUB_NAME: "prd-s" },
         swt,
       );
@@ -644,7 +644,7 @@ Intro.
   const rpSession = async () => {
     const s = start(
       "bash",
-      [scripts("session.sh"), "prd-rp", "--", "x"],
+      [scripts("sessions/session.sh"), "prd-rp", "--", "x"],
       { STUB_MODE: "wait", STUB_NAME: "prd-rp" },
       rpDir(),
     );

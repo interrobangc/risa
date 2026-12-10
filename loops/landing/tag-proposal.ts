@@ -70,10 +70,10 @@ import {
   getAsk as getAskDefault,
 } from "../asks.mjs";
 import { backlogIds, loadConfig, storeNameOf } from "../config.mjs";
-import { coordinatorLiveIn } from "../coordinator-live.mjs";
+import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
-import { compareVersions, versionParts } from "../link-check.mjs";
+import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./pin-bump.ts";
 import { createMessage, ownMailbox } from "../messages.mjs";
 import { itemsBetween } from "./releases.ts";
@@ -82,7 +82,7 @@ import {
   readRequests as readRequestsDefault,
   sessionNameOf,
 } from "../sessions/session-requests.ts";
-import { sessionsDirOf } from "../sessions.mjs";
+import { sessionsDirOf } from "../sessions/sessions.mjs";
 import { signalReport } from "../signal.mjs";
 
 /** A git runner: the args, its stdout. */

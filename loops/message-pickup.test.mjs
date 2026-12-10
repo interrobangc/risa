@@ -18,9 +18,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { runHook } from "./context.mjs";
+import { runHook } from "./sessions/context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   BACKOFF_MAX_SEC,
@@ -44,8 +44,8 @@ import {
   sessionMailbox,
   storeFileFor,
 } from "./messages.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.

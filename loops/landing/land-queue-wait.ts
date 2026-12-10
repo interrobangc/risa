@@ -30,10 +30,10 @@
 //   asked.
 import { loadConfig } from "../config.mjs";
 import { targetOf } from "../fleet-digest.mjs";
-import { HubDown, HubOld } from "../hub-db.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
-import { defaultHub, liveBackend } from "../live-backend.mjs";
+import { defaultHub, liveBackend } from "../store/live-backend.mjs";
 
 /** The options every call takes: the project, and how to reach its queue. */
 export type QueueOpts = {

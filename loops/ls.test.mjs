@@ -6,10 +6,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -43,7 +43,7 @@ Which PRDs exist.
 `;
 
 let root, main, release, home, env;
-/** A throwaway repo at DIR with the scripts, the config reader, pin.mjs and the backlog CLI. */
+/** A throwaway repo at DIR with the scripts, the config reader, landing/pin.mjs and the backlog CLI. */
 const repoAt = (/** @type {string} */ dir) => {
   execFileSync("git", ["init", "-q", "-b", "dev", dir]);
   for (const [k, v] of [
@@ -52,14 +52,14 @@ const repoAt = (/** @type {string} */ dir) => {
     ["commit.gpgsign", "false"],
   ])
     git(dir, "config", k, v);
-  // The scripts, the config reader, pin.mjs and the backlog CLI: status-extra.mjs and
+  // The scripts, the config reader, landing/pin.mjs and the backlog CLI: status-extra.mjs and
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
-  // pin.mjs and what it imports, with every script, not the modules they run (shell: false),
+  // landing/pin.mjs and what it imports, with every script, not the modules they run (shell: false),
   // and the loops/ modules the backlog command imports (context-map.mjs, RISA-1908).
   copyLoops(dir, {
-    roots: ["loops/pin.mjs", "backlog/backlog.mjs"],
-    extra: readdirSync(HERE).filter((f) => f.endsWith(".sh")),
+    roots: ["loops/landing/pin.mjs", "backlog/backlog.mjs"],
+    extra: [...readdirSync(HERE).filter((f) => f.endsWith(".sh")), "shared/lib.sh"],
     shell: false,
   });
   cpSync(join(HERE, "../backlog"), join(dir, "backlog"), {

@@ -1,11 +1,11 @@
-// land.sh on an unsynced tip, on CI's verdicts and dev's brakes (test-support/land-unsynced-fixture.mjs).
+// landing/land.sh on an unsynced tip, on CI's verdicts and dev's brakes (test-support/land-unsynced-fixture.mjs).
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice, withdrawNotice } from "./notices.mjs";
-import { root, git, commit } from "./land-fixture.mjs";
+import { root, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   steps,
@@ -18,7 +18,7 @@ import {
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   describe("on the branch's CI verdict", () => {
     const TEST = "web/x.test.ts";
     const failing = { job: "unit", file: TEST, name: "fails" };

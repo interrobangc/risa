@@ -17,9 +17,9 @@ import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompt-render.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { BARE_WORD, commandUsage } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
@@ -129,8 +129,17 @@ function fixture({ stub = false } = {}) {
   const files = [...new Set(routes.map((r) => r.file))];
   const shells = readdirSync(join(HERE, "loops")).filter((f) => f.endsWith(".sh") || f.endsWith(".json"));
   copyLoops(repo, {
-    roots: [...files.filter((f) => /\.(mjs|ts)$/.test(f)), "loops/install.mjs", "loops/pin.mjs"],
-    extra: [...shells, "prd.sh", "cli.ts"],
+    roots: [
+      ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
+      "loops/landing/install.mjs",
+      "loops/landing/pin.mjs",
+    ],
+    extra: [
+      ...shells,
+      ...files.filter((f) => f.startsWith("loops/sessions/") && f.endsWith(".sh")).map((f) => f.slice(6)),
+      "prd.sh",
+      "cli.ts",
+    ],
   });
   copyBacklog(repo);
   for (const d of ["bin", "ci"]) cpSync(join(HERE, d), join(repo, d), { recursive: true });

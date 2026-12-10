@@ -22,8 +22,8 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
 import { makeRepo as makeSampleRepo, sampleData } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // The sample repo, with the backlog/ modules (and their loops/ ones) that
 // check-plan-format.mjs, which the hook runs before any step, imports: found from
@@ -524,7 +524,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     git("commit", "-qm", "the slice");
     // Slice 5 changes a script a test names (RISA-1284), slice 6 one none names.
     for (const [n, script] of [
-      [5, "loops/land.sh"],
+      [5, "loops/landing/land.sh"],
       [6, "loops/lease.sh"],
     ]) {
       git("checkout", "-q", "-B", `part/t/${n}`, base);
@@ -533,7 +533,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     }
     // Slice 7 deletes a script a test names and a module a test imports (RISA-1574).
     git("checkout", "-q", "-B", "part/t/7", base);
-    git("rm", "-q", "loops/land.sh", "src/old.mjs");
+    git("rm", "-q", "loops/landing/land.sh", "src/old.mjs");
     git("commit", "-qm", "slice 7");
     mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
@@ -587,7 +587,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   it("adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)", () => {
     const r = on("part/t/5", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.affected).toEqual(["loops/land.sh", "loops/land.test.mjs"]);
+    expect(r.affected).toEqual(["loops/landing/land.sh", "loops/land.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
   });
 
@@ -1036,12 +1036,9 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(capped("part/t/3", "3")).toEqual({ affected: files, count: 4, capped: true });
   });
 
-  it("narrows named to the tests naming one changed prd.sh case's command, and to every test running it outside its cases (RISA-1570)", () => {
-    expect(capped("part/t/5", "1").affected).toEqual(["loops/sample-run.test.mjs"]);
-    expect(capped("part/t/6", "2").affected).toEqual([
-      "loops/sample-run.test.mjs",
-      "loops/stack-run.test.mjs",
-    ]);
+  it("names every test running prd.sh for a change in one of its cases or outside them: no narrowing by its diff (RISA-1940)", () => {
+    for (const branch of ["part/t/5", "part/t/6"])
+      expect(capped(branch, "2").affected).toEqual(["loops/sample-run.test.mjs", "loops/stack-run.test.mjs"]);
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {
@@ -1102,7 +1099,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     'export * from "./importer-tests.real.mjs";',
     'import { spawnSync } from "node:child_process";',
     'import { readFileSync } from "node:fs";',
-    'import { isMain } from "./is-main.mjs";',
+    'import { isMain } from "./shared/is-main.mjs";',
     "if (isMain(import.meta.url)) {",
     "  const args = process.argv.slice(2);",
     "  const fail = process.env.STUB_FAIL;",

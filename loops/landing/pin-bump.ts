@@ -24,7 +24,7 @@
 // session requests are deleted a day after they settle, so the retry reads only the mark.
 //
 //   mark: { project, version, from, machine, request, at, refusedAt? }
-import { compareVersions } from "../link-check.mjs";
+import { compareVersions } from "./link-check.mjs";
 import { newestRelease, safeReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
 

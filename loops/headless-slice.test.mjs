@@ -16,13 +16,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG, stubHookConfig } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./headless.mjs";
+import { FIXTURE_CONFIG, stubHookConfig } from "./test-support/config-fixture.mjs";
+import { HEADLESS_KINDS, isHeadless, restartLine, settingsFor } from "./sessions/headless.mjs";
 import { machineProblems } from "./machine.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -30,16 +30,16 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
-    "loops/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/sessions.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
-    "loops/captain.mjs",
+    "loops/shared/is-main.mjs",
+    "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.
@@ -66,7 +66,7 @@ const env = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "slice-T-2",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
 };
 const handoffHook = (/** @type {any} */ entry) =>
@@ -93,7 +93,7 @@ describe("settingsFor a slice", () => {
   it("gives a prd neither, and still refuses a backlog", () => {
     const s = settingsFor("prd", base, env);
     expect(s.hooks).toEqual(base.hooks);
-    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/context.mjs");
+    expect(s.env.RISA_CONTEXT_HOOK).toBe("/tool/loops/sessions/context.mjs");
     expect(() => settingsFor("backlog", base, env)).toThrow(/only plan, prd, slice, side and hotfix/);
   });
 });
@@ -184,7 +184,15 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   it("records kind slice, topic T, headless, the row's pid and sessionId; its settings hold the prd kind's hooks", () => {
     const r = spawnSync(
       "bash",
-      [join(tool, "loops/session.sh"), "slice-T-2", "--headless", "--", "--model", "opus", "a prompt"],
+      [
+        join(tool, "loops/sessions/session.sh"),
+        "slice-T-2",
+        "--headless",
+        "--",
+        "--model",
+        "opus",
+        "a prompt",
+      ],
       { cwd: project, encoding: "utf8", env: runEnv },
     );
     expect(r.stderr).toBe("");

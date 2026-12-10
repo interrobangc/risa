@@ -217,7 +217,7 @@ keep_intent() {
 reopen_dispatcher() {
   local limit=${RISA_RECOVER_DISPATCH_SECS:-60} deadline pid
   echo "• the dispatcher (it was running)"
-  "$bin/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$(cd "$bin" && pwd)/prd.sh") dispatch" --title dispatch --background \
+  "$bin/sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$(cd "$bin/.." && pwd)/bin/risa") --no-pin dispatch" --title dispatch --background \
     </dev/null 2>&1 | sed 's/^/  /' || { echo "  couldn't open its tab; its intent is kept" >&2; return 1; }
   deadline=$(($(now_secs) + limit))
   until pid=$(dispatch_pid); do
@@ -276,11 +276,11 @@ after_infrastructure() {
     echo "--no-agent: to message and reopen them, run ${prd_cmd} recover again without it, or ${prd_cmd} open <name> for each."
   else
     local wrapper prompt
-    wrapper=$(cd "$bin" && pwd)/session.sh
+    wrapper=$(cd "$bin" && pwd)/sessions/session.sh
     prompt=$("$bin/prompt.sh" recover)
     if ((unattended)); then
       echo "Opening the recovery agent (claude --remote-control recover) in a background tab, in the main checkout."
-      "$bin/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$wrapper") recover --kind recovery -- --remote-control recover $(printf %q "$prompt")" \
+      "$bin/sessions/open-session.sh" --command "cd $(printf %q "$main") && $(printf %q "$wrapper") recover --kind recovery -- --remote-control recover $(printf %q "$prompt")" \
         --title recover --background </dev/null 2>&1 | sed 's/^/  /' ||
         { echo "  couldn't open the recovery agent's tab" >&2; failed+=("the recovery agent"); }
     else

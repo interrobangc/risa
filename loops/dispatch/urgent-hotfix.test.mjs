@@ -1,8 +1,8 @@
 // Lone urgent routing (urgent-hotfix.mjs, RISA-1659): loneUrgent on fixture facts; the pick's
 // hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
-// the dispatcher's throwaway repo (dispatch-fixture.mjs), its prd.sh stubbed to send a hotfix
+// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (cli.ts) stubbed to send a hotfix
 // to the stubbed opener, so no tab opens.
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SHARE_WHY, pick } from "./dispatch-pick.mjs";
@@ -17,7 +17,7 @@ import {
   scripts,
   setRows,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, urgentWaiting } from "./urgent-hotfix.mjs";
 
 useDispatchRepo();
@@ -172,12 +172,20 @@ describe("the pick", () => {
 });
 
 describe("through a tick", () => {
-  // prd.sh's hotfix: recorded, then sent to the stubbed opener (STUB_OPEN_FAIL fails it).
-  const PRD_SH = `#!/usr/bin/env bash
-echo "$*" >> "$STUB_STATE/prd.calls"
-[[ $1 == hotfix ]] || exit 0
-bash "$(dirname "$0")/open-session.sh" --command "hotfix $*" --title "hotfix-$2" --background ||
-  { echo "hotfix: hotfix-$2's session didn't open" >&2; exit 1; }
+  // The front door's hotfix (scripts("cli.ts"), as dispatch-fixture.mjs's pickup stub):
+  // recorded, then sent to the stubbed opener (STUB_OPEN_FAIL fails it).
+  const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
+const { spawnSync } = process.getBuiltinModule("node:child_process");
+const { dirname, join } = process.getBuiltinModule("node:path");
+const args = process.argv.slice(2);
+appendFileSync(process.env.STUB_STATE + "/prd.calls", args.join(" ") + "\\n");
+if (args[0] !== "hotfix") process.exit(0);
+const open = join(dirname(process.argv[1]), "sessions/open-session.sh");
+const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1], "--background"], { stdio: "inherit" });
+if (r.status !== 0) {
+  console.error("hotfix: hotfix-" + args[1] + "'s session didn't open");
+  process.exit(1);
+}
 `;
   let items;
   const setItems = (list) =>
@@ -188,8 +196,7 @@ bash "$(dirname "$0")/open-session.sh" --command "hotfix $*" --title "hotfix-$2"
   const urgent = () => setRows([urgentRow()]);
 
   beforeAll(() => {
-    writeFileSync(scripts("prd.sh"), PRD_SH);
-    chmodSync(scripts("prd.sh"), 0o755);
+    writeFileSync(scripts("cli.ts"), CLI_TS);
     items = join(root, "items.json");
   });
 

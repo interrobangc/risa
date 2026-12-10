@@ -4,10 +4,10 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../run-group.mjs";
+import { OVERFLOW, PGID_LINE, TIMED_OUT, groupAlive, killGroupNow } from "../shared/run-group.mjs";
 import { configPath, inboxStore, loadConfig } from "../config.mjs";
-import { isMain } from "../is-main.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { HERE, RUN_TIMEOUT_MS } from "./base.ts";
 import type { pathsOf } from "./state.ts";
 
@@ -56,7 +56,7 @@ export type FleetDigest = Pick<
       | "runningHere"
     >
   > &
-  Partial<Pick<typeof import("../live-backend.mjs"), "liveBackend">> &
+  Partial<Pick<typeof import("../store/live-backend.mjs"), "liveBackend">> &
   Partial<Pick<typeof import("../fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
@@ -104,7 +104,7 @@ async function loadFleet() {
   const machine = await import("../fleet-machine.mjs").catch(() => null);
   const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
   const claims = await import("../fleet-claims.mjs").catch(() => null);
-  const live = claims ? await import("../live-backend.mjs").catch(() => null) : null;
+  const live = claims ? await import("../store/live-backend.mjs").catch(() => null) : null;
   const queue = await import("../fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
@@ -173,7 +173,7 @@ export const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 
 /** The wrapper run() starts each command under: its own process group, its limit kept. */
-const RUN_GROUP = join(HERE, "run-group.mjs");
+const RUN_GROUP = join(HERE, "shared/run-group.mjs");
 /** How long past a command's limit the wrapper itself may take before it is killed too. */
 const RUN_GROUP_GRACE_MS = 10_000;
 /** The most a command may print on stdout or on stderr (spawnSync's old default buffer). */
@@ -190,7 +190,7 @@ const killGroupSync = (pgid: number) => {
  * CMD ARGS, bounded (RISA-1094): one past its limit (opts.timeout, else runLimit) is killed
  * (SIGKILL, so one that ignores TERM goes too) and reads as failed, code null, its err the
  * limit; a caller's failure path handles it as any other failure, never as empty output.
- * It runs under run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
+ * It runs under shared/run-group.mjs (RISA-1098), in a process group of its own, so the kill takes
  * the shells and installs under it too, and they are gone before this returns; one that ends
  * in time comes back as before, its output and exit code (or signal) its own. Output past
  * RUN_OUTPUT_CAP on either stream is killed the same way and reads as failed, never as
@@ -247,7 +247,7 @@ export function endSession(
   s: { name: string; pid: number; headless: boolean; signal: "SIGTERM" | "SIGKILL" },
 ) {
   if (s.headless) {
-    const r = run("node", [join(HERE, "headless.mjs"), "stop", s.name], {
+    const r = run("node", [join(HERE, "sessions", "headless.mjs"), "stop", s.name], {
       cwd: p.main,
       env: { ...env, RISA_SESSIONS_DIR: p.sessions },
     });

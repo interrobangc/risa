@@ -6,8 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { activityOf, activityRows } from "./activity.ts";
-import { limitsFor } from "../context.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { limitsFor } from "./context.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ACTIVITY = new URL("./activity.ts", import.meta.url).pathname;
 const DEAD = 99_999_999;

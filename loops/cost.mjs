@@ -72,7 +72,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { archiveText, backlogText } from "../backlog/backlog-home.mjs";
 import { parse as parseBacklog } from "../backlog/format.mjs";
@@ -87,12 +87,12 @@ import {
   topicKinds,
 } from "./cost/cost-items.ts";
 import { churnByTopic } from "./cost/cost-churn.ts";
-import { runLogPath } from "./run-log.mjs";
+import { runLogPath } from "./landing/run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";
 import { costProjects, costRows, costTopics, putCostRows } from "./cost/hub-cost.ts";
-import { hubEnv } from "./live-backend.mjs";
+import { hubEnv } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 import { tokensOf, unpricedModels } from "./cost/token-price.ts";
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.mjs";
 import { sessionSettings } from "../host.mjs";
 import { resumeDecision } from "./resume-decision.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-28T12:00:00Z");

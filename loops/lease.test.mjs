@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./lease.mjs";
 
@@ -671,8 +671,8 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
   });
 
   it("is marked by land's typecheck and by check on a prd/ or hotfix/ branch, not passed to the command", () => {
-    expect(readFileSync(new URL("./land.sh", import.meta.url), "utf8")).toMatch(
-      new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/lease\\.sh" run check`),
+    expect(readFileSync(new URL("./landing/land.sh", import.meta.url), "utf8")).toMatch(
+      new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/\\.\\./lease\\.sh" run check`),
     );
     const check = readFileSync(CHECK_TS, "utf8");
     expect(check).toMatch(

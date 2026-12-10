@@ -22,8 +22,8 @@ import {
   setClock,
   state,
   useDispatchRepo,
-} from "../dispatch-fixture.mjs";
-import { spawnGroup, testTempDir } from "../test-temp.mjs";
+} from "./dispatch-fixture.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { tickProcesses } from "./facts.ts";
 import { landerWork, writeMarker } from "./lander-store.ts";
 
@@ -76,7 +76,10 @@ describe("a dispatch tick", () => {
   it("reads the table again after the stuck step rotates a session, so the keep-alive reads it ended", async () => {
     // A stand-in rotate.sh: records its arguments (where the real one ends the session). The step
     // runs it in this process's env, so its folder is written in.
-    writeFileSync(scripts("rotate.sh"), `#!/usr/bin/env bash\necho "$*" >> "${state}/rotate.calls"\n`);
+    writeFileSync(
+      scripts("sessions/rotate.sh"),
+      `#!/usr/bin/env bash\necho "$*" >> "${state}/rotate.calls"\n`,
+    );
     const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
     const pid = child.pid;
     mkdirSync(sessions, { recursive: true });

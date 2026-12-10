@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CONFIG_NAME, configProblems } from "../config.mjs";
-import { HubDown, connect, migrate } from "../hub-db.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";
 import {
@@ -25,7 +25,7 @@ import {
   writeMarker,
   writeWave,
 } from "./lander-store.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIN = 60_000;

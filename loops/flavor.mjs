@@ -489,7 +489,7 @@ if (isMain()) {
   // Loaded here, not at the top, and without a top-level await: machine.mjs (which
   // captain.mjs loads) asks this module for FLAVORS, and an await here would hold
   // its import forever. machineFlavor: a config that doesn't load reads as the default.
-  import("./captain.mjs").then(({ machineFlavor, machinePersona }) => {
+  import("./sessions/captain.mjs").then(({ machineFlavor, machinePersona }) => {
     const flavor = machineFlavor();
     const persona = machinePersona(/** @type {string} */ (role), name, flavor);
     const out =

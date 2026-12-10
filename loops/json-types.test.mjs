@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { activityRows } from "./sessions/activity.ts";
 import { createAsk, handToCoordinator, listAsks, markPushed, markRelayed, rankAsks } from "./asks.mjs";
 import { declaredFields, fieldDrift } from "./test-support/test-type-fields.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const JSON_TYPES = new URL("../types/json.d.mts", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");

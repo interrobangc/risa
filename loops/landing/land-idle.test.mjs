@@ -2,7 +2,7 @@
 // gatherLandIdle on a temp run log and session folder: no real session, no dispatcher.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishDecision, idleOf } from "./finish.ts";
 import { gatherLandIdle, landIdleDecide, landIdleMin, standingIdleWhy } from "./land-idle.ts";

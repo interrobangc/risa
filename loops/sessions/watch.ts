@@ -115,15 +115,15 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "../is-main.mjs";
-import { restartLine } from "../headless.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
-import { isLive, processOf, readRecords } from "../sessions.mjs";
+import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
-import { isFinal, readHandoff } from "../slice-handoff.mjs";
+import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../workers.mjs";
-import { readRecords as readJobRecords, runnerAlive } from "../job.mjs";
+import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
@@ -941,7 +941,7 @@ export function reading({
     );
     if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
   }
-  // The jobs (job.mjs), each one's state read: a slice's own running one counts as
+  // The jobs (dispatch/job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
   try {

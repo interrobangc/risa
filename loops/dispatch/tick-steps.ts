@@ -2,13 +2,14 @@
 // the hub outage check and the asks queue, the steps a full tick and the outage tick share,
 // the outage tick, and the number knob.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { frontDoor } from "../commands/launch.ts";
 import { createNotice } from "../notices.mjs";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks.mjs";
 import { moveNote } from "../asks-import.mjs";
 import { asksProjectOf, drainQueue } from "../asks-store.mjs";
 import { entries as queueEntries } from "../asks-queue.mjs";
-import { defaultHub, thisMachine } from "../live-backend.mjs";
+import { defaultHub, thisMachine } from "../store/live-backend.mjs";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
@@ -659,7 +660,9 @@ export function pickupStep(
   if (!pickupDue(g.state, now, { paused: g.facts.paused, everyMs })) return;
   if (dryRun) return void out(`pickup: would run ${toolCmd.prd} dev-sync`);
   updateState(p.state, (s) => void (s.lastPickup = now));
-  const r = run("bash", [join(HERE, "prd.sh"), "dev-sync", "the dispatcher's pickup"], {
+  // This release's front door (HERE is its loops folder).
+  const [door, ...doorArgs] = frontDoor(dirname(HERE));
+  const r = run(door as string, [...doorArgs, "dev-sync", "the dispatcher's pickup"], {
     cwd: p.main,
     timeout: PICKUP_TIMEOUT_MS,
   });

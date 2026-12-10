@@ -2,7 +2,7 @@
 -- address stays in the record): seq, the hub's order (pickup reads by it, never by the
 -- sender's clock); imported, a row the cutover copied from git (taken unsigned); read_at, the
 -- addressed session's done; dropped_at and drop_reason, a row dropped unread (also stamped
--- taken). machine_keys holds each machine's published ed25519 public key (loops/hub-ops.mjs
+-- taken). machine_keys holds each machine's published ed25519 public key (loops/store/hub-ops.mjs
 -- keys.*). Two read views for the console (hub-readonly, as 007-read-views.sql): the replies
 -- to it (rows to project `console`, never picked up) and each session's activity (machine
 -- facts of kind `activity`, unexpired). Add-only.

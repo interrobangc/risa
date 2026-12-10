@@ -261,5 +261,5 @@ There are no runtime dependencies.
 Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`, `loops/cli.ts`):
 erasable syntax only (no `enum`, `namespace` or parameter property), a `.ts` import
 names its extension, a type comes in by `import type`; tests stay `.test.mjs`. Node
-strips no types under `node_modules`, so `bin/risa` and `loops/session.sh` run from there (a
+strips no types under `node_modules`, so `bin/risa` and `loops/sessions/session.sh` run from there (a
 project's git dependency) preload `loops/ts-hook.mjs` once, until a build step ships JavaScript.

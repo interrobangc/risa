@@ -8,22 +8,27 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** session.sh's loops/ files: the modules it runs (and their imports), its shell and settings files. */
 const SCRIPTS = {
-  roots: ["sessions.mjs", "session-names.mjs", "captain.mjs", "host.mjs", "machine.mjs", "config.mjs"].map(
-    (f) => `loops/${f}`,
-  ),
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  roots: [
+    "sessions/sessions.mjs",
+    "sessions/session-names.mjs",
+    "sessions/captain.mjs",
+    "host.mjs",
+    "machine.mjs",
+    "config.mjs",
+  ].map((f) => `loops/${f}`),
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 const SESSION_ID = "4d2a6c1e-8b3f-4e7a-9c5d-2f1e0a9b8c7d";
 const STARTED = "2026-11-30T09:00:00.000Z";
@@ -55,7 +60,7 @@ function repo(dir, name) {
 }
 
 const session = (/** @type {string[]} */ args) =>
-  runGroup("bash", [join(tool, "loops/session.sh"), ...args], {
+  runGroup("bash", [join(tool, "loops/sessions/session.sh"), ...args], {
     cwd: project,
     encoding: "utf8",
     env,
@@ -80,7 +85,7 @@ beforeEach(() => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, SCRIPTS);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
-  writeFileSync(join(tool, "loops/headless.mjs"), STUB);
+  writeFileSync(join(tool, "loops/sessions/headless.mjs"), STUB);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
   env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: "claude", STUB_STATE: state };

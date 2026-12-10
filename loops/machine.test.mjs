@@ -4,10 +4,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import {
   GIT_FLOOR,
   MachineConfigError,
@@ -26,7 +26,7 @@ import {
   workOffLine,
   workSwitch,
 } from "./machine.mjs";
-import { checkGit } from "./test-global-setup.mjs";
+import { checkGit } from "./test-support/test-global-setup.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 /** This repo's main checkout, as lib.sh finds it. */
@@ -327,7 +327,7 @@ describe("the work switch", () => {
 describe("the bash side", () => {
   /** Runs SCRIPT in bash with lib.sh sourced, from CWD, with EXTRA in the environment. */
   const lib = (/** @type {string} */ script, /** @type {Record<string, string>} */ extra, cwd = HERE) =>
-    spawnSync("bash", ["-c", `source ${join(HERE, "lib.sh")}\n${script}`], {
+    spawnSync("bash", ["-c", `source ${join(HERE, "shared/lib.sh")}\n${script}`], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, RISA_WORK_SELF: "", ...extra },
@@ -417,7 +417,7 @@ describe("the bash side", () => {
     const home = join(tmp, "rel-home");
     const release = join(home, ".risa/releases/v9.9.9");
     mkdirSync(join(release, "loops"), { recursive: true });
-    copyLoops(release, { roots: ["loops/machine.mjs"], extra: ["lib.sh"] });
+    copyLoops(release, { roots: ["loops/machine.mjs"], extra: ["shared/lib.sh"] });
     cpSync(join(HERE, "fixture-project/risa.json"), join(release, "risa.json"));
     const project = join(tmp, "rel-project");
     cpSync(join(HERE, "fixture-project"), project, { recursive: true });
@@ -442,7 +442,7 @@ describe("the bash side", () => {
     ]);
     execFileSync("git", ["-C", project, "worktree", "add", "-q", "-b", "prd/x", wt]);
     const run = (/** @type {string} */ cwd, /** @type {Record<string, string>} */ extra = {}) =>
-      spawnSync("bash", ["-c", `source ${join(release, "loops/lib.sh")}\necho "$main|$RISA_MAIN"`], {
+      spawnSync("bash", ["-c", `source ${join(release, "loops/shared/lib.sh")}\necho "$main|$RISA_MAIN"`], {
         cwd,
         encoding: "utf8",
         env: { ...process.env, HOME: home, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "", ...extra },
@@ -508,7 +508,7 @@ describe("the bash side, in a worktree", () => {
   const found = (/** @type {string} */ cwd, /** @type {string} */ config, /** @type {string} */ mark) =>
     spawnSync(
       "bash",
-      ["-c", `source ${join(HERE, "lib.sh")}\necho "$RISA_CONFIG"; echo "\${RISA_CONFIG_FOUND:-}"`],
+      ["-c", `source ${join(HERE, "shared/lib.sh")}\necho "$RISA_CONFIG"; echo "\${RISA_CONFIG_FOUND:-}"`],
       {
         cwd,
         encoding: "utf8",

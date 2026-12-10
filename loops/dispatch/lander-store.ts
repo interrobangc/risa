@@ -26,8 +26,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
-import { thisMachine } from "../live-backend.mjs";
-import { lockHolder, releaseLock, takeLock } from "../state-tender.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
+import { lockHolder, releaseLock, takeLock } from "../fleet/state-tender.ts";
 
 export const KIND = "lander";
 

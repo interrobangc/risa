@@ -38,10 +38,10 @@ import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, wr
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { isMain } from "../is-main.mjs";
-import { start as startJob } from "../job.mjs";
-import { binLink, compareVersions, linkedVersion, releasesDir } from "../link-check.mjs";
-import { machineBusy } from "../machine-busy.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { start as startJob } from "../dispatch/job.mjs";
+import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.mjs";
+import { machineBusy } from "./machine-busy.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { listReleases, newestRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";

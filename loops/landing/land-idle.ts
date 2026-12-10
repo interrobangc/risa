@@ -18,7 +18,7 @@
 //     reason; a `replan` row needs none):
 //       nudge           once per landing: one report
 //       rotate          once, after the nudge, idle for twice the window:
-//                       the dispatcher runs rotate.sh <topic>, whose own close
+//                       the dispatcher runs sessions/rotate.sh <topic>, whose own close
 //                       and guards decide
 //       report-refused  once, when that rotate failed (the step writes the
 //                       failure's line into the entry)
@@ -52,10 +52,10 @@ import { openQuestions } from "../dispatch/dispatch-pick.mjs";
 import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
-import { heartbeatDirOf, readHeartbeats } from "../heartbeat.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { parseRunLog } from "../metrics.mjs";
-import { noRotation } from "../run-log.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+import { noRotation } from "./run-log.mjs";
+import type { SessionRecord } from "../sessions/sessions.mjs";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */

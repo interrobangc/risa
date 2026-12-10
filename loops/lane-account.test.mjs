@@ -5,13 +5,13 @@
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
+import "./test-support/config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
-import { hookDecision, swapNotice } from "./context.mjs";
+import { hookDecision, swapNotice } from "./sessions/context.mjs";
 import { claudeChoiceFor } from "./host.mjs";
-import { processOf } from "./sessions.mjs";
+import { processOf } from "./sessions/sessions.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;

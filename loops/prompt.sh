@@ -76,15 +76,15 @@
 # orchestrator, plan-<topic> for the planner; no other kind lists any.
 # The prompt tests check each kind's sections (prompt-render.mjs's renderSections), not its bytes.
 set -euo pipefail
-# shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$(dirname "$0")/shared/lib.sh"
 
 kind=${1:?kind: orchestrator, plan, slice, hotfix, backlog, researcher, task, inbox, recover, tidy, tender, coordinator or skeptic}
 flavor_role="" flavor_name=""
 case $kind in
   backlog) [[ ${2:-} == --guide ]] || flavor_role=backlog flavor_name=${RISA_CAPTAIN:-} ;;
   hotfix)
-    flavor_by=$(node "$(dirname "$0")/sessions.mjs" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
+    flavor_by=$(node "$(dirname "$0")/sessions/sessions.mjs" get "hotfix-${2:-}" by 2>/dev/null) || flavor_by=""
     [[ -n $flavor_by && $flavor_by != user ]] || flavor_role=hotfix flavor_name=hotfix-${2:-}
     ;;
   inbox) flavor_role=inbox flavor_name=inbox ;;

@@ -1,11 +1,11 @@
-// land.sh's CI gate (land.test.mjs has the rest; land-gate-brake.test.mjs its dev brake and
+// landing/land.sh's CI gate (land.test.mjs has the rest; land-gate-brake.test.mjs its dev brake and
 // its refusals before the CI wait): the shared helpers are test-support/land-gate-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, usePreparedLandRepo } from "./land-fixture.mjs";
+import { root, repo, git, commit, usePreparedLandRepo } from "./test-support/land-fixture.mjs";
 import {
   TEST,
   failing,
@@ -21,7 +21,7 @@ import { recordVerdict } from "./skeptics.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 
-describe("land.sh's CI gate", () => {
+describe("landing/land.sh's CI gate", () => {
   let tip;
   const { verdict, land, on } = gateHelpers(() => tip);
 
@@ -93,10 +93,10 @@ describe("land.sh's CI gate", () => {
     expect(filed()).toEqual([]);
   });
 
-  describe("pr.sh's tier", () => {
+  describe("landing/pr.sh's tier", () => {
     const body = () => join(root, "pr-body.md");
     const pr = (...args) =>
-      spawnSync("bash", ["loops/pr.sh", "throwaway-x", "-m", "feat(throwaway-x): t", ...args], {
+      spawnSync("bash", ["loops/landing/pr.sh", "throwaway-x", "-m", "feat(throwaway-x): t", ...args], {
         cwd: repo,
         encoding: "utf8",
         env: {
@@ -147,10 +147,10 @@ describe("land.sh's CI gate", () => {
     });
   });
 
-  describe("ready.sh's proposal", () => {
+  describe("landing/ready.sh's proposal", () => {
     const ready = (fixture) => {
       writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, ...fixture }));
-      return spawnSync("bash", ["loops/ready.sh", "throwaway-x"], {
+      return spawnSync("bash", ["loops/landing/ready.sh", "throwaway-x"], {
         cwd: repo,
         encoding: "utf8",
         env: {

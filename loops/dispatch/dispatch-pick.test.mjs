@@ -64,7 +64,9 @@ describe("worktreeKind and hotCollision", () => {
 
   it("collides when one prefix starts with the other, as plain text, naming the longer", () => {
     expect(hotCollision(["loops/"], ["loops/prompt.sh"])).toBe("loops/prompt.sh");
-    expect(hotCollision(["loops/session"], ["loops/session.sh"])).toBe("loops/session.sh");
+    expect(hotCollision(["loops/sessions/session"], ["loops/sessions/session.sh"])).toBe(
+      "loops/sessions/session.sh",
+    );
     expect(hotCollision(["loops/open-session."], ["loops/open-session.mjs"])).toBe("loops/open-session.mjs");
     expect(hotCollision(["web/"], ["scripts/"])).toBeNull();
     expect(hotCollision([], ["scripts/"])).toBeNull();

@@ -1,6 +1,6 @@
 // tooling-record.mjs: a tooling run's record, by the tree it ran on (RISA-2374,
-// RISA-2426). A job (`risa job run`, job.mjs) whose command is the project's tooling
-// tests (commands.toolingTests, else its check, as land.sh's tier-none tooling gate
+// RISA-2426). A job (`risa job run`, dispatch/job.mjs) whose command is the project's tooling
+// tests (commands.toolingTests, else its check, as landing/land.sh's tier-none tooling gate
 // picks it) writes, as it ends, one line to its worktree's git dir
 // (`<name>-tooling-run`, lib.sh's tooling_record_file): `<tree> <state> <command>`.
 // The tree is the worktree's content when the run started, dirty and untracked files
@@ -8,7 +8,7 @@
 // an uncommitted tree that is then committed unchanged names the commit's tree. The
 // state is `pass` only for a run that exited 0, wasn't capped and left the tree as it
 // found it; else `fail`, `capped` (a step narrowed past its cap: RISA_CHECK_CAPPED's
-// file, as `check` reads it) or `stale` (the tree changed during the run). land.sh
+// file, as `check` reads it) or `stale` (the tree changed during the run). landing/land.sh
 // reads only a `pass` on its tip's tree. Only a run from the worktree's top is recorded
 // (land reads from the top). A config that won't load or a record that won't write
 // costs the record, never the run, and says so in one line (RISA-2432).
@@ -18,7 +18,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPath, loadConfig } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 /** @param {string} dir @param {string[]} args @param {Record<string, string | undefined>} [env] */
 const git = (dir, args, env = process.env) =>

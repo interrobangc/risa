@@ -1,0 +1,1604 @@
+#!/usr/bin/env bash
+# Shared by the scripts in loops/. Source it; don't run it.
+
+# loops_lib_dir → the loops/ folder (this file's folder's parent), absolute,
+# resolved once as it is sourced:
+# `prd` runs it by a relative path, and a later `cd` (new.sh's into a new
+# worktree) would point a relative one at another checkout. With CDPATH set, a
+# relative `cd` prints the folder it found, so $(cd … && pwd) would read it
+# twice: every script sources this first, so it goes here.
+unset CDPATH
+loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+# A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
+# finds no repo there and Node can't start in it (process.cwd() throws), so the
+# command runs from the nearest folder up that's still there, and RISA_GONE_CWD
+# names the gone one (bin/risa may have moved first; one that exists is stale and
+# goes). bye reads it; prd.sh refuses the commands that would act on that folder.
+if [[ -n ${RISA_GONE_CWD:-} && -d $RISA_GONE_CWD ]]; then unset RISA_GONE_CWD; fi
+if [[ ! -d $PWD ]]; then
+  export RISA_GONE_CWD=$PWD
+  _at=$PWD
+  while [[ -n $_at && ! -d $_at ]]; do _at=${_at%/*}; done
+  cd "${_at:-/}" || exit 1
+  unset _at
+fi
+
+# machine_file → the machine config (machine.mjs, its loader, says what it holds):
+# RISA_MACHINE_CONFIG (empty: none), else ~/.risa/machine.json. Read here only to
+# see whether it is there, so a machine without one never starts Node for it.
+machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
+
+# What Node works out from the machine and project configs, kept on disk so a source
+# of this file starts no Node while the files are as they were (RISA-1281: two Node
+# starts, about 0.4 s, on every lease.sh and prd.sh call). An entry is KEY's answer
+# with a copy of the file it came from: it answers only while that file reads the
+# same, byte for byte, and the Node script that gave it is no newer, so an edit (even
+# within the second) is read fresh. The folder: $TMPDIR/risa-cache-<uid>, this user's
+# own; when it can't be made, every read starts Node as before.
+#   cache_get KEY FILE SCRIPT → sets cache_out to the answer; false on a miss
+#   cache_put KEY TEXT OUT → stores OUT for KEY, TEXT the file's text it came from
+cache_file() {
+  local d=${TMPDIR:-/tmp} h
+  d=${d%/}/risa-cache-$UID
+  [[ -d $d ]] || mkdir -m 700 "$d" 2> /dev/null || [[ -d $d ]] || return 1
+  [[ -O $d && -w $d ]] || return 1
+  h=$(cksum <<< "$1") || return 1
+  cache_at=$d/${h// /-}
+}
+cache_get() {
+  local LC_ALL=C all text n f
+  cache_out=""
+  cache_file "$1" && f=$cache_at || return 1
+  [[ -f $f && -f $2 && ! $3 -nt $f ]] || return 1
+  IFS= read -r -d '' all < "$f" || true
+  [[ ${all%%$'\n'*} == "$1" ]] || return 1
+  all=${all#*$'\n'} n=${all%%$'\n'*} all=${all#*$'\n'}
+  [[ $n =~ ^[0-9]+$ ]] || return 1
+  IFS= read -r -d '' text < "$2" || true
+  [[ ${all:0:n} == "$text" ]] || return 1
+  cache_out=${all:n}
+}
+cache_put() {
+  local LC_ALL=C f tmp
+  cache_file "$1" && f=$cache_at || return 0
+  tmp=$f.$$.$RANDOM
+  printf '%s\n%s\n%s%s' "$1" "${#2}" "$2" "$3" > "$tmp" 2> /dev/null && mv -f "$tmp" "$f" 2> /dev/null \
+    || rm -f "$tmp"
+}
+# file_text FILE → sets file_text to FILE's text (empty when it can't be read).
+file_text() {
+  file_text=""
+  IFS= read -r -d '' file_text < "$1" 2> /dev/null || true
+}
+
+# config_in DIR → sets config_in_file to DIR's project config (config.mjs configIn:
+# .risa/config.json, else risa.json), empty when it has none; false on both forms
+# (Node's loader names them).
+config_in() {
+  config_in_file=""
+  local folder=$1/.risa/config.json file=$1/risa.json
+  if [[ -e $folder && -e $file ]]; then return 1; fi
+  if [[ -e $folder ]]; then config_in_file=$folder; elif [[ -e $file ]]; then config_in_file=$file; fi
+}
+
+# installed → whether this file is an installed copy (config.mjs's `installed`: a
+# path under node_modules, or a folder in $HOME/.risa/releases).
+installed() {
+  [[ /$loops_lib_dir/ == */node_modules/* ]] && return 0
+  local tool releases
+  releases=$(cd "${HOME:-}/.risa/releases" 2> /dev/null && pwd -P) || return 1
+  tool=$(cd "$loops_lib_dir/.." && pwd -P)
+  [[ ${tool%/*} == "$releases" ]]
+}
+
+# machine_repo CWD → machine.mjs repo --cwd CWD's lines and exit code (0: listed,
+# the main checkout and the config; 1: not listed; 2: a machine config that doesn't
+# load). Whether a main checkout is listed comes from the cache while the machine
+# config is unchanged; the config beside it (machine.mjs configFor) is found here.
+machine_repo() {
+  local cwd=$1 m top key out rc=0 before
+  m=$(git -C "$cwd" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
+  key="machine-repo $loops_lib_dir $machine_file $m"
+  if cache_get "$key" "$machine_file" "$loops_lib_dir/machine.mjs"; then
+    [[ $cache_out == listed ]] || return 1
+    top=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null) || top=$m
+    # The checkout's own config, else the main checkout's; both forms in the one
+    # it reads goes to Node, which names them.
+    if config_in "$top" && { [[ -n $config_in_file ]] || config_in "$m"; }; then
+      printf '%s\n%s\n' "$m" "${config_in_file:-$m/risa.json}"
+      return 0
+    fi
+  fi
+  file_text "$machine_file"
+  before=$file_text
+  out=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
+  file_text "$machine_file"
+  if [[ $file_text == "$before" ]]; then
+    case $rc in
+      0) cache_put "$key" "$before" listed ;;
+      1) cache_put "$key" "$before" unlisted ;;
+    esac
+  fi
+  [[ -z $out ]] || echo "$out"
+  return "$rc"
+}
+
+# find_repo [DIR] → sets main, the repo's main checkout (its first worktree,
+# which stays on the trunk), and loops, $main/.loops (every other worktree, and
+# the tool's state), for the repo DIR is in. With no DIR: the repo the current
+# directory is in when the machine config lists it, else the one this file is in,
+# as with no machine config, unless this file is an installed release or package
+# and the current directory's checkout has a config (the one config.mjs's
+# configPath reads). Listed, it finds the config too: the current
+# checkout's risa.json, else the main checkout's (machine.mjs configFor), and
+# exports RISA_CONFIG and its mark RISA_CONFIG_FOUND as that path when RISA_CONFIG
+# is unset or equals the mark (a found one, inherited from the shell that started
+# this); any other RISA_CONFIG is a pin and stays. The one place a command finds
+# its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
+# (rm.sh re-points it). False, main empty, outside a repo; a machine config that
+# doesn't load stops the command with its loader's line.
+# Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
+# session's project) stands in for the current directory, and names the repo when
+# nothing else does, its config with it: from an installed release the tool's own
+# folder is a clone, which the inbox's `rotate --self` once took for the project,
+# cd'ing its hand-off tab there, so no fresh session came (RISA-1178).
+find_repo() {
+  local from=${1:-} listed="" rc=0 listed_config="" cwd=$PWD pinned=""
+  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
+    cwd=$RISA_MAIN pinned=$RISA_MAIN
+  fi
+  if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
+    listed=$(machine_repo "$cwd") || rc=$?
+    case $rc in
+      0) { read -r from; read -r listed_config; } <<< "$listed" ;;
+      1) ;;
+      *) exit 2 ;;
+    esac
+  fi
+  # Unlisted, from an installed copy (config.mjs's `installed`: a path under
+  # node_modules, or a folder in $HOME/.risa/releases): the checkout configPath takes
+  # the config from, the nearest folder up from here holding .git when it has one.
+  local at
+  if [[ -z $from ]] && installed; then
+    at=$cwd
+    while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+    if [[ -n $at && (-f $at/risa.json || -f $at/.risa/config.json) ]]; then from=$at; fi
+  fi
+  # RISA_MAIN's stand-in: config.mjs reads the current directory, still outside any repo, so the
+  # repo's config goes to Node as RISA_CONFIG (a found one, by the mark) when no listing gave one.
+  if [[ -n $pinned ]]; then
+    from=${from:-$pinned}
+    local c
+    for c in "$from/.risa/config.json" "$from/risa.json"; do
+      [[ -n $listed_config || ! -f $c ]] || listed_config=$c
+    done
+  fi
+  main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  loops=$main/.loops
+  # RISA_MAIN: the repo for the Node parts this command runs, which can't see the
+  # machine config's choice (the tool lives outside the project).
+  if [[ -n $main ]]; then export RISA_MAIN=$main; fi
+  if [[ -n $listed_config && -f $listed_config ]] \
+    && [[ -z ${RISA_CONFIG:-} || ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
+    export RISA_CONFIG=$listed_config RISA_CONFIG_FOUND=$listed_config
+  fi
+  # A found config another checkout's (RISA-1356): a session started in the PRD
+  # worktree carries its found pair into a slice worktree, a slice agent's shell
+  # its orchestrator's. When the current directory's checkout has a config of its
+  # own, that one is found instead (config.mjs ownConfigElsewhere, the same rule),
+  # before any command, check or hook runs; a pin (no mark) stays.
+  if [[ -z ${1:-} && -n ${RISA_CONFIG:-} && ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
+    local top owner
+    top=$(pwd -P)
+    while [[ -n $top && ! -e $top/.git ]]; do top=${top%/*}; done
+    owner=${RISA_CONFIG%/*}
+    [[ ${owner##*/} != .risa ]] || owner=${owner%/*}
+    owner=$(cd "$owner" 2> /dev/null && pwd -P) || owner=""
+    if [[ -n $top && $owner != "$top" ]] && config_in "$top" && [[ -n $config_in_file ]]; then
+      export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
+    fi
+  fi
+  [[ -n $main ]]
+}
+find_repo || true
+
+# The helpers lease.sh and lease-run.sh use, above the line it stops at: lease.sh sets
+# lib_base_only and sources this file only to here, so a lease take skips the
+# rest (the project config's reads and the variables from it; RISA-2254). Every
+# other script sources it whole.
+
+# env_get FILE KEY → the value of KEY in an env file, or nothing.
+env_get() { [[ -f $1 ]] && grep "^$2=" "$1" | tail -1 | cut -d= -f2- | tr -d '"' || true; }
+
+die() { echo "$*" >&2; exit 1; }
+
+# fmt_secs N → 1m05s.
+fmt_secs() { printf '%dm%02ds' $(($1 / 60)) $(($1 % 60)); }
+
+# load_avg → the 1, 5 and 15 minute load averages.
+# One clean line: sysctl on macOS, uptime on Linux (where sysctl prints nothing).
+load_avg() {
+  local l
+  l=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | xargs) || l=""
+  [[ -n $l ]] || l=$(uptime 2>/dev/null | sed 's/.*load average[s]*: //' | tr -d ',') || l=""
+  echo "$l"
+}
+
+# file_mtime PATH → its modification time (epoch seconds); false when it can't be
+# read. GNU's form first: on Linux, `stat -f %m` prints a `File:` block to stdout
+# before it fails, so only an all-digit answer counts.
+file_mtime() {
+  local t
+  t=$(stat -c %Y "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
+  t=$(stat -f %m "$1" 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] && { echo "$t"; return 0; }
+  return 1
+}
+
+# _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
+# (Perl's, a start of a few milliseconds; Node's where there is no perl): the
+# mkdir command isn't always exclusive. Ubuntu 26.04's (Rust coreutils) checks
+# first and takes a create that fails on a folder now there as made, so two
+# started at once both "made" one folder and both took the lock (RISA-1430, CI on
+# ubuntu-26.04). A folder already there costs no start. Node's start was most of
+# a lease take's own time (RISA-2254).
+_mkdir_excl() {
+  [[ ! -e $1 ]] || return 1
+  local rc=0
+  perl -e 'mkdir $ARGV[0] or exit 1' "$1" 2>/dev/null || rc=$?
+  ((rc == 127)) || return "$rc"
+  node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null
+}
+
+# pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
+# List a tree before killing it: a child whose parent dies goes to init, out of
+# reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
+pid_tree() {
+  local c
+  echo "$1"
+  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
+}
+
+[[ -z ${lib_base_only:-} ]] || return 0
+
+# work_switch WHO → returns when the machine config lets work start in $main (the
+# work switch, machine.mjs); off, it prints one line naming the switch and
+# RISA_WORK_SELF and exits 3. Only commands that start work ask it (start, queue,
+# plan, slice); reads never do. No machine config, or RISA_WORK_SELF=1: on.
+work_switch() {
+  [[ ${RISA_WORK_SELF:-} != 1 && -n $machine_file && -f $machine_file ]] || return 0
+  local rc=0
+  node "$loops_lib_dir/machine.mjs" work --main "$main" --who "$1" || rc=$?
+  ((rc == 0)) || exit "$rc"
+}
+
+# permission_mode → the permission mode a session starts with (RISA-1391): the
+# machine config's sessions.permissionMode, default auto (machine.mjs
+# permissionModeOf, the one open-session.mjs and session.sh read), for a command
+# that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
+permission_mode() { node "$loops_lib_dir/machine.mjs" permission-mode; }
+leases=$loops/.slots
+
+# The project config (risa.json; config.mjs is its loader, and config_where below
+# finds the same file only to key the cache). Bash reads it once per process:
+# config_load starts Node once and keeps every value, and config_get answers from
+# that copy. It is loaded here, as lib.sh is sourced, so a $(config_get …) never
+# starts Node again; Node's dump is cached (cache_get) while the file reads the
+# same, so a source mostly starts none.
+#   config_get KEY → the value (a list: one item per line); fails, with a line
+#   on stderr, when the config has no value for KEY.
+# config_where → sets config_at to the file config.mjs's configPath reads, and
+# config_key to its cache key (the file, and for the folder form which rule files
+# its folder has: RULE_FILES fill unset paths); false when bash can't tell.
+config_where() {
+  local f
+  config_at=""
+  if [[ -n ${RISA_CONFIG:-} ]]; then
+    config_at=$RISA_CONFIG
+    [[ $config_at == /* ]] || config_at=$PWD/$config_at
+    [[ ! -d $config_at ]] || config_at=${config_at%/}/config.json
+  else
+    if installed; then
+      local at=$PWD
+      while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+      if [[ -n $at ]]; then config_in "$at" || return 1; fi
+      config_at=$config_in_file
+    fi
+    if [[ -z $config_at ]]; then
+      config_in "${loops_lib_dir%/*}" || return 1
+      config_at=${config_in_file:-${loops_lib_dir%/*}/risa.json}
+    fi
+  fi
+  config_key="config-dump $loops_lib_dir $config_at"
+  if [[ $config_at == */.risa/config.json ]]; then
+    for f in tiers.json check-plan.json brake-list.txt quarantine.txt; do
+      [[ -e ${config_at%/*}/$f ]] && config_key+=" $f"
+    done
+  fi
+  return 0
+}
+config_load() {
+  [[ -n ${_config_loaded:-} ]] && return 0
+  local before="" cacheable=""
+  if config_where && [[ -f $config_at ]]; then
+    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config.mjs"; then
+      _config=$cache_out _config_loaded=1
+      return 0
+    fi
+    cacheable=1
+    file_text "$config_at"
+    before=$file_text
+  fi
+  _config=$(node "$loops_lib_dir/config.mjs" dump) || return 1
+  _config_loaded=1
+  if [[ -n $cacheable ]]; then
+    file_text "$config_at"
+    [[ $file_text != "$before" ]] || cache_put "$config_key" "$before" "$_config"
+  fi
+  return 0
+}
+config_get() {
+  local line found=""
+  config_load || return 1
+  while IFS= read -r line; do
+    case $line in
+      "$1="* | "$1".[0-9]*=*) echo "${line#*=}"; found=1 ;;
+    esac
+  done <<< "$_config"
+  [[ -n $found ]] || { echo "risa.json: no value for $1" >&2; return 1; }
+}
+# A config that doesn't load stops the sourcing script, not just this file: a
+# caller run on would have none of the functions below (lease.sh looped forever).
+config_load || { echo "lib.sh: the project config didn't load" >&2; exit 1; }
+trunk=${TRUNK:-$(config_get branches.trunk)}
+# The rest of the project's names, from the config: its name (which the lock and
+# marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
+# plan/, hotfix/ here), the backlog's files and CI's two lists (either may be
+# unset). The protected branches are the git hooks' own constant and tidy.mjs's
+# (from the config), so no script here reads them.
+project_name=$(config_get name)
+prd_prefix=$(config_get branches.prefixes.prd)
+slice_prefix=$(config_get branches.prefixes.slice)
+plan_prefix=$(config_get branches.prefixes.plan)
+hotfix_prefix=$(config_get branches.prefixes.hotfix)
+backlog_files=("$(config_get paths.backlog)" "$(config_get paths.inbox)" "$(config_get paths.archive)")
+ci_lists=()
+# The keys are config.mjs's CI_LIST_KEYS, from dump's _ciListKeys lines (RISA-2717).
+while IFS= read -r _k; do
+  _b=$(config_get "$_k" 2>/dev/null) && ci_lists+=("$_b")
+done < <(config_get _ciListKeys)
+# The files trunk_drift skips: config.mjs's DRIFT_SKIP_KEYS, from dump's _driftSkipKeys
+# lines; land's carry check reads the same keys (codex-review's driftSkipped, RISA-3065).
+drift_skipped=()
+while IFS= read -r _k; do
+  _b=$(config_get "$_k" 2>/dev/null) && [[ -n $_b ]] && drift_skipped+=("$_b")
+done < <(config_get _driftSkipKeys)
+unset _b _k
+# Backlog ids are <idPrefix>-<n> (config.mjs's backlogIds builds the rest from the
+# same value): backlog_id_prefix is "B-" here.
+backlog_id_prefix=$(config_get backlog.idPrefix)-
+# A former prefix (backlog.formerIdPrefix: B- for items moved in from another
+# backlog), else empty: everywhere an id is read, a former one is read too, as its
+# own (backlog_id_normalize B-772 → RISA-772); nothing new is made with it.
+# backlog_id_re matches an id of either, unanchored, for [[ =~ ]].
+backlog_former_prefix=$(config_get backlog.formerIdPrefix 2>/dev/null)- || backlog_former_prefix=""
+if [[ -n $backlog_former_prefix ]]; then
+  backlog_id_re="(${backlog_id_prefix}|${backlog_former_prefix})[0-9]+"
+else
+  backlog_id_re="${backlog_id_prefix}[0-9]+"
+fi
+backlog_id_normalize() {
+  if [[ -n $backlog_former_prefix && $1 == "$backlog_former_prefix"[0-9]* ]]; then
+    echo "$backlog_id_prefix${1#"$backlog_former_prefix"}"
+  else
+    echo "$1"
+  fi
+}
+
+# tool_command NAME → what the tool's own command NAME (prd, backlog) is called
+# in this repo: the config's tool.NAME (config.mjs's toolCommands and toolCmd in Node).
+tool_command() { config_get "tool.$1"; }
+# prd_cmd, backlog_cmd → the two, as every printed hint, prompt and usage line names
+# them (the boundary lint refuses the literal names in a core file).
+prd_cmd=$(tool_command prd)
+backlog_cmd=$(tool_command backlog)
+
+# project_command NAME → the project's command NAME (commands.NAME in the config:
+# install, check, typecheck, typegen, datastoreStart…); fails when it isn't set.
+project_command() { config_get "commands.$1"; }
+# run_project NAME [ARG…] → runs that command here, ARGs after it, and gives its
+# exit code; 127, with a line, when the config doesn't set it. In a subshell, so
+# a `cd` or `exit` in the command can't change the caller.
+run_project() {
+  local c
+  c=$(project_command "$1") || return 127
+  shift
+  (eval "$c" '"$@"')
+}
+# run_hook NAME [ARG…] → runs the project's hook NAME (hooks.NAME in the config:
+# the project's own script the tool calls, checkAreas, docBudget…) from the top
+# of the checkout the command runs in, ARGs after it, stdin passed on, and gives
+# its exit code; 127, with a line, when the config doesn't set it.
+run_hook() {
+  local c top
+  c=$(config_get "hooks.$1") || return 127
+  top=${hook_top:-$(git rev-parse --show-toplevel)} || return 1
+  shift
+  (cd "$top" && eval "$c" '"$@"')
+}
+
+# has_hook NAME → whether the config sets hooks.NAME (quietly): a repo without a
+# stack (Risa's own) sets no stack or testDb hooks, and the steps they'd do are
+# skipped, not failed (RISA-973).
+has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
+
+# doc_budget_hook TRUNK HEAD REPO → the project's docBudget hook through the seam
+# `ci run` reads (hooks.mjs docBudgetHook, its arguments docBudgetArgs: `land TRUNK
+# --head HEAD --repo REPO`, from the config's main checkout), so no caller keeps a
+# copy of the call: its lines (stdout, then stderr) and its exit code: 1 a breach,
+# another non-zero a hook that didn't run (125 when this node step itself fails, a
+# failed import or a config error; 128 + n for a signal: never 1, RISA-2683); 0,
+# silent, with no hook. HEAD is read in the main checkout: a worktree's caller
+# passes a commit, not `HEAD`.
+doc_budget_hook() {
+  HOOKS_MJS="$loops_lib_dir/hooks.mjs" node --input-type=module -e '
+    const [trunk, head, repo] = process.argv.slice(1);
+    let r;
+    try {
+      const { docBudgetHook } = await import(process.env.HOOKS_MJS);
+      r = docBudgetHook(head, { trunk, repo });
+    } catch (e) {
+      console.error(`the docBudget hook did not run: ${e instanceof Error ? e.message : e}`);
+      process.exit(125);
+    }
+    if (!r) process.exit(0);
+    if (r.out) console.log(r.out);
+    if (r.err) console.error(r.err);
+    process.exit(r.status);' "$1" "$2" "$3"
+}
+
+# budget_merge [BRANCH TRUNK] → the sha of a commit merging TRUNK (drift_ref by
+# default) into BRANCH (branch by default), for the doc budget to read (RISA-1838),
+# the main checkout untouched: git merge-tree --write-tree and commit-tree on git
+# 2.38 or newer, else a merge in a temporary worktree, removed after. Fails (no
+# sha) when the merge conflicts or can't be built: the tip is read then, and the
+# landing's own merge judges the conflict. landing/land.sh's doc budget and `risa pr`
+# (doc_budget_note --merge, RISA-2684) both read this one (RISA-2706).
+budget_merge() {
+  local b=${1:-$branch} d=${2:-$drift_ref} v major minor tree tmp sha rc=0
+  local -x GIT_AUTHOR_NAME=risa GIT_AUTHOR_EMAIL=risa@localhost GIT_COMMITTER_NAME=risa GIT_COMMITTER_EMAIL=risa@localhost
+  v=$(git version) || return 1
+  v=${v#git version }
+  IFS=. read -r major minor _ <<< "$v"
+  if ((major > 2 || (major == 2 && ${minor%%[!0-9]*} >= 38))); then
+    tree=$(git -C "$main" merge-tree --write-tree --no-messages "$b" "$d" 2>/dev/null) || return 1
+    git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$b" -p "$d" -m "doc budget: merge $d into $b"
+    return
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-land-budget.XXXXXX") || return 1
+  if git -C "$main" -c core.hooksPath=/dev/null worktree add -q --detach "$tmp/merge" "$b" 2>/dev/null &&
+    git -C "$tmp/merge" -c core.hooksPath=/dev/null merge -q --no-ff --no-verify \
+      -m "doc budget: merge $d into $b" "$d" >/dev/null 2>&1; then
+    sha=$(git -C "$tmp/merge" rev-parse HEAD) || rc=1
+  else
+    rc=1
+  fi
+  git -C "$main" worktree remove --force "$tmp/merge" 2>/dev/null || git -C "$main" worktree prune 2>/dev/null || true
+  rm -rf "$tmp"
+  ((rc == 0)) && echo "$sha"
+}
+
+# doc_budget_note BRANCH [--refuse] [--merge REF] → the doc budget land would hold
+# BRANCH to, ahead of the landing (RISA-1575: `risa pr` and `risa ready`): with
+# hooks.docBudget set, runs it as landing/land.sh does (doc_budget_hook, TRUNK BRANCH
+# MAIN) and prints its lines (the doc, its bytes, its budget), then a one-line
+# warning on a breach (exit 1) or a hook that didn't run. Never fails, land is
+# where it refuses; with --refuse (`risa pr`, RISA-2657) a breach prints the
+# hook's lines and returns 1, for the caller to refuse on. With --merge REF (the
+# ref land measures the sync against, its drift_ref) and REF not in BRANCH, it
+# reads BRANCH's merge with REF (budget_merge) against REF, as land does on an
+# unsynced tip (RISA-2684), naming the merge in a line first; a merge that can't
+# be built reads the tip. No hook: nothing.
+doc_budget_note() {
+  has_hook docBudget || return 0
+  local out rc=0 refuse="" with="" name=$1 head=$1 base=$trunk m
+  shift
+  while (($#)); do
+    case $1 in
+      --refuse) refuse=1; shift ;;
+      --merge) with=${2:?--merge REF}; shift 2 ;;
+      *) die "doc_budget_note: unknown argument $1" ;;
+    esac
+  done
+  if [[ -n $with ]] && ! git -C "$main" merge-base --is-ancestor "$with" "$head" 2>/dev/null &&
+    m=$(budget_merge "$head" "$with") && [[ -n $m ]]; then
+    echo "doc budget: read on the merge of $head with $with (${m:0:8}, built only to measure), as land reads an unsynced tip"
+    base=$with head=$m
+  fi
+  out=$(doc_budget_hook "$base" "$head" "$main" 2>&1) || rc=$?
+  [[ -z $out ]] || printf '%s\n' "$out"
+  if ((rc == 1)); then
+    [[ -z $refuse ]] || return 1
+    echo "warning: $name grows a doc past its budget (the config's docBudget hook): trim it before land"
+  elif ((rc)); then
+    echo "warning: the doc budget (the config's docBudget hook) failed to run (exit $rc): fix it before land"
+  fi
+  return 0
+}
+
+# stack_hook NAME [ARG…] → run_hook from the main checkout of the repo the
+# project's config is in (on the trunk), even when the config is a worktree's
+# own, not the checkout the shell is in: a worktree made from an older branch may
+# not have the hook's script, and the tool lives outside the project (B-846,
+# RISA-972); the config's repo root (config.mjs dump's _root: a .risa folder's
+# parent) when it is in no checkout. ARGs that name a worktree must be absolute.
+stack_hook() {
+  local cfg_root top
+  cfg_root=$(config_get _root) || return 1
+  top=$(git -C "$cfg_root" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || top=""
+  hook_top=${top:-$cfg_root} run_hook "$@"
+}
+
+# fact KEY [FACTS] → the value of KEY in a hook's key=value lines (FACTS, else
+# stdin), the last one when there are several; nothing when it has none.
+fact() {
+  local line value=""
+  while IFS= read -r line; do
+    [[ $line == "$1="* ]] && value=${line#*=}
+  done < <(if (($# > 1)); then printf '%s\n' "$2"; else cat; fi)
+  [[ -z $value ]] || echo "$value"
+}
+
+# landing_hook ARG… → the project's landing hook (hooks.landing: how to try a
+# landing, what the main checkout needs after one), its lines on stdout; nothing
+# when the config sets none. Never fails.
+landing_hook() {
+  config_get hooks.landing >/dev/null 2>&1 || return 0
+  run_hook landing "$@" || true
+}
+
+# not_files FILE… → stdin without the lines that are exactly one of FILEs (none
+# named: all of it). Never fails.
+not_files() {
+  if (($#)); then grep -vxF -f <(printf '%s\n' "$@") || true; else cat; fi
+}
+# The PRD cap (lanes): `dispatch --cap <n>` stores it in .loops/.prd-cap, which
+# wins over RISA_MAX_PRDS; the default is 4. max_prds_from says which one set it.
+prd_cap_file=$loops/.prd-cap
+max_prds=${RISA_MAX_PRDS:-4} max_prds_from=${RISA_MAX_PRDS:+RISA_MAX_PRDS}
+max_prds_from=${max_prds_from:-default}
+if [[ -r $prd_cap_file ]] && _cap=$(<"$prd_cap_file") && [[ $_cap =~ ^[1-9][0-9]?$ ]]; then
+  max_prds=$_cap max_prds_from="${prd_cmd} dispatch --cap"
+fi
+unset _cap
+
+# dispatch_pid → the running dispatcher's pid (dispatch: its lock,
+# .loops/.dispatch.lock), or nothing and false when none runs.
+dispatch_pid() {
+  local p
+  p=$(cat "$loops/.dispatch.lock" 2>/dev/null) || return 1
+  [[ $p =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null && echo "$p"
+}
+
+# parent_of BRANCH → the branch it merges into:
+#   slice/<topic>/<n> → prd/<topic>;  prd/*, plan/* and hotfix/* → trunk.
+parent_of() {
+  case $1 in
+    "$slice_prefix"*/*) local t=${1#"$slice_prefix"}; echo "$prd_prefix${t%/*}" ;;
+    *) echo "$trunk" ;;
+  esac
+}
+
+# branch_name BRANCH → what follows its kind's prefix (prd/x, plan/x, hotfix/x → x;
+# slice/x/2 → x/2), else the branch itself: config.mjs's nameOf in bash.
+branch_name() {
+  local p
+  for p in "$prd_prefix" "$slice_prefix" "$plan_prefix" "$hotfix_prefix"; do
+    [[ $1 == "$p"* ]] && { echo "${1#"$p"}"; return 0; }
+  done
+  echo "$1"
+}
+
+# re_escape TEXT → TEXT with every character a grep -E or [[ =~ ]] pattern reads
+# specially escaped, so a name from the config matches only itself.
+re_escape() { printf '%s\n' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g'; }
+
+# lease_slot N NAME → atomically claim slot N for NAME (_mkdir_excl is the lock).
+lease_slot() {
+  mkdir -p "$leases"
+  _mkdir_excl "$leases/$1" || return 1
+  echo "$2" > "$leases/$1/name"
+}
+
+# release_slot NAME → drop every lease NAME holds.
+release_slot() {
+  local d
+  for d in "$leases"/*/; do
+    [[ -f $d/name && $(cat "$d/name") == "$1" ]] && rm -rf "$d"
+  done
+  return 0
+}
+
+# leased_by NAME → true when NAME holds a slot lease.
+leased_by() {
+  local d
+  for d in "$leases"/*/; do
+    [[ -f $d/name && $(cat "$d/name") == "$1" ]] && return 0
+  done
+  return 1
+}
+
+# prd_count → how many PRD integration worktrees exist.
+prd_count() {
+  local d n=0
+  for d in "$loops"/*/; do
+    [[ $(git -C "$d" branch --show-current 2>/dev/null) == "$prd_prefix"* ]] && n=$((n + 1))
+  done
+  echo "$n"
+}
+
+# end_pid PID LABEL [SECS] → end a session's process: TERM, then KILL after SECS
+# seconds (default 10). For the end command and rm.sh, which ends its caller's own
+# session; say what it ends first, since ending the caller's session may take
+# the output with it.
+end_pid() {
+  local pid=$1 label=$2 wait_secs=${3:-10} i s
+  kill -TERM "$pid" 2>/dev/null || true
+  for ((i = 0; i < wait_secs * 5; i++)); do
+    # Gone, or a zombie waiting for its parent.
+    s=$(ps -o stat= -p "$pid" 2>/dev/null) || return 0
+    [[ -n $s && $s != Z* ]] || return 0
+    sleep 0.2
+  done
+  kill -KILL "$pid" 2>/dev/null || true
+  echo "$label ignored TERM for ${wait_secs}s: killed it."
+}
+
+# run_log [--once <field,…>] KIND [key=value|key:=json]… → one event in the run log
+# (landing/run-log.mjs; $RISA_RUN_LOG, else .loops/.run-log.jsonl in the main
+# checkout). It never prints and never fails: watching never hurts the work.
+run_log() {
+  local once=()
+  if [[ ${1:-} == --once ]]; then once=(--once "${2:-}"); shift 2; fi
+  node "$loops_lib_dir/landing/run-log.mjs" append --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
+    ${once[@]+"${once[@]}"} "$@" </dev/null >/dev/null 2>&1 || true
+}
+
+# here_name → the name of the .loops worktree the shell is in, or nothing.
+here_name() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  [[ $top == "$loops"/* ]] && basename "$top"
+  return 0
+}
+
+# topic_of NAME → the PRD topic of a worktree name or branch (prd/x, x, x-3 → x).
+topic_of() {
+  local b
+  b=$(git -C "$loops/$1" branch --show-current 2>/dev/null || echo "$1")
+  case $b in
+    "$slice_prefix"*/*) b=${b#"$slice_prefix"}; echo "${b%/*}" ;;
+    "$prd_prefix"*) echo "${b#"$prd_prefix"}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# web_port DIR → the dev server port of a stacked worktree, or nothing (the
+# stack status hook's web_port).
+web_port() { fact web_port "$(stack_hook stackStatus "$1" 2>/dev/null || true)"; }
+
+# migrations_current DIR → true unless the config's migrationsBehind hook (run
+# with DIR, a checkout's absolute path) says DIR's stack trails the repo's
+# migrations: then its line and the fix (commands.datastoreReset) on stderr, and
+# false. No hook: true, as before (RISA-1179).
+migrations_current() {
+  has_hook migrationsBehind || return 0
+  local out rc=0 fix
+  out=$(stack_hook migrationsBehind "$1" </dev/null 2>&1) || rc=$?
+  ((rc == 0)) && return 0
+  fix=$(project_command datastoreReset 2>/dev/null) || fix="the project's datastore reset"
+  echo "Refusing to serve $(basename "$1"): its stack's migrations trail the repo's (hooks.migrationsBehind):" >&2
+  echo "  ${out:-the hook exited $rc}" >&2
+  echo "Reset its datastore in $1 first: $fix" >&2
+  return 1
+}
+
+# serve_stack [NAME] [ARG…] → the serve hook for the .loops worktree NAME (else
+# the one the shell is in, named to the hook: `serve --restart` in .loops/<topic>
+# acts on <topic>, RISA-1336; in the main checkout the hook gets no name and asks
+# which), ARGs passed on as given; refused, the server never started, while its
+# migrations trail (migrations_current). A --stop is never refused. `serve` and
+# the browser checks both start servers through it. The hook runs under the
+# worktree's typegen lock (with_typegen_lock): a serve hook builds, typegen with
+# it, and a landing's typecheck may run one there. Each call that succeeds is
+# logged in the worktree's served file (served_file) as "<kind> <start> <end>",
+# its kind built (--built), dev (--dev), else the last call's (else dev), so the
+# browser checks can tell a server serve started from any other (RISA-1337).
+# With no serve hook it says so and succeeds (RISA-1394).
+serve_stack() {
+  local name=${1:-} dir a kind="" start rc=0 f
+  has_hook serve || { echo "No dev server: the project config sets no hooks.serve; nothing to serve."; return 0; }
+  if [[ -z $name || $name == -* ]]; then
+    [[ $# -gt 0 && -z $name ]] && shift
+    name=$(here_name)
+    [[ -n $name ]] && set -- "$name" "$@"
+  fi
+  if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
+  for a in "$@"; do
+    case $a in
+      --stop) stack_hook serve "$@"; return ;;
+      --built) kind=built ;;
+      --dev) kind=dev ;;
+    esac
+  done
+  migrations_current "$dir" || return 1
+  f=$(served_file "$dir")
+  [[ -n $kind || -z $f ]] || kind=$(tail -1 "$f" 2>/dev/null | cut -d' ' -f1 || true)
+  start=$(date +%s)
+  if [[ -d $dir ]]; then with_typegen_lock "$dir" stack_hook serve "$@" || rc=$?; else stack_hook serve "$@" || rc=$?; fi
+  if ((rc == 0)) && [[ -n $f ]]; then
+    echo "${kind:-dev} $start $(date +%s)" >> "$f"
+    # The last 100 calls: a server started before those (kept through 100
+    # serve calls) counts as unknown, and is replaced on the next stop.
+    tail -100 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
+  fi
+  return "$rc"
+}
+
+# served_file DIR → the log of DIR's successful serve calls (serve_stack), in
+# its git dir; nothing when DIR isn't a checkout.
+served_file() {
+  local gd
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+  echo "$gd/$project_name-served"
+}
+
+# pid_started PID → when PID started, in epoch seconds (from ps's elapsed time,
+# [[dd-]hh:]mm:ss), or nothing when it's gone.
+pid_started() {
+  local e d=0 h=0 m=0 s=0 parts
+  e=$(ps -p "$1" -o etime= 2>/dev/null | tr -d ' ') || return 0
+  [[ -n $e ]] || return 0
+  [[ $e == *-* ]] && { d=${e%%-*}; e=${e#*-}; }
+  IFS=: read -r -a parts <<< "$e"
+  case ${#parts[@]} in
+    3) h=${parts[0]} m=${parts[1]} s=${parts[2]} ;;
+    2) m=${parts[0]} s=${parts[1]} ;;
+    *) s=${parts[0]} ;;
+  esac
+  echo $(($(date +%s) - ((10#$d * 24 + 10#$h) * 60 + 10#$m) * 60 - 10#$s))
+}
+
+# served_by DIR PID KIND → whether PID started during one of DIR's serve calls
+# of KIND (served_file): a server serve started or kept for that kind, not one
+# started some other way. pid_started is within a second of the true start
+# (now and the elapsed time are both whole seconds), so a process started
+# during a call reads at or after its whole-second start: no slack before it, or
+# a server started up to two seconds before the call would pass as its own (CI
+# saw that, RISA-1337); two seconds after its end, for ps and date read apart.
+served_by() {
+  local f t k s e
+  f=$(served_file "$1")
+  t=$(pid_started "$2")
+  [[ -n $f && -f $f && -n $t ]] || return 1
+  while read -r k s e; do
+    [[ $k == "$3" && $s =~ ^[0-9]+$ && $e =~ ^[0-9]+$ ]] || continue
+    ((t >= s && t <= e + 2)) && return 0
+  done < "$f"
+  return 1
+}
+
+# server_pids PORT → pids listening on PORT: lsof's, else (no lsof, as on some
+# Linux machines) ss's.
+server_pids() {
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+  elif command -v ss >/dev/null 2>&1; then
+    ss -Hltnp "sport = :$1" 2>/dev/null | grep -Eo 'pid=[0-9]+' | cut -d= -f2 | sort -u || true
+  fi
+}
+
+# port_open PORT → whether something accepts connections on PORT at 127.0.0.1,
+# whoever it is (for a listener server_pids can't name).
+port_open() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+# checked_file DIR → where `check` records the commit it passed on
+# (in the worktree's git dir, so it never shows up as a change).
+checked_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-checked"; }
+# tooling_record_file DIR → where a job running the project's tooling tests records
+# the tree it ran on and how it ended (tooling-record.mjs; land's tooling gate reads it).
+tooling_record_file() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-tooling-run"; }
+
+# check_base DIR ASKED (full|quick|slice) → the commit a check's diff starts from.
+# A slice: where it left its PRD branch. A quick check: the last full pass (or a
+# quick pass's own base) when it's an ancestor of HEAD. Otherwise where the
+# branch left the trunk.
+check_base() {
+  local dir=$1 asked=$2 cur parent prev="" pmode="" qbase="" _rest
+  if [[ $asked == slice ]]; then
+    cur=$(git -C "$dir" branch --show-current); parent=${cur#"$slice_prefix"}; parent=$prd_prefix${parent%/*}
+    if git -C "$dir" rev-parse -q --verify "$parent" > /dev/null; then
+      git -C "$dir" merge-base "$parent" HEAD; return
+    fi
+  fi
+  if [[ $asked != full ]]; then
+    read -r prev pmode qbase _rest 2>/dev/null < "$(checked_file "$dir")" || true
+    [[ $pmode == quick ]] && prev=$qbase
+    if [[ -n $prev ]] && git -C "$dir" merge-base --is-ancestor "$prev" HEAD 2>/dev/null; then
+      echo "$prev"; return
+    fi
+  fi
+  git -C "$dir" merge-base "$trunk" HEAD
+}
+
+# slice_own_changes DIR BASE → of the files a slice check's diff lists (stdin, one a
+# line: `git diff --name-only` from BASE, check_base's slice base), those the slice's
+# own work changed (RISA-1474). A slice that merged the trunk takes in all the files
+# the trunk's commits changed, and a slice check would size its tests on them. Its own
+# work: the files of its own commits since BASE that the trunk doesn't hold, and of
+# its merges' conflict resolutions; the rule for a merge is git's combined diff
+# (`log --cc`): a file whose merged copy differs from every parent's, which no clean
+# merge makes. A file both sides changed and git merged cleanly is in the slice's
+# own commits already. Kept only while it still differs from BASE (the diff given),
+# in the diff's order. A slice that merged no trunk commit past BASE (or no trunk to
+# tell): the diff as given.
+slice_own_changes() {
+  local dir=$1 base=$2 diff own fork
+  diff=$(cat)
+  if [[ -z $diff ]] || ! git -C "$dir" rev-parse -q --verify "$trunk^{commit}" > /dev/null ||
+    ! fork=$(git -C "$dir" merge-base "$trunk" HEAD 2> /dev/null) ||
+    git -C "$dir" merge-base --is-ancestor "$fork" "$base" 2> /dev/null; then
+    [[ -z $diff ]] || printf '%s\n' "$diff"
+    return 0
+  fi
+  own=$(git -C "$dir" log --cc --no-renames --name-only --format= "$base..HEAD" "^$trunk") || return
+  own=$(grep -v '^$' <<< "$own" | sort -u)
+  [[ -n $own ]] || return 0
+  grep -Fx -f <(printf '%s\n' "$own") <<< "$diff" || true
+}
+
+# The record is one line: `<sha> full`, or `<sha> quick <base> <why>` for a
+# `check --quick` (typecheck, lint, format and the tests related to
+# the diff since <base>). A bare `<sha>` (older records) reads as full. A check whose
+# unit step narrowed past the cap (check-hook.sh, say_capped) adds `--capped` after
+# the mode's fields (`<sha> full --capped`, `<sha> quick <base> --capped <why>`;
+# RISA-2174): a why never begins with `-`.
+
+# exempt_re → the paths that need no check: docs, the tool's own folders while
+# they sit in this repo, and the project's tooling (the config's paths.tooling)
+# (AGENTS.md: docs-only and tooling-only changes skip `pnpm check`).
+exempt_re='loops|backlog'
+while IFS= read -r _p; do exempt_re+=${exempt_re:+|}${_p//./\\.}; done < <(config_get paths.tooling)
+exempt_re="(\\.md\$|^($exempt_re)(/|\$))"
+unset _p
+
+# docs_re → the files a Codex review needs no look at: Markdown (`*.md`
+# anywhere, plans included). Tooling scripts are code: they keep the review.
+# landing/codex-review.mjs takes it too (--docs), for commits after Codex's approval.
+docs_re='\.md$'
+# docs_only BASE TIP → succeeds when BASE...TIP changes something and every
+# file it changes is docs (docs_re). An empty diff is not docs only.
+# --no-renames lists both sides of a rename, so a code file renamed to .md
+# isn't docs only.
+docs_only() {
+  local files
+  files=$(git -C "$main" diff --name-only --no-renames "$1...$2") || return 1
+  [[ -n $files ]] && ! grep -qvE "$docs_re" <<< "$files"
+}
+
+# deps_re → the files whose change needs the main checkout's install.
+deps_re='(^|/)package\.json$|^pnpm-lock\.yaml$'
+# main_install LANDED CHANGED → after a landing whose diff (CHANGED, a path a
+# line) touches the lockfile or a package.json, the project's install
+# (commands.install) in the main checkout (B-432), only in the narrow safe case:
+# it is on $trunk, holds LANDED (the landed commit) and has no uncommitted change
+# to those files. The main checkout is the user's: in any other state, or when the
+# install fails, it prints why, sets install_why and returns 1 (landing/land.sh posts the
+# notice for the dev keeper); never a retry or a fix. A failed install's log is
+# the main checkout's git dir's risa-land-install.log, which the next run
+# overwrites. 0: installed, or no need.
+main_install() {
+  local landed=$1 changed=$2 st log
+  install_why=""
+  grep -qE "$deps_re" <<< "$changed" || return 0
+  if [[ $(git -C "$main" branch --show-current 2>/dev/null) != "$trunk" ]]; then
+    install_why="it isn't on $trunk"
+  elif ! git -C "$main" merge-base --is-ancestor "$landed" HEAD 2>/dev/null; then
+    install_why="it isn't at the landed tip ${landed:0:7}"
+  elif ! st=$(git -C "$main" status --porcelain -- pnpm-lock.yaml ':(glob)**/package.json' 2>/dev/null); then
+    install_why="git couldn't read its status"
+  elif [[ -n $st ]]; then
+    install_why="it has uncommitted changes to the lockfile or a package.json"
+  else
+    # One log at a fixed path in the main checkout's git dir, overwritten each run
+    # and removed on success: at most one failed install's log is ever kept (RISA-1310).
+    log=$(git -C "$main" rev-parse --path-format=absolute --git-path risa-land-install.log)
+    if (cd "$main" && run_project install) > "$log" 2>&1; then
+      echo "dependencies changed: installed them in the main checkout ($(project_command install))"
+      rm -f "$log"
+      return 0
+    fi
+    tail -20 "$log" | sed 's/^/  /'
+    install_why="the install failed"
+    log=" (its log: $log)"
+  fi
+  echo "dependencies changed, but the main checkout's install didn't run: $install_why${log:-}. Run \`$(project_command install)\` in $main by hand"
+  return 1
+}
+
+# propose_tier BASE TIP [DECLARED] [BRANCH] → three lines from check-plan.mjs: the tier
+# this diff (BASE...TIP, which check-plan.mjs computes) should wait for, why, and
+# ok | below | refused for the declared tier. The branch (BRANCH, else TIP when it names
+# one) gets the wave cap (check-plan.mjs --branch); a prd/ branch whose registry row is
+# standing, or whose rows can't be read, proposes as today (--standing).
+propose_tier() {
+  local branch=${4:-} rows wave=()
+  [[ -n $branch ]] || ! git -C "$main" show-ref --verify --quiet "refs/heads/$2" || branch=$2
+  if [[ -n $branch ]]; then
+    wave=(--branch "$branch")
+    if [[ $branch == "$prd_prefix"* ]] && { ! rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) ||
+      node -e 'let rows; try { rows = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(0); }
+        process.exit(rows.find((r) => r.topic === process.argv[1])?.flags?.includes("standing") ? 0 : 1)' \
+        "${branch#"$prd_prefix"}" <<<"$rows"; }; then
+      wave+=(--standing)
+    fi
+  fi
+  node "$loops_lib_dir/check-plan.mjs" --propose --repo "$main" --base "$1" --head "$2" \
+    ${3:+--declared "$3"} "${wave[@]}"
+}
+
+# ci_verdict BRANCH TIER BASE → one line for reports: the CI verdict at TIER or
+# higher on BRANCH's tip (ci gate --peek: it reads only, and requests no run),
+# "none needed (tier none)", or "no verdict read" when CI couldn't be asked.
+ci_verdict() {
+  local line
+  if [[ $2 == none ]]; then echo "none needed (tier none)"; return 0; fi
+  line=$(cd "$main" && node "$loops_lib_dir/../ci/ci.mjs" gate "$1" --tier "$2" \
+    --base "$(git -C "$main" rev-parse "$3")" --peek 2>&1 | grep -m1 -E '^(verdict|no )' || true)
+  echo "${line:-no verdict read}"
+}
+
+# use_node → put the Node that .nvmrc names (here, else the main checkout's)
+# first on PATH, with the pnpm beside it. Scripts call this themselves, so no
+# shell needs `nvm use` first. It doesn't rely on `nvm use` taking: in agent
+# shells another node (PNPM_HOME's) sits ahead of nvm's on PATH. The host layer
+# finds nvm's (host.mjs node-dir, run by whichever node is on PATH). Returns 1
+# when that Node isn't installed.
+use_node() {
+  local want dir
+  want=$(cat .nvmrc 2>/dev/null || cat "$main/.nvmrc" 2>/dev/null || echo 24)
+  want=${want#v}
+  node_is "$want" && return 0
+  dir=$(node "$loops_lib_dir/host.mjs" node-dir "$want" 2>/dev/null || true)
+  [[ -z $dir ]] || export PATH=$dir:$PATH
+  node_is "$want" || { echo "need Node $want (from .nvmrc); got $(node -v 2>/dev/null || echo none)" >&2; return 1; }
+}
+
+# host_cli claude|codex|gh ARG… → that CLI run through the host layer
+# (host.mjs): its output and its exit. No other core script runs the three.
+host_cli() { node "$loops_lib_dir/host.mjs" "$@"; }
+
+# node_is VERSION → true when `node` on PATH is VERSION (24, 24.22 or 24.22.3).
+node_is() {
+  local have
+  have=$(node -v 2>/dev/null) || return 1
+  [[ $have == "v$1" || $have == "v$1".* ]]
+}
+
+# trunk_drift BRANCH [REF] → the files dev (or REF) changed since BRANCH last
+# merged it, other than the backlog files and CI's two lists (drift_skipped: backlog and
+# the ci command's commit those onto dev, and they never affect a branch's code).
+# Empty means BRANCH is up to date with dev.
+trunk_drift() {
+  git -C "$main" diff --name-only "$1...${2:-$trunk}" | not_files ${drift_skipped[@]+"${drift_skipped[@]}"}
+}
+
+# trunk_lists BRANCH [REF] → CI's two lists that dev (or REF) changed since
+# BRANCH last merged it and BRANCH itself didn't, or only took a copy of dev's
+# (trunk_list_taken) older than dev's own: what `sync` brings in. A list both sides
+# changed is shared, so landing/dev-brought.ts refuses and sync merges instead.
+trunk_lists() {
+  local base f ref=${2:-$trunk}
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 0
+  for f in ${ci_lists[@]+"${ci_lists[@]}"}; do
+    git -C "$main" diff --quiet "$base" "$ref" -- "$f" && continue
+    if ! git -C "$main" diff --quiet "$base" "$1" -- "$f"; then
+      trunk_list_taken "$1" "$f" "$ref" || continue
+      git -C "$main" diff --quiet "$1" "$ref" -- "$f" && continue
+    fi
+    echo "$f"
+  done
+}
+
+# trunk_list_taken BRANCH LIST [REF] → true when BRANCH's copy of LIST is one dev
+# (or REF) held since BRANCH last merged it: an earlier skip-merge sync took it
+# (`sync` commits dev's lists without a merge). A merge then takes dev's side of
+# that list, which git would stop on once dev edits it again (RISA-1299).
+trunk_list_taken() {
+  local ref=${3:-$trunk} base blob c
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 1
+  blob=$(git -C "$main" rev-parse -q --verify "$1:$2") || return 1
+  for c in $(git -C "$main" rev-list "$base..$ref" -- "$2"); do
+    [[ $(git -C "$main" rev-parse -q --verify "$c:$2" || true) == "$blob" ]] && return 0
+  done
+  return 1
+}
+
+# quarantine_lines REF LIST → LIST's entries at REF, sorted: each line is
+# <file><TAB><test's full name><TAB><id>, and # lines are comments.
+quarantine_lines() {
+  git -C "$main" show "$1:$2" 2>/dev/null | grep -v '^[[:space:]]*\(#\|$\)' | sort -u || true
+}
+
+# trunk_unquarantined BRANCH [REF] → the test files whose quarantine lines dev (or
+# REF) dropped since BRANCH last merged it, where BRANCH's copy isn't REF's: a
+# skipped merge would run BRANCH's old, unfixed file unquarantined (RISA-1287), so
+# `sync` merges for these. Empty with no quarantine list (paths.quarantine).
+trunk_unquarantined() {
+  local list base ref=${2:-$trunk} f
+  list=$(config_get paths.quarantine 2>/dev/null) || return 0
+  base=$(git -C "$main" merge-base "$1" "$ref") || return 0
+  git -C "$main" diff --quiet "$base" "$ref" -- "$list" && return 0
+  comm -23 <(quarantine_lines "$base" "$list") <(quarantine_lines "$ref" "$list") | cut -f1 | sort -u |
+    while IFS= read -r f; do
+      [[ -n $f ]] || continue
+      git -C "$main" diff --quiet "$1" "$ref" -- "$f" || echo "$f"
+    done
+}
+
+# Machine-wide leases (browser checks, check) live in lease.sh.
+
+# The load gate (dispatch/load-gate.mjs decides; busy is the 5-minute load over
+# RISA_LOAD_BUSY, default twice the cores). load_gate → "<busy|ok|off|unread>
+# <load> <threshold> <cores>"; a missing or failing script reads as unread (not busy).
+load_gate() {
+  local s out
+  s="$loops_lib_dir/dispatch/load-gate.mjs"
+  out=$([[ -f $s ]] && node "$s" 2>/dev/null || true)
+  echo "${out:-unread - - -}"
+}
+
+# load_gate_wait WHAT: while the machine is busy, poll (RISA_LOAD_POLL, 15 s)
+# for at most RISA_LOAD_WAIT (600 s), then go ahead and say so. Once it has
+# said busy, an unread load (the file replaced or briefly missing) keeps it
+# waiting (RISA-1022); unread from the start goes ahead. Sets load_waited to
+# the seconds waited. RISA_LOAD_GATE=off or RISA_LEASES=off waits for
+# nothing. Always returns 0.
+load_waited=0
+load_gate_wait() {
+  local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
+  local bl="" bthr=""
+  load_waited=0
+  [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
+  [[ $max =~ ^[0-9]+$ ]] || max=600
+  t0=$(date +%s)
+  while read -r state l thr _c <<< "$(load_gate)"; [[ $state == busy || ($state == unread && -n $said) ]]; do
+    # An unread poll keeps the last busy reading for the messages.
+    if [[ $state == busy ]]; then bl=$l bthr=$thr; else l=$bl thr=$bthr; fi
+    load_waited=$(($(date +%s) - t0))
+    if [[ -z $said ]]; then
+      echo "The machine is busy (5-minute load $l, over $thr): waiting up to ${max}s before $what (RISA_LOAD_WAIT)…"
+      said=1
+    fi
+    if ((load_waited >= max)); then
+      echo "Gave up waiting for the load after ${load_waited}s (still $l, over $thr): starting $what anyway."
+      return 0
+    fi
+    sleep "$poll"
+    # A caller's step on each poll (new.sh: its slot claim's progress, RISA-2913).
+    [[ -z ${load_wait_tick-} ]] || $load_wait_tick
+  done
+  # Never busy: no wait (reading the load itself can cross a second).
+  [[ -n $said ]] || return 0
+  load_waited=$(($(date +%s) - t0))
+  echo "The load dropped to $l (threshold $thr) after ${load_waited}s: starting $what."
+  return 0
+}
+
+# The disk guard: free space on the volume holding the main checkout, against
+# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), stack.sh up
+# and browser.sh's check build call require_disk; ls.sh prints disk_line.
+# RISA_FREE_GB stands in for the reading (tests).
+
+# min_free_gb → the line, in whole GB.
+min_free_gb() {
+  local m=${RISA_MIN_FREE_GB:-10}
+  [[ $m =~ ^[0-9]+$ ]] || die "RISA_MIN_FREE_GB takes whole GB (got $m)"
+  echo "$m"
+}
+
+# free_gb → whole GB free on the main checkout's volume, or nothing when df
+# can't tell.
+free_gb() {
+  if [[ -n ${RISA_FREE_GB:-} ]]; then echo "${RISA_FREE_GB%%.*}"; return 0; fi
+  df -Pk "$main" 2>/dev/null | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { printf "%d\n", $4 / 1048576 }'
+}
+
+# require_disk WHAT → die, saying how much is free, when it's under the line.
+# An unreadable disk doesn't block.
+require_disk() {
+  local free min
+  free=$(free_gb) min=$(min_free_gb)
+  [[ $free =~ ^[0-9]+$ ]] || return 0
+  ((free >= min)) && return 0
+  die "Refusing $1: only $free GB free on the disk holding $main, under the $min GB line (RISA_MIN_FREE_GB).
+See what can go, and free it: ${prd_cmd} reclaim"
+}
+
+# disk_line → "disk: N GB free (line M GB)", flagged LOW under the line.
+disk_line() {
+  local free min
+  free=$(free_gb) min=$(min_free_gb)
+  if [[ ! $free =~ ^[0-9]+$ ]]; then echo "disk: free space unknown (df failed)"; return 0; fi
+  echo "disk: $free GB free (line $min GB)$( ((free < min)) && echo " · LOW: new stacks and check builds are refused: ${prd_cmd} reclaim")"
+}
+
+# GitHub pull requests (landing/review.sh; land and ready reuse these). Every call goes
+# through `gh` (host_cli), against origin's repository.
+
+# pr_branch WHAT → the branch a command means: prd/, plan/ and hotfix/ branches
+# (or any other with a slash) as given, else a topic's prd/<topic>.
+pr_branch() { case $1 in */*) echo "$1" ;; *) echo "$prd_prefix$1" ;; esac; }
+
+# gh_repo → origin's owner/name (cached per shell).
+gh_repo() {
+  [[ -n ${_gh_repo:-} ]] || _gh_repo=$(cd "$main" && host_cli gh repo view --json nameWithOwner -q .nameWithOwner) || return 1
+  echo "$_gh_repo"
+}
+
+# pr_for BRANCH → the number of BRANCH's open PR into dev, or nothing.
+pr_for() {
+  local repo
+  repo=$(gh_repo) || return 1
+  host_cli gh pr list -R "$repo" --head "$1" --base "$trunk" --state open --json number -q '.[0].number // empty'
+}
+
+# pr_state NUMBER → the PR's state as GraphQL JSON (landing/codex-review.mjs's PR_QUERY):
+# head, reviews, review threads, comments and reactions.
+pr_state() {
+  local repo query
+  repo=$(gh_repo) || return 1
+  query=$(node --input-type=module -e "import { PR_QUERY } from '$loops_lib_dir/landing/codex-review.mjs'; process.stdout.write(PR_QUERY)")
+  host_cli gh api graphql -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$1" -f query="$query"
+}
+
+# pr_verdict NUMBER [--line|--text] → Codex's verdict on the PR's head (JSON,
+# one line, or the line and the findings); a clean one carries over dev merges
+# and over docs-only commits after the approval (docs_re, as landing/land.sh passes it).
+pr_verdict() {
+  local state
+  state=$(pr_state "$1") || return 1
+  node "$loops_lib_dir/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
+}
+
+# The PR path (landing/pr.sh, landing/land.sh): landing subjects, pushing dev, and dev-sync.
+
+inbox_path=${backlog_files[1]}
+
+# land_dir BRANCH → the worktree a prd/, plan/ or hotfix/ branch lives in.
+land_dir() {
+  case $1 in
+    "$plan_prefix"*) echo "$loops/plan-${1#"$plan_prefix"}" ;;
+    "$hotfix_prefix"*) echo "$loops/hotfix-${1#"$hotfix_prefix"}" ;;
+    *) echo "$loops/${1#*/}" ;;
+  esac
+}
+
+# backlog_run ARGS… → backlog/backlog.mjs ARGS on the config the backlog command would
+# take (backlog-config.sh, shared with bin/risa: the main checkout's risa.json unless
+# RISA_CONFIG is a pin), not the checkout's own that find_repo found, so a worktree
+# whose config names another paths.backlog still reads the main checkout's backlog.
+# Every loop script's backlog call goes through it. Sourced here, when called, so a
+# test that copies only lib.sh doesn't need the file.
+backlog_run() {
+  (
+    # shellcheck source=backlog-config.sh
+    source "$loops_lib_dir/backlog-config.sh"
+    backlog_config "$loops_lib_dir/.." || exit 2
+    exec node "$loops_lib_dir/../backlog/backlog.mjs" "$@"
+  )
+}
+
+# land_subject BRANCH → the subject `land` gives a branch without -m:
+# feat(<topic>): land prd/<topic> (B-1, B-2), fix(…) when every ready item is a
+# bug or for a hotfix, docs(…) for a plan branch. A hotfix's own item (its
+# session record's) is among the ids.
+land_subject() {
+  local topic=${1#*/} ids type
+  ids=$(backlog_run list --all --prd "$topic" --status ready --json |
+    node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));
+      const t=r.length&&r.every(i=>i.type==="bug")?"fix":"feat";
+      console.log(t+"\t"+r.map(i=>i.id).join(", "))')
+  type=${ids%%$'\t'*}; ids=${ids#*$'\t'}
+  [[ $1 == "$plan_prefix"* ]] && type=docs
+  if [[ $1 == "$hotfix_prefix"* ]]; then
+    type=fix
+    # A hotfix's item (its session record's item: prd.sh hotfix --item, or the one an
+    # agent-started hotfix filed, RISA-2156), so its landing commit cites it.
+    local item
+    item=$(node "$loops_lib_dir/sessions/sessions.mjs" get "hotfix-${topic//\//-}" item 2>/dev/null) || item=""
+    [[ -z $item || ", $ids, " == *", $item, "* ]] || ids=${ids:+$ids, }$item
+  fi
+  echo "$type($topic): land $1${ids:+ ($ids)}"
+}
+
+# pr_seam BRANCH → sets drift_ref, what a PR's branch must be synced with: dev,
+# or origin/dev under the live-test seam RISA_PR_THROWAWAY=1 (landing/pr.sh and
+# landing/land.sh: they then never push dev, and land stops before the merge). The seam
+# takes only a branch with "throwaway" in its name.
+pr_seam() {
+  drift_ref=$trunk
+  [[ ${RISA_PR_THROWAWAY:-} == 1 ]] || return 0
+  [[ $1 == *throwaway* ]] || die "RISA_PR_THROWAWAY=1 is for throwaway branches only (a name with \"throwaway\" in it)"
+  git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk"
+  drift_ref=origin/$trunk
+  echo "RISA_PR_THROWAWAY: $trunk is never pushed; $1 is measured against $drift_ref"
+}
+
+# with_backlog_lock CMD… → run CMD in a subshell under backlog's lock (the
+# same directory, taken over after 30 s as backlog.mjs does), so no backlog
+# write moves or amends dev meanwhile. CMD's failures (die) end the subshell
+# and the lock is still dropped. A stale lock is taken over under a guard
+# (`<lock>.takeover`, made atomically, _take_stale_lock): only the guard's
+# holder re-checks the lock and replaces a still-stale one, so of two waiters on
+# one stale lock exactly one takes it and the other waits again (RISA-367).
+with_backlog_lock() {
+  local lock deadline=$((SECONDS + 20)) status
+  lock="$(cd "$main" && cd "$(git rev-parse --git-common-dir)" && pwd)/$project_name-backlog.lock"
+  until _mkdir_excl "$lock"; do
+    if _lock_older "$lock" 30; then
+      _backlog_lock_seen_stale
+      if _take_stale_lock "$lock"; then break; fi
+    fi
+    ((SECONDS < deadline)) || die "the backlog is locked ($lock); try again"
+    sleep 0.2
+  done
+  if ("$@"); then status=0; else status=$?; fi
+  rm -rf "$lock"
+  return "$status"
+}
+# _lock_older PATH SECONDS [PROBE_AT] → true when PATH exists and is older than
+# SECONDS, on the filesystem's own clock: against a probe touched beside
+# PROBE_AT (default PATH) now, so a file clock behind `date` can't make a live
+# guard look a crashed taker's and let two takers in (RISA-1210). No probe (an
+# unwritable dir): `date`.
+_lock_older() {
+  local t now probe="${3:-$1}.clock.$$"
+  t=$(file_mtime "$1") || return 1
+  if touch "$probe" 2>/dev/null && now=$(file_mtime "$probe"); then :; else now=$(date +%s); fi
+  rm -f "$probe"
+  ((now - t > $2))
+}
+# _take_stale_lock LOCK → true when this caller now holds LOCK: under the guard
+# it re-checks LOCK (another waiter may have taken it fresh since) and replaces
+# it only while still stale. A guard held by another taker means waiting; one
+# whose owner file is older than 10 s is a crashed taker's and is removed
+# (_clear_stale_guard). The same rules as backlog/lock.mjs.
+_take_stale_lock() {
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
+    return 1
+  fi
+  if _lock_older "$lock" 30; then
+    _backlog_lock_taking
+    rm -rf "$lock"
+    if _mkdir_excl "$lock"; then taken=0; fi
+  fi
+  _drop_guard "$guard" "$owner"
+  return "$taken"
+}
+# _take_guard GUARD → prints the owner file's name when this caller now holds
+# GUARD. The guard is made whole, never empty: a fresh directory holding one
+# owner file unique to this taker, renamed into place (rename(2), through node:
+# mv has no portable form that won't move it into a standing guard), which lands
+# only where no guard is or an empty one is left.
+_take_guard() {
+  local owner="owner.$$.$RANDOM$RANDOM" tmp
+  tmp="$1.new.$owner"
+  mkdir "$tmp" || return 1
+  if : > "$tmp/$owner" && node -e 'require("fs").renameSync(process.argv[1], process.argv[2])' "$tmp" "$1" 2>/dev/null; then
+    echo "$owner"
+    return 0
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+# _drop_guard GUARD OWNER → drops GUARD's OWNER file, then GUARD if that left it
+# empty (a new taker's guard renamed onto the empty one meanwhile stays).
+_drop_guard() {
+  rm "$1/$2" 2>/dev/null || return 0
+  rmdir "$1" 2>/dev/null || true
+}
+# _clear_stale_guard GUARD → removes GUARD when its owner file is older than
+# 10 s and the taker it names (owner.<pid>.…) is gone, by that owner file's
+# name: a guard made since holds another, so a slower waiter never removes a
+# fresh one (RISA-1211). A live taker's guard stands however old it looks: one
+# stalled past 10 s between its check and its replace (a loaded machine) would
+# otherwise have its guard taken and a live lock replaced under it (RISA-1286).
+# An empty guard is left: the next taker's rename replaces it.
+_clear_stale_guard() {
+  local f pid
+  for f in "$1"/owner.*; do
+    [[ -e $f ]] && _lock_older "$f" 10 "$1" || continue
+    pid=${f##*/owner.}
+    pid=${pid%%.*}
+    if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then continue; fi
+    _backlog_lock_guard_stale
+    _drop_guard "$1" "${f##*/}"
+  done
+}
+# _backlog_lock_seen_stale → a seam: runs when a waiter has judged the lock
+# stale, before its takeover (a test redefines it to line two waiters up).
+_backlog_lock_seen_stale() { :; }
+# _backlog_lock_guard_stale → a seam: runs when a waiter has judged a guard a
+# crashed taker's, just before it removes it (a test redefines it to let another
+# waiter replace the guard there).
+_backlog_lock_guard_stale() { :; }
+# _backlog_lock_taking → a seam: runs when a taker has judged the lock still
+# stale under the guard, just before it replaces it (a test redefines it to let a
+# second taker in there, which only a takeover without the guard does).
+_backlog_lock_taking() { :; }
+
+# with_typegen_lock DIR CMD… → run CMD under DIR's typegen lock, so two runs of
+# the project's typegen in one worktree (serve_stack's serve hook beside a
+# landing's unsynced typecheck) go one after the other, not at once: a
+# react-router typegen dies ENOTEMPTY on a types folder the other is rewriting
+# (RISA-1328). The lock is a directory in DIR's git dir holding its holder's pid
+# and start time; the holder drops it when CMD ends, and a waiter takes over one
+# whose holder is gone (killed, or a reused pid) under the backlog lock's guard
+# (_take_guard), so of two waiters exactly one takes it. A waiter says so once.
+# The lock is made with _mkdir_excl, never the mkdir command (RISA-1430).
+with_typegen_lock() {
+  local dir=$1 lock me said="" status holder
+  shift
+  lock="$(git -C "$dir" rev-parse --absolute-git-dir)/$project_name-typegen.lock" || return 1
+  me=${BASHPID:-$$}
+  until _mkdir_excl "$lock" && _typegen_lock_own "$lock" "$me"; do
+    if [[ -z $said ]]; then
+      holder=$(_typegen_lock_pid "$lock")
+      if [[ -n $holder ]]; then holder="pid $holder; $lock"; else holder="holder not recorded yet; $lock"; fi
+      echo "waiting for the typegen already running in $dir to finish ($holder)" >&2
+      said=1
+    fi
+    if _typegen_lock_dead "$lock" && _take_dead_typegen_lock "$lock" "$me"; then break; fi
+    sleep 0.2
+  done
+  if ("$@"); then status=0; else status=$?; fi
+  rm -rf "$lock"
+  return "$status"
+}
+# _typegen_lock_own LOCK PID → writes PID and its start time into LOCK.
+_typegen_lock_own() { printf '%s\n%s\n' "$2" "$(ps -p "$2" -o lstart= 2>/dev/null | xargs)" > "$1/holder.tmp" && mv "$1/holder.tmp" "$1/holder"; }
+# _typegen_lock_pid LOCK → the holder's pid, or nothing.
+_typegen_lock_pid() { sed -n 1p "$1/holder" 2>/dev/null; }
+# _typegen_lock_dead LOCK → true when LOCK's holder is gone: its pid isn't
+# running, or runs a process started at another time (a reused pid). A lock with
+# no holder yet is dead only past 10 s (its maker died between the two steps).
+_typegen_lock_dead() {
+  local pid="" started=""
+  { { read -r pid; read -r started; } < "$1/holder"; } 2>/dev/null || true
+  if [[ -z $pid ]]; then
+    [[ -d $1 ]] && _lock_older "$1" 10
+    return
+  fi
+  ! kill -0 "$pid" 2>/dev/null || [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) != "$started" ]]
+}
+# _take_dead_typegen_lock LOCK PID → true when PID now holds LOCK: under the
+# guard it re-checks LOCK's holder (another waiter may have taken it since) and
+# replaces it only while still dead.
+_take_dead_typegen_lock() {
+  local lock=$1 guard=$1.takeover taken=1 owner
+  if ! owner=$(_take_guard "$guard"); then
+    _clear_stale_guard "$guard"
+    return 1
+  fi
+  if _typegen_lock_dead "$lock"; then
+    rm -rf "$lock"
+    if _mkdir_excl "$lock" && _typegen_lock_own "$lock" "$2"; then taken=0; fi
+  fi
+  _drop_guard "$guard" "$owner"
+  return "$taken"
+}
+
+# push_trunk → push the main checkout's dev to origin/dev, fast-forward only
+# (never forced), under the backlog lock. When origin/dev has commits dev lacks
+# it runs dev-sync first; a conflict there stops the push.
+push_trunk() {
+  local there
+  git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk"
+  there=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk" || true)
+  if [[ -n $there ]] && ! git -C "$main" merge-base --is-ancestor "$there" "refs/heads/$trunk"; then
+    (dev_sync "a push of $trunk") || die "origin/$trunk has commits $trunk lacks and dev-sync stopped: nothing was pushed"
+  fi
+  with_backlog_lock _push_trunk
+}
+# land_push_trunk → push_trunk for a landing, just before its merge. The landing's
+# checks saw dev as it was, so a pickup that brings anything but the files
+# trunk_drift skips (drift_skipped) refuses (nothing has landed; a sync and rerun judge it) unless
+# landing/land.sh's land_pickup_ok passes the picked-up dev through an unsynced landing's
+# refusals and its merge's typecheck (RISA-1519).
+land_push_trunk() {
+  local before after moved
+  before=$(git -C "$main" rev-parse "refs/heads/$trunk")
+  push_trunk
+  after=$(git -C "$main" rev-parse "refs/heads/$trunk")
+  [[ $before != "$after" ]] || return 0
+  moved=$(git -C "$main" diff --name-only "$before" "$after" | not_files ${drift_skipped[@]+"${drift_skipped[@]}"})
+  [[ -n $moved ]] || return 0
+  if declare -F land_pickup_ok >/dev/null && land_pickup_ok "$after"; then
+    echo "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…): $branch takes them as an unsynced landing would (its merge's checks passed), landing on"
+    return 0
+  fi
+  die "origin/$trunk brought changes this landing's checks didn't see (${moved%%$'\n'*}…): nothing landed; run \`${prd_cmd} sync\`, then land again"
+}
+_push_trunk() {
+  local here there
+  here=$(git -C "$main" rev-parse "refs/heads/$trunk")
+  there=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk" || true)
+  if [[ $here == "$there" ]]; then echo "origin/$trunk is up to date"; return 0; fi
+  [[ -z $there ]] || git -C "$main" merge-base --is-ancestor "$there" "$here" ||
+    die "origin/$trunk has diverged from the main checkout's $trunk (it has commits $trunk lacks): bring them in (${prd_cmd} dev-sync), then rerun"
+  git -C "$main" push --quiet origin "refs/heads/$trunk:refs/heads/$trunk" || die "couldn't push $trunk to origin"
+  echo "pushed $trunk to origin (${there:0:7}..${here:0:7})"
+}
+
+# backlog_commit SHA → true when SHA is a backlog commit: one parent, the
+# Backlog-Tool: trailer, and only the backlog files changed.
+backlog_commit() {
+  local files
+  (($(git -C "$main" rev-list --parents -n 1 "$1" | wc -w) == 2)) || return 1
+  [[ -n $(git -C "$main" log -1 --format='%(trailers:key=Backlog-Tool,valueonly)' "$1" | tr -d '[:space:]') ]] || return 1
+  files=$(git -C "$main" diff-tree --no-commit-id --name-only -r "$1")
+  [[ -n $files && -z $(not_files "${backlog_files[@]}" <<< "$files") ]]
+}
+
+# held_elsewhere SHA → true when another ref (a branch, remote-tracking ref, tag
+# or stash) or a detached worktree holds SHA: the amend rule's test
+# (backlog/backlog.mjs). Replaying such a commit would give it a new id.
+held_elsewhere() {
+  local sha others
+  others=$(git -C "$main" for-each-ref --contains "$1" --format='%(refname)' | grep -vxF "refs/heads/$trunk" || true)
+  [[ -z $others ]] || return 0
+  while read -r sha; do
+    git -C "$main" merge-base --is-ancestor "$1" "$sha" 2>/dev/null && return 0
+  done < <(git -C "$main" worktree list --porcelain | awk '/^HEAD /{h=$2} /^detached$/{print h}')
+  return 1
+}
+
+# dev_sync BRANCH → bring the main checkout's dev up to origin/dev: fast-forward
+# when dev is behind; replay dev's own commits when every one is a backlog commit
+# no other ref holds (unpushed, so nothing shared is rewritten); otherwise a merge
+# commit (chore(dev): merge origin/dev after BRANCH). It never stops on the inbox:
+# a conflict only in plans/inbox.md is resolved by the inbox merge, and uncommitted
+# inbox lines stay uncommitted on top of the update. It refuses a checkout off dev
+# or mid-merge, rebase or cherry-pick, a conflict in any other file, and any
+# uncommitted change to another file the update touches (git read-tree -m -u),
+# before changing anything, and moves dev under the backlog lock.
+dev_sync() {
+  local gd f
+  [[ $(git -C "$main" branch --show-current) == "$trunk" ]] || die "dev-sync: the main checkout ($main) isn't on $trunk"
+  gd=$(git -C "$main" rev-parse --absolute-git-dir)
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+    [[ ! -e $gd/$f ]] || die "dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick ($f)"
+  done
+  git -C "$main" fetch --quiet origin "$trunk" || die "dev-sync: couldn't fetch origin/$trunk"
+  with_backlog_lock _dev_sync "${1:-a GitHub merge}"
+}
+_dev_sync() {
+  local here there c tree new replay=1 own=()
+  here=$(git -C "$main" rev-parse "refs/heads/$trunk")
+  there=$(git -C "$main" rev-parse "refs/remotes/origin/$trunk")
+  if git -C "$main" merge-base --is-ancestor "$there" "$here"; then
+    echo "dev-sync: $trunk already has origin/$trunk"; return 0
+  fi
+  if git -C "$main" merge-base --is-ancestor "$here" "$there"; then
+    _move_trunk "$here" "$there" "fast-forward to origin/$trunk"
+    echo "dev-sync: fast-forwarded $trunk to ${there:0:7}"; return 0
+  fi
+  while read -r c; do own+=("$c"); done < <(git -C "$main" rev-list --reverse "$there..$here")
+  for c in "${own[@]}"; do
+    if ! backlog_commit "$c" || held_elsewhere "$c"; then replay=0; break; fi
+  done
+  if ((replay)); then
+    new=$there
+    for c in "${own[@]}"; do
+      tree=$(_merge_trees "$c^" "$new" "$c") ||
+        die "dev-sync: backlog commit ${c:0:7} doesn't apply onto origin/$trunk: rebase it by hand (git -C $main rebase origin/$trunk)"
+      new=$(git -C "$main" log -1 --format=%B "$c" |
+        GIT_AUTHOR_NAME=$(git -C "$main" log -1 --format=%an "$c") \
+        GIT_AUTHOR_EMAIL=$(git -C "$main" log -1 --format=%ae "$c") \
+        GIT_AUTHOR_DATE=$(git -C "$main" log -1 --format=%aD "$c") \
+        git -C "$main" commit-tree "$tree" -p "$new" -F -) || die "dev-sync: couldn't replay ${c:0:7}"
+    done
+    _move_trunk "$here" "$new" "rebase ${#own[@]} backlog commit(s) onto origin/$trunk"
+    echo "dev-sync: rebased ${#own[@]} backlog commit(s) onto origin/$trunk (${there:0:7}); $trunk is ${new:0:7}"
+    return 0
+  fi
+  tree=$(_merge_trees "" "$here" "$there") ||
+    die "dev-sync: $trunk's own commits conflict with origin/$trunk: merge by hand (git -C $main merge origin/$trunk)"
+  new=$(git -C "$main" commit-tree "$tree" -p "$here" -p "$there" -m "chore(dev): merge origin/$trunk after $1") ||
+    die "dev-sync: couldn't write the merge commit"
+  _move_trunk "$here" "$new" "merge origin/$trunk after $1"
+  echo "dev-sync: merged origin/$trunk into $trunk (${#own[@]} local commit(s) kept) as ${new:0:7}"
+}
+# _inbox_merge BASE OURS THEIRS OUT → the inbox merge of three files, into OUT.
+_inbox_merge() {
+  node "$loops_lib_dir/../backlog/inbox-merge.mjs" "$1" "$2" "$3" > "$4"
+}
+# _merge_trees BASE OURS THEIRS → the merged tree (BASE empty: git's own). A
+# conflict only in the inbox is resolved by the inbox merge; any other fails.
+_merge_trees() {
+  local out rc=0 tree tmp blob from
+  out=$(git -C "$main" merge-tree --write-tree --name-only --no-messages ${1:+"--merge-base=$1"} "$2" "$3") || rc=$?
+  tree=${out%%$'\n'*}
+  if ((rc == 0)); then echo "$tree"; return 0; fi
+  ((rc == 1)) && [[ ${out#*$'\n'} == "$inbox_path" ]] || return 1
+  from=${1:-$(git -C "$main" merge-base "$2" "$3")} || return 1
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-inbox-merge.XXXXXX")
+  if git -C "$main" cat-file blob "$from:$inbox_path" > "$tmp/base" 2>/dev/null &&
+    git -C "$main" cat-file blob "$2:$inbox_path" > "$tmp/ours" 2>/dev/null &&
+    git -C "$main" cat-file blob "$3:$inbox_path" > "$tmp/theirs" 2>/dev/null &&
+    _inbox_merge "$tmp/base" "$tmp/ours" "$tmp/theirs" "$tmp/merged" &&
+    blob=$(git -C "$main" hash-object -w --stdin < "$tmp/merged") &&
+    GIT_INDEX_FILE=$tmp/index git -C "$main" read-tree "$tree" &&
+    GIT_INDEX_FILE=$tmp/index git -C "$main" update-index --add --cacheinfo "100644,$blob,$inbox_path" &&
+    GIT_INDEX_FILE=$tmp/index git -C "$main" write-tree; then
+    rm -rf "$tmp"; return 0
+  fi
+  rm -rf "$tmp"; return 1
+}
+# _inbox_dirty BLOB → true when the main checkout's inbox, on disk or staged,
+# differs from BLOB.
+_inbox_dirty() {
+  [[ $(git -C "$main" hash-object --path="$inbox_path" -- "$main/$inbox_path") != "$1" ||
+    $(git -C "$main" rev-parse --verify --quiet ":$inbox_path" || true) != "$1" ]]
+}
+# _move_trunk OLD NEW WHY → update the main checkout's files, then dev, from OLD
+# to NEW; read-tree refuses when an uncommitted change would be overwritten. When
+# the update changes an inbox with uncommitted edits, read-tree moves everything
+# else (so a refusal leaves the user's file untouched), then the working copy
+# becomes the merge of OLD's copy, itself and NEW's copy, still uncommitted.
+_move_trunk() {
+  local old=$1 new=$2 why=$3 a b tmp="" target=$2 work=$main/$inbox_path gd
+  git -C "$main" update-index -q --refresh >/dev/null 2>&1 || true
+  a=$(git -C "$main" rev-parse --verify --quiet "$old:$inbox_path" || true)
+  b=$(git -C "$main" rev-parse --verify --quiet "$new:$inbox_path" || true)
+  if [[ -n $a && -n $b && $a != "$b" && -f $work ]] && _inbox_dirty "$a"; then
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/risa-move-trunk.XXXXXX")
+    git -C "$main" cat-file blob "$a" > "$tmp/base" &&
+      cp "$work" "$tmp/ours" &&
+      git -C "$main" cat-file blob "$b" > "$tmp/theirs" &&
+      _inbox_merge "$tmp/base" "$tmp/ours" "$tmp/theirs" "$tmp/merged" &&
+      GIT_INDEX_FILE=$tmp/index git -C "$main" read-tree "$new" &&
+      GIT_INDEX_FILE=$tmp/index git -C "$main" update-index --cacheinfo "100644,$a,$inbox_path" &&
+      target=$(GIT_INDEX_FILE=$tmp/index git -C "$main" write-tree) ||
+      { rm -rf "$tmp"; die "dev-sync: couldn't merge the inbox; nothing changed"; }
+  fi
+  if ! git -C "$main" read-tree -m -u "$old" "$target"; then
+    [[ -z $tmp ]] || rm -rf "$tmp"
+    die "dev-sync: uncommitted changes in $main touch files the update changes: commit or stash them, then: ${prd_cmd} dev-sync"
+  fi
+  if [[ -n $tmp ]]; then
+    gd=$(git -C "$main" rev-parse --absolute-git-dir)
+    git -C "$main" update-index --cacheinfo "100644,$b,$inbox_path"
+    cp -p "$work" "$gd/$project_name-inbox-merged"
+    cat "$tmp/merged" > "$gd/$project_name-inbox-merged"
+    mv "$gd/$project_name-inbox-merged" "$work"
+    rm -rf "$tmp"
+    echo "dev-sync: kept your uncommitted lines in $inbox_path"
+  fi
+  git -C "$main" update-ref -m "dev-sync: $why" "refs/heads/$trunk" "$new" "$old" ||
+    die "dev-sync: $trunk moved meanwhile; rerun ${prd_cmd} dev-sync"
+  relink_types "$main" "$old"
+}
+# relink_types DIR BEFORE → after a landing, sync or dev-sync moved the checkout at
+# DIR from commit BEFORE: relinks .risa-types when the move changed the project's
+# risaVersion (types-link.mjs moved, RISA-1981), in a project that uses the link (one
+# there, or its .gitignore line; else node never starts). One line or none, never a
+# failure: one that can't relink names the hand command.
+relink_types() {
+  [[ -n ${2:-} && $(git -C "$1" rev-parse HEAD 2>/dev/null) != "$2" ]] || return 0
+  [[ -L $1/.risa-types ]] || grep -qsE '^[[:space:]]*/?\.risa-types/?[[:space:]]*$' "$1/.gitignore" || return 0
+  node "$loops_lib_dir/types-link.mjs" moved "$1" "$2" || true
+}

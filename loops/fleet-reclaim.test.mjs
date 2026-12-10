@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { laneStep, parseClaims, runningHere } from "./fleet-claims.mjs";
 import { laneTick, pathsOf } from "./dispatch.mjs";
-import { liveBackend, markerText, MARKER_FILE } from "./live-backend.mjs";
+import { liveBackend, markerText, MARKER_FILE } from "./store/live-backend.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);

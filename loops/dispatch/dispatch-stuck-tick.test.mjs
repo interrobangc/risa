@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_OPTIONS, STUCK_PLAN_OPTIONS, STUCK_SESSION } from "./dispatch-stuck.ts";
-import { spawnGroup } from "../test-temp.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import {
   loops,
   sessions,
@@ -25,7 +25,7 @@ import {
   until,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 
@@ -80,7 +80,7 @@ describe("the stuck tick", () => {
       .filter((a) => a.session === STUCK_SESSION);
   const tryAsks = () => (existsSync(asks) ? stuckAsks() : []);
 
-  beforeAll(() => writeFileSync(scripts("rotate.sh"), ROTATE_SH));
+  beforeAll(() => writeFileSync(scripts("sessions/rotate.sh"), ROTATE_SH));
   beforeEach(() => {
     for (const d of [heartbeats(), join(loops, ".watch")]) rmSync(d, { recursive: true, force: true });
   });

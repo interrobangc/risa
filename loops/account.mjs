@@ -62,7 +62,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { branchKinds, toolCmd } from "./config.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
 
 const require = createRequire(import.meta.url);
@@ -766,7 +766,7 @@ async function unpinLanes(account, at, machine) {
   let folders;
   let refusals;
   try {
-    const sessions = await import("./sessions.mjs");
+    const sessions = await import("./sessions/sessions.mjs");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
     refusals = folders.map((f) => sessions.liveDirRefusal(f.dir)).filter(Boolean);
   } catch {

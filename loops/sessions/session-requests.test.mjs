@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { requestStep } from "../dispatch/steps.ts";
@@ -24,8 +24,8 @@ import {
   settleRequest,
   validName,
 } from "./session-requests.ts";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-temp.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -468,11 +468,16 @@ describe("the decision", () => {
 describe("the open line", () => {
   const sh = (/** @type {string} */ s) => `'${s}'`;
   const line = (extra) =>
-    requestLine({ request: req("r1", "tides", extra), main: "/m", wrapper: "/t/loops/session.sh", sh });
+    requestLine({
+      request: req("r1", "tides", extra),
+      main: "/m",
+      wrapper: "/t/loops/sessions/session.sh",
+      sh,
+    });
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 
@@ -710,7 +715,7 @@ describe("session.sh's role (through the wrapper)", () => {
       delete env[k];
   });
   const run = (/** @type {string[]} */ opts) =>
-    runGroup("bash", [join(tool, "loops/session.sh"), "backlog-tides", ...opts, "--", "a prompt"], {
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), "backlog-tides", ...opts, "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
       env,

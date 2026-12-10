@@ -5,13 +5,13 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "../hub-db.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
 import {
   HANDLERS,
-  PRD_SH,
+  FRONT,
   defaultDeps,
   dispatcherRunning,
   doJob,
@@ -19,7 +19,8 @@ import {
   stepWave,
   tickAll,
 } from "./lander.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { frontDoor } from "../commands/launch.ts";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
@@ -273,7 +274,7 @@ describe("a slice's path to its merge", () => {
       await stepWave("crust", f.deps);
       expect(f.started).toHaveLength(1);
       expect(f.started[0]).toMatchObject({
-        cmd: [PRD_SH, "check", "--quick", "lander: slice 1"],
+        cmd: [...FRONT, "check", "--quick", "lander: slice 1"],
         cwd: f.sliceDir(1),
       });
       await stepWave("crust", f.deps);
@@ -439,12 +440,12 @@ describe("job steps", () => {
     return { f, ran };
   };
 
-  it("a kind in jobSteps starts one job running this release's prd.sh; do run twice does each part once", async () => {
+  it("a kind in jobSteps starts one job running this release's front door; do run twice does each part once", async () => {
     const { f, ran } = landing();
     await stepWave("crust", f.deps);
     await stepWave("crust", f.deps);
     expect(f.started).toHaveLength(1);
-    expect(f.started[0].cmd).toEqual([join(HERE, "..", "prd.sh"), "lander", "do", "crust", "pr"]);
+    expect(f.started[0].cmd).toEqual([...frontDoor(join(HERE, "..", "..")), "lander", "do", "crust", "pr"]);
     expect(await doJob("crust", "pr", f.deps)).toBe(0);
     expect(ran).toEqual(["push", "open"]);
     f.jobs.j1 = { id: "j1", state: "running" };

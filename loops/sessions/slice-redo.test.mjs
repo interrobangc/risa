@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import {
   codeBlockerBrief,
   recordRedo,
@@ -26,9 +26,9 @@ import {
 } from "./slice-redo.ts";
 import { recordVerdict } from "../skeptics.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { copyLoops } from "../test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -294,7 +294,7 @@ describe("slice-session.ts redo", () => {
     // prompt.sh takes its repo from its own folder: the prompt's files go into this one.
     copyLoops(main, {
       roots: ["loops/slice-brief.mjs", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "lib.sh", "backlog-config.sh", ...PROMPTS],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...PROMPTS],
     });
     const machine = join(main, ".loops/machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));

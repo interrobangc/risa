@@ -1,4 +1,4 @@
-// land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
+// landing/land.sh on an unsynced tip, the worktree's state: restored after a refusal or an
 // interrupt, a merge a killed landing left, a lease, dirty or missing (test-support/land-unsynced-fixture.mjs).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { sharedNames } from "./config.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { root, repo, git, commit, landWith, branch } from "./land-fixture.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { root, repo, git, commit, landWith, branch } from "./test-support/land-fixture.mjs";
 import {
   OWN,
   wt,
@@ -25,7 +25,7 @@ import {
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   // RISA-1200: with the branch's worktree gone, the refusal names what to run from
   // the main checkout, never a command in the missing folder.
   describe("with no worktree, --local", () => {
@@ -92,7 +92,7 @@ describe("land.sh on an unsynced tip", () => {
     const hung = join(root, "hung");
     const child = spawn(
       "bash",
-      ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+      ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
       {
         cwd: repo,
         stdio: "ignore",

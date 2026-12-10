@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "./flavor.mjs";
 import { makeRepo } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("flavor-prompts-"));
 afterAll(() => removeTemp(root));

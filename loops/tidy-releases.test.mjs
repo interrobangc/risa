@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP, tidy } from "./tidy.mjs";
 import { removeRelease } from "./tidy-cli.mjs";
-import { processOf } from "./sessions.mjs";
+import { processOf } from "./sessions/sessions.mjs";
 import { LABEL, plist } from "./dispatch/autostart.ts";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
 

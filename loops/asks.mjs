@@ -106,11 +106,11 @@
 // so two dispatchers on one queue never push it twice. Everything else covers it alike.
 import { loadConfig, toolCmd } from "./config.mjs";
 import { execFileSync } from "node:child_process";
-import { coordinatorLive } from "./coordinator-live.mjs";
+import { coordinatorLive } from "./sessions/coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
-import { thisMachine } from "./live-backend.mjs";
+import { thisMachine } from "./store/live-backend.mjs";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 

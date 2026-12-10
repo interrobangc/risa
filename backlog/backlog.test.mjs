@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../loops/config.mjs";
 
@@ -1179,7 +1179,7 @@ describe("filing into a topic", () => {
 });
 
 // RISA-1744: a hotfix that fixed another topic's in-progress item (owner prd/fixes-tooling) left
-// it in-progress with no commit: nothing that lands a hotfix set them. hotfix-landed (land.sh
+// it in-progress with no commit: nothing that lands a hotfix set them. hotfix-landed (landing/land.sh
 // runs it after a hotfix/ merge) gives each in-progress item the hotfix's commits name its commit.
 describe("backlog CLI: hotfix-landed", () => {
   let r6, m6, cfg, trunk;

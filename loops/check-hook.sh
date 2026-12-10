@@ -28,7 +28,7 @@
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
 # The doc budget (RISA-1512, RISA-2657): before any other step, a slice check and
-# a quick check on a prd branch run the config's docBudget hook as land.sh does
+# a quick check on a prd branch run the config's docBudget hook as landing/land.sh does
 # (`land BASE --head HEAD --repo TOP`), as the step `budget`, and fail on its
 # breach (exit 1), naming what the hook names; below, where it runs.
 #
@@ -60,7 +60,7 @@
 # or former one), or the slice's own changes against BASE change the entry's test
 # file. The check says so and exports RISA_QUARANTINE_RUN, those files
 # space-separated, which a project's quarantine setup honours by skipping none of
-# their tests (loops/test-quarantine.mjs; a file runs whole, so an entry beside
+# their tests (loops/test-support/test-quarantine.mjs; a file runs whole, so an entry beside
 # one the slice fixes runs too). Every other quarantined test of a Check file
 # stays skipped, with one line naming its entries and why; a quarantined test the
 # Check field doesn't name stays skipped.
@@ -136,8 +136,8 @@
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
-# shellcheck source=lib.sh
-source "$here/lib.sh"
+# shellcheck source=shared/lib.sh
+source "$here/shared/lib.sh"
 
 plan_steps=0 plan_files=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
@@ -452,7 +452,7 @@ related_tests() {
 # or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
 # its own tests and the cheapest of the rest by ci/test-times.json up to it
 # (importer-tests.mjs --bound), under the cap too: a one-line change to loops/asks.mjs ran
-# its 33 importing tests (~590 s), loops/land.sh its 39 (~1140 s). `bounded` names the
+# its 33 importing tests (~590 s), loops/landing/land.sh its 39 (~1140 s). `bounded` names the
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
@@ -552,7 +552,7 @@ and_list() {
 }
 # script_tests_cap: for a slice whose Check field names its files (its change's
 # test), the cap on the tests running its changed scripts (RISA-1802): 12, or
-# RISA_SCRIPT_TESTS_CAP. A change to loops/land.sh named 34, a unit step of 6 to 8
+# RISA_SCRIPT_TESTS_CAP. A change to loops/landing/land.sh named 34, a unit step of 6 to 8
 # minutes against a quick check's 6-minute cutoff; past the cap they wait for the
 # wave's CI run and the landing's gate, as the affected tests' cap leaves its rest.
 script_tests_cap() {
@@ -664,7 +664,7 @@ if own=$(slice_check); then
     narrow=1 own_files=("${entries[@]}")
     # A quarantined test the Check field names runs only when the slice is its
     # fix (RISA-1409, RISA-3054): its Build names the entry's id, or the slice
-    # changes the test file. The projects' quarantine setups (loops/test-quarantine.mjs
+    # changes the test file. The projects' quarantine setups (loops/test-support/test-quarantine.mjs
     # here) skip none of RISA_QUARANTINE_RUN's files' tests. A failed read of
     # the Build or the slice's changes runs them all, as before RISA-3054: a
     # failed read never skips a test.

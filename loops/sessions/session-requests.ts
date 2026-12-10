@@ -48,10 +48,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
-import { isMain } from "../is-main.mjs";
-import { CAPTAINS, CAPTAIN_SESSION } from "../captain.mjs";
-import { COORDINATOR } from "../coordinator-live.mjs";
+import { join } from "node:path";
+import { isMain } from "../shared/is-main.mjs";
+import { scriptLoops } from "./release-script.ts";
+import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
+import { COORDINATOR } from "./coordinator-live.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../notices.mjs";
@@ -66,8 +67,8 @@ import {
   readRecord,
   readRecords,
   runs,
-} from "../sessions.mjs";
-import type { SessionRecord } from "../sessions.mjs";
+} from "./sessions.mjs";
+import type { SessionRecord } from "./sessions.mjs";
 
 export const DEFAULT_MAX_BACKLOG_SESSIONS = 4;
 /** The model a requested session runs on unless --model names another (prd.sh's agent_model). */
@@ -543,8 +544,8 @@ export function requestLine({
   wrapper: string;
   sh: (s: string) => string;
 }) {
-  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const script = sh(join(dirname(wrapper), "prompt.sh"));
+  // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
+  const script = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
   const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;

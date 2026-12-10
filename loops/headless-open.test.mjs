@@ -18,13 +18,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, projectFolder } from "./sessions/open-session.ts";
-import { isLive, processOf, writeRecord } from "./sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { isLive, processOf, writeRecord } from "./sessions/sessions.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -32,7 +32,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 
 describe("chooseCommand for a headless record", () => {
-  const WRAP = "/o/loops/session.sh";
+  const WRAP = "/o/loops/sessions/session.sh";
   const PROMPT = `"$(/o/loops/prompt.sh plan T)"`;
   const record = {
     headless: "true",
@@ -148,25 +148,25 @@ cat > /dev/null
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
-    "loops/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/sessions.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
-    "loops/captain.mjs",
+    "loops/shared/is-main.mjs",
+    "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
     "loops/sessions/open-session.ts",
     "loops/sessions/planner-model.ts",
     "loops/message-pickup.mjs",
   ],
   extra: [
-    "lib.sh",
-    "session.sh",
+    "shared/lib.sh",
+    "sessions/session.sh",
     "inbox-settings.json",
     "context-settings.json",
-    "open-session.sh",
-    "end-session.sh",
+    "sessions/open-session.sh",
+    "sessions/end-session.sh",
   ],
 };
 
@@ -302,7 +302,7 @@ beforeEach(() => {
 describe("open-session.sh on a headless record", () => {
   it("prints a live one's attach line with --print, starting nothing", () => {
     headlessRecord(pidA);
-    const r = run("open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`  CLAUDE_CONFIG_DIR=/acct/project ${stub} attach cefb5bdd`);
@@ -311,7 +311,7 @@ describe("open-session.sh on a headless record", () => {
 
   it("brings a dead one back with only --bg --resume <id> <prompt>, the record taking the new pid", () => {
     headlessRecord(null);
-    const r = run("open-session.sh", ["plan-T", "--print"]);
+    const r = run("sessions/open-session.sh", ["plan-T", "--print"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("Reopened plan-T headless (resuming its conversation).");
@@ -326,7 +326,7 @@ describe("open-session.sh on a headless record", () => {
 
   it("opens today's tab command when the headless launch fails, and says why", () => {
     headlessRecord(null);
-    const r = run("open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
+    const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(
       /headless reopen failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\); opened in a tab/,
@@ -338,7 +338,7 @@ describe("open-session.sh on a headless record", () => {
       expect(rec[k]).toBeUndefined();
     const line = readFileSync(join(state, "osascript-args"), "utf8").split("\n")[1];
     expect(line).toBe(
-      `cd ${worktree} && exec ${join(tool, "loops/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
+      `cd ${worktree} && exec ${join(tool, "loops/sessions/session.sh")} plan-T -- --model opus --permission-mode auto --remote-control plan-T "$(${join(tool, "loops/prompt.sh")} plan T)"`,
     );
   });
 });
@@ -346,7 +346,7 @@ describe("open-session.sh on a headless record", () => {
 describe("end-session.sh on a headless record", () => {
   it("stops it through claude stop and records its end, sending no signal", () => {
     headlessRecord(pidA);
-    const r = run("end-session.sh", ["plan-T"]);
+    const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(calls()).toEqual([{ args: ["stop", "cefb5bdd"], configDir: "/acct/project" }]);
@@ -357,7 +357,7 @@ describe("end-session.sh on a headless record", () => {
 
   it("says a dead one isn't running", () => {
     headlessRecord(null);
-    const r = run("end-session.sh", ["plan-T"]);
+    const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/isn't running/);
     expect(calls()).toEqual([]);

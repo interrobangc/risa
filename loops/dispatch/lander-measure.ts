@@ -17,7 +17,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { readRunLog } from "../report.mjs";
-import { appendEvent, runLogPath } from "../run-log.mjs";
+import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 
 /** The lander events that make the measure due. */
 export const MEASURE_AT = 10;

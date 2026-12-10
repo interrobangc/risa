@@ -9,13 +9,13 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "../land-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
+import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
 
 /** Call once at the top of a test file, as useLandRepo. */
 export function useUnsyncedRepo() {
   useLandRepo();
-  // Each test runs land.sh once or more (dozens of node and git starts, ~5 s at a
+  // Each test runs landing/land.sh once or more (dozens of node and git starts, ~5 s at a
   // load of 25, no wait among them), synchronously: no inner wait to scale, so the
   // limits follow the load as this file starts, not only as the run did (RISA-994).
   // Twice the base: Vitest fixes a test's limit as the file is collected, but a

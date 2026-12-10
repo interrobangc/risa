@@ -14,11 +14,11 @@
 // back. The decisions are pure (watchStep, pickedStep); the CLI gathers and acts.
 //
 // With `messages` on the hub (fleet-state-2, RISA-1329; the store's marker, read by
-// loops/live-backend.mjs liveBackend), the pickup reads the project's untaken rows
+// loops/store/live-backend.mjs liveBackend), the pickup reads the project's untaken rows
 // (`messages.untaken`) instead of the queue file, creates the mailbox files the same way,
 // then stamps the ids it copied (`messages.taken`); a hub that can't serve (viaHub, the
 // claims' degraded mode) picks up nothing. The watcher reads the marker on each loop: on
-// the hub it holds one listening connection (loops/hub-db.mjs listen on `messages`) and,
+// the hub it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and,
 // as hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a
 // notification names its project, each time the listen is (re)established, and every
 // PICKUP_SEC. It listens on `store` too, and fetches the store (keeping the marker fresh) at
@@ -104,8 +104,8 @@ import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "./home.mjs";
-import { connect as connectHub } from "./hub-db.mjs";
-import { isMain } from "./is-main.mjs";
+import { connect as connectHub } from "./store/hub-db.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import {
   MARKER_FILE,
   cacheDir,
@@ -114,7 +114,7 @@ import {
   liveBackend,
   parseMarker,
   viaHub,
-} from "./live-backend.mjs";
+} from "./store/live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,
@@ -130,7 +130,7 @@ import {
 } from "./messages.mjs";
 import { queueSigned } from "./message.mjs";
 import { OUTBOX, drain } from "./outbox.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
 
 /** Seconds between polls of the store's head. */
 export const WATCH_SEC = 2;

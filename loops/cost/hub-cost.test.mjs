@@ -6,10 +6,10 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "./hub-cost.ts";
-import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
-import { hubCall } from "../hub.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

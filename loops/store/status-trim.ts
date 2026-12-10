@@ -56,7 +56,7 @@ import { branchKinds, toolCmd } from "../config.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../doc.mjs";
 import { docBudgetHook } from "../hooks.mjs";
 import { loadPrettier } from "../check-plan-format.mjs";
@@ -310,7 +310,7 @@ export function trimStatus(
     }
     landedWaves = [...landed].sort((a, b) => a - b);
     const goes = (r: (typeof rows)[number]) =>
-      r.slice !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
+      r.slice !== null && r.wave !== null && landed.has(r.wave) && (r.sha ? r.landed : DONE.test(r.state));
     movedRows = rows.filter(goes).map((r) => r.line);
     goneRows = rows.filter(goes).map((r) => r.slice as number);
     stayRows = rows.filter((r) => r.slice !== null && !goes(r)).map((r) => r.slice as number);
@@ -512,9 +512,9 @@ export async function main(
   }
   if (!repo) {
     try {
-      repo = git(process.cwd(), "rev-parse", "--show-toplevel");
+      repo = git(process.cwd(), "rev-parse", "--show-toplevel") as string;
     } catch {
-      repo = process.cwd();
+      repo = process.cwd() as string;
     }
   }
   const planFile = join(repo, "plans", `${topic}-plan.md`);

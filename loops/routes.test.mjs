@@ -1,5 +1,5 @@
 // The route table and its lookup (RISA-1902): the table held to this checkout's
-// loops/prd.sh, bin/risa and loops/commands/launch.ts, read as text (every case label has
+// bin/risa and loops/commands/launch.ts, read as text (every case label has
 // an entry, and the exceptions bin/risa and the launch decide are named and are their only
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
@@ -24,12 +24,11 @@ import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults }
 import { skepticDir } from "./card-section.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const PRD = readFileSync(join(ROOT, "loops/prd.sh"), "utf8");
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
 const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
@@ -44,30 +43,16 @@ const EXCEPTIONS = [
   { word: "db", args: "migrate --db <url>", why: "a project CI's test hub database, no machine config" },
 ];
 
-const PRD_LINES = PRD.split("\n");
-/** Where prd.sh's command case opens (the last `case $cmd in`); -1 if no line is that. */
-const CASE_START = PRD_LINES.findLastIndex((l) => l === "case $cmd in");
-
-/** prd.sh's command case: its top-level labels. */
-function caseLabels() {
-  const labels = [];
-  for (const line of PRD_LINES.slice(CASE_START + 1)) {
-    if (line === "esac") break;
-    const m = /^ {2}([^\s#*(][^)]*)\)/.exec(line);
-    if (m) labels.push(...m[1].split("|").map((w) => w.trim()));
-  }
-  return labels;
-}
-
 /**
- * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>` and
+ * bin/risa's chain and the launch's (loops/commands/launch.ts): each `${1:-} == <word>`
+ * (bin/risa's `${pre[0]:-}`, its arguments past a leading --no-pin) and
  * `args[0] === "<word>"` test, and whether its line reads more arguments.
  */
 function chainWords() {
   const out = [];
   for (const line of BIN.split("\n"))
-    for (const m of line.matchAll(/\$\{1:-\} == ([^\s\]]+)/g))
-      out.push({ word: m[1], args: /\$\{[2-9*@]|\$[*@2-9]/.test(line) });
+    for (const m of line.matchAll(/\$\{(?:1|pre\[0\]):-\} == ([^\s\]]+)/g))
+      out.push({ word: m[1], args: /\$\{(?:[2-9*@]|pre\[[1-9*@]\])|\$[*@2-9]/.test(line) });
   for (const line of LAUNCH.split("\n"))
     for (const m of line.matchAll(/args\[0\] === "([^"]+)"/g))
       out.push({ word: m[1], args: /args\[[1-9]\]|args\.slice\(/.test(line) });
@@ -86,15 +71,10 @@ function usageWords() {
 }
 
 describe("the route table", () => {
-  it("covers prd.sh's case and bin/risa's chain, and names its exceptions", () => {
+  it("covers bin/risa's chain, and names its exceptions", () => {
     const problems = [];
-    const labels = caseLabels();
     const chain = chainWords();
-    // Not found, caseLabels would read the whole file.
-    expect(CASE_START).not.toBe(-1);
     expect(chain.map((c) => c.word)).toContain("install");
-    for (const w of labels)
-      if (!findRoute(w)) problems.push(`routes: no entry for prd.sh's "${w}" (add it to loops/routes.ts)`);
     for (const { word, args } of chain) {
       const exception = EXCEPTIONS.find((e) => e.word === word && !e.args === !args);
       if (exception) continue;
@@ -115,22 +95,6 @@ describe("the route table", () => {
           `routes: exception "${e.word} ${e.args}" is gone from bin/risa (drop it from EXCEPTIONS)`,
         );
     for (const r of routes) {
-      if (r.kind === "bash" && !labels.includes(r.name))
-        problems.push(
-          `routes: ${r.name} is bash but prd.sh has no arm for it (add the arm, or change its kind)`,
-        );
-      if (r.kind === "pass" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is pass but prd.sh still has an arm for it (remove the arm: the table starts it)`,
-        );
-      if (r.kind === "front" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is front but prd.sh still has an arm for it (remove the arm: bin/risa starts it from the table)`,
-        );
-      if (r.kind === "ts" && [r.name, ...r.spellings].some((w) => labels.includes(w)))
-        problems.push(
-          `routes: ${r.name} is ts but prd.sh still has an arm for it (remove the arm: the front door calls its function)`,
-        );
       if (r.kind === "ts" && !commands.has(r.name))
         problems.push(
           `routes: ${r.name} is ts but loops/commands.ts has no function for it (add it to the map)`,
@@ -237,15 +201,15 @@ describe("the lookup", () => {
     }
   });
 
-  it("land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
-    const land = readFileSync(join(ROOT, "loops/land.sh"), "utf8");
+  it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
+    const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
     const line = land.slice(land.indexOf("\nskeptic_dir=") + 1).split(/(?<!\\)\n/)[0];
     expect(line).toMatch(/card-section\.mjs/);
     const main = "/x/main";
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
       const r = runGroup("bash", ["-c", `${line}\nprintf %s "$skeptic_dir"`], {
         encoding: "utf8",
-        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops"), main, ...given },
+        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops/landing"), main, ...given },
       });
       expect(r.stderr).toBe("");
       expect(r.stdout).toBe(skepticDir(main, given));
@@ -296,11 +260,11 @@ describe("help, the first ts command", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const sourced = join(root, "sourced");
-    const lib = join(repo, "loops/lib.sh");
+    const lib = join(repo, "loops/shared/lib.sh");
     writeFileSync(lib, `${readFileSync(lib, "utf8")}\necho "lib $$" >>${JSON.stringify(sourced)}\n`);
     const home = join(root, "home");
     mkdirSync(home);
@@ -358,7 +322,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const stub = (/** @type {string} */ rel) =>
@@ -435,7 +399,7 @@ describe("bin/risa's start (RISA-2585)", () => {
 
   it("fails open on a broken pin check, saying so in one line", () => {
     const f = startFixture();
-    writeFileSync(join(f.repo, "loops/pin.mjs"), 'throw new Error("the pin broke");\n');
+    writeFileSync(join(f.repo, "loops/landing/pin.mjs"), 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
     const r = f.risa("report", "a");
     expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a"]);

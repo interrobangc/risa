@@ -17,7 +17,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "../dispatch-fixture.mjs";
+} from "./dispatch-fixture.mjs";
 import { TAB_PROBE_EVERY_MS } from "./tick-steps.ts";
 
 useDispatchRepo();
@@ -28,8 +28,8 @@ printf '%s\\x1f' "$@" >> "$STUB_STATE/open.calls"; echo >> "$STUB_STATE/open.cal
 echo "\${STUB_OPEN_OUT:-Opened in a new background iTerm2 tab.}"
 `;
 beforeAll(() => {
-  writeFileSync(scripts("open-session.sh"), OPEN_SH);
-  chmodSync(scripts("open-session.sh"), 0o755);
+  writeFileSync(scripts("sessions/open-session.sh"), OPEN_SH);
+  chmodSync(scripts("sessions/open-session.sh"), 0o755);
 });
 
 const NOW = T0 * 1000;

@@ -18,12 +18,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
-import { writeRecord } from "./sessions.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { writeRecord } from "./sessions/sessions.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
@@ -35,13 +35,13 @@ const HERE = new URL(".", import.meta.url).pathname;
 // it names (copyLoops adds what they import).
 const ROOTS = [
   "config.mjs",
-  "sessions.mjs",
+  "sessions/sessions.mjs",
   "host.mjs",
-  "captain.mjs",
+  "sessions/captain.mjs",
   "machine.mjs",
-  "session-names.mjs",
+  "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
-const EXTRA = ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"];
+const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_STATE/args"
 env > "$STUB_STATE/env"
@@ -82,7 +82,11 @@ beforeEach(() => {
 });
 
 const run = (/** @type {string[]} */ args) =>
-  spawnSync("bash", [join(project, "loops/session.sh"), ...args], { cwd: project, encoding: "utf8", env });
+  spawnSync("bash", [join(project, "loops/sessions/session.sh"), ...args], {
+    cwd: project,
+    encoding: "utf8",
+    env,
+  });
 const rec = (/** @type {string} */ name) =>
   JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
 const seenEnv = () =>
@@ -104,7 +108,7 @@ describe("session.sh tender", () => {
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 2)).toEqual(["--settings", SETTINGS]);
     const seen = seenEnv();
-    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/context.mjs"));
+    expect(seen.RISA_CONTEXT_HOOK).toBe(join(project, "loops/sessions/context.mjs"));
     expect(seen.RISA_SESSION_NAME).toBe("tender");
     expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/harbor");
   });

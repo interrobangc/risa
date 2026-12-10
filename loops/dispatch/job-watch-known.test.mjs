@@ -3,7 +3,7 @@
 // Fictional records built through declare and newRecord; no runner, no real session.
 import { describe, expect, it } from "vitest";
 import { liveJobs, sliceJob, stallOf, topicJob } from "./dispatch-stuck.ts";
-import { idNameOf, newId, newRecord, ownerOf } from "../job.mjs";
+import { idNameOf, newId, newRecord, ownerOf } from "./job.mjs";
 import { declare } from "./job-watch.ts";
 import { decide, settingsFrom, watchFacts } from "../sessions/watch.ts";
 

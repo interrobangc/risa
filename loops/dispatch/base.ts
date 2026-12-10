@@ -12,8 +12,9 @@ import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
 import { MACHINE_DIR } from "../machine.mjs";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../host.mjs";
-import { pinTarget } from "../pin.mjs";
+import { pinTarget } from "../landing/pin.mjs";
 import { toolCmd } from "../config.mjs";
+import { scriptLoops } from "../sessions/release-script.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */
 export const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -104,8 +105,8 @@ export function sessionLine(s: {
 }) {
   const name = `${s.kind}-${s.topic}`;
   const head = `cd ${sh(s.dir)} && ${sh(s.wrapper)} ${name} --auto --managed${s.headless ? " --headless" : ""} -- `;
-  // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
-  const prompt = sh(join(dirname(s.wrapper), "prompt.sh"));
+  // The prompt script in the wrapper's loops folder: the tool's own, which the project doesn't have.
+  const prompt = sh(join(scriptLoops(s.wrapper), "prompt.sh"));
   return s.kind === "plan"
     ? `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} plan ${sh(s.topic)} --auto)"`
     : `${head}--model ${sh(s.model ?? "opus")} --remote-control ${name} "$(${prompt} orchestrator ${sh(s.topic)} --auto)"`;
@@ -156,7 +157,7 @@ const isCodeFile = (f: string) =>
  * The hash of the dispatcher's code under ROOT (a checkout): every code file (isCodeFile)
  * directly in each of CODE_DIRS, then those directly in each of its code folders, in name
  * order: a folder, never node_modules, holding at least one TypeScript code file (the rule
- * by which test-loops-files.mjs copyLoopsFolders picks one). Each file by its path from
+ * by which test-loops-files.mjs copyLoopsFolders picks one), or shared/. Each file by its path from
  * ROOT and its content; with no code folder, the flat files' hash. Null when it can't be read.
  */
 export function codeHash(root: string) {
@@ -183,7 +184,7 @@ export function codeHash(root: string) {
           .filter((e) => !e.isDirectory() && isCodeFile(e.name))
           .map((e) => e.name)
           .sort();
-        if (!inner.some((f) => f.endsWith(".ts"))) continue;
+        if (sub !== "shared" && !inner.some((f) => f.endsWith(".ts"))) continue;
         for (const f of inner) add(`${d}/${sub}/${f}`);
       }
     }
@@ -199,7 +200,7 @@ export const OWN_ROOT = join(HERE, "..");
 /**
  * The loops folder a launch (a start, plan, reopen, resume, keep-alive, requested
  * session or rotate) runs its scripts from, read at launch time (RISA-1125): the release
- * the project at MAIN pins now (pin.mjs pinTarget, bin/risa's reading of the pin) when
+ * the project at MAIN pins now (landing/pin.mjs pinTarget, bin/risa's reading of the pin) when
  * this dispatcher runs from another release and the pinned one is installed, else its
  * own (OWN's). The staleness check re-execs only between ticks, and only when the code
  * hash moved, so a pin moved by this tick's pickup or landing, or a release whose .mjs

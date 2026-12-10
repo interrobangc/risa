@@ -11,12 +11,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createAsk, dismissAsk, getAsk } from "../asks.mjs";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
 import { createNotice } from "../notices.mjs";
-import { writeRecord } from "../sessions.mjs";
-import "../config-fixture.mjs";
-import { BASE, scaledWait } from "../test-limits.mjs";
-import { copyBacklog } from "../test-backlog-files.mjs";
-import { SESSION_SH, copyLoops } from "../test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { writeRecord } from "./sessions.mjs";
+import "../test-support/config-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
@@ -239,8 +239,14 @@ describe("the verdict", () => {
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
       [201, { ppid: 100, args: hook }],
-      [202, { ppid: 100, args: "sh /opt/risa/loops/context-link.sh /opt/risa/loops/context.mjs hook" }],
-      [203, { ppid: 100, args: "bash -c node /opt/risa/loops/context.mjs hook" }],
+      [
+        202,
+        {
+          ppid: 100,
+          args: "sh /opt/risa/loops/sessions/context-link.sh /opt/risa/loops/sessions/context.mjs hook",
+        },
+      ],
+      [203, { ppid: 100, args: "bash -c node /opt/risa/loops/sessions/context.mjs hook" }],
       [204, { ppid: 100, args: "bash -c sleep 30" }],
       [205, { ppid: 100, args: "/bin/zsh -c node my-context.mjs" }],
       [206, { ppid: 100, args: "node server.mjs" }],
@@ -251,7 +257,7 @@ describe("the verdict", () => {
   });
 
   it("counts no shell running the settings' ${RISA_CONTEXT_HOOK%/loops/*} command form as a background job", () => {
-    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
+    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
       [201, { ppid: 100, args: hook }],
@@ -331,7 +337,7 @@ const scripts = (f) => join(main, "loops", f);
 function bye(extra = {}, via = null) {
   // end-session.sh's TERM-to-KILL wait: 5 s, scaled, so a stub slow to run its TERM trap isn't killed first.
   const endWait = String(Math.round(scaledWait(5_000) / 1000));
-  const [cmd, args] = via ? ["bash", [scripts("session.sh"), ...via]] : [stub, []];
+  const [cmd, args] = via ? ["bash", [scripts("sessions/session.sh"), ...via]] : [stub, []];
   const child = spawn(cmd, args, {
     cwd: main,
     env: { ...env, RISA_END_WAIT: endWait, ...extra },
@@ -378,7 +384,7 @@ beforeAll(() => {
   // With session.sh's entry points, for the runs it starts.
   copyLoops(main, {
     roots: ["loops/sessions/bye.ts", "loops/message-pickup.mjs", ...SESSION_SH.roots],
-    extra: ["prd.sh", "end-session.sh", ...SESSION_SH.extra],
+    extra: ["prd.sh", "sessions/end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
@@ -404,7 +410,7 @@ beforeAll(() => {
     STUB_CWD: main,
     STUB_MAIN: main,
     PRD_SH: scripts("prd.sh"),
-    SESSIONS_MJS: scripts("sessions.mjs"),
+    SESSIONS_MJS: scripts("sessions/sessions.mjs"),
   };
 }, scaledWait(60_000));
 afterAll(() => removeTemp(root));

@@ -4,9 +4,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyHeartbeat, heartbeatEvent } from "./heartbeat.mjs";
+import { applyHeartbeat, heartbeatEvent } from "./sessions/heartbeat.mjs";
 import { waitingSessions } from "./sessions/tend-waiting.ts";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = "/fixture/main/.loops";
 const NOW = Date.parse("2026-12-07T08:00:00Z");

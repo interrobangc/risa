@@ -6,9 +6,9 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { gitInit } from "./git-init.mjs";
-import { handoffPath } from "./slice-handoff.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { gitInit } from "./test-support/git-init.mjs";
+import { handoffPath } from "./sessions/slice-handoff.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

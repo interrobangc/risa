@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LABEL } from "./dispatch/autostart.ts";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig, sharedNames } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -41,7 +41,7 @@ describe("the shared names on the fixture project's config", () => {
 
   it("come from its name in bash, the same as Node", () => {
     const r = bash(
-      `source "${join(HERE, "lib.sh")}" && source "${join(HERE, "unsynced.sh")}" && ` +
+      `source "${join(HERE, "shared/lib.sh")}" && source "${join(HERE, "landing/unsynced.sh")}" && ` +
         `basename "$(checked_file .)" && basename "$(unsynced_marker .)" && echo "$project_name-backlog.lock"`,
     );
     expect(r.stderr).toBe("");

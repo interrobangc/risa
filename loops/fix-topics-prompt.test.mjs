@@ -7,9 +7,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_DIR = join(FIXTURE_CONFIG, "..");
@@ -77,7 +77,7 @@ function project({ own, additions = ADDITIONS }) {
       "loops/slice-brief.mjs",
       "loops/landing/cross.ts",
     ],
-    extra: ["prompt.sh", "lib.sh"],
+    extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);

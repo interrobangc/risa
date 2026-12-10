@@ -22,9 +22,9 @@
 // `list --json` and the registry's; it writes nothing. The main checkout is
 // the repo this file is in. Env: TRUNK (the configured trunk), RISA_SESSIONS_DIR,
 // RISA_TMP_ROOT (the sessions' temp folders' root, else ~/.risa/tmp; collectSessionTmp),
-// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (job.mjs jobsDir), RISA_JOB_KEEP_DAYS
+// RISA_ASKS_DIR, RISA_LEASE_ROOT, RISA_JOBS_DIR (dispatch/job.mjs jobsDir), RISA_JOB_KEEP_DAYS
 // (an ended job older than its state's keep is safe: done 1 day; failed, stopped
-// and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landed.mjs and
+// and lost 3; this sets one for all; dispatch/job-tick.mjs oldJobs). The landed topics come from landing/landed.mjs and
 // landing/finish.ts (landedTopics, landedWithCode), the live claudes from `ps` and
 // each process's cwd (sessions.mjs liveIn), the dispatcher from its lock; under
 // `inbox.planning`, the branches whose tree still carries plans/ files
@@ -46,12 +46,12 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { quarantineLines } from "../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../ci/outstanding.mjs";
 import { collectFacts, parentOf } from "./inventory-facts.mjs";
 import { landedWithCode } from "./landing/finish.ts";
-import { landedTopics } from "./landed.mjs";
+import { landedTopics } from "./landing/landed.mjs";
 import {
   claudeName,
   cwdOf as cwdOfPid,
@@ -60,18 +60,18 @@ import {
   processOf,
   processTable,
   readRecords,
-} from "./sessions.mjs";
+} from "./sessions/sessions.mjs";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "./hooks.mjs";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "./config.mjs";
 import { gh as hostGh } from "./host.mjs";
-import { ageOf, jobsDir, runnerAlive } from "./job.mjs";
+import { ageOf, jobsDir, runnerAlive } from "./dispatch/job.mjs";
 import { oldJobFiles } from "./dispatch/job-tick.mjs";
-import { workAlive } from "./job-agent.mjs";
+import { workAlive } from "./dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
-import { binLink, machineRepos, releasesDir } from "./link-check.mjs";
+import { binLink, machineRepos, releasesDir } from "./landing/link-check.mjs";
 import { loadMachineConfig } from "./machine.mjs";
-import { pinIn } from "./pin.mjs";
+import { pinIn } from "./landing/pin.mjs";
 import { jobToolOf, where } from "./dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -385,7 +385,7 @@ export function newestMtime(/** @type {string} */ path) {
  * mtime in its tree is past SESSION_TMP_SECS, with whether a live or rotating session
  * of its name runs in any repo on the machine (names aren't project-qualified: risa's
  * and caretook's backlog share one). The machine's repos come from its config
- * (link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
+ * (landing/link-check.mjs machineRepos) with MAIN's records (RISA_SESSIONS_DIR else MAIN's
  * .loops/.sessions); none, or a records folder that can't be read, gives `skipped`.
  * @param {{ main: string, env?: Record<string, string | undefined>, now?: number }} opts
  */

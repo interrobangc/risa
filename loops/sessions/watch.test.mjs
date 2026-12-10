@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { gitInit, withOldGit } from "../git-init.mjs";
+import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import {
   decide,
   formatReading,
@@ -20,7 +20,7 @@ import {
   watchFacts,
   writeMark,
 } from "./watch.ts";
-import { runGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");

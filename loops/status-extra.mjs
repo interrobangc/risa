@@ -10,7 +10,7 @@
 // show; the dispatcher's always prints. After the workers, the waits part (watchesPart,
 // RISA-1708): one line per live wait (dispatch/job-watch.ts's `live`) in the jobs folder: id,
 // condition, role, age, and "restarting" on one whose runner is gone; nothing, heading
-// included, when there is none. Last, the link part (link-check.mjs's linkPart):
+// included, when there is none. Last, the link part (landing/link-check.mjs's linkPart):
 // a flag while an installed release is newer than the one the `risa` link runs, and the
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
@@ -43,10 +43,10 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "./dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "./asks.mjs";
-import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./context.mjs";
+import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "./sessions/context.mjs";
 import { otherRelease, otherReleaseLine } from "./dispatch/autostart.ts";
 import {
   codeHash,
@@ -60,9 +60,9 @@ import {
 } from "./dispatch.mjs";
 import { branchKind, readData, usualTime } from "./metrics.mjs";
 import { pendingPart } from "./sessions/session-requests.ts";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
-import { linkPart } from "./link-check.mjs";
-import { jobState, readRecords as readJobs, runnerAlive } from "./job.mjs";
+import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
+import { linkPart } from "./landing/link-check.mjs";
+import { jobState, readRecords as readJobs, runnerAlive } from "./dispatch/job.mjs";
 import { live as liveWait } from "./dispatch/job-watch.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
@@ -544,7 +544,7 @@ export function sessionRows(sessionsDir, { now = Date.now() } = {}) {
 
 /**
  * The waits part (RISA-1708): one line per live wait among RECORDS (job records; STATEOF
- * reads one's state, job.mjs jobState): id, condition, role, age, and "restarting" on
+ * reads one's state, dispatch/job.mjs jobState): id, condition, role, age, and "restarting" on
  * one reading `lost` (the tick is about to re-arm it). "" when none is live.
  * @param {{ records: any[], stateOf: (record: any) => string, now?: number }} input
  */

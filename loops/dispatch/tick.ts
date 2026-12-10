@@ -15,6 +15,7 @@ import {
 } from "../asks.mjs";
 import { onHub as asksOnHub } from "../asks-store.mjs";
 import { check as outageCheck } from "../store/hub-outage.ts";
+import { frontDoor } from "../commands/launch.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -44,14 +45,15 @@ import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../host.mjs";
-import { isHeadless } from "../headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import { topicFolder } from "../topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions.mjs";
-import { cycledEntry, cycleSessions, cycleTarget } from "../release-cycle.mjs";
+import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
+import { releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
@@ -953,7 +955,7 @@ export function tick(
   const opensChecked = () => {
     if (checks === undefined)
       try {
-        checks = readFileSync(join(bin, "open-session.sh"), "utf8").includes("--claim-wait");
+        checks = readFileSync(releaseScript(bin, "open-session.sh"), "utf8").includes("--claim-wait");
       } catch {
         checks = false;
       }
@@ -962,7 +964,7 @@ export function tick(
   /** A tab open; SESSION, given, is its start target (no claim wait: a claim counts as started). */
   const openTab = (line: string, title: string, session?: string) =>
     tabRun([
-      join(bin, "open-session.sh"),
+      releaseScript(bin, "open-session.sh"),
       "--command",
       line,
       "--title",
@@ -1019,7 +1021,7 @@ export function tick(
           [d.kind]: { deaths: d.deaths ?? 0, openedAt: now },
         };
       });
-      const r = tabRun([join(bin, "open-session.sh"), d.kind, "--background"]);
+      const r = tabRun([releaseScript(bin, "open-session.sh"), d.kind, "--background"]);
       // A tab that never opened is no quick death: the entry goes back as it was.
       if (!r.ok)
         updateState(p.state, (s) => {
@@ -1264,7 +1266,7 @@ export function tick(
         if (choice.action === "plan" && facts.rows.find((r) => r.topic === topic)?.state === "draft")
           updateState(p.state, (s) => countRestart(s, topic));
       };
-      const line = { kind, topic, dir, wrapper: join(bin, "session.sh"), model };
+      const line = { kind, topic, dir, wrapper: releaseScript(bin, "session.sh"), model };
       let failed = "";
       if (kinds.includes(kind)) {
         const bg = run("bash", ["-c", sessionLine({ ...line, headless: true })], { cwd: p.main });
@@ -1321,9 +1323,11 @@ export function tick(
       // stays waiting for a later tick.
       const name = choice.name as string;
       const item = choice.item as string;
+      // The front door of the release launchBin picks (bin is its loops folder).
+      const [door, ...doorArgs] = frontDoor(dirname(bin));
       const r = run(
-        "bash",
-        [join(bin, "prd.sh"), "hotfix", name, "--item", item, "--by", "agent", "--open"],
+        door as string,
+        [...doorArgs, "hotfix", name, "--item", item, "--by", "agent", "--open"],
         { cwd: p.main, timeout: SETUP_TIMEOUT_MS },
       );
       out(
@@ -1354,7 +1358,7 @@ export function tick(
       // never waits it, and its launch counts toward the hung mark only when it fell back to a tab.
       const rec = readRecord(p.sessions, session) as { headless?: unknown } | null;
       const headless = isHeadless(rec);
-      const args = [join(bin, "open-session.sh"), choice.worktree as string, "--background"];
+      const args = [releaseScript(bin, "open-session.sh"), choice.worktree as string, "--background"];
       let r: TabResult;
       if (headless) {
         r = run("bash", args, { cwd: p.main });

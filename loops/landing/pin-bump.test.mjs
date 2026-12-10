@@ -1,16 +1,25 @@
 // The pin bump (chore-automation slice 7, RISA-1500; risa-upgrade slice 2, RISA-1671,
 // RISA-1607, RISA-1608): the pure pinBumpDue, refusalsToRecord, newestSafe, pinBumpBrief and
-// pinRequestName, and a dispatcher tick in this process over dispatch-fixture.mjs's repo
+// pinRequestName, and a dispatcher tick in this process over dispatch/dispatch-fixture.mjs's repo
 // with an injected release listing, pin-bump marks and home. Projects and releases are fictional.
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sampleFoldersConfig } from "../config-fixture.mjs";
-import { HubDown } from "../hub-db.mjs";
+import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.ts";
 import { settleRequest } from "../sessions/session-requests.ts";
-import { T0, env, loops, main, root, scripts, setClock, useDispatchRepo } from "../dispatch-fixture.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import {
+  T0,
+  env,
+  loops,
+  main,
+  root,
+  scripts,
+  setClock,
+  useDispatchRepo,
+} from "../dispatch/dispatch-fixture.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");

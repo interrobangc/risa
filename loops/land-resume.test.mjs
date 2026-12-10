@@ -1,16 +1,16 @@
-// land.sh's --resume (land.test.mjs has the rest; land-force has --force and --no-review):
-// the throwaway repo is land-fixture.mjs's.
+// landing/land.sh's --resume (land.test.mjs has the rest; land-force has --force and --no-review):
+// the throwaway repo is test-support/land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 
-describe("land.sh --resume", () => {
+describe("landing/land.sh --resume", () => {
   const board = () => join(root, "notices");
   const mergeLog = () => join(root, "merges.log");
   const journal = (b = "prd-throwaway-x") => join(root, "landing", `${b}.json`);
@@ -19,7 +19,7 @@ describe("land.sh --resume", () => {
   const toTest = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
   const merges = () => (existsSync(mergeLog()) ? readFileSync(mergeLog(), "utf8").trim().split("\n") : []);
   const run = (args, extra = {}) =>
-    spawnSync("bash", ["loops/land.sh", ...args], {
+    spawnSync("bash", ["loops/landing/land.sh", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
@@ -122,7 +122,7 @@ describe("land.sh --resume", () => {
               .filter((l) => l.trim() && JSON.parse(l).kind === "rescue")
           : [];
       const grouped = (args, extra = {}) =>
-        runGroup("bash", ["loops/land.sh", ...args], {
+        runGroup("bash", ["loops/landing/land.sh", ...args], {
           cwd: repo,
           encoding: "utf8",
           limit: 90,
@@ -191,7 +191,7 @@ describe("land.sh --resume", () => {
     // the trunk; with origin refusing, it says the merge is local and how to publish it.
     describe("cut off before its push", () => {
       const inGroup = (args, extra = {}) =>
-        runGroup("bash", ["loops/land.sh", ...args], {
+        runGroup("bash", ["loops/landing/land.sh", ...args], {
           cwd: repo,
           encoding: "utf8",
           limit: 90,

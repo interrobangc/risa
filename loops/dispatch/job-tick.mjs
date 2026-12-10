@@ -78,8 +78,8 @@ import {
   STATES,
   spawnRunner,
   writeRecord,
-} from "../job.mjs";
-import { stopLostAgent, workAlive } from "../job-agent.mjs";
+} from "./job.mjs";
+import { stopLostAgent, workAlive } from "./job-agent.mjs";
 import { resultOf, untold } from "./job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

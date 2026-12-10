@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import {
   calls,
   dstate,
@@ -19,10 +19,10 @@ import {
   sessions,
   setRows,
   useDispatchRepo,
-} from "./dispatch-fixture.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-temp.mjs";
+} from "./dispatch/dispatch-fixture.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 useDispatchRepo();
 
@@ -44,7 +44,7 @@ echo "Opened in a new background iTerm2 tab."
 `;
 
 describe("the dispatcher's topic start", () => {
-  const useOpener = (text) => writeFileSync(scripts("open-session.sh"), text);
+  const useOpener = (text) => writeFileSync(scripts("sessions/open-session.sh"), text);
   beforeEach(() => useOpener(CHECKED_OPEN_SH));
 
   it("passes --session prd-<topic> and no claim wait", () => {
@@ -93,7 +93,7 @@ if [[ $1 == plan ]]; then mkdir -p "$loops/plan-$2"; else mkdir -p "$loops/hotfi
 `;
 // open-session.sh: its arguments, one per line, in .loops/open.log; exits $OPEN_EXIT.
 const PRD_OPEN_SH = `#!/usr/bin/env bash
-printf '%s\\n' "$@" > "$(cd "$(dirname "$0")/.." && pwd)/.loops/open.log"
+printf '%s\\n' "$@" > "$(cd "$(dirname "$0")/../.." && pwd)/.loops/open.log"
 exit "\${OPEN_EXIT:-0}"
 `;
 
@@ -128,13 +128,13 @@ describe("prd.sh's plan and hotfix opens", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "lib.sh", "backlog-config.sh"],
+      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     for (const [f, text] of [
       ["new.sh", NEW_SH],
-      ["open-session.sh", PRD_OPEN_SH],
+      ["sessions/open-session.sh", PRD_OPEN_SH],
     ]) {
       writeFileSync(join(main, "loops", f), text);
       chmodSync(join(main, "loops", f), 0o755);

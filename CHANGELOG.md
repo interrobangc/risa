@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.19.3
+
+- **The dispatcher and the watchdog job start the front door:** the lander's check, review, land and job steps, the urgent hotfix open and the pickup sync run `loops/cli.ts` instead of `loops/prd.sh`; a newly installed watchdog login job runs `<release>/bin/risa --no-pin watchdog`, and one already installed naming prd.sh is still read (the next `risa install` rewrites it). `risa --no-pin install`, `--root` and `db migrate --db` now work as without the option. Names, flags, output and exit codes are unchanged; a project does nothing. (RISA-2998, RISA-2999, RISA-3189)
+
+## v0.19.2
+
+- **The launcher starts the front door itself:** `bin/risa` runs `loops/cli.ts` for an unknown word and on old Node (exit 1, so it retries under Node 24) instead of `loops/prd.sh`, and takes a leading `--no-pin` to skip the project's pin; land's drift sync, the inbox restart, recovery's dispatcher tab and the inbox start line run it. Names, flags, output and exit codes are unchanged; a project does nothing. (RISA-2997)
+
 ## v0.19.1
 
 - **The console's needs-you view:** a new hub read view, `fleet_read.asks_needs_user` (open questions marked as needing the user), and `asks_needs_user()` in `types/hub-read`; it reaches the hub with the release that carries it. A project does nothing. (RISA-2610)

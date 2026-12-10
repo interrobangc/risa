@@ -26,9 +26,9 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { parseLog } from "./check-times.mjs";
-import { fixtureTierData } from "./config-fixture.mjs";
+import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, logFile, loadFile, repo;

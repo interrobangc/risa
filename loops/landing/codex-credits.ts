@@ -1,4 +1,4 @@
-// The machine-wide out-of-credits mark (RISA-1458): review.sh's word to the user
+// The machine-wide out-of-credits mark (RISA-1458): landing/review.sh's word to the user
 // that Codex has run out of credits, once per outage. Adding credits is the
 // user's call, so they hear of it; landings meanwhile go ahead with --no-review.
 //
@@ -20,12 +20,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../is-main.mjs";
-import { topicOfBranch } from "../run-log.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { topicOfBranch } from "./run-log.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** The verdict fields the mark reads (codex-review.mjs's verdict). */
+/** The verdict fields the mark reads (landing/codex-review.mjs's verdict). */
 export type Verdict = {
   state?: string;
   carriedFrom?: string | null;

@@ -1,14 +1,14 @@
-// pr.sh on a queued project (landing-queue-2, RISA-1584): where the landing queue is
+// landing/pr.sh on a queued project (landing-queue-2, RISA-1584): where the landing queue is
 // live (RISA_LAND_QUEUE_FILE, the queue's test seam) it opens the PR on a branch dev
 // has moved past, with one line that the queue's head syncs it; not live, it refuses
-// as before. The throwaway repo is land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never
-// pushed), with a `gh` that logs what pr.sh asks of it; no GitHub.
+// as before. The throwaway repo is test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never
+// pushed), with a `gh` that logs what landing/pr.sh asks of it; no GitHub.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { root, repo, git, commit, branch, queueFile, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { root, repo, git, commit, branch, queueFile, useLandRepo } from "./test-support/land-fixture.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo({ queue: true });
 // No PR is open; a create logs its call to $GH_LOG.
@@ -29,7 +29,7 @@ beforeEach(() => {
 const ghLog = () => join(root, "gh.log");
 const read = () => (existsSync(ghLog()) ? readFileSync(ghLog(), "utf8") : "");
 const pr = (env, ...args) =>
-  runGroup("bash", ["loops/pr.sh", ...args], {
+  runGroup("bash", ["loops/landing/pr.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
@@ -51,7 +51,7 @@ const drifted = () => {
   git("push", "-q", "origin", "dev");
 };
 
-describe("pr.sh with the landing queue", () => {
+describe("landing/pr.sh with the landing queue", () => {
   it("live: opens the PR on the unsynced branch, says the queue's head syncs it, exits zero", () => {
     drifted();
     expect(queueFile).toBeTruthy();

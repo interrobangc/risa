@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { routes } from "./routes.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
@@ -263,12 +263,12 @@ describe("the short list", () => {
 
   it("gives the ten commands moving onto the help text every subcommand and flag their files print", () => {
     const sources = {
-      job: usageIn("loops/job.mjs"),
+      job: usageIn("loops/dispatch/job.mjs"),
       research: usageIn("loops/sessions/research.ts"),
       types: usageIn("loops/types-link.mjs"),
       report: usageIn("loops/report.mjs"),
       workspace: usageIn("loops/landing/workspace.ts"),
-      end: usageIn("loops/end-session.sh", /usage: \$\{prd_cmd\} end [^"]*/),
+      end: usageIn("loops/sessions/end-session.sh", /usage: \$\{prd_cmd\} end [^"]*/),
       queue: usageIn("loops/dispatch/queue.ts", /usage: \$\{toolCmd\.prd\} queue [^`]*/),
       init: usageIn("loops/setup.mjs"),
       config: usageIn("loops/setup.mjs"),

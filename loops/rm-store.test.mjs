@@ -1,6 +1,6 @@
 // `rm` and the landed checks on a store topic (inbox.planning, private-planning-3): the
 // plan read from the plan's home, not the branch, and unsaved edits in a pulled copy
-// holding a removal. rotate-fixture.mjs's throwaway repo, a temp bare repo for the
+// holding a removal. test-support/rotate-fixture.mjs's throwaway repo, a temp bare repo for the
 // private store (its backlog and the topics' plans) and a config of the test's own
 // (RISA_CONFIG) with the clones in a temp folder (RISA_INBOX_STORE): no ~/.risa read.
 import { execFileSync } from "node:child_process";
@@ -9,9 +9,19 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../backlog/format.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { landedTopics } from "./landed.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { env, git, loops, main, MERGED, plan, root, run, useRotateRepo } from "./rotate-fixture.mjs";
+import { landedTopics } from "./landing/landed.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import {
+  env,
+  git,
+  loops,
+  main,
+  MERGED,
+  plan,
+  root,
+  run,
+  useRotateRepo,
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();

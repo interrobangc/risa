@@ -132,7 +132,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
@@ -141,7 +141,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./live-backend.mjs";
+import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -180,9 +180,9 @@ import {
   readRecord,
   readRecordStrict,
   readRecords,
-} from "./sessions.mjs";
-import { backlogLiveIn, coordinatorLiveIn } from "./coordinator.mjs";
-import { isHeadless, launchInFlight, restartLine } from "./headless.mjs";
+} from "./sessions/sessions.mjs";
+import { backlogLiveIn, coordinatorLiveIn } from "./sessions/coordinator.mjs";
+import { isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -549,7 +549,7 @@ function toBacklog(main, env) {
 
 /**
  * Whether the sender belongs to the backlog session (RISA-2211): it runs in a job
- * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (job.mjs
+ * (RISA_JOB_ID, its record in RISA_JOBS_DIR) whose owner is `backlog` (dispatch/job.mjs
  * callerOwner: a side session the backlog session started, or one of its jobs), or it is
  * a backlog task session (its record in SESSIONS of kind backlog with role task, the
  * session a `session request task` opens).

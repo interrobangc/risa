@@ -20,7 +20,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { isMain } from "../loops/is-main.mjs";
+import { isMain } from "../loops/shared/is-main.mjs";
 import { realIo } from "./ci-io.mjs";
 import { findVerdict } from "./ci-runs.mjs";
 import { releasePasses } from "./gate.mjs";

@@ -37,7 +37,7 @@ import {
   toolCommands,
 } from "./config.mjs";
 import { projectProblems } from "./project-check.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -64,7 +64,7 @@ const env = (extra = {}) => ({ ...process.env, RISA_CONFIG: FILE, ...extra });
 const cli = (args, extra) =>
   spawnSync(process.execPath, [join(HERE, "config.mjs"), ...args], { encoding: "utf8", env: env(extra) });
 const bash = (script, extra) =>
-  spawnSync("bash", ["-c", `source "${join(HERE, "lib.sh")}" && ${script}`], {
+  spawnSync("bash", ["-c", `source "${join(HERE, "shared/lib.sh")}" && ${script}`], {
     cwd: ROOT,
     encoding: "utf8",
     env: env(extra),
@@ -986,7 +986,7 @@ describe("commands through the config", () => {
       "bash",
       [
         "-c",
-        `source "${join(HERE, "lib.sh")}" && echo in | run_hook checkAreas resolve "x y"; ` +
+        `source "${join(HERE, "shared/lib.sh")}" && echo in | run_hook checkAreas resolve "x y"; ` +
           'run_hook docBudget land; echo "rc=$?"',
       ],
       { cwd: join(repo, "a", "b"), encoding: "utf8", env: env({ RISA_CONFIG: hooked }) },

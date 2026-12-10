@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boundNamed, cappedImporters, importerTests } from "./importer-tests.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = join(import.meta.dirname, "importer-tests.mjs");
 
@@ -41,19 +41,19 @@ describe("importerTests", () => {
 const FIXTURES = [
   {
     file: "loops/ls.test.mjs",
-    text: 'import { copyBacklog } from "./test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
+    text: 'import { copyBacklog } from "./test-support/test-backlog-files.mjs";\ncopyBacklog(repo, { cli: false });\n',
   },
   {
-    file: "loops/pin.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/pin.mjs"] });\n',
+    file: "loops/landing/pin.test.mjs",
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, { roots: ["loops/landing/pin.mjs"] });\n',
   },
   {
     file: "loops/arms.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, ["loops/arms.ts"]);\n',
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, ["loops/arms.ts"]);\n',
   },
   {
     file: "loops/computed.test.mjs",
-    text: 'import { copyLoops } from "./test-loops-files.mjs";\ncopyLoops(dir, { roots: [`loops/${name}.mjs`] });\ncopyLoops(dir, ROOTS);\n',
+    text: 'import { copyLoops } from "./test-support/test-loops-files.mjs";\ncopyLoops(dir, { roots: [`loops/${name}.mjs`] });\ncopyLoops(dir, ROOTS);\n',
   },
   { file: "loops/other.test.mjs", text: 'import { x } from "./x.mjs";\n' },
 ];
@@ -64,7 +64,7 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
   });
 
   it("picks a test calling copyLoops for a change to an entry point it names literally", () => {
-    expect(importerTests(["loops/pin.mjs"], FIXTURES)).toEqual(["loops/pin.test.mjs"]);
+    expect(importerTests(["loops/landing/pin.mjs"], FIXTURES)).toEqual(["loops/landing/pin.test.mjs"]);
     expect(importerTests(["loops/arms.ts"], FIXTURES)).toEqual(["loops/arms.test.mjs"]);
   });
 

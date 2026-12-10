@@ -43,8 +43,8 @@ import { join } from "node:path";
 import { checkoutsOf, markerKinds } from "./db-drill.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
-import { connect as connectHub, redact, versionBelow } from "../hub-db.mjs";
-import { OPS } from "../hub-ops.mjs";
+import { connect as connectHub, redact, versionBelow } from "./hub-db.mjs";
+import { OPS } from "./hub-ops.mjs";
 import { ident, literal } from "./hub-reader.ts";
 import {
   NEXT_KEY,
@@ -60,7 +60,7 @@ import {
 } from "./hub-rotate.mjs";
 import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
-import { releaseOf } from "../state-tender.mjs";
+import { releaseOf } from "../fleet/state-tender.ts";
 import type { Run } from "./db-setup.ts";
 
 /** Milliseconds between polls of the machines. */
@@ -86,7 +86,11 @@ async function machinesOn(db: any, without: string[]) {
   const tenders = await OPS["records.list"](db, { kind: TENDER_KIND });
   const records = await OPS["records.list"](db, { kind: "machine" });
   const facts = await OPS["facts.list"](db, { kind: "tender" });
-  const retired = new Set(tenders.filter((r) => r.record?.retired === true).map((r) => r.key));
+  const retired = new Set(
+    tenders
+      .filter((r: { record?: { retired?: unknown } }) => r.record?.retired === true)
+      .map((r: { key: string }) => r.key),
+  );
   const found: Map<string, { release: string | null; hubNext: string | null; hubNow: string | null }> =
     new Map();
   const none = () => ({ release: null, hubNext: null, hubNow: null });

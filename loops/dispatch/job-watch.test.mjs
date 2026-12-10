@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newRecord, readRecord, writeRecord } from "../job.mjs";
+import { newRecord, readRecord, writeRecord } from "./job.mjs";
 import {
   declare,
   live,
@@ -18,7 +18,7 @@ import {
   waitMessage,
 } from "./job-watch.ts";
 import { backlogMailbox, listMessages, mailboxDir, markDone } from "../messages.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";

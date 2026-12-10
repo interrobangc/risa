@@ -1,4 +1,4 @@
-// Risa's ship hooks (release/ship.mjs), against a throwaway repo with a bare origin,
+// Risa's ship hooks (release/ship.ts), against a throwaway repo with a bare origin,
 // tags v0.1.0 and v0.2.0, and a fake `gh` whose runs are a file the test writes.
 // Nothing here pushes to the real origin, tags this repo or writes the real ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -32,9 +32,9 @@ import {
   requireCi,
   requireReleaseCi,
   ship,
-} from "./ship.mjs";
+} from "./ship.ts";
 
-const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;
 const CHANGELOG = "# Changelog\n\n## Unreleased\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.\n";

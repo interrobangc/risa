@@ -13,10 +13,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claimIn, homeStep } from "./fleet-claims.mjs";
 import { placeTick } from "./fleet-queue.mjs";
-import { connect, migrate } from "./hub-db.mjs";
-import { hubCall } from "./hub.mjs";
-import { MARKER_FILE, QUIET_MS, markerText } from "./live-backend.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { connect, migrate } from "./store/hub-db.mjs";
+import { hubCall } from "./store/hub.mjs";
+import { MARKER_FILE, QUIET_MS, markerText } from "./store/live-backend.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

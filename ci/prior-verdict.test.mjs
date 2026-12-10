@@ -6,12 +6,12 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit } from "../loops/git-init.mjs";
-import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { gitInit } from "../loops/test-support/git-init.mjs";
+import { sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
 import { carryVerdict, priorVerdict, recordPrior } from "./prior-verdict.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

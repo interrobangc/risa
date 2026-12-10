@@ -1,5 +1,5 @@
-// land.sh's cross-repo gates (landing/cross-gate.ts), on the land fixture's throwaway
-// repo (land-fixture.mjs). The home gate: the fixture repo as the tool's own
+// landing/land.sh's cross-repo gates (landing/cross-gate.ts), on the land fixture's throwaway
+// repo (test-support/land-fixture.mjs). The home gate: the fixture repo as the tool's own
 // (`tool.self`), its prd/ branch carrying a plan with a slice in `side`, a second
 // throwaway repo the temp machine config lists. The side gate: the fixture repo as
 // a side (a marker for its branch), its home a third throwaway repo with the
@@ -10,9 +10,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { root, repo, git, commit, config, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  config,
+  landWith,
+  branch,
+  GH_CI,
+  useLandRepo,
+} from "./test-support/land-fixture.mjs";
 
 useLandRepo();
 

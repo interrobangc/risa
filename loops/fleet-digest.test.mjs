@@ -1,6 +1,6 @@
 // The digest (fleet-digest.mjs): the builder and the due rule as unit cases, the step
 // against a temp bare repo standing in for the inbox store, and the tick's call with a
-// stand-in home and a stand-in digest module, in this process (as dispatch-watcher.test.mjs
+// stand-in home and a stand-in digest module, in this process (as dispatch/dispatch-watcher.test.mjs
 // runs one). All projects, machines, items and charters are fictional.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
@@ -26,11 +26,18 @@ import {
 } from "./fleet-digest.mjs";
 import { basisOf } from "./fleet-brief.mjs";
 import { machineRecordOf, machineStep } from "./fleet-machine.mjs";
-import { HubDown } from "./hub-db.mjs";
-import { MARKER_FILE, markerText } from "./live-backend.mjs";
+import { HubDown } from "./store/hub-db.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { formatFleet } from "./fleet.mjs";
-import { env as fixtureEnv, main, rowsFile, scripts, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import {
+  env as fixtureEnv,
+  main,
+  rowsFile,
+  scripts,
+  setRows,
+  useDispatchRepo,
+} from "./dispatch/dispatch-fixture.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 

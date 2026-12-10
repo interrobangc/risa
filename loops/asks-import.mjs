@@ -52,9 +52,9 @@ import { factsPaths } from "./asks.mjs";
 import { otherRelease } from "./dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "./config.mjs";
 import { homeOf } from "./home.mjs";
-import { defaultHub, hubEnv, thisMachine } from "./live-backend.mjs";
+import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
-import { isLive, processOf, processTable, readRecords } from "./sessions.mjs";
+import { isLive, processOf, processTable, readRecords } from "./sessions/sessions.mjs";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = dirname(fileURLToPath(import.meta.url));

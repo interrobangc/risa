@@ -25,14 +25,14 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { isMain } from "../is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
  *   setting: boolean, estimate: number | null, small: boolean }} Gate */
 
 /**
  * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
- * codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
+ * landing/codex-review.mjs import it from here: this module, started from shell (lib.sh) and copied
  * into fixtures with loops/ alone, stays a light .mjs reaching no .ts file and no CI tooling.
  */
 export const TABLE_FILE = "ci/test-times.json";

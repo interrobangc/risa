@@ -12,9 +12,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-backlog-files.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { copyBacklog } from "./test-support/test-backlog-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { BARE_WORD, commandUsage, usage } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
@@ -67,7 +67,11 @@ function fixture() {
   const files = [...new Set(routes.map((r) => r.file))];
   const shells = readdirSync(join(HERE, "loops")).filter((f) => f.endsWith(".sh") || f.endsWith(".json"));
   copyLoops(repo, {
-    roots: [...files.filter((f) => /\.(mjs|ts)$/.test(f)), "loops/install.mjs", "loops/pin.mjs"],
+    roots: [
+      ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
+      "loops/landing/install.mjs",
+      "loops/landing/pin.mjs",
+    ],
     extra: [...shells, "prd.sh", "cli.ts"],
   });
   copyBacklog(repo);
@@ -197,6 +201,6 @@ describe("--help after a subcommand prints its lines", () => {
     expect(rank.status, rank.err).toBe(0);
     expect(rank.out).toBe(commandUsage(NAMES, "fleet"));
     expect(run.out).toBe("");
-    expect(logOf(f)).toEqual(["started loops/job.mjs"]);
+    expect(logOf(f)).toEqual(["started loops/dispatch/job.mjs"]);
   }, 60_000);
 });

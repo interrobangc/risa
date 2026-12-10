@@ -28,7 +28,7 @@
 // <main>/.loops/.notices). Nothing here ever fails a landing: request reports a
 // problem and returns.
 //
-// CLI (land.sh's; never through bin/risa):
+// CLI (landing/land.sh's; never through bin/risa):
 //   node service-landed.mjs request --main M --sha S [--skip WHY]
 //   node service-landed.mjs wait --main M --id I
 import { spawn as spawnChild, spawnSync } from "node:child_process";
@@ -38,7 +38,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
-import { isMain } from "./is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.mjs";
 import { stateOf } from "./service-state.mjs";
 import { NEED_SECS, restart } from "./service.mjs";

@@ -1,4 +1,4 @@
-// land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
+// landing/land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
 // has the rest of the gate): the shared helpers are test-support/land-gate-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
 import { createNotice } from "./notices.mjs";
-import { root, repo, config, git, commit, usePreparedLandRepo } from "./land-fixture.mjs";
+import { root, repo, config, git, commit, usePreparedLandRepo } from "./test-support/land-fixture.mjs";
 import {
   TEST,
   failing,
@@ -18,12 +18,12 @@ import {
   gateTip,
   prepareGateRepo,
 } from "./test-support/land-gate-fixture.mjs";
-import { scaledWait } from "./test-limits.mjs";
-import { spawnGroup } from "./test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { spawnGroup } from "./test-support/test-temp.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 
-describe("land.sh's CI gate", () => {
+describe("landing/land.sh's CI gate", () => {
   let tip;
   const { verdict, land, on } = gateHelpers(() => tip);
 
@@ -268,7 +268,7 @@ describe("land.sh's CI gate", () => {
       let out = "";
       const child = spawnGroup(
         "bash",
-        ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
+        ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
         {
           cwd: repo,
           env: {

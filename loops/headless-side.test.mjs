@@ -16,12 +16,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { HEADLESS_KINDS, settingsFor } from "./headless.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
-import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -29,17 +29,17 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
     "loops/config.mjs",
-    "loops/sessions.mjs",
-    "loops/headless.mjs",
+    "loops/sessions/sessions.mjs",
+    "loops/sessions/headless.mjs",
     "loops/host.mjs",
-    "loops/is-main.mjs",
-    "loops/captain.mjs",
+    "loops/shared/is-main.mjs",
+    "loops/sessions/captain.mjs",
     "loops/flavor.mjs",
-    "loops/session-names.mjs",
+    "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
     "loops/account.mjs",
   ],
-  extra: ["lib.sh", "session.sh", "inbox-settings.json", "context-settings.json"],
+  extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
 // The stub claude: `--bg` lists a background row with STUB_PID; `agents --json` lists it.
@@ -67,7 +67,7 @@ const env = {
   PATH: "/usr/bin:/bin",
   RISA_SESSION_NAME: "side-x-1",
   RISA_SESSIONS_DIR: "/tmp/s",
-  RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+  RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
   RISA_SESSION_ID: "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18",
   RISA_JOB_ID: "x-1",
 };
@@ -86,12 +86,12 @@ describe("settingsFor a side", () => {
     const added = s.hooks.Stop.at(-1);
     expect(resultHook(added)).toBe(true);
     expect(added.hooks[0].command).toBe(
-      `node ${JSON.stringify(join(HERE, "job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      `node ${JSON.stringify(join(HERE, "dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
     );
     expect(s.env).toMatchObject({
       RISA_JOB_ID: "x-1",
       RISA_SESSION_NAME: "side-x-1",
-      RISA_CONTEXT_HOOK: "/tool/loops/context.mjs",
+      RISA_CONTEXT_HOOK: "/tool/loops/sessions/context.mjs",
       RISA_SESSION_PID: "",
     });
     // The base itself is left as it was.
@@ -177,7 +177,7 @@ describe("session.sh side-<id> --headless", () => {
     rmSync(join(state, "calls"), { force: true });
     const r = spawnSync(
       "bash",
-      [join(tool, "loops/session.sh"), name, "--headless", "--", "--model", "sonnet", "a side job"],
+      [join(tool, "loops/sessions/session.sh"), name, "--headless", "--", "--model", "sonnet", "a side job"],
       {
         cwd: project,
         encoding: "utf8",

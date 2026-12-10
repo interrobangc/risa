@@ -13,9 +13,9 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROOT } from "./test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { ROOT } from "./test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { ownsUrl, strip } from "./ts-hook.mjs";
 
 /** A project with Risa installed under node_modules/risa: bin/risa, package.json and what `risa doc` reads. */
@@ -107,7 +107,7 @@ describe("ts-hook", () => {
       });
       expect(r.status).toBe(0);
       const runs = readFileSync(log, "utf8").trim().split("\n");
-      const after = runs.filter((l) => !l.includes("pin.mjs"));
+      const after = runs.filter((l) => !l.includes("landing/pin.mjs"));
       const ran = after.map((l) => l.split("|")[0]).join("\n");
       for (const f of ["loops/commands/launch.ts", "loops/cli.ts", "loops/doc.mjs"]) expect(ran).toContain(f);
       for (const l of after) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
@@ -129,7 +129,11 @@ describe("ts-hook", () => {
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
       if (preset) e.NODE_OPTIONS = preset;
       // No session name: the shortest refusal, after lib.sh's and the Node check's starts.
-      const r = runGroup(join(pkg, "loops", "session.sh"), [], { cwd: project, env: e, encoding: "utf8" });
+      const r = runGroup(join(pkg, "loops", "sessions", "session.sh"), [], {
+        cwd: project,
+        env: e,
+        encoding: "utf8",
+      });
       expect(r.stderr).toContain("usage: session.sh");
       const runs = readFileSync(log, "utf8").trim().split("\n");
       expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("-v");

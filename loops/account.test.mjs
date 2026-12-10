@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
+import "./test-support/config-fixture.mjs";
 import {
   accountStatePath,
   SWAP_PERCENT,
@@ -26,7 +26,7 @@ import {
 } from "./account.mjs";
 import { toolCmd } from "./config.mjs";
 import { drainSettings } from "./dispatch/drain-core.mjs";
-import { tempDir, testTempDir } from "./test-temp.mjs";
+import { tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [

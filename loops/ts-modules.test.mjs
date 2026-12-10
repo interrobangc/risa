@@ -6,8 +6,8 @@ import { dirname, join, posix, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAP_PATH, mapProblems, moduleFiles } from "./context-map.mjs";
 import { crossImports } from "./checks/context-report.ts";
-import { ROOT, reachable } from "./test-backlog-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { ROOT, reachable } from "./test-support/test-backlog-files.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 /** A git repo holding FILES (path to text), untracked. @param {Record<string, string>} files */
 const repoWith = (files) => {
@@ -118,7 +118,7 @@ describe("the node_modules guard", () => {
 describe("the node_modules guard, on what the shell scripts start", () => {
   /** @type {[string, string][]} The scripts (paths from the root) and the folder variable each starts through. */
   const SCRIPTS = [
-    ["loops/lib.sh", "loops_lib_dir"],
+    ["loops/shared/lib.sh", "loops_lib_dir"],
     ["loops/lease.sh", "loops_lib_dir"],
     ["loops/check-hook.sh", "here"],
   ];

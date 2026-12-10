@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
@@ -109,7 +109,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
     writeFileSync(join(top, rel), JSON.stringify(raw));
     const r = run(
       "bash",
-      ["-c", `set -euo pipefail; source "${join(HERE, "lib.sh")}"; stack_hook stackStatus`],
+      ["-c", `set -euo pipefail; source "${join(HERE, "shared/lib.sh")}"; stack_hook stackStatus`],
       {
         cwd: tmp,
         env: { ...env, RISA_MACHINE_CONFIG: "", RISA_CONFIG: join(top, rel) },

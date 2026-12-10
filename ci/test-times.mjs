@@ -32,7 +32,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { TABLE_FILE } from "../loops/dispatch/load-gate.mjs";
-import { isMain } from "../loops/is-main.mjs";
+import { isMain } from "../loops/shared/is-main.mjs";
 import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
 
 /**

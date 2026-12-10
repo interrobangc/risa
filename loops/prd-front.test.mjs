@@ -1,19 +1,17 @@
 // prd.sh run by path starts the front door (loops/cli.ts, ddd-command-router-1-2 slice 5), as
 // the dispatcher, land and the login job run it: `bash loops/prd.sh <arguments>` in a temp git
 // repo with the sample project's config and the loops/ files prd.sh reaches (copyLoops), every
-// pass entry's file and the notice board a stub, lib.sh logging each source, and a stub arm
-// for hotfix put first in prd.sh's command case. A pass command must start as its route
-// (loops/routes.ts) says, in the bash the test started; a bash command must reach its arm
-// once, as typed, with the RISA_* variables the bash file gave it before the front door.
+// pass entry's file and the notice board a stub, and lib.sh logging each source. A pass
+// command must start as its route (loops/routes.ts) says, in the bash the test started.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { startLines } from "./test-support/start-lines.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
@@ -41,53 +39,6 @@ const NOTICE_STUB = `import { appendFileSync } from "node:fs";
 if (process.env.STUB_LOG) appendFileSync(process.env.STUB_LOG, \`notice \${process.argv.slice(2).join(" ")}\\n\`);
 `;
 
-/**
- * The stub arm, first in prd.sh's command case: its arguments, RISA_* variables and folder on
- * stdout; with STUB_LOG, its pid, command line, whether a child sees RISA_FRONT_PID, the
- * blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`.
- */
-const ARM = `  hotfix)
-    set +eu +o pipefail
-    printf 'file arm\\n'
-    for a in "$@"; do printf 'arg %s\\n' "$a"; done
-    env | grep '^RISA_' | LC_ALL=C sort | sed 's/^/env /'
-    printf 'pwd %s\\n' "$PWD"
-    if [[ -n \${STUB_LOG:-} ]]; then
-      echo "ran arm $$" >>"$STUB_LOG"
-      echo "cmdline $(ps -o args= -p $$)" >>"$STUB_LOG"
-      echo "front-env $(env | grep -c '^RISA_FRONT_PID=')" >>"$STUB_LOG"
-      perl -MFcntl -e 'open(my $o, ">>", shift) or die; my $i = 0;
-        for my $h (*STDIN, *STDOUT, *STDERR) {
-          print $o "fd ", $i++, " ", ((fcntl($h, F_GETFL, 0) & O_NONBLOCK) ? "nonblocking" : "blocking"), "\\n" }' "$STUB_LOG"
-      yes | head -1 >/dev/null
-      echo "pipe \${PIPESTATUS[0]}" >>"$STUB_LOG"
-    fi
-    exit 0 ;;
-`;
-
-/**
- * Puts the stub arm into LOOPS's prd.sh and a logged source into its lib.sh, and makes
- * `hotfix` a bash entry in its copy of the route table, whatever kind the real table gives
- * it, so the front door still hands it to prd.sh (until ddd-command-router-1-4).
- */
-function stubLoops(/** @type {string} */ loops) {
-  const table = join(loops, "routes.ts");
-  const entries = readFileSync(table, "utf8");
-  const line = /^([ \t]*)\w+\("hotfix", .*\),$/m;
-  if (!line.test(entries)) throw new Error("routes.ts: no entry line for hotfix");
-  writeFileSync(table, entries.replace(line, '$1bash("hotfix", "sessions", { gone: true }),'));
-  const prd = join(loops, "prd.sh");
-  const text = readFileSync(prd, "utf8");
-  const at = text.lastIndexOf("\ncase $cmd in\n") + "\ncase $cmd in\n".length;
-  if (at < "\ncase $cmd in\n".length) throw new Error("prd.sh: no command case");
-  writeFileSync(prd, text.slice(0, at) + ARM + text.slice(at), { mode: 0o755 });
-  const lib = join(loops, "lib.sh");
-  writeFileSync(
-    lib,
-    `${readFileSync(lib, "utf8")}\n[[ -z \${STUB_LOG:-} ]] || echo "lib $$" >>"$STUB_LOG"\n`,
-  );
-}
-
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" });
 
@@ -103,7 +54,7 @@ function fixture() {
     ["commit.gpgsign", "false"],
   ])
     git(repo, "config", k, v);
-  copyLoops(repo, { roots: [], extra: ["prd.sh", "lib.sh"] });
+  copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
@@ -112,7 +63,6 @@ function fixture() {
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
   stub("loops/notice.mjs", NOTICE_STUB);
-  stubLoops(join(repo, "loops"));
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "init");
   for (const d of ["home", "outside", "stubs"]) mkdirSync(join(root, d));
@@ -222,98 +172,6 @@ describe("prd.sh run by path, through the front door", () => {
     });
   }, 120_000);
 
-  it("a bash command reaches its arm once, as typed, with the variables the bash file gave it", () => {
-    const f = fixture();
-    const log = join(f.root, "stub.log");
-    const args = ["hotfix", "a b", "--by=beta", ""];
-    const r = run(f, args, { env: { STUB_LOG: log } });
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(
-      new RegExp(
-        `^file arm\\n${args
-          .slice(1)
-          .map((a) => `arg ${a}\\n`)
-          .join("")}env `,
-      ),
-    );
-    const lines = logOf(log);
-    expect(lines.filter((l) => l.startsWith("lib "))).toEqual([`lib ${r.pid}`]);
-    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(0);
-    expect(lines).toContain(`ran arm ${r.pid}`);
-    expect(lines.find((l) => l.startsWith("cmdline "))?.trimEnd()).toBe(
-      `cmdline bash ${f.prd} ${args.join(" ")}`.trimEnd(),
-    );
-    expect(lines).toContain("front-env 0");
-
-    // The RISA_* variables, as the bash file gave them before the front door.
-    const release = join(f.home, ".risa/releases/v9.9.9");
-    copyLoops(release, { roots: [], extra: ["prd.sh", "lib.sh"] });
-    stubLoops(join(release, "loops"));
-    const other = join(f.root, "other");
-    mkdirSync(other);
-    writeFileSync(join(other, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
-    const cases = [
-      { name: "the main checkout", cwd: f.repo },
-      { name: "a folder outside any repo", cwd: f.outside },
-      { name: "outside, RISA_MAIN inherited", cwd: f.outside, env: { RISA_MAIN: f.repo } },
-      {
-        name: "a found RISA_CONFIG inherited from another folder",
-        cwd: f.repo,
-        env: { RISA_CONFIG: join(other, "risa.json"), RISA_CONFIG_FOUND: join(other, "risa.json") },
-      },
-      { name: "an installed copy", cwd: f.repo, prd: join(release, "loops", "prd.sh") },
-    ];
-    // Every case finds the main checkout; one that inherits RISA_MAIN or a found RISA_CONFIG
-    // gets this checkout's config, never the other folder's.
-    const plain = { RISA_MACHINE_CONFIG: "", RISA_MAIN: f.repo, RISA_NO_PIN: "1" };
-    const config = join(f.repo, "risa.json");
-    const withConfig = { ...plain, RISA_CONFIG: config, RISA_CONFIG_FOUND: config };
-    const want = [plain, plain, withConfig, withConfig, plain];
-    cases.forEach((c, i) => {
-      const out = run(f, ["hotfix", "x"], { cwd: c.cwd, env: c.env ?? {}, prd: c.prd });
-      expect(out.status, `${c.name}: ${out.err}`).toBe(0);
-      const vars = Object.fromEntries(
-        out.out
-          .split("\n")
-          .filter((l) => l.startsWith("env RISA_"))
-          .map((l) => {
-            const at = l.indexOf("=");
-            return [l.slice("env ".length, at), l.slice(at + 1)];
-          }),
-      );
-      expect(vars, c.name).toEqual(want[i]);
-    });
-  }, 60_000);
-
-  it("a bash on PATH that starts the real one as a child: one pass through the front door, the arm once", () => {
-    const f = fixture();
-    const log = join(f.root, "stub.log");
-    writeFileSync(
-      join(f.stubs, "bash"),
-      `#!/bin/bash\necho "stub-bash $*" >>"$STUB_LOG"\n/bin/bash "$@"\nexit $?\n`,
-      { mode: 0o755 },
-    );
-    const r = run(f, ["hotfix", "x"], {
-      bash: "/bin/bash",
-      env: { STUB_LOG: log, PATH: `${f.stubs}:${envFor(f).PATH}` },
-    });
-    expect(r.status, r.err).toBe(0);
-    const lines = logOf(log);
-    // The test's own process-group wrapper goes through the stub too; the front door's pass is the other.
-    expect(lines.filter((l) => l.startsWith(`stub-bash ${f.prd} `))).toEqual([`stub-bash ${f.prd} hotfix x`]);
-    expect(lines.filter((l) => l.startsWith("ran arm "))).toHaveLength(1);
-  });
-
-  it("a stale RISA_FRONT_PID: one pass through the front door, then the arm", () => {
-    const f = fixture();
-    const log = join(f.root, "stub.log");
-    const r = run(f, ["hotfix", "x"], { env: { STUB_LOG: log, RISA_FRONT_PID: "1" } });
-    expect(r.status, r.err).toBe(0);
-    const lines = logOf(log);
-    expect(lines.filter((l) => l.startsWith("notice "))).toHaveLength(0);
-    expect(lines).toEqual(expect.arrayContaining([`ran arm ${r.pid}`, "front-env 0"]));
-  });
-
   it("from a folder removed after the shell entered it: a gone command runs from the parent, another refuses", () => {
     const f = fixture();
     const gone = join(f.root, "gone-away");
@@ -326,10 +184,9 @@ describe("prd.sh run by path, through the front door", () => {
       );
       return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
     };
-    const hotfix = fromGone(["hotfix", "x"]);
-    expect(hotfix.status, hotfix.err).toBe(0);
-    expect(hotfix.out).toContain(`env RISA_GONE_CWD=${gone}\n`);
-    expect(hotfix.out).toContain(`pwd ${f.root}\n`);
+    const doc = fromGone(["doc", "x"]);
+    expect(doc.status, doc.err).toBe(0);
+    expect(doc.out).toContain(`env RISA_GONE_CWD=${gone}\n`);
     const stack = fromGone(["stack", "x"]);
     expect(stack).toMatchObject({ status: 1, out: "" });
     // Before it, bash's own lines on the folder it can't read, as today.
@@ -350,11 +207,11 @@ describe("prd.sh run by path, through the front door", () => {
       `for a in "$@"; do case $a in *.ts) echo "stub node: can't run $a" >&2; exit 9 ;; esac; done\nexec ${JSON.stringify(process.execPath)} "$@"`,
     );
     const path = `${failing}:${envFor(f).PATH}`;
-    const found = run(f, ["hotfix", "x"], { bash: "/bin/bash", env: { PATH: path, NVM_DIR: nvm } });
+    const found = run(f, ["doc", "x"], { bash: "/bin/bash", env: { PATH: path, NVM_DIR: nvm } });
     expect(found.status, found.err).toBe(0);
-    expect(found.out).toMatch(/^file arm\narg x\n/);
+    expect(found.out).toMatch(/^file loops\/doc\.mjs\narg x\n/);
 
-    const none = run(f, ["hotfix", "x"], { bash: "/bin/bash", env: { PATH: path } });
+    const none = run(f, ["doc", "x"], { bash: "/bin/bash", env: { PATH: path } });
     expect(none.status).toBe(1);
     expect(none.out).toBe("");
     expect(none.err).toContain("stub node: can't run");
@@ -367,25 +224,11 @@ describe("prd.sh run by path, through the front door", () => {
       join(f.root, "old-ts-node"),
       `exec ${JSON.stringify(process.execPath)} --import ${JSON.stringify(preload)} "$@"`,
     );
-    const refused = run(f, ["hotfix", "x"], {
+    const refused = run(f, ["doc", "x"], {
       bash: "/bin/bash",
       env: { PATH: `${reads}:${envFor(f).PATH}`, STUB_LOG: log },
     });
     expect(refused).toMatchObject({ status: 1, out: "", err: `${LINE}\n` });
     expect(logOf(log)).toEqual([]);
-  });
-
-  it("with stdout and stderr pipes, a bash command gets them blocking and the broken-pipe signal at its default", () => {
-    const f = fixture();
-    const log = join(f.root, "stub.log");
-    const r = run(f, ["hotfix", "x"], { env: { STUB_LOG: log } });
-    expect(r.status, r.err).toBe(0);
-    const lines = logOf(log);
-    expect(lines.filter((l) => l.startsWith("fd "))).toEqual([
-      "fd 0 blocking",
-      "fd 1 blocking",
-      "fd 2 blocking",
-    ]);
-    expect(lines).toContain("pipe 141");
   });
 });
