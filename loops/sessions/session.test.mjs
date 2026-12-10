@@ -131,9 +131,9 @@ describe("session.sh's project", () => {
 
 describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
   it("finds its own folder, not CDPATH's match, and gets past sourcing lib.sh", () => {
-    // A decoy folder that also holds a loops/: CDPATH's match for `cd loops`.
+    // A decoy folder that also holds a loops/sessions/: CDPATH's match for `cd loops/sessions/..`.
     const decoy = join(root, "decoy");
-    mkdirSync(join(decoy, "loops"), { recursive: true });
+    mkdirSync(join(decoy, "loops", "sessions"), { recursive: true });
     const r = spawnSync("bash", ["loops/sessions/session.sh", "inbox", "--", "a prompt"], {
       cwd: tool,
       encoding: "utf8",
