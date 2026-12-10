@@ -142,7 +142,7 @@ const windowFact = (w: { percent: number; resetsAt: number | null } | null) =>
 
 /** The newest time in READING (its own `at`, or any window's), null with none. */
 function newestOf(reading: any) {
-  const times = [reading?.at, ...Object.values(reading?.windows ?? {}).map((w) => w?.at)]
+  const times = [reading?.at, ...Object.values(reading?.windows ?? {}).map((w: any) => w?.at)]
     .map((t) => (t == null ? null : timeOf(t)))
     .filter((t) => t !== null);
   return times.length ? Math.max(...times) : null;
