@@ -3,7 +3,7 @@
 // chained `risa watch --wait`), so every later reading must still show it until `--handoff`
 // reads it; the first hand-off's raise must not hide it either.
 import { describe, expect, it } from "vitest";
-import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./sessions/watch.ts";
+import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./watch.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const M = 60_000;
