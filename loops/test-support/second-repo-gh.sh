@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The `gh` second-repo.test.mjs puts on PATH: what land.sh asks GitHub, for a repo
+# The `gh` second-repo.test.mjs puts on PATH: what landing/land.sh asks GitHub, for a repo
 # whose trunk and prefixes aren't Risa's (land-fixture.mjs's stub knows only prd/
 # and dev). Every answer comes from the environment:
 #

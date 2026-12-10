@@ -46,7 +46,7 @@ const log = () => join(root, "prd-set.log");
 const set = () => (existsSync(log()) ? readFileSync(log(), "utf8") : "");
 const land = (flags, ...args) => landAs("throwaway-x", flags, ...args);
 const landAs = (topic, flags, ...args) =>
-  spawnSync("bash", ["loops/land.sh", `plan/${topic}`, "-m", `docs(${topic}): t`, ...args], {
+  spawnSync("bash", ["loops/landing/land.sh", `plan/${topic}`, "-m", `docs(${topic}): t`, ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(flags) },

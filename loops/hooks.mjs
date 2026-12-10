@@ -11,7 +11,7 @@
 //                                  whose pid onStart gets before the hook's command runs
 //                                  (it waits for a line on stdin first: a caller that dies
 //                                  before onStart returns leaves the hook unrun, exit 125)
-//   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as land.sh runs it
+//   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as landing/land.sh runs it
 //                                  (`land TRUNK --head HEAD --repo REPO`): runHook's result,
 //                                  or null when the config sets none (RISA-2550)
 //   quarantineCheckHook(text, { repo, ref, rel, env })   the project's stale-entry check on a
@@ -113,7 +113,7 @@ export function startHook(name, args = [], { env = process.env, onStart = () => 
   });
 }
 
-/** The docBudget hook's arguments, as land.sh passes them: the one form land, pr, ready, ci run and tier run. */
+/** The docBudget hook's arguments, as landing/land.sh passes them: the one form land, pr, ready, ci run and tier run. */
 export const docBudgetArgs = (
   /** @type {string} */ trunk,
   /** @type {string} */ head,

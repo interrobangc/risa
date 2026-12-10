@@ -1,5 +1,5 @@
-// land.sh's to-test file and its done-marking at a topic's last landing. The
-// throwaway repo is land-fixture.mjs's; land.test.mjs has land.sh's PR path and the
+// landing/land.sh's to-test file and its done-marking at a topic's last landing. The
+// throwaway repo is land-fixture.mjs's; land.test.mjs has landing/land.sh's PR path and the
 // rest, split so Vitest's workers spread them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { root, repo, config, git, commit, branch, useLandRepo } from "./land-fix
 
 useLandRepo();
 
-describe("land.sh writes a to-test file", () => {
+describe("landing/land.sh writes a to-test file", () => {
   // The project's landing hook (how to try a landing): a stub that gives the app's URL.
   beforeEach(() => {
     const stub = join(root, "landing-hook.sh");
@@ -26,7 +26,7 @@ describe("land.sh writes a to-test file", () => {
     spawnSync(
       "bash",
       [
-        "loops/land.sh",
+        "loops/landing/land.sh",
         "throwaway-x",
         "-m",
         "feat(throwaway-x): t (B-1)",
@@ -87,7 +87,7 @@ describe("land.sh writes a to-test file", () => {
     git("checkout", "-q", "dev");
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
+      ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
       { cwd: repo, encoding: "utf8" },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -104,7 +104,15 @@ describe("land.sh writes a to-test file", () => {
     branch({ "lib/b.ts": "2" });
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t (B-1)"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "--local",
+        "--force",
+        "--by-user",
+        "-m",
+        "feat(throwaway-x): t (B-1)",
+      ],
       { cwd: repo, encoding: "utf8" },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -141,7 +149,7 @@ describe("land.sh writes a to-test file", () => {
     branch({ "loops/x.sh": "echo x" });
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "--local", "--tier", "none", "-m", "fix(throwaway-x): t"],
+      ["loops/landing/land.sh", "throwaway-x", "--local", "--tier", "none", "-m", "fix(throwaway-x): t"],
       { cwd: repo, encoding: "utf8" },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -164,7 +172,7 @@ describe("land.sh writes a to-test file", () => {
 // B-431: the topic's last landing marks it done, so a commit after it can't leave
 // the row planned for the dispatcher to start again. A stub backlog: one row,
 // $ITEMS as the topic's items, each `prd set` logged.
-describe("land.sh marks a topic done at its last landing", () => {
+describe("landing/land.sh marks a topic done at its last landing", () => {
   const STUB = `import { appendFileSync } from "node:fs";
 const a = process.argv.slice(2);
 if (a[0] === "prd" && a[1] === "list") console.log(JSON.stringify([{ topic: "throwaway-x", flags: ["hold"], hot: [] }]));
@@ -178,7 +186,15 @@ else console.log(process.env.ITEMS ?? "[]");
     const log = join(root, "prd-set.log");
     const r = spawnSync(
       "bash",
-      ["loops/land.sh", "throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t"],
+      [
+        "loops/landing/land.sh",
+        "throwaway-x",
+        "--local",
+        "--force",
+        "--by-user",
+        "-m",
+        "feat(throwaway-x): t",
+      ],
       {
         cwd: repo,
         encoding: "utf8",

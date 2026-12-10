@@ -524,7 +524,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     git("commit", "-qm", "the slice");
     // Slice 5 changes a script a test names (RISA-1284), slice 6 one none names.
     for (const [n, script] of [
-      [5, "loops/land.sh"],
+      [5, "loops/landing/land.sh"],
       [6, "loops/lease.sh"],
     ]) {
       git("checkout", "-q", "-B", `part/t/${n}`, base);
@@ -533,7 +533,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     }
     // Slice 7 deletes a script a test names and a module a test imports (RISA-1574).
     git("checkout", "-q", "-B", "part/t/7", base);
-    git("rm", "-q", "loops/land.sh", "src/old.mjs");
+    git("rm", "-q", "loops/landing/land.sh", "src/old.mjs");
     git("commit", "-qm", "slice 7");
     mkdirSync(join(aff, "node_modules/.bin"), { recursive: true });
     writeFileSync(join(aff, "node_modules/.bin/vitest"), STUB);
@@ -587,7 +587,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   it("adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)", () => {
     const r = on("part/t/5", ["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.affected).toEqual(["loops/land.sh", "loops/land.test.mjs"]);
+    expect(r.affected).toEqual(["loops/landing/land.sh", "loops/land.test.mjs"]);
     expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
   });
 

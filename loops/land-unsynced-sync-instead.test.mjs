@@ -1,4 +1,4 @@
-// land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
+// landing/land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
 // syncs; test-support/land-unsynced-fixture.mjs).
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import {
 
 useUnsyncedRepo();
 
-describe("land.sh on an unsynced tip", () => {
+describe("landing/land.sh on an unsynced tip", () => {
   // landing-ci-only: where a sync fixes the drift and a CI tier runs, land syncs the
   // branch itself and the gate tests the synced tip; no local check runs.
   describe("syncing instead of refusing", () => {
@@ -152,7 +152,7 @@ describe("land.sh on an unsynced tip", () => {
       let out = "";
       const child = spawn(
         "bash",
-        ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
         {
           cwd: repo,
           env: {

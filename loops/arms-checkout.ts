@@ -31,7 +31,7 @@ import { onPath } from "./host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
 
 /**
- * The library runner's options: whether the function sits in unsynced.sh too, and whether the
+ * The library runner's options: whether the function sits in landing/unsynced.sh too, and whether the
  * arm read its answer (`x=$(fn …)`, or `fn … || die`), where bash runs the function with errexit
  * off: a failing command inside it doesn't end it (slice_own_changes's grep finding nothing).
  */
@@ -42,7 +42,7 @@ interface Lib {
 
 /**
  * A fresh bash's arguments running the bash library's function FN with ARGS, as prd.sh ran
- * its arms: under the strict options, lib.sh (and unsynced.sh when asked) sourced from this
+ * its arms: under the strict options, lib.sh (and landing/unsynced.sh when asked) sourced from this
  * release's loops/ folder, the Node on PATH as its setup set it, then the function. The
  * environment handed on already has that Node first and wrote its line: `use_node`'s own
  * line would be a second, so its stderr goes.
@@ -50,7 +50,7 @@ interface Lib {
 function libArgv(fn: string, args: string[], lib: Lib = {}): string[] {
   const q = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`;
   const sources = [`source ${q(`${LOOPS_DIR}/lib.sh`)}`];
-  if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/unsynced.sh`)}`);
+  if (lib.unsynced) sources.push(`source ${q(`${LOOPS_DIR}/landing/unsynced.sh`)}`);
   const call = lib.read ? `${fn} "$@" || exit $?` : `${fn} "$@"`;
   const script = ["set -euo pipefail", ...sources, "use_node 2> /dev/null || true", call].join("\n");
   return ["bash", "-c", script, `${LOOPS_DIR}/prd.sh`, ...args];

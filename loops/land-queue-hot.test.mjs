@@ -1,4 +1,4 @@
-// land.sh's lost lock and hot lane (landing-queue, slice 4): a landing no longer the
+// landing/land.sh's lost lock and hot lane (landing-queue, slice 4): a landing no longer the
 // head (a hot entry passed it, or its entry is gone) stops its gate, cancels its run and
 // goes back to the queue, by the watcher's tick or at `commit`; `--hot` with `--by-user`
 // or `--by-coordinator` joins ahead of every entry but a head that has begun its merge.
@@ -107,9 +107,14 @@ const env = (extra = {}) => ({
   RISA_LOAD_GATE: "off",
   ...extra,
 });
-/** One landing, alone: land.sh ARGS. */
+/** One landing, alone: landing/land.sh ARGS. */
 const land = (args, extra = {}) =>
-  runGroup("bash", ["loops/land.sh", ...args], { cwd: repo, encoding: "utf8", env: env(extra), limit: 60 });
+  runGroup("bash", ["loops/landing/land.sh", ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    env: env(extra),
+    limit: 60,
+  });
 /** A driver script run from the repo, R its root: landings side by side. */
 const drive = (script, extra = {}) =>
   runGroup("bash", ["-c", script], {
@@ -121,7 +126,7 @@ const drive = (script, extra = {}) =>
 /** One prd/ landing in a driver, PRE its env prefix, MORE its extra flags; out and rc in $R/<x|y|z>.*. */
 const prd = (topic, pre = "", more = "") => {
   const k = topic.slice(-1);
-  return `${pre} bash loops/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user ${more} > "$R/${k}.out" 2>&1; echo $? > "$R/${k}.rc"`;
+  return `${pre} bash loops/landing/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user ${more} > "$R/${k}.out" 2>&1; echo $? > "$R/${k}.rc"`;
 };
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
@@ -159,7 +164,7 @@ beforeEach(() => {
   git("push", "-q", "origin", "dev");
 });
 
-describe("land.sh's hot lane", () => {
+describe("landing/land.sh's hot lane", () => {
   it("a hot landing passes the head mid-gate: the head cancels its run, waits second and lands after one sync; the waiting one lands last", () => {
     three();
     // x's run stays in progress (its own GH_RUN_PENDING) until its cancel; z's CI waits
@@ -172,7 +177,7 @@ ${until(`grep -q "is the head" "$R/x.out" 2>/dev/null && [[ -e "$R/fixture.json.
 ${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
 (${prd("throwaway-z", `GATE_HOLD="$R/z-gate"`, "--hot")}) &
 ${until(`grep -q "at place 1 (head: prd/throwaway-z)" "$R/x.out" 2>/dev/null`)}
-bash loops/land.sh --queue > "$R/queue.out" 2>&1
+bash loops/landing/land.sh --queue > "$R/queue.out" 2>&1
 touch "$R/z-gate"
 wait`,
     );
@@ -212,7 +217,7 @@ ${until(`grep -q "is the head" "$R/x.out" 2>/dev/null`)}
 (${prd("throwaway-y")}) &
 ${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
 ${until(`grep -q '"mergingAt": "' "$RISA_LAND_QUEUE_FILE" 2>/dev/null`)}
-(bash loops/land.sh plan/throwaway-z -m "docs(throwaway-z): t" --hot --by-coordinator > "$R/z.out" 2>&1; echo $? > "$R/z.rc") &
+(bash loops/landing/land.sh plan/throwaway-z -m "docs(throwaway-z): t" --hot --by-coordinator > "$R/z.out" 2>&1; echo $? > "$R/z.rc") &
 ${until(`grep -q "joined" "$R/z.out" 2>/dev/null`)}
 touch "$R/merge-open"
 wait`,
@@ -240,7 +245,7 @@ wait`,
   });
 });
 
-describe("land.sh's lost lock", () => {
+describe("landing/land.sh's lost lock", () => {
   it("a head whose entry is deleted mid-gate cancels its run, joins at the back and lands", () => {
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
     prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
@@ -295,7 +300,7 @@ wait`,
   });
 });
 
-describe("land.sh's hot flags", () => {
+describe("landing/land.sh's hot flags", () => {
   it("refuses --hot alone naming both words, and --by-coordinator without --hot", () => {
     let r = land(["throwaway-x", "--hot"]);
     expect(r.status).not.toBe(0);

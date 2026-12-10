@@ -28,7 +28,7 @@
 # With no hook set the check fails (exit 2): a project with no check can't pass one.
 #
 # The doc budget (RISA-1512, RISA-2657): before any other step, a slice check and
-# a quick check on a prd branch run the config's docBudget hook as land.sh does
+# a quick check on a prd branch run the config's docBudget hook as landing/land.sh does
 # (`land BASE --head HEAD --repo TOP`), as the step `budget`, and fail on its
 # breach (exit 1), naming what the hook names; below, where it runs.
 #
@@ -452,7 +452,7 @@ related_tests() {
 # or a changed script whose tests naming it, pass `bound` (12, RISA_IMPORTER_BOUND) keeps
 # its own tests and the cheapest of the rest by ci/test-times.json up to it
 # (importer-tests.mjs --bound), under the cap too: a one-line change to loops/asks.mjs ran
-# its 33 importing tests (~590 s), loops/land.sh its 39 (~1140 s). `bounded` names the
+# its 33 importing tests (~590 s), loops/landing/land.sh its 39 (~1140 s). `bounded` names the
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
@@ -552,7 +552,7 @@ and_list() {
 }
 # script_tests_cap: for a slice whose Check field names its files (its change's
 # test), the cap on the tests running its changed scripts (RISA-1802): 12, or
-# RISA_SCRIPT_TESTS_CAP. A change to loops/land.sh named 34, a unit step of 6 to 8
+# RISA_SCRIPT_TESTS_CAP. A change to loops/landing/land.sh named 34, a unit step of 6 to 8
 # minutes against a quick check's 6-minute cutoff; past the cap they wait for the
 # wave's CI run and the landing's gate, as the affected tests' cap leaves its rest.
 script_tests_cap() {

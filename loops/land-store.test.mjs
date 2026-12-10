@@ -1,4 +1,4 @@
-// land.sh on a store topic (inbox.planning, its plan in the inbox store): the title
+// landing/land.sh on a store topic (inbox.planning, its plan in the inbox store): the title
 // and the done mark read the store's plan, an unsaved pulled copy refuses, and a plan
 // branch with its plan saved and nothing committed has nothing to land. A temp bare
 // repo stands in for the store, its clones in the test's folder (RISA_INBOX_STORE);
@@ -40,7 +40,7 @@ let env;
 const log = () => join(root, "prd-set.log");
 const set = () => (existsSync(log()) ? readFileSync(log(), "utf8") : "");
 const runWith = (extra, ...args) =>
-  spawnSync("bash", ["loops/land.sh", ...args], {
+  spawnSync("bash", ["loops/landing/land.sh", ...args], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, PRD_SET_LOG: log(), ITEMS: JSON.stringify([{ id: "B-1", status: "landed" }]), ...extra },
@@ -86,7 +86,7 @@ beforeEach(() => {
   commit({ ".gitignore": ".loops/\nto-test/\n", "backlog/backlog.mjs": STUB }, "the stub backlog");
 });
 
-describe("land.sh on a store topic", () => {
+describe("landing/land.sh on a store topic", () => {
   it("lands a PRD branch, its title and done mark read from the store's plan", () => {
     storeTopic(PLAN(DONE));
     const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });

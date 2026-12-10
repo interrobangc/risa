@@ -20,7 +20,7 @@
 # doesn't read as a live landing. `land`, `check` and `sync` call unsynced_clear.
 
 # shellcheck source=lib.sh
-declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+declare -F env_get >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 unsynced_marker() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/$project_name-unsynced-merge"; }
 
@@ -59,7 +59,7 @@ unsynced_clear() {
 # compares it with import.meta.url, which has symlinks resolved.
 unsynced_verdict() {
   local tool out
-  tool="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/landing/dev-brought.ts"
+  tool="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/dev-brought.ts"
   out=$(node "$tool" --repo "$main" --dev "$1" --tip "$2" 2>/dev/null) || out=""
   node -e '
     let v = null;
@@ -108,7 +108,7 @@ merge_conflicts_outside() {
   ((rc == 1)) || return 1
   while IFS= read -r f; do
     if [[ ${3:-} == changelog && ($f == CHANGELOG.md || $f == loops/docs-budget.mjs) ]] &&
-      node "$(dirname "${BASH_SOURCE[0]}")/landing/sync-changelog.mjs" resolves "$main" "$1" "$2" "$f" 2>/dev/null; then
+      node "$(dirname "${BASH_SOURCE[0]}")/sync-changelog.mjs" resolves "$main" "$1" "$2" "$f" 2>/dev/null; then
       merge_taken+="${merge_taken:+ }$f"
       continue
     fi
@@ -174,7 +174,7 @@ unsynced_dev_brake() {
         }
       })
       .catch(() => process.exit(3));
-  ' "$here/../ci/blame.mjs" "$here/notices.mjs" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
+  ' "$here/../../ci/blame.mjs" "$here/../notices.mjs" "${RISA_NOTICES_DIR:-$loops/.notices}" 2>/dev/null) || rc=$?
   if ((rc != 0)); then
     unread+=("couldn't read the dev-brake notices")
   elif [[ -n $out ]]; then
@@ -197,7 +197,7 @@ unsynced_dev_brake() {
 # none of its SHAs on SHA is false: the brake stands.
 unsynced_brake_fixed() {
   local items id commit config one fixed shas
-  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/config.mjs"
+  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../config.mjs"
   items=$(cd "$main" && backlog_run list --all --json 2>/dev/null) || return 1
   while IFS= read -r id; do
     [[ -n $id ]] || continue
@@ -228,7 +228,7 @@ tip_brake_rc=1
 unsynced_tip_brake() {
   local here out rc=0
   here=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-  out=$(cd "$main" && node "$here/../ci/ci.mjs" "$1" 2>/dev/null) || rc=$?
+  out=$(cd "$main" && node "$here/../../ci/ci.mjs" "$1" 2>/dev/null) || rc=$?
   if ((rc == 1)) && grep -q "^verdict: brake · [^ ]* · ${1:0:8} · " <<< "$out"; then
     tip_brake_rc=0
   elif ((rc > 6)) || { ((rc == 5)) && grep -q "^verdict: unknown (GitHub can't be reached)" <<< "$out"; }; then
@@ -262,7 +262,7 @@ unsynced_typecheck() {
   marker=$(unsynced_marker "$dir")
   log=$gd/$project_name-unsynced.log
   for kind in check browser; do
-    if ! "$(dirname "${BASH_SOURCE[0]}")/lease.sh" wait "$kind" --worktree "$wt" --timeout 0 >/dev/null 2>&1; then
+    if ! "$(dirname "${BASH_SOURCE[0]}")/../lease.sh" wait "$kind" --worktree "$wt" --timeout 0 >/dev/null 2>&1; then
       echo "$wt holds a $kind lease" >&2
       return 5
     fi
@@ -316,7 +316,7 @@ unsynced_typecheck() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -uo pipefail
   # shellcheck source=lease.sh
-  source "$(dirname "$0")/lease.sh"
+  source "$(dirname "$0")/../lease.sh"
   [[ ${1:-} == typecheck && ($# == 4 || ($# == 5 && $5 == lint)) ]] || die "usage: unsynced.sh typecheck DIR TIP DEV [lint]"
   shift
   unsynced_typecheck "$@"

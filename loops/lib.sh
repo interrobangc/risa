@@ -461,7 +461,7 @@ doc_budget_hook() {
 # the main checkout untouched: git merge-tree --write-tree and commit-tree on git
 # 2.38 or newer, else a merge in a temporary worktree, removed after. Fails (no
 # sha) when the merge conflicts or can't be built: the tip is read then, and the
-# landing's own merge judges the conflict. land.sh's doc budget and `risa pr`
+# landing's own merge judges the conflict. landing/land.sh's doc budget and `risa pr`
 # (doc_budget_note --merge, RISA-2684) both read this one (RISA-2706).
 budget_merge() {
   local b=${1:-$branch} d=${2:-$drift_ref} v major minor tree tmp sha rc=0
@@ -489,7 +489,7 @@ budget_merge() {
 
 # doc_budget_note BRANCH [--refuse] [--merge REF] → the doc budget land would hold
 # BRANCH to, ahead of the landing (RISA-1575: `risa pr` and `risa ready`): with
-# hooks.docBudget set, runs it as land.sh does (doc_budget_hook, TRUNK BRANCH
+# hooks.docBudget set, runs it as landing/land.sh does (doc_budget_hook, TRUNK BRANCH
 # MAIN) and prints its lines (the doc, its bytes, its budget), then a one-line
 # warning on a breach (exit 1) or a hook that didn't run. Never fails, land is
 # where it refuses; with --refuse (`risa pr`, RISA-2657) a breach prints the
@@ -892,7 +892,7 @@ deps_re='(^|/)package\.json$|^pnpm-lock\.yaml$'
 # (commands.install) in the main checkout (B-432), only in the narrow safe case:
 # it is on $trunk, holds LANDED (the landed commit) and has no uncommitted change
 # to those files. The main checkout is the user's: in any other state, or when the
-# install fails, it prints why, sets install_why and returns 1 (land.sh posts the
+# install fails, it prints why, sets install_why and returns 1 (landing/land.sh posts the
 # notice for the dev keeper); never a retry or a fix. A failed install's log is
 # the main checkout's git dir's risa-land-install.log, which the next run
 # overwrites. 0: installed, or no need.
@@ -1163,14 +1163,14 @@ pr_state() {
 
 # pr_verdict NUMBER [--line|--text] → Codex's verdict on the PR's head (JSON,
 # one line, or the line and the findings); a clean one carries over dev merges
-# and over docs-only commits after the approval (docs_re, as land.sh passes it).
+# and over docs-only commits after the approval (docs_re, as landing/land.sh passes it).
 pr_verdict() {
   local state
   state=$(pr_state "$1") || return 1
   node "$loops_lib_dir/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" ${2:+"$2"} <<< "$state"
 }
 
-# The PR path (landing/pr.sh, land.sh): landing subjects, pushing dev, and dev-sync.
+# The PR path (landing/pr.sh, landing/land.sh): landing subjects, pushing dev, and dev-sync.
 
 inbox_path=${backlog_files[1]}
 
@@ -1223,7 +1223,7 @@ land_subject() {
 
 # pr_seam BRANCH → sets drift_ref, what a PR's branch must be synced with: dev,
 # or origin/dev under the live-test seam RISA_PR_THROWAWAY=1 (landing/pr.sh and
-# land.sh: they then never push dev, and land stops before the merge). The seam
+# landing/land.sh: they then never push dev, and land stops before the merge). The seam
 # takes only a branch with "throwaway" in its name.
 pr_seam() {
   drift_ref=$trunk
@@ -1415,7 +1415,7 @@ push_trunk() {
 # land_push_trunk → push_trunk for a landing, just before its merge. The landing's
 # checks saw dev as it was, so a pickup that brings anything but the files
 # trunk_drift skips (drift_skipped) refuses (nothing has landed; a sync and rerun judge it) unless
-# land.sh's land_pickup_ok passes the picked-up dev through an unsynced landing's
+# landing/land.sh's land_pickup_ok passes the picked-up dev through an unsynced landing's
 # refusals and its merge's typecheck (RISA-1519).
 land_push_trunk() {
   local before after moved

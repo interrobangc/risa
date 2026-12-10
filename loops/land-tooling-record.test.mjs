@@ -1,4 +1,4 @@
-// land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
+// landing/land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
 // (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
 // the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On land-fixture.mjs's throwaway repo with the queue on a file, as
@@ -64,7 +64,7 @@ const env = () => ({
 const land = () =>
   runGroup(
     "bash",
-    ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"],
+    ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"],
     {
       cwd: repo,
       encoding: "utf8",
@@ -153,7 +153,7 @@ beforeEach(() => {
   );
 });
 
-describe("land.sh's tooling gate reads a passing check record", () => {
+describe("landing/land.sh's tooling gate reads a passing check record", () => {
   it("a quick pass recorded on the tip, which holds the trunk, isn't run again", () => {
     const tip = prdBranch();
     record(`${tip} quick ${git("rev-parse", "dev")} hotfix hand-off`);
@@ -225,7 +225,7 @@ describe("land.sh's tooling gate reads a passing check record", () => {
   });
 });
 
-describe("land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)", () => {
+describe("landing/land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)", () => {
   it("a pass on an uncommitted tree, then committed unchanged, isn't run again", () => {
     prdBranch();
     change("throwaway-more.sh");

@@ -66,7 +66,7 @@ exec ${JSON.stringify(NODE)} "$@"
 `;
 
 /**
- * The tool in DIR: loops/ (prd.sh, lib.sh, unsynced.sh and what sync runs), backlog's plan files
+ * The tool in DIR: loops/ (prd.sh, lib.sh, landing/unsynced.sh and what sync runs), backlog's plan files
  * module, the ci/ modules the check plan imports, bin/risa.
  */
 function installTool(/** @type {string} */ dir) {
@@ -79,7 +79,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/landing/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
-    extra: ["prd.sh", "lib.sh", "unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).

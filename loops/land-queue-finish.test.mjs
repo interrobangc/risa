@@ -1,4 +1,4 @@
-// land.sh's trunk writes under the landing queue's lock (landing-queue-2, slice 1): a PR
+// landing/land.sh's trunk writes under the landing queue's lock (landing-queue-2, slice 1): a PR
 // landing that closes a quarantined item makes its quarantine commit at the head, before
 // it leaves (RISA-1578); a resume that still owes it takes the queue for it, as an
 // ordinary entry; a hot landing that lost the head rejoins without hot (RISA-1583). On
@@ -118,9 +118,14 @@ const env = (extra = {}) => ({
   ...extra,
 });
 const ARGS = ["throwaway-x", "-m", "feat(throwaway-x): t (B-1)", "--no-review", "--by-user"];
-/** One landing, alone: land.sh ARGS. */
+/** One landing, alone: landing/land.sh ARGS. */
 const land = (args, extra = {}) =>
-  runGroup("bash", ["loops/land.sh", ...args], { cwd: repo, encoding: "utf8", env: env(extra), limit: 90 });
+  runGroup("bash", ["loops/landing/land.sh", ...args], {
+    cwd: repo,
+    encoding: "utf8",
+    env: env(extra),
+    limit: 90,
+  });
 /** A driver script run from the repo, R its root. */
 const drive = (script, extra = {}) =>
   runGroup("bash", ["-c", script], {
@@ -166,7 +171,7 @@ done
   git("push", "-q", "origin", "dev");
 });
 
-describe("land.sh's quarantine commit in the landing queue", () => {
+describe("landing/land.sh's quarantine commit in the landing queue", () => {
   it("a PR landing makes it at the head, before it leaves, and the dev-sync step makes no second", () => {
     prdBranch();
     const r = land(ARGS);
@@ -191,7 +196,7 @@ describe("land.sh's quarantine commit in the landing queue", () => {
     emptyQueue();
     const head = joinAs("prd/throwaway-other");
     const r = drive(
-      `(bash loops/land.sh --resume prd/throwaway-x > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
+      `(bash loops/landing/land.sh --resume prd/throwaway-x > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
 ${until(`grep -q "at place 1" "$R/x.out" 2>/dev/null`)}
 sleep 0.5
 [[ -e "$R/at-quarantine.json" ]] && echo "committed too soon"
@@ -230,11 +235,11 @@ wait`,
   });
 });
 
-describe("land.sh's hot lane is the first admission's alone", () => {
+describe("landing/land.sh's hot lane is the first admission's alone", () => {
   it("a hot landing that loses the head rejoins without hot, behind an ordinary entry that joined before it", () => {
     prdBranch();
     const r = drive(
-      `(bash loops/land.sh throwaway-x -m "feat(throwaway-x): t (B-1)" --no-review --by-user --hot > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
+      `(bash loops/landing/land.sh throwaway-x -m "feat(throwaway-x): t (B-1)" --no-review --by-user --hot > "$R/x.out" 2>&1; echo $? > "$R/x.rc") &
 ${until(`grep -q "at place 0 (the head)" "$R/x.out" 2>/dev/null`)}
 node loops/landing/land-queue-cli.ts enter --branch prd/throwaway-o > "$R/o.id" 2> "$R/o.err" &
 ${until(`grep -q "at place 1" "$R/o.err" 2>/dev/null`)}

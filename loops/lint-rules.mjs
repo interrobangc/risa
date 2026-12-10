@@ -563,7 +563,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/land-unsynced-sync.test.mjs",
     "loops/land-unsynced-worktree.test.mjs",
     "loops/land-unsynced.test.mjs",
-    "loops/land.test.mjs",
+    "loops/landing/land.test.mjs",
     "loops/landing/land-fence.test.mjs",
     "loops/landing/land-quarantine.test.mjs",
     "loops/landing/landed.test.mjs",

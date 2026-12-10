@@ -151,11 +151,11 @@ function gitRun(cwd: string | null, args: string[]): string {
 export const git = (cwd: string, ...a: string[]): string => gitRun(cwd, a);
 export const gitDir = (dir: string): string => git(dir, "rev-parse", "--absolute-git-dir");
 
-/** The tool in DIR: loops/ (prd.sh, lib.sh, unsynced.sh and what they run), bin/risa, the stubs. */
+/** The tool in DIR: loops/ (prd.sh, lib.sh, landing/unsynced.sh and what they run), bin/risa, the stubs. */
 function installTool(dir: string): void {
   copyLoops(dir, {
     roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "lib.sh", "unsynced.sh", "backlog-config.sh"],
+    extra: ["prd.sh", "lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));

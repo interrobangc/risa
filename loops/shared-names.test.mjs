@@ -41,7 +41,7 @@ describe("the shared names on the fixture project's config", () => {
 
   it("come from its name in bash, the same as Node", () => {
     const r = bash(
-      `source "${join(HERE, "lib.sh")}" && source "${join(HERE, "unsynced.sh")}" && ` +
+      `source "${join(HERE, "lib.sh")}" && source "${join(HERE, "landing/unsynced.sh")}" && ` +
         `basename "$(checked_file .)" && basename "$(unsynced_marker .)" && echo "$project_name-backlog.lock"`,
     );
     expect(r.stderr).toBe("");
