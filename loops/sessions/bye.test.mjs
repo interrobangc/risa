@@ -290,6 +290,25 @@ describe("the verdict", () => {
     expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([303, 304, 305]);
   });
 
+  it("counts no harness git wrapper (helpers, fsmonitor daemon) as a job, but the wrapper around anything else still counts (RISA-3283, RISA-3245)", () => {
+    const wrap = `/bin/sh -c exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper sh`;
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [
+        401,
+        {
+          ppid: 100,
+          args: `${wrap} /usr/local/bin/git -c protocol.ext.allow=never -c core.alternateRefsCommand=f() { git --git-dir="$1" for-each-ref --format='%(objectname)'; }; f for-each-ref`,
+        },
+      ],
+      [402, { ppid: 100, args: `${wrap} git fsmonitor--daemon run` }],
+      [403, { ppid: 100, args: `${wrap} /usr/bin/sleep 30` }],
+      [404, { ppid: 100, args: "bash -c git push origin main" }],
+      [405, { ppid: 100, args: `${wrap} /opt/bin/gitk --all` }],
+    ]);
+    expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([403, 404, 405]);
+  });
+
   it("lists notices to read without blocking, and a slice ends nothing", () => {
     const f = facts({ role: "slice", name: "w-1", notices: [{ id: "n3", session: "prd-x", text: "sync" }] });
     const v = byeVerdict(f);
