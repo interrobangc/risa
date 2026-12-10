@@ -24,7 +24,7 @@
 # only while the record's pid is still this session's (sessions.mjs set
 # --if-pid): a second session opened under the same name keeps its record
 # live, and this one says so on stderr. It exits with the session's code. The
-# record stays until commands/rm.sh removes the worktree. A second start under the name
+# record stays until rm.sh removes the worktree. A second start under the name
 # while the first is still starting (its wrapper live, its record not yet
 # written) exits at once, before claude: the start claim (sessions.mjs claim,
 # <name>.pending, RISA-1961), which the opener and the keep-alive also read.

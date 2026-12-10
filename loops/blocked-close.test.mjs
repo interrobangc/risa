@@ -204,7 +204,7 @@ The registry.
   }, scaledWait(60_000));
 
   it("removes the worktree without --force and leaves the row not done", () => {
-    const r = run("commands/rm.sh", ["blk"]);
+    const r = run("rm.sh", ["blk"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("Not marking blk done: B-2 blocked");
     expect(r.stdout).toContain("Removed blk and its branch prd/blk");

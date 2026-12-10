@@ -9,10 +9,10 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { parse, render } from "../../backlog/format.mjs";
-import { storeFor } from "../../backlog/inbox-store.mjs";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { env, git, loops, main, root, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
+import { parse, render } from "../backlog/format.mjs";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { env, git, loops, main, root, run, useRotateRepo } from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -94,7 +94,7 @@ describe("rm on a slice worktree with a reformatted store plan copy", () => {
     writeFileSync(join(dir, "plans/fx-plan.md"), FORMATTED);
     expect(backlog("plans", "status", "fx", "--dir", dir)).toBe("saved");
     expect(backlog("plans", "save", "fx", "--dir", dir)).toBe("nothing to save: fx's plan is saved");
-    const r = run("commands/rm.sh", ["fx-1"], storeEnv);
+    const r = run("rm.sh", ["fx-1"], storeEnv);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("Removed fx-1 and its branch slice/fx/1 (merged into prd/fx)");
     expect(existsSync(dir)).toBe(false);
@@ -103,7 +103,7 @@ describe("rm on a slice worktree with a reformatted store plan copy", () => {
   it("still refuses a real edit, with the save hint, and leaves the worktree", () => {
     const dir = sliceWorktree(2);
     writeFileSync(join(dir, "plans/fx-plan.md"), `${FORMATTED}\nAn edit.\n`);
-    const r = run("commands/rm.sh", ["fx-2"], storeEnv);
+    const r = run("rm.sh", ["fx-2"], storeEnv);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("rm: fx-2 has unsaved plan edits: pnpm backlog plans save fx first");
     expect(existsSync(dir)).toBe(true);

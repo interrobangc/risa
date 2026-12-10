@@ -147,7 +147,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   });
 
   it("rm refuses a PRD worktree while its slice worktree is left", () => {
-    expect(sh(main, "commands/rm.sh", "x").out).toContain("slice worktree x-1 still exists");
+    expect(sh(main, "rm.sh", "x").out).toContain("slice worktree x-1 still exists");
   });
 
   it("slice_merged reads a slice by its prefix and finds it merged into its PRD branch", () => {

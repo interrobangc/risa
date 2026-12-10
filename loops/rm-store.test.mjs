@@ -7,10 +7,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { parse, render } from "../../backlog/format.mjs";
-import { storeFor } from "../../backlog/inbox-store.mjs";
-import { landedTopics } from "../landing/landed.mjs";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { parse, render } from "../backlog/format.mjs";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { landedTopics } from "./landing/landed.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   env,
   git,
@@ -21,7 +21,7 @@ import {
   root,
   run,
   useRotateRepo,
-} from "../test-support/rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -124,7 +124,7 @@ beforeAll(() => {
 describe("rm on a store topic", () => {
   it("marks a merged PRD worktree done when the store's plan has no slice left", () => {
     prdWorktree("sd");
-    const r = run("commands/rm.sh", ["sd"], storeEnv);
+    const r = run("rm.sh", ["sd"], storeEnv);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("Marked sd done in the PRD registry (flags done)");
     expect(flagsOf("sd")).toEqual(["done"]);
@@ -135,7 +135,7 @@ describe("rm on a store topic", () => {
     backlog("plans", "pull", "su", "--dir", dir);
     writeFileSync(join(dir, "plans/su-plan.md"), `${plan(MERGED)}\nAn edit.\n`);
     for (const args of [["su"], ["su", "--force"]]) {
-      const r = run("commands/rm.sh", args, storeEnv);
+      const r = run("rm.sh", args, storeEnv);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("rm: su has unsaved plan edits: pnpm backlog plans save su first");
       expect(existsSync(dir)).toBe(true);

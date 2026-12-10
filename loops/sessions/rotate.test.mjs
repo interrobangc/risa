@@ -686,7 +686,7 @@ Intro.
     expect(n.status, n.stderr).toBe(0);
     expect(git(main, "rev-parse", "prd/rp")).toBe(git(main, "rev-parse", "dev"));
     expect(readFileSync(join(rpDir(), "plans/rp-plan.md"), "utf8")).toBe(STATUS);
-    expect(run("commands/rm.sh", ["rp", "--no-registry"]).status).toBe(0);
+    expect(run("rm.sh", ["rp", "--no-registry"]).status).toBe(0);
     return r;
   };
 
@@ -799,7 +799,7 @@ Intro.
   it("rm --replan refuses a code tail before anything is removed", () => {
     landed();
     commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
-    const r = run("commands/rm.sh", ["rp", "--replan"]);
+    const r = run("rm.sh", ["rp", "--replan"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(
       "rm --replan: prd/rp has 1 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",

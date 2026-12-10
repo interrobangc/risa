@@ -7,10 +7,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { stubHookConfig } from "../test-support/config-fixture.mjs";
-import { markerPath, writeMarker } from "../landing/cross.ts";
-import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
+import { markerPath, writeMarker } from "./landing/cross.ts";
+import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -61,7 +61,7 @@ const sideTopic = (topic, { merged }) => {
   return { wt, slice, marker: markerPath(side, t) };
 };
 
-const rm = (args) => run("commands/rm.sh", args, machineEnv);
+const rm = (args) => run("rm.sh", args, machineEnv);
 
 beforeAll(() => {
   side = join(root, "side");

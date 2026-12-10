@@ -2,7 +2,7 @@
 // through session.sh: an orchestrator, planner, backlog, hotfix, recovery or inbox
 // session (pid, kind, topic, started, command, model, remote, dir, auto, managed (the dispatcher started it), rotating,
 // persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), by (who started a hotfix: `risa hotfix --by`), ended and exit once it has exited, and bye when it signed off with `risa bye`). A record
-// stays after its session exits and goes with its worktree (commands/rm.sh), so "no
+// stays after its session exits and goes with its worktree (rm.sh), so "no
 // live session" is a pid check.
 //
 // The pure part decides; the CLI gathers the facts (ps) and acts.

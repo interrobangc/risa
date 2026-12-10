@@ -1,5 +1,5 @@
 // What rotation and `rm` decide from a plan and the registry. Pure;
-// rotate-into.sh and commands/rm.sh hand it the facts.
+// rotate-into.sh and rm.sh hand it the facts.
 //
 //   - slicesLeft and doneFlags: landing/landed.mjs's, re-exported.
 //   - clearsHot(rows, topic): whether removing TOPIC's worktree clears its row's
@@ -40,7 +40,7 @@
 //   - replanClose(rows, topic): whether TOPIC's hand-over after a landing
 //     closes it for a replan (RISA-998): its row is flagged `replan` and is
 //     neither `done` nor `hold`. rotate.sh then checks the trunk and the merge
-//     and runs commands/rm.sh --replan; commands/new.sh's refusal of a slice reads the same rows.
+//     and runs rm.sh --replan; commands/new.sh's refusal of a slice reads the same rows.
 //   - handoffOutcome({ record, pid, refusal }): whether `rotate --self`'s
 //     hand-off started (RISA-1082: the opener's "Opened … tab" only says a tab
 //     opened). Started: the record is marked rotating (rotate-into.sh's first
@@ -51,7 +51,7 @@
 // CLI:
 //   node rotate.ts  clears-hot <topic>        stdin: the registry's `list
 //                                             --json`; exit 0 when
-//                                             commands/rm.sh clears the row's hot files
+//                                             rm.sh clears the row's hot files
 //   node rotate.ts  run-through <plan file>   exit 0 when _Status_ records the
 //                                             run-through landing mode
 //   node rotate.ts  brief-check <file>        exit 0 when the file can lead a new
@@ -93,7 +93,7 @@ import type { Pick, PickFacts, PickRow } from "../dispatch/dispatch-pick.mjs";
 import type { WaveGo } from "../dispatch/wave-min.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 
-// The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.mjs (B-431).
+// The plan and registry reads rm.sh and landing/land.sh share live in landing/landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.mjs";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */

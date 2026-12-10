@@ -5,8 +5,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import {
   git,
   plan,
@@ -17,7 +17,7 @@ import {
   backlog,
   env,
   useRotateRepo,
-} from "../test-support/rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
@@ -61,7 +61,7 @@ echo "rm $?" >> "$STUB_STATE/log"
     runGroup("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
       cwd: join(loops, topic),
       encoding: "utf8",
-      env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/commands/rm.sh"), RM_NAME: topic },
+      env: { ...env, RISA_CLAUDE_BIN: stub, RM_SH: join(main, "loops/rm.sh"), RM_NAME: topic },
     });
     const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
     return { log: read("log"), stdout: read("rm.out"), stderr: read("rm.err") };

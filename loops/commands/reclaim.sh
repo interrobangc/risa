@@ -133,7 +133,7 @@ freed=0 failed=0
 for i in "${!kinds[@]}"; do
   t=${targets[$i]} ok=1
   case ${kinds[$i]} in
-    worktree) "$bin/rm.sh" "$t" || ok="" ;;
+    worktree) "$bin/../rm.sh" "$t" || ok="" ;;
     volume | image) stack_hook stackLeftovers remove "${kinds[$i]}" "$t" >/dev/null || ok="" ;;
     build) rm -rf "$t" && rm -f "${t%/"$check_build"}/.serve-built" || ok="" ;;
     vite) rm -rf "$t" || ok="" ;;

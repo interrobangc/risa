@@ -3,8 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import {
   git,
   plan,
@@ -17,7 +17,7 @@ import {
   backlog,
   env,
   useRotateRepo,
-} from "../test-support/rotate-fixture.mjs";
+} from "./test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -100,7 +100,7 @@ Intro.
   it("skips it with the old prose table", () => {
     commitOnDev({ "plans/backlog.md": OLD, "plans/pre-plan.md": plan(MERGED) });
     prdWorktree("pre");
-    const r = run("commands/rm.sh", ["pre"]);
+    const r = run("rm.sh", ["pre"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/Not marking pre done: .*old prose form/);
     expect(r.stdout).toMatch(/Removed pre and its branch prd\/pre/);
@@ -124,7 +124,7 @@ Intro.
     }, scaledWait(60_000));
 
     it("marks a merged branch with no slice left done", () => {
-      const r = run("commands/rm.sh", ["fin"]);
+      const r = run("rm.sh", ["fin"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("Marked fin done in the PRD registry (flags done)");
       expect(flagsOf("fin")).toEqual(["done"]);
@@ -133,7 +133,7 @@ Intro.
 
     // RISA-1248: merged isn't finished; rm refuses a slice left, removing nothing.
     it("refuses a merged branch with a slice left, keeping its worktree and branch", () => {
-      const r = run("commands/rm.sh", ["open"]);
+      const r = run("rm.sh", ["open"]);
       expect(r.status).not.toBe(0);
       expect(r.stdout).toContain("Not marking open done: slices 3 are still to run (plans/open-plan.md)");
       expect(r.stderr).toMatch(
@@ -147,11 +147,11 @@ Intro.
       ["std", "Not marking std done: std is standing: it never finishes"],
       ["notable", "Not marking notable done: plans/notable-plan.md has no _Status_ slice table"],
     ])("leaves %s undone and says why", (topic, why) => {
-      expect(run("commands/rm.sh", [topic]).stdout).toContain(why);
+      expect(run("rm.sh", [topic]).stdout).toContain(why);
     });
 
     it("says nothing of done for an unmerged branch, and keeps it", () => {
-      const r = run("commands/rm.sh", ["unm"]);
+      const r = run("rm.sh", ["unm"]);
       expect(r.stdout).not.toMatch(/done/);
       expect(r.stdout).toMatch(/kept prd\/unm: it isn't merged/);
     });
@@ -209,7 +209,7 @@ Intro.
     }, scaledWait(60_000));
 
     it("marks it done when the tail changes only its plan, and drops the tail with the branch", () => {
-      const r = run("commands/rm.sh", ["tailp"]);
+      const r = run("rm.sh", ["tailp"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("Marked tailp done in the PRD registry (flags done)");
       expect(r.stdout).toContain(
@@ -220,7 +220,7 @@ Intro.
     });
 
     it("marks it done when the tail is other docs, landing them in dev first", () => {
-      const r = run("commands/rm.sh", ["taild"]);
+      const r = run("rm.sh", ["taild"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toMatch(
         /Landed prd\/taild's 1 docs commit\(s\) past its last landing in dev as [0-9a-f]{7}/,
@@ -235,7 +235,7 @@ Intro.
     });
 
     it("leaves it undone, branch kept, when the tail has code", () => {
-      const r = run("commands/rm.sh", ["tailc"]);
+      const r = run("rm.sh", ["tailc"]);
       expect(r.stdout).toContain(
         "Not marking tailc done: prd/tailc has 1 commit(s) past its last landing in dev that aren't Markdown only",
       );
@@ -245,7 +245,7 @@ Intro.
 
     // RISA-1205: a plan with no slice table reads as landedTopics reads it: finished once a landing brought code.
     it("marks a no-table plan done when only Markdown is past its landing", () => {
-      const r = run("commands/rm.sh", ["ntd"]);
+      const r = run("rm.sh", ["ntd"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).not.toContain("no _Status_ slice table");
       expect(r.stdout).toContain("Marked ntd done in the PRD registry (flags done)");
@@ -254,7 +254,7 @@ Intro.
     });
 
     it("leaves a no-table plan undone with code past its landing", () => {
-      const r = run("commands/rm.sh", ["ntc"]);
+      const r = run("rm.sh", ["ntc"]);
       expect(r.stdout).toContain(
         "Not marking ntc done: prd/ntc has 1 commit(s) past its last landing in dev that aren't Markdown only",
       );
@@ -263,7 +263,7 @@ Intro.
     });
 
     it("with its worktree gone, lands the Markdown tail from the branch and marks it done", () => {
-      const r = run("commands/rm.sh", ["gone"]);
+      const r = run("rm.sh", ["gone"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toMatch(
         /Landed prd\/gone's 1 docs commit\(s\) past its last landing in dev as [0-9a-f]{7}/,
@@ -283,7 +283,7 @@ Intro.
 
     it("with its worktree gone and code past its landing, refuses, changes nothing and names what to run", () => {
       const head = git(main, "rev-parse", "HEAD");
-      const r = run("commands/rm.sh", ["gonec"]);
+      const r = run("rm.sh", ["gonec"]);
       expect(r.status).not.toBe(0);
       expect(r.stdout).toContain("Not marking gonec done: prd/gonec has 1 commit(s) past its last landing");
       expect(r.stderr).toMatch(/gonec has no worktree at .* and isn't done .*nothing was changed/);
@@ -296,7 +296,7 @@ Intro.
     // RISA-1248: a merged topic with an item not landed isn't removed without --force.
     it("refuses a merged topic while one of its items isn't landed, keeping its worktree and branch", () => {
       const head = git(main, "rev-parse", "HEAD");
-      const r = run("commands/rm.sh", ["itm"]);
+      const r = run("rm.sh", ["itm"]);
       expect(r.status).not.toBe(0);
       expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
       expect(r.stderr).toMatch(
@@ -309,7 +309,7 @@ Intro.
     });
 
     it("with --force removes a merged topic with an item not landed, never marking it done", () => {
-      const r = run("commands/rm.sh", ["itm", "--force"]);
+      const r = run("rm.sh", ["itm", "--force"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
       expect(r.stdout).toContain("Removed itm and its branch prd/itm (merged into dev)");
@@ -331,7 +331,7 @@ Intro.
         }).stdout,
       ).find((r) => r.topic === topic);
     const rmPlan = (topic) =>
-      runGroup("bash", [join(main, "loops/commands/rm.sh"), `plan-${topic}`], {
+      runGroup("bash", [join(main, "loops/rm.sh"), `plan-${topic}`], {
         cwd: main,
         encoding: "utf8",
         env: { ...env, RISA_SESSIONS_DIR: sessions },
@@ -389,14 +389,14 @@ Intro.
     }, scaledWait(60_000));
 
     it("is removed by plain rm with slices left, its hold kept and never marked done", () => {
-      const r = run("commands/rm.sh", ["hfree"]);
+      const r = run("rm.sh", ["hfree"]);
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, "hfree"))).toBe(false);
       expect(flagsOf("hfree")).toEqual(["hold"]);
     });
 
     it("with a commit past the trunk still refuses, removing nothing", () => {
-      const r = run("commands/rm.sh", ["hahead"]);
+      const r = run("rm.sh", ["hahead"]);
       expect(r.status).not.toBe(0);
       expect(existsSync(join(loops, "hahead"))).toBe(true);
       expect(flagsOf("hahead")).toEqual(["hold"]);
@@ -413,14 +413,14 @@ Intro.
     prdWorktree("busy");
     const rowOf = (topic) => JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic);
 
-    let r = run("commands/rm.sh", ["fixes-x", "--force"]);
+    let r = run("rm.sh", ["fixes-x", "--force"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Cleared fixes-x's hot files in the PRD registry");
     expect(rowOf("fixes-x")).toMatchObject({ flags: ["standing", "alone"], hot: [] });
     expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fixes-x: hot=—/);
 
     // Its slice 3 is still to run, so only --force removes it (RISA-1248).
-    r = run("commands/rm.sh", ["busy", "--force"]);
+    r = run("rm.sh", ["busy", "--force"]);
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("hot files");
     expect(rowOf("busy").hot).toEqual(["web/"]);
@@ -438,7 +438,7 @@ Intro.
     const counter = `import { appendFileSync as __a } from "node:fs";\nif (process.argv.slice(2, 4).join(" ") === "prd list") __a(${JSON.stringify(log)}, "x\\n");\n`;
     writeFileSync(file, counter + original.replace(/^#!.*\n/, ""));
     try {
-      const r = run("commands/rm.sh", ["fin"]);
+      const r = run("rm.sh", ["fin"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("Marked fin done");
       expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(1);
@@ -456,7 +456,7 @@ Intro.
     prdWorktree("fixes-x");
     const head = git(main, "rev-parse", "HEAD");
     for (const t of ["fin", "fixes-x"]) {
-      const r = run("commands/rm.sh", [t, "--no-registry", "--force"]);
+      const r = run("rm.sh", [t, "--no-registry", "--force"]);
       expect(r.status).toBe(0);
       expect(r.stdout).not.toMatch(/done|hot files/);
       expect(r.stdout).toContain(`Removed ${t} and its branch prd/${t}`);
@@ -475,7 +475,7 @@ Intro.
     mkdirSync(sessions, { recursive: true });
     const record = join(sessions, "prd-lck.json");
     writeFileSync(record, JSON.stringify({ pid: 999_999, started: "2026-01-01T00:00:00Z", managed: true }));
-    const r = run("commands/rm.sh", ["lck", "--force"]);
+    const r = run("rm.sh", ["lck", "--force"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("locked");
     expect(existsSync(join(loops, "lck"))).toBe(true);
@@ -483,7 +483,7 @@ Intro.
     expect(after).toMatchObject({ pid: 999_999, managed: true });
     expect(after.removing).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     git(main, "worktree", "unlock", join(loops, "lck"));
-    expect(run("commands/rm.sh", ["lck", "--force"]).status).toBe(0);
+    expect(run("rm.sh", ["lck", "--force"]).status).toBe(0);
     expect(existsSync(record)).toBe(false);
   });
 });

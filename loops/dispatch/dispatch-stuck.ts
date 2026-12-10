@@ -65,7 +65,7 @@
 // backstop's test (landing/land-idle.ts standingIdleWhy: a standing row, no slice
 // worktree, none of its items claimed, nothing runnable) holds for it, says it is
 // idle and holding a lane, and offers STUCK_IDLE_OPTIONS: "close it out" runs
-// rotate.sh <topic> (no --mid-wave), whose standing close removes it (commands/rm.sh) and
+// rotate.sh <topic> (no --mid-wave), whose standing close removes it (rm.sh) and
 // ends the session, its own guards deciding; mid-wave is never offered for it.
 // A topic with a slice in flight asks as above. A stall that ends (the session is active again,
 // ends or rotates) clears its entry and dismisses its open question.

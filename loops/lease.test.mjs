@@ -1380,13 +1380,13 @@ describe("browser leases and the old path", SLOW, () => {
   it("counts live holders under the old path until they're gone, and lists them", async () => {
     const old = join(root, "old-browser");
     const extra = { RISA_BROWSER_OLD_LEASES: old, RISA_BROWSER_SLOTS: "2" };
-    // An unsynced worktree's flat browser.sh holding old lease 2 (a lease.sh name file).
-    const holder = spawn("bash", ["-c", "sleep 30; :", "browser.sh"]);
+    // An unsynced worktree's commands/browser.sh holding old lease 2 (a lease.sh name file).
+    const holder = spawn("bash", ["-c", "sleep 30; :", "commands/browser.sh"]);
     children.push(holder);
     mkdirSync(join(old, "2"), { recursive: true });
     writeFileSync(
       join(old, "2", "name"),
-      `kind=browser\nworktree=other-prd\ncheck=phase2.mjs\npid=${holder.pid}\ncmd=browser.sh\nstarted=${Math.floor(Date.now() / 1000)}\n`,
+      `kind=browser\nworktree=other-prd\ncheck=phase2.mjs\npid=${holder.pid}\ncmd=commands/browser.sh\nstarted=${Math.floor(Date.now() / 1000)}\n`,
     );
     const pid = String(process.pid);
     const first = cli(["take", "browser", "--pid", pid], extra);
