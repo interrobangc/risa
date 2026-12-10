@@ -282,7 +282,7 @@ const check: Command = (_word, args, h, start) => {
     input: `${changed}\n`,
   });
   if (plan.status !== 0) return refuse("check: the check plan (check-plan.mjs) failed, so no check ran");
-  const [mode = "", tooling = "", own = ""] = plan.out.split("\n").map((l) => l.trim());
+  const [mode = "", tooling = "", own = ""] = plan.out.split("\n").map((l: string) => l.trim());
   if (!mode) return refuse("check: the check plan (check-plan.mjs) gave no mode, so no check ran");
   rmSync(record.out, { force: true });
   put(1, `The ${mode} check of the diff since ${base.slice(0, 7)}${why ? ` (${why})` : ""}.\n`);

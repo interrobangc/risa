@@ -284,4 +284,33 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
     expect(at({ RISA_FLEET_PLACEMENT: "off" })).toBeNull();
     expect(at({ [CONFIG_DIR_VAR]: "/acct/forced" })).toBeNull();
   });
+
+  it("machine-locked opens on the default account whatever the headroom, and follows a switch", async () => {
+    const { startAccountOf } = await import("./dispatch.mjs");
+    const at = (mode, account) => {
+      const machine = join(root, `machine-${mode}.json`);
+      writeFileSync(
+        machine,
+        JSON.stringify({
+          repos: [],
+          ...(mode ? { accountMode: mode } : {}),
+          accounts: [
+            { name: "harbor", dir: "/acct/harbor" },
+            { name: "lantern", dir: "/acct/lantern" },
+          ],
+        }),
+      );
+      return startAccountOf(/** @type {any} */ (p), {
+        fleet: null,
+        env: { ...env, RISA_MACHINE_CONFIG: machine },
+        now: Date.now(),
+        acct: /** @type {any} */ ({ account }),
+      });
+    };
+    // harbor is at 70%, lantern at 20%: headroom picks lantern, the lock keeps the default.
+    expect(at("machine-locked", "/acct/harbor")?.account.name).toBe("harbor");
+    expect(at("machine-locked", "/acct/lantern")?.account.name).toBe("lantern");
+    expect(at("balanced", "/acct/harbor")?.account.name).toBe("lantern");
+    expect(at(undefined, "/acct/harbor")?.account.name).toBe("lantern");
+  });
 });

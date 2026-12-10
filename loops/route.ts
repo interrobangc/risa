@@ -219,5 +219,5 @@ if (isMain(import.meta.url)) {
     process.stderr.write(`${unknownLine(word)}\n`);
     process.exit(3);
   }
-  process.stdout.write(`${recordOf(route)}\n`);
+  process.stdout.write(`${recordOf(route!)}\n`);
 }

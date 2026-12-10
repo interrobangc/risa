@@ -1,6 +1,6 @@
 // Which project session.sh finds (RISA-1038): a session opened outside any
 // repository (the inbox, in its own directory) takes its project from RISA_MAIN,
-// which `prd.sh inbox` passes; inside a repo it goes by the current directory as
+// which `risa inbox` passes; inside a repo it goes by the current directory as
 // before. Against two throwaway repos, a tool's (these scripts copied in) and a
 // project's, both listed in a throwaway machine config, and a stub claude that
 // writes down the config folder it was given.

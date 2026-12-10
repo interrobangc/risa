@@ -194,7 +194,7 @@ describe("prd ship", () => {
     ...extra,
   });
   const ship = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
-    spawnSync("bash", [join(HERE, "../prd.sh"), "ship", ...args], {
+    spawnSync(process.execPath, [join(HERE, "../cli.ts"), "ship", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: env(extra),
@@ -405,7 +405,7 @@ describe("prd ship", () => {
   for (const signal of /** @type {const} */ (["SIGTERM", "SIGKILL"]))
     it(`a runner killed with ${signal} mid-hook leaves a lock refused until the hook is gone`, async () => {
       // Its own group, so the test can end every process it started.
-      const first = spawn("bash", [join(HERE, "../prd.sh"), "ship", "1.2.3"], {
+      const first = spawn(process.execPath, [join(HERE, "../cli.ts"), "ship", "1.2.3"], {
         cwd: repo,
         env: env({ STUB_SLEEP: "ship" }),
         stdio: "ignore",

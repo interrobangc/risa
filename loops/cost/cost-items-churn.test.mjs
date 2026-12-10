@@ -5,12 +5,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { formatTopicChurn, topicChurn } from "./cost/cost-items.ts";
-import { putCostRows } from "./cost/hub-cost.ts";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { loadConfig } from "../config.mjs";
+import { formatTopicChurn, topicChurn } from "./cost-items.ts";
+import { putCostRows } from "./hub-cost.ts";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";
@@ -84,7 +84,7 @@ describe("risa cost report --items with churn", () => {
     HOME: root,
   };
   const run = (/** @type {string[]} */ args, e = env) =>
-    spawnSync(process.execPath, [join(HERE, "cost.mjs"), "report", "--items", ...args], {
+    spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", "--items", ...args], {
       encoding: "utf8",
       env: e,
       cwd: main,

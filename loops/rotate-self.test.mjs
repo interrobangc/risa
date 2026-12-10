@@ -567,7 +567,7 @@ describe("pnpm prd rotate --self", () => {
     ).toBe(0);
     expect(stateFile("rotate.code").trim()).toBe("1");
     expect(stateFile("rotate.out")).toMatch(/its claude \(pid \d+\) has no live session record/);
-    const r = run("prd.sh", ["rotate", "--self"]);
+    const r = run("cli.ts", ["rotate", "--self"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/this shell isn't under a claude process/);
   });
@@ -587,7 +587,7 @@ describe("pnpm prd rotate --self", () => {
   });
 
   it("refuses the brief flags without --self, and a pid that isn't the live backlog session", async () => {
-    expect(run("prd.sh", ["rotate", "w", "--brief", "x"]).stderr).toContain("go with --self");
+    expect(run("cli.ts", ["rotate", "w", "--brief", "x"]).stderr).toContain("go with --self");
     const r = runInto(`cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog 999999`);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("has no backlog record; nothing was ended");

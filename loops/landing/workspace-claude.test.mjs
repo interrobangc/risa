@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { branchKinds } from "../config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { topicFolders } from "../cost.mjs";
+import { topicFolders } from "../cost/cost.ts";
 import { folderTrusted, hasConversation, projectFolder } from "../host.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

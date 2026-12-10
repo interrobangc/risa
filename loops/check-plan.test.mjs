@@ -830,7 +830,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       text: 'expect(r.stderr).toContain("loops/prd.sh");\n',
     };
     const tests = [...RUNS, reads, names];
-    expect(scriptTests(["loops/prd.sh"], tests, [], null, HELPERS)).toEqual({
+    expect(scriptTests(["loops/prd.sh"], tests, [], HELPERS)).toEqual({
       mode: "narrow",
       tests: [
         "loops/lease.test.mjs",
@@ -843,7 +843,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     });
   });
 
-  it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls prd.sh", () => {
+  it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls the front door", () => {
     const tests = [
       {
         file: "loops/types-link.test.mjs",
@@ -852,8 +852,8 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       {
         file: "loops/serve-cwd.test.mjs",
         text:
-          'writeFileSync(join(bin, "risa"), `exec bash ${join(main, "loops/prd.sh")} "$@"`);\n' +
-          'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n',
+          'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n' +
+          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "serve"]);\n',
       },
       { file: "loops/pin.test.mjs", text: 'writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\\n");\n' },
       { file: "loops/home.test.mjs", text: 'mkdirSync(join(home, "risa"));\n' },
@@ -878,14 +878,14 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       // A stub written over a script isn't the script run.
       { file: "loops/other-fixture.mjs", text: 'writeFileSync(scripts("session.sh"), STUB);\n' },
     ];
-    expect(scriptTests(["loops/session.sh"], tests, [], null, helpers)).toEqual({
+    expect(scriptTests(["loops/session.sh"], tests, [], helpers)).toEqual({
       mode: "narrow",
       tests: ["loops/recover-down.test.mjs", "loops/recover-unattended.test.mjs"],
       unnamed: [],
       mentioned: [],
     });
     // A fixture that copies its folder whole but never names the script doesn't run it.
-    expect(scriptTests(["loops/lease.sh"], tests, [], null, helpers).tests).toEqual([]);
+    expect(scriptTests(["loops/lease.sh"], tests, [], helpers).tests).toEqual([]);
   });
 });
 
@@ -918,8 +918,8 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
   });
 
   it("a help-text change naming status selects the front-door tests naming status, not one naming only land", () => {
-    const usage = { help: ["status"], cases: [] };
-    expect(scriptTests(["loops/usage.ts"], FRONT, [], null, [], usage).tests).toEqual([
+    const usage = { help: ["status"] };
+    expect(scriptTests(["loops/usage.ts"], FRONT, [], [], usage).tests).toEqual([
       "loops/status-bin.test.mjs",
       "loops/status-front.test.mjs",
     ]);

@@ -1,6 +1,6 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
 // dispatcher's stall session files `for: tender` while a tender is live (ask.mjs through
-// prd.sh, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
+// the front door, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
 // (asks.mjs) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,7 +23,7 @@ import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
@@ -60,7 +60,8 @@ const env = () => {
   e.PATH = `${bin}:${process.env.PATH}`;
   return e;
 };
-const prd = (args) => spawnSync("bash", [PRD_SH, ...args], { cwd: root, encoding: "utf8", env: env() });
+const prd = (args) =>
+  spawnSync(process.execPath, [FRONT, ...args], { cwd: root, encoding: "utf8", env: env() });
 const record = (name, fields) =>
   writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));
 /** A record live by isLive: this test's own pid, started when it did. */

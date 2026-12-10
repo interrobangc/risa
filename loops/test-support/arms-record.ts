@@ -1,8 +1,8 @@
 // arms-record.ts: the harness of the records of serve, dev-sync (arms-checkout.test.mjs) and
 // check (arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
-// bin/risa and `bash loops/prd.sh`, each in a fresh temp project of its own (dev-sync moves the
-// trunk, check writes its record): a git repo with the sample config (with a serve and a
-// migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
+// bin/risa and the front door (`node loops/cli.ts`), each in a fresh temp project of its own
+// (dev-sync moves the trunk, check writes its record): a git repo with the sample config (with a
+// serve and a migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch with a commit of its own, and a slice's worktree .loops/t-1 on its branch with one more.
 // Every program the commands start or read is a stub: the serve and migrationsBehind hooks
 // (tools/serve.sh, tools/migrations.sh), the plan checker (check-plan.mjs), the check hook script
@@ -14,8 +14,8 @@
 // is named by what held it when the set-up ended: <trunk> (the main checkout's trunk), <origin>
 // (origin's trunk), <topic> (topic/t's tip), <slice> (part/t/1's tip), any other c1, c2, … by
 // first appearance in the block, its short form <name:short>; epoch seconds read <epoch>,
-// mktemp's suffix <rand>, the running Node's version <node>, prd.sh's line number in bash's own
-// messages <n>, and each of a case's marks its marker. A case with a terminal runs under script(1).
+// mktemp's suffix <rand>, the running Node's version <node>, and each of a case's marks its
+// marker. A case with a terminal runs under script(1).
 // runs() gives the runs as data (Seen: the stubs' starts parsed by startsIn(), the session starts
 // by launches()), which the tests check; a block's text serves only to compare the two doors.
 import {
@@ -94,10 +94,7 @@ esac
 `;
 
 /** A Node helper: what it was given (and its stdin with STDIN) goes to STUB_LOG; BODY answers. */
-const NODE_STUB = (
-  /** @type {string} */ body,
-  stdin = false,
-) => `import { appendFileSync, readFileSync } from "node:fs";
+const NODE_STUB = (body: string, stdin = false) => `import { appendFileSync, readFileSync } from "node:fs";
 const env = process.env;
 const lines = [\`file \${process.argv[1]}\`, ...process.argv.slice(2).map((a) => \`arg \${a}\`), \`pwd \${process.cwd()}\`];
 for (const k of Object.keys(env).filter((k) => /^RISA_/.test(k) || k === "TRUNK").sort()) lines.push(\`env \${k}=\${env[k]}\`);
@@ -137,7 +134,7 @@ appendFileSync(env.STUB_LOG, "");
 );
 
 /** A Node in nvm's layout saying it is VERSION. */
-const nvmNode = (/** @type {string} */ version) => `#!/bin/bash
+const nvmNode = (version: string) => `#!/bin/bash
 case \${1:-} in -v | --version) echo v${version}; exit 0 ;; esac
 exec ${JSON.stringify(NODE)} "$@"
 `;
@@ -151,11 +148,17 @@ function gitRun(cwd: string | null, args: string[]): string {
 export const git = (cwd: string, ...a: string[]): string => gitRun(cwd, a);
 export const gitDir = (dir: string): string => git(dir, "rev-parse", "--absolute-git-dir");
 
-/** The tool in DIR: loops/ (prd.sh, lib.sh, landing/unsynced.sh and what they run), bin/risa, the stubs. */
+/** The tool in DIR: loops/ (the front door, lib.sh, unsynced.sh and what they run), bin/risa, the stubs. */
 function installTool(dir: string): void {
   copyLoops(dir, {
-    roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
+    roots: [
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
+      "loops/machine.mjs",
+      "loops/config.mjs",
+      "loops/host.mjs",
+    ],
+    extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
@@ -341,13 +344,13 @@ function untty(s: string): string {
   }
 }
 
-/** Runs C through one door (risa: TOOL/bin/risa; prd.sh: bash TOOL/loops/prd.sh): code, stdout, stderr, the log. */
+/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts): code, stdout, stderr, the log. */
 function runDoor(f: Project, c: Case, door: string): Promise<Run> {
   const log = join(f.root, "stub.log");
   writeFileSync(log, "");
   const tool = c.tool ? c.tool(f) : f.tool;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}), STUB_LOG: log };
-  let start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  let start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
   if (c.tty) {
     const line = [...start, ...c.args].map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
     start =
@@ -369,14 +372,14 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
     });
     let out = "";
     let err = "";
-    child.stdout?.on("data", (d) => {
+    child.stdout?.on("data", (d: Uint8Array) => {
       out += d;
     });
-    child.stderr?.on("data", (d) => {
+    child.stderr?.on("data", (d: Uint8Array) => {
       err += d;
     });
     child.on("error", reject);
-    child.on("close", (code, signal) =>
+    child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
       resolve({
         code: code ?? `signal ${signal}`,
         out: c.tty ? untty(out) : out,
@@ -440,7 +443,6 @@ function normal(f: Project, names: Map<string, string>, text: string): string {
   for (const [s, n] of all) t = t.replaceAll(s, `<${n}>`);
   for (const [s, n] of all) t = t.replaceAll(s.slice(0, 7), `<${n}:short>`);
   return t
-    .replace(/prd\.sh: line \d+: /g, "prd.sh: line <n>: ")
     .replace(/\b\d{10}\b/g, "<epoch>")
     .replace(/(risa-check-capped|risa-check-files)\.\w+/g, "$1.<rand>");
 }
@@ -573,7 +575,7 @@ async function caseRun(group: string, c: Case, door: string): Promise<{ block: s
 async function both(
   cases: [string, Case][],
 ): Promise<{ runs: { block: string; seen: Seen }[]; differ: string[] }> {
-  const jobs = cases.flatMap(([g, c], i) => ["risa", "prd.sh"].map((door) => ({ i, g, c, door })));
+  const jobs = cases.flatMap(([g, c], i) => ["risa", "cli.ts"].map((door) => ({ i, g, c, door })));
   const got: Record<string, { block: string; seen: Seen }>[] = cases.map(() => ({}));
   let next = 0;
   const worker = async () => {
@@ -584,8 +586,8 @@ async function both(
   };
   await Promise.all(Array.from({ length: POOL }, worker));
   const differ = got
-    .filter((b) => b.risa.block !== b["prd.sh"].block)
-    .map((b) => `bin/risa:\n${b.risa.block}\nprd.sh:\n${b["prd.sh"].block}`);
+    .filter((b) => b.risa.block !== b["cli.ts"].block)
+    .map((b) => `bin/risa:\n${b.risa.block}\ncli.ts:\n${b["cli.ts"].block}`);
   return { runs: got.map((b) => b.risa), differ };
 }
 

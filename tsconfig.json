@@ -34,7 +34,19 @@
     "loops/codex-review.fixtures",
     "ci/verdict.fixtures"
   ],
-  "strictContexts": ["asks", "checks", "config", "cost", "fleet", "prompts", "shared", "store"],
+  "strictContexts": [
+    "asks",
+    "checks",
+    "commands",
+    "config",
+    "cost",
+    "fleet",
+    "prompts",
+    "sessions",
+    "shared",
+    "store",
+    "test-support"
+  ],
   "checkJsSkip": [
     "backlog/backlog-move.mjs",
     "backlog/backlog.mjs",
@@ -60,7 +72,6 @@
     "loops/check-times.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
-    "loops/cost.mjs",
     "loops/fleet-asks.mjs",
     "loops/fleet-claims.mjs",
     "loops/fleet.mjs",

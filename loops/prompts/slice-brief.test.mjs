@@ -1,10 +1,10 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
-// its exports and its command line. The prompt itself: prompt.test.mjs.
+// its exports and its command line. The prompt itself: ../prompt.test.mjs.
 import { spawnSync } from "node:child_process";
-import { rmSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "./config.mjs";
+import { backlogIds } from "../config.mjs";
 import {
   CARD_RULE,
   citations,
@@ -17,10 +17,10 @@ import {
   sliceItems,
   sliceSection,
   squeezeTables,
-} from "./slice-brief.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+} from "./slice-brief.ts";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./slice-brief.mjs", import.meta.url).pathname;
+const CLI = new URL("./slice-brief.ts", import.meta.url).pathname;
 
 const plan = `# Plan: P
 
@@ -356,5 +356,16 @@ describe("the command run through a symlink", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the slice prompt's started paths", () => {
+  // slice.sh runs the brief with its errors silenced, so a stale path drops it quietly.
+  it("every file it starts with node exists", () => {
+    const sh = readFileSync(new URL("./slice.sh", import.meta.url), "utf8");
+    const paths = [...sh.matchAll(/\bnode\s+"\$\(dirname "\$0"\)\/([^"]+)"/g)].map((m) => m[1]);
+    expect(paths).toContain("prompts/slice-brief.ts");
+    // prompt.sh sources slice.sh, so "$0" is its folder, loops/.
+    expect(paths.filter((p) => !existsSync(new URL(`../${p}`, import.meta.url)))).toEqual([]);
   });
 });

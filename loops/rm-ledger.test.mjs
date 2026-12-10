@@ -1,4 +1,4 @@
-// rm.sh keeps a topic's cost ledger on the hub (cost.mjs, RISA-560; cost-measure slice 3,
+// rm.sh keeps a topic's cost ledger on the hub (cost/cost.ts, RISA-560; cost-measure slice 3,
 // RISA-1542): against a throwaway repo with the loops scripts and the migrations copied in
 // (stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
 // RISA_CLAUDE_PROJECTS and a `pglite:` hub folder for this file, rm of a prd/<t> worktree
@@ -128,7 +128,11 @@ beforeAll(async () => {
 afterAll(() => removeTemp(root));
 
 const run = (script, args, e = env) => {
-  const r = runGroup("bash", [join(main, "loops", script), ...args], { cwd: main, encoding: "utf8", env: e });
+  const r = runGroup(
+    script.endsWith(".sh") ? "bash" : process.execPath,
+    [join(main, "loops", script), ...args],
+    { cwd: main, encoding: "utf8", env: e },
+  );
   return { code: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout };
 };
 
@@ -201,7 +205,7 @@ describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
   }, 120_000);
 
   it("routes risa cost to the report, with a usage line", () => {
-    const help = run("prd.sh", ["cost", "--help"]);
+    const help = run("cli.ts", ["cost", "--help"]);
     expect(help.stdout).toMatch(/^ {4}cost \[<topic>\] \[--json\] /m);
   });
 });

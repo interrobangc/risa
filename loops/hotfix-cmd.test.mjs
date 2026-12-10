@@ -1,4 +1,4 @@
-// prd.sh hotfix's name check and --item (RISA-1654, RISA-1683). A name that is one of
+// The front door's hotfix: its name check and --item (RISA-1654, RISA-1683). A name that is one of
 // the command's own words (list, help, rm, show, status) or fails the worktree name
 // rule is refused before new.sh runs: exit 1, the rule printed, no worktree. --item
 // reads the item through the backlog command: its title is the brief when none is
@@ -62,10 +62,10 @@ const RUN_TS = `const fs = process.getBuiltinModule("node:fs"), path = process.g
 fs.appendFileSync(path.join(path.dirname(process.argv[1]), "../../.loops/run.log"), process.argv.slice(2).join(" ") + "\\n");
 `;
 
-describe("prd.sh hotfix: the name check and --item", () => {
+describe("the front door's hotfix: the name check and --item", () => {
   let main, loops, env;
   const prd = (...args) => {
-    const r = runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", ...args], {
+    const r = runGroup(process.execPath, [join(main, "loops/cli.ts"), "hotfix", ...args], {
       cwd: main,
       encoding: "utf8",
       env,
@@ -100,8 +100,8 @@ describe("prd.sh hotfix: the name check and --item", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
+      roots: ["loops/cli.ts", "loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      extra: ["shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });

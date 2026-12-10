@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
 function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
@@ -209,21 +209,26 @@ describe("localTestPgUrl, for the Vitest global setup", () => {
 describe("risa.json's testDb value", () => {
   const OLD = "loops/test-db.mjs";
   const NEW = "loops/test-support/test-db.mjs";
-  const { hooks } = JSON.parse(readFileSync(new URL("../risa.json", import.meta.url), "utf8"));
+  const { hooks } = JSON.parse(readFileSync(new URL("../../risa.json", import.meta.url), "utf8"));
 
-  it.each([
-    { at: [OLD], runs: OLD },
-    { at: [NEW], runs: NEW },
-    { at: [OLD, NEW], runs: NEW },
-  ])("with the script at $at, runs $runs with its arguments", ({ at, runs }) => {
+  /** Runs the value, as stackHook does, where only `path` holds a stub script. */
+  const runWith = (/** @type {string} */ path) => {
     const dir = testTempDir("test-db-value-");
     mkdirSync(join(dir, "loops", "test-support"), { recursive: true });
-    for (const path of at)
-      writeFileSync(join(dir, path), `console.log("${path}", process.argv.slice(2).join("|"));`);
-    // as stackHook runs it
+    writeFileSync(join(dir, path), `console.log("${path}", process.argv.slice(2).join("|"));`);
     const script = `set -euo pipefail\n${hooks.testDb} "$@"`;
-    const r = runGroup("bash", ["-c", script, "testDb", "use", "a b"], { cwd: dir, encoding: "utf8" });
+    return runGroup("bash", ["-c", script, "testDb", "use", "a b"], { cwd: dir, encoding: "utf8" });
+  };
+
+  it("runs the script in test-support with its arguments", () => {
+    const r = runWith(NEW);
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe(`${runs} use|a b\n`);
+    expect(r.stdout).toBe(`${NEW} use|a b\n`);
+  });
+
+  it("doesn't run a script left at the old path", () => {
+    const r = runWith(OLD);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toBe("");
   });
 });

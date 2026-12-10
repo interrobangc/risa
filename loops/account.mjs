@@ -402,11 +402,14 @@ export function headroomAccount({
  * READINGS, another machine's record in FLEET counting when newer), moves to the
  * headroomAccount pick among the other accounts (DRAINS, BUDGETS and the lanes on each:
  * LANESBYACCOUNT, else LANES' own count, each move counted); none moves with no usable
- * other. A lane with no record account, or one not listed, is left as it is. Pure.
+ * other. ONTO (an account name; the machine-locked mode's default account) restricts the
+ * targets to that one: a lane on it already, or with it unusable, stays. Unset, as above. A
+ * lane with no record account, or one not listed, is left as it is. Pure.
  * @param {{ lanes: { name: string, account?: unknown }[], accounts: Account[],
  *   readings?: Record<string, any>, fleet?: Record<string, import("./fleet-machine.mjs").MachineRecord>,
  *   budgets?: import("./fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
- *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number }} facts
+ *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number,
+ *   onto?: string }} facts
  * @returns {{ changes: { name: string, from: string, account: string, accountAt: string }[],
  *   lines: string[] }}
  */
@@ -420,6 +423,7 @@ export function laneAccountStep({
   drains = {},
   swapLine,
   now,
+  onto,
 }) {
   /** @type {{ name: string, from: string, account: string, accountAt: string }[]} */
   const changes = [];
@@ -437,7 +441,7 @@ export function laneAccountStep({
     const over = r.percent !== null && r.percent >= swapLine;
     if (!over && !r.stalled) continue;
     const pick = headroomAccount({
-      accounts: accounts.filter((a) => a.name !== from.name),
+      accounts: accounts.filter((a) => a.name !== from.name && (onto === undefined || a.name === onto)),
       readings,
       fleet,
       budgets,

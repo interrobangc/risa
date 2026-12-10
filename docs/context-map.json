@@ -69,7 +69,7 @@
     },
     {
       "name": "commands",
-      "purpose": "The risa front door and its worktree commands: prd.sh, new, rm, ls, stacks, status, recovery and cleanup.",
+      "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
       "modules": [
         "loops/arms-base.ts",
         "loops/arms-checkout.ts",
@@ -85,7 +85,6 @@
         "loops/inventory.mjs",
         "loops/ls.sh",
         "loops/new.sh",
-        "loops/prd.sh",
         "loops/reclaim.sh",
         "loops/recover-lib.mjs",
         "loops/recover.sh",
@@ -130,14 +129,7 @@
     {
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
-      "modules": [
-        "loops/cost-standing.mjs",
-        "loops/cost.mjs",
-        "loops/escapes.mjs",
-        "loops/metrics.mjs",
-        "loops/skeptic-rates.mjs",
-        "loops/usage.mjs"
-      ]
+      "modules": ["loops/escapes.mjs", "loops/metrics.mjs", "loops/skeptic-rates.mjs", "loops/usage.mjs"]
     },
     {
       "name": "dispatch",
@@ -177,14 +169,7 @@
     {
       "name": "prompts",
       "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
-      "modules": [
-        "loops/doc.mjs",
-        "loops/flavor.mjs",
-        "loops/prompt-render.mjs",
-        "loops/prompt.sh",
-        "loops/slice-brief.mjs",
-        "loops/slice-fields.mjs"
-      ]
+      "modules": ["loops/doc.mjs", "loops/flavor.mjs", "loops/prompt.sh", "loops/slice-fields.mjs"]
     },
     {
       "name": "sessions",
@@ -241,7 +226,7 @@
         "loops/test-support/second-repo-gh.sh",
         "loops/test-support/start-lines.ts",
         "loops/test-support/test-backlog-files.mjs",
-        "loops/test-db.mjs",
+        "loops/test-support/test-db.mjs",
         "loops/test-support/test-env.mjs",
         "loops/test-support/test-global-setup.mjs",
         "loops/test-support/test-hub.ts",

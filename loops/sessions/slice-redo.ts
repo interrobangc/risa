@@ -5,7 +5,7 @@
 //   { slice, from: "sonnet", to: "opus", why, tokens, at }
 // `why` is check-failed-twice or code-blocker; `tokens` the Sonnet attempt's weighted
 // tokens: weightedTokens (cost/token-price.ts) summed over the topic's transcript rows the
-// cost reader assigns to `slice <n>` (cost.mjs transcriptRows, subagent transcripts
+// cost reader assigns to `slice <n>` (cost/cost.ts transcriptRows, subagent transcripts
 // included), Sonnet-model rows only.
 //
 // Exports:
@@ -13,7 +13,7 @@
 //   readRedos(main, topic, env)         its lines, parsed; a torn line is skipped with a
 //       stderr line naming it
 //   sonnetTokens(rows, n)               the Sonnet rows' weighted tokens for slice N. Pure.
-//   recordRedo(main, topic, n, why, { env, rows })  appends the line (async: cost.mjs, for
+//   recordRedo(main, topic, n, why, { env, rows })  appends the line (async: cost/cost.ts, for
 //       transcriptRows, is imported only here, so the `model` CLI loads no cost graph); a second rerun of
 //       the slice, or a reason not in REDO_WHYS, throws RedoRefusal. ROWS (attributed
 //       rows) stand in for transcriptRows (tests).
@@ -59,7 +59,7 @@ export function readRedos(main: string, topic: string, env: Env = process.env): 
   const out: Redo[] = [];
   readFileSync(file, "utf8")
     .split("\n")
-    .forEach((line, i) => {
+    .forEach((line: string, i: number) => {
       if (!line.trim()) return;
       let r;
       try {
@@ -95,7 +95,7 @@ export async function recordRedo(
   const slice = Number(n);
   if (readRedos(main, topic, env).some((r) => r.slice === slice))
     throw new RedoRefusal(`slice ${slice} of ${topic} has already rerun on opus: no second rerun`);
-  const attributed = rows ?? (await import("../cost.mjs")).transcriptRows(main, topic, env).rows;
+  const attributed = rows ?? (await import("../cost/cost.ts")).transcriptRows(main, topic, env).rows;
   const tokens = sonnetTokens(attributed, slice);
   const redo: Redo = { slice, from: "sonnet", to: "opus", why, tokens, at: new Date().toISOString() };
   const file = redoPath(main, topic, env);

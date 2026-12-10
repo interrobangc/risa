@@ -263,7 +263,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const lines = again.out.split("\n");
     const title = (lines[0] ?? "").replace(/^[^·]* · [^·]* · /, "").replace(/ \(archived in [^)]*\)$/, "");
     const status = lines
-      .flatMap((l) => {
+      .flatMap((l: string) => {
         const m = /^ {2}status: ([a-z-]*)/.exec(l);
         return m ? [m[1] ?? ""] : [];
       })

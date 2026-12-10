@@ -300,7 +300,7 @@ function watchLoop(every: string, prd: string): void {
       return;
     }
     child.on("error", () => done(true));
-    child.on("exit", (code) => done(code !== 0));
+    child.on("exit", (code: number | null) => done(code !== 0));
   };
   tick();
 }
@@ -408,7 +408,9 @@ const tier: Command = (_word, args, h, _start) => {
   const proposed = nodeChild("check-plan.mjs", proposeArgs(h, env, base, tip.out, branch), h.dir, env);
   if (proposed.status !== 0) return refuse(`can't propose a tier for ${base}...HEAD`);
   // `read -r` per line: leading and trailing blanks go.
-  const [ptier = "", pwhy = ""] = proposed.out.split("\n").map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
+  const [ptier = "", pwhy = ""] = proposed.out
+    .split("\n")
+    .map((l: string) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
   put(1, `${ptier} (${pwhy})\n`);
   // The doc budget land refuses on, ahead of the tier's CI time (RISA-2550): a warning only.
   const budget = stackHook(h, env, "docBudget");

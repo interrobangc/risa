@@ -919,9 +919,8 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   const PLAN =
     "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 5: one prd.sh case\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 6: prd.sh outside its cases\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 7: prd.sh, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
+    "## Slice 6: the route table\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
@@ -947,8 +946,10 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
-        "loops/sample-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "sample"]);\n',
-        "loops/stack-run.test.mjs": 'spawnSync("bash", [join(main, "loops/prd.sh"), "stack", "up"]);\n',
+        "loops/sample-run.test.mjs": 'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "sample"]);\n',
+        "loops/stack-run.test.mjs":
+          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);\n',
+        "loops/routes.ts": "export const ROUTES = [];\n",
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -958,13 +959,6 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
       affectedTests: "sh related.sh vitest related --run",
     });
     writeFileSync(join(cap, "risa.json"), JSON.stringify(cfg));
-    // A sample arm of the fixture's own, first in prd.sh's command case, so no real arm is needed.
-    const opening = "\ncase $cmd in\n";
-    const script = readFileSync(join(cap, "loops/prd.sh"), "utf8");
-    const at = script.lastIndexOf(opening) + opening.length;
-    if (at < opening.length) throw new Error("prd.sh: no command case");
-    const arm = "  sample)\n    echo sample\n    ;;\n";
-    writeFileSync(join(cap, "loops/prd.sh"), script.slice(0, at) + arm + script.slice(at));
     git("add", "-A");
     git("commit", "-qm", "config");
     base = git("rev-parse", "HEAD").stdout.trim();
@@ -974,17 +968,10 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-    // RISA-1570: slice 5 changes a line inside prd.sh's sample arm alone, slice 6 a line outside its cases.
-    const prd = readFileSync(join(cap, "loops/prd.sh"), "utf8");
-    for (const [branch, changed] of [
-      ["part/t/5", prd.replace(/^( {4}echo sample)$/m, "$1 # the arm")],
-      ["part/t/6", prd.replace(/^set -euo pipefail$/m, "set -euo pipefail # the top")],
-    ]) {
-      expect(changed, branch).not.toBe(prd);
-      git("checkout", "-q", "-B", branch, base);
-      writeFileSync(join(cap, "loops/prd.sh"), changed);
-      git("commit", "-qam", branch);
-    }
+    // RISA-1940: slice 6 changes the route table, which every test starting a command follows.
+    git("checkout", "-q", "-B", "part/t/6", base);
+    writeFileSync(join(cap, "loops/routes.ts"), "export const ROUTES = [1];\n");
+    git("commit", "-qam", "part/t/6");
     // RISA-1689: slice 7 is slice 6 with a Check file and a new test.
     git("checkout", "-q", "-B", "part/t/7", "part/t/6");
     writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
@@ -1036,9 +1023,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(capped("part/t/3", "3")).toEqual({ affected: files, count: 4, capped: true });
   });
 
-  it("names every test running prd.sh for a change in one of its cases or outside them: no narrowing by its diff (RISA-1940)", () => {
-    for (const branch of ["part/t/5", "part/t/6"])
-      expect(capped(branch, "2").affected).toEqual(["loops/sample-run.test.mjs", "loops/stack-run.test.mjs"]);
+  it("names every test starting a command by the front door for a change to the route table (RISA-1940)", () => {
+    expect(capped("part/t/6", "2").affected).toEqual([
+      "loops/sample-run.test.mjs",
+      "loops/stack-run.test.mjs",
+    ]);
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {

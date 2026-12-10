@@ -147,7 +147,7 @@ describe("pnpm prd rotate --self", () => {
           "inbox",
           "--managed",
           "--",
-          // Recorded on the old default: the new session must come up on prd.sh's Sonnet.
+          // Recorded on the old default: the new session must come up on the front door's Sonnet.
           "--model",
           "opus",
           "--remote-control",
@@ -215,12 +215,12 @@ describe("pnpm prd rotate --self", () => {
       const release = () => join(home(), ".risa/releases/v9.9.9");
       const rel = (f) => join(release(), "loops", f);
       // A session's environment as session.sh leaves it: no pinned config, the project in
-      // RISA_MAIN (prd.sh inbox), the records under it in RISA_SESSIONS_DIR (session.sh's).
+      // RISA_MAIN (the front door's inbox), the records under it in RISA_SESSIONS_DIR (session.sh's).
       const relEnv = (extra = {}) => ({
         HOME: home(),
         RISA_CONFIG: undefined,
         RISA_CONFIG_FOUND: undefined,
-        PRD_SH: rel("prd.sh"),
+        FRONT: rel("cli.ts"),
         SESSIONS_MJS: rel("sessions/sessions.mjs"),
         ...extra,
       });

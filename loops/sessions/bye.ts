@@ -29,7 +29,8 @@
 //     worktree's, or one under the session's claude;
 //   - background jobs: shells the session's claude started that are still
 //     running (not this command's own, nor its context hook's: context-link.sh,
-//     context.mjs, which restart under a new pid on each tool call);
+//     context.mjs, which restart under a new pid on each tool call; nor the
+//     harness's own git wrapper: its helpers and fsmonitor daemon);
 //   - questions it filed that still await an answer;
 //   - a prd session's plan unsaved: a store topic whose pulled copy in its worktree
 //     `backlog plans status` reads as `unsaved:` (a plan in the repo is the dirty
@@ -84,6 +85,15 @@ import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
  */
 const CONTEXT_HOOK =
   /(?:^|[\s/"'])(?:context-link\.sh|context\.mjs)(?=$|[\s"'])|\s-c\s+\[ -n "?\$\{?RISA_CONTEXT_HOOK\}?"? \] &&/;
+
+/**
+ * A shell running the Claude Code harness's own git: its wrapper (`sh -c 'exec 3<&0; "$@" &
+ * watcher=$!; … kill $stopper' sh git …`) around git, its for-each-ref helpers (RISA-3283) and
+ * its fsmonitor daemon, which bye's own git calls restart (RISA-3245). The wrapper around
+ * anything but git still counts as a job.
+ */
+const HARNESS_GIT =
+  /\s-c\s+exec 3<&0;\s*"\$@" & watcher=\$!;.*\bkill \$stopper\s+\S+\s+(?:\S*\/)?git(?:\s|$)/;
 
 /** Exit code when something is open. */
 export const OPEN = 3;
@@ -313,7 +323,7 @@ function readLeases(root: string) {
     const dir = join(root, kind);
     let ns;
     try {
-      ns = readdirSync(dir).filter((n) => /^\d+$/.test(n));
+      ns = readdirSync(dir).filter((n: string) => /^\d+$/.test(n));
     } catch {
       continue;
     }
@@ -357,7 +367,8 @@ const SHELL = /^(?:\S*\/)?(?:bash|zsh|sh)$/;
 
 /**
  * Background jobs: shells directly under the session's claude SESSIONPID, not in MINE (this
- * command's own chain) and not running the session's context hook (RISA-1507, RISA-1514).
+ * command's own chain), not running the session's context hook (RISA-1507, RISA-1514) and
+ * not the harness's own git wrapper (RISA-3283, RISA-3245).
  */
 export function jobsOf(
   table: Map<number, { ppid: number; args: string }>,
@@ -370,7 +381,8 @@ export function jobsOf(
         row.ppid === sessionPid &&
         !mine.has(pid) &&
         SHELL.test(row.args.split(/\s+/)[0]) &&
-        !CONTEXT_HOOK.test(row.args),
+        !CONTEXT_HOOK.test(row.args) &&
+        !HARNESS_GIT.test(row.args),
     )
     .map(([pid, row]) => ({ pid, args: row.args }));
 }
@@ -398,7 +410,7 @@ export function backlogDirty(main: string) {
   return (git(main, "status", "--porcelain", "--", ...BACKLOG_FILES) ?? "")
     .split("\n")
     .filter(Boolean)
-    .map((l) => l.slice(3));
+    .map((l: string) => l.slice(3));
 }
 
 /**
@@ -485,7 +497,7 @@ export async function gather({
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? readRecords(sessionsDir).find(
-        ({ record }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
+        ({ record }: { record: any }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
       )
     : undefined;
 
@@ -509,18 +521,18 @@ export async function gather({
     hotfix: join(loops, `hotfix-${topic}`),
   }[role];
   // Every worktree: its path and branch.
-  const listed = (git(main, "worktree", "list", "--porcelain") ?? "").split("\n\n").map((block) => ({
+  const listed = (git(main, "worktree", "list", "--porcelain") ?? "").split("\n\n").map((block: string) => ({
     path: /^worktree (.+)$/m.exec(block)?.[1] ?? "",
     branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "",
   }));
-  const worktrees = listed.map((w) => w.path).filter(Boolean);
+  const worktrees = listed.map((w: { path: string }) => w.path).filter(Boolean);
   let worktree: Facts["worktree"] = null;
   if (own && topic && worktrees.includes(own)) {
     const wbranch = git(own, "branch", "--show-current") ?? "";
     const dirty = (git(own, "status", "--porcelain") ?? "")
       .split("\n")
       .filter(Boolean)
-      .map((l) => l.slice(3));
+      .map((l: string) => l.slice(3));
     const unpushed =
       role === "slice"
         ? 0
@@ -554,14 +566,18 @@ export async function gather({
   }[role];
   if (patterns && topic) {
     const [re, refs] = patterns as [RegExp, string[]];
-    left.worktrees = worktrees.filter((p) => dirname(p) === loops && re.test(basename(p)));
+    left.worktrees = worktrees.filter((p: string) => dirname(p) === loops && re.test(basename(p)));
     // A branch checked out in one of them is counted with its worktree.
-    const out = new Set(listed.filter((w) => left.worktrees.includes(w.path)).map((w) => w.branch));
+    const out = new Set(
+      listed
+        .filter((w: { path: string; branch: string }) => left.worktrees.includes(w.path))
+        .map((w: { branch: string }) => w.branch),
+    );
     left.branches = (
       git(main, "branch", "--format=%(refname:short)", "--no-merged", trunk, "--list", ...refs) ?? ""
     )
       .split("\n")
-      .filter((b) => b && !out.has(b));
+      .filter((b: string) => b && !out.has(b));
   }
   // A store topic's plan unsaved in the prd session's own worktree (best effort: no store, no answer).
   const planUnsaved = planUnsavedOf(role, topic, worktree ? (own ?? null) : null, (t, dir) =>
@@ -664,7 +680,7 @@ if (isMain(import.meta.url)) {
     console.error(`bye: unknown option ${unknown} (--dry-run, --json, --handed <path-or-branch>)`);
     process.exit(1);
   }
-  let facts;
+  let facts!: Facts;
   try {
     facts = await gather({ handed });
   } catch (e) {

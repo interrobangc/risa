@@ -1,6 +1,6 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
-// (prompt-render.mjs's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
+// (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
@@ -8,13 +8,13 @@
 // tender, plan, slice, hotfix, recover, tidy, task, researcher) is in
 // what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
 // help-every.test.mjs: a temp project, temp HOME and machine config, no hub; help from the
-// text runs with every lines entry's file a stub and a logging `bash` on the PATH, own help
-// runs its real file.
+// text runs with every lines entry's file a stub that logs its start, own help runs its real
+// file.
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { renderPrompts } from "./prompt-render.mjs";
+import { renderPrompts } from "./prompts/prompt-render.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
@@ -120,9 +120,8 @@ const NODE_STUB = (/** @type {string} */ rel) =>
   `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(`started ${rel}\n`)});\n`;
 const SHELL_STUB = (/** @type {string} */ rel) =>
   `#!/usr/bin/env bash\necho 'started ${rel}' >>"$STUB_LOG"\n`;
-const BASH_STUB = `#!/bin/sh\n[ -n "$RISA_FRONT_PID" ] && echo "started bash $*" >>"$STUB_LOG"\nexec /bin/bash "$@"\n`;
 
-/** A temp root: `repo` (git, the sample config, bin/, the routes' files; STUB: every lines entry's a stub), `home`, `stubs`, `machine`. */
+/** A temp root: `repo` (git, the sample config, bin/, the routes' files; STUB: every lines entry's a stub), `home`, `machine`. */
 function fixture({ stub = false } = {}) {
   const root = realpathSync(testTempDir("help-named-"));
   const repo = join(root, "repo");
@@ -133,12 +132,12 @@ function fixture({ stub = false } = {}) {
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
       "loops/landing/install.mjs",
       "loops/landing/pin.mjs",
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
     ],
     extra: [
       ...shells,
       ...files.filter((f) => f.startsWith("loops/sessions/") && f.endsWith(".sh")).map((f) => f.slice(6)),
-      "prd.sh",
-      "cli.ts",
     ],
   });
   copyBacklog(repo);
@@ -146,15 +145,13 @@ function fixture({ stub = false } = {}) {
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const home = join(root, "home");
-  const stubs = join(root, "stubs");
-  for (const d of [home, stubs]) mkdirSync(d);
+  mkdirSync(home);
   if (stub) {
     for (const r of LINES.filter((x) => x.kind === "pass" || x.kind === "front" || x.kind === "ts")) {
       const at = join(repo, r.file);
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file), { mode: 0o755 });
     }
-    writeFileSync(join(stubs, "bash"), BASH_STUB, { mode: 0o755 });
   }
   const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
   runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo]);
@@ -163,7 +160,7 @@ function fixture({ stub = false } = {}) {
   const machine = join(home, ".risa", "machine.json");
   mkdirSync(dirname(machine), { recursive: true });
   writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: false }] }));
-  return { root, repo, home, stubs, machine, log: join(root, "stub.log") };
+  return { root, repo, home, machine, log: join(root, "stub.log") };
 }
 
 /** `bin/risa ARGS…` for each of RUNS in F's repo, GROUP at once: each one's code, stdout, stderr. */
@@ -189,7 +186,7 @@ function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[]
       env: {
         ...env,
         HOME: f.home,
-        PATH: `${f.stubs}:${dirname(process.execPath)}:${process.env.PATH}`,
+        PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
         RISA_MACHINE_CONFIG: f.machine,
         RISA_HUB_URL: "",
         RISA_NO_PIN: "1",

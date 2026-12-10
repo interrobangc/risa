@@ -95,7 +95,7 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
   it("the slice check runs the slice config's check hook, not the PRD's", () => {
     // The slice check is quiet (check-run.sh): the hook's line goes to a mark file too.
     const mark = join(root, "hook-mark");
-    const r = run(slice, ["bash", join(main, "loops/prd.sh"), "check", "--quick", "t"], {
+    const r = run(slice, [process.execPath, join(main, "loops/cli.ts"), "check", "--quick", "t"], {
       ...found(),
       HOOK_MARK: mark,
     });

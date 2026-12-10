@@ -1,5 +1,5 @@
 // Home machines (home.mjs): the claims in the inbox store's homes.json, `risa home`,
-// the dispatcher's home gate, and prd.sh inbox's hop to the inbox keeper. A temp bare
+// the dispatcher's home gate, and the front door's inbox hop to the inbox keeper. A temp bare
 // repo stands in for the private store; two machines are two names by env
 // (RISA_MACHINE_NAME), each with its own clones (RISA_INBOX_STORE). The dispatcher runs
 // from a copy of the tool with stubs for the backlog (its rows a JSON file), the worktree
@@ -503,7 +503,7 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
   });
 });
 
-describe("prd.sh inbox's hop to the inbox keeper", () => {
+describe("the front door's inbox hop to the inbox keeper", () => {
   it("names the first work-on repo with inbox, skipping one switched off", () => {
     const r = spawnSync("node", [join(HERE, "home.mjs"), "inbox-repo"], { encoding: "utf8", env: base });
     expect(r.stdout.trim()).toBe(repos.first);
@@ -511,7 +511,7 @@ describe("prd.sh inbox's hop to the inbox keeper", () => {
 
   it("moves an inherited RISA_SESSIONS_DIR to the keeper's, so the record lands there (RISA-1072)", () => {
     const own = join(repos.second, ".loops/.sessions");
-    const r = spawnSync("bash", [join(HERE, "prd.sh"), "inbox"], {
+    const r = spawnSync(process.execPath, [join(HERE, "cli.ts"), "inbox"], {
       cwd: repos.second,
       encoding: "utf8",
       env: { ...machine("mac-a"), RISA_SESSIONS_DIR: own },
