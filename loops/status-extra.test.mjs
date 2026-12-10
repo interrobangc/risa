@@ -868,7 +868,7 @@ describe("status --short (RISA-1322)", () => {
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
     const line = SHORT_PARTS.watchdog(env);
     expect(line).toMatch(
-      /^watchdog: .*another release's watchdog \(\/old\/risa\/loops\/prd\.sh\).* autostart install\n$/,
+      /^watchdog: .*another release's watchdog \(\/old\/risa\/bin\/risa\).* autostart install\n$/,
     );
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });
