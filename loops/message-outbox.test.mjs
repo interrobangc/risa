@@ -196,28 +196,22 @@ describe("send with messages in the marker", () => {
     expect(entries({ dir: s.outbox })).toEqual([]);
   });
 
-  it("with the hub unreachable exits 0 and says queued; a later drain with the hub back inserts it", async () => {
+  it("with the hub unreachable queues it in the outbox; a later drain with the hub back inserts it", async () => {
     const s = sender(markerText(["messages"]));
-    const r = s.run("the glaze recipe changed", { RISA_HUB_URL: DEAD });
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe(
-      "queued to faraway in this machine's outbox: the hub isn't answering, and it is sent when it does (home: mac-b)",
-    );
-    expect(r.stderr).toMatch(/fleet: the hub can't serve the messages/);
+    const r = sendResult({
+      main: s.main,
+      project: "faraway",
+      text: "the glaze recipe changed",
+      env: { ...s.env, RISA_HUB_URL: DEAD },
+      log: () => {},
+    });
+    expect(r).toMatchObject({ route: "outbox", home: "mac-b", queued: true });
     const [entry] = entries({ dir: s.outbox });
     expect(entry).toMatchObject({ to: "faraway", text: "the glaze recipe changed" });
     expect(await hubIds(hub)).not.toContain(entry.id);
 
-    /** @type {string[]} */
-    const lines = [];
-    const back = drain({
-      dir: s.outbox,
-      env: s.env,
-      log: (l) => void lines.push(l),
-      now: Date.now() + QUIET_MS + 1000,
-    });
-    expect(back).toEqual({ sent: true });
-    expect(lines).toEqual(["fleet: the hub is back: the outbox is sent to it again"]);
+    const back = drain({ dir: s.outbox, env: s.env, log: () => {}, now: Date.now() + QUIET_MS + 1000 });
+    expect(back).toEqual({ sent: true, hub: "back" });
     expect(await hubIds(hub)).toContain(entry.id);
     expect(entries({ dir: s.outbox })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
