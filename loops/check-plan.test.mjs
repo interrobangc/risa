@@ -843,7 +843,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     });
   });
 
-  it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls prd.sh", () => {
+  it("a bin/risa change lists the tests copying it by its parts or faking a risa that calls the front door", () => {
     const tests = [
       {
         file: "loops/types-link.test.mjs",
@@ -852,8 +852,8 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       {
         file: "loops/serve-cwd.test.mjs",
         text:
-          'writeFileSync(join(bin, "risa"), `exec bash ${join(main, "loops/prd.sh")} "$@"`);\n' +
-          'spawnSync("bash", [join(main, "loops/prd.sh"), "serve"]);\n',
+          'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n' +
+          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "serve"]);\n',
       },
       { file: "loops/pin.test.mjs", text: 'writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\\n");\n' },
       { file: "loops/home.test.mjs", text: 'mkdirSync(join(home, "risa"));\n' },

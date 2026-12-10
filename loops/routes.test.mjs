@@ -254,13 +254,13 @@ describe("the lookup run as a command", () => {
 describe("help, the first ts command", () => {
   const trunk = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")).branches.trunk;
 
-  /** A temp git repo with the sample config, bin/risa and the loops/ files prd.sh reaches; its lib.sh records each source. */
+  /** A temp git repo with the sample config, bin/risa and the loops/ files the front door reaches; its lib.sh records each source. */
   function fixture() {
     const root = realpathSync(testTempDir("routes-help-"));
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
+    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const sourced = join(root, "sourced");
@@ -271,7 +271,7 @@ describe("help, the first ts command", () => {
     return { repo, home, sourced };
   }
 
-  it("lists every route through bin/risa and prd.sh by path, exit 0, sourcing no shell library", () => {
+  it("lists every route through bin/risa and loops/cli.ts by path, exit 0, sourcing no shell library", () => {
     const f = fixture();
     const env = {
       ...Object.fromEntries(
@@ -289,7 +289,7 @@ describe("help, the first ts command", () => {
     const names = routes.map((r) => r.name);
     for (const [via, start] of [
       ["bin/risa", [join(f.repo, "bin/risa")]],
-      ["prd.sh", ["bash", join(f.repo, "loops/prd.sh")]],
+      ["cli.ts", [process.execPath, join(f.repo, "loops/cli.ts")]],
     ])
       for (const args of [[], ["help"], ["-h"], ["--help"]]) {
         const r = runGroup(start[0], [...start.slice(1), ...args], {
@@ -322,7 +322,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: [], extra: ["prd.sh", "shared/lib.sh"] });
+    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const stub = (/** @type {string} */ rel) =>
@@ -379,7 +379,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     ]);
     // The lookup (pin and route in one), the front door, the command. The stub isn't Node
     // itself, so the front door asks it its version once (here.ts nodeDir); a real node
-    // on PATH is known without. Before: the pin, the lookup, prd.sh's and the front door's
+    // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);
     const front = f.risa("report", "a", "b");

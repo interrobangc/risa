@@ -69,7 +69,7 @@
     },
     {
       "name": "commands",
-      "purpose": "The risa front door and its worktree commands: prd.sh, new, rm, ls, stacks, status, recovery and cleanup.",
+      "purpose": "The risa front door and its worktree commands: new, rm, ls, stacks, status, recovery and cleanup.",
       "modules": [
         "loops/arms-base.ts",
         "loops/arms-checkout.ts",
@@ -85,7 +85,6 @@
         "loops/inventory.mjs",
         "loops/ls.sh",
         "loops/new.sh",
-        "loops/prd.sh",
         "loops/reclaim.sh",
         "loops/recover-lib.mjs",
         "loops/recover.sh",
