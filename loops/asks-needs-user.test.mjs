@@ -14,7 +14,7 @@ import {
   relayPlan,
   tidyAsks,
 } from "./asks.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-01-05T10:00:00Z");
 const MIN = 60_000;

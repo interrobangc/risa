@@ -8,7 +8,7 @@ import { parseLog } from "../check-times.mjs";
 import { isFinal } from "./slice-handoff.mjs";
 import { afterCheck, realFailures, RERUN_LINE, rerunHandoff } from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 /** One check log line: the eighteen fields, these overriding a failed hand-off run of t-2. */
 const line = (o = {}) => {

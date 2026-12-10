@@ -5,7 +5,7 @@
 // is a temp, fictional one.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";

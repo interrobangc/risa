@@ -9,7 +9,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 describe("a found config from the PRD worktree, in a slice worktree", () => {
   let root = "";

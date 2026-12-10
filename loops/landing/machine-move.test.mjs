@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { machineBusy } from "./machine-busy.mjs";
 import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3_600_000;
 const T0 = 1_900_000_000_000; // a fictional "now", in ms

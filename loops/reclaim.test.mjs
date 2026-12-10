@@ -2,6 +2,7 @@
 // copied in, the stack hooks on the sample project's stub (its leftovers in its
 // state), and fake du, lsof, pnpm and nvm on PATH: nothing here touches real
 // containers, volumes, images, worktrees or the disk.
+// Tests ./reclaim.sh
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -18,7 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();

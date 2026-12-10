@@ -16,7 +16,7 @@ import {
 } from "./run-log.mjs";
 import "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 let root;
 const lines = (file) =>

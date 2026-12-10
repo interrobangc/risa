@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { serviceHost } from "./host.mjs";
 import { copyOf } from "./service-config.mjs";
 import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LABEL = "com.example.service-web";

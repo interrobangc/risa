@@ -13,7 +13,7 @@ import { readWave, writeWave } from "./lander-store.ts";
 import { doJob, stepWave } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
 import { appendEvent } from "../landing/run-log.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", "..")).join(" ");
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

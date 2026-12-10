@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../loops/test-temp.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };

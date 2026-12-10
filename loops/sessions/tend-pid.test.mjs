@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lockFacts } from "./tend.ts";
-import { spawnGroup, testTempDir } from "../test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 // A zombie: the background subshell prints its pid, waits for stdin's EOF and exits;
 // its parent has exec'd into sleep, which never reaps it. Stdout ends once the parent

@@ -3,13 +3,14 @@
 // mktemp file in $TMPDIR per run. The throwaway repo is test-support/land-fixture.mjs's; a stub
 // pnpm stands in for the install, failing when INSTALL_FAIL is set.
 // ($TMPDIR still gets the config cache, risa-cache-<uid>: only install logs count.)
+// Tests ./lib.sh
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { commit, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 

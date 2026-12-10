@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR } from "../loops/store/hub-db.mjs";
 import { LEASE_MS } from "../loops/landing/land-queue.ts";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
-import { runGroup, spawnGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ship } from "./ship.mjs";
 
 const CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));

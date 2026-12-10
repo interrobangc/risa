@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 // The open PR is $PR_NUMBER (none when empty), its head prd/throwaway-x's tip and

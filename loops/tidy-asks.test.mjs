@@ -25,7 +25,7 @@ import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.m
 import { connect, migrate } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { tidy } from "./tidy.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
 const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;

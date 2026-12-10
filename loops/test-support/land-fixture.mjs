@@ -23,7 +23,7 @@ import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;

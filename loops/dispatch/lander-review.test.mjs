@@ -10,7 +10,7 @@ import * as reviewSeam from "./lander-review.ts";
 import { BIN, commands, sliceCriteria } from "./lander-review.ts";
 import { askBack, readWave, writeWave } from "./lander-store.ts";
 import { stepWave } from "./lander.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 import { root, repo, config, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });

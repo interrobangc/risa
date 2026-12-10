@@ -13,7 +13,7 @@ import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

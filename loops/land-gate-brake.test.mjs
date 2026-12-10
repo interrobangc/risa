@@ -19,7 +19,7 @@ import {
   prepareGateRepo,
 } from "./test-support/land-gate-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { spawnGroup } from "./test-temp.mjs";
+import { spawnGroup } from "./test-support/test-temp.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import { READ_URL_FILE, readFacts, reader, readerSteps } from "./db-reader.ts";
 import { HBA_LINE, readerHbaLine, staleReaderLines } from "./db-setup.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
 const HUB = "postgres://fleet:hub-secret@100.101.102.103:5433/fleet";

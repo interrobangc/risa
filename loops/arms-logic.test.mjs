@@ -30,7 +30,7 @@ import { describe, expect, it } from "vitest";
 import { launches, startsIn } from "./test-support/arms-record.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LOCK_MJS = new URL("./lock.mjs", import.meta.url).href;

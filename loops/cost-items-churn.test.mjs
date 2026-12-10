@@ -10,7 +10,7 @@ import { formatTopicChurn, topicChurn } from "./cost/cost-items.ts";
 import { putCostRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
 import { makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const OPUS = "claude-opus-5-5";

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { run } from "./landing/cross-gate.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");

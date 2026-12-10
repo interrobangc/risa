@@ -27,7 +27,7 @@ import {
   statusLine,
 } from "./usage.mjs";
 import { NO_CLAUDE_STATE } from "./test-support/test-env.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.ts";
 import { parseCondition } from "./job-watch.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 describe("commitMet", () => {
   const sh = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {

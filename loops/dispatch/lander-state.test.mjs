@@ -9,7 +9,7 @@ import { newWave } from "./lander-plan.ts";
 import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.ts";
 import { writeWave } from "./lander-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();

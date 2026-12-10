@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.mjs";
 import { answerAsk, createAsk } from "./asks.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const PROJECT = "sample";
 const ENV = { RISA_HUB_URL: "pglite:", RISA_MACHINE_NAME: "mac-a" };

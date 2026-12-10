@@ -1,11 +1,12 @@
 // RISA-2511: rm run by a topic's own session from inside its worktree, when the row it
 // marks done can't be written (RISA-2505's row_left exit), against test-support/rotate-fixture.mjs's
 // throwaway repo, with the fixture's backlog tool failing that one `prd set`.
+// Tests ./rm.sh
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import {
   git,
   plan,

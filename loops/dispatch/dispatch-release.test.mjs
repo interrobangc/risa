@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSy
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { codeHash, codeTarget, followsLink, linkedRoot, staleness } from "../dispatch.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 

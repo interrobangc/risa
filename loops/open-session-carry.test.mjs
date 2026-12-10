@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { carryOnPrompt, chooseCommand, chooseFor, projectFolder } from "./sessions/open-session.ts";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const WRAP = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${WRAP} prd-t`;

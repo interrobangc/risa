@@ -13,7 +13,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { pinTarget } from "./pin.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
-import { removeTemp, tempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const MISSING = "risa: this project pins v0.1.0 (risaVersion) but it isn't installed: risa install 0.1.0";

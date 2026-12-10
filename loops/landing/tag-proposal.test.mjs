@@ -16,7 +16,7 @@ import {
   shipBriefFile,
   tagStep,
 } from "./tag-proposal.ts";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3_600_000;
 const T0 = 1_900_000_000_000; // a fictional "now", in ms

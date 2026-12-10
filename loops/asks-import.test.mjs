@@ -20,7 +20,7 @@ import { HubDown, HubOld } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { freshHub } from "./test-hub.ts";
-import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;

@@ -32,7 +32,7 @@ import {
   until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 useDispatchRepo();
 

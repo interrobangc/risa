@@ -9,7 +9,7 @@ RuleTester.itOnly = it.only;
 const tester = new RuleTester({ languageOptions: { ecmaVersion: "latest", sourceType: "module" } });
 
 tester.run("run-group", plugin.rules["run-group"], {
-  valid: [`import { runGroup } from "./test-temp.mjs";`],
+  valid: [`import { runGroup } from "./test-support/test-temp.mjs";`],
   invalid: [
     { code: `import { spawnSync } from "node:child_process";`, errors: [{ messageId: "runGroup" }] },
     { code: `const cp = require("child_process");`, errors: [{ messageId: "runGroup" }] },

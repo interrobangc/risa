@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
 import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
-import { testTempDir } from "../loops/test-temp.mjs";
+import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { readHubSchema, ship } from "./ship.mjs";
 
 const PKG = (/** @type {string} */ v) =>

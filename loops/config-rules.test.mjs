@@ -18,7 +18,7 @@ import { checkPlanFor } from "./check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { tierData } from "../ci/tier-data.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SAMPLE_TOOLS = join(HERE, "sample-project", "tools");

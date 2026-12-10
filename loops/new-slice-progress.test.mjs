@@ -3,6 +3,7 @@
 // stub install snapshots stderr while it runs), and stdout keeps its lines with no
 // progress line among them. A throwaway repo with the fixture config, the stub stack
 // hook and a fake pnpm.
+// Tests ./new.sh
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -20,7 +21,7 @@ import { expect, it } from "vitest";
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 

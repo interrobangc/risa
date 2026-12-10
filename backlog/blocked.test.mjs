@@ -3,13 +3,13 @@
 // and the file's `waits:` line round-trips (an older release's rewrites too).
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, runGroup, tempDir } from "../loops/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as fmt from "./format.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
-/** A child in its own process group (loops/test-temp.mjs), so nothing outlives a killed test. */
+/** A child in its own process group (loops/test-support/test-temp.mjs), so nothing outlives a killed test. */
 const run = (cmd, args, cwd) => runGroup(cmd, args, { cwd, encoding: "utf8", env });
 const git = (cwd, ...a) => {
   const r = run("git", ["-C", cwd, ...a]);

@@ -202,7 +202,7 @@
   "loops/test-db.mjs": 3,
   "loops/test-support/test-limits.mjs": 1,
   "loops/test-support/test-quarantine.mjs": 1,
-  "loops/test-temp.mjs": 2,
+  "loops/test-support/test-temp.mjs": 2,
   "loops/tidy-cli.mjs": 17,
   "loops/time-gate.mjs": 1,
   "loops/tooling-run.mjs": 2,

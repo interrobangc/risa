@@ -19,7 +19,7 @@ import { tell } from "./dispatch/job-watch.ts";
 import { newRecord, writeRecord } from "./dispatch/job.mjs";
 import { declare } from "./dispatch/job-watch-rules.mjs";
 import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTEXT = join(HERE, "sessions", "context.mjs");

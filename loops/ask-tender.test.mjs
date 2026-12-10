@@ -19,7 +19,7 @@ import {
 } from "./asks.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 

@@ -27,7 +27,7 @@ import {
   env,
   useUnsyncedRepo,
 } from "./test-support/land-unsynced-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useUnsyncedRepo();
 

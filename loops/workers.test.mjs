@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "./test-support/git-init.mjs";
 import { factsOf, gitProgress, processCwds, readLeases, selfOf, workerFacts } from "./workers.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const FAKE_PID = 99_999_999;

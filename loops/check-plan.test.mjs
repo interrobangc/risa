@@ -25,7 +25,7 @@ import { hotTopics } from "./card-gate.mjs";
 import { CONFIG_NAME, loadConfig } from "./config.mjs";
 import { prdChange } from "./prd-commands.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");

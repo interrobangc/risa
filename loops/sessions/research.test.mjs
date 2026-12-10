@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ResearchRefusal, appended, dayOf, research } from "./research.ts";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./research.ts", import.meta.url).pathname;
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;

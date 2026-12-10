@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { alive, removeTemp, spawnGroup, tempDir } from "../test-temp.mjs";
+import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { readRecord, readRecords, writeRecord } from "./job.mjs";

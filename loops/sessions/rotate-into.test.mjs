@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup } from "../test-temp.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import {
   shown,
   git,

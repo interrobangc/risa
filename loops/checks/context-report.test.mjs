@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAP_PATH } from "../context-map.mjs";
 import { PAIRS_PATH, crossImports, reportLines } from "./context-report.ts";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const SCRIPT = join(import.meta.dirname, "context-report.ts");
 

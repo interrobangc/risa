@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import { HBA_LINE, setup, setupSteps } from "./db-setup.ts";
 import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
 const IP = "100.101.102.103";

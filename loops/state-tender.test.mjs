@@ -20,7 +20,7 @@ import {
   tenderFacts,
   tenderStep,
 } from "./state-tender.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const sec = (n) => T0 + n * 1000;

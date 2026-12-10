@@ -37,7 +37,7 @@ import {
   toolCommands,
 } from "./config.mjs";
 import { projectProblems } from "./project-check.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");

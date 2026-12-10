@@ -11,7 +11,7 @@ import { fact, factList, runHook } from "./hooks.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { inventory } from "./inventory.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 

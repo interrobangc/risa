@@ -7,6 +7,7 @@
 // throws or times out leaves nothing running; the fake checks also end themselves
 // once this test process is gone (B-704). A project's own runner and checks have
 // their own tests.
+// Tests ./browser.sh
 import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
@@ -22,7 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;

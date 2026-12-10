@@ -8,7 +8,7 @@ import { main, nextSlice, splitBlocks, statusBytes, trimStatus } from "./status-
 import { loadConfig } from "../config.mjs";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 /** The sample project's config: its trunk is main, and the repo has no dev (RISA-1419). */
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG }).config;

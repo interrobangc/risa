@@ -29,7 +29,7 @@ import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "./store/live-back
 import { consoleTo, send, sendResult } from "./message.mjs";
 import { MAX_QUEUED, MessageError, consoleSig, storeFileFor } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1.

@@ -14,7 +14,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { SECTION } from "../backlog/registry.mjs";
 import { isTopic } from "./cost.mjs";
 import { plannerModelFor } from "./sessions/planner-model.ts";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",

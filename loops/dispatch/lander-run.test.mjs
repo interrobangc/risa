@@ -20,7 +20,7 @@ import {
   tickAll,
 } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

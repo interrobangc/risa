@@ -24,7 +24,7 @@ import { stuckDecision } from "./dispatch/dispatch-stuck.ts";
 import { CLAIMS_FILE, claimTopic, claimsNow, parseClaims, renderClaims } from "./fleet-claims.mjs";
 import { HOMES_FILE, homeTick } from "./home.mjs";
 import { landIdleDecide } from "./landing/land-idle.ts";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const AWAY = "fixture's home is mac-b, not mac-a";
 const INBOX_AWAY = "the inbox home is mac-b";

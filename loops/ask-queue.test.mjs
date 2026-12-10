@@ -13,7 +13,7 @@ import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "./asks.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { recordVerdict } from "./skeptics.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

@@ -36,7 +36,7 @@ import { hubCall } from "./store/hub.mjs";
 import { ROOT, copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 

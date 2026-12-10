@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { drainLineFor } from "./dispatch/drain-core.mjs";
 import { LOGIN_TTL_MS, fingerprintOf, loginOf, scanAccounts } from "./state-accounts.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const MIN = 60_000;

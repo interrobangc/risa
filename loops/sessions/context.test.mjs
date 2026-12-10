@@ -43,7 +43,7 @@ import { toolCmd } from "../config.mjs";
 import { handOffLine } from "../account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../flavor.mjs";
-import { spawnGroup, tempDir } from "../test-temp.mjs";
+import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 

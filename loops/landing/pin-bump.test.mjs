@@ -19,7 +19,7 @@ import {
   setClock,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");

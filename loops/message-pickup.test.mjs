@@ -45,7 +45,7 @@ import {
   storeFileFor,
 } from "./messages.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.

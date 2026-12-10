@@ -5,7 +5,7 @@ import { chmodSync, cpSync, mkdirSync, realpathSync, writeFileSync } from "node:
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { runGroup, testTempDir } from "../test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const bin = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "risa");
 const print = (name) => `console.log(["${name}", ...process.argv.slice(2)].join(" "));\n`;

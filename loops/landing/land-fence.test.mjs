@@ -34,7 +34,7 @@ import {
   GH_CI,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-temp.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({

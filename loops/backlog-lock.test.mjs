@@ -12,6 +12,7 @@
 // merely stalled past 10 s; a guard whose taker still runs stands (RISA-1286).
 // On CI's ubuntu-26.04 the mkdir command (Rust coreutils) isn't exclusive, and two
 // callers at once both took a free lock; it is made with _mkdir_excl (RISA-1593).
+// Tests ./lib.sh
 import { execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -29,7 +30,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, repo, lock;

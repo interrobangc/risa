@@ -11,7 +11,7 @@ import { newWave, nextSteps, applyResult } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { doJob } from "./lander.ts";
 import { appendEvent } from "../landing/run-log.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const DAY = 86_400_000;

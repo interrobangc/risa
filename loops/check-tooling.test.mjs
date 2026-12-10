@@ -17,7 +17,7 @@ import {
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
 
@@ -619,11 +619,11 @@ describe("the slice check's direct importers past its cap (RISA-2416)", () => {
     { file: "loops/help.test.mjs", text: 'import { USAGE } from "./usage.ts";\n' },
     ...["a", "b", "c"].map((n) => ({
       file: `loops/${n}.test.mjs`,
-      text: 'import { tempDir } from "./test-temp.mjs";\n',
+      text: 'import { tempDir } from "./test-support/test-temp.mjs";\n',
     })),
     { file: "loops/other.test.mjs", text: 'import { o } from "./other.mjs";\n' },
   ];
-  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-temp.mjs"];
+  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-support/test-temp.mjs"];
 
   it("keeps a subfolder test of a module under the cap when the sum passes it, dropping only a widely imported one's", () => {
     expect(diffTests(["loops/hub-ops.mjs"], TESTS, { guards: [] }).tests).toContain(

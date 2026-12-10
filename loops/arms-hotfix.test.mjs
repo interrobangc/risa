@@ -30,7 +30,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SAMPLE, installed, launches, runs } from "./test-support/arms-record.ts";
-import { runGroup, spawnGroup } from "./test-temp.mjs";
+import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 
 /** @typedef {import("./test-support/arms-record.ts").Project} Project */
 /** @typedef {import("./test-support/arms-record.ts").Seen} Seen */

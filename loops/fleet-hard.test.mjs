@@ -13,7 +13,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
 import { questionHash, recordVerdict, useRecord } from "./skeptics.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-temp.mjs";
+import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
 const root = realpathSync(tempDir("fleet-hard-"));

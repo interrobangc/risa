@@ -25,7 +25,7 @@ import {
 import { hubUrlOf, loadMachineConfig } from "./machine.mjs";
 import { listFacts } from "./state-facts.mjs";
 import { LOG_FILE, releaseOf, run } from "./state-tender.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const FIRST_PASS = "first-pass-4K";

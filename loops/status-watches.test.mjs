@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PARTS, watchesPart } from "./status-extra.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { testTempDir } from "./test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-06-01T12:00:00Z");
 const ago = (/** @type {number} */ min) => new Date(NOW - min * 60_000).toISOString();

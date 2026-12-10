@@ -25,7 +25,7 @@ import { MIN_CLAUDE, skepticAgents } from "../skeptic-agents.ts";
 import { processOf, writeRecord } from "./sessions.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 

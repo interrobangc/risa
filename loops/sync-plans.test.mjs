@@ -1,6 +1,7 @@
 // prd.sh sync on a branch that still tracks plan files the trunk moved to the store
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). test-support/land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
+// Tests ./arms-checkout.ts through ./prd.sh sync.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { runGroup } from "./test-support/test-temp.mjs";
 
 useLandRepo();
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });

@@ -23,7 +23,7 @@ import {
   shortRank,
 } from "./flavor.mjs";
 import { machineProblems } from "./machine.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const root = tempDir("flavor-test-");

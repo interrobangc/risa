@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.mjs";
-import { runGroup, testTempDir } from "../loops/test-temp.mjs";
+import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { Refusal, installFloor, migrateHub, readHubSchema } from "./ship.mjs";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));

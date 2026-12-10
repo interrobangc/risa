@@ -31,7 +31,7 @@ import {
 } from "./metrics.mjs";
 import { causeOfWhy } from "./landing/refusal-cause.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 // landing/land.sh's refusal whys (fictional branches, PRs and SHAs), by the cause each names.
 const WHY_CAUSES = {

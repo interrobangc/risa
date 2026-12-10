@@ -12,7 +12,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
 import { pickup } from "../message-pickup.mjs";
 import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "../messages.mjs";
-import { tempDir, removeTemp } from "../test-temp.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");
 

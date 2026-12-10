@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk, supersededLanding } from "./asks.mjs";
 import { retireReports } from "./dispatch/watchdog.ts";
-import { runGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const T = Date.parse("2026-03-10T12:00:00Z");

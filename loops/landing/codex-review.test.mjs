@@ -33,7 +33,7 @@ import {
   withTestTimes,
 } from "./codex-review.mjs";
 import { applyInMerge } from "./sync-changelog.mjs";
-import { tempDir, testTempDir } from "../test-temp.mjs";
+import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./codex-review.mjs", import.meta.url).pathname;
 const path = (name) => new URL(`../codex-review.fixtures/${name}.json`, import.meta.url).pathname;

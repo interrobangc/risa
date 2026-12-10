@@ -6,6 +6,7 @@
 // reason, base and tooling files) with the variables the check hands on; and the record file it
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
 // with CDPATH unset and PATH as given. No output is compared as text.
+// Tests ./arms-checkout.ts through bin/risa and ./prd.sh
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

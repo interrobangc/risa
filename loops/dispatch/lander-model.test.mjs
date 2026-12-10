@@ -7,7 +7,7 @@ import { ConfigError, loadConfig } from "../config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { orchestratorModel } from "./lander-model.ts";
 import { MachineConfigError, landerModelOf, loadMachineConfig } from "../machine.mjs";
-import { testTempDir } from "../test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };
 const PLAIN = { topic: "crust", flags: ["standing"] };

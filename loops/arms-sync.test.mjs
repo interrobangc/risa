@@ -28,7 +28,7 @@ import { BRANCH as STORE_BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { ROOT, copyBacklog, reachable, underDir } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
