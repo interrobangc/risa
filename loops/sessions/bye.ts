@@ -19,7 +19,7 @@
 //   - commits on no remote and not in the trunk (prd, plan, hotfix);
 //   - the role's worktrees and unmerged branches still out (prd: the PRD and
 //     its slices; plan; hotfix). A prd session whose own worktree is gone reads
-//     its branch past its last landing (landed.mjs tailOf) and its registry
+//     its branch past its last landing (landing/landed.mjs tailOf) and its registry
 //     row instead: a branch with nothing past the landing but its own plan
 //     counts as landed; Markdown past it is open (rm lands it), code is open,
 //     and a landed branch whose row isn't done (nor standing) is open;
@@ -436,7 +436,7 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
   let kind: string;
   let commits: number;
   try {
-    const { tailOf } = await import("../landed.mjs");
+    const { tailOf } = await import("../landing/landed.mjs");
     ({ kind, commits } = tailOf(main, branch, trunk, topic));
   } catch {
     commits = Number(git(main, "rev-list", "--count", `${trunk}..${branch}`) ?? 0);

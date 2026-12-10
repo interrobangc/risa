@@ -22,7 +22,7 @@
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
 //     With --branch a prd/ branch and the tier data's waveTier set, the wave cap
 //     (waveProposal): a wave before the PRD's last proposes at most waveTier, the last
-//     the highest over the whole PRD (this diff and each earlier landing's, landed.mjs
+//     the highest over the whole PRD (this diff and each earlier landing's, landing/landed.mjs
 //     landingsOf); the last is the plan at the head with no slice left (slicesLeft), or
 //     no plan to read. --standing (a standing topic) proposes the wave's own, as today.
 //   node check-plan.mjs --plan <plan-file>
@@ -72,7 +72,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config.mjs";
-import { landingsOf, slicesLeft } from "./landed.mjs";
+import { landingsOf, slicesLeft } from "./landing/landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
 import {
   FILE_EXT,

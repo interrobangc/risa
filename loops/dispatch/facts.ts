@@ -12,7 +12,14 @@ import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { workSwitch } from "../machine.mjs";
 import { idleOf } from "../landing/finish.ts";
-import { blockedOf, inProgressOf, itemsLeft, itemsOf, landedTopics, workItemsLeft } from "../landed.mjs";
+import {
+  blockedOf,
+  inProgressOf,
+  itemsLeft,
+  itemsOf,
+  landedTopics,
+  workItemsLeft,
+} from "../landing/landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
@@ -237,7 +244,7 @@ export function worktreesOf(main: string) {
 /**
  * The landed topics (rule 8's guard) less any with an item truly left (RISA-1248): merged is
  * not finished, so such a topic's orchestrator is reopened, not left for finish to remove.
- * Finish's rule (landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
+ * Finish's rule (landing/landed.mjs workItemsLeft, RISA-1308): a landed topic has no slice left
  * (landedTopics), so its in-progress items are rm's close-out sweep's, not left, and its blocked
  * ones wait with the topic closed (RISA-1268): its dead orchestrator isn't reopened.
  * An unreadable item list keeps the topic landed, as before. ITEMS reads a topic's items.
