@@ -820,7 +820,7 @@ export function sliceMergedAt(dir: string, topic: string) {
     ]);
     for (const l of merges.split("\n")) {
       const [ct, , ...later] = l.trim().split(" ");
-      if (later.some((p) => chain.has(p))) return Number(ct) * 1000;
+      if (later.some((p: string) => chain.has(p))) return Number(ct) * 1000;
     }
     return null;
   } catch {
@@ -848,7 +848,7 @@ export function checkedHeadOf(dir: string) {
   const gitDir = git(["rev-parse", "--absolute-git-dir"]);
   let checked = null;
   try {
-    const marker = gitDir ? readdirSync(gitDir).find((f) => f.endsWith("-checked")) : undefined;
+    const marker = gitDir ? readdirSync(gitDir).find((f: string) => f.endsWith("-checked")) : undefined;
     if (gitDir && marker) checked = readFileSync(join(gitDir, marker), "utf8").trim().split(/\s+/)[0] || null;
   } catch {
     /* no record: none */
@@ -876,7 +876,7 @@ export function reading({
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }) => ({
+  const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
     name,
     record,
     live: Boolean(record.pid && isLive(record, processOf(record.pid, now), now)),
@@ -932,7 +932,7 @@ export function reading({
   // or ended (RISA-3016; watchFacts reads it only for a headless one).
   const unreadMail: Record<string, string> = {};
   for (const s of slices) {
-    const rec = records.find((r) => r.name === `slice-${s.name}`);
+    const rec = records.find((r: any) => r.name === `slice-${s.name}`);
     if (!rec) continue;
     const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
     // A missing mailbox lists none (messages.mjs); any other failure fails the reading (rule 7).
