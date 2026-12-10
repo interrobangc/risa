@@ -423,7 +423,7 @@ export function gather(
           ...(r.record.bye ? { bye: r.record.bye } : {}),
           ...(r.record.removing ? { removing: r.record.removing } : {}),
           ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
-          ...(selfEndedOf(r.record) ? { selfEnded: true } : {}),
+          ...(selfEndedOf(r.record) ? { selfEnded: String(r.record.selfEnded) } : {}),
           ...(psFailed ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).

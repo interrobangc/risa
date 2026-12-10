@@ -204,10 +204,10 @@ describe("rule 2: dead sessions", () => {
   it("doesn't reopen or count a self-ended standing orchestrator until new sliceable work appears; a crash still reopens", () => {
     const fx = (ids) => row("fx", "running", { flags: ["standing"], waiting: ids.length, waitingIds: ids });
     const hotRow = row("h", "running", { hot: ["loops/x"] });
-    const at = (ids, waited, extra = {}) => ({
+    const at = (ids, waited, extra = {}, end = "2026-01-01T00:59:00Z") => ({
       rows: [fx(ids), hotRow],
       worktrees: [prdWt("fx"), prdWt("h")],
-      sessions: [session("prd-fx", { live: false, selfEnded: true }), session("prd-h")],
+      sessions: [session("prd-fx", { live: false, selfEnded: end }), session("prd-h")],
       reopens: { "prd-fx": MAX_REOPENS },
       waited,
       ...extra,
@@ -215,7 +215,15 @@ describe("rule 2: dead sessions", () => {
     const waits = { "X-1": "wait j1 (ci)", "X-2": "wait j2 (ci)" };
     const ended = at(["X-1", "X-2"], waits);
     const selfEnds = selfEndMemory({}, ended);
-    expect(selfEnds).toEqual({ "prd-fx": { items: ["X-1", "X-2"], by: ["h"], waited: ["X-1", "X-2"] } });
+    expect(selfEnds).toEqual({
+      "prd-fx": { at: "2026-01-01T00:59:00Z", items: ["X-1", "X-2"], by: ["h"], waited: ["X-1", "X-2"] },
+    });
+    // The same end keeps its snapshot; a later one (reopened, ended again unseen) takes its own.
+    expect(selfEndMemory(selfEnds, at(["X-1", "X-2", "X-3"], waits))).toEqual(selfEnds);
+    const again = at(["X-1", "X-2", "X-3"], { ...waits, "X-3": "wait j3 (ci)" }, {}, "2026-01-01T02:05:00Z");
+    const later = selfEndMemory(selfEnds, again);
+    expect(later["prd-fx"]).toMatchObject({ at: "2026-01-01T02:05:00Z", items: ["X-1", "X-2", "X-3"] });
+    expect(go({ ...again, reopens: { "prd-fx": 1 }, selfEnds: later }).action).toBe("none");
     // Past MAX_REOPENS too: neither reopened nor asked about.
     const p = go({ ...ended, selfEnds });
     expect(p.action).toBe("none");
