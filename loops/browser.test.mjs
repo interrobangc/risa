@@ -7,6 +7,7 @@
 // throws or times out leaves nothing running; the fake checks also end themselves
 // once this test process is gone (B-704). A project's own runner and checks have
 // their own tests.
+// Tests ./browser.sh.
 import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,

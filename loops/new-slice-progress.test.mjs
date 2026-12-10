@@ -3,6 +3,7 @@
 // stub install snapshots stderr while it runs), and stdout keeps its lines with no
 // progress line among them. A throwaway repo with the fixture config, the stub stack
 // hook and a fake pnpm.
+// Tests ./new.sh.
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,

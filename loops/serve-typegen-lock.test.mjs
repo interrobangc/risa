@@ -3,6 +3,7 @@
 // (react-router's typegen dies ENOTEMPTY then). On a sample repo in the OS temp dir with
 // a worktree of its own, its own machine config, HOME and cache; the typegen is a stub
 // that fails when another runs beside it.
+// Tests ./lib.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,

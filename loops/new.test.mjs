@@ -20,6 +20,7 @@
 // branch, a repo topic's on plan/<topic>, and rm.sh removes a detached one, refusing
 // over an unsaved plan edit (RISA-1280). A throwaway repo with the stub stack hook
 // and fake pnpm, lsof and nvm (two beside it for a side).
+// Tests ./new.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,

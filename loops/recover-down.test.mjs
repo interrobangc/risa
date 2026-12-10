@@ -2,6 +2,7 @@
 // what each stops and starts and in what order, the stack engine, --at and --wait;
 // then the same with the dispatcher running (stopped, reopened in a background tab,
 // waited for). The throwaway repo and fakes are test-support/recover-fixture.mjs's.
+// Tests ./recover.sh and ./down.sh through ./prd.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

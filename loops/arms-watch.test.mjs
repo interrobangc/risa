@@ -2,6 +2,7 @@
 // ends when its reader goes: `risa status-watch | head` must not poll forever. Bash's loop died
 // of SIGPIPE on its next write (exit 141); the loop exits 141 on its write's EPIPE. And a wait
 // past setTimeout's limit (2^31-1 ms) still waits, as bash's sleep did (RISA-2152).
+// Tests ./arms.ts.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

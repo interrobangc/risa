@@ -1,5 +1,6 @@
 // dev-sync and the push of dev (lib.sh), against a throwaway main checkout and a
 // bare origin. Nothing here reaches the real repository.
+// Tests ./lib.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

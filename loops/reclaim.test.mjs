@@ -2,6 +2,7 @@
 // copied in, the stack hooks on the sample project's stub (its leftovers in its
 // state), and fake du, lsof, pnpm and nvm on PATH: nothing here touches real
 // containers, volumes, images, worktrees or the disk.
+// Tests ./reclaim.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
