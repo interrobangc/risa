@@ -67,7 +67,7 @@ export function check({
       line: `land: ${name}'s claim is on the hub, and the hub ${what} (${why}): the landing waits for the hub; land again once it answers`,
     };
   }
-  const claims = Array.isArray(listed?.claims) ? listed.claims : [];
+  const claims: Record<string, any>[] = Array.isArray(listed?.claims) ? listed.claims : [];
   const held = claims.find((c) => c?.project === project && c?.topic === topic);
   const me = thisMachine(env);
   if (!held || held.state !== "running" || held.machine === me) return pass;
