@@ -204,7 +204,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
     const f = fixture({
       "loops/notice.mjs": logNode("notice"),
       "loops/doc.mjs": logNode("doc"),
-      "loops/ready.sh": `#!/usr/bin/env bash\nprintf 'ready %s\\n' "$*" >>"$STUB_LOG"\n`,
+      "loops/landing/ready.sh": `#!/usr/bin/env bash\nprintf 'ready %s\\n' "$*" >>"$STUB_LOG"\n`,
     });
     const logs = ["ready", "doc"].map((word) => {
       const log = join(f.root, `${word}.log`);

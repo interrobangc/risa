@@ -407,8 +407,8 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
 // The unsynced landing: dev moved on files the branch doesn't touch. A stub
 // `pnpm` logs its steps, and the seam stops the PR path before the merge.
 
-// RISA-1517: `land --pr` with no open PR opens it through pr.sh, then lands it; a
-// pr.sh that fails leaves the old refusal. The stub gh lists no PR until its create.
+// RISA-1517: `land --pr` with no open PR opens it through landing/pr.sh, then lands it; a
+// landing/pr.sh that fails leaves the old refusal. The stub gh lists no PR until its create.
 describe("land.sh opens the PR itself when none is open", () => {
   const log = () => join(root, "gh-create.log");
   const landNoPr = (extra = {}) => {
@@ -440,7 +440,7 @@ describe("land.sh opens the PR itself when none is open", () => {
     );
   };
 
-  it("opens one with pr.sh and goes on to land it", () => {
+  it("opens one with landing/pr.sh and goes on to land it", () => {
     const r = landNoPr();
     expect(r.status, r.stderr + r.stdout).toBe(0);
     const created = readFileSync(log(), "utf8");
@@ -452,7 +452,7 @@ describe("land.sh opens the PR itself when none is open", () => {
     expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
   });
 
-  it("dies with the no-PR message when pr.sh fails", () => {
+  it("dies with the no-PR message when landing/pr.sh fails", () => {
     const r = landNoPr({ GH_CREATE_FAIL: "1" });
     expect(r.status).not.toBe(0);
     expect(existsSync(log())).toBe(false);

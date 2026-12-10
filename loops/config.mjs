@@ -264,7 +264,7 @@ export const SHAPE = [
   // Called with a scratch tree (the trunk with a would-be quarantine entry): exits 0 when the
   // project's own stale-entry check accepts its list; else `ci file` lists nothing (RISA-2702).
   ["hooks.quarantineCheck", "command?"],
-  // How to try a landing and what the main checkout needs after one (ready.sh, land.sh).
+  // How to try a landing and what the main checkout needs after one (landing/ready.sh, land.sh).
   ["hooks.landing", "command?"],
   // A ship's phases, each called with the version (ship.ts): its checks, its steps, its smoke test, who it tells.
   ["hooks.shipCheck", "command?"],

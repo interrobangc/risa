@@ -196,7 +196,7 @@ exec ${JSON.stringify(realGit)} "$@"
   // RISA-1620: dev-brought's verdict leaves Markdown both sides changed out of
   // shared, so unsynced_safe asks merge-tree too: a conflict there is no skip.
   const prIt = () =>
-    spawnSync("bash", ["loops/pr.sh", "throwaway-x"], {
+    spawnSync("bash", ["loops/landing/pr.sh", "throwaway-x"], {
       cwd: repo,
       encoding: "utf8",
       env: {

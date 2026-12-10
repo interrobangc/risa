@@ -9,7 +9,7 @@
 // real. The project is named as the fleet names it (peers.mjs storeNameOf), else the
 // checkout's folder.
 //
-// Not `ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
+// Not `landing/ready.sh`, the ready-to-land report for a PRD branch (`risa ready <topic>`):
 // this one is `risa fleet ready` (fleet.mjs's `ready` verb, through readyCli).
 //
 //   risa fleet ready [<project>] [--json] [--no-fetch]   each repo the machine config

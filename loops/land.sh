@@ -10,7 +10,7 @@
 #
 # Two paths:
 #   the PR path    prd/ branches, and hotfix/ ones with --pr: the branch's open
-#                  PR into dev (the pr command; with none open, land runs pr.sh
+#                  PR into dev (the pr command; with none open, land runs landing/pr.sh
 #                  to open it first) is merged on GitHub (a merge commit
 #                  with the -m subject, pinned to the checked tip with
 #                  --match-head-commit, the remote branch deleted), after dev is
@@ -2098,7 +2098,7 @@ announce_checkpoints() {
 }
 # next_steps → what the main checkout needs after the landing.
 next_steps() {
-  # Already after the landing: the hook's notes (shared with ready.sh's report) drop their "after landing".
+  # Already after the landing: the hook's notes (shared with landing/ready.sh's report) drop their "after landing".
   landing_hook notes <<< "$changed" | sed 's/ after landing$//; s/^/  /'
   # The landing pushed it (push_local_landing): a push by hand only when origin refused
   # it twice (local_only).
@@ -2281,15 +2281,15 @@ fi
 
 # The PR path.
 number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
-# No open PR: land opens it with pr.sh (RISA-1517), which pushes the trunk and the
-# branch and prints the PR's URL; land has judged the drift already. When pr.sh
+# No open PR: land opens it with landing/pr.sh (RISA-1517), which pushes the trunk and the
+# branch and prints the PR's URL; land has judged the drift already. When landing/pr.sh
 # fails, or there is still none, it stops as before.
 if [[ -z $number ]]; then
   echo "no open PR from $branch into $trunk: opening it (${prd_cmd} pr $what)"
   pr_args=(-m "$msg")
   [[ -z $tier ]] || pr_args+=(--tier "$tier")
   [[ -z $why ]] || pr_args+=(--why "$why")
-  if bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
+  if bash "$land_here/landing/pr.sh" "$branch" "${pr_args[@]}"; then
     number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
   else
     echo "pr.sh couldn't open the PR (above)" >&2
@@ -2402,14 +2402,14 @@ credits_gate() {
   refuse_cause=code-review
   die "${out/"$said"/$instead}"
 }
-# rereview_synced → the review `review --again --wait` makes (review.sh), of the synced
+# rereview_synced → the review `review --again --wait` makes (landing/review.sh), of the synced
 # head, waited for inside this landing (up to RISA_LAND_REVIEW_WAIT minutes, 20), so
 # the queue's holder keeps its place; then the PR read again. A finding, a timeout or
 # out of credits refuses, naming this step.
 rereview_synced() {
   local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why
   echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
-  bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
+  bash "$land_here/landing/review.sh" "$branch" --again --wait "$wait" || rc=$?
   pr_read_head 1 "gh couldn't read PR #$number after Codex's review"
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||

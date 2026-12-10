@@ -124,7 +124,7 @@ export function topicHead(
 
 /**
  * An earlier codex event (newest first in MINE) on the wave's PR and the topic branch's current
- * head: review.sh writes one `--once` per PR and head, so a second job on them writes none
+ * head: landing/review.sh writes one `--once` per PR and head, so a second job on them writes none
  * (RISA-2264). A moved branch matches none, and its finding keeps no head.
  */
 function onHead(wave: any, f: any, deps: any, mine: any[]) {

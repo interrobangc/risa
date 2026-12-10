@@ -42,7 +42,7 @@
 # anything else (no open PR, gh failing, a bad argument).
 set -euo pipefail
 # shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/../lib.sh"
 use_node || true
 
 fail() { echo "$*" >&2; exit 3; }
@@ -100,8 +100,8 @@ field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFile
 # carries over dev merges and docs-only commits (docs_re), unless --again asked
 # for a review of this head.
 codex_verdict() {
-  if ((again)); then node "$(dirname "$0")/landing/codex-review.mjs" "$@"; return; fi
-  node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
+  if ((again)); then node "$(dirname "$0")/codex-review.mjs" "$@"; return; fi
+  node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$trunk" --docs="$docs_re" "$@"
 }
 
 # verdict → sets raw (the PR's state), v (the verdict's JSON) and state.
@@ -180,7 +180,7 @@ case $state in
       "state=$state" "findings:=${nfind:-0}" "carried=$(field carriedFrom)"
     # The user hears once per outage (landing/codex-credits.ts): out of credits sets
     # the machine's mark, a real review clears it. Never fails the review.
-    node "$(dirname "$0")/landing/codex-credits.ts" --mark "$loops/.codex-credits.json" \
+    node "$(dirname "$0")/codex-credits.ts" --mark "$loops/.codex-credits.json" \
       --asks "${RISA_ASKS_DIR:-$loops/.asks}" --log "${RISA_RUN_LOG:-$loops/.run-log.jsonl}" \
       --cmd "$prd_cmd" --branch "$branch" --pr "$number" <<< "$v" || true
     ;;

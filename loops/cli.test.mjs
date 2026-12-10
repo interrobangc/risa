@@ -264,7 +264,7 @@ describe("the front door's pass starts", () => {
     const log = join(f.root, "stub.log");
     const r = run(f, ["ready", "x"], { env: { STUB_LOG: log } });
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^file loops\/ready\.sh\narg x\n/);
+    expect(r.out).toMatch(/^file loops\/landing\/ready\.sh\narg x\n/);
     expect(r.err).toContain("notice: a line from the board\n");
     expect(r.err).toContain("config: a warning as it loads\n");
     expect(logOf(log).filter((l) => l.startsWith("fd "))).toEqual([
@@ -408,7 +408,7 @@ describe("the front door's steps before a start", () => {
     expect(ready.status, ready.err).toBe(0);
     expect(ready.err).toBe("notice: a line from the board\n");
     expect(logOf(log)[0]).toMatch(/^notice gate --self/);
-    expect(logOf(log)[1]).toMatch(/^ran loops\/ready\.sh /);
+    expect(logOf(log)[1]).toMatch(/^ran loops\/landing\/ready\.sh /);
     rmSync(log);
     const times = { STUB_LOG: log, RISA_CHECK_LOG: join(f.root, "none.log") };
     expect(run(f, ["check", "--times"], { env: times }).status).toBe(0);
@@ -416,7 +416,7 @@ describe("the front door's steps before a start", () => {
     expect(run(f, ["check"], { env: { STUB_LOG: log } }).err).toContain("notice: a line from the board\n");
     const broken = run(f, ["ready", "x"], { env: { NOTICE_FAIL: "1" } });
     expect(broken.status, broken.err).toBe(0);
-    expect(broken.out).toMatch(/^file loops\/ready\.sh\n/);
+    expect(broken.out).toMatch(/^file loops\/landing\/ready\.sh\n/);
   });
 
   it("a config that doesn't load: lib.sh's line, exit 1; a machine config that doesn't: its line, exit 2", () => {
