@@ -1,7 +1,7 @@
 // `pnpm prd down` when the dispatcher won't stop (down.sh): it stops nothing else,
 // keeps the record and says how to retry; the retry stops them all. The throwaway
 // repo and fakes are test-support/recover-fixture.mjs's.
-// Tests ./down.sh through ./prd.sh.
+// Tests ./down.sh through ./prd.sh
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

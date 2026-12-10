@@ -1,6 +1,6 @@
 // `pnpm prd rm` and the sessions of the worktree it removes, against
 // test-support/rotate-fixture.mjs's throwaway repo.
-// Tests ./rm.sh.
+// Tests ./rm.sh
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";

@@ -5,7 +5,7 @@
 // runs as before; a listener serve's log shows it started for the check build is
 // kept. On the sample project, whose stack and serve hooks are the stub's (only
 // files, no real server).
-// Tests ./browser.sh.
+// Tests ./browser.sh
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
