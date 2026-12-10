@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
 import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";

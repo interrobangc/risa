@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";

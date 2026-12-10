@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-temp.mjs";
 
 describe("the home gate between ticks (RISA-1083)", () => {

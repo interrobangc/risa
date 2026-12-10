@@ -14,7 +14,7 @@ import {
   rotateOutcomes,
   topicOfBranch,
 } from "./run-log.mjs";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-temp.mjs";
 

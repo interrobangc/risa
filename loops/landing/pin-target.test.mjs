@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { pinTarget } from "./pin.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";

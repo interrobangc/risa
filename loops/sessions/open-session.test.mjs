@@ -28,7 +28,7 @@ import {
 } from "./open-session.ts";
 import { namesOf } from "../flavor.mjs";
 import { requestLine } from "./session-requests.ts";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-temp.mjs";

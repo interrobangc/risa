@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { tidy } from "./tidy.mjs";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;

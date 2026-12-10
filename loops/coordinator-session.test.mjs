@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { chooseMainCommand, chooseMainFor } from "./sessions/open-session.ts";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";

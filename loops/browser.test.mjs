@@ -20,7 +20,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-temp.mjs";
 

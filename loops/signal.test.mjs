@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { listMessages } from "./messages.mjs";
 import { readRunLog, reportHash } from "./report.mjs";
 import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.mjs";

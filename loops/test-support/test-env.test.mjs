@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { relative, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../machine.mjs";
 import { servicesPath } from "../service-config.mjs";
 import { storeRoot } from "../../backlog/inbox-store.mjs";

@@ -4,7 +4,7 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import "./config-fixture.mjs";
+import "./test-support/config-fixture.mjs";
 import { sharedNames } from "./config.mjs";
 import { ROOT } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";

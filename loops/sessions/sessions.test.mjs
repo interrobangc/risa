@@ -44,7 +44,7 @@ import {
   wrapperName,
   writeRecord,
 } from "./sessions.mjs";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 
 /** session.sh's --settings: one line of JSON, with what a managed session drops (host.mjs dropsFor, RISA-1323). */
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);

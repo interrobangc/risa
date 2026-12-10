@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import {
   codeBlockerBrief,
   recordRedo,

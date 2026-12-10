@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse, render } from "../../backlog/format.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publishedPlan } from "../dispatch.mjs";
 import { tempDir, removeTemp } from "../test-temp.mjs";
 

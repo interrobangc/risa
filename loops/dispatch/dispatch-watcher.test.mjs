@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WATCH_INBOX, WATCH_LOCK, watcherAction } from "../dispatch.mjs";
 import { SESSION_KEEP_MS, awayTake } from "../message-pickup.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 describe("watcherAction", () => {

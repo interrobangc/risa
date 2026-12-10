@@ -38,7 +38,7 @@ import {
 import { countLiveSlices, readSlices } from "./slice-budget.ts";
 import { TABLE_FILE as CI_TABLE_FILE } from "../../ci/test-times.mjs";
 import { TEST_TIMES } from "../landing/codex-review.mjs";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS = new URL("..", import.meta.url).pathname;

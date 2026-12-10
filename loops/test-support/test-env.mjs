@@ -3,7 +3,7 @@
 // session set up carries that session's config and state (every session has
 // RISA_CONFIG); none of it is a test's. This is the only place that knows the list.
 import { dirname, join } from "node:path";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own

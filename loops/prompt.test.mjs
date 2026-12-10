@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { roleDoc } from "./doc.mjs";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";

@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moveAsks } from "./asks-import.mjs";
 import { IMPORTING, ON_HUB, updateMarker } from "./asks-store.mjs";
 import { createAsk } from "./asks.mjs";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { connect, migrate } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { tidy } from "./tidy.mjs";
