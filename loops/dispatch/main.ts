@@ -63,7 +63,7 @@
 // opens, so a tab that opens but never starts is reopened like a dead session.
 // An opener that fails (the tab never opened) is no death: a reopen isn't
 // counted, a kept session's quick deaths stay as they were, and a start's or
-// plan's worktree made on that tick is removed (rm.sh); one line is logged and
+// plan's worktree made on that tick is removed (commands/rm.sh); one line is logged and
 // a later tick tries again. So is one whose commands/new.sh failed after making it.
 //
 // After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender

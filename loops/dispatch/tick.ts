@@ -1154,9 +1154,9 @@ export function tick(
         out(`  ${session}: ${tabWait}; nothing started`);
         break;
       }
-      // Undoes this tick's worktree (rm.sh takes its record too), leaving the
+      // Undoes this tick's worktree (commands/rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
-      // so rm.sh could mark the topic done or clear a standing row's hot files).
+      // so commands/rm.sh could mark the topic done or clear a standing row's hot files).
       // A placed start that never ran gives its claim back (placeStep's claim).
       const unplace = () => {
         if (placed !== topic || !claimsTarget || !fleet?.dropIn) return "";
@@ -1168,9 +1168,13 @@ export function tick(
         }
       };
       const undo = (force: boolean) => {
-        const gone = run("bash", [join(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
-          cwd: p.main,
-        });
+        const gone = run(
+          "bash",
+          [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])],
+          {
+            cwd: p.main,
+          },
+        );
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
       if (there.state === "stray") out(`  ${session}: ${there.clear()}`);

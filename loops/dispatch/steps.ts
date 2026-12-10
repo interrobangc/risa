@@ -547,7 +547,7 @@ export function stuckStep(
       );
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
     } else if (a.type === "rotate" || a.type === "close") {
-      // A close: plain rotate, whose standing close removes the idle topic (rm.sh) and ends it.
+      // A close: plain rotate, whose standing close removes the idle topic (commands/rm.sh) and ends it.
       const mid = a.type === "rotate" ? ["--mid-wave"] : [];
       const r = run(
         "bash",
