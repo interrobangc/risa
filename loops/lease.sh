@@ -41,7 +41,7 @@
 # trap EXIT, TERM and INT, and a SIGKILLed holder is taken over).
 #
 # Priority (RISA-1285): a take with RISA_LEASE_PRIORITY=1 in its environment is a
-# landing's or a wave gate's check (land.sh's typecheck, prd.sh check on a prd/
+# landing's or a wave gate's check (landing/land.sh's typecheck, prd.sh check on a prd/
 # or hotfix/ branch). Its waiting mark records priority=1, and while a live one
 # waits, every other taker of the kind yields: it takes no freed slot, so the
 # landing's check takes it. Once no landing waits, the others take slots in

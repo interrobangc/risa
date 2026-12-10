@@ -1,4 +1,4 @@
-// land.sh's code-review gate (skeptic-placement): a topic wave (a prd/ branch whose row
+// landing/land.sh's code-review gate (skeptic-placement): a topic wave (a prd/ branch whose row
 // isn't standing, its diff not Markdown only) lands on a code-review go or override for
 // its tip, in place of Codex. The throwaway repo is land-fixture.mjs's; the CI gate
 // reads a green verdict on the tip from the fake gh, and Codex has said nothing.

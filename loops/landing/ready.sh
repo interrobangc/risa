@@ -18,7 +18,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/../lib.sh"
 # shellcheck source=unsynced.sh
-source "$(dirname "$0")/../unsynced.sh"
+source "$(dirname "$0")/unsynced.sh"
 
 topic=${1:-$(n=$(here_name); [[ -n $n ]] && topic_of "$n")}
 [[ -n $topic ]] || die "which PRD? (${prd_cmd} ready <topic>)"

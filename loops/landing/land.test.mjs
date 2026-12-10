@@ -11,9 +11,9 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "./land-fixture.mjs";
-import { runGroup } from "./test-temp.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { root, repo, config, git, commit, landWith, land, branch, useLandRepo } from "../land-fixture.mjs";
+import { runGroup } from "../test-temp.mjs";
 
 useLandRepo();
 
@@ -101,7 +101,7 @@ describe("land.sh on the PR path", () => {
 
   it("still needs the PR's head to be the local tip", () => {
     branch({ "docs/x.md": "d" });
-    const r = spawnSync("bash", ["loops/land.sh", "throwaway-x"], {
+    const r = spawnSync("bash", ["loops/landing/land.sh", "throwaway-x"], {
       cwd: repo,
       encoding: "utf8",
       env: {
@@ -277,7 +277,7 @@ describe("land.sh's doc budget", () => {
       BUDGET_LOG: join(root, "budget.log"),
       BUDGET: String(budget),
     };
-    const r = runGroup("bash", ["loops/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"], {
+    const r = runGroup("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"], {
       cwd: repo,
       encoding: "utf8",
       env,

@@ -1,4 +1,4 @@
-// The landing hook (land.sh restart_services): after a landing, the restart of this
+// The landing hook (landing/land.sh restart_services): after a landing, the restart of this
 // machine's services that opt in (service-landed.mjs request). The throwaway repo is
 // land-fixture.mjs's; RISA_SERVICES_CONFIG is a temp file here (the fixture's default
 // is none) and RISA_SERVICE_LANDED_NO_SPAWN=1 stubs the detached waiter, so nothing
@@ -24,7 +24,7 @@ describe("the landing hook", () => {
           .map((f) => JSON.parse(readFileSync(join(board(), f), "utf8")).text)
       : [];
   const run = (args, extra = {}) =>
-    spawnSync("bash", ["loops/land.sh", ...args], {
+    spawnSync("bash", ["loops/landing/land.sh", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {

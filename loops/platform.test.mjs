@@ -59,7 +59,7 @@ describe("file_mtime", () => {
   });
 
   it("is the only stat -f %m in the tooling", () => {
-    const sites = readdirSync(HERE)
+    const sites = readdirSync(HERE, { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".sh"))
       .flatMap((f) =>
         readFileSync(join(HERE, f), "utf8")

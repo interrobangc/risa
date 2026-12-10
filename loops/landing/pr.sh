@@ -48,7 +48,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "$0")/../lib.sh"
 # shellcheck source=unsynced.sh
-source "$(dirname "$0")/../unsynced.sh"
+source "$(dirname "$0")/unsynced.sh"
 use_node || true
 
 what="" msg="" tier="" why=""

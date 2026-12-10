@@ -1,4 +1,4 @@
-// Every refusal land.sh logs names its cause (RISA-1663): a static read of land.sh.
+// Every refusal landing/land.sh logs names its cause (RISA-1663): a static read of landing/land.sh.
 // Each die after the first top-level `trap land_log_end EXIT` follows a refuse_cause=
 // in its block (back to the previous die or the function's header); a die "$N" helper
 // with none of its own takes it at each call site. Dies before the trap (argument
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const landSh = readFileSync(join(here, "land.sh"), "utf8");
+const landSh = readFileSync(join(here, "landing/land.sh"), "utf8");
 
 const CAUSES = [
   "drift",
@@ -110,7 +110,7 @@ export function causesSet(text) {
   return out;
 }
 
-describe("land.sh's refusal causes", () => {
+describe("landing/land.sh's refusal causes", () => {
   it("every die after the EXIT trap follows a refuse_cause=", () => {
     expect(uncaused(landSh)).toEqual([]);
   });

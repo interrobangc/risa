@@ -1,4 +1,4 @@
-// land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
+// landing/land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
 // has the rest of the gate): the shared helpers are test-support/land-gate-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,7 +23,7 @@ import { spawnGroup } from "./test-temp.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 
-describe("land.sh's CI gate", () => {
+describe("landing/land.sh's CI gate", () => {
   let tip;
   const { verdict, land, on } = gateHelpers(() => tip);
 
@@ -268,7 +268,7 @@ describe("land.sh's CI gate", () => {
       let out = "";
       const child = spawnGroup(
         "bash",
-        ["loops/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
+        ["loops/landing/land.sh", "throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"],
         {
           cwd: repo,
           env: {

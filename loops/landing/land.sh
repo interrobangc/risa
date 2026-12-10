@@ -201,7 +201,7 @@
 # or merged.
 set -euo pipefail
 # shellcheck source=lib.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/../lib.sh"
 # shellcheck source=unsynced.sh
 source "$(dirname "$0")/unsynced.sh"
 use_node || true
@@ -213,7 +213,7 @@ resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_re
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
-queue_cli=$land_here/landing/land-queue-cli.ts
+queue_cli=$land_here/land-queue-cli.ts
 # queue_keep → at the landing queue's head, a merge that conflicts refuses the landing,
 # which leaves the queue; first its place is kept (landing/land-queue-cli.ts keep, RISA-2274):
 # the next land of the branch within the bound joins ahead of the entries that queued
@@ -238,10 +238,10 @@ queue_leave() {
     echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
   return 0
 }
-ci_bin="$(cd "$(dirname "$0")/.." && pwd)/ci/ci.mjs"
+ci_bin="$(cd "$(dirname "$0")/../.." && pwd)/ci/ci.mjs"
 # The skeptic records' folder, from its one source: card-section.mjs's skepticDir (RISA-3128).
 skeptic_dir=$(node --input-type=module -e 'const [, f, m] = process.argv; console.log((await import(f)).skepticDir(m))' \
-  "$land_here/card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
+  "$land_here/../card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
 while (($#)); do
   case $1 in
     -m) msg=${2:?-m "subject"}; shift 2 ;;
@@ -308,7 +308,7 @@ case $branch in
     # The user chooses only for a hotfix they started (its record's by: prd.sh hotfix;
     # none is the user's); any other's session chooses itself (RISA-1562).
     if [[ -z $path && -z $resume ]]; then
-      hotfix_by=$(node "$land_here/sessions/sessions.mjs" get "$name" by 2>/dev/null) || hotfix_by=""
+      hotfix_by=$(node "$land_here/../sessions/sessions.mjs" get "$name" by 2>/dev/null) || hotfix_by=""
       if [[ -z $hotfix_by || $hotfix_by == user ]]; then
         die "a hotfix lands through a PR or locally, and the user chooses: ask them \"PR or local?\", then pass --pr or --local"
       fi
@@ -373,7 +373,7 @@ journal=$journal_dir/${branch//\//-}.json
 journal_body=${journal%.json}.to-test.md
 # A kept place in the landing queue (queue_keep; RISA-2274), beside the journal.
 queue_keep_file=$journal_dir/${branch//\//-}.keep.json
-journal_bin="$(dirname "$0")/landing/land-journal.mjs"
+journal_bin="$(dirname "$0")/land-journal.mjs"
 # kill_seam NAME → the tests' cut-off: RISA_LAND_KILL_AT=NAME kills a throwaway
 # branch's landing here (each journal step, `quarantine`, and a local landing's `push`).
 kill_seam() {
@@ -397,7 +397,7 @@ trap land_log_end EXIT
 # a landing). retries: two or more failed attempts since the branch's last landing
 # report land-retry:<step>; rescue land-resume: a third --resume in 7 days reports.
 land_signal() {
-  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/landing/land-retry.ts" "$@" </dev/null 2>/dev/null || true
+  RISA_RUN_LOG=${RISA_RUN_LOG:-$loops/.run-log.jsonl} node "$land_here/land-retry.ts" "$@" </dev/null 2>/dev/null || true
 }
 land_signal retries "$branch"
 # read_queue_live → whether the landing queue is live (landing/land-queue-wait.ts queueLive;
@@ -405,7 +405,7 @@ land_signal retries "$branch"
 # owed (finish_from's dev-sync), and makes no other queue call.
 read_queue_live() {
   if node --input-type=module -e 'const { queueLive } = await import(process.argv[1]); process.exit(queueLive() ? 0 : 1)' \
-    "$land_here/landing/land-queue-wait.ts" 2>/dev/null; then
+    "$land_here/land-queue-wait.ts" 2>/dev/null; then
     queue_live=1
   fi
 }
@@ -437,7 +437,7 @@ plan_finish() {
     # shellcheck source=backlog-config.sh
     source "$loops_lib_dir/backlog-config.sh"
     backlog_config "$loops_lib_dir/.." || exit 2
-    cd "$main" && node "$land_here/landing/plan-finish.ts" "$topic" --repo "$main" --trunk "$drift_ref" \
+    cd "$main" && node "$land_here/plan-finish.ts" "$topic" --repo "$main" --trunk "$drift_ref" \
       --skeptic-dir "$skeptic_dir" "$@" 2>&1
   ) || rc=$?
   ((rc == 0)) || {
@@ -501,7 +501,7 @@ land_sync() {
   [[ -z $(git -C "$dir" status --porcelain) ]] || drift_refusal "$why; uncommitted changes in $dir"
   echo "$drift_ref moved ($why): land syncs $branch, and CI tests the synced tip"
   # The launcher (bin/risa) runs the sync: it finds Node 24, and --no-pin keeps this release.
-  out=$(cd "$dir" && "$(cd "$land_here/.." && pwd)/bin/risa" --no-pin sync --force 2>&1) || {
+  out=$(cd "$dir" && "$(cd "$land_here/../.." && pwd)/bin/risa" --no-pin sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
     refuse_cause=drift
     queue_keep
@@ -527,7 +527,7 @@ land_sync() {
 # refusal there would leave a cut-off landing, and a skip would miss the report.
 land_fence() {
   local rc=0 line skip
-  line=$(node "$land_here/landing/land-fence.ts" check --branch "$branch" --main "$main" 2>&1) || rc=$?
+  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main" 2>&1) || rc=$?
   ((rc)) || return 0
   if [[ -z $force || -z $byuser ]]; then
     refuse_cause=fence
@@ -546,7 +546,7 @@ land_fence() {
 land_migrations() {
   local rc=0 out dir
   dir=$(config_get paths.migrations 2>/dev/null || true)
-  out=$(node "$land_here/landing/land-migrations.ts" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
+  out=$(node "$land_here/land-migrations.ts" "$main" "$drift_ref" "$branch" ${dir:+"$dir"} 2>&1) || rc=$?
   ((rc)) || return 0
   refuse_cause=precondition
   die "${out:-the migration check (landing/land-migrations.ts) failed (exit $rc)}"
@@ -740,7 +740,7 @@ if [[ -z $resume ]]; then
     for id in $skeptics; do args+=(--id "$id"); done
     local rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
-    out=$(node "$(dirname "$0")/landing/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
+    out=$(node "$(dirname "$0")/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
     # A no-go is exit 1; exit 2 or more is a crash, never read as a refusal (RISA-2804).
     if ((rc < 2)); then skeptic_pass "$err"; else err=$(skeptic_stderr "$err"); fi
     ((rc < 2)) || {
@@ -798,7 +798,7 @@ if [[ -z $resume ]]; then
         "$hotfix_prefix"*) back="${prd_cmd} hotfix $topic" ;;
         *)
           back="${prd_cmd} start $topic"
-          read -r tail_kind _ < <(node "$(dirname "$0")/landing/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
+          read -r tail_kind _ < <(node "$(dirname "$0")/landed.mjs" tail "$main" "$branch" "$trunk" "$topic" 2>/dev/null) || tail_kind=""
           ;;
       esac
       case $tail_kind in
@@ -884,7 +884,7 @@ if [[ -z $resume ]]; then
       files=$({ git -C "$main" merge-tree --write-tree --no-messages --name-only "$ref" "$branch" 2>/dev/null || true; } |
         tail -n +2 | { grep . || true; } | paste -sd , - | sed 's/,/, /g')
       if [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]]; then
-        round=$(node "$land_here/landing/land-skeptic.ts" round --dir "$skeptic_dir" --topic "$topic" \
+        round=$(node "$land_here/land-skeptic.ts" round --dir "$skeptic_dir" --topic "$topic" \
           --tip "$(git -C "$main" rev-parse "$branch")" --repo "$main" 2>/dev/null) || round=""
         [[ -z $round ]] ||
           review="; a merge that resolves a conflict carries no code review, so the synced tip needs $topic's round $round (\`${prd_cmd} prompt skeptic code --topic $topic --tip <the synced tip> --round $round --evidence <diff file>\`, then record the verdict) before it lands"
@@ -916,7 +916,7 @@ if [[ -z $resume ]]; then
     [[ -z $byuser ]] && code_gated && [[ $code_row != unread ]] || return 0
     tip=$(git -C "$main" rev-parse "$branch")
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
-    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+    out=$(node "$land_here/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
       --trunk "$drift_ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
     ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
     skeptic_pass "$err"
@@ -926,7 +926,7 @@ if [[ -z $resume ]]; then
       GIT_COMMITTER_EMAIL=risa@localhost git -C "$main" commit-tree "${tree%%$'\n'*}" -p "$tip" -p "$ref" \
       -m "land: trial merge of $ref" 2>/dev/null) || return 0
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
-    out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
+    out=$(node "$land_here/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$trial" \
       --trunk "$ref" --repo "$main" --docs "$docs_re" 2> "$err") || rc=$?
     ((rc < 2)) || { entry_carry_unread "$rc" "$out" "$err"; return 0; }
     skeptic_pass "$err"
@@ -952,7 +952,7 @@ if [[ -z $resume ]]; then
   # that. A branch with neither passes untouched. --force keeps them; --force
   # --by-user skips them, and the report says so.
   cross_rc=0
-  cross_line=$(node "$(dirname "$0")/landing/cross-gate.ts" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
+  cross_line=$(node "$(dirname "$0")/cross-gate.ts" check --branch "$branch" --main "$main" 2>&1) || cross_rc=$?
   if ((cross_rc)); then
     [[ -n $force && -n $byuser ]] || {
       refuse_cause=ci
@@ -1198,7 +1198,7 @@ tooling_gate() {
   }
   changed_files=$(grep -vE "$docs_re" <<< "$changed_files" | grep -vxF "$context_map" || true)
   [[ -n $changed_files ]] || return 0
-  plan=$(node "$land_here/check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
+  plan=$(node "$land_here/../check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
     refuse_cause=ci
     die "check-plan.mjs couldn't read $branch's changed files for its tooling tests: nothing landed"
   }
@@ -1242,7 +1242,7 @@ tooling_gate() {
   fi
   echo "tier none, and $branch changes tooling: running its tooling tests (\`$cmd\`) on ${tip:0:7} at the landing queue's head"
   log=$(mktemp "${TMPDIR:-/tmp}/risa-land-tooling.XXXXXX")
-  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/lease.sh" run check --label "tooling tests of $branch" -- \
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$land_here/../lease.sh" run check --label "tooling tests of $branch" -- \
     bash -c 'cd "$1" && eval "$2"' tooling-tests "$dir" "$cmd") > "$log" 2>&1 &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$log"; exit 143' TERM INT
@@ -1301,7 +1301,7 @@ typecheck_merge() {
   local here pid rc=0 what=typecheck
   [[ -z ${2:-} ]] || what="typecheck and lint"
   here=$(cd "$(dirname "$0")" && pwd)
-  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/lease.sh" run check --label "unsynced $what of $branch" -- \
+  (cd "$main" && RISA_LEASE_PRIORITY=1 exec "$here/../lease.sh" run check --label "unsynced $what of $branch" -- \
     "$here/unsynced.sh" typecheck "$dir" "$(git -C "$main" rev-parse "$branch")" "$1" ${2:+"$2"}) &
   pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT
@@ -1471,7 +1471,7 @@ file_flakes() {
 # file), as file_flakes's retry is.
 report_bullet() {
   if [[ -n $to_test_name ]]; then
-    (cd "$main" && node "$land_here/landing/landings.ts" append "$to_test_name" --text "$1") ||
+    (cd "$main" && node "$land_here/landings.ts" append "$to_test_name" --text "$1") ||
       echo "couldn't add a line to the landing report $to_test_name" >&2
   elif [[ -n $to_test_file ]]; then echo "$1" >> "$to_test_file"; fi
 }
@@ -1495,7 +1495,7 @@ file_splits() {
         # shellcheck source=backlog-config.sh
         source "$loops_lib_dir/backlog-config.sh" &&
         backlog_config "$loops_lib_dir/.." &&
-        node "$land_here/line-limit.mjs" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
+        node "$land_here/../line-limit.mjs" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
           --topic "$topic" --backlog "$loops_lib_dir/../backlog/backlog.mjs"
     ) || rc=$?
     ((rc == 0)) && return 0
@@ -1652,7 +1652,7 @@ push_local_landing() {
   echo "$local_only" >&2
   [[ -n $queue_id ]] || return 0
   machine=$(node --input-type=module -e 'const { thisMachine } = await import(process.argv[1]); console.log(thisMachine())' \
-    "$land_here/store/live-backend.mjs" 2> /dev/null) || machine=""
+    "$land_here/../store/live-backend.mjs" 2> /dev/null) || machine=""
   [[ -n $machine ]] || machine=$(hostname -s 2> /dev/null || echo "?")
   node "$queue_cli" note "$branch landed on $machine in the local $trunk only: the local $trunk holds a merge origin has not got (origin refused its push twice); the next push of $trunk publishes it" ||
     echo "warning: couldn't tell the coordinator that the merge is local only (ignored)" >&2
@@ -1799,7 +1799,7 @@ place_to_test() {
   if [[ -z $to_test_file ]]; then
     with_sha="${journal_body%.md}.landed.md"
     if sed "s/@@LANDED_AS@@/$commit/" "$journal_body" > "$with_sha" &&
-      to_test_name=$( (cd "$main" && node "$land_here/landing/landings.ts" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
+      to_test_name=$( (cd "$main" && node "$land_here/landings.ts" write --name "$to_test_stem" --from "$with_sha") 2> "$with_sha.err"); then
       rm -f "$with_sha" "$with_sha.err"
       journal_note "toTestName=$to_test_name"
       kill_seam to-test-written
@@ -1851,7 +1851,7 @@ post_landed() {
 }
 # post_notice TEXT → TEXT on the notice board for six hours, from the landing's session.
 post_notice() {
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/notice.mjs" notice \
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../notice.mjs" notice \
     --session "$(landing_session)" --topic "$topic" --for 360 "$1" >/dev/null 2>&1
 }
 # install_main → main_install (lib.sh) after a landing; when it couldn't install,
@@ -1876,7 +1876,7 @@ restart_services() {
   elif ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/service-landed.mjs" request \
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../service-landed.mjs" request \
     --main "$main" --sha "$sha" ${off:+--skip "the main checkout $off"} 2>&1 ||
     echo "warning: couldn't ask for the services' restart (ignored)" >&2
   return 0
@@ -1890,7 +1890,7 @@ skeptic_report() {
     refuse_cause=tip-moved
     die "$branch's tip moved after the skeptic's check: nothing landed"
   }
-  declines=$(node "$(dirname "$0")/landing/land-skeptic.ts" declines --dir "$skeptic_dir" --topic "$topic" 2>/dev/null) || declines=""
+  declines=$(node "$(dirname "$0")/land-skeptic.ts" declines --dir "$skeptic_dir" --topic "$topic" 2>/dev/null) || declines=""
   [[ -z $declines ]] || verdict_lines+=$(sed 's/^/- /' <<< "$declines")$'\n'
   if [[ -n $verdict_lines ]]; then
     echo "The skeptic's verdicts, for the landing and run-through reports:"
@@ -1912,7 +1912,7 @@ code_gate() {
   local tip out rc=0 unread=""
   tip=$(git -C "$main" rev-parse "$branch")
   [[ $code_row != unread ]] || unread="the PRD row couldn't be read ($code_row_why)"
-  out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
+  out=$(node "$land_here/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$topic" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
     [[ -z $unread ]] || out+="; $unread"
@@ -1945,7 +1945,7 @@ code_topic() {
 mark_landed() {
   local t
   for t in "$topic" $([[ $(code_topic) == "$topic" ]] || code_topic); do
-    node "$(dirname "$0")/landing/land-skeptic.ts" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
+    node "$(dirname "$0")/land-skeptic.ts" landed --dir "$skeptic_dir" --topic "$t" 2>/dev/null ||
       echo "warning: couldn't mark the landing in the skeptic store (ignored)" >&2
   done
 }
@@ -1973,7 +1973,7 @@ drop_quarantine() {
     echo "warning: $list has uncommitted edits in $main: its lines for $closing stay (remove them by hand)" >&2
     return 0
   fi
-  removed=$(node "$(dirname "$0")/landing/land-quarantine.ts" "$main/$list" "$closing") || {
+  removed=$(node "$(dirname "$0")/land-quarantine.ts" "$main/$list" "$closing") || {
     echo "warning: couldn't read $list for the lines of $closing (ignored)" >&2
     return 0
   }
@@ -1998,7 +1998,7 @@ quarantine_owed() {
   list=$(config_get paths.quarantine 2>/dev/null || true)
   [[ -n $list && -n $closing && -e $main/$list ]] || return 1
   tmp=$(mktemp "${TMPDIR:-/tmp}/risa-land-quarantine.XXXXXX")
-  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/landing/land-quarantine.ts" "$tmp" "$closing" 2>/dev/null) || out=""
+  cp "$main/$list" "$tmp" && out=$(node "$(dirname "$0")/land-quarantine.ts" "$tmp" "$closing" 2>/dev/null) || out=""
   rm -f "$tmp"
   [[ -n $out ]]
 }
@@ -2062,12 +2062,12 @@ mark_topic_done() {
   [[ $branch == "$prd_prefix"* ]] || return 0
   local plan left rows flags items
   plan=$(plan_text plan "${tip:-$branch}") || return 0
-  left=$(node "$(dirname "$0")/landing/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
+  left=$(node "$(dirname "$0")/landed.mjs" slices-left /dev/stdin <<< "$plan") || return 0
   [[ -z $left ]] || return 0
   rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) || return 0
-  flags=$(node "$(dirname "$0")/landing/landed.mjs" done-flags "$topic" <<< "$rows") || return 0
+  flags=$(node "$(dirname "$0")/landed.mjs" done-flags "$topic" <<< "$rows") || return 0
   if ! items=$(cd "$main" && backlog_run list --all --prd "$topic" --json 2>/dev/null |
-    node "$(dirname "$0")/landing/landed.mjs" items-left 2>/dev/null); then
+    node "$(dirname "$0")/landed.mjs" items-left 2>/dev/null); then
     echo "Not marking $topic done: no slice is left, but ${items:-its items (unreadable)} aren't landed"
     return 0
   fi
@@ -2289,7 +2289,7 @@ if [[ -z $number ]]; then
   pr_args=(-m "$msg")
   [[ -z $tier ]] || pr_args+=(--tier "$tier")
   [[ -z $why ]] || pr_args+=(--why "$why")
-  if bash "$land_here/landing/pr.sh" "$branch" "${pr_args[@]}"; then
+  if bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
     number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
   else
     echo "pr.sh couldn't open the PR (above)" >&2
@@ -2305,7 +2305,7 @@ pr_read_head() {
   local tries=0
   while :; do
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
-    v=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
+    v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
     head=$(field headSha) state=$(field state) url=$(field url)
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
     tries=$((tries + 1))
@@ -2341,7 +2341,7 @@ pr_ready() {
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
-  line=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   # A clean verdict that only land's own sync staled (RISA-2245): ask Codex again and
   # wait here, the queue's place held, rather than refuse and rejoin at the back.
   if [[ $state == stale && -n ${sync_reread:-} && ${verdict_before:-} == clean && -z $noreview &&
@@ -2382,7 +2382,7 @@ pr_ready() {
 # A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
 credits_gate() {
   local out rc=0 noted
-  out=$(node "$land_here/landing/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
+  out=$(node "$land_here/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
     --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
   if ((rc == 0)); then
     noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
@@ -2409,12 +2409,12 @@ credits_gate() {
 rereview_synced() {
   local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why
   echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
-  bash "$land_here/landing/review.sh" "$branch" --again --wait "$wait" || rc=$?
+  bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
   pr_read_head 1 "gh couldn't read PR #$number after Codex's review"
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
     die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's synced tip ${tip:0:7}: nothing landed; find out why, then land again"
-  line=$(node "$(dirname "$0")/landing/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
+  line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
   case $rc in
     1) why="Codex found findings on it" ;;

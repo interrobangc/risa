@@ -67,7 +67,7 @@ const KEPT = new Set([PREFERENCES, PLANNER, FIXES_RULES]);
 const NEVER_LINE =
   /\*\*Default on silence:\*\*.*Never \(`--waits`\):\s*.+?\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/m;
 
-/** The lines a project's .gitignore needs: the loops' worktrees, land's reports (land.sh). */
+/** The lines a project's .gitignore needs: the loops' worktrees, land's reports (landing/land.sh). */
 export const IGNORED = [".loops/", "to-test/"];
 
 /** A refusal: one line, exit 2, nothing changed. */

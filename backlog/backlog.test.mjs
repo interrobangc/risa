@@ -1179,7 +1179,7 @@ describe("filing into a topic", () => {
 });
 
 // RISA-1744: a hotfix that fixed another topic's in-progress item (owner prd/fixes-tooling) left
-// it in-progress with no commit: nothing that lands a hotfix set them. hotfix-landed (land.sh
+// it in-progress with no commit: nothing that lands a hotfix set them. hotfix-landed (landing/land.sh
 // runs it after a hotfix/ merge) gives each in-progress item the hotfix's commits name its commit.
 describe("backlog CLI: hotfix-landed", () => {
   let r6, m6, cfg, trunk;

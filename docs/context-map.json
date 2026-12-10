@@ -176,8 +176,8 @@
     },
     {
       "name": "landing",
-      "purpose": "Landing a branch and shipping a release: land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
-      "modules": ["loops/land.sh", "loops/unsynced.sh", "release/"]
+      "purpose": "Landing a branch and shipping a release: landing/land.sh and its gates, the landing queue and journal, PRs and Codex review, ships, pins, releases and installs.",
+      "modules": ["release/"]
     },
     {
       "name": "prompts",

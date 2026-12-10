@@ -2,7 +2,7 @@
 // JavaScript, so a script Node starts under node_modules reaches it (the skeptic's brief);
 // card.ts, which owns the card, re-exports it. It is also the one source of the skeptic
 // records' folder rule (skepticDir, RISA-3128): plain JavaScript with no heavy imports, so the
-// route lookup, the arms, skeptics.mjs and land.sh (a one-line node call) all read it.
+// route lookup, the arms, skeptics.mjs and landing/land.sh (a one-line node call) all read it.
 import { join } from "node:path";
 
 /** The variable that names the skeptic records' folder, and its folder under `.loops` when unset. */

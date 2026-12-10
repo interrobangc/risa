@@ -1,4 +1,4 @@
-// land.sh's --force and --no-review (land.test.mjs has the rest; land-resume has --resume):
+// landing/land.sh's --force and --no-review (land.test.mjs has the rest; land-resume has --resume):
 // the throwaway repo is land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from ".
 
 useLandRepo();
 
-describe("land.sh's --force and --no-review", () => {
+describe("landing/land.sh's --force and --no-review", () => {
   const store = () => join(root, "skeptic");
   let tip;
   const record = (over = {}) =>
@@ -192,7 +192,7 @@ describe("land.sh's --force and --no-review", () => {
         const hotLand = () =>
           spawnSync(
             "bash",
-            ["loops/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
+            ["loops/landing/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
             {
               cwd: repo,
               encoding: "utf8",
