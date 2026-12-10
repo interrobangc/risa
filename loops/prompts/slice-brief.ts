@@ -240,7 +240,7 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
   let at = status.at + 1;
   while (at < end && !/commit ids per slice/i.test(lines[at])) at++;
   if (at >= end) return [];
-  const known = (ids ??= backlogIds());
+  const known = ids ?? backlogIds();
   const idsOf = (text: string) => idsIn(text, known);
   // The entry's slice, or its range ("1–3 RISA-n"): every slice in it takes its ids.
   const sliceOf = (text: string) => {
