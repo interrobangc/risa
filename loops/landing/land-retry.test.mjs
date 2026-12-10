@@ -193,7 +193,7 @@ const FINISH_LOOPS = {
     "check-plan.mjs",
     "codex-review.mjs",
     "dispatch/load-gate.mjs",
-    "run-log.mjs",
+    "landing/run-log.mjs",
     "host.mjs",
     "machine.mjs",
     "config.mjs",

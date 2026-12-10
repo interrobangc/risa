@@ -102,7 +102,7 @@ async function launch(argv: string[]): Promise<void> {
   let warning = "";
   if (!noPin)
     try {
-      const { pinTarget } = await import("../pin.mjs");
+      const { pinTarget } = await import("../landing/pin.mjs");
       const t = pinTarget({ toolRoot: root, command: word });
       if (t.kind === "run")
         pin = { kind: "run", root: t.root, executable: executable(join(t.root, "bin", "risa")) };

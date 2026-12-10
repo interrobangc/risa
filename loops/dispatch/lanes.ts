@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.mjs";
 import { accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
 import { CONFIG_DIR_VAR, accountKey } from "../host.mjs";
-import { runningRelease } from "../pin.mjs";
+import { runningRelease } from "../landing/pin.mjs";
 import { isLive, processOf, readRecords, writeRecord } from "../sessions/sessions.mjs";
 import { mergeReadings, readReadings, readUsage, staleMsOf } from "../usage.mjs";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";

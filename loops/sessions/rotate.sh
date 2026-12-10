@@ -44,7 +44,7 @@
 # close says the replan is dropped. A failed rm leaves the session running.
 #
 # Every run, once it knows the topic (with --self, the session), appends one
-# rotate event to the run log (run-log.mjs): topic, name, outcome (opened, once
+# rotate event to the run log (landing/run-log.mjs): topic, name, outcome (opened, once
 # the hand-off is confirmed: the opener's tab or printed command, and with --self
 # the hand-off seen to start; failed, with its line, when the opener fails or
 # --self's wait sees no start (RISA-1168); closed; replan; refused, with its
@@ -103,7 +103,7 @@ bin=$(cd "$(dirname "$0")/.." && pwd)
 source "$bin/stack-lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-# rotate_log OUTCOME [LINE] → the run's one rotate event (run-log.mjs), once the topic or the
+# rotate_log OUTCOME [LINE] → the run's one rotate event (landing/run-log.mjs), once the topic or the
 # session is known (log_name set); never fails.
 log_name="" log_topic=""
 rotate_log() {

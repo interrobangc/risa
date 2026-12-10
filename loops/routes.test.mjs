@@ -435,7 +435,7 @@ describe("bin/risa's start (RISA-2585)", () => {
 
   it("fails open on a broken pin check, saying so in one line", () => {
     const f = startFixture();
-    writeFileSync(join(f.repo, "loops/pin.mjs"), 'throw new Error("the pin broke");\n');
+    writeFileSync(join(f.repo, "loops/landing/pin.mjs"), 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
     const r = f.risa("report", "a");
     expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a"]);

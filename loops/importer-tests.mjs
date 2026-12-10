@@ -39,7 +39,7 @@
 // Fixture copies (RISA-3085): a test whose fixture copies modules at runtime imports them
 // too. A copyBacklog call counts as importing backlog/backlog.mjs, and a copyBacklog or
 // copyLoops call as importing each repo path its arguments name literally (the roots:
-// "loops/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
+// "loops/landing/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
@@ -63,7 +63,7 @@ const SPECIFIER = /(?:\bfrom|\bimport)\s*\(?\s*["']([^"'\n]+)["']/g;
 const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
 /** A fixture copy's call: copyBacklog or copyLoops, its arguments after. */
 const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
-/** A string literal naming a repo path to a module: "loops/pin.mjs". */
+/** A string literal naming a repo path to a module: "loops/landing/pin.mjs". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
 
 /** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */

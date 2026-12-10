@@ -87,7 +87,7 @@ import {
   topicKinds,
 } from "./cost/cost-items.ts";
 import { churnByTopic } from "./cost/cost-churn.ts";
-import { runLogPath } from "./run-log.mjs";
+import { runLogPath } from "./landing/run-log.mjs";
 import { laneHours } from "./cost/lane-hours.ts";
 import { claudeProjects, projectFolder } from "./host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.mjs";

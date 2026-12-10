@@ -141,7 +141,7 @@ describe("the entry", () => {
   it("takes a leading --no-pin: no pin followed, the flag out of the plan", () => {
     const home = testTempDir("risa-launch-home-");
     const release = join(home, ".risa", "releases", "v0.2.0");
-    copyLoops(release, { roots: ["loops/commands/launch.ts", "loops/pin.mjs"], shell: false });
+    copyLoops(release, { roots: ["loops/commands/launch.ts", "loops/landing/pin.mjs"], shell: false });
     const project = testTempDir("risa-launch-project-");
     mkdirSync(join(project, ".git"));
     const raw = { ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), risaVersion: "0.1.0" };

@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../is-main.mjs";
-import { topicOfBranch } from "../run-log.mjs";
+import { topicOfBranch } from "./run-log.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

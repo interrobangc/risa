@@ -10,7 +10,7 @@ import * as landSeam from "./lander-land.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readWave, writeWave } from "./lander-store.ts";
 import { PRD_SH, doJob, stepWave } from "./lander.ts";
-import { appendEvent } from "../run-log.mjs";
+import { appendEvent } from "../landing/run-log.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");

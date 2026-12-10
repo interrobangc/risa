@@ -9,13 +9,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { loadConfig } from "../config.mjs";
 import { pinTarget } from "./pin.mjs";
-import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { removeTemp, tempDir } from "../test-temp.mjs";
 
-const HERE = fileURLToPath(new URL("..", import.meta.url));
+const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const MISSING = "risa: this project pins v0.1.0 (risaVersion) but it isn't installed: risa install 0.1.0";
 
 let root = "";

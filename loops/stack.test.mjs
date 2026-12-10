@@ -138,7 +138,7 @@ echo "$?" > "$STUB_STATE/code"
     roots: [
       "slice-fields.mjs",
       "config.mjs",
-      "run-log.mjs",
+      "landing/run-log.mjs",
       "is-main.mjs",
       "sessions/sessions.mjs",
       "host.mjs",

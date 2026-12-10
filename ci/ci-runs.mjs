@@ -19,7 +19,7 @@ import {
 } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
-import { topicOfBranch } from "../loops/run-log.mjs";
+import { topicOfBranch } from "../loops/landing/run-log.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io

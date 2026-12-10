@@ -71,7 +71,7 @@ import { workAlive } from "./dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "./asks-import.mjs";
 import { binLink, machineRepos, releasesDir } from "./landing/link-check.mjs";
 import { loadMachineConfig } from "./machine.mjs";
-import { pinIn } from "./pin.mjs";
+import { pinIn } from "./landing/pin.mjs";
 import { jobToolOf, where } from "./dispatch/autostart.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

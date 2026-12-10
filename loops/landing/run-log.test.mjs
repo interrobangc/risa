@@ -14,9 +14,9 @@ import {
   rotateOutcomes,
   topicOfBranch,
 } from "./run-log.mjs";
-import "./config-fixture.mjs";
-import { copyLoops } from "./test-loops-files.mjs";
-import { tempDir } from "./test-temp.mjs";
+import "../config-fixture.mjs";
+import { copyLoops } from "../test-loops-files.mjs";
+import { tempDir } from "../test-temp.mjs";
 
 let root;
 const lines = (file) =>
@@ -92,7 +92,7 @@ describe("run_log in lib.sh", () => {
   beforeEach(() => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
-    copyLoops(repo, { roots: ["loops/config.mjs", "loops/run-log.mjs"], extra: ["lib.sh"] });
+    copyLoops(repo, { roots: ["loops/config.mjs", "loops/landing/run-log.mjs"], extra: ["lib.sh"] });
     execFileSync("git", ["init", "-q", repo]);
   });
   const sh = (script, env = {}) =>
@@ -136,7 +136,7 @@ describe("run_log in lib.sh", () => {
     r = sh(`run_log land-end exit:=0; echo after`, bad);
     expect(r.status).toBe(0);
     // No writer at all (a script copied without it): still silent, still going.
-    rmSync(join(repo, "loops/run-log.mjs"));
+    rmSync(join(repo, "loops/landing/run-log.mjs"));
     r = sh(`run_log land-end exit:=0; exit 3`);
     expect(r.status).toBe(3);
     expect(r.stdout + r.stderr).toBe("");
