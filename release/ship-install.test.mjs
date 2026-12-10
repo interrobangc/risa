@@ -1,4 +1,4 @@
-// The smoke hook's install step (release/ship.mjs, RISA-1347): smoke runs the new
+// The smoke hook's install step (release/ship.ts, RISA-1347): smoke runs the new
 // release's own loops/landing/install.mjs on its worktree, so the optional peers it needs come
 // with it. The tags come from a throwaway clone of this checkout's HEAD; v9.9.7's
 // landing/install.mjs logs each run to INSTALL_LOG, so the test sees the new release's install
@@ -14,9 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
-import { installDir } from "./ship.mjs";
+import { installDir } from "./ship.ts";
 
-const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 /** A release whose install logs its runs. */
 const LOGGED = "9.9.7";

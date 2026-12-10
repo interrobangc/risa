@@ -1,4 +1,4 @@
-// Risa's smoke and notify hooks (release/ship.mjs). The tags come from a throwaway
+// Risa's smoke and notify hooks (release/ship.ts). The tags come from a throwaway
 // clone of this checkout's HEAD, tagged there, so an install's bin/risa is this
 // checkout's code at that commit; the shipping repo the hooks run in is a sample
 // project (makeRepo) holding those tags, so smoke's backlog list reads the sample's
@@ -26,9 +26,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { parseQueue, storeFileFor } from "../loops/messages.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
-import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.mjs";
+import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";
 
-const SCRIPT = fileURLToPath(new URL("./ship.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const VERSION = "9.9.9";
 const BROKEN = "9.9.8";

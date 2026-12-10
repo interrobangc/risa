@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { Refusal, STAMPED, firstReleasesAbove, requireFirstReleases, stampFirstReleases } from "./ship.mjs";
+import { Refusal, STAMPED, firstReleasesAbove, requireFirstReleases, stampFirstReleases } from "./ship.ts";
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 const CONSTANT = /^export const FIRST_[A-Z0-9_]+_RELEASE = "([^"]*)";$/gm;
