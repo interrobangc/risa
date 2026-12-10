@@ -235,7 +235,7 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 
 ## Layout
 
-- `loops/`: the orchestration: `prd.sh` (the setup and hand-off for every command but the front ones, below), the
+- `loops/`: the orchestration: `cli.ts` (the front door, below), the
   sessions, worktrees, leases, landing and the dispatcher; `loops/docs/` holds the
   generic role docs, which a project's own additions extend
 - `backlog/`: the backlog and the PRD registry (`backlog.mjs`)
@@ -243,8 +243,7 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. It looks the command up in the route table
   (`loops/routes.ts`): a front command (`risa backlog …`, among others) starts its
-  file directly; any other `risa …` goes to `loops/prd.sh`, whose first lines hand it
-  to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
+  file directly; any other `risa …` goes to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, or a `ts` command's function in
   `loops/commands.ts`, its glue `loops/arms.ts` and `loops/arms-checkout.ts` over
   `loops/arms-base.ts`, plan, inbox and hotfix in `loops/sessions/start-arms.ts` and

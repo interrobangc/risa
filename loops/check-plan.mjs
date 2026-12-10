@@ -677,15 +677,14 @@ export function helperRuns(helper, script) {
 }
 
 /**
- * The scripts a test starts a command by (RISA-1940): the front door, bin/risa that runs
- * it, and loops/prd.sh while it exists.
+ * The scripts a test starts a command by (RISA-1940): the front door and bin/risa that runs it.
  */
-export const FRONT_DOOR = ["loops/cli.ts", "bin/risa", "loops/prd.sh"];
+export const FRONT_DOOR = ["loops/cli.ts", "bin/risa"];
 
 /**
  * Whether TEST starts a command by the front door (FRONT_DOOR, RISA-1940): it runs one of
  * its scripts (runsScript), as a spawn of the running Node or `node` on `join(LOOPS,
- * "cli.ts")`, a URL to `./cli.ts`, bin/risa or a stand-in for it, or prd.sh.
+ * "cli.ts")`, a URL to `./cli.ts` or bin/risa or a stand-in for it.
  * @param {{ file: string, text: string }} test
  */
 export const startsCommand = (test) => FRONT_DOOR.some((script) => runsScript(test, script));
@@ -776,7 +775,7 @@ export function readsScript(test, script) {
  * runner call or a fixture list (runsScript). A script with no extension (`bin/risa`)
  * is also run by its path built from its parts, `join(ROOT, "bin", "risa")`, and by a
  * stand-in for it, `join(bin, "risa")`, in a text that runs the front door (loops/cli.ts)
- * or prd.sh, as the stand-in hands its commands on as bin/risa does (RISA-1404, RISA-1940).
+ * as the stand-in hands its commands on as bin/risa does (RISA-1404, RISA-1940).
  * A helper's text doesn't run a script it writes a stub over (`writeFileSync(scripts("prd.sh"), …)`).
  * @param {string} text
  * @param {string} script
@@ -801,8 +800,7 @@ function textRuns(text, script, helper = false) {
       escapeRe(base),
       (t, start) => pathArgument(t, start) && new RegExp(`${parts}$`).test(t.slice(0, start)),
     ) ||
-    (literalRuns(text, escapeRe(base), pathPart) &&
-      (textRuns(text, FRONT_DOOR[0], helper) || textRuns(text, FRONT_DOOR[2] ?? "", helper)))
+    (literalRuns(text, escapeRe(base), pathPart) && textRuns(text, FRONT_DOOR[0], helper))
   );
 }
 
