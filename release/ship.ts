@@ -806,7 +806,7 @@ const abortMerge = (dir: string, merged: { err: string }) => {
  * (the main checkout CWD's own config, never RISA_CONFIG's), or RISA_LAND_QUEUE_FILE set.
  * OVER (the tests) replaces any field.
  */
-export function shipQueue(cwd: string, over: Record<string, any> & { log?: (line: string) => void } = {}) {
+export function shipQueue(cwd: string, over: { log?: (line: string) => void; [k: string]: unknown } = {}) {
   const env = over.env ?? process.env;
   let config: Record<string, any> | null = null;
   try {
@@ -892,7 +892,8 @@ function startHold(id: number, q: ReturnType<typeof shipQueue>) {
   return child;
 }
 
-const sleepMs = (ms: number) => new Promise((r) => (setTimeout(r, ms) as unknown as NodeJS.Timeout).unref());
+const sleepMs = (ms: number) =>
+  new Promise((r) => (setTimeout(r, ms) as unknown as { unref(): void }).unref());
 
 /** Whether CHILD has not ended (as far as this process has heard). */
 const running = (child: ChildProcess | null) =>
