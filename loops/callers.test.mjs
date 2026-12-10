@@ -2,11 +2,11 @@
 // fails here while code still calls it. It scans loops/, release/, backlog/, bin/ and
 // ci/ code (.mjs, .ts, .sh and bin/risa; test files, test fixtures and the sample and
 // fixture projects skipped) for
-//   (a) prd.sh called with a literal first word: a spawn's argument array after the
-//       prd.sh path (inline `join(…, "prd.sh")`, or a constant bound to one in the same
-//       module), a template line `${…"prd.sh"…} word`, or a shell line `prd.sh word`;
-//       it fails when the route table has no route for the word or routes it `front`
-//       (bin/risa starts those itself, and prd.sh refuses them);
+//   (a) the front door (cli.ts) called with a literal first word: a spawn's argument array
+//       after the front door's path (inline `join(…, "cli.ts")`, or a constant bound to one
+//       in the same module), a template line `${…"cli.ts"…} word`, or a shell line
+//       `cli.ts word`; it fails when the route table has no route for the word or routes it
+//       `front` (bin/risa starts those itself, and the front door refuses them);
 //   (b) a literal file joined to a launcher folder (`join(HERE|BIN|bin|launchBin(…)|
 //       dirname(wrapper), "x")`, or a shell `"$bin/x"`/`"$HERE/x"`), failing when the file
 //       is missing.
@@ -92,8 +92,8 @@ function exprFolder(file, text, expr, offset) {
 /** The string literals of `, "a", "b"`. @param {string} s */
 const literals = (s) => [...s.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 
-/** A prd.sh path expression: `join(…, "prd.sh")`, with one level of nested calls. */
-const PRD_JOIN = String.raw`join\((?:[^()]|\([^()]*\))*?"(?:loops\/)?prd\.sh"\)`;
+/** A front door path expression: `join(…, "cli.ts")`, with one level of nested calls. */
+const FRONT_JOIN = String.raw`join\((?:[^()]|\([^()]*\))*?"(?:loops\/)?cli\.ts"\)`;
 const WORD = String.raw`([a-z][\w-]*)`;
 
 /**
@@ -111,7 +111,7 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
   /** @type {Set<string>} */
   const words = new Set();
   if (shell) {
-    for (const m of text.matchAll(new RegExp(String.raw`\/prd\.sh["']?\)?[ \t]+${WORD}`, "g")))
+    for (const m of text.matchAll(new RegExp(String.raw`\/cli\.ts["']?\)?[ \t]+${WORD}`, "g")))
       words.add(m[1]);
     for (const m of text.matchAll(/"\$\{?(bin|HERE)\}?\/([^"$`\s]+)"/g)) {
       const base = shellFolder(file, text, m[1]);
@@ -121,12 +121,12 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
     }
   } else {
     const consts = [
-      ...text.matchAll(new RegExp(String.raw`\b(?:const|let)\s+(\w+)\s*=\s*${PRD_JOIN}`, "g")),
+      ...text.matchAll(new RegExp(String.raw`\b(?:const|let)\s+(\w+)\s*=\s*${FRONT_JOIN}`, "g")),
     ].map((m) => m[1]);
-    const paths = [PRD_JOIN, ...consts.map((c) => String.raw`\b${c}\b`)].join("|");
+    const paths = [FRONT_JOIN, ...consts.map((c) => String.raw`\b${c}\b`)].join("|");
     const call = new RegExp(String.raw`(?:${paths})\s*,\s*\[?\s*"${WORD}"`, "g");
     for (const m of text.matchAll(call)) words.add(m[1]);
-    const line = new RegExp(String.raw`"(?:loops\/)?prd\.sh"\)+\}[ \t]+${WORD}`, "g");
+    const line = new RegExp(String.raw`"(?:loops\/)?cli\.ts"\)+\}[ \t]+${WORD}`, "g");
     for (const m of text.matchAll(line)) words.add(m[1]);
     const folder = String.raw`(HERE|BIN|bin|launchBin\([^()]*\)|dirname\(wrapper\))`;
     const joins = new RegExp(String.raw`join\(${folder}((?:\s*,\s*"[^"$]+")+)\s*\)`, "g");
@@ -141,9 +141,9 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
   }
   for (const w of words) {
     const r = findRoute(w);
-    if (!r) out.push(`${file}: calls prd.sh ${w}, which has no route`);
+    if (!r) out.push(`${file}: calls the front door ${w}, which has no route`);
     else if (r.kind === "front")
-      out.push(`${file}: calls prd.sh ${w}, a front command prd.sh refuses (run bin/risa ${w})`);
+      out.push(`${file}: calls the front door ${w}, a front command it refuses (run bin/risa ${w})`);
   }
   return [...new Set(out)];
 }
@@ -165,32 +165,31 @@ const shellFolder = (file, text, name) => {
 describe("the caller check", () => {
   it("finds no caller of a missing file or a refused command in the repo", () => {
     const files = codeFiles();
-    expect(files).toContain("loops/prd.sh");
     const problems = files.flatMap((f) => scanFile(f, readFileSync(join(ROOT, f), "utf8")));
     expect(problems).toEqual([]);
   });
 
-  it("fails the lander's call of prd.sh job, as it stood before f8f3fa70", () => {
+  it("fails a front door call of a front command (the lander's job call before f8f3fa70)", () => {
     const text = [
       "const HERE = dirname(fileURLToPath(import.meta.url));",
-      'const PRD_SH = join(HERE, "..", "prd.sh");',
+      'const FRONT = join(HERE, "..", "cli.ts");',
       'export const BIN = join(HERE, "..", "..", "bin");',
-      'const r = spawnSync(PRD_SH, ["job", "agent", "--label", a.label, "--model", a.model, "--", a.prompt], {',
+      'const r = spawnSync(process.execPath, [FRONT, "job", "agent", "--label", a.label, "--", a.prompt], {',
       "  encoding: 'utf8',",
       "});",
     ].join("\n");
     const problems = scanFile("loops/dispatch/lander-wake.ts", text);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^loops\/dispatch\/lander-wake\.ts: .*prd\.sh job, a front command/);
+    expect(problems[0]).toMatch(/^loops\/dispatch\/lander-wake\.ts: .*front door job, a front command/);
   });
 
-  it("fails a prd.sh call of a word with no route, in code and in a shell line", () => {
-    const code = 'run("bash", [join(bin, "prd.sh"), "frobnicate", name]);';
+  it("fails a front door call of a word with no route, in code and in a shell line", () => {
+    const code = 'run(process.execPath, [join(bin, "cli.ts"), "frobnicate", name]);';
     expect(scanFile("loops/dispatch/x.ts", `const bin = launchBin({ main });\n${code}`)).toEqual([
-      "loops/dispatch/x.ts: calls prd.sh frobnicate, which has no route",
+      "loops/dispatch/x.ts: calls the front door frobnicate, which has no route",
     ]);
-    expect(scanFile("loops/x.sh", 'bin=$(dirname "$0")\n"$bin/prd.sh" frobnicate --now\n')).toEqual([
-      "loops/x.sh: calls prd.sh frobnicate, which has no route",
+    expect(scanFile("loops/x.sh", 'bin=$(dirname "$0")\nnode "$bin/cli.ts" frobnicate --now\n')).toEqual([
+      "loops/x.sh: calls the front door frobnicate, which has no route",
     ]);
   });
 
@@ -213,14 +212,14 @@ describe("the caller check", () => {
     ]);
   });
 
-  it("skips a prd.sh call whose word isn't a literal", () => {
+  it("skips a front door call whose word isn't a literal", () => {
     const code = [
       "const HERE = dirname(fileURLToPath(import.meta.url));",
-      'const PRD_SH = join(HERE, "prd.sh");',
-      'spawnSync(PRD_SH, [word, "agent"]);',
-      "spawnSync(PRD_SH, args);",
+      'const FRONT = join(HERE, "cli.ts");',
+      'spawnSync(process.execPath, [FRONT, word, "agent"]);',
+      "spawnSync(process.execPath, [FRONT, ...args]);",
     ].join("\n");
     expect(scanFile("loops/x.mjs", code)).toEqual([]);
-    expect(scanFile("loops/x.sh", '"$bin/prd.sh" "${args[@]}"\n')).toEqual([]);
+    expect(scanFile("loops/x.sh", 'node "$bin/cli.ts" "${args[@]}"\n')).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 // What serve and dev-sync start and do (ddd-command-router-1-3-2 slice 1, US 7), each case through
-// both doors (bin/risa and `bash loops/prd.sh`), which must print the same. The harness, its temp
+// both doors (bin/risa and the front door, `node loops/cli.ts`), which must print the same. The harness, its temp
 // project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; serve's hook start (its arguments, run from the main checkout), the migrationsBehind hook's
 // (the checkout it was asked about) and the served file each checkout holds after (the kind of

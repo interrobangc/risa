@@ -33,14 +33,15 @@ function stubbed() {
   return { repo, home, log };
 }
 
-/** FILE (repo-relative) run with ARGS in F's repo: its code, stdout and stderr. */
+/** FILE (repo-relative; a .ts file on this Node, else bash) run with ARGS in F's repo: its code, stdout and stderr. */
 function run(
   /** @type {ReturnType<typeof stubbed>} */ f,
   /** @type {string} */ file,
   /** @type {string[]} */ args,
 ) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
-  const r = runGroup("bash", [join(f.repo, file), ...args], {
+  const start = file.endsWith(".ts") ? process.execPath : "bash";
+  const r = runGroup(start, [join(f.repo, file), ...args], {
     cwd: f.repo,
     encoding: "utf8",
     env: { ...env, HOME: f.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", STUB_LOG: f.log },
@@ -49,24 +50,24 @@ function run(
   return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
 }
 
-describe("prd.sh <command> --help and an unknown command", () => {
+describe("the front door's <command> --help and an unknown command", () => {
   it("account --help and lease --help print their usage lines and start nothing; doc gets --help itself", () => {
     const f = stubbed();
-    const account = run(f, "loops/prd.sh", ["account", "--help"]);
+    const account = run(f, "loops/cli.ts", ["account", "--help"]);
     expect(account.status, account.err).toBe(0);
     expect(account.out).toBe(commandUsage(SAMPLE_NAMES, "account"));
-    const lease = run(f, "loops/prd.sh", ["lease", "--help"]);
+    const lease = run(f, "loops/cli.ts", ["lease", "--help"]);
     expect(lease.status, lease.err).toBe(0);
     expect(lease.out).toBe(commandUsage(SAMPLE_NAMES, "lease"));
     expect(readFileSync(f.log, "utf8")).toBe("");
-    const doc = run(f, "loops/prd.sh", ["doc", "--help"]);
+    const doc = run(f, "loops/cli.ts", ["doc", "--help"]);
     expect(doc.status, doc.err).toBe(0);
     expect(readFileSync(f.log, "utf8")).toBe("doc --help\n");
   });
 
-  it("an unknown command gets one line naming the nearest, through prd.sh and bin/risa", () => {
+  it("an unknown command gets one line naming the nearest, through the front door and bin/risa", () => {
     const f = stubbed();
-    for (const file of ["loops/prd.sh", "bin/risa"]) {
+    for (const file of ["loops/cli.ts", "bin/risa"]) {
       const r = run(f, file, ["dco"]);
       expect(r.status).toBe(1);
       expect(r.out).toBe("");
@@ -76,9 +77,9 @@ describe("prd.sh <command> --help and an unknown command", () => {
 
   it("no word prints the usage, as help does", () => {
     const f = stubbed();
-    const none = run(f, "loops/prd.sh", []);
+    const none = run(f, "loops/cli.ts", []);
     expect(none.status).toBe(0);
-    expect(none.out).toBe(run(f, "loops/prd.sh", ["help"]).out);
+    expect(none.out).toBe(run(f, "loops/cli.ts", ["help"]).out);
   });
 });
 
@@ -116,7 +117,7 @@ function changedConfig() {
   return file;
 }
 
-/** `prd.sh ARGS` in S's repo, no RISA_* or TRUNK inherited (EXTRA: more variables). */
+/** `node loops/cli.ts ARGS` in S's repo, no RISA_* or TRUNK inherited (EXTRA: more variables). */
 function inSample(
   /** @type {ReturnType<typeof sample>} */ s,
   /** @type {string[]} */ args,
@@ -125,7 +126,7 @@ function inSample(
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),
   );
-  const r = runGroup("bash", [join(s.repo, "loops/prd.sh"), ...args], {
+  const r = runGroup(process.execPath, [join(s.repo, "loops/cli.ts"), ...args], {
     cwd: s.repo,
     encoding: "utf8",
     env: { ...env, HOME: s.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", ...extra },
@@ -155,11 +156,11 @@ const SAMPLE_NAMES = {
   trunk: "main",
 };
 
-/** `prd.sh <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
+/** `node loops/cli.ts <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
 function helpAll(/** @type {ReturnType<typeof sample>} */ s, /** @type {string[]} */ words) {
   const outs = join(s.root, "outs");
   mkdirSync(outs, { recursive: true });
-  const prd = join(s.repo, "loops/prd.sh");
+  const front = join(s.repo, "loops/cli.ts");
   const at = (/** @type {string} */ file) => readFileSync(join(outs, file), "utf8");
   const results = [];
   for (let i = 0; i < words.length; i += 8) {
@@ -167,7 +168,7 @@ function helpAll(/** @type {ReturnType<typeof sample>} */ s, /** @type {string[]
       .slice(i, i + 8)
       .map(
         (w, j) =>
-          `(bash '${prd}' '${w}' --help >${outs}/${i + j}.out 2>${outs}/${i + j}.err </dev/null; echo $? >${outs}/${i + j}.rc) &`,
+          `('${process.execPath}' '${front}' '${w}' --help >${outs}/${i + j}.out 2>${outs}/${i + j}.err </dev/null; echo $? >${outs}/${i + j}.rc) &`,
       );
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),

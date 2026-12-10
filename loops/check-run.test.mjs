@@ -1,11 +1,11 @@
-// check-run.sh (what prd.sh check runs inside the lease): one log line per run,
+// check-run.sh (what risa check runs inside the lease): one log line per run,
 // pass or fail, with a stub command; the load gate's wait before it (a stubbed
 // load: a file the tests write); the budget and the silence limit, and a
 // machine sleep (a fake clock) that counts against neither; the time gate on a
 // finished quick or slice check (a fake clock and load, a fixture config with
 // the local measure armed). The slice's own check (check-hook.sh, RISA-1005): on
 // a slice branch of a sample repo whose plan names a slice's Check file, only that
-// file through the config's testFile. prd.sh check --quick on a failing typecheck
+// file through the config's testFile. risa check --quick on a failing typecheck
 // (RISA-1601): its code, and no passing line or record. And the lease's default of
 // two check slots. The quiet slice check: a failed slice check prints its digest
 // and keeps its output in .loops/.check-last.log; a quick one prints its output.
@@ -969,7 +969,7 @@ describe("the slice's own check (check-hook.sh)", () => {
 describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
   // A sample repo whose check hook runs its typecheck, which prints "typecheck
   // failed" and exits 3 (TC_EXIT moves it); a prd worktree (.loops/x, topic/x)
-  // and a slice worktree (.loops/x-1, part/x/1), each run through prd.sh check.
+  // and a slice worktree (.loops/x-1, part/x/1), each run through the front door's check.
   let main, prd, slice;
   const g = (cwd, ...a) => {
     const r = runGroup("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
@@ -999,7 +999,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
   });
   const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
   const check = (cwd, extra = {}) =>
-    runGroup("bash", [join(main, "loops/prd.sh"), "check", "--quick", "tc"], {
+    runGroup(process.execPath, [join(main, "loops/cli.ts"), "check", "--quick", "tc"], {
       cwd,
       encoding: "utf8",
       env: {
