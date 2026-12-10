@@ -1036,12 +1036,9 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(capped("part/t/3", "3")).toEqual({ affected: files, count: 4, capped: true });
   });
 
-  it("narrows named to the tests naming one changed prd.sh case's command, and to every test running it outside its cases (RISA-1570)", () => {
-    expect(capped("part/t/5", "1").affected).toEqual(["loops/sample-run.test.mjs"]);
-    expect(capped("part/t/6", "2").affected).toEqual([
-      "loops/sample-run.test.mjs",
-      "loops/stack-run.test.mjs",
-    ]);
+  it("names every test running prd.sh for a change in one of its cases or outside them: no narrowing by its diff (RISA-1940)", () => {
+    for (const branch of ["part/t/5", "part/t/6"])
+      expect(capped(branch, "2").affected).toEqual(["loops/sample-run.test.mjs", "loops/stack-run.test.mjs"]);
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {
