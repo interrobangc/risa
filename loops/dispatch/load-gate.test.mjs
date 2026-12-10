@@ -216,10 +216,14 @@ describe("the scripts that wait or warn", () => {
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   // start: the script running, its output so far (out()) and its end (done).
   const start = (script, args, extra = {}) => {
-    const child = spawn("bash", [join(main, "loops", script), ...args], {
-      cwd: main,
-      env: { ...env, ...extra },
-    });
+    const child = spawn(
+      script.endsWith(".sh") ? "bash" : process.execPath,
+      [join(main, "loops", script), ...args],
+      {
+        cwd: main,
+        env: { ...env, ...extra },
+      },
+    );
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -538,7 +542,7 @@ describe("the scripts that wait or warn", () => {
 
   it("pnpm prd start only warns", async () => {
     busy();
-    const r = await run("prd.sh", ["start", "w"], { RISA_LOAD_WAIT: "30" });
+    const r = await run("cli.ts", ["start", "w"], { RISA_LOAD_WAIT: "30" });
     quiet();
     expect(r.status, r.out).toBe(0);
     expect(r.out).toMatch(/Warning: the machine is busy \(5-minute load 9, over 4\); starting w anyway/);
@@ -548,12 +552,12 @@ describe("the scripts that wait or warn", () => {
 
   it("pnpm prd status prints the load against the threshold", async () => {
     busy();
-    let r = await run("prd.sh", ["status"]);
+    let r = await run("cli.ts", ["status"]);
     expect(r.out).toContain(
       "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks and slice starts wait up to 600s",
     );
     quiet();
-    r = await run("prd.sh", ["status"]);
+    r = await run("cli.ts", ["status"]);
     expect(r.out).toContain("load gate: 5-minute load 1 against 4 (RISA_LOAD_BUSY): not busy");
   });
 
@@ -561,18 +565,18 @@ describe("the scripts that wait or warn", () => {
     fresh("w");
     for (const n of ["c1", "c2", "c3"])
       git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
-    expect((await run("prd.sh", ["status"])).out).toContain("PRD worktrees: 3 of 4");
-    const low = await run("prd.sh", ["start", "e"], { RISA_MAX_PRDS: "3" });
+    expect((await run("cli.ts", ["status"])).out).toContain("PRD worktrees: 3 of 4");
+    const low = await run("cli.ts", ["start", "e"], { RISA_MAX_PRDS: "3" });
     expect(low.status).toBe(1);
     expect(low.out).toContain("already 3 PRD worktrees (cap 3;");
-    const fourth = await run("prd.sh", ["start", "d"]);
+    const fourth = await run("cli.ts", ["start", "d"]);
     expect(fourth.status, fourth.out).toBe(0);
     expect(existsSync(join(loops, "d"))).toBe(true);
-    expect((await run("prd.sh", ["status"])).out).toContain("PRD worktrees: 4 of 4");
-    const fifth = await run("prd.sh", ["start", "e"]);
+    expect((await run("cli.ts", ["status"])).out).toContain("PRD worktrees: 4 of 4");
+    const fifth = await run("cli.ts", ["start", "e"]);
     expect(fifth.status).toBe(1);
     expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
-    expect((await run("prd.sh", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain("PRD worktrees: 4 of 5");
+    expect((await run("cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain("PRD worktrees: 4 of 5");
     for (const n of ["c1", "c2", "c3", "d"]) fresh(n);
   });
 
@@ -581,14 +585,14 @@ describe("the scripts that wait or warn", () => {
     for (const n of ["k1", "k2"]) git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
     writeFileSync(join(loops, ".prd-cap"), "2\n");
     try {
-      expect((await run("prd.sh", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
+      expect((await run("cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
         "PRD worktrees: 2 of 2 (pnpm prd dispatch --cap)",
       );
-      const third = await run("prd.sh", ["start", "e"], { RISA_MAX_PRDS: "5" });
+      const third = await run("cli.ts", ["start", "e"], { RISA_MAX_PRDS: "5" });
       expect(third.status).toBe(1);
       expect(third.out).toContain("already 2 PRD worktrees (cap 2; from pnpm prd dispatch --cap:");
       writeFileSync(join(loops, ".prd-cap"), "junk\n");
-      expect((await run("prd.sh", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
+      expect((await run("cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
         "PRD worktrees: 2 of 5 (RISA_MAX_PRDS)",
       );
     } finally {

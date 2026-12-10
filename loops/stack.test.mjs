@@ -74,7 +74,7 @@ Stack: yes · Reads: none · Tests: unit
 
 let root, main, loops, log, env, state;
 const sh = (script, args = [], opts = {}) =>
-  spawnSync("bash", [join(main, "loops", script), ...args], {
+  spawnSync(script.endsWith(".sh") ? "bash" : process.execPath, [join(main, "loops", script), ...args], {
     cwd: opts.cwd ?? main,
     encoding: "utf8",
     env: { ...env, ...opts.env },
@@ -141,6 +141,7 @@ echo "$?" > "$STUB_STATE/code"
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
+      "cli.ts",
       "slice-fields.mjs",
       "config.mjs",
       "landing/run-log.mjs",
@@ -784,7 +785,7 @@ describe("serve and the browser checks on a stack whose migrations trail (RISA-1
     const behind = join(state, "migrations-behind");
 
     writeFileSync(behind, "missing 0042_add_due_date\n");
-    const serve = sh("prd.sh", ["serve", "t-8"], { env: runEnv(configs.hook) });
+    const serve = sh("cli.ts", ["serve", "t-8"], { env: runEnv(configs.hook) });
     expect(serve.status).not.toBe(0);
     expect(serve.stderr).toMatch(/migrations trail the repo's[^\n]*\n {2}missing 0042_add_due_date\n/);
     expect(serve.stderr).toMatch(/Reset its datastore in .*t-8 first: pnpm datastore:reset/);
@@ -796,14 +797,14 @@ describe("serve and the browser checks on a stack whose migrations trail (RISA-1
     expect(served()).toEqual([]);
     expect(runs()).toBe("");
     // A stop is never refused.
-    expect(sh("prd.sh", ["serve", "t-8", "--stop"], { env: runEnv(configs.hook) }).status).toBe(0);
+    expect(sh("cli.ts", ["serve", "t-8", "--stop"], { env: runEnv(configs.hook) }).status).toBe(0);
 
     // Current, and with no hook: both run as before.
     rmSync(behind);
     for (const config of [configs.hook, configs.none]) {
       rmSync(log, { force: true });
       rmSync(browserLog, { force: true });
-      const s = sh("prd.sh", ["serve", "t-8"], { env: runEnv(config) });
+      const s = sh("cli.ts", ["serve", "t-8"], { env: runEnv(config) });
       expect([s.status, s.stdout]).toEqual([0, expect.stringMatching(/t-8 is running at/)]);
       const b = sh("browser.sh", ["specpass"], { cwd: dir, env: runEnv(config) });
       expect([b.status, b.stderr]).toEqual([0, ""]);

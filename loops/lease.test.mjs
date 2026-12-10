@@ -16,7 +16,7 @@ import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./lease.mjs";
 
-const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 // check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).
 const CHECK_TS = new URL("./arms-checkout.ts", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
@@ -311,7 +311,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   const prdWait = (args, extra = {}) => {
     const cwd = join(root, "wt-a");
     mkdirSync(cwd, { recursive: true });
-    const child = spawn("bash", [PRD_SH, "wait", ...args], {
+    const child = spawn(process.execPath, [FRONT, "wait", ...args], {
       cwd,
       env: { ...env, ...extra },
       stdio: ["ignore", "pipe", "pipe"],
@@ -493,7 +493,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     h.child.stdin.end();
     await h.exit;
     expect(await w.exit).toBe(1); // done, with no result recorded
-    const help = spawnSync("bash", [PRD_SH, "wait", "--help"], { env, encoding: "utf8" }).stdout;
+    const help = spawnSync(process.execPath, [FRONT, "wait", "--help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
   });
 
@@ -527,7 +527,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   });
 
   it("is in risa wait --help, defaulting to the check kind", () => {
-    const help = spawnSync("bash", [PRD_SH, "wait", "--help"], { env, encoding: "utf8" }).stdout;
+    const help = spawnSync(process.execPath, [FRONT, "wait", "--help"], { env, encoding: "utf8" }).stdout;
     expect(help).toMatch(/^ {4}wait \[check\|browser\|<kind>\] \[--timeout <s>\]/m);
     expect(help).toContain("never `pgrep -f`");
   });

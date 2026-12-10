@@ -65,7 +65,7 @@ fs.appendFileSync(path.join(path.dirname(process.argv[1]), "../../.loops/run.log
 describe("prd.sh hotfix: the name check and --item", () => {
   let main, loops, env;
   const prd = (...args) => {
-    const r = runGroup("bash", [join(main, "loops/prd.sh"), "hotfix", ...args], {
+    const r = runGroup(process.execPath, [join(main, "loops/cli.ts"), "hotfix", ...args], {
       cwd: main,
       encoding: "utf8",
       env,
@@ -100,8 +100,8 @@ describe("prd.sh hotfix: the name check and --item", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
+      roots: ["loops/cli.ts", "loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      extra: ["shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });

@@ -2,7 +2,7 @@
 // what each stops and starts and in what order, the stack engine, --at and --wait;
 // then the same with the dispatcher running (stopped, reopened in a background tab,
 // waited for). The throwaway repo and fakes are test-support/recover-fixture.mjs's.
-// Tests ./recover.sh and ./down.sh through ./prd.sh
+// Tests ./recover.sh and ./down.sh through the front door (cli.ts)
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +35,7 @@ describe("down and recover", () => {
       .filter((l) => /^(stack (start|stop) |test-db (up|down)( |$)|(serve|open|osascript|claude) )/.test(l))
       .map((l) => (marked ? l : l.replace(/ \(record\)$/, "")));
   const down = (extra = {}) => {
-    const r = spawnSync("bash", [join(main, "loops/prd.sh"), "down"], {
+    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "down"], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },
@@ -306,7 +306,7 @@ describe("down and recover with the dispatcher", () => {
 
   it("down records that the dispatcher ran, and stops it", () => {
     const pid = fakeDispatcher();
-    const r = spawnSync("bash", [join(main, "loops/prd.sh"), "down"], {
+    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "down"], {
       cwd: main,
       encoding: "utf8",
       env,

@@ -65,7 +65,7 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const queue = (...args) => {
-  const r = spawnSync("bash", [join(main, "loops/prd.sh"), "queue", ...args], {
+  const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "queue", ...args], {
     cwd: main,
     encoding: "utf8",
     env,

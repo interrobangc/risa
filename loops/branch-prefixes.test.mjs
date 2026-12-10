@@ -75,7 +75,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const sh = (cwd, script, ...a) => {
-    const r = spawnSync("bash", [join(main, "loops", script), ...a], { cwd, encoding: "utf8", env });
+    const r = spawnSync(
+      script.endsWith(".sh") ? "bash" : process.execPath,
+      [join(main, "loops", script), ...a],
+      { cwd, encoding: "utf8", env },
+    );
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   beforeAll(() => {
@@ -102,7 +106,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("prd's help names the branches by their prefixes", () => {
     const runs = ["help", "land", "check"].map((w) =>
-      w === "help" ? sh(main, "prd.sh", w) : sh(main, "prd.sh", w, "--help"),
+      w === "help" ? sh(main, "cli.ts", w) : sh(main, "cli.ts", w, "--help"),
     );
     expect(runs.map((r) => r.status)).toEqual([0, 0, 0]);
     const out = runs.map((r) => r.out).join("");
@@ -115,7 +119,11 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("prd's help prints its backticked words verbatim, with nothing on stderr (B-766)", () => {
     const runs = ["plan", "wait", "inbox"].map((w) =>
-      spawnSync("bash", [join(main, "loops/prd.sh"), w, "--help"], { cwd: main, encoding: "utf8", env }),
+      spawnSync(process.execPath, [join(main, "loops/cli.ts"), w, "--help"], {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      }),
     );
     const r = {
       status: Math.max(...runs.map((x) => x.status ?? 1)),
@@ -183,7 +191,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     copyFileSync(join(HERE, "../ci/tier-data.mjs"), join(main, "ci/tier-data.mjs"));
     writeFileSync(tiers, "not json");
     try {
-      const r = sh(slice, "prd.sh", "check", "--quick", "t");
+      const r = sh(slice, "cli.ts", "check", "--quick", "t");
       expect(r.status).not.toBe(0);
       expect(r.out).toMatch(/check-plan: .*tiers\.json: can't read the tier data/);
       expect(r.out).toContain("no check ran");
@@ -203,7 +211,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
       `#!/bin/sh\ncase " $* " in *" diff --name-only "*) echo "fatal: a broken diff" >&2; exit 128 ;; esac\nexec '${real}' "$@"\n`,
       { mode: 0o755 },
     );
-    const r = spawnSync("bash", [join(main, "loops/prd.sh"), "check", "--quick", "t"], {
+    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "check", "--quick", "t"], {
       cwd: join(main, ".loops/x-1"),
       encoding: "utf8",
       env: { ...env, PATH: `${bin}:${env.PATH}` },

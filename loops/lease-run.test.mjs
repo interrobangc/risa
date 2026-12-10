@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
-const PRD_SH = new URL("./prd.sh", import.meta.url).pathname;
+const FRONT = new URL("./cli.ts", import.meta.url).pathname;
 
 const envFor = (root) => {
   const env = { ...process.env, RISA_LEASE_ROOT: join(root, "leases"), RISA_LEASE_POLL: "0.2" };
@@ -45,8 +45,8 @@ describe("risa lease run", SLOW, () => {
     const out = join(root, "seen");
     const script = `ls "$RISA_LEASE_ROOT/check" > "${out}"; echo "cores=$RISA_FREE_CORES" >> "${out}"; cat "$RISA_LEASE_ROOT"/check/*/name >> "${out}"; exit 7`;
     const r = runGroup(
-      "bash",
-      [PRD_SH, "lease", "run", "--expect", "90", "--label", "stress", "--", "bash", "-c", script],
+      process.execPath,
+      [FRONT, "lease", "run", "--expect", "90", "--label", "stress", "--", "bash", "-c", script],
       {
         env: envFor(root),
       },
