@@ -100,7 +100,7 @@ exit "\${OPEN_EXIT:-0}"
 describe("prd.sh's plan and hotfix opens", () => {
   let main, loops, env;
   const prd = (args, extra = {}) => {
-    const r = runGroup("bash", [join(main, "loops/prd.sh"), ...args], {
+    const r = runGroup(process.execPath, [join(main, "loops/cli.ts"), ...args], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },
@@ -128,8 +128,8 @@ describe("prd.sh's plan and hotfix opens", () => {
     ])
       git(main, "config", k, v);
     copyLoops(main, {
-      roots: ["loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
-      extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
+      roots: ["loops/cli.ts", "loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      extra: ["shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
     for (const [f, text] of [

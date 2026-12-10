@@ -1,6 +1,6 @@
 // The notice board: the store (notices.mjs) against throwaway directories, and
 // `pnpm prd notice | notices` plus the lines gated commands print, through
-// prd.sh in a throwaway main checkout (scripts copied in, a worktree in its
+// the front door in a throwaway main checkout (scripts copied in, a worktree in its
 // .loops). Nothing reads or writes the real .loops.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -229,7 +229,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
   const git = (dir, ...a) =>
     execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const prd = (args, { cwd = wt, env = {} } = {}) =>
-    spawnSync("bash", [join(main, "loops/prd.sh"), ...args], {
+    spawnSync(process.execPath, [join(main, "loops/cli.ts"), ...args], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, RISA_NOTICES_DIR: board, RISA_SESSION: "", RISA_HUB_URL: "", ...env },

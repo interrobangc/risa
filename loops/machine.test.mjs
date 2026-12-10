@@ -1,5 +1,5 @@
 // The machine config (machine.mjs): its loader, the work switch, and the bash
-// side (lib.sh's find_repo and work_switch, prd.sh's refusals). Every machine
+// side (lib.sh's find_repo and work_switch, the front door's refusals). Every machine
 // config here is a temp file named by RISA_MACHINE_CONFIG; none is the machine's own.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -370,11 +370,15 @@ describe("the bash side", () => {
       ["plan", "nope"],
       ["slice", "nope", "1"],
     ]) {
-      const r = spawnSync("bash", [join(HERE, "prd.sh"), cmd, ...args], { cwd: HERE, encoding: "utf8", env });
+      const r = spawnSync(process.execPath, [join(HERE, "cli.ts"), cmd, ...args], {
+        cwd: HERE,
+        encoding: "utf8",
+        env,
+      });
       expect(r.status, cmd).toBe(3);
       expect(r.stderr, cmd).toMatch(new RegExp(`^${cmd}: the work switch is off .*RISA_WORK_SELF=1`, "m"));
     }
-    const doc = spawnSync("bash", [join(HERE, "prd.sh"), "doc", "--help"], {
+    const doc = spawnSync(process.execPath, [join(HERE, "cli.ts"), "doc", "--help"], {
       cwd: HERE,
       encoding: "utf8",
       env,

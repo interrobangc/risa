@@ -7,7 +7,7 @@
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines to a log. Each
-// case runs through both doors, bin/risa and `bash loops/prd.sh`, which must give the same, and
+// case runs through both doors, bin/risa and `node loops/cli.ts`, which must give the same, and
 // checks what it did, as data (test-support/arms-record.ts's startsIn): the exit code, the programs started and
 // the helpers run (each its file, folder, arguments and the variables the case is about), the
 // Node put first on PATH, the hook's own lines (its stdin) and the session command printed. Temp
@@ -131,11 +131,17 @@ ${old ? `for a in "$@"; do case $a in *.ts) echo "node v${version}: can't run $a
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" });
 
-/** The tool in DIR: loops/ (prd.sh, lib.sh and what they run), bin/risa, the stubs. */
+/** The tool in DIR: loops/ (the front door, lib.sh and what they run), bin/risa, the stubs. */
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
-    roots: ["loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
-    extra: ["prd.sh", "shared/lib.sh", "backlog-config.sh"],
+    roots: [
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
+      "loops/machine.mjs",
+      "loops/config.mjs",
+      "loops/host.mjs",
+    ],
+    extra: ["shared/lib.sh", "backlog-config.sh"],
   });
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
@@ -722,7 +728,7 @@ function signalGroup(/** @type {number} */ pgid, /** @type {NodeJS.Signals} */ s
 }
 
 /**
- * Runs C through one door (risa: TOOL/bin/risa; prd.sh: bash TOOL/loops/prd.sh) with LOG as
+ * Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts) with LOG as
  * the stubs' log: code, stdout, stderr and the log's text.
  */
 function runDoor(
@@ -734,7 +740,7 @@ function runDoor(
   const tool = c.tool ? c.tool(f) : f.tool;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}), STUB_LOG: log };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
-  const start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
   let cmd = start[0];
   let args = [...start.slice(1), ...c.args];
   let cwd = cwdOf(f, c.at);
@@ -780,13 +786,17 @@ function runDoor(
 
 /** Temp paths, clock times and the running Node's version, as markers. */
 function normal(/** @type {Project} */ f, /** @type {string} */ text) {
-  return text
-    .replaceAll(f.root, "<root>")
-    .replace(/^\d\d:\d\d:\d\d {2}·/gm, "<time>  ·")
-    .replaceAll(process.version, "<node>")
-    .replace(/\b[0-9a-f]{40}\b/g, "<sha>")
-    .replace(/^[^\n]*: line \d+: /gm, "<bash>: line <n>: ")
-    .replace(/^Terminated\b.*$/gm, "<terminated>");
+  return (
+    text
+      .replaceAll(f.root, "<root>")
+      .replace(/^\d\d:\d\d:\d\d {2}·/gm, "<time>  ·")
+      .replaceAll(process.version, "<node>")
+      .replace(/\b[0-9a-f]{40}\b/g, "<sha>")
+      .replace(/^[^\n]*: line \d+: /gm, "<bash>: line <n>: ")
+      // bin/risa's bash, started in a removed folder, says so itself; the front door is Node.
+      .replace(/^(?:shell-init|chdir): error retrieving current directory: .*\n/gm, "")
+      .replace(/^Terminated\b.*$/gm, "<terminated>")
+  );
 }
 
 /**
@@ -825,11 +835,11 @@ async function runAll(/** @type {[string, LogicCase][]} */ cases) {
       const f = project({ config: c.config });
       c.setup?.(f);
       const viaRisa = seenOf(f, c, await runDoor(f, c, "risa", join(f.root, "risa.log")));
-      const viaPrd = seenOf(f, c, await runDoor(f, c, "prd.sh", join(f.root, "prd.log")));
+      const viaFront = seenOf(f, c, await runDoor(f, c, "cli.ts", join(f.root, "front.log")));
       // Each start's lines, the time of a status frame aside, are the same through both doors.
       const a = JSON.stringify(viaRisa);
-      const b = JSON.stringify(viaPrd);
-      if (a !== b) differ.push(`${group}: ${c.name}\nbin/risa: ${a}\nprd.sh: ${b}`);
+      const b = JSON.stringify(viaFront);
+      if (a !== b) differ.push(`${group}: ${c.name}\nbin/risa: ${a}\ncli.ts: ${b}`);
       seen[i] = viaRisa;
       rmSync(f.root, { recursive: true, force: true });
     }
@@ -889,7 +899,7 @@ describe("start with a path for a topic (PR #574)", () => {
     const f = project({});
     c.setup?.(f);
     try {
-      for (const door of ["risa", "prd.sh"]) {
+      for (const door of ["risa", "cli.ts"]) {
         const r = /** @type {any} */ (await runDoor(f, c, door, join(f.root, `${door}.log`)));
         expect(r.code).toBe(1);
         expect(existsSync(join(f.repo, "outside/node_modules/p"))).toBe(true);

@@ -125,11 +125,6 @@ switch (process.env.STUB_PICKUP || "same") {
 }
 `;
 
-// prd.sh, as the real one: it starts the front door (the stub above) with its words.
-const PRD_SH = `#!/usr/bin/env bash
-exec node "$(dirname "$0")/cli.ts" "$@"
-`;
-
 /**
  * The stub claude's name, the fixture's own (RISA-1483): a tick reads the machine's whole
  * process table for a claude under `session.sh <session>`, so a name every fixture shared
@@ -261,7 +256,6 @@ export function useDispatchRepo() {
     writeFileSync(scripts("rm.sh"), RM_SH);
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
     writeFileSync(scripts("cli.ts"), CLI_TS);
-    writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(main, ".gitignore"), ".loops/\n");

@@ -1,5 +1,5 @@
 // What sync does (ddd-command-router-1-3-2 slice 2, RISA-2096). Each case runs once through each
-// door, bin/risa and `bash loops/prd.sh`, each in its own temp project built the same way (a git
+// door, bin/risa and `node loops/cli.ts`, each in its own temp project built the same way (a git
 // repo with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date); the two must give the same. Nothing sync runs is a stub: the bash library and the
@@ -66,12 +66,14 @@ exec ${JSON.stringify(NODE)} "$@"
 `;
 
 /**
- * The tool in DIR: loops/ (prd.sh, lib.sh, landing/unsynced.sh and what sync runs), backlog's plan files
+ * The tool in DIR: loops/ (the front door, lib.sh, unsynced.sh and what sync runs), backlog's plan files
  * module, the ci/ modules the check plan imports, bin/risa.
  */
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
     roots: [
+      "loops/cli.ts",
+      "loops/commands/launch.ts",
       "loops/machine.mjs",
       "loops/config.mjs",
       "loops/host.mjs",
@@ -79,7 +81,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/landing/sync-changelog.mjs",
       "loops/types-link.mjs",
     ],
-    extra: ["prd.sh", "shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
+    extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });
   copyBacklog(dir, { cli: false, roots: ["backlog/plan-sync.mjs"] });
   // What the check plan imports from ci/ (what dev brought reads the plan's rules).
@@ -553,11 +555,11 @@ function cwdOf(/** @type {Project} */ f, /** @type {string | undefined} */ at) {
   return join(f.root, "outside");
 }
 
-/** Runs C through one door (risa: TOOL/bin/risa; prd.sh: bash TOOL/loops/prd.sh): code, stdout, stderr. */
+/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts): code, stdout, stderr. */
 function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {string} */ door) {
   const tool = c.tool ? c.tool(f) : f.repo;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}) };
-  const start = door === "risa" ? [join(tool, "bin/risa")] : ["bash", join(tool, "loops/prd.sh")];
+  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
   return new Promise((resolve, reject) => {
     const child = spawnGroup(start[0], [...start.slice(1), ...c.args], {
       cwd: cwdOf(f, c.at),
@@ -646,7 +648,7 @@ async function runVia(/** @type {SyncCase} */ c, /** @type {string} */ door) {
 async function runAll(/** @type {SyncCase[]} */ cases) {
   const jobs = cases.flatMap((c, i) => [
     { c, i, door: "risa" },
-    { c, i, door: "prd.sh" },
+    { c, i, door: "cli.ts" },
   ]);
   /** @type {Record<string, any>[]} */
   const got = cases.map(() => ({}));
@@ -659,9 +661,9 @@ async function runAll(/** @type {SyncCase[]} */ cases) {
   };
   await Promise.all(Array.from({ length: POOL }, worker));
   const differ = got
-    .map((g, i) => [cases[i].name, JSON.stringify(g.risa), JSON.stringify(g["prd.sh"])])
+    .map((g, i) => [cases[i].name, JSON.stringify(g.risa), JSON.stringify(g["cli.ts"])])
     .filter(([, a, b]) => a !== b)
-    .map(([name, a, b]) => `${name}\nbin/risa: ${a}\nprd.sh: ${b}`);
+    .map(([name, a, b]) => `${name}\nbin/risa: ${a}\ncli.ts: ${b}`);
   return { seen: got.map((g) => g.risa), differ };
 }
 

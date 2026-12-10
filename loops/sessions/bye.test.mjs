@@ -322,7 +322,7 @@ fi
 trap 'touch "$STUB_STATE/ended"; exit 143' TERM
 cd "$STUB_CWD"
 [[ -z \${STUB_RM:-} ]] || git -C "$STUB_MAIN" worktree remove --force "$STUB_CWD"
-bash "$PRD_SH" bye \${STUB_ARGS:-} > "$STUB_STATE/out" 2>&1 &
+"$NODE" "$FRONT" bye \${STUB_ARGS:-} > "$STUB_STATE/out" 2>&1 &
 wait $!
 echo "$?" > "$STUB_STATE/code"
 `;
@@ -383,8 +383,8 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   // With session.sh's entry points, for the runs it starts.
   copyLoops(main, {
-    roots: ["loops/sessions/bye.ts", "loops/message-pickup.mjs", ...SESSION_SH.roots],
-    extra: ["prd.sh", "sessions/end-session.sh", ...SESSION_SH.extra],
+    roots: ["loops/cli.ts", "loops/sessions/bye.ts", "loops/message-pickup.mjs", ...SESSION_SH.roots],
+    extra: ["sessions/end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
   mkdirSync(join(main, "backlog"));
@@ -409,7 +409,8 @@ beforeAll(() => {
     STUB_STATE: state,
     STUB_CWD: main,
     STUB_MAIN: main,
-    PRD_SH: scripts("prd.sh"),
+    FRONT: scripts("cli.ts"),
+    NODE: process.execPath,
     SESSIONS_MJS: scripts("sessions/sessions.mjs"),
   };
 }, scaledWait(60_000));
