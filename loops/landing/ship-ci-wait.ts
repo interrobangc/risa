@@ -2,7 +2,7 @@
 // its commit waits for that run, then runs again (ship.ts's runShip), instead of
 // failing the ship and leaving a ship-after-CI job to someone.
 //
-//   ciPending(tail)              pure: the short sha a refusal names, as release/ship.mjs's
+//   ciPending(tail)              pure: the short sha a refusal names, as release/ship.ts's
 //                                ciVerdict prints it ("CI is still running on <sha>" or
 //                                "no CI run on <sha>"; the last one in TAIL), else null
 //   waitStep({ runs, sha, startedAt, now, limitMin })   pure: "done" when the sha has runs
