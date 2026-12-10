@@ -99,7 +99,7 @@ bin=$(cd "$(dirname "$0")/.." && pwd)
 # this script starts, and their children, preloads the hook that strips Risa's own .ts
 # modules (loops/ts-hook.mjs). A session opened in a tab (job-agent's tab line,
 # open-session.sh) starts from the terminal's environment, not bin/risa's, and its
-# standing sweep starts cost.mjs, which reaches the cost folder's TypeScript (RISA-2705).
+# standing sweep starts cost/cost.ts, which reaches the cost folder's TypeScript (RISA-2705).
 # Once per environment, so a start through bin/risa adds no second copy.
 ts_root=$(cd "$bin/.." && pwd)
 if [[ $ts_root == */node_modules/* && ${NODE_OPTIONS:-} != *"$ts_root/loops/ts-hook.mjs"* ]]; then
@@ -658,7 +658,7 @@ case $kind in
   backlog | inbox | coordinator | tender)
     sweep_main=${main:-$(pwd -P)}
     mkdir -p "$RISA_SESSIONS_DIR" 2> /dev/null || true
-    (cd "$sweep_main" && RISA_MAIN=$sweep_main exec node "$bin/cost.mjs" ledger --standing) \
+    (cd "$sweep_main" && RISA_MAIN=$sweep_main exec node "$bin/cost/cost.ts" ledger --standing) \
       < /dev/null >> "$RISA_SESSIONS_DIR/$name.log" 2>&1 &
     ;;
 esac

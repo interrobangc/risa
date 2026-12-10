@@ -9,7 +9,7 @@
 // Hotfix, side and recovery sessions (cost-measure-4, RISA-1892..1894) are tagged the same
 // way; their rows go under topic = kind = the session kind, line = the event's session name
 // (`hotfix-<t>`, `side-<id>`, `recover`), subagent rows too (only the mark sets them apart).
-// One whose transcript sits in a topic worktree's projects folder (cost.mjs folderTopic: a
+// One whose transcript sits in a topic worktree's projects folder (cost.ts folderTopic: a
 // planner's or orchestrator's job agent runs in the caller's cwd) is skipped: that topic's
 // ledger reads it, and stays its one writer (a put by message id overwrites topic and kind).
 //
@@ -31,7 +31,7 @@
 //
 // The paths, per checkout (sweepPaths): the run log is the hooks' (landing/run-log.mjs runLogPath:
 // RISA_RUN_LOG, else beside RISA_SESSIONS_DIR, else <main>/.loops/.run-log.jsonl); the stamp <main>/.loops/.cost-sweep.json;
-// the lock .cost-sweep.lock beside the run log. `cost.mjs ledger --standing` runs it, and
+// the lock .cost-sweep.lock beside the run log. `cost.ts ledger --standing` runs it, and
 // session.sh starts that at each standing session's start.
 //
 // - backfillNamed(main, { env }): the one-time backfill for named backlog sessions
@@ -42,7 +42,7 @@
 //   (RISA-1845: a sweep in flight would otherwise stamp over the removal): while a fresh
 //   run holds it, it retries every second for up to BACKFILL_WAIT_MS (30 s, never past
 //   STALE_LOCK_MS), then gives { status: "running" }, nothing tagged and the stamp left.
-//   `cost.mjs ledger --standing --backfill` runs it before the sweep (and exits 1 on
+//   `cost.ts ledger --standing --backfill` runs it before the sweep (and exits 1 on
 //   "running"); nothing runs it at a session's start.
 import {
   closeSync,
@@ -56,7 +56,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { folderTopic, hubConfigured, parseTranscript } from "../cost.mjs";
+import { folderTopic, hubConfigured, parseTranscript } from "./cost.ts";
 import { claudeProjects, projectFolder } from "../host.mjs";
 import { putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.mjs";

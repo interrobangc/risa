@@ -1,4 +1,4 @@
-// cost.mjs's dated transcript rows and `report import` (cost-measure slice 2): the parser
+// cost/cost.ts's dated transcript rows and `report import` (cost-measure slice 2): the parser
 // keeps each message's time and 1-hour cache write, and the import puts the ledger files'
 // rows on a PGlite hub (one `pglite:` folder for this file), dated from the transcripts
 // still on disk, leaving the files as they were; a dead port stands in for a down hub.
@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { attribute, mergeRows, parseTranscript } from "./cost.mjs";
+import { attribute, mergeRows, parseTranscript } from "./cost/cost.ts";
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";
@@ -90,7 +90,10 @@ describe("risa cost import", () => {
   afterAll(() => removeTemp(root));
 
   const cli = (/** @type {NodeJS.ProcessEnv} */ e) =>
-    runGroup(process.execPath, [join(HERE, "cost.mjs"), "report", "import"], { encoding: "utf8", env: e });
+    runGroup(process.execPath, [join(HERE, "cost", "cost.ts"), "report", "import"], {
+      encoding: "utf8",
+      env: e,
+    });
   const files = () => ["tea.json", "coffee.json"].map((f) => readFileSync(join(ledgers, f)));
 
   beforeAll(async () => {
