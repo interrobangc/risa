@@ -1,5 +1,5 @@
 // The throwaway repo recover*.test.mjs share (`pnpm prd recover` and `pnpm prd down`:
-// recover.sh, down.sh, recover-lib.mjs, inventory-facts.mjs, inventory.mjs): these
+// recover.sh, down.sh, recover-lib.mjs, commands/inventory-facts.mjs, commands/inventory.mjs): these
 // scripts copied in, real git worktrees (a PRD, its slices, a planner), slot leases,
 // the sample project's stub stack hook (its state and calls shared with the fakes),
 // and fake lsof, open, sleep, claude, nvm and osascript (with RISA_ITERM_APP a folder

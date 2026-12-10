@@ -22,7 +22,7 @@ import { isMain } from "./shared/is-main.mjs";
 /**
  * What a `down` stops now: stacks with a running container, dev servers that
  * answer, the shared test Postgres, and the dispatcher.
- * @param {ReturnType<typeof import("./inventory.mjs").inventory>} inv
+ * @param {ReturnType<typeof import("./commands/inventory.mjs").inventory>} inv
  */
 export function upNow(inv) {
   return {

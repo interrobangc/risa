@@ -64,7 +64,7 @@ import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
 import { linkPart } from "./landing/link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "./dispatch/job.mjs";
 import { live as liveWait } from "./dispatch/job-watch.ts";
-import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
+import { ancestorsOf, processCwds, readLeases, workerFacts } from "./commands/workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { loadServicesFile, servicesFor } from "./service-config.mjs";

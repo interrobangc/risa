@@ -1,7 +1,7 @@
 // watch [<topic>] [--json] [--wait [--timeout <s>]] [--mark <slice> nudged|replied|restarted|left|asked]
 //       [--handoff <slice>]
 // The watch: each slice agent of a topic, its state and the orchestrator's next
-// action, from the worker reader's facts (workers.mjs).
+// action, from the worker reader's facts (commands/workers.mjs).
 //
 // States: ok, slow (past the slowest usual slice), quiet (no tool call for the
 // quiet limit), no-progress (calls, but no commit or tracked or unignored change
@@ -34,7 +34,7 @@
 // line is raised as before.
 //
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
-// workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
+// commands/workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
 // and it is stopped only once its record has `ended`. A turn that ended without a
 // final hand-off and no call since for the quiet limit is quiet, as for a subagent
 // (with a final hand-off in, quiet is left alone). Its nudge line names the
@@ -122,7 +122,7 @@ import { readData, usualTime } from "../metrics.mjs";
 import { isLive, processOf, readRecords } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
-import { workerFacts } from "../workers.mjs";
+import { workerFacts } from "../commands/workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";

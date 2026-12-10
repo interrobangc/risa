@@ -99,7 +99,7 @@
   "loops/home.mjs": 1,
   "loops/host.mjs": 10,
   "loops/importer-tests.mjs": 1,
-  "loops/inventory-facts.mjs": 5,
+  "loops/commands/inventory-facts.mjs": 5,
   "loops/landing/codex-credits.ts": 2,
   "loops/landing/codex-review.mjs": 6,
   "loops/landing/cross-gate.ts": 2,
@@ -208,6 +208,6 @@
   "loops/tooling-run.mjs": 2,
   "loops/types-link.mjs": 4,
   "loops/usage.mjs": 3,
-  "loops/workers.mjs": 11,
+  "loops/commands/workers.mjs": 11,
   "release/ship.ts": 3
 }

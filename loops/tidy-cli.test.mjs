@@ -19,7 +19,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
-import { collectFacts } from "./inventory-facts.mjs";
+import { collectFacts } from "./commands/inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
 import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
