@@ -239,6 +239,22 @@ export function hotCollision(a = [], b = []) {
 }
 
 /**
+ * The running topic and the hot file that hold ROW back (RISA-3138): the first of RUNNING (in
+ * order, ROW's own topic skipped) whose hot files collide with ROW's (hotCollision, on hotPaths
+ * where the list has them), or null. The pick's one hot-file check: its start, its lookahead
+ * and its reasons all read this.
+ * @param {PickRow} row @param {PickRow[]} running @returns {{ topic: string, file: string } | null}
+ */
+export function hotHold(row, running) {
+  for (const o of running) {
+    if (o.topic === row.topic) continue;
+    const file = hotCollision(row.hotPaths ?? row.hot, o.hotPaths ?? o.hot);
+    if (file) return { topic: o.topic, file };
+  }
+  return null;
+}
+
+/**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
  * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
  * live watch records only (job-watch-rules.mjs live); the first wait naming an id wins.
@@ -674,8 +690,19 @@ export function pick(facts) {
     startable(r) - (r.featureIds ?? []).filter((id) => !facts.waited?.[id]).length;
   const unmet = (/** @type {PickRow} */ r) => (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done");
 
-  /** Why `r` may not start, or null when it may. @param {PickRow} r */
+  const sharesText = (/** @type {{ topic: string, file: string }} */ h) => `shares ${h.file} with ${h.topic}`;
+  /**
+   * Why `r` may not start, or null when it may. A hot-file hold behind another block is named
+   * too (RISA-3138): a free slot or a met wait still leaves it held, and the dry run says so.
+   * @param {PickRow} r
+   */
   const startBlock = (r) => {
+    const why = firstBlock(r);
+    const hot = why ? hotHold(r, runningRows) : null;
+    return hot && why !== sharesText(hot) ? `${why}; and it ${sharesText(hot)}` : why;
+  };
+  /** The first reason `r` may not start, or null when it may. @param {PickRow} r */
+  const firstBlock = (r) => {
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
     const late = lateOf(r.topic);
@@ -704,10 +731,8 @@ export function pick(facts) {
     const others = [...runningRows.map((x) => x.topic), ...urgentHotfixNames];
     if (flags(r).includes("alone") && others.length)
       return `runs alone, and ${others.join(", ")} ${others.length > 1 ? "are" : "is"} running`;
-    for (const o of runningRows) {
-      const hot = hotCollision(r.hotPaths ?? r.hot, o.hotPaths ?? o.hot);
-      if (hot) return `shares ${hot} with ${o.topic}`;
-    }
+    const hot = hotHold(r, runningRows);
+    if (hot) return sharesText(hot);
     // A standing topic whose waiting items all wait outside it (a CI run, a declared wait) has
     // nothing an orchestrator could start now (RISA-1972): no start, only a restart and a close.
     const outside = standing(r) ? outsideWaits(r, facts.waited) : [];
@@ -752,8 +777,7 @@ export function pick(facts) {
   // A planned row parked on a running topic's hot files can't start until that topic ends, so it
   // doesn't fill the lookahead (RISA-2735): left out, it would hold every plan behind a lane it
   // can't take.
-  const onHot = (/** @type {PickRow} */ r) =>
-    runningRows.some((o) => hotCollision(r.hotPaths ?? r.hot, o.hotPaths ?? o.hot));
+  const onHot = (/** @type {PickRow} */ r) => hotHold(r, runningRows) !== null;
   const lookaheadRows = planned.filter((r) => !flags(r).includes("standing") && !flags(r).includes("hold"));
   const waitingPlans = lookaheadRows.filter((r) => !onHot(r));
   const leftOut = lookaheadRows.length - waitingPlans.length;
