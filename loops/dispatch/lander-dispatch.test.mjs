@@ -520,8 +520,8 @@ describe("a flagged wave after `risa lander start` (RISA-2064)", () => {
       config,
       JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
     );
-    // prd.sh and bin/risa (the lander's `risa`, m1021) answer the row read with the flag;
-    // everything else as the fixture's stub.
+    // The front door (cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
+    // answer the row read with the flag; everything else as the fixture's stub.
     const stub = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
 if [[ $1 == backlog && $2 == prd && $3 == show ]]; then echo '{"topic":"crust","flags":["standing","lander"]}'; exit 0; fi
@@ -529,12 +529,19 @@ if [[ $1 == job && $2 == list ]]; then echo '[]'; exit 0; fi
 if [[ $1 == job && $2 == start ]]; then echo "job j1"; exit 0; fi
 echo "dev-sync: dev already has origin/dev"
 `;
+    const frontStub = `const { appendFileSync } = process.getBuiltinModule("node:fs");
+const a = process.argv.slice(2);
+appendFileSync(process.env.STUB_STATE + "/prd.calls", a.join(" ") + "\\n");
+if (a[0] === "backlog" && a[1] === "prd" && a[2] === "show") console.log('{"topic":"crust","flags":["standing","lander"]}');
+else if (a[0] === "job" && a[1] === "list") console.log("[]");
+else if (a[0] === "job" && a[1] === "start") console.log("job j1");
+else console.log("dev-sync: dev already has origin/dev");
+`;
     const risaBin = join(main, "bin", "risa");
     mkdirSync(dirname(risaBin), { recursive: true });
-    for (const f of [scripts("prd.sh"), risaBin]) {
-      writeFileSync(f, stub);
-      chmodSync(f, 0o755);
-    }
+    writeFileSync(scripts("cli.ts"), frontStub);
+    writeFileSync(risaBin, stub);
+    chmodSync(risaBin, 0o755);
     const machine = join(hubRoot, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [], headless: ["prd", "slice", "side"] }));
     const env = {

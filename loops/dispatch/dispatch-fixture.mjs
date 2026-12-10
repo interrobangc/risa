@@ -1,7 +1,7 @@
 // The throwaway repo the dispatcher's tests share (dispatch*.test.mjs): the
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
 // command (new.sh), the opener (sessions/open-session.sh), rm.sh, tidy (tidy-cli.mjs),
-// the pickup (prd.sh) and the backlog command (backlog.mjs, its registry rows a
+// the pickup (cli.ts) and the backlog command (backlog.mjs, its registry rows a
 // JSON file), a stub claude (RISA_CLAUDE_BIN), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
@@ -106,14 +106,28 @@ else if (a === "unblock") {
 } else process.exit(2);
 `;
 
-// The pickup: `prd.sh dev-sync <why>`, recorded; STUB_PICKUP says how it ends.
+// The pickup: the front door's `dev-sync <why>` (loops/cli.ts, which the dispatcher starts as
+// `node loops/cli.ts …`), recorded to prd.calls; STUB_PICKUP says how it ends. A dispatcher call
+// moved from prd.sh to the front door stubs here, the same way: scripts("cli.ts"), a Node file
+// (copyLoops wrote the real one first), its imports through process.getBuiltinModule.
+const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
+appendFileSync(process.env.STUB_STATE + "/prd.calls", process.argv.slice(2).join(" ") + "\\n");
+switch (process.env.STUB_PICKUP || "same") {
+  case "same":
+    console.log("dev-sync: dev already has origin/dev");
+    break;
+  case "moved":
+    console.log("dev-sync: fast-forwarded dev to abc1234");
+    break;
+  case "refused":
+    console.error("dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick (MERGE_HEAD)");
+    process.exit(1);
+}
+`;
+
+// prd.sh, as the real one: it starts the front door (the stub above) with its words.
 const PRD_SH = `#!/usr/bin/env bash
-echo "$*" >> "$STUB_STATE/prd.calls"
-case \${STUB_PICKUP:-same} in
-  same) echo "dev-sync: dev already has origin/dev" ;;
-  moved) echo "dev-sync: fast-forwarded dev to abc1234" ;;
-  refused) echo "dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick (MERGE_HEAD)" >&2; exit 1 ;;
-esac
+exec node "$(dirname "$0")/cli.ts" "$@"
 `;
 
 /**
@@ -246,6 +260,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
     writeFileSync(scripts("rm.sh"), RM_SH);
     writeFileSync(scripts("tidy-cli.mjs"), TIDY);
+    writeFileSync(scripts("cli.ts"), CLI_TS);
     writeFileSync(scripts("prd.sh"), PRD_SH);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
