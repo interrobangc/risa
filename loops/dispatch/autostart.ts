@@ -31,6 +31,9 @@
 // systemd the timer fires 30 seconds after the user's manager starts, then five
 // minutes after each run.
 //
+// The readers (runsRelease, jobToolOf) also read a job that runs
+// <release>/bin/risa --no-pin watchdog (RISA-2999).
+//
 // The host is the host layer's (../host.mjs autostartHost: launchd or systemd, by
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
 // all required under Vitest). Env: RISA_NODE_BIN (the Node 24 to put first; default
@@ -127,9 +130,12 @@ const unitWord = (s: string, command = false) => {
 };
 /** systemd's specifiers (%) taken literally. Pure. */
 const unitText = (s: string) => s.replaceAll("%", "%%");
+/** A path as one word of an ExecStart line. Pure. */
+const execWord = (path: string) => unitText(unitWord(path, true));
 /** The ExecStart line for a tool folder. Pure. */
-const execStart = (tool: string) =>
-  `ExecStart=/bin/bash ${unitText(unitWord(join(tool, "prd.sh"), true))} watchdog`;
+const execStart = (tool: string) => `ExecStart=/bin/bash ${execWord(join(tool, "prd.sh"))} watchdog`;
+/** The bin/risa of the release whose loops/ folder TOOL is. Pure. */
+const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
 
 /**
  * The systemd service's and timer's text, from plist's options. Pure.
@@ -223,23 +229,39 @@ export function render(kind: Kind, o: JobOpts): string[] {
   return [service, timer];
 }
 
-/** Whether a job's text (where's first file) runs TOOL's prd.sh: this release's by default. Pure. */
+/**
+ * Whether a job's text (where's first file) runs TOOL's release, this one by default:
+ * TOOL's prd.sh, or its release's bin/risa. Pure.
+ */
 export function runsRelease(kind: Kind, text: string, tool = HERE): boolean {
-  return kind === "systemd"
-    ? text.split("\n").includes(execStart(tool))
-    : text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`);
+  if (kind === "systemd") {
+    const lines = text.split("\n");
+    return (
+      lines.includes(execStart(tool)) ||
+      lines.includes(`ExecStart=${execWord(risaBin(tool))} --no-pin watchdog`)
+    );
+  }
+  return (
+    text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`) || jobToolOf(kind, text) === risaBin(tool)
+  );
 }
 
 const unxml = (s: string) =>
   s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
-/** The prd.sh a job's text runs, or null. Pure. */
+/** The entry a job's text runs (a release's loops/prd.sh or bin/risa), or null. Pure. */
 export function jobToolOf(kind: Kind, text: string): string | null {
   if (kind === "systemd") {
-    const m = /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text);
+    const m =
+      /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text) ??
+      /^ExecStart="((?:[^"\\]|\\.)*\/bin\/risa)" --no-pin watchdog$/m.exec(text);
     return m ? m[1].replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1") : null;
   }
-  const m = /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text);
+  const m =
+    /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text) ??
+    /<array>\s*<string>([^<]*\/bin\/risa)<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>/.exec(
+      text,
+    );
   return m ? unxml(m[1]) : null;
 }
 
@@ -290,7 +312,7 @@ function unknownKeyTail(file: string | null): string | null {
  * The installed watchdog job when it runs another release's watchdog than TOOL's (this
  * release's by default; RISA-1436): such a job exits on each machine-config key its
  * release doesn't know, so recovery and the state tender stop with nothing said. Its
- * file, the prd.sh it runs, and its log's last line when that is an unknown-key error.
+ * file, the entry it runs, and its log's last line when that is an unknown-key error.
  * Null when none is installed, it runs this release's, or the host can't be told
  * (no autostart host; under a test, one not named). Reads files only: no launchctl or
  * systemctl.

@@ -16,6 +16,7 @@ import {
   otherReleaseLine,
   pathOf,
   plist,
+  runsRelease,
   unitPathOf,
   units,
 } from "./autostart.ts";
@@ -438,6 +439,44 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     write("/old/risa 50%/loops");
     expect(otherRelease({ env })).toMatchObject({ runs: "/old/risa 50%/loops/prd.sh", log: null });
     expect(otherRelease({ env, tool: "/old/risa 50%/loops" })).toBeNull();
+  });
+
+  // The bin/risa form, written by hand.
+  const risaPlist = (release) =>
+    `<key>ProgramArguments</key>
+  <array>
+    <string>${release}/bin/risa</string>
+    <string>--no-pin</string>
+    <string>watchdog</string>
+  </array>`;
+  const risaService = (release) => `[Service]\nExecStart="${release}/bin/risa" --no-pin watchdog\n`;
+
+  it("jobToolOf reads a bin/risa job's entry, unescaped", () => {
+    expect(jobToolOf("launchd", risaPlist("/old/a&amp;b"))).toBe("/old/a&b/bin/risa");
+    expect(jobToolOf("systemd", risaService("/old/a 50%% $$x"))).toBe("/old/a 50% $x/bin/risa");
+  });
+
+  it("runsRelease is true for a bin/risa job of this release, false for another's", () => {
+    const release = join(HERE, "..").replace(/\/$/, "");
+    for (const [kind, job] of [
+      ["launchd", risaPlist],
+      ["systemd", risaService],
+    ]) {
+      expect(runsRelease(kind, job(release))).toBe(true);
+      expect(runsRelease(kind, job("/old/risa"))).toBe(false);
+      expect(runsRelease(kind, job("/old/a 50%% $$x"), "/old/a 50% $x/loops")).toBe(kind === "systemd");
+    }
+  });
+
+  it("otherRelease names another release's bin/risa job, and nothing for this one's", () => {
+    const dir = join(root, "risa-agents");
+    mkdirSync(dir, { recursive: true });
+    const env = launchdEnv(dir);
+    const file = join(dir, `${LABEL}.plist`);
+    writeFileSync(file, risaPlist(join(HERE, "..").replace(/\/$/, "")));
+    expect(otherRelease({ env })).toBeNull();
+    writeFileSync(file, risaPlist("/old/risa-v0.5.0"));
+    expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/bin/risa", log: null });
   });
 
   it("jobMainOf reads the job's project dir back from the plist and the service (RISA-1463)", () => {
