@@ -757,7 +757,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/asks-listen.test.mjs",
     "loops/asks-move-tick.test.mjs",
     "loops/asks-queue.test.mjs",
-    "loops/backlog-report-prompt.test.mjs",
+    "loops/prompts/backlog-report-prompt.test.mjs",
     "loops/browser-port.test.mjs",
     "loops/browser.test.mjs",
     "loops/check-tooling.test.mjs",
