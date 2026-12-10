@@ -57,7 +57,7 @@
 #   recover.sh --dry-run --json   the same as JSON (for the recovery agent);
 #                                 a dry run never launches anything
 #
-# inventory.mjs decides the classes and actions; inventory-facts.mjs collects
+# commands/inventory.mjs decides the classes and actions; commands/inventory-facts.mjs collects
 # the facts (read-only: git, the stack hooks' read-only forms, lsof, df). Every step is
 # skipped when it's already done, so a recover after a good one only prints (and opens
 # the recovery agent again). A recover by hand (not --unattended, not a dry run)
@@ -91,7 +91,7 @@ done
 [[ -z $at || $at =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]] || die "recover: --at takes a 24-hour time, HH:MM (got $at)"
 ((dry == 0)) || [[ -z $at && $wait == 0 ]] || die "recover: --dry-run doesn't wait; drop --at and --wait"
 
-inventory() { node "$bin/inventory-facts.mjs" --main "$main" "$@"; }
+inventory() { node "$bin/commands/inventory-facts.mjs" --main "$main" "$@"; }
 
 lock=$loops/.recover.lock intent=$loops/.dispatch-intent.json
 locked=0 busy=0 reason="" failed=()
@@ -291,7 +291,7 @@ after_infrastructure() {
   fi
 }
 
-# session_name DIR → prd-<topic> or plan-<topic> (as inventory.mjs's sessionName).
+# session_name DIR → prd-<topic> or plan-<topic> (as commands/inventory.mjs's sessionName).
 session_name() {
   local b
   b=$(git -C "$1" branch --show-current 2>/dev/null)

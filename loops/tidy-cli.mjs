@@ -49,7 +49,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "./shared/is-main.mjs";
 import { quarantineLines } from "../ci/ci-lists.mjs";
 import { describeRun, isTopicRun, outstandingRuns } from "../ci/outstanding.mjs";
-import { collectFacts, parentOf } from "./inventory-facts.mjs";
+import { collectFacts, parentOf } from "./commands/inventory-facts.mjs";
 import { landedWithCode } from "./landing/finish.ts";
 import { landedTopics } from "./landing/landed.mjs";
 import {
