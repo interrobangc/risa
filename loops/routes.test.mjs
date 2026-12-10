@@ -245,7 +245,7 @@ describe("the lookup", () => {
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
       const r = runGroup("bash", ["-c", `${line}\nprintf %s "$skeptic_dir"`], {
         encoding: "utf8",
-        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops"), main, ...given },
+        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops/landing"), main, ...given },
       });
       expect(r.stderr).toBe("");
       expect(r.stdout).toBe(skepticDir(main, given));
