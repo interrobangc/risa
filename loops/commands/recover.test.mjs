@@ -5,8 +5,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { sharedNames } from "./config.mjs";
-import { DEFAULT_NAMES, usage } from "./usage.ts";
+import { sharedNames } from "../config.mjs";
+import { DEFAULT_NAMES, usage } from "../usage.ts";
 import {
   DEAD_PID,
   root,
@@ -23,7 +23,7 @@ import {
   env,
   state,
   useRecoverRepo,
-} from "./test-support/recover-fixture.mjs";
+} from "../test-support/recover-fixture.mjs";
 
 describe("recover --dry-run", () => {
   useRecoverRepo();

@@ -53,7 +53,7 @@ import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
 import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
-import { releaseScript } from "../sessions/release-script.ts";
+import { releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
@@ -1421,7 +1421,7 @@ export function tick(
     default:
       tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
-        const r = run("node", [join(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
+        const r = run("node", [releaseCommand(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);

@@ -72,7 +72,7 @@
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
 
-import { branchKinds, toolCmd } from "./config.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
 
 /** Tickets younger than this are left alone: their holder may still be writing its pid. */
 export const TICKET_GRACE_SECS = 60;

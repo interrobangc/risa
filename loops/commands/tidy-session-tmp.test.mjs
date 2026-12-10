@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { collectSessionTmp } from "./tidy-cli.mjs";
 import { tidy } from "./tidy.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
 const ago = (/** @type {string} */ p, /** @type {number} */ ms) =>

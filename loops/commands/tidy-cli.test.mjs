@@ -19,14 +19,14 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectTidyFacts, processCwds, removeLease, worktreeFacts } from "./tidy-cli.mjs";
-import { collectFacts } from "./commands/inventory-facts.mjs";
+import { collectFacts } from "./inventory-facts.mjs";
 import { tidy as sortFacts } from "./tidy.mjs";
-import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 const PLAN = `# Plan: T
@@ -54,7 +54,7 @@ const FAKE_BACKLOG = 'console.log("[]");\n';
 
 let root, main, loops, log, asks, sessions, leases, env;
 const tidy = (args = []) =>
-  spawnSync(process.execPath, [join(main, "loops/tidy-cli.mjs"), ...args], {
+  spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.mjs"), ...args], {
     cwd: main,
     encoding: "utf8",
     env,
@@ -127,7 +127,7 @@ beforeAll(() => {
     copyFileSync(join(HERE, f), join(main, "loops", f));
   copyLoopsFolders(join(main, "loops"));
   // The backlog/ modules tidy-cli.mjs imports (the asks move's store); backlog.mjs is the fake below.
-  copyBacklog(main, { cli: false, roots: ["loops/tidy-cli.mjs"] });
+  copyBacklog(main, { cli: false, roots: ["loops/commands/tidy-cli.mjs"] });
   env.RISA_CONFIG = stubHookConfig(main);
   mkdirSync(join(main, "ci"), { recursive: true });
   for (const f of ["outstanding.mjs", "tier-data.mjs", "ci-lists.mjs"])
@@ -348,7 +348,7 @@ describe("no TRUNK set", () => {
     git(main, "branch", "main", sha);
     try {
       const { TRUNK: _, ...noTrunk } = env;
-      const r = spawnSync(process.execPath, [join(main, "loops/tidy-cli.mjs"), "--json"], {
+      const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.mjs"), "--json"], {
         cwd: main,
         encoding: "utf8",
         env: { ...noTrunk, RISA_CONFIG: config },
