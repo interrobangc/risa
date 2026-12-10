@@ -26,7 +26,7 @@ import { trunkBranch } from "./ci-blame.mjs";
 import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
-import { fixtureTierData, sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
 import { backlogIds } from "../loops/config.mjs";
 import { docBudgetHook } from "../loops/hooks.mjs";
 

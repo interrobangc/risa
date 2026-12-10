@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { storeFor, storeProjectList } from "../../backlog/inbox-store.mjs";
 import { storeTopics } from "../../backlog/plan-home.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 

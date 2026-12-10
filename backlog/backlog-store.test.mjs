@@ -8,7 +8,7 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../loops/config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { newInboxEntries, parse, render } from "./format.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
 

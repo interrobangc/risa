@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { tempDir } from "./test-temp.mjs";
 

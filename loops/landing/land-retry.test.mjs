@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { landRetries, retrySignal } from "./land-retry.ts";
 import { readRunLog, reportHash } from "../report.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";

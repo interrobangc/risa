@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { sampleFoldersConfig } from "./config-fixture.mjs";
+import { sampleFoldersConfig } from "./test-support/config-fixture.mjs";
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { writeRecord } from "./sessions/sessions.mjs";
 import { runGroup } from "./test-temp.mjs";

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { markerPath, writeMarker } from "./landing/cross.ts";
 import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "./test-support/rotate-fixture.mjs";
 

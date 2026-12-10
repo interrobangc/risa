@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
-import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./host.mjs";
 import { costRows } from "./cost/hub-cost.ts";
 import { connect, migrate } from "./store/hub-db.mjs";

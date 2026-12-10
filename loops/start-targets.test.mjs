@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./config-fixture.mjs";
+import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import {
   calls,
   dstate,

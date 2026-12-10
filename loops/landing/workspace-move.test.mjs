@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 import { journalPath, migratePlan, readJournal, runSteps } from "./workspace-steps.ts";

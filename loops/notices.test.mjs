@@ -28,7 +28,7 @@ import {
   withdrawNotice,
 } from "./notices.mjs";
 import { toolCmd } from "./config.mjs";
-import "./config-fixture.mjs";
+import "./test-support/config-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

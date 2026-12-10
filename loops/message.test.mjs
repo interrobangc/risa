@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { CLAIMS_FILE } from "./fleet-claims.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";

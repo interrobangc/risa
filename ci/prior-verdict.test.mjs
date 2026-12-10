@@ -11,7 +11,7 @@ import { removeTemp, tempDir } from "../loops/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { gitInit } from "../loops/test-support/git-init.mjs";
-import { sampleFoldersConfig } from "../loops/config-fixture.mjs";
+import { sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
 import { carryVerdict, priorVerdict, recordPrior } from "./prior-verdict.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

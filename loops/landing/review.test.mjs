@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import "../config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import { listAsks } from "../asks.mjs";
 import { runGroup, tempDir } from "../test-temp.mjs";
 

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";

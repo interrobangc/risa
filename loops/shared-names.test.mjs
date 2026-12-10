@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LABEL } from "./dispatch/autostart.ts";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { loadConfig, sharedNames } from "./config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

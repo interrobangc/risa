@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { jobMainOf, LABEL, plist } from "../dispatch/autostart.ts";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { folderTrusted, hasConversation, projectFolder } from "../host.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { processTable } from "../sessions/sessions.mjs";

@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
-import { stubHookConfig } from "../config-fixture.mjs";
+import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "../config.mjs";
 import { displayName } from "../sessions/session-names.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";

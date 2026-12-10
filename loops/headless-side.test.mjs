@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.mjs";
 import { headlessKinds, loadMachineConfig } from "./machine.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";

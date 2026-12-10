@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { oldJobs, tick } from "./dispatch/job-tick.mjs";
 import { processOf } from "./sessions/sessions.mjs";
-import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
+import { fixtureTierData, stubHookConfig } from "./test-support/config-fixture.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;

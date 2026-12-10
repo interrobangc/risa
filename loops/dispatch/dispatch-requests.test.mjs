@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "../sessions/session-requests.ts";
 import { loadConfig } from "../config.mjs";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { launchBin, sessionLine, sh } from "../dispatch.mjs";
 import {
   HERE,

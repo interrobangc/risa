@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { FIXTURE_CONFIG } from "../config-fixture.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../flavor.mjs";
 import { MIN_CLAUDE, skepticAgents } from "../skeptic-agents.ts";
 import { processOf, writeRecord } from "./sessions.mjs";
