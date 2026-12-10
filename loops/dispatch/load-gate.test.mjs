@@ -1,5 +1,5 @@
 // The load gate: the pure decision (load-gate.mjs), its CLI, and the scripts
-// that wait on it or warn (new.sh slice, pnpm prd start, pnpm prd status)
+// that wait on it or warn (commands/new.sh slice, pnpm prd start, pnpm prd status)
 // against a throwaway repo with the stub stack hook and fake pnpm, lsof and nvm, and a stubbed
 // load (a file the tests write), so the real machine's load never matters.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -320,7 +320,7 @@ describe("the scripts that wait or warn", () => {
   it("a slice start waits while busy and starts when the load drops", async () => {
     busy();
     try {
-      const s = start("new.sh", ["slice", "t", "1"]);
+      const s = start("commands/new.sh", ["slice", "t", "1"]);
       await until(() => /waiting up to/.test(s.out()), "the busy line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       quiet();
@@ -340,7 +340,7 @@ describe("the scripts that wait or warn", () => {
   it("a slice start goes ahead after the bounded wait and says so", async () => {
     busy();
     try {
-      const r = await run("new.sh", ["slice", "t", "1"], { RISA_LOAD_WAIT: "1" });
+      const r = await run("commands/new.sh", ["slice", "t", "1"], { RISA_LOAD_WAIT: "1" });
       expect(r.status, r.out).toBe(0);
       expect(r.out).toMatch(
         /Gave up waiting for the load after \d+s \(still 9, over 4\): starting slice t-1 anyway/,
@@ -357,7 +357,7 @@ describe("the scripts that wait or warn", () => {
     try {
       for (const extra of [{ RISA_LOAD_GATE: "off" }, { RISA_LEASES: "off" }]) {
         try {
-          const r = await run("new.sh", ["slice", "t", "1"], { ...extra, RISA_LOAD_WAIT: "30" });
+          const r = await run("commands/new.sh", ["slice", "t", "1"], { ...extra, RISA_LOAD_WAIT: "30" });
           expect(r.status, r.out).toBe(0);
           expect(r.out).not.toMatch(/busy|Gave up waiting/);
         } finally {
@@ -373,7 +373,7 @@ describe("the scripts that wait or warn", () => {
     expect(process.env.RISA_LOAD_GATE).toBe("off");
     busy();
     try {
-      const r = await run("new.sh", ["slice", "t", "1"], {
+      const r = await run("commands/new.sh", ["slice", "t", "1"], {
         RISA_LOAD_GATE: process.env.RISA_LOAD_GATE,
         RISA_LOAD_WAIT: "30",
       });
@@ -447,7 +447,7 @@ describe("the scripts that wait or warn", () => {
         join(loops, ".sessions", "slice-v-2.json"),
         JSON.stringify({ pid: 999999, started: new Date().toISOString(), headless: "true" }),
       );
-      const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      const s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to/.test(s.out()), "the budget line");
       expect(s.out()).toMatch(
         /The machine runs 1 live slices, held by v-1\(\d+s\) \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
@@ -487,7 +487,7 @@ describe("the scripts that wait or warn", () => {
         handoff,
         JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
       );
-      const s = start("new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      const s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to 1800s/.test(s.out()), "the budget line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       beat(new Date().toISOString());
@@ -511,7 +511,7 @@ describe("the scripts that wait or warn", () => {
     try {
       liveSlice("v-1", "v", 1, sleeper);
       try {
-        const r = await run("new.sh", ["slice", "t", "1", "--continue"], {
+        const r = await run("commands/new.sh", ["slice", "t", "1", "--continue"], {
           RISA_MAX_SLICES: "1",
           RISA_SLICE_WAIT: "1",
           RISA_LOAD_POLL: "1",
@@ -526,7 +526,7 @@ describe("the scripts that wait or warn", () => {
         [["slice", "t", "1"], {}],
       ]) {
         try {
-          const r = await run("new.sh", args, { ...extra, RISA_SLICE_WAIT: "30" });
+          const r = await run("commands/new.sh", args, { ...extra, RISA_SLICE_WAIT: "30" });
           expect(r.status, r.out).toBe(0);
           expect(r.out).not.toMatch(/live slices|slice slot/);
           expect(existsSync(join(loops, "t-1"))).toBe(true);

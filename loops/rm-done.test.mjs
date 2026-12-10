@@ -342,7 +342,7 @@ Intro.
         "plans/backlog.md": REGISTRY,
         ...Object.fromEntries(["pheld", "pbheld", "pfree"].map((t) => [`plans/${t}-plan.md`, todo])),
       });
-      // A store topic's planner checkout, detached at the trunk (new.sh plan), and a plan branch's.
+      // A store topic's planner checkout, detached at the trunk (commands/new.sh plan), and a plan branch's.
       for (const t of ["pheld", "pfree"])
         git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
       const prefix = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8")).branches?.prefixes?.plan ?? "plan/";
@@ -449,7 +449,7 @@ Intro.
 
   it("--no-registry marks nothing done and clears no hot files (the dispatcher's undo, B-452)", () => {
     commitOnDev({ "plans/backlog.md": REGISTRY, "plans/fin-plan.md": plan(MERGED) });
-    // The earlier tests' kept branches go: these two start fresh from dev, as new.sh's do.
+    // The earlier tests' kept branches go: these two start fresh from dev, as commands/new.sh's do.
     for (const b of ["prd/fin", "prd/fixes-x"])
       if (git(main, "branch", "--list", b)) git(main, "branch", "-D", b);
     prdWorktree("fin");

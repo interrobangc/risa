@@ -6,7 +6,7 @@
 //             99% of the weekly, on every plan; the machine config's `usage.drain` moves
 //             either, machine.mjs USAGE_LINES; RISA_USAGE_DRAIN, when set, is both):
 //             no start, plan or reopen (`dispatch --resume` doesn't override it),
-//             and a new slice worktree is refused (new.sh slice runs `drain-core.mjs check`);
+//             and a new slice worktree is refused (commands/new.sh slice runs `drain-core.mjs check`);
 //   limited   a plan window at its stop line or more (99.5% of either by default; the
 //             machine config's `usage.stop`; RISA_USAGE_STOP, when set, is both), a reading showing overage
 //             (a plan window at 100%: extra usage, if it's on, is being spent), or a session
@@ -50,7 +50,7 @@
 //   node drain-core.mjs [--json]   the drain state, from the readings (RISA_USAGE_DIR), and the
 //                             lines ("drain lines 5h 98%, 7d 99%; stop lines 5h 99.5%, 7d 99.5%")
 //   node drain-core.mjs check [<topic> [<allow-file>]]
-//                             new.sh slice's gate: exit 3 with the reason while draining (unless
+//                             commands/new.sh slice's gate: exit 3 with the reason while draining (unless
 //                             TOPIC is the allowance in ALLOW-FILE) or limited; else 0 (and 0 on
 //                             any error: watching never hurts the work)
 import { readFileSync } from "node:fs";

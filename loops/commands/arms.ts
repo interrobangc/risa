@@ -166,10 +166,10 @@ const queue: Command = (_word, args, h, start) => {
   return workOff("queue", h, env) ?? startNode(start, "dispatch/queue.ts", args, env);
 };
 
-/** slice: new.sh's slice, under the work switch. */
+/** slice: commands/new.sh's slice, under the work switch. */
 const slice: Command = (_word, args, h, start) => {
   const env = handedOn(h);
-  return workOff("slice", h, env) ?? startScript(start, "new.sh", ["slice", ...args], env);
+  return workOff("slice", h, env) ?? startScript(start, "commands/new.sh", ["slice", ...args], env);
 };
 
 /** The model the hint's orchestrator runs on (prd.sh's `agent_model`). */
@@ -177,7 +177,7 @@ export const AGENT_MODEL = "opus";
 
 /**
  * start: the topic, `--by-user` taken out wherever it stands, the work switch; the topic's
- * worktree there: the hint; else the design gate (a child, its stdout read) and new.sh's prd.
+ * worktree there: the hint; else the design gate (a child, its stdout read) and commands/new.sh's prd.
  */
 const startTopic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
@@ -187,7 +187,7 @@ const startTopic: Command = (_word, args, h, start) => {
   const rest = args.filter((a) => a !== "--by-user");
   // The topic wherever --by-user stands: the gate is asked about the one started (RISA-2989).
   const name = rest[0] ?? "";
-  // new.sh's own rule, read before the folder check below may clear anything (PR #574).
+  // commands/new.sh's own rule, read before the folder check below may clear anything (PR #574).
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
     return refuse(
       `refused: topic "${name}": lowercase letters, digits and dashes, starting with a letter or digit`,
@@ -229,7 +229,7 @@ const startTopic: Command = (_word, args, h, start) => {
     if (!byUser) return refuse(`start: ${name}: ${why} (--by-user starts it anyway, on the user's word)`);
     put(1, `${name}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
   }
-  return startScript(start, "new.sh", ["prd", ...rest], env);
+  return startScript(start, "commands/new.sh", ["prd", ...rest], env);
 };
 
 /** The first word of `node arms.ts` that runs the status-watch loop (no command's name). */

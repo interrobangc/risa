@@ -3,7 +3,7 @@
 // change. A slice names one with an optional `Repo: <project name>` field
 // (slice-fields.mjs); left out, the slice is the topic's own repo's (its home).
 // This module is the only code that reads `Repo` fields, finds a subproject on
-// this machine, names a side or reads a marker; the shell scripts (new.sh,
+// this machine, names a side or reads a marker; the shell scripts (commands/new.sh,
 // prompts/slice.sh, land.sh, rm.sh) and cross-gate.ts call its CLI.
 //
 // A subproject is a repo the machine config (machine.mjs) lists whose project

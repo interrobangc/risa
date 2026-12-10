@@ -144,9 +144,9 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   git(main, "branch", "prd/t");
 
-  // The slice worktrees as new.sh cuts them (.loops/t-<n> on slice/t/<n> from
+  // The slice worktrees as commands/new.sh cuts them (.loops/t-<n> on slice/t/<n> from
   // prd/t), without its load gate, install and hooks: reclaim reads only the
-  // worktrees and their branches, and new.sh has its own tests.
+  // worktrees and their branches, and commands/new.sh has its own tests.
   for (const n of ["1", "3", "5"])
     git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, join(loops, `t-${n}`), "prd/t");
   // Slices 3 and 5 are merged into prd/t; 5 then picks up uncommitted work.

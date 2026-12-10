@@ -229,7 +229,7 @@ describe("prd ship --by", () => {
 // RISA-2156: an agent-started hotfix with no item files an urgent one (prd.sh hotfix), its
 // landing commit cites it (lib.sh land_subject, from the hotfix's record), and the
 // coordinator's ship for it passes; a user-started one files nothing. A throwaway repo with
-// the fixture backlog, new.sh and open-session.sh stubbed.
+// the fixture backlog, commands/new.sh and open-session.sh stubbed.
 describe("an agent-started hotfix with no item (RISA-2156)", () => {
   let main, env, config;
   const git = (/** @type {string[]} */ ...a) =>
@@ -271,7 +271,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     });
     copyBacklog(main);
     const stubs = {
-      "new.sh": 'mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/.loops/hotfix-$2"\n',
+      "commands/new.sh": 'mkdir -p "$(cd "$(dirname "$0")/.." && pwd)/.loops/hotfix-$2"\n',
       "sessions/open-session.sh": "[[ -z ${FAIL_OPEN:-} ]]\n",
     };
     for (const [f, text] of Object.entries(stubs)) {

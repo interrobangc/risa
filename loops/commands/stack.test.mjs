@@ -1,4 +1,4 @@
-// Stacks, test databases and gc (new.sh, stack.sh, rm.sh, ls.sh, gc.sh) through
+// Stacks, test databases and gc (commands/new.sh, stack.sh, rm.sh, ls.sh, gc.sh) through
 // the config's stack hooks, against a throwaway repo with these scripts copied
 // in, the hooks on the sample project's stub (its copy in the repo, named by a
 // relative path) and fake pnpm, lsof and nvm on PATH: nothing here touches real
@@ -191,9 +191,9 @@ beforeAll(() => use((shared = fixture())));
 afterAll(() => rmSync(shared.root, { recursive: true, force: true }));
 beforeEach(() => rmSync(log, { force: true }));
 
-describe("new.sh slice", () => {
+describe("commands/new.sh slice", () => {
   it("makes a Stack: no slice stackless, with its own test database", () => {
-    const out = ok("new.sh", ["slice", "t", "1"]);
+    const out = ok("commands/new.sh", ["slice", "t", "1"]);
     expect(out).toMatch(/Stack: no/);
     expect(out).toMatch(/^ {2}model {8}spawn its agent on opus /m);
     const dir = join(loops, "t-1");
@@ -207,7 +207,7 @@ describe("new.sh slice", () => {
   });
 
   it("gives a Stack: yes slice a slot and a stack, and no test container of its own", () => {
-    const out = ok("new.sh", ["slice", "t", "2"]);
+    const out = ok("commands/new.sh", ["slice", "t", "2"]);
     expect(out).toMatch(/Stack: yes/);
     const dir = join(loops, "t-2");
     expect(stack(dir)).toMatch(/^project=sample-loop1$/m);
@@ -223,7 +223,7 @@ describe("new.sh slice", () => {
 
   it("gives the slot back when a stacked worktree's install fails, leaving it stackless", () => {
     const before = leases();
-    const r = sh("new.sh", ["--stack", "slice", "t", "5"], { env: { FAKE_INSTALL_FAIL: "1" } });
+    const r = sh("commands/new.sh", ["--stack", "slice", "t", "5"], { env: { FAKE_INSTALL_FAIL: "1" } });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/install failed for t-5 \(it stays a worktree without a stack\)/);
     const dir = join(loops, "t-5");
@@ -235,20 +235,20 @@ describe("new.sh slice", () => {
   });
 
   it("treats missing fields as no stack, and honours --stack", () => {
-    ok("new.sh", ["slice", "t", "4"]);
+    ok("commands/new.sh", ["slice", "t", "4"]);
     expect(stack(join(loops, "t-4"))).toBeNull();
     ok("rm.sh", ["t-4"]);
-    ok("new.sh", ["--stack", "slice", "t", "4"]);
+    ok("commands/new.sh", ["--stack", "slice", "t", "4"]);
     expect(stack(join(loops, "t-4"))).toMatch(/sample-loop2/);
     ok("rm.sh", ["t-4"]);
     expect(leases()).toEqual(["1"]);
   });
 });
 
-describe("new.sh by a relative path, as pnpm prd runs it", () => {
-  // new.sh cds into the new worktree before it writes the env files; the stack
+describe("commands/new.sh by a relative path, as pnpm prd runs it", () => {
+  // commands/new.sh cds into the new worktree before it writes the env files; the stack
   // hooks must still run from the tool's checkout, not from that worktree's,
-  // which on a branch older than the hooks has no hook scripts at all. (new.sh
+  // which on a branch older than the hooks has no hook scripts at all. (commands/new.sh
   // fails when any hook does, so its success says the test-db hook ran too.)
   it("writes a worktree's env files with the tool's hooks on a branch that predates them", () => {
     const hooks = dirname(STUB_HOOK_COPY);
@@ -259,8 +259,9 @@ describe("new.sh by a relative path, as pnpm prd runs it", () => {
     git(main, "worktree", "remove", tmp);
     git(main, "branch", "-q", "hotfix/old-stack", "hotfix/old");
     const rel = (args) => {
-      const r = spawnSync("bash", ["loops/new.sh", ...args], { cwd: main, encoding: "utf8", env });
-      if (r.status !== 0) throw new Error(`new.sh ${args.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
+      const r = spawnSync("bash", ["loops/commands/new.sh", ...args], { cwd: main, encoding: "utf8", env });
+      if (r.status !== 0)
+        throw new Error(`commands/new.sh ${args.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
     };
     try {
       rel(["hotfix", "old"]);
@@ -282,10 +283,10 @@ describe("new.sh by a relative path, as pnpm prd runs it", () => {
 });
 
 describe("the run log", () => {
-  it("records a slice's start at new.sh and its end at rm.sh", () => {
+  it("records a slice's start at commands/new.sh and its end at rm.sh", () => {
     const runLog = join(root, "run-log.jsonl");
     const opts = { env: { RISA_RUN_LOG: runLog } };
-    ok("new.sh", ["slice", "t", "6"], opts);
+    ok("commands/new.sh", ["slice", "t", "6"], opts);
     ok("rm.sh", ["t-6"], opts);
     const events = read(runLog)
       .split("\n")
@@ -373,7 +374,7 @@ describe("stack up and down", () => {
 
 describe("rm.sh", () => {
   it("takes down its stack and drops its test database through the hooks", () => {
-    ok("new.sh", ["--stack", "slice", "t", "5"]);
+    ok("commands/new.sh", ["--stack", "slice", "t", "5"]);
     rmSync(log, { force: true });
     ok("rm.sh", ["t-5"]);
     expect(calls()).toMatch(/^stack down t-5\ntest-db drop t-5$/m);
@@ -382,7 +383,7 @@ describe("rm.sh", () => {
   });
 
   it("keeps the worktree when its stack down hook fails", () => {
-    ok("new.sh", ["slice", "t", "5"]);
+    ok("commands/new.sh", ["slice", "t", "5"]);
     const r = sh("rm.sh", ["t-5"], { env: { SAMPLE_STACK_FAIL: "down:t-5" } });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/couldn't take down t-5's stack; the worktree stays/);
@@ -391,7 +392,7 @@ describe("rm.sh", () => {
   });
 
   it("removes the worktree's session record and leaves the others", () => {
-    ok("new.sh", ["plan", "r"]);
+    ok("commands/new.sh", ["plan", "r"]);
     const sessions = join(loops, ".sessions");
     mkdirSync(sessions, { recursive: true });
     for (const n of ["plan-r", "prd-other"]) writeFileSync(join(sessions, `${n}.json`), '{"pid":1}\n');
@@ -406,7 +407,7 @@ describe("rm.sh", () => {
       [["plan", "own"], "plan-own"],
       [["slice", "t", "3"], "t-3"],
     ]) {
-      ok("new.sh", args);
+      ok("commands/new.sh", args);
       // The worktree's own committed copy of the sample config.
       const own = join(loops, name, "risa.json");
       expect(existsSync(own)).toBe(true);
@@ -430,7 +431,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
     mkdirSync(loops, { recursive: true });
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
     try {
-      const made = sh("new.sh", ["slice", "t", "6"], { env: { RISA_CONFIG: config } });
+      const made = sh("commands/new.sh", ["slice", "t", "6"], { env: { RISA_CONFIG: config } });
       expect(made.stderr).not.toMatch(/stackless env failed|no value for hooks/);
       expect(made.status).toBe(0);
       expect(existsSync(join(loops, "t-6"))).toBe(true);
@@ -471,7 +472,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
     mkdirSync(loops, { recursive: true });
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
     try {
-      const made = sh("new.sh", ["prd", "nostack"], { env: { RISA_CONFIG: config } });
+      const made = sh("commands/new.sh", ["prd", "nostack"], { env: { RISA_CONFIG: config } });
       expect(made.stderr).not.toMatch(/slots are taken|no value for hooks/);
       expect(made.status).toBe(0);
       expect(made.stdout).toMatch(/no stack hooks in the config: nostack gets no stack/);
@@ -494,7 +495,7 @@ describe("a repo with no stack or testDb hooks (RISA-973)", () => {
     writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
     const opts = { env: { RISA_CONFIG: config } };
     try {
-      expect(sh("new.sh", ["slice", "t", "7"], opts).status).toBe(0);
+      expect(sh("commands/new.sh", ["slice", "t", "7"], opts).status).toBe(0);
       // A lease left from before the hooks went: down gives it back.
       mkdirSync(join(loops, ".slots", "19"), { recursive: true });
       writeFileSync(join(loops, ".slots", "19", "name"), "t-7\n");
@@ -542,7 +543,7 @@ describe("rm.sh from inside the worktree it removes (B-812)", () => {
     });
   beforeEach(() => {
     rmSync(sessions(), { recursive: true, force: true });
-    if (!existsSync(join(loops, "u"))) ok("new.sh", ["--no-stack", "prd", "u"]);
+    if (!existsSync(join(loops, "u"))) ok("commands/new.sh", ["--no-stack", "prd", "u"]);
   });
   afterAll(() => {
     if (existsSync(join(loops, "u"))) ok("rm.sh", ["u"]);
@@ -589,14 +590,14 @@ describe("status and gc", () => {
   // Every ls.sh and gc.sh call walks every worktree, with a dozen or more git
   // and node starts each (B-740): a walk is 1-2 s alone and several times that
   // under load, a worktree more adds a fraction of that. So each test sets up
-  // every state it reads side by side, in bare worktrees (new.sh's are its own
+  // every state it reads side by side, in bare worktrees (commands/new.sh's are its own
   // tests'), and reads them in one walk per script, not one per state
   // (RISA-1258: at 3-5 walks a state apart, 9 s alone and past 20 s at load 28).
   describe("a merged slice", () => {
     // A repo of its own: the slices it reads and no others.
     beforeAll(() => {
       use(fixture());
-      ok("new.sh", ["slice", "t", "1"]);
+      ok("commands/new.sh", ["slice", "t", "1"]);
     });
     afterAll(() => {
       rmSync(root, { recursive: true, force: true });
@@ -714,7 +715,7 @@ describe("a slice's place in its wave", () => {
     ).trim();
 
   it("reads working, handed off, waiting for the run, then fixing after a second commit", () => {
-    ok("new.sh", ["slice", "t", "6"]);
+    ok("commands/new.sh", ["slice", "t", "6"]);
     const dir = join(loops, "t-6");
     writeFileSync(join(dir, "six.txt"), "1\n");
     git(dir, "add", "six.txt");
@@ -733,7 +734,7 @@ describe("a slice's place in its wave", () => {
   });
 
   it("a hand-off's read takes its stack down, quiet with none, and stack up takes it again for a fix (RISA-3108)", () => {
-    ok("new.sh", ["--stack", "slice", "t", "7"]);
+    ok("commands/new.sh", ["--stack", "slice", "t", "7"]);
     const dir = join(loops, "t-7");
     expect(stack(dir)).toMatch(/^slot=[0-9]/m);
     const leased = leases().length;
@@ -761,7 +762,7 @@ describe("a slice's place in its wave", () => {
 
 describe("serve and the browser checks on a stack whose migrations trail (RISA-1179)", () => {
   it("refuse with the hook's line and the reset, starting no server; current or with no hook, both run", () => {
-    ok("new.sh", ["slice", "t", "8"]);
+    ok("commands/new.sh", ["slice", "t", "8"]);
     const dir = join(loops, "t-8");
     expect(stack(dir)).toMatch(/^web_port=[0-9]+$/m);
     // A browser check the sample's browser hook runs from the worktree's top.
@@ -803,7 +804,7 @@ describe("serve and the browser checks on a stack whose migrations trail (RISA-1
     expect(serve.status).not.toBe(0);
     expect(serve.stderr).toMatch(/migrations trail the repo's[^\n]*\n {2}missing 0042_add_due_date\n/);
     expect(serve.stderr).toMatch(/Reset its datastore in .*t-8 first: pnpm datastore:reset/);
-    const check = sh("browser.sh", ["specpass"], { cwd: dir, env: runEnv(configs.hook) });
+    const check = sh("commands/browser.sh", ["specpass"], { cwd: dir, env: runEnv(configs.hook) });
     expect(check.status).not.toBe(0);
     expect(check.stderr).toMatch(/missing 0042_add_due_date/);
     expect(check.stderr).toMatch(/pnpm datastore:reset/);
@@ -820,7 +821,7 @@ describe("serve and the browser checks on a stack whose migrations trail (RISA-1
       rmSync(browserLog, { force: true });
       const s = sh("cli.ts", ["serve", "t-8"], { env: runEnv(config) });
       expect([s.status, s.stdout]).toEqual([0, expect.stringMatching(/t-8 is running at/)]);
-      const b = sh("browser.sh", ["specpass"], { cwd: dir, env: runEnv(config) });
+      const b = sh("commands/browser.sh", ["specpass"], { cwd: dir, env: runEnv(config) });
       expect([b.status, b.stderr]).toEqual([0, ""]);
       expect(runs()).toMatch(/^run specpass/m);
       expect(served()).toEqual(["serve t-8", "serve t-8 --built --fresh"]);

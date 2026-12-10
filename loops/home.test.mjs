@@ -118,7 +118,7 @@ beforeAll(() => {
     });
   writeFileSync(join(tool, "backlog/backlog.mjs"), BACKLOG);
   writeFileSync(join(tool, "loops/sessions/open-session.sh"), OPEN_SH, { mode: 0o755 });
-  writeFileSync(join(tool, "loops/new.sh"), NEW_SH, { mode: 0o755 });
+  writeFileSync(join(tool, "loops/commands/new.sh"), NEW_SH, { mode: 0o755 });
   // An install is a checkout: the dispatcher reads its code's git facts.
   execFileSync("git", ["init", "-q", "-b", "main", tool]);
   // The machine config: an idle repo first (work off), then the inbox keeper, a

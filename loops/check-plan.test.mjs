@@ -513,7 +513,7 @@ describe("the rules file", () => {
         },
         root: dir,
       });
-      expect(bare.needsBrowserHarness(["loops/browser.sh", "tools/harness/a"])).toBe(false);
+      expect(bare.needsBrowserHarness(["loops/commands/browser.sh", "tools/harness/a"])).toBe(false);
       expect(bare.proposeTier(["loops/shared/lib.sh"]).tier).toBe("none");
     } finally {
       removeTemp(dir);

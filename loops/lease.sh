@@ -71,7 +71,7 @@
 # its lease; 8 slice checks on 2 leases each paid their gate in turn).
 #
 # One taker per worktree (RISA-1784): a take that names its worktree
-# (--worktree, or lease_worktree from a sourcing caller as browser.sh) records
+# (--worktree, or lease_worktree from a sourcing caller as commands/browser.sh) records
 # it as group= in its lease and waiting mark. One that names none has no group
 # and takes as before: a label is no taker's identity (prd.sh's checks share
 # "pnpm check", `take --pid P` defaults to "pid P"), so grouping by it would
@@ -122,10 +122,10 @@
 # left in that old directory (RISA_BROWSER_OLD_LEASES moves it; with
 # RISA_LEASE_ROOT or RISA_BROWSER_LEASES set there is none unless it's
 # set), each one counts against the limit here, and `holders` lists them. An
-# old browser.sh can't see the new directory, so the limit holds only once
+# old commands/browser.sh can't see the new directory, so the limit holds only once
 # every worktree has run `sync`. Drop this once nothing uses the old path.
 #
-# Source it for the functions (browser.sh does): lease_take, lease_write,
+# Source it for the functions (commands/browser.sh does): lease_take, lease_write,
 # lease_release, lease_holders. Node callers in the core use lease.mjs
 # (takeLease). A project's code runs `lease.sh hold` through the config's lease
 # command (hooks.lease: `<command> <kind> [--wait S] [--label L] [--watch P]`,
@@ -150,7 +150,7 @@ fi
 
 # The lease this process holds (lease_take sets them; lease_release clears them).
 # Callers may set lease_worktree, lease_pid and lease_cmd before taking, and
-# lease_say to a function for chatter (browser.sh: vsay).
+# lease_say to a function for chatter (commands/browser.sh: vsay).
 lease_path="" lease_n="" lease_kind="" lease_started="" lease_from=""
 # The take's group (RISA-1784), and our join file when we joined another's lease.
 lease_group="" lease_joined=""
@@ -1120,7 +1120,7 @@ lease_mine_from() {
 }
 
 # lease_result_log KIND → the file a finished run of KIND records its result in:
-# the check log (check-run.sh) for check, the run log (browser.sh) for browser,
+# the check log (check-run.sh) for check, the run log (commands/browser.sh) for browser,
 # nothing for any other kind.
 lease_result_log() {
   case $1 in
@@ -1492,7 +1492,7 @@ lease_release() {
 # first, PID signalled next, then each listed child's tree. Children first let a
 # shell in the tree reap its killed foreground child before its own TERM came,
 # and print "Terminated: 15" on stderr under load (RISA-1222, as RISA-1221 in
-# browser.sh).
+# commands/browser.sh).
 lease_kill_tree() {
   local c kids
   kids=$(pgrep -P "$1" 2>/dev/null || true)

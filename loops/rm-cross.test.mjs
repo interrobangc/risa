@@ -44,7 +44,7 @@ const commit = (dir, file) => {
 };
 
 /**
- * The side's topic for the home's TOPIC, as new.sh makes it: its topic worktree on
+ * The side's topic for the home's TOPIC, as commands/new.sh makes it: its topic worktree on
  * feature/fixture-<topic>, slice 1's on task/fixture-<topic>/1 with a commit merged
  * into it, and the marker; MERGED also merges the topic branch into main.
  */

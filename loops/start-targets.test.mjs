@@ -86,7 +86,7 @@ describe("the dispatcher's topic start", () => {
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 const item = (id, title, status) =>
   `\n### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: fixes-urgent\n- owner:\n- commit:\n`;
-// new.sh: only the worktree's folder.
+// commands/new.sh: only the worktree's folder.
 const NEW_SH = `#!/usr/bin/env bash
 loops=$(cd "$(dirname "$0")/.." && pwd)/.loops
 if [[ $1 == plan ]]; then mkdir -p "$loops/plan-$2"; else mkdir -p "$loops/hotfix-$2"; fi
@@ -133,7 +133,7 @@ describe("prd.sh's plan and hotfix opens", () => {
     });
     copyBacklog(main);
     for (const [f, text] of [
-      ["new.sh", NEW_SH],
+      ["commands/new.sh", NEW_SH],
       ["sessions/open-session.sh", PRD_OPEN_SH],
     ]) {
       writeFileSync(join(main, "loops", f), text);

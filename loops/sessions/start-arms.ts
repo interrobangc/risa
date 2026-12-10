@@ -130,7 +130,7 @@ const plan: Command = (_word, args, h, start) => {
   }
   const dir = `${h.loops}/plan-${topic}`;
   if (!isDir(dir)) {
-    const made = shown(join(LOOPS_DIR, "new.sh"), ["plan", topic], h.dir, env);
+    const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["plan", topic], h.dir, env);
     if (made !== 0) return made;
   }
   const session = join(LOOPS_DIR, "sessions", "session.sh");

@@ -4,10 +4,10 @@
 // A claim holds a slot for a slice that isn't live yet: from the poll that found the slot free
 // until the slice is live (its session record or its subagent's first heartbeat counts it) or
 // its start fails. Its bound runs from its last sign of progress (`at`), not from when it was
-// taken: new.sh refreshes it at each slow step of its start (the worktree, the install, the
-// load wait), so a slow start keeps its slot. When new.sh ends well it hands the claim on
-// (`untilLive`): the claim holds past new.sh's exit, so a slice whose agent an orchestrator
-// spawns after new.sh returns keeps its slot in between. A claim is spent once its slice has
+// taken: commands/new.sh refreshes it at each slow step of its start (the worktree, the install, the
+// load wait), so a slow start keeps its slot. When commands/new.sh ends well it hands the claim on
+// (`untilLive`): the claim holds past commands/new.sh's exit, so a slice whose agent an orchestrator
+// spawns after commands/new.sh returns keeps its slot in between. A claim is spent once its slice has
 // started since the claim was first taken (its session record or its subagent's first heartbeat
 // is newer, live or ended, RISA-2987): the slice holds its slot itself while live, and an ended
 // one frees it at once, on whichever count reads next. A start that fails gives it back; one

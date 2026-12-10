@@ -95,8 +95,13 @@ import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
 
-/** What the browser harness test (the core's browser.test.mjs, the gate's) exercises of the core. */
-const CORE_HARNESS = ["loops/browser.sh", "loops/browser.test.mjs", "loops/shared/lib.sh", "loops/lease.sh"];
+/** What the browser harness test (the core's commands/browser.test.mjs, the gate's) exercises of the core. */
+const CORE_HARNESS = [
+  "loops/commands/browser.sh",
+  "loops/commands/browser.test.mjs",
+  "loops/shared/lib.sh",
+  "loops/lease.sh",
+];
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];

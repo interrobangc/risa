@@ -1,6 +1,6 @@
 // The front door's hotfix: its name check and --item (RISA-1654, RISA-1683). A name that is one of
 // the command's own words (list, help, rm, show, status) or fails the worktree name
-// rule is refused before new.sh runs: exit 1, the rule printed, no worktree. --item
+// rule is refused before commands/new.sh runs: exit 1, the rule printed, no worktree. --item
 // reads the item through the backlog command: its title is the brief when none is
 // given; once the session opens (open-session.sh, stubbed) the item is in progress
 // with a note naming the hotfix and its starter; a failed open claims nothing. A done
@@ -11,7 +11,7 @@
 // id (RISA-1736). A rerun with no --item restores its recorded item through the same
 // checks (RISA-2187). A tab iTerm2 doesn't answer (the opener's 124, RISA-2298): an agent's
 // or the coordinator's hotfix starts headless, the host marked hung; the user's stops,
-// naming -1712 and the fix, starting nothing. A throwaway repo with the fixture backlog, new.sh stubbed to make only
+// naming -1712 and the fix, starting nothing. A throwaway repo with the fixture backlog, commands/new.sh stubbed to make only
 // the worktree's folder.
 import { execFileSync } from "node:child_process";
 import {
@@ -38,7 +38,7 @@ const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "u
 const item = (id, title, status) =>
   `\n### ${id} · bug · ${title}\n\n- status: ${status}\n- prd: fixes-urgent\n- owner:\n- commit:\n`;
 
-// new.sh: only the worktree's folder, and a line saying it ran.
+// commands/new.sh: only the worktree's folder, and a line saying it ran.
 const NEW_SH = `#!/usr/bin/env bash
 loops=$(cd "$(dirname "$0")/.." && pwd)/.loops
 mkdir -p "$loops/hotfix-$2"
@@ -106,7 +106,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     copyBacklog(main);
     mkdirSync(join(main, "loops/dispatch"), { recursive: true });
     for (const [f, text] of [
-      ["new.sh", NEW_SH],
+      ["commands/new.sh", NEW_SH],
       ["sessions/open-session.sh", OPEN_SH],
       ["sessions/session.sh", SESSION_SH],
       ["prompt.sh", PROMPT_SH],

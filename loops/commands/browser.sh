@@ -105,10 +105,10 @@
 # that --suite and --changed append "<check><TAB><result><TAB><retried 0|1>" to,
 # for CI's browser job).
 set -euo pipefail
-# shellcheck source=shared/lib.sh
-source "$(dirname "$0")/shared/lib.sh"
-# shellcheck source=lease.sh
-source "$(dirname "$0")/lease.sh"
+# shellcheck source=../shared/lib.sh
+source "$(dirname "$0")/../shared/lib.sh"
+# shellcheck source=../lease.sh
+source "$(dirname "$0")/../lease.sh"
 
 default_cap=600
 # The line each never-exiting check prints last, once its work is done.
@@ -272,7 +272,7 @@ stop_tree() {
 child="" watchdog=""
 # On every exit: stop the check's processes, then release the lease, with
 # errexit off so nothing in here can skip the release. The release is
-# synchronous, so the lease is gone before browser.sh exits; the normal paths
+# synchronous, so the lease is gone before commands/browser.sh exits; the normal paths
 # also release it before their exit (done_with).
 cleanup() {
   set +e

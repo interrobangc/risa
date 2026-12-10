@@ -200,7 +200,7 @@ describe("one tick per action", () => {
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
     expect(dstate().reopens ?? {}).toEqual({});
-    // One line for the failed open, after the new.sh line.
+    // One line for the failed open, after the commands/new.sh line.
     expect(
       logText()
         .split("\n")
@@ -340,7 +340,7 @@ describe("one tick per action", () => {
     expect(calls("new")).toEqual([]);
   });
 
-  it("a new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", () => {
+  it("a commands/new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
     // Forced (a half setup holds no work) and with the registry row left alone.
@@ -351,13 +351,13 @@ describe("one tick per action", () => {
     expect(
       logText()
         .split("\n")
-        .filter((l) => l.includes("new.sh")),
+        .filter((l) => l.includes("commands/new.sh")),
     ).toHaveLength(1);
     // The next tick sees no worktree opened by hand and no slot taken: it starts a again.
     expect(dry({ RISA_MAX_PRDS: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
   });
 
-  it("a planner whose new.sh fails after making its worktree doesn't hold the planner slot (B-452)", () => {
+  it("a planner whose commands/new.sh fails after making its worktree doesn't hold the planner slot (B-452)", () => {
     setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
     expect(calls("rm")).toEqual(["plan-p --no-registry --force"]);

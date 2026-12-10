@@ -25,7 +25,7 @@ const NODE_STUBS = [
   "loops/dispatch/queue.ts",
   "loops/store/status-trim.ts",
 ];
-const SCRIPT_STUBS = ["loops/lease.sh", "loops/new.sh"];
+const SCRIPT_STUBS = ["loops/lease.sh", "loops/commands/new.sh"];
 const RELEASE = ".risa/releases/v9.9.9";
 const NVM_VERSION = "v23.1.0";
 const POOL = availableParallelism();
@@ -365,7 +365,7 @@ const PROGRAM = {
   metrics: "metrics.mjs",
   wait: "lease.sh",
   queue: "dispatch/queue.ts",
-  slice: "new.sh",
+  slice: "commands/new.sh",
 };
 /** The topic a place's worktree names, and the session it is part of (a slice's: its topic's). */
 const HERE = {

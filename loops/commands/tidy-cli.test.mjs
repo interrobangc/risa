@@ -141,8 +141,8 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "chore: init");
   git(main, "branch", "prd/t");
 
-  // The slice worktrees as new.sh makes them here (no stack, the stub's hooks
-  // write nothing into them), but with one git process each, not new.sh's run
+  // The slice worktrees as commands/new.sh makes them here (no stack, the stub's hooks
+  // write nothing into them), but with one git process each, not commands/new.sh's run
   // of bash, node and git: three of those took the hook past its limit under
   // load (RISA-1244).
   for (const n of ["1", "2", "3"])

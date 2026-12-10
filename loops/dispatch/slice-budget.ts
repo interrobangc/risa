@@ -28,7 +28,7 @@
 // Each holder carries its
 // age (since its session or subagent started), so the wait line names how long each has held.
 //
-// new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live
+// commands/new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live
 // slices reach the budget, re-counting on each poll; so does `prompt slice --continue` (a subagent
 // re-spawn). Each poll is a claim (--claim, RISA-2779; slice-claims.ts): under a lock in the
 // slot-queue folder it reads the budget and, with a slot free, writes a claim file that holds the
@@ -559,7 +559,7 @@ if (isMain(import.meta.url)) {
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say")
     console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
-  // The plain line new.sh reads: state, count, budget, the stale records, then the live
+  // The plain line commands/new.sh reads: state, count, budget, the stale records, then the live
   // slices by worktree name with their ages (its wait lines name the slices holding the slots). A
   // merge git couldn't read goes to stderr, never into the line.
   else {
