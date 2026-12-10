@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.ts";
-import { LOCK_FILE } from "../state-tender.mjs";
+import { LOCK_FILE } from "./state-tender.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -77,7 +77,7 @@ describe("ensureTender", () => {
     const [{ cmd, args, opts }] = s.spawned;
     expect(cmd).toBe(process.execPath);
     expect(args).toEqual([TENDER_ENTRY, "run"]);
-    expect(TENDER_ENTRY).toBe(join(HERE, "..", "state-tender.mjs"));
+    expect(TENDER_ENTRY).toBe(join(HERE, "state-tender.ts"));
     expect(opts.detached).toBe(true);
     expect(opts.env.HOME).toBe(m.home);
     expect(existsSync(join(m.home, ".risa", "state-tender.log"))).toBe(true);

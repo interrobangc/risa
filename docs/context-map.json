@@ -166,8 +166,7 @@
         "loops/fleet-records.mjs",
         "loops/fleet.mjs",
         "loops/home.mjs",
-        "loops/peers.mjs",
-        "loops/state-tender.mjs"
+        "loops/peers.mjs"
       ]
     },
     {

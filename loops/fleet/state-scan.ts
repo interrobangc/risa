@@ -1,7 +1,7 @@
 // The process scan (state-tender): every Claude process on this machine as one
 // `session` fact, Risa's or not, with its account and, for a Risa session, its
 // project, name, kind, topic and whether it is busy or idle. It reads and never
-// writes; the tender (state-tender.mjs) publishes what it gives.
+// writes; the tender (state-tender.ts) publishes what it gives.
 //
 //   - envOf(pid): the process's environment as an object, from /proc/<pid>/environ
 //     when there is one, else from `ps eww -o command= -p <pid>` (envFromPs); {} when

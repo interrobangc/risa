@@ -7,8 +7,8 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "./store/hub-db.mjs";
-import { OPS, RECORD_KINDS } from "./store/hub-ops.mjs";
+import { connect, migrate } from "../store/hub-db.mjs";
+import { OPS, RECORD_KINDS } from "../store/hub-ops.mjs";
 import {
   NEXT_KEY,
   NEXT_KIND,
@@ -21,11 +21,11 @@ import {
   stagedFingerprint,
   stagedUrl,
   withPassword,
-} from "./store/hub-rotate.mjs";
-import { hubUrlOf, loadMachineConfig } from "./machine.mjs";
-import { listFacts } from "./fleet/state-facts.ts";
-import { LOG_FILE, releaseOf, run } from "./state-tender.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+} from "../store/hub-rotate.mjs";
+import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { listFacts } from "./state-facts.ts";
+import { LOG_FILE, releaseOf, run } from "./state-tender.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const FIRST_PASS = "first-pass-4K";
