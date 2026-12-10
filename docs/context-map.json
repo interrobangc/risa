@@ -165,13 +165,13 @@
         "loops/fleet-queue.mjs",
         "loops/fleet-records.mjs",
         "loops/fleet.mjs",
+        "loops/fleet/state-view.ts",
         "loops/home.mjs",
         "loops/peers.mjs",
         "loops/state-accounts.mjs",
         "loops/state-facts.mjs",
         "loops/state-tender-start.mjs",
-        "loops/state-tender.mjs",
-        "loops/state-view.mjs"
+        "loops/state-tender.mjs"
       ]
     },
     {

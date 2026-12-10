@@ -1,14 +1,14 @@
-// `risa db state` (loops/state-view.mjs stateView, renderState, and loops/store/db-cli.ts state):
+// `risa db state` (loops/fleet/state-view.ts stateView, renderState, and loops/store/db-cli.ts state):
 // made-up facts rows, and the command as a child process on a PGlite hub.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { FACTS_SCHEMA } from "./state-facts.mjs";
-import { renderState, stateView } from "./state-view.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { FACTS_SCHEMA } from "../state-facts.mjs";
+import { renderState, stateView } from "./state-view.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const at = (/** @type {number} */ sec) => new Date(Date.parse(T0) + sec * 1000).toISOString();
@@ -164,7 +164,7 @@ describe("stateView", () => {
   });
 });
 
-const DB_CLI = fileURLToPath(new URL("./store/db-cli.ts", import.meta.url));
+const DB_CLI = fileURLToPath(new URL("../store/db-cli.ts", import.meta.url));
 
 /** `db-cli.ts ARGS` in a child with HUB as its hub URL (none when undefined). */
 function db(/** @type {string[]} */ args, /** @type {string | undefined} */ hub) {

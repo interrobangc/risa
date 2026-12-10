@@ -16,21 +16,23 @@
 // - renderState(view): the text: a block per machine, then the logins, then a line per
 //   problem or `no problems`; with no machines at all, that no tender is publishing.
 
-/** @typedef {{ percent: number | null, resetsAt: string | null } | null} Window */
-/**
- * @typedef {{ machine: string, kind: string, key: string, fact: any, seenAt: string,
- *   expiresAt?: string }} FactRow
- */
+export type Window = { percent: number | null; resetsAt: string | null } | null;
+export type FactRow = {
+  machine: string;
+  kind: string;
+  key: string;
+  fact: any;
+  seenAt: string;
+  expiresAt?: string;
+};
 
-const ms = (/** @type {any} */ t) =>
-  typeof t === "number" ? t : t instanceof Date ? t.getTime() : Date.parse(t);
-const uniq = (/** @type {string[]} */ xs) => [...new Set(xs)].sort();
+const ms = (t: any) => (typeof t === "number" ? t : t instanceof Date ? t.getTime() : Date.parse(t));
+const uniq = (xs: string[]) => [...new Set(xs)].sort();
 
 /**
  * The fuller of two windows: the later reset, then the higher percent; a null loses.
- * @param {Window} a @param {Window} b @returns {Window}
  */
-function fuller(a, b) {
+function fuller(a: Window, b: Window): Window {
   if (!a) return b ?? null;
   if (!b) return a;
   const ra = a.resetsAt ? Date.parse(a.resetsAt) : -Infinity;
@@ -41,12 +43,10 @@ function fuller(a, b) {
 
 /**
  * The view of ROWS at NOW (ms, a Date or an ISO time).
- * @param {FactRow[]} rows @param {number | string | Date} now
  */
-export function stateView(rows, now) {
+export function stateView(rows: FactRow[], now: number | string | Date) {
   const at = ms(now);
-  /** @type {Map<string, { name: string, tender: any, sessions: any[], accounts: any[] }>} */
-  const byName = new Map();
+  const byName = new Map<string, { name: string; tender: any; sessions: any[]; accounts: any[] }>();
   for (const r of rows) {
     let m = byName.get(r.machine);
     if (!m) byName.set(r.machine, (m = { name: r.machine, tender: null, sessions: [], accounts: [] }));
@@ -59,8 +59,7 @@ export function stateView(rows, now) {
     else if (r.kind === "session") m.sessions.push({ ...r.fact, key: r.key });
     else if (r.kind === "account") m.accounts.push({ ...r.fact, key: r.key });
   }
-  const byKey = (/** @type {any} */ a, /** @type {any} */ b) =>
-    a.key.localeCompare(b.key, undefined, { numeric: true });
+  const byKey = (a: any, b: any) => a.key.localeCompare(b.key, undefined, { numeric: true });
   const machines = [...byName.values()]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((m) => ({
@@ -70,10 +69,8 @@ export function stateView(rows, now) {
     }));
 
   const held = machines.flatMap((m) => m.accounts.map((a) => ({ machine: m.name, account: a })));
-  /** @type {Map<string, typeof held>} */
-  const byPrint = new Map();
-  /** @type {Map<string, typeof held>} */
-  const byAccount = new Map();
+  const byPrint = new Map<string, typeof held>();
+  const byAccount = new Map<string, typeof held>();
   for (const h of held) {
     const fp = h.account.fingerprint;
     if (fp) byPrint.set(fp, [...(byPrint.get(fp) ?? []), h]);
@@ -81,8 +78,7 @@ export function stateView(rows, now) {
   }
 
   const logins = [];
-  /** @type {any[]} */
-  const problems = [];
+  const problems: any[] = [];
   for (const [fingerprint, hs] of [...byPrint].sort(([a], [b]) => a.localeCompare(b))) {
     const machinesOf = uniq(hs.map((h) => h.machine));
     const names = uniq(hs.map((h) => h.account.name));
@@ -90,8 +86,8 @@ export function stateView(rows, now) {
       logins.push({
         fingerprint,
         holders: hs.map((h) => ({ machine: h.machine, name: h.account.name })),
-        fiveHour: hs.reduce((w, h) => fuller(w, h.account.fiveHour ?? null), /** @type {Window} */ (null)),
-        sevenDay: hs.reduce((w, h) => fuller(w, h.account.sevenDay ?? null), /** @type {Window} */ (null)),
+        fiveHour: hs.reduce((w, h) => fuller(w, h.account.fiveHour ?? null), null as Window),
+        sevenDay: hs.reduce((w, h) => fuller(w, h.account.sevenDay ?? null), null as Window),
       });
     if (names.length > 1)
       problems.push({
@@ -128,13 +124,13 @@ export function stateView(rows, now) {
   return { machines, logins, problems };
 }
 
-const pct = (/** @type {Window} */ w) =>
+const pct = (w: Window) =>
   w ? `${w.percent ?? "?"}%${w.resetsAt ? ` (resets ${w.resetsAt})` : ""}` : "unknown";
-const ageOf = (/** @type {number} */ s) =>
+const ageOf = (s: number) =>
   s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 
 /** One session's line. */
-function sessionLine(/** @type {any} */ s) {
+function sessionLine(s: any) {
   const what = s.risa
     ? [s.project, s.name, s.kind && `(${s.kind}${s.topic ? ` ${s.topic}` : ""})`].filter(Boolean).join(" ")
     : "not Risa's";
@@ -143,7 +139,7 @@ function sessionLine(/** @type {any} */ s) {
 }
 
 /** One account's line. */
-function accountLine(/** @type {any} */ a) {
+function accountLine(a: any) {
   const login =
     a.loggedIn === false ? "logged out" : a.loggedIn ? `login ${a.fingerprint ?? "?"}` : "login unknown";
   return [
@@ -160,9 +156,8 @@ function accountLine(/** @type {any} */ a) {
 
 /**
  * The view as text, one string of lines.
- * @param {ReturnType<typeof stateView>} view
  */
-export function renderState(view) {
+export function renderState(view: ReturnType<typeof stateView>) {
   if (!view.machines.length) return "no tender is publishing: the hub holds no facts";
   const lines = [];
   for (const m of view.machines) {
