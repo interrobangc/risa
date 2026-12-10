@@ -209,13 +209,13 @@ export function parseArgs(argv: string[]) {
 }
 
 /** The checkout's config, or exit 1 when it doesn't load. */
-const configOrExit = () => {
+const configOrExit = (): Record<string, any> => {
   try {
     return loadConfig().config;
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     process.stderr.write(`brief-home: ${e.problems.join("; ")}\n`);
-    process.exit(EXIT.error);
+    return process.exit(EXIT.error);
   }
 };
 
@@ -281,7 +281,7 @@ async function cli(argv: string[]): Promise<number> {
   process.on("SIGTERM", onSignal);
   const code = await new Promise<number | null>((done) => {
     child.on("error", () => done(null));
-    child.on("exit", (c) => done(c));
+    child.on("exit", (c: number | null) => done(c));
   });
   clearTimeout(timer);
   // Whatever the worker left in its group goes with it.

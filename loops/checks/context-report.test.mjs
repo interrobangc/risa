@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAP_PATH } from "../context-map.mjs";
-import { PAIRS_PATH, crossImports, judgePairs, reportLines } from "./context-report.ts";
+import { PAIRS_PATH, crossImports, reportLines } from "./context-report.ts";
 import { runGroup, testTempDir } from "../test-temp.mjs";
 
 const SCRIPT = join(import.meta.dirname, "context-report.ts");
@@ -18,9 +18,9 @@ const mapOf = (byName) => ({
  * A git repo holding MAP (at MAP_PATH) and FILES (path to text), untracked.
  * @param {import("../context-map.mjs").ContextMap} map
  * @param {Record<string, string>} files
- * @param {string[] | null} [pairs] the allowed list, written at PAIRS_PATH; null writes none
+ * @param {Record<string, number> | string[] | null} [pairs] `allowed`, written at PAIRS_PATH; null writes none
  */
-const repoWith = (map, files, pairs = ["a -> b", "a -> store"]) => {
+const repoWith = (map, files, pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1 }) => {
   const repo = testTempDir("risa-context-report-");
   const r = runGroup("git", ["-C", repo, "init", "-q"], { encoding: "utf8", limit: 30 });
   if (r.status !== 0) throw new Error(`git init: ${String(r.stderr)}`);
@@ -122,33 +122,6 @@ describe("reportLines", () => {
   });
 });
 
-describe("judgePairs", () => {
-  const edge = (fromContext, toContext) => ({
-    from: `loops/${fromContext}.mjs`,
-    to: `loops/${toContext}.mjs`,
-    fromContext,
-    toContext,
-  });
-  const result = {
-    edges: [edge("a", "b"), edge("a", "b")],
-    fromShared: [],
-    unmapped: [],
-    missing: [],
-    twice: [],
-    unknownContext: [],
-  };
-
-  it("passes a crossing in a listed pair", () => {
-    expect(judgePairs(result, ["a -> b"])).toEqual({ unlisted: [], empty: [] });
-  });
-  it("names an unlisted pair with one import, and a listed pair with no crossing", () => {
-    expect(judgePairs(result, ["c -> d"])).toEqual({
-      unlisted: [{ pair: "a -> b", example: "loops/a.mjs -> loops/b.mjs" }],
-      empty: ["c -> d"],
-    });
-  });
-});
-
 describe("the command", () => {
   /** The lines after the total line. @param {string[]} lines */
   const afterTotal = (lines) => lines.slice(lines.findIndex((l) => / crossing import/.test(l)) + 1);
@@ -190,15 +163,55 @@ describe("the command", () => {
 
   it("exits 1 naming an unlisted pair, one with no crossing, and passes an import into shared unlisted", () => {
     const { "loops/new.mjs": _, ...files } = FILES;
-    const unlisted = run(repoWith(MAP, files, ["a -> store"]));
+    const unlisted = run(repoWith(MAP, files, { "a -> store": 1, "shared -> b": 1 }));
     expect(unlisted.code).toBe(1);
     expect(unlisted.lines.join("\n")).toContain("unlisted pair a -> b");
-    const empty = run(repoWith(MAP, files, ["a -> b", "a -> store", "b -> a"]));
+    const pairs = { "a -> b": 2, "a -> store": 1, "shared -> b": 1, "b -> a": 1 };
+    const empty = run(repoWith(MAP, files, pairs));
     expect(empty.code).toBe(1);
     expect(empty.lines.join("\n")).toContain("empty pair b -> a");
     const toShared = run(repoWith(MAP, files));
     expect(toShared.code).toBe(0);
     expect(toShared.lines.join("\n")).not.toContain("unlisted pair");
+  });
+
+  it("exits 1 naming a shared module's import of a context until the pair is listed", () => {
+    const map = mapOf({ b: ["loops/b.mjs"], shared: ["loops/s.mjs"] });
+    const files = { "loops/b.mjs": FILES["loops/b.mjs"], "loops/s.mjs": FILES["loops/s.mjs"] };
+    const unlisted = run(repoWith(map, files, {}));
+    expect(unlisted.code).toBe(1);
+    expect(unlisted.lines.join("\n")).toContain("unlisted pair shared -> b");
+    expect(run(repoWith(map, files, { "shared -> b": 1 })).code).toBe(0);
+  });
+
+  /** The command on FILES, the mapped ones, with `a -> b` (two imports) numbered N. @param {number} n */
+  const numbered = (n) => {
+    const { "loops/new.mjs": _, ...files } = FILES;
+    return run(repoWith(MAP, files, { "a -> b": n, "a -> store": 1, "shared -> b": 1 }));
+  };
+
+  it("exits 0 with a pair at its number", () => {
+    const { code, lines } = numbered(2);
+    expect(code).toBe(0);
+    expect(afterTotal(lines)).toEqual([]);
+  });
+
+  it("exits 1 naming a pair above its number, with both numbers", () => {
+    const { code, lines } = numbered(1);
+    expect(code).toBe(1);
+    expect(afterTotal(lines).join("\n")).toMatch(/pair a -> b has 2 .* over its number 1\b/);
+  });
+
+  it("exits 1 naming the count a pair below its number is to be lowered to", () => {
+    const { code, lines } = numbered(3);
+    expect(code).toBe(1);
+    expect(afterTotal(lines).join("\n")).toMatch(/pair a -> b .*lower it to 2\b/);
+  });
+
+  it("exits 1 naming the expected shape of an old-shape list", () => {
+    const { code, lines } = run(repoWith(MAP, FILES, ["a -> b"]));
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain('{ "allowed": { "<from> -> <to>": <count>');
   });
 
   it("exits 1 naming the file when the list is missing", () => {
