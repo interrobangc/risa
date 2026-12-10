@@ -6,10 +6,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { renderPrompts, renderSections } from "./prompt-render.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { renderPrompts, renderSections } from "./prompt-render.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const IDENT = {
   GIT_AUTHOR_NAME: "T",

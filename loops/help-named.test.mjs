@@ -1,6 +1,6 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
-// (prompt-render.mjs's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
+// (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
@@ -14,7 +14,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { renderPrompts } from "./prompt-render.mjs";
+import { renderPrompts } from "./prompts/prompt-render.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
