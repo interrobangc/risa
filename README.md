@@ -212,6 +212,10 @@ another; `~/.risa/account.json` keeps which is current (missing: the first).
 `risa account` (`status`, `--json`) shows each account, the current one, its plan and
 usage, and the repos pinned to a folder. With no `accounts`, nothing changes.
 
+The optional `accountMode` is `"balanced"` (unset means this: orchestrators open on the
+account with the most headroom) or `"machine-locked"`: every start opens on the current
+account, and `risa account use <name>` moves new starts there; live sessions stay.
+
 To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set
 to its folder (that makes the folder: setup refuses a missing one), then run
 `risa account setup <name>` (it links the main folder's shared settings, skills, commands

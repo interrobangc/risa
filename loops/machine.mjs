@@ -368,6 +368,7 @@ export function machineProblems(raw) {
         "usage",
         "sessions",
         "followReleases",
+        "accountMode",
       ].includes(k)
     )
       problems.push(`${k}: unknown key`);
@@ -381,6 +382,8 @@ export function machineProblems(raw) {
     problems.push(`lanes: must be a whole number from 1 to ${MAX_LANES} (the machine's lane cap)`);
   if ("followReleases" in top && typeof top.followReleases !== "boolean")
     problems.push("followReleases: must be true or false");
+  if ("accountMode" in top && !ACCOUNT_MODES.includes(/** @type {string} */ (top.accountMode)))
+    problems.push(`accountMode: must be one of ${ACCOUNT_MODES.join(", ")}`);
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
@@ -439,12 +442,15 @@ export function machineConfigPath(env = process.env) {
   return join(env.HOME || homedir(), MACHINE_DIR, MACHINE_NAME);
 }
 
+const ACCOUNT_MODES = ["balanced", "machine-locked"];
+
 /**
  * @typedef {{ path: string, work?: boolean, claudeConfigDir?: string | Record<string, string> }} MachineRepo
  * @typedef {{ name: string, dir: string }} MachineAccount
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
  *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
+ *   accountMode?: "balanced" | "machine-locked",
  *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string } }} Machine
  */
 
@@ -486,7 +492,17 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
+    ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
   };
+}
+
+/**
+ * The machine's account mode: `balanced` when unset or with no config.
+ * @param {Machine | null} machine
+ * @returns {"balanced" | "machine-locked"}
+ */
+export function accountModeOf(machine) {
+  return machine?.accountMode ?? "balanced";
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   GIT_FLOOR,
   MachineConfigError,
   USAGE_LINES,
+  accountModeOf,
   accountsOf,
   claudeConfigDirOf,
   configFor,
@@ -209,6 +210,21 @@ describe("followReleases", () => {
     expect(machineProblems({ repos: [], followReleases: "no" })).toEqual([
       "followReleases: must be true or false",
     ]);
+  });
+});
+
+describe("accountMode", () => {
+  it("both values are fine; another is a problem naming the key", () => {
+    expect(machineProblems({ repos: [], accountMode: "machine-locked" })).toEqual([]);
+    expect(machineProblems({ repos: [], accountMode: "balanced" })).toEqual([]);
+    expect(machineProblems({ repos: [], accountMode: "locked" })).toEqual([
+      "accountMode: must be one of balanced, machine-locked",
+    ]);
+  });
+  it("accountModeOf is balanced when unset or with no config", () => {
+    expect(accountModeOf(null)).toBe("balanced");
+    expect(accountModeOf({ repos: [], path: "x" })).toBe("balanced");
+    expect(accountModeOf({ repos: [], path: "x", accountMode: "machine-locked" })).toBe("machine-locked");
   });
 });
 
