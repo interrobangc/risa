@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
 function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
@@ -209,7 +209,7 @@ describe("localTestPgUrl, for the Vitest global setup", () => {
 describe("risa.json's testDb value", () => {
   const OLD = "loops/test-db.mjs";
   const NEW = "loops/test-support/test-db.mjs";
-  const { hooks } = JSON.parse(readFileSync(new URL("../risa.json", import.meta.url), "utf8"));
+  const { hooks } = JSON.parse(readFileSync(new URL("../../risa.json", import.meta.url), "utf8"));
 
   it.each([
     { at: [OLD], runs: OLD },
