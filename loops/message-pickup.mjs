@@ -130,7 +130,7 @@ import {
 } from "./messages.mjs";
 import { queueSigned } from "./message.mjs";
 import { OUTBOX, drain } from "./outbox.mjs";
-import { isLive, processOf, readRecords } from "./sessions/sessions.mjs";
+import { readRecords, recordLive } from "./sessions/sessions.mjs";
 
 /** Seconds between polls of the store's head. */
 export const WATCH_SEC = 2;
@@ -239,7 +239,7 @@ export const forSession = (m) =>
 export function liveSessions(main, now = Date.now()) {
   return new Set(
     readRecords(join(main, ".loops", ".sessions"))
-      .filter(({ record }) => isLive(record, processOf(record.pid ?? 0, now), now))
+      .filter(({ record }) => recordLive(record, { now }))
       .map(({ name }) => name),
   );
 }

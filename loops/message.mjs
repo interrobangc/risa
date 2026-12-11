@@ -174,11 +174,9 @@ import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
-  isLive,
   liveState,
   recordLive,
   isSessionName,
-  processOf,
   processProbe,
   readRecord,
   readRecordStrict,
@@ -1309,10 +1307,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   const sessions = join(main, ".loops", ".sessions");
   const now = hubOpts.now ?? Date.now();
   const records = new Map(
-    readRecords(sessions).map(({ name, record }) => [
-      name,
-      { record, live: isLive(record, processOf(record.pid ?? 0), now) },
-    ]),
+    readRecords(sessions).map(({ name, record }) => [name, { record, live: recordLive(record, { now }) }]),
   );
   /** @type {ReturnType<typeof gather> | null} */
   let facts = null;
@@ -1462,8 +1457,7 @@ export function callerSession(main, env, cwd = process.cwd()) {
   const now = Date.now();
   const matches = withDir.filter(({ record }) => {
     if (real(/** @type {string} */ (record.dir)) !== here) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return isLive(record, proc, now);
+    return recordLive(record, { now });
   });
   if (matches.length !== 1 || MAIN_SESSIONS.has(matches[0].name)) return null;
   return matches[0].name;
@@ -1478,8 +1472,9 @@ function tenderLiveIn(dir, now = Date.now()) {
   try {
     const record = readRecord(dir, "tender");
     if (!record) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return tenderLive({ sessions: [{ name: "tender", kind: record.kind, live: isLive(record, proc, now) }] });
+    return tenderLive({
+      sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
+    });
   } catch {
     return false;
   }

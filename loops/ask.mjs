@@ -219,11 +219,12 @@ import { machineFlavor } from "./sessions/captain.mjs";
 import { sessionLabel } from "./sessions/session-names.mjs";
 import {
   defaultDir,
-  isLive,
   processLookup,
+  processProbe,
   processTable,
   readRecord,
   readRecords,
+  recordLive,
 } from "./sessions/sessions.mjs";
 import { lastPrompt } from "./sessions/heartbeat.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
@@ -586,15 +587,23 @@ function gatherSessions(dir) {
     const records = readRecords(factsPaths(dir).sessionsDir);
     const probed = (/** @type {any} */ r) => !r.ended && r.pid;
     // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
-    const procOf = processLookup(
+    const pids = new Set(
       records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
-      now,
     );
+    const procOf = processLookup([...pids], now);
+    // The one ps answers the records' pids; a moved headless session's daemon pid is probed alone (RISA-3355).
+    const probe = (/** @type {number} */ pid, /** @type {number} */ at) => {
+      if (!pids.has(Number(pid))) return processProbe(pid, at);
+      const proc = procOf(pid);
+      return proc
+        ? { state: /** @type {const} */ ("running"), proc }
+        : { state: /** @type {const} */ ("gone") };
+    };
     return records.map(({ name, record }) => ({
       name,
       kind: record.kind,
       topic: record.topic,
-      live: isLive(record, probed(record) ? procOf(record.pid) : null, now),
+      live: recordLive(record, { now, probe }),
       headless: isHeadless(record),
       pid: record.pid,
     }));
