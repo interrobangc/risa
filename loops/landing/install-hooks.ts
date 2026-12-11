@@ -5,10 +5,11 @@
 // set. Pure cores (installSteps, hookEnv) and one runner with the spawn injected
 // (runInstallSteps); a failed step never fails the install: its line says so.
 //
-//   installSteps({ repos, configs })  → { where, cwd, command } | { where, skipped }
+//   installSteps({ repos, configs, machine, home }) → { where, cwd, command } | { where, skipped }
 //   hookEnv(env, extra)               → env without RISA_* / CLAUDE*, plus EXTRA
 //   runInstallSteps(steps, opts)      → `hook=<where> ok|failed (exit n|timeout)|skipped (<why>)`
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { basename } from "node:path";
 
 type Env = Record<string, string | undefined>;
@@ -45,9 +46,13 @@ export const STEP_TIMEOUT_MS = 600_000;
 export function installSteps({
   repos,
   configs,
+  machine,
+  home = homedir(),
 }: {
   repos: string[];
   configs: Record<string, LoadedConfig | null | undefined>;
+  machine?: { install?: string[] } | null;
+  home?: string;
 }): InstallStep[] {
   const steps: InstallStep[] = [];
   const seen = new Set<string>();
@@ -65,6 +70,8 @@ export function installSteps({
     const name = loaded.config?.name;
     steps.push({ where: typeof name === "string" && name ? name : basename(repo), cwd: repo, command });
   }
+  // The machine's own steps (machine.json `install`) follow the projects', from home.
+  for (const command of machine?.install ?? []) steps.push({ where: "machine", cwd: home, command });
   return steps;
 }
 

@@ -3,7 +3,10 @@
 // folder already at that tag's commit is reused, one at any other commit refused. The
 // tag's commit is read first (a source without the tag is refused before cloning), and
 // a fresh clone at any other commit (`--branch` takes a same-named branch over the tag)
-// is removed and refused (RISA-1162).
+// is removed and refused (RISA-1162). The clone goes to a folder of the run's own
+// (`.v<version>.<pid>.tmp` beside it), renamed into place: a second install of the same
+// release at once reuses the first's folder when it is at the tag's commit, and a failure
+// removes only the run's own folder (RISA-1538).
 // Then the release's optional peers (installDeps): Risa has no runtime dependencies,
 // only optional peers (the hub's `postgres` client), which a consumer project's
 // package manager never installs. For each one the folder lacks (no node_modules/<name>
@@ -55,7 +58,7 @@
 //     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3 when the machine check finds only account
 //     link problems (machine.mjs's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -107,7 +110,7 @@ export function tagCommit(output, tag) {
 }
 
 /** Git's own line for a failure: its first `fatal:` line, else its last line. */
-const gitLine = (/** @type {string} */ stderr) => {
+export const gitLine = (/** @type {string} */ stderr) => {
   const lines = stderr
     .split("\n")
     .map((l) => l.trim())
@@ -420,7 +423,17 @@ export async function install(argv, tool, opts = {}) {
       );
     verb = "reused";
   } else {
+    // The clone goes to a folder of this run's own, renamed into place (RISA-1538): two
+    // installs of one release at once (two commands of a machine whose pin just moved)
+    // never clone into one folder, and a failure removes only this run's folder, never
+    // the release another run made.
     mkdirSync(dirname(folder), { recursive: true });
+    const tmp = join(dirname(folder), `.${tag}.${process.pid}.tmp`);
+    rmSync(tmp, { recursive: true, force: true });
+    const drop = (/** @type {string} */ line) => {
+      rmSync(tmp, { recursive: true, force: true });
+      refuse(line);
+    };
     const clone = git([
       "clone",
       "-q",
@@ -431,19 +444,26 @@ export async function install(argv, tool, opts = {}) {
       "-c",
       "advice.detachedHead=false",
       source,
-      folder,
+      tmp,
     ]);
-    if (!clone.ok) {
-      rmSync(folder, { recursive: true, force: true });
-      refuse(`risa install: can't clone ${tag} from ${source}: ${gitLine(clone.err)}`);
-    }
+    if (!clone.ok) drop(`risa install: can't clone ${tag} from ${source}: ${gitLine(clone.err)}`);
     // `--branch` takes a branch named like the tag over the tag itself.
-    const at = git(["rev-parse", "HEAD"], folder).out;
-    if (at !== want) {
-      rmSync(folder, { recursive: true, force: true });
-      refuse(
+    const at = git(["rev-parse", "HEAD"], tmp).out;
+    if (at !== want)
+      drop(
         `risa install: the clone of ${tag} from ${source} is at ${at.slice(0, 8) || "no commit"}, not the tag's ${want.slice(0, 8)} (a branch named ${tag}?): nothing installed`,
       );
+    try {
+      renameSync(tmp, folder);
+    } catch (e) {
+      // Another run put the release in place first: reused when it is at the tag's commit.
+      const theirs = existsSync(folder) ? git(["rev-parse", "HEAD"], folder).out : "";
+      if (theirs !== want)
+        drop(
+          `risa install: can't move the clone of ${tag} to ${folder}: ${existsSync(folder) ? `it is there at ${theirs.slice(0, 8) || "no commit"}: move it aside` : /** @type {Error} */ (e).message}`,
+        );
+      rmSync(tmp, { recursive: true, force: true });
+      verb = "reused";
     }
   }
   const env = opts.env ?? { ...process.env, HOME: home };
@@ -512,7 +532,14 @@ async function runProjectSteps(version, env, timeoutMs) {
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
   const configs = repoConfigs(repos, env);
-  const lines = runInstallSteps(installSteps({ repos, configs }), {
+  const { loadMachineConfig } = await import("../machine.mjs");
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch (e) {
+    console.log(`warning=machine install steps skipped: ${e instanceof Error ? e.message : e}`);
+  }
+  const lines = runInstallSteps(installSteps({ repos, configs, machine }), {
     env: hookEnv(env, { RISA_INSTALL_VERSION: version }),
     ...(timeoutMs ? { timeoutMs } : {}),
   });
