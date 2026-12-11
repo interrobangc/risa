@@ -11,9 +11,9 @@ import { mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFi
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadConfig } from "./config.mjs";
-import { overBudget } from "./docs-budget.mjs";
-import { LAST_HEADINGS, lastHeading } from "./checks/docs-headings.ts";
+import { loadConfig } from "../config.mjs";
+import { overBudget } from "../docs-budget.mjs";
+import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 import {
   DocError,
   GENERIC_DIR,
@@ -26,11 +26,11 @@ import {
   roleDoc,
   sectionOf,
 } from "./doc.mjs";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
-const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));
+const HERE = new URL("..", import.meta.url).pathname;
+const FIXTURE_PROJECT = fileURLToPath(new URL("../fixture-project/risa.json", import.meta.url));
 const tmp = realpathSync(tempDir("doc-"));
 afterAll(() => removeTemp(tmp));
 
@@ -59,7 +59,7 @@ const sampleDocs = join(repo, "loops/docs");
 const doc = (/** @type {string[]} */ ...args) => {
   const env = { ...process.env };
   delete env.RISA_CONFIG;
-  return spawnSync(process.execPath, [join(repo, "loops/doc.mjs"), ...args], {
+  return spawnSync(process.execPath, [join(repo, "loops/prompts/doc.mjs"), ...args], {
     encoding: "utf8",
     env,
   });
@@ -208,7 +208,7 @@ describe("prd doc on the sample project", () => {
     const run = (/** @type {string[]} */ ...args) => {
       const env = { ...process.env };
       delete env.RISA_CONFIG;
-      return spawnSync(process.execPath, [join(renamed, "loops/doc.mjs"), ...args], {
+      return spawnSync(process.execPath, [join(renamed, "loops/prompts/doc.mjs"), ...args], {
         encoding: "utf8",
         env,
       });
@@ -351,7 +351,7 @@ describe("the fixture project's roles", () => {
 });
 
 describe("the principles doc", () => {
-  const RISA = fileURLToPath(new URL("..", import.meta.url));
+  const RISA = fileURLToPath(new URL("../..", import.meta.url));
   const generic = readFileSync(join(GENERIC_DIR, "principles.md"), "utf8");
 
   it("knownRoles lists it, and with no additions it prints the global doc alone", () => {

@@ -20,7 +20,7 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
   { [[ $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
-fields_cli=$(dirname "$0")/slice-fields.mjs
+fields_cli=$(dirname "$0")/prompts/slice-fields.mjs
 # A fixes plan's landed slices move to its history (status-trim, RISA-2546), and a
 # landed slice is never restarted: one a plan that was read no longer has is refused
 # (an unread plan keeps the warning and the defaults).

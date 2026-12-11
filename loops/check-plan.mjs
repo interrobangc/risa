@@ -85,7 +85,7 @@ import {
   sliceFields,
   sliceRows,
   sliceSections,
-} from "./slice-fields.mjs";
+} from "./prompts/slice-fields.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
@@ -511,11 +511,11 @@ export const GUARD_TESTS = [
   { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
-    test: "loops/doc-sections.test.mjs",
+    test: "loops/prompts/doc-sections.test.mjs",
     reads: /^(loops\/docs\/[^/]+\.md|(docs|loops\/prompts)\/[^/]+\.(md|sh))$/,
   },
   // The generic docs' command placeholders.
-  { test: "loops/doc.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
+  { test: "loops/prompts/doc.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The generic docs' byte budgets.
   { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The prompts' text, size limits and guide size: prompt.sh sources prompts/*.sh, which

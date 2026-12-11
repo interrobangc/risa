@@ -37,7 +37,7 @@ const LOOPS_COPY = {
     "loops/host.mjs",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
-    "loops/flavor.mjs",
+    "loops/prompts/flavor.mjs",
     "loops/sessions/session-names.mjs",
     "loops/machine.mjs",
   ],

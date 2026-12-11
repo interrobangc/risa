@@ -160,7 +160,7 @@ export const routes: Route[] = [
   ts("wait", "checks", "loops/commands/arms.ts"),
   ts("test-db", "commands", "loops/commands/arms.ts", { spellings: ["testdb"] }),
   script("prompt", "prompts", "loops/prompt.sh", { defaults: [skepticDir, asksDir] }),
-  node("doc", "prompts", "loops/doc.mjs", { help: "self", gone: true }),
+  node("doc", "prompts", "loops/prompts/doc.mjs", { help: "self", gone: true }),
   node("project-check", "checks", "loops/project-check.mjs"),
   ts("queue", "dispatch", "loops/commands/arms.ts"),
   ts("status-trim", "store", "loops/commands/arms.ts"),

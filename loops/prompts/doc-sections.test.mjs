@@ -1,11 +1,11 @@
 // Each generic role doc ends with a pinned heading: a project's additions continue
-// the generic doc's last section (loops/doc.mjs), so a fold-in must not move it.
+// the generic doc's last section (loops/prompts/doc.mjs), so a fold-in must not move it.
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sectionOf } from "./doc.mjs";
-import { LAST_HEADINGS, lastHeading } from "./checks/docs-headings.ts";
+import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
-const docs = new URL("./docs/", import.meta.url);
+const docs = new URL("../docs", import.meta.url);
 
 it("pins every generic doc", () => {
   const files = readdirSync(docs)
@@ -44,8 +44,8 @@ const refsIn = (/** @type {URL} */ dir) =>
 
 const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
-  ...refsIn(new URL("../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
-  ...refsIn(new URL("./prompts/", import.meta.url)).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
+  ...refsIn(new URL("../../docs", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
+  ...refsIn(new URL("./", import.meta.url)).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
 ];
 
 it("finds section references in the generic docs and the prompts", () => {
@@ -60,7 +60,7 @@ const ADDITIONS_ONLY = ["backlog Fix topics"];
 
 it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) => {
   const inAdditions = ADDITIONS_ONLY.includes(`${role} ${section}`);
-  const file = inAdditions ? new URL(`../docs/${role}.md`, import.meta.url) : new URL(`${role}.md`, docs);
+  const file = inAdditions ? new URL(`../../docs/${role}.md`, import.meta.url) : new URL(`${role}.md`, docs);
   const where = inAdditions ? `docs/${role}.md` : `loops/docs/${role}.md`;
   expect(
     sectionOf(readFileSync(file, "utf8"), section),
@@ -73,7 +73,7 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
 const HANDBOOK = { "orchestrator.sh": "orchestrator", "plan.sh": "planner", "slice.sh": "loop" };
 const cites = Object.entries(HANDBOOK).flatMap(([file, role]) =>
   [
-    ...readFileSync(new URL(`./prompts/${file}`, import.meta.url), "utf8").matchAll(
+    ...readFileSync(new URL(`./${file}`, import.meta.url), "utf8").matchAll(
       /\b(?:the|your) handbook's _([^_]+)_/g,
     ),
   ].map((m) => ({ file, role, section: m[1] })),
@@ -128,8 +128,8 @@ const wholeIn = (
 
 const wholes = [
   ...wholeIn(docs, "loops/docs/", () => true),
-  ...wholeIn(new URL("../docs/", import.meta.url), "docs/", (f) => generic.has(f)),
-  ...wholeIn(new URL("./prompts/", import.meta.url), "loops/prompts/", () => true),
+  ...wholeIn(new URL("../../docs", import.meta.url), "docs/", (f) => generic.has(f)),
+  ...wholeIn(new URL("./", import.meta.url), "loops/prompts/", () => true),
 ];
 
 it("finds the whole-handbook pointers", () => {

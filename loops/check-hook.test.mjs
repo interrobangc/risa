@@ -856,8 +856,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
 
   it("runs a Check file's quarantined test, with a line, when the slice's Build can't be read", () => {
     // The fixture's slice-fields.mjs fails --get build and passes the rest to the real one.
-    const real = join(q, "loops/slice-fields-real.mjs");
-    const wrapper = join(q, "loops/slice-fields.mjs");
+    const real = join(q, "loops/prompts/slice-fields-real.mjs");
+    const wrapper = join(q, "loops/prompts/slice-fields.mjs");
     const text = readFileSync(wrapper, "utf8");
     writeFileSync(real, text);
     writeFileSync(

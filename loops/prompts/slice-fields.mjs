@@ -38,7 +38,7 @@
 // `anchors` (checks/anchors.ts) warns on each.
 import { readFileSync } from "node:fs";
 import { headingsOf } from "./doc.mjs";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 export const FIELDS = ["stack", "reads", "tests"];
 /** Known fields a slice may leave out without a warning. */

@@ -73,7 +73,7 @@ role_file() {
 # doc.mjs reads them) has its own, which replace the generic list, so the line points
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_rule() {
-  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
+  if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
     echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog "Fix topics") names ($plans_dir/fixes-rules.md)."
   else
