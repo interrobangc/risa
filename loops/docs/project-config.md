@@ -6,7 +6,7 @@
 
 **Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher requests a `backlog pin-v<x>-<y>-<z>` session.
 
-**Install steps:** `hooks.install`, in the main checkout, ends each `risa install` without `--no-link` (`RISA_*`/`CLAUDE*` unset; a failure warns). It, `hooks.postUpgrade` and `pin.package`: only once every machine project's pin reads them.
+**Install steps:** `hooks.install`, in the main checkout, ends each `risa install` without `--no-link` (`RISA_*`/`CLAUDE*` unset; a failure only warns; idempotent: every install of every release runs it). `hooks.postUpgrade`: `risa upgrade` runs it in its worktree; nonzero stops before the commit. `pin.package`: the dependency whose `github:` spec `risa pin` moves. Set each only once every machine project's pin reads it.
 
 **Inbox store:** `inbox.repo` (private; `inbox.file`: `<name>.md`) replaces `paths.inbox`; clone at `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 

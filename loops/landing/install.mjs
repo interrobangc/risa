@@ -512,7 +512,14 @@ async function runProjectSteps(version, env, timeoutMs) {
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
   const configs = repoConfigs(repos, env);
-  const lines = runInstallSteps(installSteps({ repos, configs }), {
+  const { loadMachineConfig } = await import("../machine.mjs");
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch {
+    // an unreadable machine config has no machine steps; install's own checks report it
+  }
+  const lines = runInstallSteps(installSteps({ repos, configs, machine }), {
     env: hookEnv(env, { RISA_INSTALL_VERSION: version }),
     ...(timeoutMs ? { timeoutMs } : {}),
   });

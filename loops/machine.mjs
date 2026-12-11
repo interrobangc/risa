@@ -369,6 +369,7 @@ export function machineProblems(raw) {
         "sessions",
         "followReleases",
         "accountMode",
+        "install",
       ].includes(k)
     )
       problems.push(`${k}: unknown key`);
@@ -384,6 +385,11 @@ export function machineProblems(raw) {
     problems.push("followReleases: must be true or false");
   if ("accountMode" in top && !ACCOUNT_MODES.includes(/** @type {string} */ (top.accountMode)))
     problems.push(`accountMode: must be one of ${ACCOUNT_MODES.join(", ")}`);
+  if (
+    "install" in top &&
+    !(Array.isArray(top.install) && top.install.every((c) => typeof c === "string" && c.trim() !== ""))
+  )
+    problems.push("install: must be a list of non-empty command strings");
   if ("tags" in top) problems.push(...tagProblems(top.tags));
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
@@ -450,7 +456,7 @@ const ACCOUNT_MODES = ["balanced", "machine-locked"];
  * @typedef {{ repos: MachineRepo[], path: string, flavor?: string, accounts?: MachineAccount[],
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
  *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
- *   accountMode?: "balanced" | "machine-locked",
+ *   accountMode?: "balanced" | "machine-locked", install?: string[],
  *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string } }} Machine
  */
 
@@ -493,6 +499,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
+    ...("install" in raw ? { install: raw.install } : {}),
   };
 }
 
@@ -554,6 +561,14 @@ export const inboxModelOf = (machine) => machine?.sessions?.inboxModel ?? INBOX_
  * @returns {string | undefined}
  */
 export const landerModelOf = (machine) => machine?.sessions?.landerModel;
+
+/**
+ * The machine's install steps (RISA-1801): `install`, a list of commands run from the home
+ * folder at the end of every `risa install`, after the projects' steps; `[]` without it.
+ * @param {Machine | null | undefined} machine
+ * @returns {string[]}
+ */
+export const installStepsOf = (machine) => machine?.install ?? [];
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";
