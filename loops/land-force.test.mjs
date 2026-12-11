@@ -173,14 +173,8 @@ describe("landing/land.sh's --force and --no-review", () => {
         expect(seam(["--no-review"], {}, outOfCredits).stderr).toContain("found blockers");
       });
 
-      it("lands on a code go for the tip, noted in the report", () => {
-        code("go");
-        const r = seam(["--no-review"], {}, outOfCredits);
-        expect(r.status, r.stdout + r.stderr).toBe(0);
-        expect(r.stdout).toContain(
-          "- `--no-review`: Codex is out of credits; code review: go on " + tip.slice(0, 7),
-        );
-      });
+      // A code go for the tip lands, noted in the report: land-gate.test.mjs's
+      // "--no-review lands on a code go when Codex is out of credits".
 
       // A hotfix's review is recorded in its worktree, under hotfix-<name> (commands/here.ts topicOf).
       it("a hotfix lands on a code go recorded under its worktree's topic", () => {
