@@ -87,7 +87,6 @@ function home() {
   const run = () =>
     pickup({
       main,
-      store,
       project: "sample",
       out: quiet,
       env,

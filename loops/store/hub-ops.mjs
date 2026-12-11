@@ -25,9 +25,9 @@
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
 //   messages-protocol migration, oldest sent first and none imported.
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
-//   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 7 days before NOW,
-//   those dropped over 7 days before, and the rows to `console` sent over 7 days before
-//   (a dropped row's state stays readable for 7 days after its drop); { stamped, deleted }.
+//   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 90 days before NOW,
+//   those dropped over 90 days before, and the rows to `console` sent over 90 days before
+//   (a dropped row's state stays readable for 90 days after its drop); { stamped, deleted }.
 // - messages.read({ ids, now? }): stamps read_at (and taken_at, if unset) on the rows of IDS
 //   neither read nor dropped; { stamped }.
 // - messages.drop({ id, reason, now? }): stamps dropped_at, REASON and taken_at (if unset) on
@@ -258,8 +258,8 @@ async function exportClaims(db) {
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
 
-/** How long a taken message's row is kept, and a console or dropped row after its sending. */
-const TAKEN_KEEP = "7 days";
+/** How long a row is kept: a taken row after its taking, a dropped row after its drop, a console row after its sending. */
+const TAKEN_KEEP = "90 days";
 
 /** The messages-protocol migration's number, from the release's files (renumbered at landing). */
 export const protocolSchema = () =>

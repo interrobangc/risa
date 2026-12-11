@@ -18,7 +18,8 @@
 //       listed kind with files left in the store's last fetched copy `leftover files:
 //       <kind> <n> (risa db clear <kind>)`; last, the reader's line (readerLine), ready or missing.
 //   node db-cli.ts cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
-//       (claims) to the hub, or back to git (store/db-cutover.ts). Needs the inbox store
+//       (claims, digests, machines, answers) to the hub, or back to git (store/db-cutover.ts);
+//       any other kind (messages among them) exits 2 naming those. Needs the inbox store
 //       (exit 1 without); a dispatcher running in any repo the machine config lists, or
 //       MAIN, refuses it.
 //   node db-cli.ts clear <kind> [--dry-run] [--main <main>]   removes a kind the marker
@@ -156,8 +157,8 @@ async function markerLines(
   }
   const lines = [`live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`];
   if (!kinds.length) return lines;
-  const { KINDS } = await import("./db-cutover.ts");
-  const table: Record<string, any> = KINDS;
+  const { CLEAR_KINDS } = await import("./db-cutover.ts");
+  const table: Record<string, any> = CLEAR_KINDS;
   for (const kind of kinds) {
     if (!Object.hasOwn(table, kind)) continue;
     let n = 0;
@@ -318,10 +319,11 @@ export async function dbMain(
     err(`db ${verb}: name a kind\n${USAGE}`);
     return 2;
   }
-  if (verb === "clear") {
-    const { KINDS } = await import("./db-cutover.ts");
-    if (!Object.hasOwn(KINDS, kind as string)) {
-      err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})\n${USAGE}`);
+  if (verb === "cutover" || verb === "clear") {
+    const { CLEAR_KINDS, KINDS } = await import("./db-cutover.ts");
+    const table = verb === "clear" ? CLEAR_KINDS : KINDS;
+    if (!Object.hasOwn(table, kind as string)) {
+      err(`db ${verb}: no kind ${JSON.stringify(kind)} (${Object.keys(table).join(", ")})\n${USAGE}`);
       return 2;
     }
   }
