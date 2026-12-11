@@ -91,7 +91,6 @@
     "loops/notices.mjs",
     "loops/shared/run-group.mjs",
     "loops/landing/run-log.mjs",
-    "loops/service-landed.mjs",
     "loops/skeptic.mjs",
     "loops/skeptics.mjs",
     "loops/slice-fields.mjs",
