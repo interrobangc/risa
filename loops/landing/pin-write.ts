@@ -283,9 +283,13 @@ export function pinWrite({
   return 0;
 }
 
-/** git and pnpm through spawnSync, their output kept. */
-const spawnRun: PinRun = (cmd, args, { cwd }) => {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
+/** A command through spawnSync (ENV when given, else this process's), its output kept. */
+export const spawnRun = (
+  cmd: string,
+  args: string[],
+  { cwd, env }: { cwd: string; env?: Record<string, string | undefined> },
+): RunResult => {
+  const r = spawnSync(cmd, args, { cwd, env: env as NodeJS.ProcessEnv | undefined, encoding: "utf8" });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? String(r.error ?? "") };
 };
 

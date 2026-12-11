@@ -122,8 +122,8 @@ describe("newestSafe", () => {
 describe("pinBumpBrief and pinRequestName", () => {
   it("the brief names the version, the pin and risaVersion", () => {
     const brief = pinBumpBrief("0.2.0", "0.1.0");
-    // Today's `risa install` takes no other argument: an extra one fails the session's first step.
     expect(brief.split("\n")).toContain("1. `risa install 0.2.0`.");
+    expect(brief).toContain("`risa upgrade 0.2.0`");
     expect(brief).toContain("`risaVersion`");
     expect(brief).toContain("~/.risa/releases/v0.2.0/CHANGELOG.md");
     expect(brief).toContain("0.1.0");
