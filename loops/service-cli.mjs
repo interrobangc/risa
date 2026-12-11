@@ -8,7 +8,7 @@
 // In the main checkout it acts on the services themselves:
 //
 //   risa service restart <name>          its needs, then its unit, (re)loaded on the
-//                                        current code (service.mjs restart)
+//                                        current code (config/service.ts restart)
 //   risa service stop <name> --user      unloads it; only the user stops a service, so
 //                                        under CLAUDECODE it refuses without --user
 //   risa service status [<name>] [--json]
@@ -20,7 +20,7 @@
 //                                        `serve: unknown (...)`. Exit 1 when any listed
 //                                        service is down, waiting or unhealthy; serve
 //                                        warnings never fail it. Under a service whose
-//                                        unit file no longer fits it (service.mjs
+//                                        unit file no longer fits it (config/service.ts
 //                                        unitDrift: a moved checkout, a removed
 //                                        release), `unit stale: <reason>: risa service
 //                                        restart <name>`, and exit 1 (--json: `drift`,
@@ -38,7 +38,7 @@
 //
 //   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
-//                                        service.mjs remove), its record
+//                                        config/service.ts remove), its record
 //                                        (config/service-config.ts copyOf), its unit restarted
 //   risa service stop <name>             unloads the copy; no --user needed
 //   risa service status [<name>] [--json]
@@ -61,7 +61,7 @@ import { copyOf, loadServicesFile, servicesFor } from "./config/service-config.t
 import { copies, portFor } from "./config/service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./config/service-serve.ts";
 import { isFailing, serviceLine, stateOf } from "./config/service-state.ts";
-import { remove, restart, stop, unitDrift } from "./service.mjs";
+import { remove, restart, stop, unitDrift } from "./config/service.ts";
 
 export const USAGE = `usage: risa service restart <name>
        risa service stop <name> --user

@@ -627,7 +627,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/service-landed.test.mjs",
     "loops/config/service-serve.test.mjs",
     "loops/config/service-state.test.mjs",
-    "loops/service.test.mjs",
+    "loops/config/service.test.mjs",
     "loops/session-headless-resume.test.mjs",
     "loops/session-memory.test.mjs",
     "loops/sessions/session-names.test.mjs",

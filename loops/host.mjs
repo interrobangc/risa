@@ -15,7 +15,7 @@
 //                  launchctl) or a systemd user service and timer (systemctl --user)
 //   services       serviceHost: a long-running service's unit by label, where it
 //                  lives (at login or not), loaded, unloaded, forgotten and its pid,
-//                  service.mjs's
+//                  config/service.ts's
 //   the CLIs       CLAUDE, CODEX, GH (their names), claudeBin and claudeName (the
 //                  claude to run, and the name its processes show), gh: one gh
 //                  command's { ok, out }
