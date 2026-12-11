@@ -53,7 +53,7 @@ import {
   serviceHost,
   tabsHost,
 } from "./host.mjs";
-import { remove } from "./service.mjs";
+import { remove } from "./config/service.ts";
 import { stampAccount } from "./sessions/slice-session.ts";
 
 const HOST = new URL("./host.mjs", import.meta.url).pathname;

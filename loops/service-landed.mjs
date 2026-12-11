@@ -41,7 +41,7 @@ import { serviceHost } from "./host.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./config/service-config.ts";
 import { stateOf } from "./config/service-state.ts";
-import { NEED_SECS, restart } from "./service.mjs";
+import { NEED_SECS, restart } from "./config/service.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 const NOTICE = fileURLToPath(new URL("./notice.mjs", import.meta.url));

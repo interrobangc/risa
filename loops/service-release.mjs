@@ -5,7 +5,7 @@
 // - releaseWorktree(worktree, { main, env, host }): drops the worktree's records from
 //   the allocation file (config/service-ports.ts release), then for each copy it held builds
 //   the copy (config/service-config.ts copyOf, from this machine's joined record for MAIN)
-//   and removes its unit (service.mjs remove). A copy whose service no longer joins (no
+//   and removes its unit (config/service.ts remove). A copy whose service no longer joins (no
 //   longer opted in, or the services file is broken) is removed by its label all the
 //   same, from the project config's name. Returns one line per copy; none for a
 //   worktree with no copies. MAIN defaults to the worktree's main checkout (or, with
@@ -24,7 +24,7 @@ import { CONFIG_NAME, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { mainOf } from "./machine.mjs";
 import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./config/service-config.ts";
 import { release } from "./config/service-ports.ts";
-import { remove } from "./service.mjs";
+import { remove } from "./config/service.ts";
 
 const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
 

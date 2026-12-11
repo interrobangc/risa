@@ -98,7 +98,6 @@
         "loops/service-release.mjs",
         "loops/service-run.sh",
         "loops/service-serve.mjs",
-        "loops/service.mjs",
         "loops/types-link.mjs"
       ]
     },

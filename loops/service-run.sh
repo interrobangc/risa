@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# A service's program: what its launchd plist or systemd unit runs (service.mjs
+# A service's program: what its launchd plist or systemd unit runs (config/service.ts
 # unitFor), so every start (a restart, a crash, a login) checks its needs first.
 #
 #   bash service-run.sh <dir> <name> [--need <cmd>]... -- <command>
 #
 # <dir> is where the service runs and keeps its state: the main checkout for a main
-# service, the worktree for a copy (service.mjs argsOf: `svc.dir ?? svc.main`).
+# service, the worktree for a copy (config/service.ts argsOf: `svc.dir ?? svc.main`).
 #
 # 1. Under <dir>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
 #    is over 5 MB, then sends its own output to <name>.log.
