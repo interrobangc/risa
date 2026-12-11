@@ -81,15 +81,7 @@ import {
   tailOf,
   workItemsLeft,
 } from "./landed.mjs";
-import {
-  claudeName,
-  cwdOf,
-  isLive,
-  liveIn,
-  processOf,
-  processTable,
-  readRecords,
-} from "../sessions/sessions.mjs";
+import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -409,6 +401,7 @@ export function gatherFinish(
     claude?: string;
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
+    live?: Parameters<typeof recordLive>[1];
   },
 ): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
@@ -487,7 +480,7 @@ export function gatherFinish(
     ({ name, record }) =>
       name === `prd-${topic}` || (!!dir && !!record?.dir && real(String(record.dir)) === dir),
   );
-  const live = recorded.filter(({ record }) => isLive(record, processOf(record?.pid ?? 0, now), now));
+  const live = recorded.filter(({ record }) => recordLive(record as any, { ...opts.live, now }));
   const heartbeatDir = heartbeatDirOf(sessionsDir);
   const sessions = live.map(({ name, record }) => ({
     name,
