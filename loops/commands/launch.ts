@@ -153,11 +153,11 @@ async function launch(argv: string[]): Promise<void> {
       if (t.kind === "missing") {
         // Installed here and run (RISA-1538); a failed install refuses as before.
         const got = installMissing(t, { root, run: runInstall, executable });
-        if ("refusal" in got) {
+        if ("pin" in got) pin = got.pin;
+        else {
           process.stderr.write(`${got.refusal}\n`);
           process.exit(2);
         }
-        pin = got.pin;
       }
     } catch (e) {
       // Fails open: no pin followed, said in one line.
