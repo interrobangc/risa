@@ -294,6 +294,12 @@ export const SHAPE = [
   ["hooks.ship", "command?"],
   ["hooks.shipSmoke", "command?"],
   ["hooks.shipNotify", "command?"],
+  // Run in the main checkout at the end of every `risa install` without --no-link
+  // (landing/install-hooks.ts); and, in a `risa upgrade`'s worktree, its post-upgrade check.
+  ["hooks.install", "command?"],
+  ["hooks.postUpgrade", "command?"],
+  // The package.json dependency that carries Risa's commit pin (`risa pin`), if any.
+  ["pin.package", "text?"],
   // The Claude Code config folder this project's sessions use (absolute, or ~/…; none: Claude
   // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.mjs).
   ["claude.configDir", "text?"],

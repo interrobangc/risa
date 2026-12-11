@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **New keys `hooks.install`, `hooks.postUpgrade` and `pin.package` (opt-in):** `risa install` now runs each machine project's `hooks.install` last, on every run without `--no-link` (the link moved, left or busy alike), in the project's main checkout with `RISA_*` and `CLAUDE*` unset and `RISA_INSTALL_VERSION` set. Each step prints a `hook=<project>` line, and a failed or timed-out step (10 minutes, its whole process group stopped) only warns: install's exit code is unchanged. `hooks.postUpgrade` and `pin.package` are accepted but read by nothing yet. A project does nothing; set a key only once every project on the machine pins a release that reads it. (RISA-1801)
+
 ## v0.20.2
 
 ### Changes a project may need to act on

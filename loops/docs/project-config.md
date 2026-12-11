@@ -6,6 +6,8 @@
 
 **Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher requests a `backlog pin-v<x>-<y>-<z>` session.
 
+**Install steps:** `hooks.install`, in the main checkout, ends each `risa install` without `--no-link` (`RISA_*`/`CLAUDE*` unset; a failure warns). It, `hooks.postUpgrade` and `pin.package`: only once every machine project's pin reads them.
+
 **Inbox store:** `inbox.repo` (private; `inbox.file`: `<name>.md`) replaces `paths.inbox`; clone at `~/.risa/inbox-store/` (`RISA_INBOX_STORE`).
 
 **A role** (`roles.<role>`): `additions` follow its generic doc, a `## <Heading>` of the doc's ending it; `slice-rules` refuses a `replacement`. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.

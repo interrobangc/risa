@@ -223,6 +223,28 @@ export function pinnedBelow(version, repos, env = process.env) {
   return below.length ? `pinned below v${bare(version)}: ${below.join(", ")}` : null;
 }
 
+/**
+ * Each of REPOS' project configs, by repo: its loaded config, `{ error }` (the
+ * ConfigError's lines joined) when it doesn't load, or null when the repo has none
+ * (install's steps, install-hooks.ts).
+ * @param {string[]} repos @param {Record<string, string | undefined>} [env]
+ * @returns {Record<string, { config: Record<string, any> } | { error: string } | null>}
+ */
+export function repoConfigs(repos, env = process.env) {
+  /** @type {Record<string, { config: Record<string, any> } | { error: string } | null>} */
+  const out = {};
+  for (const repo of repos) {
+    try {
+      const path = configIn(repo);
+      out[repo] = path ? loadConfig({ path, env }) : null;
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      out[repo] = { error: e.message.replace(/\n/g, "; ") };
+    }
+  }
+  return out;
+}
+
 /** The machine config's repo paths; none when it doesn't load. */
 export function machineRepos(env = process.env) {
   try {
