@@ -149,14 +149,46 @@ describe("install's project steps (RISA-1801)", () => {
   });
 });
 
+/** Whether PID is still alive (a signal-0 probe of the pid a step wrote). */
+const alive = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 describe("runInstallSteps", () => {
-  it("stops a step past its timeout: failed (timeout)", () => {
+  // Each step is compound (bash keeps running after its child), and the child writes its
+  // own pid, so the test sees whether the group's kill reached it.
+  it.each([
+    ["a compound step", "bash -c 'echo $$ > child.pid; exec sleep 30'; true"],
+    [
+      "one ignoring SIGTERM",
+      "trap '' TERM; bash -c 'echo $$ > child.pid; while :; do sleep 0.1; done'; true",
+    ],
+  ])("stops %s past its timeout with its whole group: failed (timeout)", async (_, command) => {
     const cwd = realpathSync(testTempDir("install-hooks-timeout-"));
-    const lines = runInstallSteps([{ where: "alpha", cwd, command: "sleep 5" }], {
+    const lines = runInstallSteps([{ where: "alpha", cwd, command }], {
       env: { PATH: process.env.PATH },
-      timeoutMs: 200,
+      timeoutMs: 500,
+      graceMs: 300,
     });
     expect(lines).toEqual(["hook=alpha failed (timeout)"]);
+    const pid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    // A killed orphan can stay a zombie for a moment until init reaps it.
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("reports a step's own exit code through the supervisor", () => {
+    const cwd = realpathSync(testTempDir("install-hooks-exit-"));
+    const lines = runInstallSteps([{ where: "alpha", cwd, command: "true; exit 3" }], {
+      env: { PATH: process.env.PATH },
+    });
+    expect(lines).toEqual(["hook=alpha failed (exit 3)"]);
   });
 });
 
