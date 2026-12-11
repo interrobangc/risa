@@ -4,7 +4,7 @@ import { relative, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../machine.mjs";
-import { servicesPath } from "../service-config.mjs";
+import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 

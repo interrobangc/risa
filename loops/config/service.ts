@@ -8,9 +8,9 @@
 // copy), the name, each `needs` command and the command (see that script: the log, the
 // needs at every start, the state file), in that directory, with PATH (the watchdog's:
 // dispatch/autostart.ts jobPath over Node 24's folder, the risa command's folder and the
-// tools' folders) and the service's env (service-config.mjs serviceEnv: PORT,
+// tools' folders) and the service's env (config/service-config.ts serviceEnv: PORT,
 // RISA_SERVICE and the expanded env lines; a copy's RISA_WORKTREE), taken from the
-// whole record. A copy (`base` set; service-config.mjs copyOf) is never `atLogin`.
+// whole record. A copy (`base` set; config/service-config.ts copyOf) is never `atLogin`.
 //
 // A service is the record the services module builds: { name, label, command,
 // health, needs, port, serve, atLogin, env, main, dir, base? }.
@@ -41,43 +41,51 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOLS, jobPath, nodeBin, which } from "./dispatch/autostart.ts";
-import { serviceHost } from "./host.mjs";
-import { serviceEnv } from "./service-config.mjs";
-import { stateFile } from "./service-state.mjs";
+import { TOOLS, jobPath, nodeBin, which } from "../dispatch/autostart.ts";
+import { serviceHost } from "../host.mjs";
+import { serviceEnv } from "./service-config.ts";
+import { stateFile } from "./service-state.ts";
 
 /** This release's root: the folder holding loops/service-run.sh. */
-export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 /** Seconds a `needs` command may take. */
 export const NEED_SECS = 10;
 /** Seconds the host waits before starting an exited service again. */
 export const THROTTLE_SECS = 10;
 
-/**
- * @typedef {{ name: string, label: string, command: string, health?: string | null,
- *   needs?: string[], port: number, serve?: string[], atLogin?: boolean,
- *   env?: Record<string, string>, main: string, dir?: string, base?: string }} Service
- */
+export type Service = {
+  name: string;
+  label: string;
+  command: string;
+  health?: string | null;
+  needs?: string[];
+  port: number;
+  serve?: string[];
+  atLogin?: boolean;
+  env?: Record<string, string>;
+  main: string;
+  dir?: string;
+  base?: string;
+};
 
-const xml = (/** @type {string} */ s) =>
+const xml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** A word systemd reads as one: quoted, \\ and " escaped, $ and % literal. Pure. */
-const unitWord = (/** @type {string} */ s) =>
+const unitWord = (s: string) =>
   `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("$", "$$$$").replaceAll("%", "%%")}"`;
 
 /** An Environment= value systemd reads as one assignment: quoted, % literal. Pure. */
-const unitEnv = (/** @type {string} */ s) =>
-  `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
+const unitEnv = (s: string) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
 
 /** Where SVC runs and keeps its state: its `dir`, else its main checkout. */
-const dirOf = (/** @type {Service} */ svc) => svc.dir ?? svc.main;
+const dirOf = (svc: Service) => svc.dir ?? svc.main;
 
 /** Whether SVC loads at login: never a copy (`base` set). */
-const atLoginOf = (/** @type {Service} */ svc) => svc.atLogin === true && !svc.base;
+const atLoginOf = (svc: Service) => svc.atLogin === true && !svc.base;
 
 /** The program's arguments: bash, the wrapper, the directory it runs in, the name, the needs, the command. Pure. */
-export function argsOf(/** @type {Service} */ svc, /** @type {string} */ root = ROOT) {
+export function argsOf(svc: Service, root: string = ROOT) {
   return [
     "/bin/bash",
     join(root, "loops", "service-run.sh"),
@@ -91,10 +99,11 @@ export function argsOf(/** @type {Service} */ svc, /** @type {string} */ root = 
 
 /**
  * The unit's text: a launchd plist, or a systemd service. Pure.
- * @param {Service} svc
- * @param {{ root?: string, path: string, kind?: "launchd" | "systemd" }} o
  */
-export function unitFor(svc, { root = ROOT, path, kind = "launchd" }) {
+export function unitFor(
+  svc: Service,
+  { root = ROOT, path, kind = "launchd" }: { root?: string; path: string; kind?: "launchd" | "systemd" },
+) {
   const args = argsOf(svc, root);
   const vars = { PATH: path, ...serviceEnv({ ...svc, env: svc.env ?? {} }) };
   if (kind === "systemd")
@@ -115,7 +124,7 @@ RestartSec=${THROTTLE_SECS}
 [Install]
 WantedBy=default.target
 `;
-  const s = (/** @type {string} */ v) => `<string>${xml(v)}</string>`;
+  const s = (v: string) => `<string>${xml(v)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -146,7 +155,7 @@ ${Object.entries(vars)
 }
 
 /** The arguments of a unit's text: a plist's ProgramArguments, or systemd's ExecStart words. Pure. */
-function argsIn(/** @type {string} */ text) {
+function argsIn(text: string) {
   const array = /<key>ProgramArguments<\/key>\s*<array>([^]*?)<\/array>/.exec(text);
   if (array)
     return [...array[1].matchAll(/<string>([^<]*)<\/string>/g)].map((m) =>
@@ -162,7 +171,7 @@ function argsIn(/** @type {string} */ text) {
 }
 
 /** P's real path, or its resolved path when it no longer exists. */
-const realDir = (/** @type {string} */ p) => {
+const realDir = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -176,10 +185,8 @@ const realDir = (/** @type {string} */ p) => {
  * removed release); else null. A unit another release wrote whose runner still exists
  * fits. Both directories compare by their real paths (a symlink to the checkout fits),
  * a missing one by its resolved path (RISA-2386).
- * @param {Service} svc @param {string} text
- * @returns {string | null}
  */
-export function unitDrift(svc, text) {
+export function unitDrift(svc: Service, text: string): string | null {
   const args = argsIn(text);
   const at = args.findIndex((a) => a.endsWith("/service-run.sh"));
   if (at < 0) return "it names no service-run.sh";
@@ -211,11 +218,11 @@ export function servicePath(env = process.env) {
 /**
  * Drop the start history (`starts`, `backoffUntil`) from SVC's state file, keeping its
  * other fields: an explicit restart is a fresh try. A missing or unreadable file is left alone.
- * @param {Service} svc
+
  */
-export function clearStarts(svc) {
+export function clearStarts(svc: Service) {
   const file = stateFile(svc);
-  /** @type {Record<string, unknown>} */ let state;
+  let state: Record<string, unknown>;
   try {
     state = JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -231,7 +238,7 @@ export function clearStarts(svc) {
 }
 
 /** CMD under bash in DIR, killed after NEED_SECS: whether it exited 0. */
-const passes = (/** @type {string} */ cmd, /** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env) =>
+const passes = (cmd: string, dir: string, env: NodeJS.ProcessEnv) =>
   spawnSync("bash", ["-c", cmd], {
     cwd: dir,
     env,
@@ -240,18 +247,20 @@ const passes = (/** @type {string} */ cmd, /** @type {string} */ dir, /** @type 
     killSignal: "SIGKILL",
   }).status === 0;
 
-/**
- * @typedef {{ env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, root?: string,
- *   host?: ReturnType<typeof serviceHost> }} Opts
- */
+type Opts = {
+  env?: NodeJS.ProcessEnv;
+  platform?: typeof process.platform;
+  root?: string;
+  host?: ReturnType<typeof serviceHost>;
+};
 
 /**
  * Start SVC on the current code, or restart it: its needs first, then its unit.
- * @param {Service} svc
- * @param {Opts} [opts]
- * @returns {{ file: string }}
  */
-export function restart(svc, { env = process.env, platform = process.platform, root = ROOT, host } = {}) {
+export function restart(
+  svc: Service,
+  { env = process.env, platform = process.platform, root = ROOT, host }: Opts = {},
+): { file: string } {
   for (const need of svc.needs ?? [])
     if (!passes(need, dirOf(svc), env))
       throw new Error(`service ${svc.name}: its need failed: ${need} (nothing restarted)`);
@@ -273,10 +282,8 @@ export function restart(svc, { env = process.env, platform = process.platform, r
 
 /**
  * Stop SVC: unload its unit (its file stays; an `atLogin` service starts again at login).
- * @param {Service} svc
- * @param {Opts} [opts]
  */
-export function stop(svc, { env = process.env, platform = process.platform, host } = {}) {
+export function stop(svc: Service, { env = process.env, platform = process.platform, host }: Opts = {}) {
   (host ?? serviceHost(env, platform)).unload(svc.label);
 }
 
@@ -286,11 +293,11 @@ export function stop(svc, { env = process.env, platform = process.platform, host
  * host forget it (a daemon-reload on systemd, so no stale unit stays loaded; nothing
  * on launchd; RISA-1468). A missing file or an unloaded unit is fine, so a second
  * remove does nothing more. A failed forget is not fatal: it comes back in `forgot`.
- * @param {Service} svc
- * @param {Opts} [opts]
- * @returns {{ forgot: { ok: boolean, out: string } }}
  */
-export function remove(svc, { env = process.env, platform = process.platform, host } = {}) {
+export function remove(
+  svc: Service,
+  { env = process.env, platform = process.platform, host }: Opts = {},
+): { forgot: { ok: boolean; out: string } } {
   const h = host ?? serviceHost(env, platform);
   stop(svc, { host: h });
   for (const file of new Set([h.fileOf(svc.label, true), h.fileOf(svc.label, false)])) {

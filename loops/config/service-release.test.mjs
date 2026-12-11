@@ -1,16 +1,16 @@
-// The release of a worktree's copies on `risa rm` (service-release.mjs) against a temp
+// The release of a worktree's copies on `risa rm` (service-release.ts) against a temp
 // main checkout with a fixture config, a temp services file (RISA_SERVICES_CONFIG), a
 // fake host kept in memory with its unit files in a temp folder, and for the script a
 // stub launchctl: nothing here touches the real ~/.risa, LaunchAgents or launchd.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { copies, portFor } from "./config/service-ports.ts";
-import { releaseWorktree } from "./service-release.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { copies, portFor } from "./service-ports.ts";
+import { releaseWorktree } from "./service-release.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./service-release.mjs", import.meta.url).pathname;
+const CLI = new URL("./service-release.ts", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;

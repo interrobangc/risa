@@ -20,20 +20,31 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { serviceEnv } from "./service-config.mjs";
+import { serviceEnv } from "./service-config.ts";
+
+type StateService = {
+  name: string;
+  label: string;
+  main: string;
+  dir?: string;
+  port: number;
+  health?: string | null;
+  env: Record<string, string>;
+};
 
 /** The default bound on a health command, in ms. */
 export const HEALTH_BOUND_MS = 5000;
 const GIT_BOUND_MS = 5000;
 
 /** Where SVC runs and keeps its state: its `dir`, else its main checkout. */
-const dirOf = (svc) => svc.dir ?? svc.main;
+const dirOf = (svc: { dir?: string; main: string }) => svc.dir ?? svc.main;
 
 /** The state file of SVC: <dir>/.loops/.services/<name>.json. */
-export const stateFile = (svc) => join(dirOf(svc), ".loops", ".services", `${svc.name}.json`);
+export const stateFile = (svc: { dir?: string; main: string; name: string }) =>
+  join(dirOf(svc), ".loops", ".services", `${svc.name}.json`);
 
 /** The state file's object, or {} when it is missing or unreadable. */
-function readState(svc) {
+function readState(svc: { dir?: string; main: string; name: string }): Record<string, any> {
   try {
     const parsed = JSON.parse(readFileSync(stateFile(svc), "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
@@ -43,7 +54,7 @@ function readState(svc) {
 }
 
 /** The HEAD of the checkout at DIR, or null. */
-function headOf(dir) {
+function headOf(dir: string) {
   const r = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], {
     encoding: "utf8",
     timeout: GIT_BOUND_MS,
@@ -52,8 +63,8 @@ function headOf(dir) {
 }
 
 /** Whether SVC's health command exits 0 within BOUNDMS, with serviceEnv's env. */
-function runHealth(svc, env, boundMs) {
-  const r = spawnSync("/bin/sh", ["-c", svc.health], {
+function runHealth(svc: StateService, env: NodeJS.ProcessEnv, boundMs: number) {
+  const r = spawnSync("/bin/sh", ["-c", svc.health as string], {
     cwd: dirOf(svc),
     env: { ...env, ...serviceEnv(svc) },
     stdio: "ignore",
@@ -65,10 +76,23 @@ function runHealth(svc, env, boundMs) {
 
 /**
  * What SVC is doing now.
- * @param {{ name: string, label: string, main: string, dir?: string, port: number, health?: string | null, env: Record<string, string> }} svc
- * @param {{ host: { pidOf: (label: string) => number | null | undefined }, env?: NodeJS.ProcessEnv, boundMs?: number, now?: number }} opts
+ * @param svc
+ * @param opts
  */
-export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_MS, now = Date.now() }) {
+export function stateOf(
+  svc: StateService,
+  {
+    host,
+    env = process.env,
+    boundMs = HEALTH_BOUND_MS,
+    now = Date.now(),
+  }: {
+    host: { pidOf: (label: string) => number | null | undefined };
+    env?: NodeJS.ProcessEnv;
+    boundMs?: number;
+    now?: number;
+  },
+) {
   const pid = host.pidOf(svc.label) || null;
   const file = readState(svc);
   const backoffUntil =
@@ -78,7 +102,7 @@ export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_M
   const up = pid !== null && waitingOn === null && backoffUntil === null;
   const startedAt = up && file.startedAt != null ? file.startedAt : null;
   const sha = up && typeof file.sha === "string" && file.sha ? file.sha : null;
-  let current = null;
+  let current: boolean | null = null;
   if (sha) {
     const head = headOf(dirOf(svc));
     current = head === null ? null : head === sha;
@@ -88,7 +112,7 @@ export function stateOf(svc, { host, env = process.env, boundMs = HEALTH_BOUND_M
 }
 
 /** MS as a short uptime: 45s, 12m, 3h12m, 2d5h. */
-export function uptime(ms) {
+export function uptime(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
@@ -99,7 +123,7 @@ export function uptime(ms) {
 }
 
 /** STARTEDAT (an ISO string or epoch ms) as epoch ms, or null. */
-function startMs(startedAt) {
+function startMs(startedAt: unknown) {
   if (typeof startedAt === "number") return startedAt;
   if (typeof startedAt !== "string") return null;
   const ms = Date.parse(startedAt);
@@ -107,7 +131,7 @@ function startMs(startedAt) {
 }
 
 /** MS as local HH:MM. */
-const clock = (ms) => {
+const clock = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
@@ -116,11 +140,15 @@ const clock = (ms) => {
  * The status line of SVC in STATE: `<name>  :<port>  up 3h12m  healthy  current`, or
  * `down`, `backing off until HH:MM`, `waiting on <cmd>`, `unhealthy`, `behind <short
  * sha>` in their places, then the first of the machine's origins when there is one.
- * @param {{ name: string, port: number, origins?: string[] }} svc
- * @param {ReturnType<typeof stateOf>} state
- * @param {number} [now] epoch ms
+ * @param svc
+ * @param state
+ * @param now epoch ms
  */
-export function serviceLine(svc, state, now = Date.now()) {
+export function serviceLine(
+  svc: { name: string; port: number; origins?: string[] },
+  state: ReturnType<typeof stateOf>,
+  now = Date.now(),
+) {
   const parts = [svc.name, `:${svc.port}`];
   if (state.backoffUntil) parts.push(`backing off until ${clock(state.backoffUntil)}`);
   else if (state.waitingOn) parts.push(`waiting on ${state.waitingOn}`);
@@ -138,5 +166,5 @@ export function serviceLine(svc, state, now = Date.now()) {
 }
 
 /** Whether STATE is down, waiting, backing off or unhealthy. */
-export const isFailing = (state) =>
+export const isFailing = (state: ReturnType<typeof stateOf>) =>
   !state.up || Boolean(state.waitingOn) || Boolean(state.backoffUntil) || state.healthy === false;

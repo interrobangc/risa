@@ -1,4 +1,4 @@
-// The service runner (service.mjs, host.mjs serviceHost, service-run.sh) against a stub
+// The service runner (config/service.ts, host.mjs serviceHost, service-run.sh) against a stub
 // launchctl or systemctl that logs each call, a temp HOME, LaunchAgents, services and
 // systemd folders, a stub Node 24 and stub tools, and a temp git repo as the main
 // checkout: nothing here touches the real ~/Library, ~/.risa, launchd or systemd.
@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { serviceHost } from "./host.mjs";
-import { copyOf } from "./service-config.mjs";
-import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { serviceHost } from "../host.mjs";
+import { copyOf } from "./service-config.ts";
+import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const LABEL = "com.example.service-web";
 const domain = `gui/${process.getuid?.() ?? 0}`;
 

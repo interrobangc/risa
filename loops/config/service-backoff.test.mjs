@@ -1,12 +1,12 @@
-// Crash-loop backoff (service-backoff.mjs) and the wrapper's use of it (service-run.sh),
+// Crash-loop backoff (service-backoff.ts) and the wrapper's use of it (service-run.sh),
 // against a temp git repo as the main checkout. No test sleeps: the wrapper runs with
 // RISA_SERVICE_BACKOFF_SLEEP=0.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { KEEP_MS, nextDelay, record, recordStart } from "./service-backoff.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { KEEP_MS, nextDelay, record, recordStart } from "./service-backoff.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-12-01T08:00:00.000Z");
@@ -57,7 +57,7 @@ describe("record", () => {
 });
 
 describe("service-run.sh backoff", () => {
-  const RUN = join(HERE, "service-run.sh");
+  const RUN = join(HERE, "..", "service-run.sh");
   const checkout = () => {
     const main = testTempDir("service-backoff-main-");
     const git = (/** @type {string[]} */ a) =>
