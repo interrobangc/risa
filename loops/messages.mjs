@@ -1,11 +1,10 @@
-// Messages between projects' backlog sessions: the message shape, the inbox
-// store's queue codec and the local mailbox. This module only reads and writes
-// what it is handed: the store's git goes through backlog/inbox-store.mjs, the
-// command line and the pickup gather and act.
+// Messages between projects' backlog sessions: the message shape and the local
+// mailbox. This module only reads and writes what it is handed: the command line
+// and the pickup gather and act.
 //
 // A message: { id, from: { project, machine, session }, to, text, sentAt }.
-// In the store it waits in `<project>.messages.json` (a JSON list), its id a
-// store id (the sender's machine, the time and a random suffix). On the home
+// On the hub it travels as a signed envelope with a store id (the sender's machine,
+// the time and a random suffix). On the home
 // machine it lands in the mailbox: one JSON file per message in the main
 // checkout's `.loops/.messages/` (machine local, untracked), ids m1, m2, …
 // created exclusively as the notice board creates its files (link(2) of a fully
@@ -65,7 +64,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
 
-/** The longest text a message may carry, and the most a store queue may hold. */
+/** The longest text a message may carry, and the most the outbox may hold. */
 export const MAX_TEXT = 2000;
 export const MAX_QUEUED = 200;
 /** How long a done message's file is kept. */
@@ -75,80 +74,16 @@ const ID_FILE = /^m(\d+)\.json$/;
 
 export class MessageError extends Error {}
 
-/** The store file holding a project's queue. @param {string} project its store name */
-export const storeFileFor = (project) => `${project}.messages.json`;
-
 /** A store id: the sender's machine, the time and a random suffix. @param {string} machine @param {number} [now] */
 export const newStoreId = (machine, now = Date.now()) =>
   `${machine}-${now}-${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
 
 const isText = (v) => typeof v === "string";
-const isMessage = (m) =>
-  !!m &&
-  typeof m === "object" &&
-  !Array.isArray(m) &&
-  isText(m.id) &&
-  !!m.id &&
-  !!m.from &&
-  typeof m.from === "object" &&
-  isText(m.from.project) &&
-  isText(m.from.machine) &&
-  (m.from.session == null || isText(m.from.session)) &&
-  (m.session == null || isText(m.session)) &&
-  isText(m.to) &&
-  isText(m.text) &&
-  isText(m.sentAt);
-
-/**
- * The store queue in a file's text: null or empty is no messages; anything but
- * a JSON list of messages throws a MessageError naming the file.
- * @param {string | null | undefined} text @param {string} [file] the file's name, for the error
- * @returns {object[]}
- */
-export function parseQueue(text, file = "the messages file") {
-  if (text == null || !String(text).trim()) return [];
-  let list;
-  try {
-    list = JSON.parse(text);
-  } catch (e) {
-    throw new MessageError(`${file} is not JSON: ${e.message}`);
-  }
-  if (!Array.isArray(list)) throw new MessageError(`${file} is not a JSON list of messages`);
-  const bad = list.findIndex((m) => !isMessage(m));
-  if (bad >= 0) throw new MessageError(`${file}: entry ${bad + 1} is not a message`);
-  return list;
-}
-
-/** The queue as its file's text. @param {object[]} list */
-export const renderQueue = (list) => JSON.stringify(list, null, 2) + "\n";
-
 const checkText = (text) => {
   if (!isText(text) || !text.trim()) throw new MessageError("a message needs its text");
   if (text.length > MAX_TEXT)
     throw new MessageError(`a message is at most ${MAX_TEXT} characters (this one has ${text.length})`);
 };
-
-/**
- * The queue's text with one message appended; refused past MAX_QUEUED entries
- * or MAX_TEXT characters.
- * @param {string | null | undefined} text @param {object} message @param {string} [file]
- */
-export function appendQueue(text, message, file) {
-  const list = parseQueue(text, file);
-  checkText(message?.text);
-  if (!isMessage(message)) throw new MessageError("not a message: it needs id, from, to, text and sentAt");
-  if (list.length >= MAX_QUEUED)
-    throw new MessageError(
-      `${file ?? "the queue"} already holds ${list.length} messages (at most ${MAX_QUEUED}); the home machine hasn't picked them up`,
-    );
-  return renderQueue([...list, message]);
-}
-
-/** The queue's text without the messages whose ids are named. @param {string | null | undefined} text @param {string[]} ids @param {string} [file] */
-export function removeFromQueue(text, ids, file) {
-  const drop = new Set(ids);
-  return renderQueue(parseQueue(text, file).filter((m) => !drop.has(m.id)));
-}
 
 // ---- console messages ----
 
