@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkoutRoot, configIn, isVersion } from "../config.mjs";
 import { isMain } from "../shared/is-main.mjs";
+import { gitLine } from "./install.mjs";
 
 /** What a command's run returned. */
 export type RunResult = { status: number | null; stdout: string; stderr: string };
@@ -137,15 +138,6 @@ export function lockfileBeyondRisa(before: string, after: string, name: string):
   };
   return [...missing(a, ownA, inB, "-"), ...missing(b, ownB, inA, "+")];
 }
-
-/** Git's own line for a failure: its first `fatal:` line, else its last line (install.mjs's gitLine). */
-const gitLine = (stderr: string) => {
-  const lines = stderr
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  return lines.find((l) => l.startsWith("fatal:")) ?? lines.at(-1) ?? "git failed";
-};
 
 /**
  * The commit tag `v<version>` names on ORIGIN: its `^{}` line, else its own (a lightweight

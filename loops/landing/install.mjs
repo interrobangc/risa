@@ -110,7 +110,7 @@ export function tagCommit(output, tag) {
 }
 
 /** Git's own line for a failure: its first `fatal:` line, else its last line. */
-const gitLine = (/** @type {string} */ stderr) => {
+export const gitLine = (/** @type {string} */ stderr) => {
   const lines = stderr
     .split("\n")
     .map((l) => l.trim())
