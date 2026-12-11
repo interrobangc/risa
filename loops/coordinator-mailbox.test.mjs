@@ -12,7 +12,6 @@
 // session (RISA-2211). A send is the signed envelope in the machine's outbox (its project's inbox
 // store has `messages` on the hub, none reachable): its `session` is where the pickup files
 // it, `backlog` for the backlog session's own folder, and `pickedUp` files the outbox that way.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -328,7 +327,7 @@ describe("with the coordinator's record dead", () => {
  */
 function asProject(s) {
   const remote = join(s.root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(
     join(s.root, "risa.json"),

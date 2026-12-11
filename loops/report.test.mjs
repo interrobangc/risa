@@ -3,7 +3,7 @@
 // temp machine config whose projects share an inbox store with `messages` on the hub and no
 // hub reachable, each test's own run log, outbox and asks folder: a report is the signed
 // envelope in the outbox. Nothing reads ~/.risa or the real .loops.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
 // Nothing listens on port 1: every send queues in the outbox.
@@ -160,7 +160,7 @@ describe("the CLI", () => {
   beforeAll(() => {
     root = realpathSync(tempDir("report-test-"));
     remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
     const store = storeFor(remote, {
       env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "store-clone") },
     });
