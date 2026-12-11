@@ -1,49 +1,32 @@
-// The message pickup (message-pickup.mjs) and the store's head (inbox-store.mjs
-// head()): a temp bare repo stands in for the inbox store, each machine's clone in
-// the test's own folder (RISA_INBOX_STORE), the mailbox in the test's own main
-// checkout. The watcher runs against that temp store only, and every one started is
-// killed after its test.
+// The message pickup (message-pickup.mjs) on its one route, the hub (direct-messaging-2 slice
+// 5, RISA-2397): a fake hub call (op, args) holds the rows, signed by a key made here, the
+// mailbox in the test's own main checkout. A temp bare repo stands in for the inbox store where
+// one is read (the pickup pass's homes file, a leftover queue file, the store's head). The
+// watcher runs against that temp store and no hub, and every one started is killed after its
+// test. The projects (sample, other) and machines (mac-a, mac-b) are fictional.
 import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANCH, StoreError, storeFor } from "../backlog/inbox-store.mjs";
+import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { HOMES_FILE } from "./home.mjs";
 import { runHook } from "./sessions/context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
-  BACKOFF_MAX_SEC,
   FIRST_SEEN,
   SESSION_KEEP_MS,
-  WATCH_SEC,
   entryStep,
-  pickedStep,
   pickup,
   pickupFromHub,
+  pickupPass,
   pushReads,
   watchSec,
-  watchStep,
 } from "./message-pickup.mjs";
-import {
-  appendQueue,
-  createMessage,
-  listMessages,
-  mailboxDir,
-  parseQueue,
-  sessionMailbox,
-  storeFileFor,
-} from "./messages.mjs";
+import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
@@ -71,8 +54,9 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
 const PROJECT = "sample";
-const FILE = storeFileFor(PROJECT);
 const SCRIPT = fileURLToPath(new URL("./message-pickup.mjs", import.meta.url));
+/** mac-b's key: every row here is signed by it. */
+const KEY = generateKeyPairSync("ed25519").privateKey;
 
 /** @type {string} */ let root;
 /** @type {string} */ let remote;
@@ -86,23 +70,71 @@ const store = (name = "home", repo = remote) =>
   storeFor(repo, { env: { RISA_INBOX_STORE: join(root, `clones-${name}`) } });
 const onRemote = (...args) => spawnSync("git", ["-C", remote, ...args], { encoding: "utf8" }).stdout.trim();
 const commits = () => Number(onRemote("rev-list", "--count", BRANCH) || 0);
-const queued = () => parseQueue(store("peek").read(FILE), FILE);
-const env = () => ({ RISA_MESSAGES_DIR: undefined });
+/** The pickup's env: the main checkout's mailboxes, this machine mac-a with its own key file. */
+const env = () => ({
+  RISA_MESSAGES_DIR: undefined,
+  RISA_MACHINE_NAME: "mac-a",
+  RISA_MACHINE_KEY: join(root, "machine.key"),
+});
+
+/**
+ * The fake hub: ROWS untaken until taken or dropped; mac-b's key published; every call in CALLS.
+ */
+function fakeHub() {
+  /** @type {any[]} */ const rows = [];
+  /** @type {Set<string>} */ const gone = new Set();
+  /** @type {any[][]} */ const calls = [];
+  const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+    calls.push([op, args]);
+    if (op === "messages.untaken") return { records: rows.filter((m) => !gone.has(m.id)) };
+    if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(KEY) } };
+    if (op === "messages.taken") {
+      for (const id of args.ids) gone.add(id);
+      return { taken: args.ids.length };
+    }
+    if (op === "messages.drop") {
+      gone.add(args.id);
+      return { dropped: true };
+    }
+    if (op === "messages.sync") return { taken: args.entries.map((/** @type {any} */ e) => e.id) };
+    return {};
+  };
+  const untaken = () => rows.filter((m) => !gone.has(m.id)).map((m) => m.id);
+  const ops = (/** @type {string} */ name) => calls.filter(([op]) => op === name).map(([, a]) => a);
+  return { rows, hub, calls, untaken, ops };
+}
+/** @type {ReturnType<typeof fakeHub>} */ let hubOf;
 
 let seq = 0;
-/** A message a peer sends: appended to the store queue from the peer's own clone. */
-function send(text, from = "other", extra = {}) {
-  const message = {
-    id: `mac-b-${Date.now()}-${String(++seq).padStart(6, "0")}`,
-    from: { project: from, machine: "mac-b", session: "backlog" },
-    to: PROJECT,
-    text,
-    sentAt: new Date().toISOString(),
-    ...extra,
-  };
-  store("peer").write(FILE, (t) => appendQueue(t, message, FILE), `message to ${PROJECT}`, { log: quiet });
+/** A message another project sends, sent AGO ms before now: a signed row on the fake hub. */
+function send(text, extra = {}, ago = 0) {
+  const message = signEnvelope(
+    {
+      id: `mac-b-${Date.now()}-${String(++seq).padStart(6, "0")}`,
+      from: { project: "other", machine: "mac-b", session: "backlog" },
+      to: PROJECT,
+      text,
+      sentAt: new Date(Date.now() - ago).toISOString(),
+      ...extra,
+    },
+    KEY,
+  );
+  hubOf.rows.push(message);
   return message;
 }
+/** One pickup at this machine (the home, unless HOME is false), on the fake hub. */
+const take = (/** @type {any} */ opts = {}) =>
+  /** @type {import("./message-pickup.mjs").PickupResult} */ (
+    pickup({
+      main,
+      project: PROJECT,
+      out: quiet,
+      env: env(),
+      hub: hubOf.hub,
+      stateDir: join(root, "state"),
+      ...opts,
+    })
+  );
 
 beforeEach(() => {
   Object.assign(process.env, IDENTITY);
@@ -117,6 +149,7 @@ beforeEach(() => {
     join(main, "risa.json"),
     JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: `${PROJECT}.md` } }, null, 2),
   );
+  hubOf = fakeHub();
 });
 afterEach(() => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
@@ -126,104 +159,44 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("the pickup", () => {
-  it("copies two queued messages into the mailbox, then removes them from the store", () => {
-    const a = send("first");
-    const b = send("second");
-    const lines = [];
-    const r = pickup({ main, store: store(), project: PROJECT, out: (l) => lines.push(l), env: env() });
-    expect(r.removed).toEqual([a.id, b.id]);
-    expect(r.commit).toMatch(/^[0-9a-f]{40}$/);
-    const box = listMessages(mailboxDir(main));
-    expect(box.map((m) => [m.id, m.storeId, m.text, m.from.project])).toEqual([
-      ["m1", a.id, "first", "other"],
-      ["m2", b.id, "second", "other"],
-    ]);
-    expect(queued()).toEqual([]);
-    expect(lines).toEqual([
-      `pickup: ${a.id} from other on mac-b is m1`,
-      `pickup: ${b.id} from other on mac-b is m2`,
-    ]);
-  });
-
-  it("delivers once a message already in the mailbox (a crash after the copy) and still removes it", () => {
-    const a = send("first");
-    const b = send("second");
-    createMessage(mailboxDir(main), {
-      from: a.from,
-      to: a.to,
-      text: a.text,
-      sentAt: a.sentAt,
-      storeId: a.id,
+describe("the pickup reads only the hub", () => {
+  it("with a leftover queue file in the store, files the hub's row alone and leaves the file and the store untouched", async () => {
+    const leftover = `${JSON.stringify([{ id: "git-1", from: { project: "other", machine: "mac-b" }, to: PROJECT, text: "through git", sentAt: new Date().toISOString() }])}\n`;
+    const s = store("seed");
+    s.write(`${PROJECT}.messages.json`, () => leftover, "a leftover queue", { log: quiet });
+    s.write(HOMES_FILE, () => `${JSON.stringify({ [PROJECT]: { machine: "mac-a" } })}\n`, "homes", {
+      log: quiet,
     });
-    const r = pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
-    expect(r.already).toEqual([a.id]);
-    expect(r.delivered.map((m) => m.storeId)).toEqual([b.id]);
-    expect(r.removed).toEqual([a.id, b.id]);
-    expect(listMessages(mailboxDir(main)).map((m) => m.storeId)).toEqual([a.id, b.id]);
-    expect(queued()).toEqual([]);
-  });
-
-  it("keeps a message sent after its read: the write removes only the ids it copied", () => {
-    const a = send("first");
-    const s = store();
-    let late;
-    const wrapped = {
-      ...s,
-      write: (file, edit, message, opts) => {
-        late = send("late");
-        return s.write(file, edit, message, opts);
-      },
-    };
-    pickup({ main, store: wrapped, project: PROJECT, out: quiet, env: env() });
-    expect(listMessages(mailboxDir(main)).map((m) => m.storeId)).toEqual([a.id]);
-    expect(queued().map((m) => m.id)).toEqual([late.id]);
-  });
-
-  it("a dry run reads and prints, writing neither side", () => {
-    const a = send("first");
     const before = commits();
-    const lines = [];
-    const r = pickup({
+    const a = send("on the hub");
+    /** @type {string[]} */ const err = [];
+    const r = await pickupPass({
       main,
-      store: store(),
-      project: PROJECT,
-      dryRun: true,
-      out: (l) => lines.push(l),
-      env: env(),
+      env: { ...process.env, ...env(), RISA_INBOX_STORE: join(root, "clones-home"), RISA_MESSAGES_WATCH: "" },
+      hub: hubOf.hub,
+      stateDir: join(root, "state"),
+      err: (l) => err.push(l),
     });
+    expect(r?.removed).toEqual([a.id]);
+    expect(listMessages(mailboxDir(main)).map((m) => [m.storeId, m.text])).toEqual([[a.id, "on the hub"]]);
+    expect(store("peek").read(`${PROJECT}.messages.json`)).toBe(leftover);
+    expect(commits()).toBe(before);
+  });
+
+  it("a dry run reads and prints, stamping nothing and filing nothing", () => {
+    const a = send("first");
+    const lines = [];
+    const r = take({ dryRun: true, out: (l) => lines.push(l) });
     expect(r).toEqual({ delivered: [], already: [], removed: [], dropped: [], commit: null });
     expect(lines).toEqual([`pickup: would deliver ${a.id} from other on mac-b`]);
-    expect(commits()).toBe(before);
+    expect(hubOf.ops("messages.taken")).toEqual([]);
     expect(existsSync(mailboxDir(main))).toBe(false);
-    expect(queued().map((m) => m.id)).toEqual([a.id]);
-  });
-
-  it("an empty queue writes nothing; a store it can't reach for the write throws, leaving the queue", () => {
-    expect(pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() }).commit).toBeNull();
-    send("first");
-    const s = store();
-    const away = `${remote}.away`;
-    const broken = {
-      ...s,
-      write: (...args) => {
-        renameSync(remote, away);
-        try {
-          return s.write(...args);
-        } finally {
-          renameSync(away, remote);
-        }
-      },
-    };
-    expect(() => pickup({ main, store: broken, project: PROJECT, out: quiet, env: env() })).toThrow(
-      StoreError,
-    );
-    expect(queued()).toHaveLength(1);
+    expect(hubOf.untaken()).toEqual([a.id]);
   });
 });
 
-// RISA-1731: a message split in two parts, each its own store entry, picked up by the home
-// and read by its reader. The main backlog session reads by the context hook (runHook) and
+// RISA-1731: a message split in two parts, each its own hub row, picked up by the home and
+// read by its reader. The main backlog session reads by the context hook (runHook) and
 // `messages --wait` (waitForMessages); a coordinator's wait reads only while it is the reader.
 describe("two parts of one message, picked up and read at the home", () => {
   // The backlog session's pid: past any pid the OS hands out (sessionPidFor only compares it).
@@ -242,7 +215,6 @@ describe("two parts of one message, picked up and read at the home", () => {
       JSON.stringify({ pid: PID, kind: "backlog", started: new Date().toISOString() }),
     );
   });
-  const take = () => pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
   /** The backlog session's hook at one tool call: the note it adds, or "". */
   const hookNote = () => {
     const out = runHook(JSON.stringify({}), /** @type {any} */ (hookEnv()));
@@ -374,10 +346,10 @@ const signed = (session, sentAt = new Date().toISOString()) => ({
   sentAt,
   sig: "fictional-signature",
 });
-/** A console message queued for SESSION, sent AGO ms before now. */
+/** A console message on the hub for SESSION, sent AGO ms before now. */
 const forSession = (session, text, ago = 0) => {
   const sentAt = new Date(Date.now() - ago).toISOString();
-  return send(text, "console", { via: "console", console: signed(session, sentAt), session, sentAt });
+  return send(text, { via: "console", console: signed(session, sentAt), session, sentAt }, ago);
 };
 /** A live record for NAME on this machine: this test's own process. */
 function liveRecord(name) {
@@ -387,110 +359,63 @@ function liveRecord(name) {
   writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "prd", pid: process.pid, started }));
 }
 
-describe("the pickup of session-addressed messages", () => {
-  it("files an entry for a live session in its own mailbox, keeping console, and removes it from the queue", () => {
+describe("the pickup of session-addressed rows", () => {
+  it("files a row for a live session in its own mailbox, keeping console, and the backlog's in its own; stamps both taken", () => {
     liveRecord("prd-alpha");
     const a = forSession("prd-alpha", "for alpha");
-    const b = send("for the backlog");
-    const r = pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
+    const b = send("for the backlog", { session: "backlog" });
+    const r = take();
     expect(r.removed).toEqual([a.id, b.id]);
+    expect(hubOf.ops("messages.taken")).toEqual([{ ids: [a.id, b.id] }]);
     const box = listMessages(sessionMailbox(main, "prd-alpha"));
     expect(box.map((m) => [m.storeId, m.text, m.via, m.session, m.console])).toEqual([
       [a.id, "for alpha", "console", "prd-alpha", a.console],
     ]);
-    expect(listMessages(mailboxDir(main)).map((m) => [m.storeId, m.text, m.session])).toEqual([
-      [b.id, "for the backlog", undefined],
+    expect(listMessages(sessionMailbox(main, "backlog")).map((m) => [m.storeId, m.session])).toEqual([
+      [b.id, "backlog"],
     ]);
-    expect(queued()).toEqual([]);
+    expect(hubOf.untaken()).toEqual([]);
   });
 
-  it("leaves an entry for a session with no record here queued across two pickups", () => {
+  it("leaves a row for a session with no record here untaken across two pickups", () => {
     const a = forSession("prd-beta", "for beta");
-    const before = commits();
-    for (let i = 0; i < 2; i++) {
-      const r = pickup({ main, store: store(), project: PROJECT, out: quiet, env: env() });
-      expect(r).toMatchObject({ removed: [], dropped: [], commit: null });
-    }
-    expect(commits()).toBe(before);
-    expect(queued().map((m) => m.id)).toEqual([a.id]);
+    for (let i = 0; i < 2; i++) expect(take()).toMatchObject({ removed: [], dropped: [] });
+    expect(hubOf.ops("messages.taken")).toEqual([]);
+    expect(hubOf.ops("messages.drop")).toEqual([]);
+    expect(hubOf.untaken()).toEqual([a.id]);
     expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
   });
 
-  it("drops one older than 24 hours, with its line, keeping a younger one", () => {
+  it("drops one older than 24 hours on the hub, with its line, keeping a younger one untaken", () => {
     const old = forSession("prd-beta", "too old", SESSION_KEEP_MS + 60_000);
     const young = forSession("prd-beta", "still young", SESSION_KEEP_MS - 60_000);
     const lines = [];
-    const r = pickup({ main, store: store(), project: PROJECT, out: (l) => lines.push(l), env: env() });
-    expect(r.removed).toEqual([old.id]);
+    const r = take({ out: (l) => lines.push(l) });
+    expect(r.removed).toEqual([]);
     expect(r.dropped).toEqual([old.id]);
-    expect(lines).toEqual([
-      `pickup: ${old.id} from console on mac-b for prd-beta is dropped: no machine took it within 24 hours`,
-    ]);
-    expect(queued().map((m) => m.id)).toEqual([young.id]);
+    expect(hubOf.ops("messages.drop").map((d) => d.id)).toEqual([old.id]);
+    expect(lines).toContain(
+      `pickup: ${old.id} from other on mac-b for prd-beta is dropped: no machine took it within 24 hours`,
+    );
+    expect(hubOf.untaken()).toEqual([young.id]);
     expect(existsSync(sessionMailbox(main, "prd-beta"))).toBe(false);
   });
 
-  it("on the hub: copies the live session's row, drops the old one uncopied, leaves the rest untaken", () => {
-    const now = Date.parse("2026-11-30T12:00:00Z");
-    const at = (ago) => new Date(now - ago).toISOString();
-    const { privateKey } = generateKeyPairSync("ed25519");
-    const row = (id, session, ago = 0) => signEnvelope(unsignedRow(id, session, ago), privateKey);
-    const unsignedRow = (id, session, ago = 0) => ({
-      id,
-      from: { project: "console", machine: "mac-b", session: null },
-      to: PROJECT,
-      text: `text of ${id}`,
-      sentAt: at(ago),
-      ...(session ? { via: "console", console: signed(session, at(ago)), session } : {}),
-    });
-    const rows = [
-      row("r-alpha", "prd-alpha"),
-      row("r-beta", "prd-beta", 60_000),
-      row("r-old", "prd-beta", SESSION_KEEP_MS + 1),
-      row("r-backlog", null),
-    ];
-    const calls = [];
-    const hub = (op, args) => {
-      calls.push([op, args]);
-      if (op === "keys.get") return { keys: { "mac-b": publicKeyOf(privateKey) } };
-      if (op === "messages.drop") return { dropped: true };
-      if (op === "keys.publish" || op === "messages.sync") return {};
-      return op === "messages.untaken" ? { records: rows } : { taken: args.ids.length };
-    };
-    const lines = [];
-    const r = pickupFromHub({
-      main,
-      project: PROJECT,
-      dryRun: false,
-      out: (l) => lines.push(l),
-      env: { ...env(), RISA_MACHINE_KEY: join(root, "machine.key"), RISA_MACHINE_NAME: "mac-a" },
-      hub,
-      stateDir: join(root, "state"),
-      live: new Set(["prd-alpha"]),
-      now,
-    });
-    expect(r.removed).toEqual(["r-alpha", "r-backlog"]);
-    expect(r.dropped).toEqual(["r-old"]);
-    expect(calls.find(([op]) => op === "messages.drop")?.[1]).toMatchObject({ id: "r-old" });
-    expect(calls.find(([op]) => op === "messages.taken")).toEqual([
-      "messages.taken",
-      { ids: ["r-alpha", "r-backlog"] },
-    ]);
-    expect(
-      listMessages(sessionMailbox(main, "prd-alpha"), { now }).map((m) => [
-        m.storeId,
-        m.session,
-        m.console?.to,
-      ]),
-    ).toEqual([["r-alpha", "prd-alpha", "prd-alpha"]]);
-    expect(listMessages(mailboxDir(main), { now }).map((m) => m.storeId)).toEqual(["r-backlog"]);
-    expect(lines.filter((l) => /dropped/.test(l))).toEqual([
-      "pickup: r-old from console on mac-b for prd-beta is dropped: no machine took it within 24 hours",
-    ]);
+  it("away from the home: files only a live session's row, leaving the backlog's and a stale one untaken", () => {
+    liveRecord("prd-alpha");
+    const a = forSession("prd-alpha", "for alpha");
+    const b = send("for the backlog", { session: "backlog" });
+    const old = forSession("prd-beta", "too old", SESSION_KEEP_MS + 60_000);
+    const r = take({ home: false });
+    expect(r.removed).toEqual([a.id]);
+    expect(r.dropped).toEqual([]);
+    expect(hubOf.ops("messages.drop")).toEqual([]);
+    expect(hubOf.untaken()).toEqual([b.id, old.id]);
+    expect(existsSync(sessionMailbox(main, "backlog"))).toBe(false);
   });
 
-  /** An unknown-key row R from mac-b; HUB stubbed: rows R, no keys, each call in CALLS, DROP's answer. */
-  const hubOf =
+  /** An unknown-key row R from mac-c; HUB stubbed: rows R, no keys, each call in CALLS, DROP's answer. */
+  const unknownHub =
     (/** @type {any[]} */ rows, /** @type {any[]} */ calls, drop = () => ({ dropped: true })) =>
     (/** @type {string} */ op, /** @type {any} */ args) => {
       calls.push([op, args]);
@@ -502,7 +427,7 @@ describe("the pickup of session-addressed messages", () => {
     };
   const unknownKeyRow = (/** @type {string} */ sentAt) => ({
     id: "r-far",
-    from: { project: "other", machine: "mac-b", session: "backlog" },
+    from: { project: "other", machine: "mac-c", session: "backlog" },
     to: PROJECT,
     text: "is the fictional wave landed?",
     sentAt,
@@ -514,7 +439,7 @@ describe("the pickup of session-addressed messages", () => {
       project: PROJECT,
       dryRun: false,
       out: (l) => lines.push(l),
-      env: { ...env(), RISA_MACHINE_KEY: join(root, "machine.key"), RISA_MACHINE_NAME: "mac-a" },
+      env: env(),
       hub,
       stateDir: join(root, "state"),
       live: new Set(),
@@ -528,7 +453,7 @@ describe("the pickup of session-addressed messages", () => {
     const crash = new Error("the fictional process died mid-pickup");
     expect(() =>
       pickAt(
-        hubOf(rows, calls, () => {
+        unknownHub(rows, calls, () => {
           throw crash;
         }),
         now,
@@ -536,7 +461,7 @@ describe("the pickup of session-addressed messages", () => {
     ).toThrow(crash);
     expect(existsSync(join(root, "state", "outbox", "r-far-dropped.json"))).toBe(true);
     const again = [];
-    expect(pickAt(hubOf(rows, again), now + 60_000).dropped).toEqual(["r-far"]);
+    expect(pickAt(unknownHub(rows, again), now + 60_000).dropped).toEqual(["r-far"]);
     const sent = again
       .filter(([op]) => op === "messages.sync")
       .flatMap(([, a]) => a.entries.map((e) => e.id));
@@ -549,7 +474,7 @@ describe("the pickup of session-addressed messages", () => {
     const rows = [unknownKeyRow(new Date(now + 30 * 60_000).toISOString())];
     const drops = (/** @type {number} */ at) => {
       const calls = [];
-      pickAt(hubOf(rows, calls), at);
+      pickAt(unknownHub(rows, calls), at);
       return calls.filter(([op]) => op === "messages.drop").length;
     };
     expect(drops(now)).toBe(0);
@@ -565,7 +490,7 @@ describe("the pickup of session-addressed messages", () => {
     writeFileSync(file, "{not json");
     const calls = [];
     /** @type {string[]} */ const lines = [];
-    pickAt(hubOf([unknownKeyRow(new Date(now + 30 * 60_000).toISOString())], calls), now, lines);
+    pickAt(unknownHub([unknownKeyRow(new Date(now + 30 * 60_000).toISOString())], calls), now, lines);
     expect(lines.filter((l) => l.includes(file))).toHaveLength(1);
     expect(calls.filter(([op]) => op === "messages.drop")).toHaveLength(0);
     expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toEqual(["r-far"]);
@@ -656,75 +581,19 @@ describe("the store's head", () => {
   it("is empty for a remote with no branch, moves after a write, and is null when unreachable", () => {
     const s = store();
     expect(s.head()).toBe("");
-    send("first");
+    const put = (/** @type {string} */ text) =>
+      store("peer").write("notes.txt", () => `${text}\n`, "a note", { log: quiet });
+    put("first");
     const one = s.head();
     expect(one).toBe(onRemote("rev-parse", BRANCH));
-    send("second");
+    put("second");
     expect(s.head()).not.toBe(one);
     expect(s.head()).toBe(onRemote("rev-parse", BRANCH));
     expect(store("gone", join(root, "missing.git")).head()).toBeNull();
   });
 });
 
-describe("watchStep and pickedStep", () => {
-  const every = WATCH_SEC;
-  const at = (s) => s * 1000;
-
-  it("picks up at the start, then only when the head moves", () => {
-    let w = watchStep({}, { head: "h1", now: 0, every });
-    expect(w.pickup).toBe(true);
-    let p = pickedStep(w.state, { head: "h1", ok: true, now: 0, every });
-    expect(p).toEqual({ state: { seen: "h1", failures: 0, nextAt: at(2) }, line: null });
-    expect(watchStep(p.state, { head: "h1", now: at(1), every }).pickup).toBe(false);
-    w = watchStep(p.state, { head: "h1", now: at(2), every });
-    expect(w).toEqual({ pickup: false, state: { seen: "h1", failures: 0, nextAt: at(4) }, line: null });
-    w = watchStep(w.state, { head: "h2", now: at(4), every });
-    expect(w.pickup).toBe(true);
-    expect(pickedStep(w.state, { head: "h2", ok: true, now: at(4), every }).state.seen).toBe("h2");
-  });
-
-  it("waits 2, 4, 8, 16, 32, then 60s on an unreachable store, with one line, and one more when it is back", () => {
-    let state = { seen: "h1", failures: 0, nextAt: 0 };
-    let now = 0;
-    const waits = [];
-    const lines = [];
-    for (let i = 0; i < 7; i++) {
-      const w = watchStep(state, { head: null, now, every });
-      expect(w.pickup).toBe(false);
-      if (w.line) lines.push(w.line);
-      waits.push((w.state.nextAt - now) / 1000);
-      state = w.state;
-      now = state.nextAt;
-    }
-    expect(waits).toEqual([2, 4, 8, 16, 32, BACKOFF_MAX_SEC, BACKOFF_MAX_SEC]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/can't be reached/);
-    const back = watchStep(state, { head: "h1", now, every });
-    expect(back).toEqual({
-      pickup: false,
-      state: { seen: "h1", failures: 0, nextAt: now + at(2) },
-      line: "the inbox store is back",
-    });
-  });
-
-  it("picks up again on the next due poll after a failed pickup, its wait doubled; a later success says it is back", () => {
-    let w = watchStep({ seen: "h1", failures: 0, nextAt: 0 }, { head: "h2", now: 0, every });
-    expect(w.pickup).toBe(true);
-    let p = pickedStep(w.state, { head: "h2", ok: false, now: 0, every });
-    expect(p.state).toEqual({ seen: "h1", failures: 1, nextAt: at(2) });
-    expect(p.line).toMatch(/pickup failed/);
-    w = watchStep(p.state, { head: "h2", now: at(2), every });
-    expect(w.pickup).toBe(true);
-    p = pickedStep(w.state, { head: "h2", ok: false, now: at(2), every });
-    expect(p).toEqual({ state: { seen: "h1", failures: 2, nextAt: at(6) }, line: null });
-    expect(watchStep(p.state, { head: "h2", now: at(5), every }).pickup).toBe(false);
-    w = watchStep(p.state, { head: "h2", now: at(6), every });
-    expect(w.pickup).toBe(true);
-    p = pickedStep(w.state, { head: "h2", ok: true, now: at(6), every });
-    expect(p.state).toEqual({ seen: "h2", failures: 0, nextAt: at(8) });
-    expect(p.line).toMatch(/back/);
-  });
-
+describe("watchSec", () => {
   it("reads its interval from RISA_MESSAGES_WATCH_SEC, fractions allowed", () => {
     expect(watchSec({})).toBe(2);
     expect(watchSec({ RISA_MESSAGES_WATCH_SEC: "0.05" })).toBe(0.05);
@@ -743,10 +612,12 @@ describe("the watcher", () => {
       return "";
     }
   };
-  /** Starts a watcher on the temp store; resolves its exit code when it ends. */
+  /** Starts a watcher on the temp store and no hub; resolves its exit code when it ends. */
   function start(extra = {}) {
     const childEnv = {
       ...process.env,
+      HOME: join(root, "home"),
+      RISA_HUB_URL: "",
       RISA_INBOX_STORE: join(root, "clones-home"),
       RISA_MESSAGES_WATCH_SEC: "0.05",
       ...extra,
@@ -774,14 +645,11 @@ describe("the watcher", () => {
   /** A pid that was alive and has ended. */
   const deadPid = () => spawnSync(process.execPath, ["-e", "process.pid"]).pid;
 
-  it("puts a message sent after it starts into the mailbox, and exits once the dispatcher's lock is removed", async () => {
+  it("holds its lock while it runs, and exits once the dispatcher's lock is removed", async () => {
     writeFileSync(dispatchLock(), `${process.pid}\n`);
     const { child, exited } = start();
     expect(await until(() => /watching sample's messages/.test(log()))).toBe(true);
     expect(readFileSync(watchLock(), "utf8").trim()).toBe(String(child.pid));
-    const a = send("after the start");
-    expect(await until(() => listMessages(mailboxDir(main)).some((m) => m.storeId === a.id))).toBe(true);
-    expect(await until(() => queued().length === 0)).toBe(true);
     rmSync(dispatchLock());
     expect(await within(exited)).toBe(0);
     expect(log()).toMatch(/dispatcher's lock is gone/);

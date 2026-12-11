@@ -1,17 +1,15 @@
 // The wake: a new message in the dispatcher's own mailbox ends its sleep
 // between ticks within a second. Unit: dispatch.mjs newMail and dispatch.mjs runLoop
 // with an injected sleep and `woken`. Integration: a temp main checkout whose mailbox
-// gets one message by the local route (createMessage, as a local `message` send
-// writes it) and one by message-pickup.mjs pickup from a temp bare store; the loop is
-// driven as the CLI drives it (each tick's `seen` from dispatch.mjs undeliveredIds).
+// gets its messages as mailbox files (createMessage, as the pickup files one from the
+// hub); the loop is driven as the CLI drives it (each tick's `seen` from dispatch.mjs
+// undeliveredIds).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
-import { pickup } from "../message-pickup.mjs";
-import { appendQueue, createMessage, mailboxDir, markDelivered, storeFileFor } from "../messages.mjs";
+import { createMessage, mailboxDir, markDelivered } from "../messages.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");
@@ -93,34 +91,19 @@ describe("runLoop's woken", () => {
   });
 });
 
-const IDENTITY = {
-  GIT_AUTHOR_NAME: "T",
-  GIT_AUTHOR_EMAIL: "t@example.com",
-  GIT_COMMITTER_NAME: "T",
-  GIT_COMMITTER_EMAIL: "t@example.com",
-};
 const PROJECT = "sample";
-const FILE = storeFileFor(PROJECT);
 const ENV = { RISA_MESSAGES_DIR: undefined };
-const quiet = () => {};
 
 describe("the wake, with a temp main checkout", () => {
   /** @type {string} */ let root;
-  /** @type {string} */ let remote;
   /** @type {string} */ let main;
-  const saved = { ...process.env };
-  const store = (name) => storeFor(remote, { env: { RISA_INBOX_STORE: join(root, `clones-${name}`) } });
 
   beforeEach(() => {
-    Object.assign(process.env, IDENTITY);
     root = realpathSync(tempDir("dispatch-wake-"));
-    remote = join(root, "store.git");
-    spawnSync("git", ["init", "-q", "--bare", remote]);
     main = join(root, "main");
     mkdirSync(join(main, ".loops"), { recursive: true });
   });
   afterEach(() => {
-    for (const k of Object.keys(IDENTITY)) if (!(k in saved)) delete process.env[k];
     removeTemp(root);
   });
 
@@ -131,18 +114,15 @@ describe("the wake, with a temp main checkout", () => {
       to: PROJECT,
       text,
     });
-  /** A peer's message through the store, then the home's pickup. */
-  const sendByStore = (text) => {
-    const message = {
-      id: `mac-b-${Date.now()}-000001`,
+  /** A peer's message as the hub's pickup files it: its hub id kept. */
+  const pickedUp = (text) =>
+    createMessage(mailboxDir(main), {
       from: { project: "other", machine: "mac-b", session: "backlog" },
       to: PROJECT,
       text,
       sentAt: new Date().toISOString(),
-    };
-    store("peer").write(FILE, (t) => appendQueue(t, message, FILE), `message to ${PROJECT}`, { log: quiet });
-    return pickup({ main, store: store("home"), project: PROJECT, out: quiet, env: ENV });
-  };
+      storeId: `mac-b-${Date.now()}-000001`,
+    });
 
   /**
    * The loop as the CLI runs it: each tick sets `seen` from the mailbox, and the
@@ -185,12 +165,11 @@ describe("the wake, with a temp main checkout", () => {
     expect(saw).toEqual([[], ["m1"], ["m1"]]);
   });
 
-  it("a message picked up from the store wakes the loop once", async () => {
+  it("a message picked up from the hub wakes the loop once", async () => {
     const { gaps, saw } = await run(
       {
         2: () => {
-          const r = sendByStore("from the phone");
-          expect(r.delivered.map((m) => m.id)).toEqual(["m1"]);
+          expect(pickedUp("from the phone")?.id).toBe("m1");
         },
       },
       3,
