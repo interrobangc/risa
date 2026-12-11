@@ -158,9 +158,6 @@ export function usage(n: Names): string {
     pin <version>             in a project: risaVersion to <version>, and, where pin.package names a dependency,
                               its github: spec to the tag's commit, then pnpm install; a lockfile changed beyond
                               that package's own entries refuses and puts the three files back (exit 2)
-    upgrade <version>         in a project: install the release, pin it in a hotfix worktree, run hooks.postUpgrade,
-                              commit and land it (risa land --local), then message the peers; a failed step
-                              prints upgrade=failed step=<name> (exit 1); a dirty or behind trunk refuses (exit 2)
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
@@ -632,7 +629,6 @@ export function summaries(n: Names): Record<string, string> {
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",
     release: "mark a shipped release safe on the hub; list them",
     pin: "move risaVersion (and pin.package's commit) to a release; pnpm install",
-    upgrade: "install a release, pin it, check, land the pin and tell the peers",
     help: `this list; every command has --help (${n.prd} <command> --help)`,
   };
 }

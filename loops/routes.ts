@@ -216,6 +216,5 @@ export const routes: Route[] = [
   node("db", "store", "loops/store/db-cli.ts", { main: "after" }),
   node("release", "landing", "loops/landing/release-cmd.ts"),
   node("pin", "landing", "loops/landing/pin-write.ts"),
-  node("upgrade", "landing", "loops/landing/upgrade.ts"),
   ts("help", "commands", "loops/usage.ts", { spellings: ["-h", "--help"], help: "self", gone: true }),
 ];
