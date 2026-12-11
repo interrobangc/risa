@@ -5,11 +5,14 @@
 // and none while the session's own AskUserQuestion call is open, RISA-2621), and nothing
 // else would tell anyone (one sat 8 hours).
 //
-//   - waitingSessions(sessionsDir, { now, proc, live }): each live recorded session (sessions.mjs
-//     recordLive: a headless one the daemon moved too, RISA-3340) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },
-//     oldest first; none from an unreadable sessions folder. It reads and never writes. `live`,
-//     the live records a caller has just probed (tend's gather, RISA-2528), skips its own read
-//     and probe, so a poll probes each pid once.
+//   - waitingSessions(sessionsDir, { now, proc, daemon, live }): each live recorded session
+//     (sessions.mjs liveState: a headless one the daemon moved too, RISA-3340) whose own
+//     heartbeat record holds a waitingAt: { session, since }, oldest first; none from an
+//     unreadable sessions folder. A heartbeat is the session's under the record's pid or the
+//     pid liveState found it live under (a moved headless session's new one, RISA-3357), never
+//     another. It reads and never writes. `live`, the live records a caller has just probed
+//     (tend's gather, RISA-2528), each with that live pid as `pid` when it has one, skips its
+//     own read and probe, so a poll probes each pid and asks the daemon once.
 //   - waitingItems(waiting, marks, now, { waitMin, coordinator, cmd, project }): pure. One
 //     item per session waiting WAIT_MIN (RISA_TEND_WAIT_MIN) minutes or more, key
 //     `waiting:<session>:<since>`, none once that key is marked handed: `to-coordinator`
@@ -18,12 +21,15 @@
 //     new waitingAt is a new key.
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { processOf, readRecords, recordLive } from "./sessions.mjs";
+import { liveState, processOf, readRecords } from "./sessions.mjs";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
 export const WAIT_MIN = 5;
 
 export type Waiting = { session: string; since: string };
+
+/** A live record as waitingSessions reads it: PID, when known, the pid liveState found it live under. */
+export type LiveRecord = { name: string; record: any; pid?: number };
 
 type Item = {
   key: string;
@@ -42,11 +48,16 @@ export function waitingSessions(
   {
     now = Date.now(),
     proc = processOf,
+    daemon,
     live: given,
   }: {
     now?: number;
     proc?: (pid: number, now?: number) => { startedMs: number } | null;
-    live?: { name: string; record: any }[];
+    daemon?: (
+      record: any,
+      opts?: { since?: number },
+    ) => { state: "live"; pid: number } | { state: "gone" } | { state: "unknown"; cause: string };
+    live?: LiveRecord[];
   } = {},
 ): Waiting[] {
   let live = given;
@@ -61,12 +72,22 @@ export function waitingSessions(
       const p = proc(pid, at);
       return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
     };
-    live = records.filter(({ record }) => recordLive(record, { now, probe }));
+    live = [];
+    for (const { name, record } of records) {
+      const st = liveState(record, { now, probe, daemon });
+      if (st.state !== "dead") live.push({ name, record, ...(st.state === "live" ? { pid: st.pid } : {}) });
+    }
   }
   if (!live.length) return [];
-  const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));
+  // Each session's heartbeat pids: its record's, and the one it is live under when moved.
+  const pids = new Map(
+    live.map(({ name, record, pid }) => [name, new Set([Number(record.pid), ...(pid ? [Number(pid)] : [])])]),
+  );
   const out: Waiting[] = [];
-  for (const r of readHeartbeats(heartbeatDirOf(sessionsDir), (s, pid) => pids.get(s) === Number(pid)))
+  for (const r of readHeartbeats(
+    heartbeatDirOf(sessionsDir),
+    (s, pid) => pids.get(s)?.has(Number(pid)) === true,
+  ))
     if (!r.agent && typeof r.waitingAt === "string" && !Number.isNaN(Date.parse(r.waitingAt)))
       out.push({ session: r.session, since: r.waitingAt });
   return out.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
