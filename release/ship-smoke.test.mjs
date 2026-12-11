@@ -292,6 +292,9 @@ describe("notify", () => {
   };
   // Nothing listens on port 1: every send queues in the outbox.
   const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+  /** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
+  const unnoticed = (/** @type {string} */ stderr) =>
+    stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
   /**
    * REMOTE's store (through CLONES) with `messages` on the hub and faraway's home on another
    * machine; the env a send then queues its signed envelope in HOME's outbox with.
@@ -318,8 +321,7 @@ describe("notify", () => {
     const { remote, clones } = store("faraway.md", "sample-old.md", "sample-ship.md");
     const before = asksIn(join(root, "old")).length;
     const r = hook("notify", VERSION, onHub(remote, clones));
-    // No hub answers: the send says it queued, and nothing failed.
-    expect(r.err).not.toMatch("ship notify:");
+    expect(unnoticed(r.err)).toBe("");
     expect(r.status).toBe(0);
     expect(r.out).toBe(
       `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
