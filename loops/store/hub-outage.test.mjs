@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HubDown, HubOld } from "./hub-db.mjs";
 import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -115,6 +115,24 @@ describe("check", () => {
     const off = { ...env, RISA_HUB_URL: "" };
     expect(line({ env: off, now: T0 + 50 * S })).toBeNull();
     expect(gateLine({ env: off, now: T0 + 50 * S, session: "prd-bakery" })).toBeNull();
+  });
+});
+
+describe("gateLine with an unusable marks folder", () => {
+  it("still returns the notice and leaves a hub-outage: line on stderr", () => {
+    const { env, home, seen } = setup();
+    check({ env, now: T0, probe: down });
+    check({ env, now: T0 + 45 * S, probe: down });
+    writeFileSync(seen, "not a folder");
+    const lines = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((m) => lines.push(String(m)));
+    try {
+      expect(gateLine({ env, now: T0 + 50 * S, session: "prd-bakery" })).toContain("HUB DOWN");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(home).toBeTruthy();
+    expect(lines.some((l) => l.startsWith("hub-outage: "))).toBe(true);
   });
 });
 

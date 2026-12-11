@@ -410,6 +410,7 @@ const git = (repo: string, ...args: string[]) =>
 /** sha → whether it's in any of the refs (an unknown or ambiguous sha isn't). */
 function landedIn(repo: string, refs: string[]) {
   const cache = new Map();
+  const reported = new Set<string>();
   return (sha: string) => {
     if (!cache.has(sha)) {
       let yes = false;
@@ -419,12 +420,22 @@ function landedIn(repo: string, refs: string[]) {
           try {
             git(repo, "merge-base", "--is-ancestor", full, ref);
             return true;
-          } catch {
+          } catch (e) {
+            if ((e as { status?: number }).status === 1) {
+              // fallback: not in that ref
+            } else if (!(ref.startsWith("origin/") && refs.length > 1) && !reported.has(ref)) {
+              reported.add(ref);
+              console.error(`status-trim: couldn't check ${ref}: ${(e as Error).message}`);
+            }
             return false;
           }
         });
-      } catch {
-        /* an unknown or ambiguous sha: not landed */
+      } catch (e) {
+        if ((e as { status?: number }).status === 1) {
+          // fallback: an unknown or ambiguous sha: not landed
+        } else {
+          console.error(`status-trim: couldn't resolve ${sha}: ${(e as Error).message}`);
+        }
       }
       cache.set(sha, yes);
     }

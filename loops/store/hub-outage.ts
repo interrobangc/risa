@@ -82,7 +82,7 @@ function writeState(env: NodeJS.ProcessEnv, state: ReturnType<typeof readState>)
     try {
       unlinkSync(tmp);
     } catch {
-      /* gone already */
+      // fallback: the temp file is gone already; the rename's error is thrown next
     }
     throw e;
   }
@@ -175,14 +175,18 @@ export function gateLine({
   const file = join(seenDir(env), encodeURIComponent(session));
   try {
     if (readFileSync(file, "utf8").trim() === s.since) return null;
-  } catch {
-    /* no mark, or none readable: shown */
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.error(`hub-outage: couldn't read the seen mark: ${(e as Error).message}`);
+    } else {
+      // fallback: no mark yet, not shown yet
+    }
   }
   try {
     mkdirSync(seenDir(env), { recursive: true });
     writeFileSync(file, `${s.since}\n`);
-  } catch {
-    /* unmarked: shown again next time */
+  } catch (e) {
+    console.error(`hub-outage: couldn't write the seen mark: ${(e as Error).message}`);
   }
   return s.text;
 }
