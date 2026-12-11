@@ -744,8 +744,8 @@ async function main() {
     if (intent)
       try {
         keepIntent(p.main, intent);
-      } catch {
-        /* no intent: the stop mark still says why */
+      } catch (e) {
+        console.error(`${toolCmd.prd}: couldn't keep the dispatcher's intent to reopen: ${firstLine(e)}`);
       }
     markEnd(by ? `${sig} by ${by}` : sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}` });
     process.exit(0);
