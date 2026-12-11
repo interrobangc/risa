@@ -9,6 +9,7 @@ import { connect } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
 import { threadLines } from "./message.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
@@ -89,7 +90,7 @@ beforeAll(async () => {
     sentAt: "2026-12-02T10:05:00Z",
     inReplyTo: "g2",
   });
-}, 60_000);
+}, scaledWait(60_000));
 afterAll(async () => {
   await db?.end();
   await drop();
