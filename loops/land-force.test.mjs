@@ -104,18 +104,8 @@ describe("landing/land.sh's --force and --no-review", () => {
     expect(byUser.stdout).toContain("on the user's word");
   });
 
-  it.each([
-    ["an older tip", () => ({ tip: "0".repeat(40) }), "judged 0000000"],
-    ["another topic", () => ({ topic: "other" }), "is for other"],
-    ["another action", () => ({ action: "no-review" }), 'judged "no-review"'],
-    ["an old record", () => ({ now: Date.now() - 2 * 3600_000 }), "minutes old"],
-    ["a no", () => ({ verdict: "no", why: "a real bug" }), "the skeptic said no: a real bug"],
-  ])("--force is refused on %s", (_name, over, reason) => {
-    const r = seam(["--force", "--skeptic", record(over())]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(reason);
-  });
-
+  // A go's tip, topic, action and age: skeptics.test.mjs's checker cases; land's passing
+  // of them, the go above and --no-review's refusal of another action's go below.
   it("a no beside a go still refuses", () => {
     const go = record();
     const no = record({ verdict: "no", why: "a real bug" });
