@@ -271,8 +271,8 @@ describe("the short list", () => {
       workspace: usageIn("loops/landing/workspace.ts"),
       end: usageIn("loops/sessions/end-session.sh", /usage: \$\{prd_cmd\} end [^"]*/),
       queue: usageIn("loops/dispatch/queue.ts", /usage: \$\{toolCmd\.prd\} queue [^`]*/),
-      init: usageIn("loops/setup.mjs"),
-      config: usageIn("loops/setup.mjs"),
+      init: usageIn("loops/config/setup.ts"),
+      config: usageIn("loops/config/setup.ts"),
       landings: usageIn("loops/landing/landings.ts"),
     };
     const problems = [];

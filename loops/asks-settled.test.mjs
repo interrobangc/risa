@@ -16,7 +16,7 @@ import {
   settleAsk,
   markRelayed,
 } from "./asks.mjs";
-import { asksPart } from "./status-extra.mjs";
+import { asksPart } from "./commands/status-extra.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
 const T0 = Date.parse("2026-01-05T10:00:00Z");

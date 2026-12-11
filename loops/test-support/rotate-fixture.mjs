@@ -206,7 +206,7 @@ export function useRotateRepo() {
     for (const f of ["outstanding.mjs", "tier-data.mjs"]) copyFileSync(join(ciDir, f), join(main, "ci", f));
     fixtureTierData(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
-    // The stack hooks on the sample project's stub: rm.sh's stack down and test-db drop.
+    // The stack hooks on the sample project's stub: commands/rm.sh's stack down and test-db drop.
     const config = stubHookConfig(main);
     mkdirSync(join(main, "plans"));
     writeFileSync(join(main, "plans/w-plan.md"), plan(`${MERGED}\n| 3 | 2 | not started | |`));

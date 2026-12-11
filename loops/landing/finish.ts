@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // The finish of a landed topic whose orchestrator stopped short (RISA-811): its
 // sessions ended, its worktree and slot removed, its row done, with one report.
-// Pure decision, thin CLI (the dispatch/resume-decision.ts and tidy.mjs pattern).
+// Pure decision, thin CLI (the dispatch/resume-decision.ts and commands/tidy.mjs pattern).
 //
 //   - finishDecision(facts): what to do with one topic:
 //       running  not landed, a standing topic (it never finishes), or landed with
 //                work left (RISA-1248): a slice its plan still has to run
 //                (landed.mjs planLeft) or an item not landed (itemsLeftOf), as
-//                rm.sh's done check reads them; the why names it, and the
+//                commands/rm.sh's done check reads them; the why names it, and the
 //                dispatcher reopens the topic rather than finishing it. With no
 //                slice left, an in-progress item isn't left (RISA-1293): rm's
 //                close-out sweep lands it; inbox and triaged ones still are. Nor
@@ -43,7 +43,7 @@
 //     the landing journals.
 //
 // CLI: node landing/finish.ts <topic> [--dry-run] [--json]   (prd finish)
-//   acts on the decision: end-session.sh for each recorded session, then rm.sh
+//   acts on the decision: end-session.sh for each recorded session, then commands/rm.sh
 //   <topic> from the main checkout (never --force), then one report (session
 //   `finish`) naming what it ended and rm's lines, or what it kept and why.
 //   --dry-run prints the decision and changes nothing; --json prints JSON. Its
@@ -219,7 +219,7 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
     };
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
-  // Merged is not finished (RISA-1248): the plan's slices and the items, as rm.sh's done check reads them.
+  // Merged is not finished (RISA-1248): the plan's slices and the items, as commands/rm.sh's done check reads them.
   if (facts.itemsLeft === null)
     return {
       kind: "wait",
@@ -230,7 +230,7 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
   const left: string[] = [];
   if (facts.slicesLeft === null) left.push(`plans/${topic}-plan.md has no _Status_ slice table to read`);
   else if (facts.slicesLeft?.length) left.push(`slices ${facts.slicesLeft.join(", ")} are still to run`);
-  // No slice left: the in-progress items are the close-out sweep's (rm.sh), not work left (RISA-1293).
+  // No slice left: the in-progress items are the close-out sweep's (commands/rm.sh), not work left (RISA-1293).
   // Nor blocked ones (RISA-1268): the topic closes, its worktree freed, but isn't marked done.
   const items = workItemsLeft(
     facts.itemsLeft ?? [],
@@ -543,7 +543,7 @@ export function formatDecision(d: FinishDecision | null, topic: string) {
 }
 
 /**
- * Applies an act or report decision: ends the sessions, runs rm.sh, files the
+ * Applies an act or report decision: ends the sessions, runs commands/rm.sh, files the
  * report. Returns what it did. opts.name: the worktree's name for rm.
  */
 export function applyFinish(
@@ -579,7 +579,7 @@ export function applyFinish(
         ...failLines.map((l) => `  ${l}`),
       ];
     } else {
-      const rm = bash("rm.sh", [name]);
+      const rm = bash("commands/rm.sh", [name]);
       ok = rm.ok;
       text = [
         `${toolCmd.prd} finish ${d.topic}: ${ended.length ? `ended ${ended.join(", ")}; ` : ""}${rm.ok ? `removed ${name}` : `${toolCmd.prd} rm ${name} failed`}:`,

@@ -14,7 +14,7 @@
 //     first. `subagents`: the record's live subagents, oldest first ({ label, type,
 //     model, startedAt, background }).
 //   - activityRows(sessions, { heartbeatDir, jobsDir, now, … }): one row per live
-//     session (isLive), in name order: name, pid, label (sessionLabel, or null),
+//     session (recordLive), in name order: name, pid, label (sessionLabel, or null),
 //     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
 //     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
 //     ({ size, limit, hard, over, note } as context.mjs liveSizes reads it: limit and
@@ -33,7 +33,7 @@ import { contextDirOf, limitsFor, sizeNote, sizeRecord } from "./context.mjs";
 import { jobState, jobsDir as jobsDirOf, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
-import { defaultDir, isLive, processOf, readRecords } from "./sessions.mjs";
+import { defaultDir, readRecords, recordLive } from "./sessions.mjs";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
 
@@ -143,7 +143,7 @@ export function activityRows(
     now = Date.now(),
     flavor = machineFlavor(),
     session = null,
-    proc = processOf,
+    proc,
     jobAlive = runnerAlive,
   }: {
     heartbeatDir?: string;
@@ -159,7 +159,16 @@ export function activityRows(
 ) {
   const live = readRecords(sessions).filter(
     ({ name, record }: { name: string; record: any }) =>
-      (session === null || name === session) && isLive(record, proc(record.pid ?? 0), now),
+      (session === null || name === session) &&
+      recordLive(record, {
+        now,
+        ...(proc && {
+          probe: (pid: number) => {
+            const p = proc(pid);
+            return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+          },
+        }),
+      }),
   );
   if (!live.length) return [];
   const pids = new Map(

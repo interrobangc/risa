@@ -4,6 +4,44 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **New keys `hooks.install`, `hooks.postUpgrade` and `pin.package` (opt-in):** `risa install` now runs each machine project's `hooks.install` last, on every run without `--no-link` (the link moved, left or busy alike), in the project's main checkout with `RISA_*` and `CLAUDE*` unset and `RISA_INSTALL_VERSION` set. Each step prints a `hook=<project>` line, and a failed or timed-out step (10 minutes, its whole process group stopped) only warns: install's exit code is unchanged. `hooks.postUpgrade` and `pin.package` are accepted but read by nothing yet. A project does nothing; set a key only once every project on the machine pins a release that reads it. (RISA-1801)
+- **New machine key `install` (opt-in):** a list of commands in `~/.risa/machine.json` that `risa install` runs from the home folder after the projects' `hooks.install` steps, with the same env, lines and warn-only failures. A project does nothing; set it only once every project on the machine pins a release that reads it. (RISA-1801)
+- **New command `risa pin <version>`:** moves `risaVersion` to the release's tag, and with `pin.package` set points that `package.json` dependency at the tag's commit (`github:<owner>/<repo>#<sha>`) and runs `pnpm install`. It refuses (exit 2), putting the files back, when the tag is missing, git can't read the tags, or the lockfile changes beyond Risa's own entries. A project may use it for its next pin bump instead of editing the files by hand. (RISA-1673)
+- **New command `risa upgrade <version>`:** in a project, installs the release, pins it in a `hotfix/risa-pin-<version>` worktree (`risa pin`), runs the project's `hooks.postUpgrade` there (with no `RISA_*` or `CLAUDE*` in its env), commits `build(tooling): pin Risa to v<version>`, lands it with `risa land --local` and messages the peers. A failed step prints `upgrade=failed step=<name>` (exit 1); a dirty trunk, one behind origin, or an existing branch or folder refuses (exit 2). The pin-bump session's brief now runs it when the changelog names no change to make by hand. (RISA-1676, RISA-1675)
+- **A missing pinned release installs itself:** a `risa` command in a project whose pinned release isn't installed now runs `risa install <x> --no-link` and goes on in that release, instead of refusing; a failed install exits 2 with the `risa install <x>` line as before. Installs clone into a temporary folder renamed into place, so two at once leave one intact release. A project does nothing. (RISA-1538)
+- **A failed `risa upgrade` rolls back:** a step failing before `land` removes the worktree and branch the run made, moves the `risa` link back to the release it ran before (through install's busy check: a busy machine is retried every minute for up to 30 minutes, then left with a `rollback=left` line) and reinstalls autostart from it, then files a `risa report` naming the step and exits 1. The dispatcher follows the link back itself. A failure after `land` (the peer message) rolls nothing back and only reports. A project does nothing. (RISA-1677)
+
+## v0.20.2
+
+### Changes a project may need to act on
+
+- **Hot-file exclusions:** add-only shared lists (tsconfig.json, ci/test-times.json, the lint and silent-catch lists and the context pairs) are never hot, and a project adds its own with the `hot.never` config key. `prd list --json` and `prd set hot=` apply the project's `hot.never` too. A project sets `hot.never` to list any further files that should never count as hot. (RISA-3325)
+- **`risa land` without CI:** `risa land` needs no `--force` or skeptic when the project has no CI workflow. A project with no CI workflow stops passing `--force`. (RISA-3192)
+- **`risa land` retries:** `risa land` retries a transient GitHub failure at the PR merge. A project does nothing. (RISA-2103, RISA-1821)
+- **`rm` and `serve --stop`:** both stop a worktree's recorded dev server. A project does nothing. (RISA-3335)
+- **Headless status after a daemon restart:** a headless session read after a daemon restart reads as live while the daemon's row names a running pid. A failed read is unknown, not dead. This applies to `status`, `message --to`, `messages --wait` and headless resume. A project does nothing. (RISA-3329)
+- **`messages --wait` after a daemon restart:** a live headless slice's `messages --wait` asks the daemon for its pid once the record's pid is gone, instead of stopping as if the session had ended. A record marked ended still stops with `WAIT_ENDED_EXIT`. A project does nothing. (RISA-3321)
+- **`messages --wait` stamps:** a wait begun before its session's record exists keys its shown stamps on that record once it is read, so it wakes on mail another reader stamped. A project does nothing. (RISA-3185)
+- **Hand-off reads:** a hand-off a `--wait` raised reads as handoff until `--handoff` reads it, so a redo's hand-off isn't swallowed. A project does nothing. (RISA-3316)
+- **Self-ended orchestrators:** `risa end` from a session's own record marks it selfEnded, and the dispatcher neither reopens nor counts a self-ended standing orchestrator until its waiting ids, hot-file holders or waited items change. The snapshot is the end's recorded waiting ids and is keyed to that end, so a reopened orchestrator's next self-end takes its own. A project does nothing. (RISA-3188, RISA-3174, RISA-3324)
+- **Unreadable selfEndItems:** an unreadable selfEndItems now warns instead of being silently caught. A project does nothing. (RISA-3324)
+- **Dispatch hold messages:** dispatch names the hot file and topic holding a planned topic back, behind any other block, through one hot-file check. A project does nothing. (RISA-3138)
+
+### Other changes
+
+- **Command scripts move into `loops/commands/`:** the arms checkout code, the inventory and workers views, tidy, recover, down, stack, gc, reclaim, ls, status-extra, new, browser and rm move into `loops/commands/`, with a script path guard. The dispatcher starts tidy in the project's pinned release through `releaseCommand`, using `commands/<name>` or else the flat one an older release holds. (RISA-2670)
+- **Slice brief ids:** a slice brief reads its id from the heading, the User stories line or the Status Item column. (RISA-2090, RISA-2219, RISA-2313, RISA-2835, RISA-2892, RISA-3030, RISA-3202, RISA-3256)
+- **Code skeptic round 2:** a fix tip past a go takes the code skeptic's round 2. (RISA-3145)
+- **Card Later line:** a card's Later line naming a wrapped dashed row files into it, and the topic's own items are no look-alikes. (RISA-3154)
+
+## v0.20.1
+
+### Changes a project may need to act on
+
+- **Service restart waits out launchd's bootout:** `launchctl bootout` returns before launchd lets the job go, and a bootstrap in that window failed with `5: Input/output error`, leaving the service down until someone reran the restart. launchd's unload now waits until `print` no longer finds the job (up to 10 s). Load retries a bootstrap that fails with error 5 (up to 10 s) before it fails loudly. Any other error fails at once, and a missing plist fails before `launchctl` runs. A project does nothing. (RISA-3299, RISA-2018)
+
 ## v0.20.0
 
 ### Changes a project may need to act on

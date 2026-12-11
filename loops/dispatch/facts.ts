@@ -6,7 +6,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { TENDER_LINE, doneTopicsOf, listAsks } from "../asks.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
-import { standingMemory, waitedItems } from "./dispatch-pick.mjs";
+import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs";
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
@@ -29,8 +29,8 @@ import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
   cwdOf,
-  isLive,
   isSessionName,
+  liveState,
   pendingPid,
   processOf,
   processTable,
@@ -145,7 +145,8 @@ export function endSuperseded(
   processes: () => ProcessTable = processTable,
 ) {
   const record = readRecord(p.sessions, session);
-  const live = !!record && isLive(record, processOf(record.pid ?? 0));
+  // Ending one needs it known live: an unknown liveness ends nothing (RISA-3340).
+  const live = !!record && liveState(record).state === "live";
   let table: ProcessTable = new Map();
   try {
     table = processes();
@@ -371,10 +372,20 @@ export function gather(
       } catch {
         /* gone */
       }
-    const live = isLive(record, processOf(record.pid ?? 0));
+    // A headless session the daemon moved to a new pid reads live (RISA-3340); a failed
+    // ps or daemon read is unknown, never a death.
+    const probed = liveState(record);
+    const live = probed.state === "live";
     // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
     // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
-    return { name, record, live, starting: !live && pendingPid(p.sessions, name) !== null, rotatingAt };
+    return {
+      name,
+      record,
+      live,
+      unknown: probed.state === "unknown",
+      starting: !live && pendingPid(p.sessions, name) !== null,
+      rotatingAt,
+    };
   });
   // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
   const psFailed = processOf(process.pid) === null;
@@ -401,7 +412,7 @@ export function gather(
         runs: state.standing ?? {},
         parked: Object.fromEntries(Object.entries(state.standing ?? {}).filter(([, r]) => r.parked)),
       };
-  return {
+  const gathered = {
     state,
     records,
     gate,
@@ -423,7 +434,10 @@ export function gather(
           ...(r.record.bye ? { bye: r.record.bye } : {}),
           ...(r.record.removing ? { removing: r.record.removing } : {}),
           ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
-          ...(psFailed ? { unknown: true } : {}),
+          ...(selfEndedOf(r.record)
+            ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
+            : {}),
+          ...(psFailed || r.unknown ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
         ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
@@ -453,6 +467,38 @@ export function gather(
       waited: waitedOf(p.main, env),
     },
   };
+  // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;
+  // with no backlog read, kept as the state holds them: from no rows they would be wrong.
+  const selfEnds = readBacklog ? selfEndMemory(state.selfEnds ?? {}, gathered.facts) : (state.selfEnds ?? {});
+  return { ...gathered, selfEnds, facts: { ...gathered.facts, selfEnds } };
+}
+
+/**
+ * Whether RECORD's session ended itself since its last start (end-session.sh's selfEnded,
+ * RISA-3188): a mark older than its start is a session.sh from before the mark was cleared.
+ */
+export function selfEndedOf(record: { selfEnded?: unknown; started?: unknown }) {
+  if (typeof record.selfEnded !== "string") return false;
+  const ended = Date.parse(record.selfEnded);
+  const started = typeof record.started === "string" ? Date.parse(record.started) : NaN;
+  return Number.isNaN(ended) || Number.isNaN(started) || ended >= started;
+}
+
+/**
+ * The waiting ids RECORD's self-end recorded (end-session.sh's selfEndItems, a JSON array,
+ * RISA-3324), as a session fact; none (an older release's mark): no field; unreadable: no field,
+ * with a warning on stderr.
+ */
+export function selfEndItemsOf(record: { selfEndItems?: unknown }): { selfEndItems?: string[] } {
+  if (typeof record.selfEndItems !== "string") return {};
+  let ids: unknown;
+  try {
+    ids = JSON.parse(record.selfEndItems);
+  } catch (e) {
+    console.error(`warning: unreadable selfEndItems ${record.selfEndItems}: ${(e as Error).message}`);
+    return {};
+  }
+  return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { selfEndItems: ids } : {};
 }
 
 /**

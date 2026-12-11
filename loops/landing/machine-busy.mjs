@@ -102,3 +102,13 @@ export function machineBusy({ env = process.env, holders = leaseHolders, procs =
   }
   return landings.length ? `a landing runs: ${landings[0]}` : null;
 }
+
+/**
+ * Install's busy check, the one both `risa install`'s relink and a failed upgrade's
+ * rollback relink run: null with RISA_BUSY_CHECK=off, else machineBusy over ENV.
+ * @param {Record<string, string | undefined>} env
+ * @returns {string | null}
+ */
+export function installBusy(env) {
+  return env.RISA_BUSY_CHECK === "off" ? null : machineBusy({ env });
+}

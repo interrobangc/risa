@@ -107,7 +107,9 @@
 // project's backlog is there (a move this checkout hasn't pulled), it refuses, naming the
 // pickup. The doctor names local backlog commits not on origin/dev once origin/dev's
 // config sets the key: stranded, to redo after the pickup.
-//   backlog list [--all] [--prd P] [--status S] [--type T] [--owner O] [--json]
+//   backlog list [--all] [--prd P] [--status S] [--type T] [--owner O] [--json [--notes]]
+//                                            --notes: the JSON rows keep each item's notes
+//                                            (a slice brief reads its slice's item, RISA-3256)
 //   backlog show B-n                    finds archived items too (list --all lists them)
 //   backlog similar <text…>             open and archived items that look like it (read only)
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
@@ -222,6 +224,7 @@ import {
   inboxStore,
   liveHot,
   loadConfigOrExit,
+  neverHot,
   planningStore,
   storeNameOf,
   toolCmd,
@@ -408,6 +411,7 @@ function parseArgs(argv) {
         "refreeze",
         "pending",
         "quiet",
+        "notes",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -1643,7 +1647,8 @@ function list(opts) {
     .filter((i) => !opts.status || i.status === opts.status)
     .filter((i) => !opts.type || i.type === opts.type)
     .filter((i) => !opts.owner || i.owner === opts.owner);
-  if (opts.json) return console.log(JSON.stringify(rows.map(({ notes: _notes, ...r }) => r)));
+  if (opts.json)
+    return console.log(JSON.stringify(opts.notes ? rows : rows.map(({ notes: _notes, ...r }) => r)));
   const w = (k, min) => Math.max(min, ...rows.map((r) => r[k].length));
   const ws = {
     id: w("id", 4),
@@ -1947,10 +1952,11 @@ function prd(pos, opts) {
       // The waiting items' ids: the dispatcher's memory of a parked standing topic reads them (RISA-1569).
       const all = rows.map((r) => ({
         ...r,
-        // A row written before RISA-2806 may still hold a path no topic holds: left out.
-        hot: liveHot(r.hot),
+        // A row written before RISA-2806 may still hold a path no topic holds: left out (the
+        // project's own `hot.never` too, RISA-3325).
+        hot: liveHot(r.hot, neverHot(config)),
         // The claims as paths (RISA-1908): a context:<name> as its folder and listed modules.
-        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null)),
+        hotPaths: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null), neverHot(config)),
         state: reg.stateOf(r, facts),
         waiting: facts.waiting.get(r.topic) ?? 0,
         waitingIds: b.items.filter((i) => i.prd === r.topic && i.status === "triaged").map((i) => i.id),

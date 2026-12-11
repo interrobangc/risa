@@ -175,7 +175,7 @@ describe("the command line", () => {
 
 /**
  * What `prd finish` runs: landing/finish.ts, landing/land-retry.ts (its rescue record) and ask.mjs
- * (its report), and rm.sh and end-session.sh with the modules they name.
+ * (its report), and commands/rm.sh and end-session.sh with the modules they name.
  */
 const FINISH_LOOPS = {
   roots: [
@@ -188,7 +188,7 @@ const FINISH_LOOPS = {
     "landing/landed.mjs",
     "cost/cost.ts",
     "sessions/rotate.ts",
-    "service-release.mjs",
+    "config/service-release.ts",
     "landing/cross.ts",
     "check-plan.mjs",
     "landing/codex-review.mjs",
@@ -198,7 +198,13 @@ const FINISH_LOOPS = {
     "machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
-  extra: ["rm.sh", "sessions/end-session.sh", "shared/lib.sh", "stack-lib.sh", "backlog-config.sh"],
+  extra: [
+    "commands/rm.sh",
+    "sessions/end-session.sh",
+    "shared/lib.sh",
+    "commands/stack-lib.sh",
+    "backlog-config.sh",
+  ],
 };
 
 const PLAN = `# Plan: T

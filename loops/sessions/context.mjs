@@ -104,7 +104,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../host.mjs";
-import { defaultDir, isLive, processOf, processTable, readRecord, readRecords } from "./sessions.mjs";
+import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { age, tenderLive } from "../asks.mjs";
 import {
@@ -980,8 +980,9 @@ function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now)
   try {
     const record = readRecord(sessions, "tender");
     if (!record) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return tenderLive({ sessions: [{ name: "tender", kind: record.kind, live: isLive(record, proc, now) }] });
+    return tenderLive({
+      sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
+    });
   } catch {
     return false;
   }
@@ -1465,7 +1466,7 @@ export function liveSizes(
   // Each process's start by its own ps call's clock: a `now` taken before every call
   // would date the later ones earlier by however long the calls took under load.
   return readRecords(sessions)
-    .filter(({ record }) => isLive(record, processOf(record.pid ?? 0), now))
+    .filter(({ record }) => recordLive(record, { now }))
     .map(({ name, record }) => {
       const size = sizeRecord(dir, name, record.pid ?? 0);
       const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;

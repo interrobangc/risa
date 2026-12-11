@@ -3,6 +3,7 @@
 // without --pr or --local, the PR opened when none is, and the .risa-types relink.
 // The throwaway repo is test-support/land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
 // in land.test.mjs; split so Vitest's workers spread them.
+// Tests ./lease.sh's slots as landing/land.sh and commands/rm.sh use them.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -32,7 +33,7 @@ const NOTICES_DIR = "RISA_NOTICES_DIR";
 // the config `risa backlog` takes). The machine config lists the repo, so its
 // config is found (the current checkout's risa.json); the stub backlog answers only
 // on the main checkout's, its `prd set` logged.
-describe("landing/land.sh and rm.sh mark the main checkout's registry from a worktree", () => {
+describe("landing/land.sh and commands/rm.sh mark the main checkout's registry from a worktree", () => {
   const STUB = `import { appendFileSync, readFileSync } from "node:fs";
 const a = process.argv.slice(2);
 const at = JSON.parse(readFileSync(process.env.RISA_CONFIG, "utf8")).paths.backlog;
@@ -108,7 +109,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
   it("rm's done, run from that worktree", () => {
     const { wt, env } = setUp();
     git("worktree", "add", "-q", join(repo, ".loops", "throwaway-y"), "prd/throwaway-y");
-    const r = run(wt, env, "rm.sh", "throwaway-y");
+    const r = run(wt, env, "commands/rm.sh", "throwaway-y");
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Marked throwaway-y done in the PRD registry (flags done)");
     expect(set()).toBe("throwaway-y flags=done\n");

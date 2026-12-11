@@ -41,7 +41,7 @@ import {
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
-import { isLive, processOf, processTable, readPending, readRecords } from "../sessions/sessions.mjs";
+import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
 import { send } from "../message.mjs";
@@ -547,7 +547,7 @@ export function stuckStep(
       );
       if (!helper.ok) out(`  ${HELPER_SESSION} didn't start (ignored): ${lastLine(helper)}`);
     } else if (a.type === "rotate" || a.type === "close") {
-      // A close: plain rotate, whose standing close removes the idle topic (rm.sh) and ends it.
+      // A close: plain rotate, whose standing close removes the idle topic (commands/rm.sh) and ends it.
       const mid = a.type === "rotate" ? ["--mid-wave"] : [];
       const r = run(
         "bash",
@@ -723,7 +723,7 @@ export function watchStep(
     // Sampled now, not at the tick's start: ps's elapsed time is counted from the clock read
     // with it, and a tick's `now` minutes old makes a live wrapper read as another process.
     const at = Date.now();
-    const live = isLive({ pid: c.pid, started: c.started }, processOf(c.pid, at), at);
+    const live = recordLive({ pid: c.pid, started: c.started }, { now: at });
     return [{ name: r.session, pid: c.pid, started: c.started, live }];
   });
   const decisions = watchDecision({

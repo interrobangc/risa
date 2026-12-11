@@ -31,11 +31,11 @@
 //                                           none takes it back
 //
 // The actions:
-//   - start: `new.sh prd <topic>`, then a managed, run-through orchestrator
+//   - start: `commands/new.sh prd <topic>`, then a managed, run-through orchestrator
 //     (session.sh prd-<t> --auto --managed, prompt.sh orchestrator <t> --auto)
 //     in a background terminal tab (iTerm2, else tmux; the opener's
 //     --command … --background);
-//   - plan: `new.sh plan <topic>`, then a managed, run-through planner
+//   - plan: `commands/new.sh plan <topic>`, then a managed, run-through planner
 //     (session.sh plan-<t> --auto --managed, --model opus or fable for a `design-fable` row, prompt.sh plan <t>
 //     --auto) the same way; no item ids: the prompt reads the topic's items;
 //   - a start or plan of a kind the machine config's `headless` lists (machine.mjs
@@ -63,8 +63,8 @@
 // opens, so a tab that opens but never starts is reopened like a dead session.
 // An opener that fails (the tab never opened) is no death: a reopen isn't
 // counted, a kept session's quick deaths stay as they were, and a start's or
-// plan's worktree made on that tick is removed (rm.sh); one line is logged and
-// a later tick tries again. So is one whose new.sh failed after making it.
+// plan's worktree made on that tick is removed (commands/rm.sh); one line is logged and
+// a later tick tries again. So is one whose commands/new.sh failed after making it.
 //
 // After the keep-alive, the release cycle (release-cycle.mjs, RISA-1559): a live managed tender
 // or coordinator whose recorded release is below the target's (cycleTarget: the linked release

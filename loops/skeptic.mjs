@@ -33,16 +33,16 @@
 //   checklist plan                                         the plan skeptic's checklist (the brief's
 //                                                          What to look for), for the planner's prompt
 //   gate <topic>                                           exit 0: the design review is retired, so
-//                                                          nothing waits on it (prd.sh start's call stays)
+//                                                          nothing waits on it (`risa start`'s call stays)
 //
 // The design kind is retired: `record --kind design` and `brief design` refuse, naming the
 // plan pass (DESIGN_RETIRED); old design records stay, unread.
 // A code record's and brief's --round must be the tip's (codeRound: 2 for a tip past blockers
-// since the topic's last landing, else 1 (a tip past a go is a new round 1), 3 for one descending
+// since the topic's last landing, else 1 (a tip past a go is a new round 1, or a fix's round 2), 3 for one descending
 // from a round-2 blockers tip since, never 4: the user's call); a round-2 brief after two
 // round-2 blockers is refused, naming the override or a replan.
-// The directory is RISA_SKEPTIC_DIR (prd.sh sets the main checkout's
-// .loops/.skeptic). The topic and session default to what prd.sh passes as
+// The directory is RISA_SKEPTIC_DIR (`risa skeptic` and `risa prompt` set the main checkout's
+// .loops/.skeptic). The topic and session default to what `risa skeptic record` passes as
 // --here-topic and --here-session.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -196,7 +196,7 @@ function list(argv) {
   console.log(opts.json ? JSON.stringify(records, null, 2) : formatRecords(records));
 }
 
-/** The design review is retired: every topic may start by it (prd.sh start still calls this). */
+/** The design review is retired: every topic may start by it (`risa start` still calls this). */
 function gate(argv) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);

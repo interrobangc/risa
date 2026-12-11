@@ -2,7 +2,7 @@
 // `risaVersion` (pinIn, below) is the pin, and the running version
 // is the tag of the release folder this code runs from (~/.risa/releases/<tag>, as
 // dispatch.mjs's followsLink reads one). Both known and different: one warning
-// line, which `risa status` (ls.sh) prints and the dispatcher logs at its start and
+// line, which `risa status` (commands/ls.sh) prints and the dispatcher logs at its start and
 // after each re-exec. A warning only: nothing is refused (that is RISA-1017's).
 // No pin, or a run from a checkout rather than a release: nothing.
 //
@@ -129,11 +129,12 @@ export function pinnedConfig(env, cwd) {
 /**
  * What this run should run: `none` (no pin, a config that doesn't parse, a checkout
  * run, already the pinned release, or RISA_NO_PIN=1), `run` ROOT (the pinned release, installed in
- * HOME), or `missing` with the refusal line. COMMAND (the first word) `ask` or `asks`
+ * HOME), or `missing` with the refusal line, the pinned VERSION (bare) and the ROOT it would
+ * run once installed (RISA-1538: the launcher installs it). COMMAND (the first word) `ask` or `asks`
  * is never missing: none instead. Reads only the config's pin (pinIn) and whether the
  * folder exists.
  * @param {{ toolRoot: string, env?: Record<string, string | undefined>, cwd?: string, home?: string, command?: string }} o
- * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string }}
+ * @returns {{ kind: "none" } | { kind: "run", root: string } | { kind: "missing", line: string, version: string, root: string }}
  */
 export function pinTarget({
   toolRoot,
@@ -160,6 +161,8 @@ export function pinTarget({
   return {
     kind: "missing",
     line: `risa: this project pins v${bare(pin)} (risaVersion) but it isn't installed: risa install ${bare(pin)}`,
+    version: bare(pin),
+    root: folder,
   };
 }
 

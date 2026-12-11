@@ -187,7 +187,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
     const nested = risa(f, ["research", ...ARGS]);
     const direct = risa(f, ["status", ...ARGS]);
     expect(nested.status, nested.err).toBe(0);
-    expect(ran(nested.out)).toEqual(["file loops/ls.sh", ...ARGS.map((a) => `arg ${a}`)]);
+    expect(ran(nested.out)).toEqual(["file loops/commands/ls.sh", ...ARGS.map((a) => `arg ${a}`)]);
     expect(nested.out).toBe(direct.out);
   });
 

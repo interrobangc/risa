@@ -69,10 +69,9 @@ import {
   ancestorClaude,
   claudeName,
   defaultDir,
-  isLive,
-  processOf,
   processTable,
   readRecords,
+  recordLive,
   writeRecord,
 } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
@@ -424,7 +423,7 @@ export function openAsksOf(asksDir: string, name: string, machine = thisMachine(
 }
 
 /**
- * The branch a worktree folder NAME under .loops stood for, by new.sh's names: for a
+ * The branch a worktree folder NAME under .loops stood for, by commands/new.sh's names: for a
  * shell whose worktree is gone. A <topic>-<n> name is a slice only when that slice
  * branch is there.
  */
@@ -497,7 +496,7 @@ export async function gather({
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? readRecords(sessionsDir).find(
-        ({ record }: { record: any }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
+        ({ record }: { record: any }) => record?.pid === sessionPid && recordLive(record),
       )
     : undefined;
 

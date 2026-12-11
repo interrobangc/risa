@@ -2,7 +2,7 @@
 //   core:unit        the check plan, the check times and the CI modules
 //   tooling:unit     the rest of loops/ and backlog/, and release/ (Risa's ship hooks), against throwaway git repos in
 //                    the OS temp dir; each runs dozens of git commands, so 20 s each
-//   tooling:browser  loops/browser.test.mjs alone: the browser gate, which waits on
+//   tooling:browser  loops/commands/browser.test.mjs alone: the browser gate, which waits on
 //                    checks that hang on purpose
 //   scratch          only under RISA_SCRATCH=1: a slice's throwaway *.scratch.test.mjs files, git-ignored and
 //                    skipped by the three above (loops/scratch-tests.test.mjs guards it):
@@ -25,7 +25,7 @@ const setupFiles = [
   fileURLToPath(new URL("./loops/test-support/test-setup.mjs", import.meta.url)),
   fileURLToPath(new URL("./loops/test-support/test-quarantine.mjs", import.meta.url)),
 ];
-// Off for every spawned script (they pass process.env on): new.sh and check-run.sh
+// Off for every spawned script (they pass process.env on): commands/new.sh and check-run.sh
 // would otherwise poll the real machine's load, and a stopped or flaky fixture check would
 // report a signal to the real backlog. The gate's and the signal's own tests set them back.
 const env = { RISA_LOAD_GATE: "off", RISA_SIGNAL: "off" };
@@ -103,7 +103,7 @@ export default defineConfig({
           exclude: [
             "loops/check-times.test.mjs",
             "loops/check-plan.test.mjs",
-            "loops/browser.test.mjs",
+            "loops/commands/browser.test.mjs",
             SCRATCH,
           ],
           ...unit,
@@ -113,7 +113,7 @@ export default defineConfig({
       {
         test: {
           name: "tooling:browser",
-          include: ["loops/browser.test.mjs"],
+          include: ["loops/commands/browser.test.mjs"],
           exclude: [...configDefaults.exclude, SCRATCH],
           testTimeout,
           hookTimeout,

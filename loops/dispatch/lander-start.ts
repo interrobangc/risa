@@ -33,7 +33,7 @@ import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.
 import { runLogPath } from "../landing/run-log.mjs";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 
 export const steps = {};
 export const jobSteps = {};
@@ -158,7 +158,7 @@ function sliceSession(deps: any, topic: string, n: number) {
   const rec: any = readRecord(sessionsDir(deps), `slice-${topic}-${n}`);
   if (!rec?.pid) return { live: false, headless: false };
   const now = deps.now();
-  return { live: isLive(rec, processOf(Number(rec.pid), now), now), headless: isHeadless(rec) };
+  return { live: recordLive(rec, { now }), headless: isHeadless(rec) };
 }
 
 /** Whether slice N's hand-off is final. */

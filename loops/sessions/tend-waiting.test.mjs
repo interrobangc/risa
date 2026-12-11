@@ -48,6 +48,50 @@ describe("waitingSessions", () => {
     );
     expect(probed).toEqual([]);
   });
+
+  it("reads a moved headless session's heartbeat under the pid the daemon runs it at (RISA-3357)", () => {
+    const loops = testTempDir("tend-waiting-moved-");
+    const sessions = join(loops, ".sessions");
+    mkdirSync(sessions);
+    const OLD = 99_999_990;
+    const MOVED = 5151;
+    const OTHER = 6262;
+    const record = (/** @type {string} */ name, /** @type {any} */ r) =>
+      writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind: "prd", started: at(600), ...r }));
+    const beat = (/** @type {string} */ name, /** @type {any} */ r) => {
+      mkdirSync(join(loops, ".heartbeat", name), { recursive: true });
+      writeFileSync(join(loops, ".heartbeat", name, "session.json"), JSON.stringify(r));
+    };
+    record("prd-moved", { pid: OLD, headless: true, bgId: "bg-moved" });
+    record("prd-stray", { pid: OLD, headless: true, bgId: "bg-stray" });
+    record("prd-still", { pid: LIVE });
+    beat("prd-moved", { pid: MOVED, waitingAt: at(40) });
+    beat("prd-stray", { pid: OTHER, waitingAt: at(30) });
+    beat("prd-still", { pid: LIVE, waitingAt: at(20) });
+    const proc = (/** @type {number} */ pid) =>
+      [LIVE, MOVED, OTHER].includes(pid) ? { startedMs: Date.parse(at(600)) } : null;
+    /** @type {string[]} */
+    const asked = [];
+    const daemon = (/** @type {any} */ r) => (
+      asked.push(r.bgId),
+      { state: /** @type {const} */ ("live"), pid: MOVED }
+    );
+    expect(waitingSessions(sessions, { now: NOW, proc, daemon })).toEqual([
+      { session: "prd-moved", since: at(40) },
+      { session: "prd-still", since: at(20) },
+    ]);
+    expect(asked).toEqual(["bg-moved", "bg-stray"]);
+    // Given gather's live records with the pid each is live under, the same, and no probe.
+    const live = [
+      { name: "prd-moved", record: { pid: OLD, headless: true }, pid: MOVED },
+      { name: "prd-stray", record: { pid: OLD, headless: true }, pid: MOVED },
+      { name: "prd-still", record: { pid: LIVE }, pid: LIVE },
+    ];
+    expect(waitingSessions(sessions, { now: NOW, proc: () => null, live })).toEqual([
+      { session: "prd-moved", since: at(40) },
+      { session: "prd-still", since: at(20) },
+    ]);
+  });
 });
 
 describe("waitingItems", () => {

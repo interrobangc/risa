@@ -25,7 +25,7 @@ import type { DigestState } from "../fleet-digest.mjs";
 import type { MachineState } from "../fleet-machine.mjs";
 import type { Claim } from "./resume-decision.ts";
 import type { LandIdleState } from "../landing/land-idle.ts";
-import type { StandingRun } from "./dispatch-pick.mjs";
+import type { SelfEnd, StandingRun } from "./dispatch-pick.mjs";
 import type { Offer } from "../fleet-claims.mjs";
 
 /**
@@ -187,6 +187,8 @@ export type DispatchState = {
   stopRequest?: { pid: number; by: string } | null;
   designSent?: Record<string, string>;
   standing?: Record<string, StandingRun>;
+  // Each self-ended orchestrator's topic at its end (RISA-3188, dispatch-pick.mjs selfEndMemory).
+  selfEnds?: Record<string, SelfEnd>;
   // The stray .loops folders whose refused start was logged (RISA-2232), dropped once gone.
   strayFolders?: string[];
   // The coordinator's mailbox messages sent, key (`park:`, `start:`, `hotfix:`) → when (RISA-2257):

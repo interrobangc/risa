@@ -12,10 +12,10 @@
 //   A shell script in the set is followed too (RISA-2875): a module it runs or a script it
 //   sources by a loops/ path (`node "$(dirname "$0")/sessions/slice-redo.ts"`,
 //   `source "$loops_lib_dir/shared/lib.sh"`) joins, and that module's imports follow, so a new
-//   module new.sh spawns no longer breaks the fixtures that copy new.sh (stack.test.mjs:
+//   module commands/new.sh spawns no longer breaks the fixtures that copy commands/new.sh (commands/stack.test.mjs:
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
 //   opts.shell false skips this, for a fixture that keeps a script's modules out on
-//   purpose (ls.test.mjs: the Node status parts print nothing when missing).
+//   purpose (commands/ls.test.mjs: the Node status parts print nothing when missing).
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
 //   declaration file, so a .ts module a command needs is never dropped.

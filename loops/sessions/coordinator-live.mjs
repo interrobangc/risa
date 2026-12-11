@@ -3,7 +3,7 @@
 // hub's modules; coordinator.mjs re-exports it, and every other module imports it there.
 // backlogLiveIn, the main backlog session's live test, sits beside it for the same readers
 // (the backlog folder's routing: message.mjs send, dispatch/job-watch.ts tell; RISA-1761).
-import { isLive, processOf, readRecord } from "./sessions.mjs";
+import { readRecord, recordLive } from "./sessions.mjs";
 
 /** The coordinator's record name and kind. */
 export const COORDINATOR = "coordinator";
@@ -26,9 +26,8 @@ export function coordinatorLiveIn(dir, now = Date.now()) {
   try {
     const record = readRecord(dir, COORDINATOR);
     if (!record) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
     return coordinatorLive({
-      sessions: [{ name: COORDINATOR, kind: record.kind, live: isLive(record, proc, now) }],
+      sessions: [{ name: COORDINATOR, kind: record.kind, live: recordLive(record, { now }) }],
     });
   } catch {
     return false;
@@ -44,8 +43,7 @@ export function backlogLiveIn(dir, now = Date.now()) {
   try {
     const record = readRecord(dir, "backlog");
     if (!record || record.kind !== "backlog") return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return isLive(record, proc, now);
+    return recordLive(record, { now });
   } catch {
     return false;
   }

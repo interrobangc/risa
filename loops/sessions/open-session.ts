@@ -107,7 +107,7 @@ import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
-import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
+import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 import type { Machine } from "../machine.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config.mjs";
@@ -206,7 +206,7 @@ export function carryOnPrompt(
     : "This session was reopened after it stopped (a restart, a crash or a closed tab). Any background command, job or notification from before is stale: do not wait on it.";
   if (kind === "plan")
     return `${head} Check what you had written against git (git status, git log), then carry on with the plan for ${topic} where you left off.`;
-  return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`), and carry on in your recorded landing mode.`;
+  return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`; a headless slice: \`${toolCmd.prd} slice ${topic} <n> --restart\`, no agent spawned), and carry on in your recorded landing mode.`;
 }
 
 /** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). */
@@ -432,7 +432,7 @@ export function chooseMainCommand({
 
 /** Refuses a session that is still running: a second one would fight it for its name and checkout. */
 function refuseLive(name: string, r: SessionRecord | null) {
-  if (r && isLive(r, processOf(r.pid ?? 0))) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
+  if (r && recordLive(r)) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
 }
 
 /**
@@ -568,7 +568,7 @@ function headlessFacts(
   sessions: string,
   projects: string | undefined,
 ): HeadlessFacts {
-  const live = isLive(record, processOf(record.pid ?? 0));
+  const live = recordLive(record);
   const env = claudeEnvOf(kind, main);
   const attachLine = live
     ? execFileSync(

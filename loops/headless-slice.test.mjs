@@ -228,7 +228,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
   });
 });
 
-// The Opus rerun (RISA-2117): `new.sh slice <topic> <n> --redo <why>` in a throwaway repo
+// The Opus rerun (RISA-2117): `commands/new.sh slice <topic> <n> --redo <why>` in a throwaway repo
 // on prd/t (the loops copied in, a stub prompt.sh, the stub claude above), slice 2 and 4
 // on sonnet, slice 3 on opus (no Model field).
 const REDO_PLAN = `# Plan: T
@@ -250,7 +250,7 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 Stack: no · Reads: none · Tests: unit · Model: sonnet
 `;
 
-describe("new.sh slice --redo", () => {
+describe("commands/new.sh slice --redo", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let state;
@@ -260,7 +260,7 @@ describe("new.sh slice --redo", () => {
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const newSh = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ extra = {}) => {
-    const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", "t", ...args], {
+    const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), "slice", "t", ...args], {
       cwd: main,
       env: { ...runEnv, ...extra },
       encoding: "utf8",

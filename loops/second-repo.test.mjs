@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config.mjs";
-import { initFiles } from "./setup.mjs";
+import { initFiles } from "./config/setup.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +104,10 @@ function makeLedger() {
     Makefile: 'check:\n\t@test -f README.md && echo "make check: ok" | tee -a "$${CHECK_MARK:-/dev/null}"\n',
     "README.md": "# Ledger\n\nA fictional ledger, kept with make.\n",
     "AGENTS.md": "# Ledger: agents\n\nRun `make check` before handing off.\n",
+    // The ledger has CI (its verdicts are stubbed below): without a workflow, land
+    // would take its no-CI path (RISA-3192).
+    ".github/workflows/ci.yml":
+      "name: ci\non: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
   });
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "chore: start the ledger");

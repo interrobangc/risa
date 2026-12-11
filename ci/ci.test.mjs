@@ -903,7 +903,7 @@ describe("a narrowed run", () => {
 
   it("starts only its files' jobs, the components in one", () => {
     expect(narrowedJobs(["a.test.ts", "b.browser.test.tsx"])).toEqual(["unit-1", "components-1"]);
-    expect(narrowedJobs(["loops/browser.test.mjs"])).toEqual(["integration"]);
+    expect(narrowedJobs(["loops/commands/browser.test.mjs"])).toEqual(["integration"]);
   });
 
   it("is never printed as the branch's verdict", () => {

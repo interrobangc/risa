@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The slice launcher (RISA-912): a slice run as its own headless session
 // (session.sh --headless, kind slice, record slice-<topic>-<n>) in its worktree,
-// in place of a subagent inside the orchestrator's session. new.sh slice runs it
+// in place of a subagent inside the orchestrator's session. commands/new.sh slice runs it
 // when the machine config's `headless` lists `slice` (machine.mjs headlessKinds).
 //
 // Pure parts:
@@ -45,7 +45,7 @@
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
 //       failed: <why>; spawn its agent as usual` and exits 1 (also for a record
 //       that is already live: restart it). Either line ends `(after waiting
-//       <RISA_SLICE_WAITED>)` when new.sh says what it waited on before the worktree
+//       <RISA_SLICE_WAITED>)` when commands/new.sh says what it waited on before the worktree
 //       (the slice budget, the load gate), so a caller keeping only the last line
 //       reads it (RISA-2275).
 //   node slice-session.ts restart <topic> <n>
@@ -90,7 +90,7 @@ import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
-import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
@@ -200,7 +200,7 @@ export { handoffPath };
 export { isHeadless };
 
 /**
- * LINE, naming what the start waited on before it (WAITED, as new.sh says it), when it waited. Pure.
+ * LINE, naming what the start waited on before it (WAITED, as commands/new.sh says it), when it waited. Pure.
  */
 export const withWaits = (line: string, waited: string | undefined) =>
   waited?.trim() ? `${line} (after waiting ${waited.trim()})` : line;
@@ -231,7 +231,7 @@ function where(topic: string, n: string) {
 /** Whether NAME's record in SESSIONS is live and headless. */
 function liveHeadless(sessions: string, name: string) {
   const record = readRecord(sessions, name) as Record<string, any> | null;
-  return !!record && isHeadless(record) && isLive(record, processOf(record.pid ?? 0));
+  return !!record && isHeadless(record) && recordLive(record);
 }
 
 /** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */

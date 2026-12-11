@@ -1,5 +1,5 @@
 // The drain (drain-core.mjs): the decision at the lines, the limited tick's actions and the
-// landing test, pure; the pick holding starts, plans and reopens; and new.sh refusing a
+// landing test, pure; the pick holding starts, plans and reopens; and commands/new.sh refusing a
 // slice worktree while draining, against a throwaway repo with the stub stack hook and
 // fake pnpm, lsof and nvm. Every reading here is made up; nothing reads the real .loops.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -945,12 +945,12 @@ const PLAN = `# Plan: T
 Stack: no · Reads: none · Tests: unit
 `;
 
-describe("new.sh slice while draining", () => {
+describe("commands/new.sh slice while draining", () => {
   let root, main, loops, usage, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const newSlice = (extra = {}) => {
-    const r = spawnSync("bash", [join(main, "loops/new.sh"), "slice", "t", "1"], {
+    const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "1"], {
       cwd: main,
       env: { ...env, ...extra },
       encoding: "utf8",

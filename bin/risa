@@ -47,8 +47,9 @@ if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mj
 fi
 # The launch (RISA-1939): one Node process (loops/commands/launch.ts) decides what this line
 # runs: the pin first (a project whose risaVersion names another release runs that
-# release's command; a missing one prints the refusal naming its install line, exit 2;
-# a broken pin check fails open, one stderr line saying so), then `--root`, `db migrate
+# release's command; a missing one is installed, `--no-link`, and run (RISA-1538), and a
+# failed install prints why and its install line, exit 2; a broken pin check fails open,
+# one stderr line saying so), then `--root`, `db migrate
 # --db`, the route. Its answer is a plan, the program and its arguments each ended by a
 # NUL, read into an array and exec'd here, never run as shell code, so no process stays between
 # the caller and the command. Any failure but exit 2 is most likely a Node too old to

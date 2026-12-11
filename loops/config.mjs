@@ -50,15 +50,36 @@ export const CONFIG_FILE = "config.json";
 export const MAP_PATH = "docs/context-map.json";
 
 /**
- * The paths a row's hot files never hold (RISA-2806): the context map, MAP_PATH (the user,
- * ledger p202, 2026-12-07: easy to resolve, and `pnpm check` catches a bad merge). `prd set … hot=` drops them on write; every reader of a row's hot files
- * (liveHot: `prd list`, the dispatcher's overlap check, check-plan's) skips them, so a row
- * written before conflicts on them with nothing.
+ * The paths a row's hot files never hold (RISA-2806, RISA-3325): the context map, MAP_PATH (the user,
+ * ledger p202, 2026-12-07: easy to resolve, and `pnpm check` catches a bad merge), and the shared
+ * lists topics only add lines to (the user, 2026-12-10): tsconfig.json, ci/test-times.json, the
+ * lint and silent-catch lists and the context pairs; the later landing merges them. A project adds
+ * its own with `hot.never` (neverHot). `prd set … hot=` drops them on write; every reader of a row's
+ * hot files (liveHot: `prd list`, the dispatcher's overlap check, check-plan's) skips them, so a
+ * row written before conflicts on them with nothing.
  */
-export const NEVER_HOT = [MAP_PATH];
+export const NEVER_HOT = Object.freeze([
+  MAP_PATH,
+  "tsconfig.json",
+  "ci/test-times.json",
+  "loops/lint-rules.mjs",
+  "loops/silent-catches.json",
+  "loops/checks/context-pairs.json",
+]);
 
-/** A row's hot files without NEVER_HOT. @param {readonly string[]} [hot] @returns {string[]} */
-export const liveHot = (hot = []) => hot.filter((h) => !NEVER_HOT.includes(h));
+/**
+ * NEVER_HOT and CONFIG's own additions (`hot.never`). @param {Record<string, any>} [config]
+ * @returns {readonly string[]}
+ */
+export const neverHot = (config) => [...NEVER_HOT, ...(config?.hot?.never ?? [])];
+
+/**
+ * A row's hot files without NEVER (NEVER_HOT by default): a hot prefix that is a never-hot path,
+ * or lies inside a never-hot folder, is dropped.
+ * @param {readonly string[]} [hot] @param {readonly string[]} [never] @returns {string[]}
+ */
+export const liveHot = (hot = [], never = NEVER_HOT) =>
+  hot.filter((h) => !never.some((n) => h === n || h.startsWith(n.endsWith("/") ? n : `${n}/`)));
 
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
@@ -169,6 +190,8 @@ export const SHAPE = [
   // folders needs no check.
   ["paths.tooling", "path[]"],
   ["paths.judgment", "path[]?"],
+  // Paths a topic's hot files never hold, beside NEVER_HOT (neverHot): files topics only add to.
+  ["hot.never", "path[]?"],
   // A role's doc: additions read after the generic doc, or a replacement of it.
   ["roles.*.additions", "path?"],
   ["roles.*.replacement", "path?"],
@@ -271,6 +294,12 @@ export const SHAPE = [
   ["hooks.ship", "command?"],
   ["hooks.shipSmoke", "command?"],
   ["hooks.shipNotify", "command?"],
+  // Run in the main checkout at the end of every `risa install` without --no-link
+  // (landing/install-hooks.ts); and, in a `risa upgrade`'s worktree, its post-upgrade check.
+  ["hooks.install", "command?"],
+  ["hooks.postUpgrade", "command?"],
+  // The package.json dependency that carries Risa's commit pin (`risa pin`), if any.
+  ["pin.package", "text?"],
   // The Claude Code config folder this project's sessions use (absolute, or ~/…; none: Claude
   // Code's default). RISA_CLAUDE_CONFIG_DIR and the machine config come first (host.mjs).
   ["claude.configDir", "text?"],
@@ -286,8 +315,8 @@ export const SHAPE = [
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
   // dispatch/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
   ["lander.model", "text?"],
-  // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
-  // its command (required in a declared service, which service-config.mjs checks), its health
+  // A service the project runs on a machine that opts in (config/service-config.ts, ~/.risa/services.json):
+  // its command (required in a declared service, which config/service-config.ts checks), its health
   // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
   // {main} and {name}) and the preflight a landing's restart runs first.
   ["services.*.command", "command?"],
@@ -738,7 +767,7 @@ export function flatten(config) {
  *   has no such key; no `value`: optional and not set
  */
 /**
- * The config keys naming CI's lists, the trunk's to own (a sync takes them: arms-checkout's
+ * The config keys naming CI's lists, the trunk's to own (a sync takes them: commands/arms-checkout.ts's
  * sync; a go carries past them: codex-review's ciListPaths). The one copy: lib.sh reads it
  * from `dump` (its `_ciListKeys` lines), so the shell's list can't drift (RISA-2717).
  */
@@ -966,7 +995,7 @@ export const toolCmd = {
  * The names other worktrees, the watchdog and GitHub share, built from the project's
  * name so they keep their values whatever the tool is called: an unsynced worktree,
  * the loaded launchd job and the commit statuses already posted still match. lib.sh,
- * recover.sh and landing/unsynced.sh build the same from `config get name`.
+ * commands/recover.sh and landing/unsynced.sh build the same from `config get name`.
  * @param {Record<string, any>} [config] a valid config (default: this repo's)
  */
 export function sharedNames(config = loadConfig().config) {
@@ -982,7 +1011,7 @@ export function sharedNames(config = loadConfig().config) {
     unsyncedMerge: `${name}-unsynced-merge`,
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
-    /** a service's launchd job or systemd unit (service-config.mjs) */
+    /** a service's launchd job or systemd unit (config/service-config.ts) */
     serviceLabel: (/** @type {string} */ service) => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,

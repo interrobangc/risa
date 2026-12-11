@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { fact, factList, runHook } from "./hooks.mjs";
-import { collectFacts } from "./inventory-facts.mjs";
-import { inventory } from "./inventory.mjs";
+import { collectFacts } from "./commands/inventory-facts.mjs";
+import { inventory } from "./commands/inventory.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 

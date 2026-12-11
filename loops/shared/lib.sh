@@ -3,7 +3,7 @@
 
 # loops_lib_dir → the loops/ folder (this file's folder's parent), absolute,
 # resolved once as it is sourced:
-# `prd` runs it by a relative path, and a later `cd` (new.sh's into a new
+# `prd` runs it by a relative path, and a later `cd` (commands/new.sh's into a new
 # worktree) would point a relative one at another checkout. With CDPATH set, a
 # relative `cd` prints the folder it found, so $(cd … && pwd) would read it
 # twice: every script sources this first, so it goes here.
@@ -136,7 +136,7 @@ machine_repo() {
 # is unset or equals the mark (a found one, inherited from the shell that started
 # this); any other RISA_CONFIG is a pin and stays. The one place a command finds
 # its repo (and RISA_MAIN, to $main, for Node), and the only one that sets the mark
-# (rm.sh re-points it). False, main empty, outside a repo; a machine config that
+# (commands/rm.sh re-points it). False, main empty, outside a repo; a machine config that
 # doesn't load stops the command with its loader's line.
 # Outside any repo (the inbox session's own directory), an inherited RISA_MAIN (the
 # session's project) stands in for the current directory, and names the repo when
@@ -354,7 +354,7 @@ trunk=${TRUNK:-$(config_get branches.trunk)}
 # The rest of the project's names, from the config: its name (which the lock and
 # marker files in the git dir carry), the branch kinds' prefixes (prd/, slice/,
 # plan/, hotfix/ here), the backlog's files and CI's two lists (either may be
-# unset). The protected branches are the git hooks' own constant and tidy.mjs's
+# unset). The protected branches are the git hooks' own constant and commands/tidy.mjs's
 # (from the config), so no script here reads them.
 project_name=$(config_get name)
 prd_prefix=$(config_get branches.prefixes.prd)
@@ -638,7 +638,7 @@ prd_count() {
 }
 
 # end_pid PID LABEL [SECS] → end a session's process: TERM, then KILL after SECS
-# seconds (default 10). For the end command and rm.sh, which ends its caller's own
+# seconds (default 10). For the end command and commands/rm.sh, which ends its caller's own
 # session; say what it ends first, since ending the caller's session may take
 # the output with it.
 end_pid() {
@@ -714,7 +714,11 @@ migrations_current() {
 # logged in the worktree's served file (served_file) as "<kind> <start> <end>",
 # its kind built (--built), dev (--dev), else the last call's (else dev), so the
 # browser checks can tell a server serve started from any other (RISA-1337).
-# With no serve hook it says so and succeeds (RISA-1394).
+# With no serve hook it says so and succeeds (RISA-1394). A start in a .loops
+# worktree records the server it left listening (serve_record_write), and a
+# --stop stops what that record names after the hook's own stop; with the
+# worktree gone, the hook isn't run and the record alone is stopped
+# (serve_stop_recorded), or it says nothing was recorded; both succeed (RISA-3335).
 serve_stack() {
   local name=${1:-} dir a kind="" start rc=0 f
   has_hook serve || { echo "No dev server: the project config sets no hooks.serve; nothing to serve."; return 0; }
@@ -726,7 +730,16 @@ serve_stack() {
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
   for a in "$@"; do
     case $a in
-      --stop) stack_hook serve "$@"; return ;;
+      --stop)
+        if [[ -n $name && ! -d $dir ]]; then
+          serve_stop_recorded "$name" ||
+            echo "No dev server recorded for $name (no worktree at $dir); nothing to stop."
+          return 0
+        fi
+        stack_hook serve "$@" || rc=$?
+        [[ -z $name ]] || serve_stop_recorded "$name" || true
+        return "$rc"
+        ;;
       --built) kind=built ;;
       --dev) kind=dev ;;
     esac
@@ -742,7 +755,57 @@ serve_stack() {
     # serve calls) counts as unknown, and is replaced on the next stop.
     tail -100 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
   fi
+  ((rc != 0)) || [[ -z $name || ! -d $dir ]] || serve_record_write "$name" "$dir" || true
   return "$rc"
+}
+
+# serve_record NAME → the record of the dev server serve started for the .loops
+# worktree NAME: in .loops/.served/, outside the worktree, so it outlives the
+# worktree's removal (RISA-3335). Lines "<pid>\t<start>", start as ps's lstart.
+serve_record() { echo "$loops/.served/$1"; }
+
+# serve_record_write NAME DIR → after a start, records the pids listening on
+# DIR's web_port (the stack status hook's) with their start times; nothing
+# without a port or a listener.
+serve_record_write() {
+  local port pid lines="" f
+  port=$(web_port "$2") || port=""
+  [[ -n $port ]] || return 0
+  for pid in $(server_pids "$port"); do
+    lines+="$pid"$'\t'"$(ps -p "$pid" -o lstart= 2>/dev/null | xargs)"$'\n'
+  done
+  [[ -n $lines ]] || return 0
+  f=$(serve_record "$1")
+  mkdir -p "${f%/*}" && printf '%s' "$lines" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+# serve_stop_recorded NAME → stops the dev server NAME's record names, each pid
+# only while it runs with its recorded start time (a reused pid is another
+# process; never a pgrep match), TERM then KILL after 5 s, and says what it
+# stopped; a record whose processes are gone is cleared quietly. False when
+# nothing is recorded.
+serve_stop_recorded() {
+  local f pid started live=() left _
+  f=$(serve_record "$1")
+  [[ -f $f ]] || return 1
+  while IFS=$'\t' read -r pid started; do
+    [[ $pid =~ ^[0-9]+$ && -n $started ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) == "$started" ]] && live+=("$pid")
+  done < "$f"
+  if ((${#live[@]})); then
+    kill "${live[@]}" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      left=()
+      for pid in "${live[@]}"; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
+      ((${#left[@]})) || break
+      sleep 0.25
+    done
+    ((${#left[@]} == 0)) || kill -9 "${left[@]}" 2>/dev/null || true
+    echo "Stopped $1's dev server (pid ${live[*]})"
+  fi
+  rm -f "$f"
+  return 0
 }
 
 # served_file DIR → the log of DIR's successful serve calls (serve_stack), in
@@ -978,6 +1041,13 @@ use_node() {
 # (host.mjs): its output and its exit. No other core script runs the three.
 host_cli() { node "$loops_lib_dir/host.mjs" "$@"; }
 
+# gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub
+# error worth trying again: GraphQL's "Something went wrong", an HTTP 5xx, a timeout.
+# landing/pr.sh's create and edit and landing/land.sh's merge retry on it.
+gh_transient() {
+  grep -Eqi 'Something went wrong|HTTP 5[0-9][0-9]|\b5[0-9][0-9] (Internal|Bad Gateway|Service|Gateway)|timed? ?out|timeout' <<<"$1"
+}
+
 # node_is VERSION → true when `node` on PATH is VERSION (24, 24.22 or 24.22.3).
 node_is() {
   local have
@@ -1085,7 +1155,7 @@ load_gate_wait() {
       return 0
     fi
     sleep "$poll"
-    # A caller's step on each poll (new.sh: its slot claim's progress, RISA-2913).
+    # A caller's step on each poll (commands/new.sh: its slot claim's progress, RISA-2913).
     [[ -z ${load_wait_tick-} ]] || $load_wait_tick
   done
   # Never busy: no wait (reading the load itself can cross a second).
@@ -1096,8 +1166,8 @@ load_gate_wait() {
 }
 
 # The disk guard: free space on the volume holding the main checkout, against
-# RISA_MIN_FREE_GB (default 10). new.sh (a stacked worktree), stack.sh up
-# and browser.sh's check build call require_disk; ls.sh prints disk_line.
+# RISA_MIN_FREE_GB (default 10). commands/new.sh (a stacked worktree), commands/stack.sh up
+# and commands/browser.sh's check build call require_disk; commands/ls.sh prints disk_line.
 # RISA_FREE_GB stands in for the reading (tests).
 
 # min_free_gb → the line, in whole GB.

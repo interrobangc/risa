@@ -12,6 +12,8 @@
 //   linkStep(version, dir, env)  the step when the link doesn't run DIR's bin/risa
 //   relink(link, dir, env)  points LINK at DIR's bin/risa when it's missing or an older
 //                         release's: { relinked, line } (line says what it did, or why not)
+//   relinkTo(link, dir, env)  points LINK back at DIR's bin/risa whatever its version (a
+//                         failed upgrade's rollback), only a symlink into the releases folder
 //   pinnedBelow(version, repos, env)  the line naming the repos pinned below VERSION
 //   linkPart(env)         status's flag and pinned line for the newest installed release
 //
@@ -164,13 +166,9 @@ export function relink(link, dir, env = process.env, { before } = {}) {
   const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
   let from = "none";
   if (present(link)) {
-    if (!lstatSync(link).isSymbolicLink())
-      return { relinked: false, line: `left ${name}: it isn't a symlink` };
-    const releases = resolve(dirname(dir));
-    const to = resolve(dirname(link), readlinkSync(link));
+    const left = outsideReleases(link, dir, name);
+    if (left) return left;
     const real = resolved(link);
-    if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
-      return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
     const runs = linkedVersion(link);
     if (real && real === resolved(target))
       return { relinked: false, line: `left ${name}: it runs v${runs ?? want} already` };
@@ -181,6 +179,34 @@ export function relink(link, dir, env = process.env, { before } = {}) {
       };
     from = runs ? `v${runs}` : "a missing release";
   }
+  return writeLink(link, target, name, `${from} → v${want}`, before);
+}
+
+/**
+ * Relink's and relinkTo's guard on a present LINK (NAME in lines): the `left` result when
+ * it isn't a symlink, or links (literally and really) outside DIR's parent, the releases
+ * folder; null when it may move.
+ * @param {string} link @param {string} dir @param {string} name
+ * @returns {{ relinked: false, line: string } | null}
+ */
+function outsideReleases(link, dir, name) {
+  if (!lstatSync(link).isSymbolicLink()) return { relinked: false, line: `left ${name}: it isn't a symlink` };
+  const releases = resolve(dirname(dir));
+  const to = resolve(dirname(link), readlinkSync(link));
+  const real = resolved(link);
+  if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
+    return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
+  return null;
+}
+
+/**
+ * BEFORE's busy hook, then a temp symlink to TARGET beside LINK renamed over it (relink's
+ * and relinkTo's write); MOVE names the move in the `relinked` line.
+ * @param {string} link @param {string} target @param {string} name @param {string} move
+ * @param {(() => string | null) | undefined} before
+ * @returns {{ relinked: boolean, line: string, waits?: string }}
+ */
+function writeLink(link, target, name, move, before) {
   const waits = before?.();
   if (waits) return { relinked: false, line: `waits: ${waits}`, waits };
   const tmp = join(dirname(link), `.${basename(link)}.relink-${process.pid}`);
@@ -193,7 +219,32 @@ export function relink(link, dir, env = process.env, { before } = {}) {
     rmSync(tmp, { force: true });
     return { relinked: false, line: `can't relink ${name}: ${/** @type {Error} */ (e).message}` };
   }
-  return { relinked: true, line: `relinked ${name}: ${from} → v${want}` };
+  return { relinked: true, line: `relinked ${name}: ${move}` };
+}
+
+/**
+ * Point LINK back at DIR's bin/risa whatever its version (RISA-1677: a failed upgrade's
+ * rollback; relink only moves forward). Only a symlink into the releases folder (DIR's
+ * parent) moves, and only to a DIR that has a bin/risa; a missing link, a file, a link
+ * elsewhere (a dev checkout's) is left, `line` saying why. BEFORE and the write are
+ * relink's: a busy machine leaves it, `waits` holding the reason.
+ * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
+ * @param {{ before?: () => string | null }} [opts]
+ * @returns {{ relinked: boolean, line: string, waits?: string }}
+ */
+export function relinkTo(link, dir, env = process.env, { before } = {}) {
+  const name = linkName(link, env);
+  const target = join(dir, "bin", "risa");
+  const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
+  if (!present(link)) return { relinked: false, line: `left ${name}: it isn't there` };
+  const left = outsideReleases(link, dir, name);
+  if (left) return left;
+  const real = resolved(link);
+  if (!present(target)) return { relinked: false, line: `left ${name}: ${target} isn't there` };
+  if (real && real === resolved(target))
+    return { relinked: false, line: `left ${name}: it runs v${want} already` };
+  const runs = linkedVersion(link);
+  return writeLink(link, target, name, `${runs ? `v${runs}` : "a missing release"} → v${want}`, before);
 }
 
 /**
@@ -221,6 +272,28 @@ export function pinnedBelow(version, repos, env = process.env) {
     }
   }
   return below.length ? `pinned below v${bare(version)}: ${below.join(", ")}` : null;
+}
+
+/**
+ * Each of REPOS' project configs, by repo: its loaded config, `{ error }` (the
+ * ConfigError's lines joined) when it doesn't load, or null when the repo has none
+ * (install's steps, install-hooks.ts).
+ * @param {string[]} repos @param {Record<string, string | undefined>} [env]
+ * @returns {Record<string, { config: Record<string, any> } | { error: string } | null>}
+ */
+export function repoConfigs(repos, env = process.env) {
+  /** @type {Record<string, { config: Record<string, any> } | { error: string } | null>} */
+  const out = {};
+  for (const repo of repos) {
+    try {
+      const path = configIn(repo);
+      out[repo] = path ? loadConfig({ path, env }) : null;
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      out[repo] = { error: e.message.replace(/\n/g, "; ") };
+    }
+  }
+  return out;
 }
 
 /** The machine config's repo paths; none when it doesn't load. */

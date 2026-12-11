@@ -28,7 +28,7 @@
 // Each holder carries its
 // age (since its session or subagent started), so the wait line names how long each has held.
 //
-// new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live
+// commands/new.sh waits, before a new slice's worktree, a restart or a --continue start, while the live
 // slices reach the budget, re-counting on each poll; so does `prompt slice --continue` (a subagent
 // re-spawn). Each poll is a claim (--claim, RISA-2779; slice-claims.ts): under a lock in the
 // slot-queue folder it reads the budget and, with a slot free, writes a claim file that holds the
@@ -53,7 +53,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { loadMachineConfig } from "../machine.mjs";
-import { isLive, parseEtime, readRecords } from "../sessions/sessions.mjs";
+import { parseEtime, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { readBranchMerged } from "../sessions/slice-merged.ts";
@@ -425,14 +425,18 @@ export function readSlices(
       return r.merged;
     });
     const sessionsDir = join(loops, ".sessions");
-    const records = readRecords(sessionsDir).map(({ name, record }) => {
-      const started = record?.pid ? procs.get(Number(record.pid)) : undefined;
-      return {
-        name,
-        record,
-        live: Boolean(isLive(record, started === undefined ? null : { startedMs: started }, now)),
-      };
-    });
+    // The one ps table probes every pid (a moved headless session's daemon pid too, RISA-3340).
+    const probe = (pid: number) => {
+      const startedMs = procs.get(Number(pid));
+      return startedMs === undefined
+        ? { state: "gone" as const }
+        : { state: "running" as const, proc: { startedMs } };
+    };
+    const records = readRecords(sessionsDir).map(({ name, record }) => ({
+      name,
+      record,
+      live: recordLive(record, { now, probe }),
+    }));
     const handedOff = slices.filter((name) => {
       const m = /^(.+)-(\d+)$/.exec(name);
       return m !== null && readHandoff(main, m[1], m[2])?.final === true;
@@ -559,7 +563,7 @@ if (isMain(import.meta.url)) {
   if (mode === "--json") console.log(JSON.stringify(s));
   else if (mode === "--say")
     console.log([sayBudget(s), sayStale(s.stale), sayUnread(s.unread)].filter(Boolean).join("\n"));
-  // The plain line new.sh reads: state, count, budget, the stale records, then the live
+  // The plain line commands/new.sh reads: state, count, budget, the stale records, then the live
   // slices by worktree name with their ages (its wait lines name the slices holding the slots). A
   // merge git couldn't read goes to stderr, never into the line.
   else {

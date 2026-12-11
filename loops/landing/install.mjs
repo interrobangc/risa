@@ -3,7 +3,10 @@
 // folder already at that tag's commit is reused, one at any other commit refused. The
 // tag's commit is read first (a source without the tag is refused before cloning), and
 // a fresh clone at any other commit (`--branch` takes a same-named branch over the tag)
-// is removed and refused (RISA-1162).
+// is removed and refused (RISA-1162). The clone goes to a folder of the run's own
+// (`.v<version>.<pid>.tmp` beside it), renamed into place: a second install of the same
+// release at once reuses the first's folder when it is at the tag's commit, and a failure
+// removes only the run's own folder (RISA-1538).
 // Then the release's optional peers (installDeps): Risa has no runtime dependencies,
 // only optional peers (the hub's `postgres` client), which a consumer project's
 // package manager never installs. For each one the folder lacks (no node_modules/<name>
@@ -40,6 +43,9 @@
 // A relink then names each managed tender and coordinator on an older release in each
 // machine repo that runs the link with its work switch on, which that repo's dispatcher
 // cycles on its next tick (RISA-1559; release-cycle.mjs cycleAfterRelink), a line each.
+// Last, on every run without `--no-link` (relinked, link left or waiting), each machine
+// repo's `hooks.install` runs in its main checkout (install-hooks.ts, RISA-1801): a line
+// each, a `warning=` line naming any that failed; the exit code is unchanged.
 // bin/risa routes here before it loads any config or resolves any pin, so it runs in a
 // project whose pinned release is the one missing.
 //
@@ -48,11 +54,11 @@
 //     (or link=left …: <why>; with --no-link, link=ln -sf <folder>/bin/risa ~/.local/bin/risa)
 //     then, relinked, autostart=reinstalled <dir> (or autostart=none, =current <dir>,
 //     =failed …), then release-cycle <kind> (<repo>): … for each session the dispatcher
-//     will cycle
+//     will cycle; then hook=<where> ok|failed (…)|skipped (…) for each install step
 //     exit 75 with link=waits: <why> on a busy machine; 2 with one line on a refusal; 3 when the machine check finds only account
 //     link problems (machine.mjs's ACCOUNT_LINKS_EXIT: the machine's, not the release's)
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -104,7 +110,7 @@ export function tagCommit(output, tag) {
 }
 
 /** Git's own line for a failure: its first `fatal:` line, else its last line. */
-const gitLine = (/** @type {string} */ stderr) => {
+export const gitLine = (/** @type {string} */ stderr) => {
   const lines = stderr
     .split("\n")
     .map((l) => l.trim())
@@ -369,13 +375,13 @@ export async function reinstallAutostart(folder, { env, job = autostartJob, run 
  * The install verb: ARGV are `<version> [--from <url>] [--no-link]`; TOOL is the running tool's
  * folder. HOME, RUN (installDeps' runner), ENV (the link's and the machine config's,
  * HOME in it), BUSY (machineBusy's answer), JOB and STEP (reinstallAutostart's job
- * reader and runner) are injected for tests. Resolves to the exit code: 0, or
+ * reader and runner) and HOOKTIMEOUTMS (each install step's timeout) are injected for tests. Resolves to the exit code: 0, or
  * BUSY_EXIT when a busy machine left the link (a refusal exits on its own).
  * @param {string[]} argv @param {string} tool
  * @param {{ home?: string, run?: DepsRunner, env?: Record<string, string | undefined>,
  *   busy?: (env: Record<string, string | undefined>) => string | null,
  *   job?: (folder: string, env: Record<string, string | undefined>) => Promise<AutostartJob | null> | AutostartJob | null,
- *   step?: StepRunner }} [opts]
+ *   step?: StepRunner, hookTimeoutMs?: number }} [opts]
  * @returns {Promise<number>}
  */
 export async function install(argv, tool, opts = {}) {
@@ -417,7 +423,17 @@ export async function install(argv, tool, opts = {}) {
       );
     verb = "reused";
   } else {
+    // The clone goes to a folder of this run's own, renamed into place (RISA-1538): two
+    // installs of one release at once (two commands of a machine whose pin just moved)
+    // never clone into one folder, and a failure removes only this run's folder, never
+    // the release another run made.
     mkdirSync(dirname(folder), { recursive: true });
+    const tmp = join(dirname(folder), `.${tag}.${process.pid}.tmp`);
+    rmSync(tmp, { recursive: true, force: true });
+    const drop = (/** @type {string} */ line) => {
+      rmSync(tmp, { recursive: true, force: true });
+      refuse(line);
+    };
     const clone = git([
       "clone",
       "-q",
@@ -428,19 +444,26 @@ export async function install(argv, tool, opts = {}) {
       "-c",
       "advice.detachedHead=false",
       source,
-      folder,
+      tmp,
     ]);
-    if (!clone.ok) {
-      rmSync(folder, { recursive: true, force: true });
-      refuse(`risa install: can't clone ${tag} from ${source}: ${gitLine(clone.err)}`);
-    }
+    if (!clone.ok) drop(`risa install: can't clone ${tag} from ${source}: ${gitLine(clone.err)}`);
     // `--branch` takes a branch named like the tag over the tag itself.
-    const at = git(["rev-parse", "HEAD"], folder).out;
-    if (at !== want) {
-      rmSync(folder, { recursive: true, force: true });
-      refuse(
+    const at = git(["rev-parse", "HEAD"], tmp).out;
+    if (at !== want)
+      drop(
         `risa install: the clone of ${tag} from ${source} is at ${at.slice(0, 8) || "no commit"}, not the tag's ${want.slice(0, 8)} (a branch named ${tag}?): nothing installed`,
       );
+    try {
+      renameSync(tmp, folder);
+    } catch (e) {
+      // Another run put the release in place first: reused when it is at the tag's commit.
+      const theirs = existsSync(folder) ? git(["rev-parse", "HEAD"], folder).out : "";
+      if (theirs !== want)
+        drop(
+          `risa install: can't move the clone of ${tag} to ${folder}: ${existsSync(folder) ? `it is there at ${theirs.slice(0, 8) || "no commit"}: move it aside` : /** @type {Error} */ (e).message}`,
+        );
+      rmSync(tmp, { recursive: true, force: true });
+      verb = "reused";
     }
   }
   const env = opts.env ?? { ...process.env, HOME: home };
@@ -469,23 +492,59 @@ export async function install(argv, tool, opts = {}) {
   // holding only the two (install-deps.test.mjs) must still load.
   const { binLink, relink } = await import("./link-check.mjs");
   const link = noLink ? null : binLink(env);
-  const { machineBusy } = await import("./machine-busy.mjs");
-  const busyOff = env.RISA_BUSY_CHECK === "off";
+  const { installBusy } = await import("./machine-busy.mjs");
   const linked = link
     ? relink(link, folder, env, {
-        before: () => (opts.busy ? opts.busy(env) : busyOff ? null : machineBusy({ env })),
+        before: () => (opts.busy ? opts.busy(env) : installBusy(env)),
       })
     : null;
   console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
-  if (linked?.waits) return BUSY_EXIT;
-  if (!linked?.relinked) return 0;
-  // Relinked: the autostart job follows (RISA-1672); then each machine repo's managed
-  // tender and coordinator on an older release is named; its dispatcher cycles it, pause
-  // and usage respected (RISA-1559; release-cycle.mjs).
-  console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
-  const { cycleAfterRelink } = await import("../sessions/release-cycle.mjs");
-  cycleAfterRelink(folder, env, (l) => console.log(l));
-  return 0;
+  if (!linked) return 0;
+  if (linked.relinked) {
+    // Relinked: the autostart job follows (RISA-1672); then each machine repo's managed
+    // tender and coordinator on an older release is named; its dispatcher cycles it, pause
+    // and usage respected (RISA-1559; release-cycle.mjs).
+    console.log(await reinstallAutostart(folder, { env, job: opts.job, run: opts.step }));
+    const { cycleAfterRelink } = await import("../sessions/release-cycle.mjs");
+    cycleAfterRelink(folder, env, (l) => console.log(l));
+  }
+  // Last, whether it relinked, left the link or waits: the install steps (RISA-1801).
+  await runProjectSteps(tag.slice(1), env, opts.hookTimeoutMs);
+  return linked.waits ? BUSY_EXIT : 0;
+}
+
+/**
+ * The install steps (install-hooks.ts) over the machine repos: each repo's
+ * `hooks.install` in its main checkout, with hookEnv's env and RISA_INSTALL_VERSION
+ * VERSION; a line each, then a `warning=` line naming any that failed. Never throws:
+ * a step's failure leaves the install's exit code alone.
+ * @param {string} version @param {Record<string, string | undefined>} env @param {number} [timeoutMs]
+ */
+async function runProjectSteps(version, env, timeoutMs) {
+  const { machineRepos, repoConfigs } = await import("./link-check.mjs");
+  // By URL, not a literal specifier: store/hub-db.mjs loads this module for its peer
+  // repair line, so a project's node_modules copy of Risa reaches it, and Node won't strip
+  // a .ts file's types there; this path runs only from a release folder (`risa install`),
+  // never node_modules, and the node_modules guard (ts-modules.test.mjs) reads literal
+  // specifiers only.
+  const hooksUrl = new URL("./install-hooks.ts", import.meta.url).href;
+  const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
+  const repos = [...new Set(machineRepos(env))];
+  const configs = repoConfigs(repos, env);
+  const { loadMachineConfig } = await import("../machine.mjs");
+  let machine = null;
+  try {
+    machine = loadMachineConfig({ env });
+  } catch (e) {
+    console.log(`warning=machine install steps skipped: ${e instanceof Error ? e.message : e}`);
+  }
+  const lines = runInstallSteps(installSteps({ repos, configs, machine }), {
+    env: hookEnv(env, { RISA_INSTALL_VERSION: version }),
+    ...(timeoutMs ? { timeoutMs } : {}),
+  });
+  for (const l of lines) console.log(l);
+  const warning = failedWarning(lines);
+  if (warning) console.log(warning);
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {

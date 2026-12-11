@@ -119,7 +119,8 @@
 // `from.session` its name, `from.project` the message's `to`), and a caller with no session (a
 // hotfix callerSession can't place) never takes project mail (namelessTest, RISA-2728). A
 // wait by a named session stops once that session has ended (waitedSessionLive: its
-// record gone, ended, replaced or its pid gone; or no record at its start, RISA-2824, unless
+// record gone, ended, replaced or its pid gone, a headless one's pid by the daemon's row too,
+// RISA-3321; or no record at its start, RISA-2824, unless
 // its own headless launch is still in flight: it waits for that record, RISA-3063),
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
@@ -173,16 +174,16 @@ import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
-  isLive,
+  liveState,
+  recordLive,
   isSessionName,
-  processOf,
   processProbe,
   readRecord,
   readRecordStrict,
   readRecords,
 } from "./sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "./sessions/coordinator.mjs";
-import { isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
+import { daemonPid, isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -469,7 +470,7 @@ function addressFacts(main, own, env) {
   const records = readRecords(sessions).map(({ name, record }) => ({
     name,
     record,
-    live: isLive(record, processOf(record.pid ?? 0), now),
+    live: recordLive(record, { now }),
   }));
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
   const ended = (/** @type {string} */ name) => {
@@ -639,9 +640,10 @@ export function send(args) {
 /**
  * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
  * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
- * recipient's home machine (this one for a mailbox; null with none yet) (RISA-2879).
+ * recipient's home machine (this one for a mailbox; null with none yet), and QUEUED, true
+ * when an outbox send waits there for a hub that can't serve (RISA-2879).
  * @param {Parameters<typeof send>[0]} args
- * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null }}
+ * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null, queued: boolean }}
  */
 export function sendResult({
   main,
@@ -704,7 +706,8 @@ export function sendResult({
       ...(inReplyTo ? { inReplyTo } : {}),
     };
     const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    return { line: sendViaHub(message, home, { ...hubOpts, now, env }), route: "outbox", home };
+    const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
+    return { line, route: "outbox", home, queued };
   }
   if (route.kind === "local" && to != null) {
     const dir = addressedBox(route.main, to, project === facts.self, env);
@@ -713,6 +716,7 @@ export function sendResult({
       line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
       route: "mailbox",
       home: facts.machine,
+      queued: false,
     };
   }
   if (route.kind === "local") {
@@ -727,7 +731,12 @@ export function sendResult({
           ? backlogMailbox(route.main)
           : ownMailbox(route.main, env);
     const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return { line: `sent ${m.id} to ${project} (this machine)`, route: "mailbox", home: facts.machine };
+    return {
+      line: `sent ${m.id} to ${project} (this machine)`,
+      route: "mailbox",
+      home: facts.machine,
+      queued: false,
+    };
   }
   const file = storeFileFor(project);
   const now = hubOpts.now ?? Date.now();
@@ -750,6 +759,7 @@ export function sendResult({
     line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
     route: "store",
     home,
+    queued: false,
   };
 }
 
@@ -911,7 +921,8 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
 /**
  * A send with `messages` on the hub: MESSAGE signed by this machine's key (envelope.mjs;
  * the key published first, once), into the outbox (refused past MAX_QUEUED entries there
- * for its project, or a bad text), then the outbox drained.
+ * for its project, or a bad text), then the outbox drained: its LINE, and QUEUED when the
+ * hub couldn't serve and it waits in the outbox.
  * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
  *   text: string, sentAt: string } & Record<string, any>} message
  * @param {string | null} home
@@ -932,16 +943,20 @@ function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
 
 /**
  * Drains the outbox DIR (a sync hub call drains synchronously) and says where a message to
- * TO went: sent, or queued while the hub is down. Any other drain failure throws.
+ * TO went: sent, or QUEUED while the hub is down. Any other drain failure throws.
  * @param {string} to @param {string | null} home
  * @param {{ dir: string } & Record<string, any>} opts
+ * @returns {{ line: string, queued: boolean }}
  */
 function drainLine(to, home, opts) {
   const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain(opts));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
-    ? `sent to ${to} through the inbox store ${where}`
-    : `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`;
+    ? { line: `sent to ${to} through the inbox store ${where}`, queued: false }
+    : {
+        line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
+        queued: true,
+      };
 }
 
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
@@ -1074,7 +1089,7 @@ function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
       session: m.from?.session || "console",
       inReplyTo: linked,
     };
-    return sendViaHub(answer, null, { ...hubOpts, now, env });
+    return sendViaHub(answer, null, { ...hubOpts, now, env }).line;
   }
   const project = m.from?.project;
   if (typeof project !== "string" || !project)
@@ -1292,10 +1307,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   const sessions = join(main, ".loops", ".sessions");
   const now = hubOpts.now ?? Date.now();
   const records = new Map(
-    readRecords(sessions).map(({ name, record }) => [
-      name,
-      { record, live: isLive(record, processOf(record.pid ?? 0), now) },
-    ]),
+    readRecords(sessions).map(({ name, record }) => [name, { record, live: recordLive(record, { now }) }]),
   );
   /** @type {ReturnType<typeof gather> | null} */
   let facts = null;
@@ -1340,7 +1352,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env })}`;
+  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
   const file = storeFileFor(f.self);
   f.store.write(file, (t) => appendQueue(t, message, file), `message: console to ${f.self} for ${signed.to}`);
   return `${queued}: sent to ${f.self} through the inbox store (home: ${home ?? "no home yet"})`;
@@ -1445,8 +1457,7 @@ export function callerSession(main, env, cwd = process.cwd()) {
   const now = Date.now();
   const matches = withDir.filter(({ record }) => {
     if (real(/** @type {string} */ (record.dir)) !== here) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return isLive(record, proc, now);
+    return recordLive(record, { now });
   });
   if (matches.length !== 1 || MAIN_SESSIONS.has(matches[0].name)) return null;
   return matches[0].name;
@@ -1461,8 +1472,9 @@ function tenderLiveIn(dir, now = Date.now()) {
   try {
     const record = readRecord(dir, "tender");
     if (!record) return false;
-    const proc = record.ended || !record.pid ? null : processOf(record.pid, now);
-    return tenderLive({ sessions: [{ name: "tender", kind: record.kind, live: isLive(record, proc, now) }] });
+    return tenderLive({
+      sessions: [{ name: "tender", kind: record.kind, live: recordLive(record, { now }) }],
+    });
   } catch {
     return false;
   }
@@ -1588,14 +1600,22 @@ export function namelessTest(name) {
  * settings carrying ENV's RISA_SESSION_ID, its launchId), the wait goes on, up to
  * PENDING_MS from its start (by NOW), and adopts only the record with that launchId; a launch
  * gone without it, another record, or the deadline passed end it. Only a record missing, ended,
- * replaced or whose pid ps confirms gone ends it. A record that can't be read, or a ps call that fails
+ * replaced or whose pid ps confirms gone ends it, except a headless record's: Claude Code's
+ * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
+ * daemon's row for it (headless.mjs daemonPid) is asked, and a running pid there keeps the
+ * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
+ * once it goes (RISA-3321), all by the shared reader (sessions.mjs liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
  * @param {{ session: string, started?: string | null } | null} who
  * @param {{ read?: typeof readRecordStrict, probe?: typeof processProbe, warn?: (line: string) => void,
- *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number }} [deps]
- * @returns {(() => boolean) | null}
+ *   inFlight?: (sessions: string, name: string, launchId: string) => boolean, now?: () => number,
+ *   daemon?: typeof daemonPid }} [deps]
+ * The check's `who()` is the session it fixed, `{ session, started }`, once its record is read
+ * with a `started` (else null): a wait whose caller had no record at its start keys its shown
+ * stamps on it then, never on any reader's `deliveredAt` (RISA-3185).
+ * @returns {((() => boolean) & { who: () => { session: string, started: string } | null }) | null}
  */
 export function waitedSessionLive(main, env, who, deps = {}) {
   if (!who?.session) return null;
@@ -1605,7 +1625,10 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     warn = (l) => console.error(l),
     inFlight = (s, n, id) => launchInFlight(s, n, id, { warn }),
     now: clock = Date.now,
+    daemon = daemonPid,
   } = deps;
+  /** @type {{ pid: number, startedMs: number } | null} */
+  let moved = null;
   const sessions = sessionsDirOf(main, env);
   const launchId = env.RISA_SESSION_ID || "";
   const said = new Set();
@@ -1657,7 +1680,12 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     return null;
   };
   if (started === undefined) fix(readIt());
-  return () => {
+  /** @type {(() => boolean) & { who: () => { session: string, started: string } | null }} */
+  const check = Object.assign(() => step(), {
+    // The session the wait is for, once its record is fixed with a `started` (RISA-3185).
+    who: () => (typeof started === "string" ? { session: who.session, started } : null),
+  });
+  const step = () => {
     if (none) return false;
     const got = readIt();
     if (!got) return true;
@@ -1667,16 +1695,21 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    const now = Date.now();
-    const p = probe(record.pid, now);
-    if (p.state === "unknown") {
-      note(p.cause);
+    // The shared reader (sessions.mjs liveState, RISA-3329): a headless session the daemon
+    // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
+    const read = moved
+      ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }
+      : record;
+    const s = liveState(read, { now: Date.now(), startless: !moved, probe, daemon });
+    if (s.state === "unknown") {
+      note(s.cause);
       return true;
     }
-    if (p.state === "gone") return false;
-    // With no `started` to match the pid's start against, a running pid is the session's.
-    return started === null || isLive(record, p.proc, now);
+    if (s.state === "dead") return false;
+    moved = s.pid !== record.pid ? { pid: s.pid, startedMs: s.startedMs } : null;
+    return true;
   };
+  return check;
 }
 
 /**
@@ -1697,9 +1730,13 @@ export function waitedSessionLive(main, env, who, deps = {}) {
  *   PICKUP_SEC from the wait's start (the caller ran one just before it)
  * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
  *   never taken, left for their addressee (RISA-2699)
- * @param {(() => boolean) | null} [live] whether the session the wait is for is still live
+ * @param {((() => boolean) & { who?: () => { session: string, started: string } | null }) | null} [live]
+ *   whether the session the wait is for is still live
  *   (waitedSessionLive), checked on each pass: once it isn't, the wait returns "ended", taking
- *   nothing (RISA-2744: waits of sessions ended days ago kept polling, and could take mail)
+ *   nothing (RISA-2744: waits of sessions ended days ago kept polling, and could take mail).
+ *   With WHO null, its `who()` keys the pass once it names the session (RISA-3185: a headless
+ *   session's first wait, begun before its record, took `deliveredAt` by any reader, an earlier
+ *   session of its name or its hook, as its own, and never woke on that mail)
  * @returns {Promise<"taken" | "ended">}
  */
 export async function waitForMessages(
@@ -1755,9 +1792,10 @@ export async function waitForMessages(
       }
       if (live && !live()) return "ended";
       if (own && takeOwn(own)) return "taken";
+      const me = who ?? live?.who?.() ?? null;
       const now = Date.now();
       const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !isShownTo(m, who) && !sentBySelf(m, self)),
+        listMessages(dir, { now }).filter((m) => !isShownTo(m, me) && !sentBySelf(m, self)),
         main,
         env,
         now,
@@ -1765,7 +1803,7 @@ export async function waitForMessages(
       if (waiting.length && (!reads || reads())) {
         // Stamped first: a message another reader took meanwhile is not printed twice.
         // The records as listed: one another reader stamped since is left (RISA-2424).
-        const stamped = markShown(dir, waiting, who);
+        const stamped = markShown(dir, waiting, me);
         if (stamped.length) {
           console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
           return "taken";

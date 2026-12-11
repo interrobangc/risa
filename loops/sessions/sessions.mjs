@@ -2,7 +2,7 @@
 // through session.sh: an orchestrator, planner, backlog, hotfix, recovery or inbox
 // session (pid, kind, topic, started, command, model, remote, dir, auto, managed (the dispatcher started it), rotating,
 // persona (one stepped off its hash, captain.mjs's machinePersona), session (a hotfix's Claude conversation id), by (who started a hotfix: `risa hotfix --by`), ended and exit once it has exited, and bye when it signed off with `risa bye`). A record
-// stays after its session exits and goes with its worktree (rm.sh), so "no
+// stays after its session exits and goes with its worktree (commands/rm.sh), so "no
 // live session" is a pid check.
 //
 // The pure part decides; the CLI gathers the facts (ps) and acts.
@@ -23,6 +23,10 @@
 //     record ended): the one ended or dead record whose dir is its cwd, the
 //     latest started of one kind; a live record of another claude there, or
 //     candidates of two kinds, are refused.
+//   - liveState(record, opts) / recordLive(record, opts): whether a record's
+//     session runs now, by its pid or, for a headless record whose pid is
+//     gone, the daemon's row (RISA-3329): the reader status, `message --to`
+//     and `messages --wait` share.
 //   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
 //     directory is DIR or under it, recorded or not (landing/finish.ts, tidy).
 //
@@ -76,7 +80,7 @@
 // to a `.loops/.sessions` outside the OS temp dir is refused (B-871): a test
 // that forgets to name its own records' folder, and inherits the session's (the
 // real one, which session.sh exports), fails instead of overwriting live records.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   linkSync,
@@ -88,11 +92,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { claudeName as hostClaudeName } from "../host.mjs";
+import { claudeBin, claudeEnv, claudeName as hostClaudeName } from "../host.mjs";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -374,6 +378,173 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
   const p = processProbe(pid, now);
   return p.state === "running" ? p.proc : null;
 }
+
+// Claude Code's daemon (RISA-3329): headless.mjs runs its other commands; the row read
+// lives here so liveState needs no import of headless.mjs (which imports this file).
+
+/**
+ * @typedef {{ pid?: number, id?: string, sessionId?: string, name?: string, kind?: string,
+ *   startedAt?: number, status?: string | null, state?: string, cwd?: string }} AgentRow
+ */
+
+/** @typedef {{ bgId?: string | null, sessionId?: string, name?: string }} Want */
+
+/**
+ * The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure.
+ * @param {unknown} rows
+ * @param {Want} want
+ * @returns {AgentRow | null}
+ */
+export function rowFor(rows, { bgId, sessionId, name }) {
+  if (!Array.isArray(rows)) return null;
+  const bg = /** @type {AgentRow[]} */ (rows).filter(
+    (r) => r && typeof r === "object" && r.kind === "background",
+  );
+  if (bgId) {
+    const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
+    if (byBg) return byBg;
+  }
+  if (sessionId) {
+    const byId = bg.find((r) => r.sessionId === sessionId);
+    if (byId) return byId;
+  }
+  if (name) return bg.find((r) => r.name === name) ?? null;
+  return null;
+}
+
+/**
+ * Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure.
+ * @param {Record<string, any> | null | undefined} record
+ */
+export const isHeadless = (record) => record?.headless === true || record?.headless === "true";
+
+/** Claude Code's default config folder. */
+export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
+
+/** The host layer's choice for a recorded config folder: the default unsets the variable. */
+export const choiceOf = (/** @type {string | undefined} */ dir) =>
+  !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
+
+/**
+ * Where Claude Code's daemon runs RECORD's background session now (RISA-3321): the daemon
+ * restarts its sessions under new pids (a daemon restart resumes each), so a live headless
+ * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
+ * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
+ * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
+ * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default one call
+ * per config folder serves every record read within ROWS_TTL_MS (a status pass reads many).
+ * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
+ * (RISA-3341).
+ * @param {Record<string, any> | null | undefined} record
+ * @param {{ rows?: (env: NodeJS.ProcessEnv, since?: number) => unknown, since?: number }} [deps]
+ * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
+ */
+export function daemonPid(record, { rows = agentsCached, since } = {}) {
+  if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
+  let list;
+  try {
+    list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since);
+  } catch (e) {
+    return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
+  }
+  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
+  return row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0
+    ? { state: "live", pid: /** @type {number} */ (row.pid) }
+    : { state: "gone" };
+}
+
+/** How long one `agents --json` read serves daemonPid's later records of the same config folder. */
+const ROWS_TTL_MS = 2000;
+/** @type {Map<string, { at: number, rows?: unknown, error?: unknown }>} */
+const rowsRead = new Map();
+
+/** agentsStrict, its result (rows or failure) kept ROWS_TTL_MS per config folder; a read made before SINCE is not used. */
+function agentsCached(/** @type {NodeJS.ProcessEnv} */ env, /** @type {number | undefined} */ since) {
+  const key = env.CLAUDE_CONFIG_DIR ?? "";
+  let hit = rowsRead.get(key);
+  if (!hit || Date.now() - hit.at > ROWS_TTL_MS || (since !== undefined && hit.at < since)) {
+    hit = { at: Date.now() };
+    try {
+      hit.rows = agentsStrict(env);
+    } catch (e) {
+      hit.error = e;
+    }
+    rowsRead.set(key, hit);
+  }
+  if (hit.error) throw hit.error;
+  return hit.rows;
+}
+
+/** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
+function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
+  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 15_000,
+  });
+  if (r.error) throw r.error;
+  if (r.status !== 0)
+    throw new Error(
+      `${r.stderr ?? ""}`
+        .split("\n")
+        .find((l) => l.trim())
+        ?.trim() || `exit ${r.status}`,
+    );
+  return JSON.parse(r.stdout);
+}
+
+/**
+ * @typedef {{ state: "live", pid: number, startedMs: number } | { state: "dead" } | { state: "unknown", cause: string }} LiveState
+ */
+
+/**
+ * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
+ * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
+ * is live while its pid runs. A headless record (headless.mjs isHeadless) whose pid is gone
+ * asks Claude Code's daemon (headless.mjs daemonPid): a daemon restart resumes its sessions
+ * under new pids, so a running pid in the daemon's row keeps it live, returned with that
+ * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
+ * read: the daemon's rows are kept a moment (daemonPid), and a session it moved twice within
+ * that time has a kept row naming a pid already gone, so a kept read without a running pid is
+ * read once more past the keep (RISA-3341). A ps or daemon call that fails is `unknown` with
+ * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
+ * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
+ * @param {SessionRecord | null | undefined} record
+ * @param {{ now?: number, startless?: boolean, probe?: (pid: number, now: number) => ProcessState,
+ *   daemon?: (record: any, opts?: { since?: number }) => { state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string } }} [opts]
+ * @returns {LiveState}
+ */
+export function liveState(
+  record,
+  { now = Date.now(), startless = false, probe = processProbe, daemon } = {},
+) {
+  if (!record || record.ended || !record.pid) return { state: "dead" };
+  const p = probe(record.pid, now);
+  if (p.state === "unknown") return p;
+  if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
+    return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
+  if (!isHeadless(record)) return { state: "dead" };
+  const ask = daemon ?? daemonPid;
+  // A read this call makes itself is fresh, so the second one reads again only past a kept read.
+  const since = Date.now();
+  for (const d of [() => ask(record), () => ask(record, { since })]) {
+    const row = d();
+    if (row.state === "unknown") return row;
+    if (row.state === "gone") continue;
+    const q = probe(row.pid, now);
+    if (q.state === "unknown") return q;
+    if (q.state === "running") return { state: "live", pid: row.pid, startedMs: q.proc.startedMs };
+  }
+  return { state: "dead" };
+}
+
+/**
+ * liveState as a yes or no for a reader that shows or counts sessions: `unknown` reads as
+ * live (a failed read is never taken for a dead session).
+ * @param {SessionRecord | null | undefined} record @param {Parameters<typeof liveState>[1]} [opts]
+ */
+export const recordLive = (record, opts) => liveState(record, opts).state !== "dead";
 
 /** The highest pid the platform gives (macOS's PID_MAX, Linux's PID_MAX_LIMIT); else none. */
 export const platformMaxPid = (platform = process.platform) =>
@@ -761,9 +932,14 @@ if (isMain(import.meta.url)) {
   };
   try {
     const dir = defaultDir();
+    // The record with the pid and start liveState found: a headless session the daemon moved
+    // runs under its row's pid, never the record's stale one (rotate kills what this prints).
     const liveRecord = (/** @type {string} */ name) => {
       const r = readRecord(dir, name);
-      return r && isLive(r, processOf(r.pid ?? 0)) ? r : null;
+      const s = liveState(r);
+      return r && s.state === "live"
+        ? { ...r, pid: s.pid, started: new Date(s.startedMs).toISOString() }
+        : null;
     };
     const ancestor = (/** @type {number} */ from) => ancestorClaude(from, processTable(), claudeName());
     switch (cmd) {
@@ -793,7 +969,7 @@ if (isMain(import.meta.url)) {
         const rows = readRecords(dir).map(({ name, record }) => ({
           name,
           ...record,
-          live: isLive(record, processOf(record.pid ?? 0)),
+          live: recordLive(record),
         }));
         if (args.includes("--json")) console.log(JSON.stringify(rows));
         else

@@ -19,7 +19,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `cli.ts`; Node < 24: exit 1; `--no-pin`: no pin. `cli.ts`: `pass` execs, `ts` to `commands.ts` (`arms*.ts`, `sessions/*-arm*.ts`; `arms-checkout.ts` runs lib.sh; `test-support/arms-record.ts` pins). Dispatcher calls: `frontDoor`; login job: `bin/risa --no-pin watchdog`. `--help`/`-h` before `--`: help, exit 0, no config.
+`loops/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `cli.ts`; Node < 24: exit 1; `--no-pin`: no pin. `cli.ts`: `pass` execs, `ts` to `commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`; `commands/arms-checkout.ts` runs lib.sh; `test-support/arms-record.ts` pins). Dispatcher calls: `frontDoor`; login job: `bin/risa --no-pin watchdog`. `--help`/`-h` before `--`: help, exit 0, no config.
 
 ## The load gate
 
@@ -27,7 +27,7 @@ Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting �
 
 ## Recorded sessions
 
-Session scripts: `loops/sessions/` (`bin`: `loops/`); another release's: `releaseScript`; `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
+Session scripts: `loops/sessions/` (`bin`: `loops/`), commands: `loops/commands/`; another release's: `releaseScript`, `releaseCommand` (flat fallback for older pins); `prompt.sh`: `scriptLoops`. A `session.sh` session: `.loops/.sessions/<name>.json` (pid); `.pending` starting. Mail (`message <p> --to <name>`; plain to another project; a wake SendMessage first): `.messages-to/<name>/` (else `.messages/`), once a session; hub: signed, verified, read, drop notice; `--reply`, `--sent`. `{{prd}} bye` ends it or lists open work.
 
 **Starts:** a tab runs a launcher (`.launch` → `.ran`); live 60 s in 3 min, 1 retry, else failed.
 
@@ -40,6 +40,6 @@ Session scripts: `loops/sessions/` (`bin`: `loops/`); another release's: `releas
 ## Worktrees and leases
 
 - **`{{prd}} tidy`** `--yes` drops idle clean releases bar newest 8, landed bare `slice/`s, 7-day `.loops/` files; archives done rows; unread kept
-- `rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
+- `commands/rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home backlog; `rm` ends both.
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).

@@ -65,11 +65,11 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   format_cmd=$(side_get commands.format)
   side_line=$'\n'"- **This slice is in $repo, a subproject:** run every Risa command there as \`$prd_cmd\`, this topic's own Risa (plain \`risa\` runs the subproject's pinned release)."
 fi
-# A re-spawned agent (--continue) takes a slice slot as new.sh's starts do (RISA-2912): it
+# A re-spawned agent (--continue) takes a slice slot as commands/new.sh's starts do (RISA-2912): it
 # claims one on the slice's worktree (a side slice's in the side, counted against the side's
 # main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
 # RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
-# The queue folder is new.sh's. A missing budget module or a reading that fails stops it.
+# The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
 if [[ -n $continuing ]]; then
   budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
   if [[ ! -f $budget_cli ]]; then
@@ -122,22 +122,25 @@ else
   read_line="Then read ${prd_read}slice $n in $plans_dir/$topic-plan.md${no_prd:-}, then the docs its Reads field names."
 fi
 # How a commit subject ends: the slice's backlog ids from its Build label, else the
-# topic's one open item (the main checkout's backlog, a side's slice included), or,
-# naming none, to ask the orchestrator; never an id the slice's text only mentions
-# (slice-brief.ts --commit, RISA-2002, RISA-2644).
+# topic's open item whose notes name the slice, else its one open item (the main
+# checkout's backlog, a side's slice included), else the open items to choose from
+# by the Build; never an id the slice's text only mentions (slice-brief.ts --commit,
+# RISA-2002, RISA-2644, RISA-3256).
 # Either step failing still writes the brief, without items, but says why on
-# stderr (RISA-2776).
+# stderr (RISA-2776) and in the brief (RISA-3256).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
-if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topic_items_err"); then
+topic_arg=(--topic-items)
+if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 2>"$topic_items_err"); then
   # Node's error line, not its stack; else the whole stderr on one line; else the exit.
   cause=$(grep -m1 -E '^[A-Za-z]*Error:' "$topic_items_err" || true)
   [[ -n $cause ]] || cause=$(tr '\n' ' ' <"$topic_items_err" | sed 's/  */ /g; s/^ //; s/ $//')
   echo "slice: couldn't read $topic's backlog items: ${cause:-backlog list failed}" >&2
-  topic_items=""
+  topic_items=${cause:-backlog list failed}
+  topic_arg=(--topic-items-error)
 fi
 rm -f "$topic_items_err"
-commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
-# Once the worktree exists, what it really has wins (new.sh decides).
+commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+# Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
 fi

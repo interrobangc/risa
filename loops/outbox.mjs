@@ -20,8 +20,9 @@
 // nothing. The sync goes through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
-// It returns { sent: true }, or { sent: false, down: true } when the hub can't serve (a
-// promise of it when the hub call returns one).
+// It returns { sent: true } (with `hub: "back"` when this drain found the hub back after
+// down), or { sent: false, down: true } when the hub can't serve (a promise of it when the
+// hub call returns one).
 //
 // The id is the one loops/messages.mjs newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
@@ -242,7 +243,7 @@ export function drain({
       kind: "messages",
     },
   );
-  const done = (/** @type {{ down: boolean, result?: any }} */ r) => {
+  const done = (/** @type {{ down: boolean, result?: any, change?: string }} */ r) => {
     expire(new Set(r.down ? [] : (r.result?.held ?? [])), !r.down);
     if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
     const taken = new Set(r.result?.taken ?? []);
@@ -252,9 +253,9 @@ export function drain({
       if (accepted.has(e.id) && !taken.has(e.id) && !e.syncedAt)
         put({ ...e, syncedAt: new Date(now).toISOString() }, { dir: box });
     for (const id of taken) remove(box, id);
-    return /** @type {DrainResult} */ ({ sent: true });
+    return /** @type {DrainResult} */ (r.change === "back" ? { sent: true, hub: "back" } : { sent: true });
   };
   return typeof (/** @type {any} */ (r)?.then) === "function" ? Promise.resolve(r).then(done) : done(r);
 }
 
-/** @typedef {{ sent: true } | { sent: false, down: true }} DrainResult */
+/** @typedef {{ sent: true, hub?: "back" } | { sent: false, down: true }} DrainResult */

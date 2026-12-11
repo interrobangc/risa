@@ -46,14 +46,14 @@ import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
 import { claudeName } from "../host.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
-import { topicFolder } from "../topic-folder.mjs";
+import { topicFolder } from "../commands/topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
-import { releaseScript } from "../sessions/release-script.ts";
+import { releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
@@ -253,6 +253,9 @@ export function tick(
     // The standing memory brought up to this tick's facts (RISA-1569): parked, kept or forgotten.
     if (JSON.stringify(g.standing) !== JSON.stringify(g.state.standing ?? {}))
       updateState(p.state, (s) => void (s.standing = g.standing));
+    // So are the self-ended orchestrators' snapshots (RISA-3188).
+    if (JSON.stringify(g.selfEnds) !== JSON.stringify(g.state.selfEnds ?? {}))
+      updateState(p.state, (s) => void (s.selfEnds = g.selfEnds));
     // The coordinator's messages (RISA-2257): a key whose cause passed goes, and a start it
     // ordered that is parked on another topic's hot files is told to its mailbox once.
     const told = coordinatorTells(g.state.coordinatorTold, facts);
@@ -991,7 +994,7 @@ export function tick(
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
       const current = readRecord(p.sessions, d.kind);
-      if (current && isLive(current, processOf(current.pid ?? 0))) {
+      if (current && recordLive(current)) {
         out(`  ${d.kind}: came up meanwhile, nothing opened`);
         continue;
       }
@@ -1154,9 +1157,9 @@ export function tick(
         out(`  ${session}: ${tabWait}; nothing started`);
         break;
       }
-      // Undoes this tick's worktree (rm.sh takes its record too), leaving the
+      // Undoes this tick's worktree (commands/rm.sh takes its record too), leaving the
       // registry row alone (--no-registry: a fresh prd/ branch counts as merged,
-      // so rm.sh could mark the topic done or clear a standing row's hot files).
+      // so commands/rm.sh could mark the topic done or clear a standing row's hot files).
       // A placed start that never ran gives its claim back (placeStep's claim).
       const unplace = () => {
         if (placed !== topic || !claimsTarget || !fleet?.dropIn) return "";
@@ -1168,20 +1171,24 @@ export function tick(
         }
       };
       const undo = (force: boolean) => {
-        const gone = run("bash", [join(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
-          cwd: p.main,
-        });
+        const gone = run(
+          "bash",
+          [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])],
+          {
+            cwd: p.main,
+          },
+        );
         return gone.ok ? `; ${name} removed` : `; removing ${name} ${result(gone)}`;
       };
       if (there.state === "stray") out(`  ${session}: ${there.clear()}`);
       // Decided before spendGo (below) takes the go, so a spent go still names the coordinator.
       const ordered = kind === "prd" && coordinatorOrdered(facts, topic);
       if (fresh) {
-        const made = run("bash", [join(bin, "new.sh"), kind, topic], {
+        const made = run("bash", [releaseCommand(bin, "new.sh"), kind, topic], {
           cwd: p.main,
           timeout: SETUP_TIMEOUT_MS,
         });
-        // A new.sh that failed after making the worktree: it goes (forced: it
+        // A commands/new.sh that failed after making the worktree: it goes (forced: it
         // holds nothing but this tick's half setup), so no worktree without a
         // managed record holds a slot as one opened by hand; a later tick retries.
         const partial = !made.ok && existsSync(dir) ? undo(true) : "";
@@ -1421,7 +1428,7 @@ export function tick(
     default:
       tabs.finish(out);
       if (!keptActed && tidyDue(readState(p.state), now, { action: choice.action, paused: facts.paused })) {
-        const r = run("node", [join(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
+        const r = run("node", [releaseCommand(bin, "tidy-cli.mjs"), "--yes"], { cwd: p.main });
         updateState(p.state, (s) => void (s.lastTidy = now));
         out(`tidy --yes: ${result(r)}`);
         for (const l of lines) say(l);

@@ -54,7 +54,7 @@ import { inboxStore, storeNameOf, toolCmd } from "./config.mjs";
 import { homeOf } from "./home.mjs";
 import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
-import { isLive, processOf, processTable, readRecords } from "./sessions/sessions.mjs";
+import { liveState, processTable, readRecords } from "./sessions/sessions.mjs";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = dirname(fileURLToPath(import.meta.url));
@@ -162,14 +162,13 @@ function waitOf(/** @type {string} */ args) {
   return word("--watch").test(rest) ? { script, loops, what: "tend --watch", ask: null } : null;
 }
 
-/** The pids of the live sessions recorded for DIR's checkout (factsPaths' sessions folder). */
+/** The pids of the live sessions recorded for DIR's checkout (factsPaths' sessions folder); a headless session the daemon moved gives its new pid (RISA-3355). */
 function liveSessionPids(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env) {
   const now = Date.now();
   try {
     return readRecords(factsPaths(dir, env).sessionsDir)
-      .map(({ record }) => record)
-      .filter((r) => isLive(r, r.ended || !r.pid ? null : processOf(r.pid, now), now))
-      .map((r) => /** @type {number} */ (r.pid));
+      .map(({ record }) => liveState(record, { now }))
+      .flatMap((s) => (s.state === "live" ? [s.pid] : []));
   } catch {
     return [];
   }

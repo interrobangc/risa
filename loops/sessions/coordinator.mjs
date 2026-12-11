@@ -32,7 +32,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
 import { storeNameOf } from "../peers.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { readRecords, recordLive } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
 
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
@@ -92,7 +92,7 @@ function sessionsIn(/** @type {string} */ dir) {
     return readRecords(dir).map(({ name, record }) => ({
       name,
       kind: record.kind,
-      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+      live: recordLive(record, { now }),
     }));
   } catch {
     return []; // an unreadable sessions folder: none live

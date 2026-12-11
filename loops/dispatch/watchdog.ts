@@ -4,7 +4,7 @@
 // install`) run it at login and every five minutes from the main checkout.
 //
 //   node watchdog.ts [--main DIR]             decide; on `recover`, run
-//                                             recover.sh --unattended, then
+//                                             commands/recover.sh --unattended, then
 //                                             record the attempt
 //   node watchdog.ts --dry-run [--json]       only the decision and its reason
 //
@@ -51,7 +51,7 @@
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
 // lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain-core.mjs),
 // RISA_BOOT_TIME (tests: the last boot, epoch seconds), RISA_CLOCK_FILE
-// (tests: the current epoch second), RISA_RECOVER_BIN (tests: recover.sh),
+// (tests: the current epoch second), RISA_RECOVER_BIN (tests: commands/recover.sh),
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
@@ -374,8 +374,8 @@ export async function tellUsageNotices(
 export async function collect(main: string, env: NodeJS.ProcessEnv = process.env): Promise<WatchdogFacts> {
   const now = nowOf(env);
   const p = pathsOf(main, env);
-  const { collectFacts } = await import("../inventory-facts.mjs");
-  const { readRecords, isLive, processOf } = await import("../sessions/sessions.mjs");
+  const { collectFacts } = await import("../commands/inventory-facts.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);
@@ -399,7 +399,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
       managed: record.managed === true,
       started: record.started,
       ended: record.ended,
-      live: !record.ended && isLive(record, processOf(record.pid ?? 0, Date.now()), Date.now()),
+      live: recordLive(record),
     })),
     usage: limitedOf(readDrain(p.usage, { now, env })),
     state: readObject(p.state) ?? {},
@@ -508,7 +508,7 @@ async function main() {
     }
   }
   if (d.action === "recover" && code === null) {
-    const recover = env.RISA_RECOVER_BIN || join(here, "..", "recover.sh");
+    const recover = env.RISA_RECOVER_BIN || join(here, "..", "commands/recover.sh");
     const r = spawnSync(recover, ["--unattended"], {
       cwd: mainDir,
       stdio: ["ignore", "inherit", "inherit"],
