@@ -39,7 +39,7 @@ export function endings(topic: string, ex: string = "<exception>") {
 
 const clip = (s: string) => (s.length > WIDTH ? `${s.slice(0, WIDTH - 1)}…` : s);
 const short = (sha: any) => (sha ? String(sha).slice(0, 7) : "—");
-const text = (v: any) =>
+const text = (v: any): string =>
   v == null ? "" : typeof v === "string" ? v : Array.isArray(v) ? v.map(text).join("; ") : JSON.stringify(v);
 
 /** Whether job or agent ID reads live in FACTS (an id not there is live, as nextSteps reads it). */

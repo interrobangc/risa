@@ -171,9 +171,9 @@ export function listMarkers(opts: DirOpts = {}) {
   const dir = landerDir(opts);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
+    .filter((f: string) => f.endsWith(".json"))
     .sort()
-    .map((f) => readMarker(f.slice(0, -".json".length), opts))
+    .map((f: string) => readMarker(f.slice(0, -".json".length), opts))
     .filter(Boolean);
 }
 
