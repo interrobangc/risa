@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolCmd } from "./config.mjs";
 import { gitInit } from "./test-support/git-init.mjs";
-import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
+import { decide, hasAction, nextState, sessionLive, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./commands/workers.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
@@ -229,6 +229,46 @@ describe("a message waiting for a handed-off headless slice (RISA-3078)", () => 
       const marks = { 2: [{ mark: "restarted", at: at(5) }] };
       expect(run(idle(ended), { ...raised, marks }).workers[0].action).toBe("none");
     }
+  });
+});
+
+describe("a headless session gone from the daemon, a child of it still running (RISA-3453)", () => {
+  const record = { ...headlessRecord().record, bgId: "b1", started: at(90) };
+  // Its pid still runs: a husk kept by the `messages --wait` it left.
+  const pidRuns = () => true;
+  const daemon = (state) => () => (state === "live" ? { state, pid: 42 } : { state });
+  const child = {
+    pid: 77,
+    cwd: tree.dir,
+    command: "node /x/v0.20.3/loops/message.mjs messages --wait --main /m",
+    ageSeconds: 600,
+  };
+  const read = (state) => {
+    const live = sessionLive(record, { now: NOW, daemon: daemon(state), live: pidRuns });
+    const f = factsOf({
+      worktrees: [tree],
+      heartbeats: live ? [sessionBeat(30)] : [],
+      leases: [],
+      processes: [child],
+      records: [{ name: "slice-T-2", record, live }],
+      now: NOW,
+    });
+    // Handed off, a fix request unread in its mailbox.
+    return run(workers(f, { 2: final(30) }, { 2: at(15) }), { handoffsRaised: { 2: at(30) } }).workers[0];
+  };
+
+  it("no daemon row: stopped with its restart line, not ok running the child", () => {
+    const w = read("gone");
+    expect(w).toMatchObject({ state: "stopped", action: "restart" });
+    expect(w.reason).toContain(`${toolCmd.prd} slice T 2 --restart`);
+  });
+
+  it("its daemon row there: ok running the child, as before", () => {
+    expect(read("live")).toMatchObject({ state: "ok", action: "none" });
+  });
+
+  it("a failed daemon read goes by its pid", () => {
+    expect(read("unknown")).toMatchObject({ state: "ok" });
   });
 });
 
