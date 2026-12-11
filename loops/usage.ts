@@ -155,6 +155,9 @@ export function usage(n: Names): string {
     release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
                               by backlog by default): only a safe release is a project's pin-bump target
     release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
+    pin <version>             in a project: risaVersion to <version>, and, where pin.package names a dependency,
+                              its github: spec to the tag's commit, then pnpm install; a lockfile changed beyond
+                              that package's own entries refuses and puts the three files back (exit 2)
     finish <topic> [--dry-run] [--json]   a landed topic whose orchestrator stopped short: ends its idle
                               recorded sessions, then rm <topic> (never --force), and files one report;
                               a code tail, dirty or busy worktree is kept and reported instead
