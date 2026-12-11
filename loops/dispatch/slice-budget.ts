@@ -311,7 +311,10 @@ function branchOf(dir: string) {
     const gitdir = isAbsolute(m[1].trim()) ? m[1].trim() : resolve(dir, m[1].trim());
     const head = /^ref:\s*refs\/heads\/(.+)$/m.exec(readFileSync(join(gitdir, "HEAD"), "utf8"));
     return head ? head[1].trim() : null;
-  } catch {
+  } catch (e) {
+    // fallback: no .git file (not a worktree) is no branch
+    if (!["ENOENT", "EISDIR", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? ""))
+      console.error(`slice-budget: reading ${dir}'s branch failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -322,7 +325,10 @@ export function sliceWorktrees(loops: string) {
   let entries;
   try {
     entries = readdirSync(loops, { withFileTypes: true });
-  } catch {
+  } catch (e) {
+    // fallback: no .loops folder, no slice worktrees
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`slice-budget: listing ${loops} failed: ${(e as Error).message}`);
     return out;
   }
   for (const d of entries) {
@@ -366,8 +372,9 @@ export function reposOf(main: string | null, env = process.env) {
   let repos: string[] = [];
   try {
     repos = (loadMachineConfig({ env })?.repos ?? []).map((r) => r.path);
-  } catch {
-    /* a broken machine config: this repo alone */
+  } catch (e) {
+    // this repo alone
+    console.error(`slice-budget: loading the machine config failed: ${(e as Error).message}`);
   }
   return [...new Set([...(main ? [main] : []), ...repos].map(real))].filter((p) => existsSync(p));
 }
@@ -469,8 +476,9 @@ export function readSliceBudget(main: string | null, env = process.env, now = Da
   try {
     ({ live: slices, stale, holders, unread, starts } = readSlices(reposOf(main, env), { now, env }));
     count = slices.length;
-  } catch {
-    /* unread: never full */
+  } catch (e) {
+    // unread: never full
+    console.error(`slice-budget: counting the live slices failed: ${(e as Error).message}`);
   }
   const held = holders.map(
     (h) => `${basename(h.path)}${h.since === null ? "" : `(${sayAge(now - h.since)})`}`,
@@ -525,7 +533,10 @@ if (isMain(import.meta.url)) {
           stdio: ["ignore", "pipe", "ignore"],
         }).trim(),
       );
-    } catch {
+    } catch (e) {
+      // fallback: git exits 128 outside a repo
+      if ((e as { status?: number }).status !== 128)
+        console.error(`slice-budget: finding the main checkout failed: ${(e as Error).message}`);
       main = null;
     }
   }
