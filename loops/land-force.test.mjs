@@ -104,18 +104,8 @@ describe("landing/land.sh's --force and --no-review", () => {
     expect(byUser.stdout).toContain("on the user's word");
   });
 
-  it.each([
-    ["an older tip", () => ({ tip: "0".repeat(40) }), "judged 0000000"],
-    ["another topic", () => ({ topic: "other" }), "is for other"],
-    ["another action", () => ({ action: "no-review" }), 'judged "no-review"'],
-    ["an old record", () => ({ now: Date.now() - 2 * 3600_000 }), "minutes old"],
-    ["a no", () => ({ verdict: "no", why: "a real bug" }), "the skeptic said no: a real bug"],
-  ])("--force is refused on %s", (_name, over, reason) => {
-    const r = seam(["--force", "--skeptic", record(over())]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(reason);
-  });
-
+  // A go's tip, topic, action and age: skeptics.test.mjs's checker cases; land's passing
+  // of them, the go above and --no-review's refusal of another action's go below.
   it("a no beside a go still refuses", () => {
     const go = record();
     const no = record({ verdict: "no", why: "a real bug" });
@@ -183,14 +173,8 @@ describe("landing/land.sh's --force and --no-review", () => {
         expect(seam(["--no-review"], {}, outOfCredits).stderr).toContain("found blockers");
       });
 
-      it("lands on a code go for the tip, noted in the report", () => {
-        code("go");
-        const r = seam(["--no-review"], {}, outOfCredits);
-        expect(r.status, r.stdout + r.stderr).toBe(0);
-        expect(r.stdout).toContain(
-          "- `--no-review`: Codex is out of credits; code review: go on " + tip.slice(0, 7),
-        );
-      });
+      // A code go for the tip lands, noted in the report: land-gate.test.mjs's
+      // "--no-review lands on a code go when Codex is out of credits".
 
       // A hotfix's review is recorded in its worktree, under hotfix-<name> (commands/here.ts topicOf).
       it("a hotfix lands on a code go recorded under its worktree's topic", () => {

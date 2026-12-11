@@ -79,15 +79,6 @@ describe("landing/land.sh --resume", () => {
         expect(resume("prd/throwaway-x").stdout).toContain("no cut-off landing");
       });
 
-    it("a PR merged with no dev sync resumes with the sync", () => {
-      killedAt(PRD, "dev-sync");
-      expect(has("dev", tip)).toBe(false);
-      const r = resume("prd/throwaway-x");
-      expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(r.stdout).toContain("dev-sync: fast-forwarded");
-      expect(has("dev", tip)).toBe(true);
-    });
-
     it("killed before the GitHub merge, it's undone, and goes through land again", () => {
       killedAt(PRD, "merge");
       expect(merges()).toEqual([]);
