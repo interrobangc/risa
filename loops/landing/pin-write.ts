@@ -138,11 +138,28 @@ export function lockfileBeyondRisa(before: string, after: string, name: string):
   return [...missing(a, ownA, inB, "-"), ...missing(b, ownB, inA, "+")];
 }
 
-/** The commit tag `v<version>` names on ORIGIN: its `^{}` line, else its own (a lightweight tag); null for none. */
-function tagCommit(run: PinRun, cwd: string, origin: string, version: string): string | null {
+/** Git's own line for a failure: its first `fatal:` line, else its last line (install.mjs's gitLine). */
+const gitLine = (stderr: string) => {
+  const lines = stderr
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => l.startsWith("fatal:")) ?? lines.at(-1) ?? "git failed";
+};
+
+/**
+ * The commit tag `v<version>` names on ORIGIN: its `^{}` line, else its own (a lightweight
+ * tag); null for none; `{ error }` with git's line when ls-remote itself fails.
+ */
+function tagCommit(
+  run: PinRun,
+  cwd: string,
+  origin: string,
+  version: string,
+): string | null | { error: string } {
   const tag = `refs/tags/v${version}`;
   const r = run("git", ["ls-remote", origin, tag, `${tag}^{}`], { cwd });
-  if (r.status !== 0) return null;
+  if (r.status !== 0) return { error: gitLine(r.stderr) };
   const refs = new Map<string, string>();
   for (const line of r.stdout.split("\n")) {
     const [sha, ref] = line.trim().split(/\s+/);
@@ -232,6 +249,7 @@ export function pinWrite({
   }
 
   const sha = tagCommit(run, cwd, origin, v);
+  if (sha && typeof sha === "object") return refuse(`can't read ${origin}'s tags: ${sha.error}`);
   if (!sha) return refuse(`no tag v${v} on ${origin}`);
 
   if (typeof pkgName !== "string" || pkgText === null || spec === undefined) {
