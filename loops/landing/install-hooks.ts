@@ -121,9 +121,10 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
 /**
  * The default spawn: CMD ARGS run under the supervisor, in their own process group,
  * the whole group stopped past TIMEOUT (SIGTERM, then SIGKILL after GRACEMS). The
- * step's output goes to stderr, stdout keeps install's lines.
+ * step's output goes to stderr, stdout keeps install's lines. Upgrade's postUpgrade runs
+ * under it too (upgrade.ts).
  */
-const defaultSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = STEP_GRACE_MS }) => {
+export const stepSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = STEP_GRACE_MS }) => {
   const r = spawnSync(
     process.execPath,
     ["-e", STEP_SUPERVISOR, String(timeout), String(graceMs), cmd, ...args],
@@ -158,7 +159,7 @@ export function runInstallSteps(
     env,
     timeoutMs = STEP_TIMEOUT_MS,
     graceMs = STEP_GRACE_MS,
-    spawn = defaultSpawn,
+    spawn = stepSpawn,
   }: { env: Env; timeoutMs?: number; graceMs?: number; spawn?: StepSpawn },
 ): string[] {
   const lines: string[] = [];

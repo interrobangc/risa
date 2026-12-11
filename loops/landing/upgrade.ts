@@ -4,7 +4,8 @@
 // exit 75, a busy machine whose link waits, goes on: the release is installed), `worktree`
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
 // `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
-// worktree, hookEnv's env plus RISA_UPGRADE_VERSION; none set passes), `commit`
+// worktree, hookEnv's env plus RISA_UPGRADE_VERSION, run as an install step runs: `bash -c` under
+// runInstallSteps' 10-minute group-kill supervisor (RISA-3368); none set passes), `commit`
 // (`build(tooling): pin Risa to v<x>`), `land` (`risa land <branch> --local -m <subject>` from
 // the main checkout, never --force) and `message` (one `risa message <peer> …` per peer; a
 // failed send is a `warning=` line, never a failure).
@@ -13,8 +14,8 @@
 //                            and the step's output (exit 1); a refusal at `clean` or `worktree`
 //                            (nothing done, nothing removed) exits 2
 //
-// Every command goes through the injected `run` (git, risa, the hook), so no test reaches a
-// network or a real project.
+// Every command goes through the injected `run` (git, risa) or `hookSpawn` (the hook), so no
+// test reaches a network or a real project.
 //
 // Rollback (RISA-1677): the landing is the commit point. A failure before it (and a refusal
 // at `worktree`) undoes what rollbackPlan lists: the worktree and branch this run made
@@ -31,7 +32,7 @@ import { join } from "node:path";
 import { checkoutRoot, configIn, isVersion, loadConfig } from "../config.mjs";
 import { peersOf } from "../peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { hookEnv } from "./install-hooks.ts";
+import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";
 import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
 import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
 import { installBusy } from "./machine-busy.mjs";
@@ -101,7 +102,8 @@ const bare = (v: string) =>
 /**
  * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
  * the exit code. OUT prints a line. BUSY (install's installBusy), SLEEP
- * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink.
+ * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink. HOOKSPAWN
+ * (install-hooks' stepSpawn) runs the postUpgrade hook.
  */
 export async function upgrade({
   cwd,
@@ -114,6 +116,7 @@ export async function upgrade({
   busy = installBusy,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   autostart = (folder, e) => reinstallAutostart(folder, { env: e }),
+  hookSpawn = stepSpawn,
 }: {
   cwd: string;
   version: string;
@@ -126,6 +129,7 @@ export async function upgrade({
   busy?: (env: Env) => string | null;
   sleep?: (ms: number) => Promise<unknown>;
   autostart?: (folder: string, env: Env) => Promise<string>;
+  hookSpawn?: StepSpawn;
 }): Promise<number> {
   const v = bare(version);
   if (!isVersion(v)) {
@@ -256,11 +260,17 @@ export async function upgrade({
     } else if (step === "postUpgrade") {
       const command = config.hooks?.postUpgrade;
       if (typeof command !== "string" || !command.trim()) continue;
-      const r = run("sh", ["-c", command], {
-        cwd: folder,
+      // The hook's output streams to stderr; its one line says how it ended (`failed (timeout)` past 10 minutes).
+      const [line = ""] = runInstallSteps([{ where: step, cwd: folder, command }], {
         env: hookEnv(env, { RISA_UPGRADE_VERSION: v }),
+        spawn: hookSpawn,
       });
-      if (!r.ok) return fail(step, r.out);
+      if (line.endsWith("(timeout)"))
+        return fail(
+          step,
+          `${line}\nthe hook timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`,
+        );
+      if (line !== `hook=${step} ok`) return fail(step, line);
     } else if (step === "commit") {
       const add = git(["add", "-A"], folder);
       if (!add.ok) return fail(step, add.out);
