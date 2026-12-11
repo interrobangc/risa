@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
-import { MAX_TEXT, listMessages } from "../loops/messages.mjs";
+import { MAX_TEXT } from "../loops/messages.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
@@ -75,6 +75,9 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+    // A send's outbox and machine key are the test's, never ~/.risa.
+    HOME: join(root, "home"),
+    RISA_MACHINE_KEY: join(root, "shed-mac.key"),
     ...hubInProcEnv(),
     ...over,
   };
@@ -85,6 +88,14 @@ function backlog(/** @type {string[]} */ args, /** @type {Record<string, string>
   const r = runGroup("node", [BACKLOG, ...args], { cwd: side.dir, encoding: "utf8", env: envOf(env) });
   return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
 }
+
+/** The messages to sample on the hub its pickup hasn't taken: every send goes through the hub. */
+const told = () =>
+  hubCall(
+    "messages.untaken",
+    { project: "sample" },
+    { env: { ...process.env, RISA_HUB_URL: `pglite:${join(root, "hub")}` } },
+  ).records;
 
 /** The store as another machine's clone sees it (an older release's writes come from here). */
 const elsewhere = () => storeFor(side.remote, { env: { RISA_INBOX_STORE: join(side.base, "other-clones") } });
@@ -140,6 +151,8 @@ beforeEach(() => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
   mkdirSync(base);
   rmSync(join(root, "hub"), { recursive: true, force: true });
+  // A fresh outbox: it keeps a synced entry until taken, and would sync it to the fresh hub.
+  rmSync(join(root, "home"), { recursive: true, force: true });
   cpSync(template, join(root, "hub"), { recursive: true });
   const remote = join(base, "store.git");
   git(base, "init", "-q", "--bare", remote);
@@ -197,7 +210,7 @@ describe("a moved project's frozen files", () => {
     const doc = backlog(["doctor"]);
     expect(doc.err).not.toMatch(LINE);
     expect(doc.out).toBe("backlog ok");
-    expect(listMessages(side.box)).toEqual([]);
+    expect(told()).toEqual([]);
   }, 120_000);
 
   it("an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze", () => {
@@ -210,30 +223,30 @@ describe("a moved project's frozen files", () => {
     expect(listed.status, listed.err).toBe(0);
     expect(listed.err).not.toMatch(LINE);
     expect(git(ours().dir, "rev-parse", TRACKING)).toBe(tip);
-    expect(listMessages(side.box)).toEqual([]);
+    expect(told()).toEqual([]);
 
     const r = backlog(["prd", "list", "--fetch", "--json"]);
     expect(r.status, r.err).toBe(0);
     expect(r.err).toMatch(LINE);
     expect(r.out).toBe(before.out);
     expect(drift()?.commits.map((c) => c.sha)).toEqual([first]);
-    let told = listMessages(side.box);
-    expect(told).toHaveLength(1);
-    expect(told[0].text).toContain(first.slice(0, 7));
+    let said = told();
+    expect(said).toHaveLength(1);
+    expect(said[0].text).toContain(first.slice(0, 7));
     // The next fetching commands: the line again, nobody told again.
     expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
     expect(backlog(["ingest"]).err).toMatch(LINE);
     const doc = backlog(["doctor"]);
     expect(doc.status).toBe(1);
     expect(doc.out).toMatch(new RegExp(`^${first.slice(0, 7)} .*filed by an older release`, "m"));
-    expect(listMessages(side.box)).toHaveLength(1);
+    expect(told()).toHaveLength(1);
 
     // A second write: a new hash, one more message, naming both commits.
     const second = olderWrite("and again");
     expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
-    told = listMessages(side.box);
-    expect(told).toHaveLength(2);
-    expect(told[1].text).toContain(second.slice(0, 7));
+    said = told();
+    expect(said).toHaveLength(2);
+    expect(said[1].text).toContain(second.slice(0, 7));
     expect(backlog(["doctor"]).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
 
     // The re-freeze records the new hashes: quiet again.
@@ -243,7 +256,7 @@ describe("a moved project's frozen files", () => {
     expect(drift()).toBeNull();
     const clean = backlog(["doctor"]);
     expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
-    expect(listMessages(side.box)).toHaveLength(2);
+    expect(told()).toHaveLength(2);
   }, 180_000);
 });
 
@@ -254,9 +267,10 @@ describe("a drift of many commits", () => {
     const shas = Array.from({ length: 40 }, (_, i) => olderWrite(`an older release's write number ${i + 1}`));
     const r = backlog(["prd", "list", "--fetch", "--json"]);
     expect(r.status, r.err).toBe(0);
-    const [told] = listMessages(side.box);
-    expect(told.text.length).toBeLessThan(MAX_TEXT);
-    expect(told.text).toMatch(/40 store commits .*; see .*backlog doctor/);
+    const [one, ...more] = told();
+    expect(more).toEqual([]);
+    expect(one.text.length).toBeLessThan(MAX_TEXT);
+    expect(one.text).toMatch(/40 store commits .*; see .*backlog doctor/);
     const doc = backlog(["doctor"]);
     for (const sha of shas) expect(doc.out).toMatch(new RegExp(`^${sha.slice(0, 7)} `, "m"));
   }, 180_000);
@@ -270,7 +284,7 @@ describe("a project with no switch file", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.err).not.toMatch(LINE);
     expect(drift()).toBeNull();
-    expect(listMessages(side.box)).toEqual([]);
+    expect(told()).toEqual([]);
 
     // The project moves elsewhere; this clone hasn't fetched the switch.
     freeze();

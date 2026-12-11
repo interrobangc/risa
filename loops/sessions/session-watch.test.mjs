@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { listMessages } from "../messages.mjs";
 import { listNotices } from "../notices.mjs";
+import { entries, outboxDir } from "../outbox.mjs";
 import {
   START_CONFIRM_MS,
   applyWatch,
@@ -360,8 +360,16 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
       RISA_INBOX_STORE: join(root, `${name}-clones`),
       RISA_MESSAGES_DIR: join(root, `${name}-box`),
       RISA_SESSION_NAME: "",
+      // Nothing listens on port 1: every send queues in HOME's outbox.
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_KEY: join(root, `${name}.key`),
     };
-    return { p, env, box: () => listMessages(env.RISA_MESSAGES_DIR).map((m) => m.text) };
+    // The texts of the signed envelopes the sends queued in HOME's outbox (the hub is dead), oldest first.
+    const box = () =>
+      entries({ dir: outboxDir(env) })
+        .sort((a, b) => a.sentAt.localeCompare(b.sentAt))
+        .map((m) => m.text);
+    return { p, env, box };
   };
   const step = (p, env, { now, records = [] }) =>
     watchStep(/** @type {any} */ (p), /** @type {any} */ ({ facts: { now }, records }), {
