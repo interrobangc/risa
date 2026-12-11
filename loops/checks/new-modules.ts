@@ -1,7 +1,7 @@
 // checks/new-modules.ts: the module-kind check (RISA-2459). New code under loops/ is
 // TypeScript: a non-test .mjs file a change adds there fails it. Existing .mjs files,
 // edits to them and renames of them are left alone, like the line check
-// (line-limit.mjs); tests (*.test.mjs, scratch ones included) stay .mjs for now.
+// (line-limit.ts); tests (*.test.mjs, scratch ones included) stay .mjs for now.
 //   node loops/checks/new-modules.ts
 //     HEAD against its merge-base with origin/main, else main (one skip line with
 //     neither). Exit 1 on a failure, 2 when git fails.

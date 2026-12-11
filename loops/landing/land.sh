@@ -1503,7 +1503,7 @@ report_bullet() {
   elif [[ -n $to_test_file ]]; then echo "$1" >> "$to_test_file"; fi
 }
 # file_splits → for a prd/ or hotfix/ landing, one `Split <path>` backlog item per code
-# file its merge pushed past the line limit (line-limit.mjs file-splits, on the config
+# file its merge pushed past the line limit (checks/line-limit.ts file-splits, on the config
 # backlog_run reads; a repo with no lines:check script files nothing). Its merge is the
 # trunk's merge commit, on any ancestry path from the landed tip, whose second parent is
 # the tip: off the first-parent chain when dev-sync merged origin's (RISA-2356). A failure never
@@ -1522,14 +1522,14 @@ file_splits() {
         # shellcheck source=backlog-config.sh
         source "$loops_lib_dir/backlog-config.sh" &&
         backlog_config "$loops_lib_dir/.." &&
-        node "$land_here/../line-limit.mjs" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
+        node "$land_here/../checks/line-limit.ts" file-splits --repo "$main" --base "$merge^1" --head "$merge" \
           --topic "$topic" --backlog "$loops_lib_dir/../backlog/backlog.mjs"
     ) || rc=$?
     ((rc == 0)) && return 0
-    why="line-limit.mjs file-splits exited $rc (above)"
+    why="checks/line-limit.ts file-splits exited $rc (above)"
   fi
   echo "landed, but the split items for files pushed past the line limit weren't filed: $why" >&2
-  report_bullet "- The split items for files pushed past the line limit weren't filed: $why. File them by hand: \`node loops/line-limit.mjs follow-ups --base ${merge:-<merge>}^1 --head ${merge:-<merge>}\` lists the files."
+  report_bullet "- The split items for files pushed past the line limit weren't filed: $why. File them by hand: \`node loops/checks/line-limit.ts follow-ups --base ${merge:-<merge>}^1 --head ${merge:-<merge>}\` lists the files."
   return 0
 }
 

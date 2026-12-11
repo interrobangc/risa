@@ -13,7 +13,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "../config.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { checkRepo } from "../line-limit.mjs";
+import { checkRepo } from "./line-limit.ts";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
 export type Failure = {
@@ -66,7 +66,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/land-unsynced-sync-instead.test.mjs",
   "loops/land-unsynced-sync.test.mjs",
   "loops/land-unsynced.test.mjs",
-  "loops/line-limit-land.test.mjs",
+  "loops/checks/line-limit-land.test.mjs",
   "loops/mktemp-template.test.mjs",
   "loops/open-session-carry.test.mjs",
   "loops/pr-codex-ask.test.mjs",

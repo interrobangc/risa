@@ -116,7 +116,7 @@
   "loops/landing/tag-proposal.ts": 2,
   "loops/landing/workspace-steps.ts": 14,
   "loops/landing/workspace.ts": 12,
-  "loops/line-limit.mjs": 2,
+  "loops/checks/line-limit.ts": 2,
   "loops/machine.mjs": 3,
   "loops/message-pickup.mjs": 10,
   "loops/message.mjs": 5,

@@ -799,7 +799,7 @@ export function getValue(config, key) {
 export const LINE_LIMIT = 600;
 
 /**
- * The line limit for a code file: `checks.lineLimit`, else 600 (line-limit.mjs's check).
+ * The line limit for a code file: `checks.lineLimit`, else 600 (checks/line-limit.ts's check).
  * @param {Record<string, any>} config a valid config
  * @returns {number}
  */

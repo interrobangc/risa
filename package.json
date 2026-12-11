@@ -28,7 +28,7 @@
     "format:check": "node loops/checks/format-check.ts --check",
     "docs:budget": "node loops/docs-budget.mjs",
     "docs:headings": "node loops/checks/docs-headings.ts",
-    "lines:check": "node loops/line-limit.mjs",
+    "lines:check": "node loops/checks/line-limit.ts",
     "modules:check": "node loops/checks/new-modules.ts",
     "rules:check": "node loops/checks/rule-checks.ts",
     "typecheck": "node loops/checks/typecheck.ts",
