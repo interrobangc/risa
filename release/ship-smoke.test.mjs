@@ -25,7 +25,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "../loops/home.mjs";
-import { entries, outboxDir } from "../loops/outbox.mjs";
+import { MAX_QUEUED } from "../loops/messages.mjs";
+import { entries, outboxDir, put } from "../loops/outbox.mjs";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
 import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";
@@ -383,8 +384,18 @@ describe("notify", () => {
     expect(smoke(VERSION).status).toBe(0);
     const { remote, clones } = store("faraway.md");
     const before = asksIn(join(root, "old")).length;
-    rmSync(remote, { recursive: true, force: true });
-    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    // An outbox already full for faraway (MAX_QUEUED) refuses the send.
+    const dir = outboxDir({ HOME: home });
+    const full = Array.from({ length: MAX_QUEUED }, (_, i) => ({
+      id: `mac-full-${i}`,
+      from: { project: "sample-ship", machine: "mac-full", session: null },
+      to: "faraway",
+      text: "a fictional queued note",
+      sentAt: "2026-12-01T10:00:00Z",
+    }));
+    for (const e of full) put(e, { dir });
+    const r = hook("notify", VERSION, onHub(remote, clones));
+    for (const e of full) rmSync(join(dir, `${e.id}.json`), { force: true });
     expect(r.status).toBe(1);
     expect(r.out).toBe(`notified=sample-old (0.1.0)\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`);
     expect(r.err).toMatch("ship notify: messaging faraway failed: ");
