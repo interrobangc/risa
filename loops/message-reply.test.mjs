@@ -11,7 +11,7 @@ import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
-import { reply, sentList } from "./message.mjs";
+import { reply, send, sentList } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, put } from "./outbox.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
@@ -177,63 +177,77 @@ describe("reply", () => {
     expect(doneAt(p.box, m.id)).toBeNull();
   });
 
-  it("on a local route files the reply with inReplyTo", () => {
-    const p = project(false);
+  it("to its own project sends the reply through the hub with inReplyTo", () => {
+    const p = project();
     const m = createMessage(p.box, {
       from: { project: "sample", machine: "alpha", session: "backlog" },
       to: "sample",
       text: "take the fictional fix",
     });
     reply({ ...p.opts, id: m.id, text: "taken" });
-    expect(listMessages(backlogMailbox(p.main))).toMatchObject([
+    expect(synced(p.calls)).toMatchObject([
       { to: "sample", session: "backlog", inReplyTo: m.id, text: "taken" },
     ]);
+    expect(listMessages(backlogMailbox(p.main))).toEqual([]);
   });
 });
 
 describe("a named session's send and its reply", () => {
   it("the tender answers a reply in its own folder, not the project mailbox's message of its id", () => {
-    const p = project(false);
-    const tender = { RISA_SESSION_NAME: "tender" };
-    const env = { ...p.env, ...tender };
+    const p = project();
+    const env = { ...p.env, RISA_SESSION_NAME: "tender" };
     const project_ = ownMailbox(p.main, env);
     const own = sessionMailbox(p.main, "tender", env);
     const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
     const earlier = createMessage(own, { ...mail, text: "an earlier one" });
-    expect(p.cli(["sample", "a fictional report", "--to", "backlog"], tender).status).toBe(0);
-    const [m] = listMessages(backlogMailbox(p.main));
-    expect(m.from.session).toBe("tender");
-    expect(p.cli(["--reply", m.id, "seen"], { RISA_SESSION_NAME: "backlog" }).status).toBe(0);
-    const answer = listMessages(own).find((x) => x.inReplyTo === m.id);
-    expect(answer?.id).toBe("m2");
+    // The backlog's answer to the tender, as the pickup files it in the tender's own folder: m2.
+    const answer = createMessage(own, {
+      from: { project: "sample", machine: "alpha", session: "backlog" },
+      to: "sample",
+      text: "seen",
+      session: "tender",
+    });
+    expect(answer.id).toBe("m2");
     // The project mailbox's m1 (the tender reads it too, PROJECT_READERS) clashes with earlier.
     const theirs = createMessage(project_, { ...mail, text: "the project's" });
 
-    const r = p.cli(["--reply", "m2", "thanks"], tender);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
+    reply({ ...p.opts, env, id: "m2", text: "thanks", session: "tender" });
+    expect(synced(p.calls)).toMatchObject([{ to: "sample", session: "backlog", inReplyTo: "m2" }]);
     expect(doneAt(own, "m2")).toEqual(expect.any(String));
     expect(doneAt(project_, theirs.id)).toBeNull();
     // m1 is in both folders: refused, neither done.
-    const both = p.cli(["--reply", earlier.id, "which?"], tender);
-    expect(both.status).not.toBe(0);
-    expect(both.stderr).toMatch(/both/);
+    expect(() => reply({ ...p.opts, env, id: earlier.id, text: "which?" })).toThrow(/both/);
     expect(doneAt(project_, theirs.id)).toBeNull();
     expect(doneAt(own, earlier.id)).toBeNull();
   });
 
-  it("carries the session as from.session, so the backlog's reply comes back to its folder", () => {
-    const p = project(false);
-    const sent = p.cli(["sample", "take the fictional fix", "--to", "backlog"]);
-    expect(sent.stderr).toBe("");
-    expect(sent.status).toBe(0);
-    const [m] = listMessages(backlogMailbox(p.main));
-    expect(m.from.session).toBe("prd-sample");
-    const r = p.cli(["--reply", m.id, "taken"], { RISA_SESSION_NAME: "backlog" });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(listMessages(p.box)).toMatchObject([
-      { session: "prd-sample", inReplyTo: m.id, text: "taken", from: { session: "backlog" } },
+  it("carries the session as from.session, so the backlog's reply comes back to its sender", () => {
+    const p = project();
+    send({
+      ...p.opts,
+      project: "sample",
+      text: "take the fictional fix",
+      to: "backlog",
+      session: "prd-sample",
+    });
+    const [sent] = synced(p.calls);
+    expect(sent).toMatchObject({ to: "sample", session: "backlog", from: { session: "prd-sample" } });
+    // As the pickup files it in the backlog session's own folder.
+    const m = createMessage(backlogMailbox(p.main), {
+      from: sent.from,
+      to: "sample",
+      text: sent.text,
+      session: "backlog",
+    });
+    reply({
+      ...p.opts,
+      env: { ...p.env, RISA_SESSION_NAME: "backlog" },
+      id: m.id,
+      text: "taken",
+      session: "backlog",
+    });
+    expect(synced(p.calls).filter((e) => e.inReplyTo === m.id)).toMatchObject([
+      { to: "sample", session: "prd-sample", inReplyTo: m.id, text: "taken", from: { session: "backlog" } },
     ]);
     expect(doneAt(backlogMailbox(p.main), m.id)).toEqual(expect.any(String));
   });
@@ -253,7 +267,7 @@ describe("a named session's send and its reply", () => {
   });
 
   it("with --box answers the named folder's message, linked, and marks only it done", () => {
-    const p = project(false);
+    const p = project();
     const env = { ...p.env, RISA_SESSION_NAME: "backlog" };
     const mail = { to: "sample", text: "a fictional ask" };
     const a = createMessage(ownMailbox(p.main, env), {
@@ -264,11 +278,9 @@ describe("a named session's send and its reply", () => {
       ...mail,
       from: { project: "sample", machine: "alpha", session: "prd-two" },
     });
-    const r = p.cli(["--reply", b.id, "--box", "own", "yes"], { RISA_SESSION_NAME: "backlog" });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(listMessages(sessionMailbox(p.main, "prd-two", env))).toMatchObject([
-      { inReplyTo: b.id, text: "yes" },
+    reply({ ...p.opts, env, id: b.id, box: "own", text: "yes", session: "backlog" });
+    expect(synced(p.calls)).toMatchObject([
+      { to: "sample", session: "prd-two", inReplyTo: b.id, text: "yes" },
     ]);
     expect(doneAt(backlogMailbox(p.main), b.id)).toEqual(expect.any(String));
     expect(doneAt(ownMailbox(p.main, env), a.id)).toBeNull();
@@ -287,18 +299,6 @@ describe("the CLI's refusals", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/at most 2000/);
     expect(doneAt(p.box, m.id)).toBeNull();
-  });
-
-  it("before the cutover refuses a console reply and --sent, naming the cutover", () => {
-    const p = project(false);
-    const m = consoleMessage(p.box);
-    const r = p.cli(["--reply", m.id, "paused"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/cutover/);
-    expect(doneAt(p.box, m.id)).toBeNull();
-    const s = p.cli(["--sent", "--json"]);
-    expect(s.status).not.toBe(0);
-    expect(s.stderr).toMatch(/cutover/);
   });
 });
 

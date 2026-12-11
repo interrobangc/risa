@@ -392,9 +392,9 @@ export function usage(n: Names): string {
                               also an ask report for the user); the same report within 24 hours is sent once
 
   Messages (to another project's backlog session, by name, wherever its home is)
-    message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): to its mailbox on
-                              this machine (its main checkout's .loops/.messages), or through the inbox store for
-                              its home machine; prints where it went; a project nothing knows (nor this one) is
+    message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): signed over the hub
+                              to whichever machine picks it up (queued in this machine's outbox while the hub
+                              is down); prints where it went; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
                               --to addresses backlog, coordinator or a session by name (console and risa refused);
                               orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
