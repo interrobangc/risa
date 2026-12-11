@@ -73,7 +73,7 @@ function install(/** @type {string} */ top) {
     roots: [
       "loops/cli.ts",
       "loops/commands/launch.ts",
-      "loops/route.ts",
+      "loops/commands/route.ts",
       "loops/host.mjs",
       "loops/machine.mjs",
       "loops/config.mjs",

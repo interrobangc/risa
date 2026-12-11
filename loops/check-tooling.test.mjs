@@ -276,7 +276,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
 
   it("selects every test starting a command by the front door for the route table or its lookup, a fixture spawning loops/cli.ts among them", () => {
     const runs = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
-    for (const f of ["loops/routes.ts", "loops/route.ts"]) {
+    for (const f of ["loops/commands/routes.ts", "loops/commands/route.ts"]) {
       expect(diffTests([f], TESTS, { guards: GUARDS })).toEqual({ mode: "narrow", tests: runs });
       expect(scriptTests([f], TESTS, GUARDS).tests).toEqual(runs);
     }
@@ -666,7 +666,7 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
   // Split so this file's own text doesn't read as a help test importing usage.ts.
   const READS_USAGE = "import { usage } from " + '"./usage.ts";\n';
   const BASE = {
-    "loops/routes.ts": [
+    "loops/commands/routes.ts": [
       "export const routes = [",
       '  front("job", "dispatch", "loops/job.mjs", { help: "lines" }),',
       '  ts("wait", "checks", "loops/commands/arms.ts"),',

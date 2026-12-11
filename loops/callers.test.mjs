@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { findRoute } from "./route.ts";
+import { findRoute } from "./commands/route.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOPS = ["loops", "release", "backlog", "bin", "ci"];

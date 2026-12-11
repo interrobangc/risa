@@ -8,7 +8,7 @@
 // prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
-// `risa help` is a ts command (routes.ts): the front door calls `help` here, through
+// `risa help` is a ts command (commands/routes.ts): the front door calls `help` here, through
 // loops/commands.ts, and `<command> --help` reads commandUsage.
 //
 // Run as a file:
@@ -20,7 +20,7 @@ import type { Command } from "./commands.ts";
 import { getValue } from "./config.mjs";
 import type { Here } from "./commands/here.ts";
 import { isMain } from "./shared/is-main.mjs";
-import { type Route, routes } from "./routes.ts";
+import { type Route, routes } from "./commands/routes.ts";
 
 /** The names the text prints: lib.sh's prd_cmd, backlog_cmd, backlog_id_prefix (with its dash), the branch prefixes, and the trunk (TRUNK over the config's). */
 export interface Names {
@@ -552,7 +552,7 @@ export const DEFAULT_NAMES: Names = {
   trunk: "main",
 };
 
-/** One line per route word (routes.ts's names), written from its entry in the text: the short list's. */
+/** One line per route word (commands/routes.ts's names), written from its entry in the text: the short list's. */
 export function summaries(n: Names): Record<string, string> {
   return {
     backlog: `the backlog and the PRD registry (${n.backlog} help lists its commands)`,

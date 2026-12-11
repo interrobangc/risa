@@ -8,10 +8,10 @@
 //   ts     the front door (cli.ts) calls its function, in its own process: the file is the
 //          TypeScript module that holds it, and loops/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
-// loops/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
+// loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.mjs";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../card-section.mjs";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";

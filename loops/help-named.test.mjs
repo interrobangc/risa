@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompts/prompt-render.ts";
-import { routes } from "./routes.ts";
+import { routes } from "./commands/routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { briefRenders, SKIPPED_BRIEFS } from "./test-support/brief-renders.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";

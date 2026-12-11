@@ -11,12 +11,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { helpAsked, lookup, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { NAME_ORDER, commandUsage } from "./usage.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { NAME_ORDER, commandUsage } from "../usage.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** A route entry with the base facts; FACTS over them. */
 const entry = (/** @type {Partial<import("./routes.ts").Route>} */ facts) =>
@@ -84,7 +84,7 @@ describe("the lookup", () => {
     expect(helpAsked(TABLE[0], ["a", "-h"])).toBe(true);
     expect(helpAsked(TABLE[1], ["--help"])).toBe(false);
     const cli = readFileSync(join(ROOT, "loops/cli.ts"), "utf8");
-    expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/route\.ts"\)/);
+    expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/commands\/route\.ts"\)/);
     expect(cli).not.toMatch(/["']--help["']/);
   });
 });

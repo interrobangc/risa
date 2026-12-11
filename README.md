@@ -248,7 +248,7 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 - `ci/`: the CI parts a project's workflow calls (gates, verdicts, promotion)
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. It looks the command up in the route table
-  (`loops/routes.ts`): a front command (`risa backlog …`, among others) starts its
+  (`loops/commands/routes.ts`): a front command (`risa backlog …`, among others) starts its
   file directly; any other `risa …` goes to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, or a `ts` command's function in
   `loops/commands.ts`, its glue `loops/commands/arms.ts` and `loops/commands/arms-checkout.ts` over
@@ -263,7 +263,7 @@ docs budget and headings, the line limit, the new-modules check, the type check,
 context check and the tests). `pnpm test:browser-harness` runs the browser gate's test.
 There are no runtime dependencies.
 
-Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`, `loops/cli.ts`):
+Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/commands/routes.ts`, `loops/commands/route.ts`, `loops/cli.ts`):
 erasable syntax only (no `enum`, `namespace` or parameter property), a `.ts` import
 names its extension, a type comes in by `import type`; tests stay `.test.mjs`. Node
 strips no types under `node_modules`, so `bin/risa` and `loops/sessions/session.sh` run from there (a

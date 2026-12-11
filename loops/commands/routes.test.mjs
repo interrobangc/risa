@@ -18,17 +18,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { commands } from "./commands.ts";
-import { loadMap } from "./context-map.mjs";
+import { commands } from "../commands.ts";
+import { loadMap } from "../context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "./card-section.mjs";
+import { skepticDir } from "../card-section.mjs";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { NAME_ORDER, usage as usageText } from "./usage.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { NAME_ORDER, usage as usageText } from "../usage.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
 const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
@@ -61,7 +61,9 @@ function chainWords() {
 
 /** The usage text's entry words (loops/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
 function usageWords() {
-  const names = /** @type {import("./usage.ts").Names} */ (Object.fromEntries(NAME_ORDER.map((k) => [k, k])));
+  const names = /** @type {import("../usage.ts").Names} */ (
+    Object.fromEntries(NAME_ORDER.map((k) => [k, k]))
+  );
   const words = new Set();
   for (const line of usageText(names).split("\n")) {
     const ind = /^ */.exec(line)?.[0].length ?? 0;
@@ -80,13 +82,15 @@ describe("the route table", () => {
       if (exception) continue;
       if (args)
         problems.push(
-          `routes: bin/risa's "${word}" line reads more than the command word (add it to EXCEPTIONS in loops/routes.test.mjs)`,
+          `routes: bin/risa's "${word}" line reads more than the command word (add it to EXCEPTIONS in loops/commands/routes.test.mjs)`,
         );
       else if (!findRoute(word))
-        problems.push(`routes: no entry for bin/risa's "${word}" (add it to loops/routes.ts, kind front)`);
+        problems.push(
+          `routes: no entry for bin/risa's "${word}" (add it to loops/commands/routes.ts, kind front)`,
+        );
       else if (findRoute(word)?.kind !== "front")
         problems.push(
-          `routes: bin/risa starts "${word}" itself (make its entry in loops/routes.ts kind front)`,
+          `routes: bin/risa starts "${word}" itself (make its entry in loops/commands/routes.ts kind front)`,
         );
     }
     for (const e of EXCEPTIONS)
@@ -117,11 +121,13 @@ describe("the route table", () => {
     const usage = usageWords();
     for (const r of routes) {
       for (const w of [r.name, ...r.spellings]) {
-        if (seen.has(w)) problems.push(`routes: "${w}" appears twice (keep one in loops/routes.ts)`);
+        if (seen.has(w)) problems.push(`routes: "${w}" appears twice (keep one in loops/commands/routes.ts)`);
         seen.add(w);
       }
       if (!existsSync(join(ROOT, r.file)))
-        problems.push(`routes: ${r.name}'s file ${r.file} doesn't exist (fix its file in loops/routes.ts)`);
+        problems.push(
+          `routes: ${r.name}'s file ${r.file} doesn't exist (fix its file in loops/commands/routes.ts)`,
+        );
       if (!contexts.has(r.context))
         problems.push(
           `routes: ${r.name}'s context "${r.context}" isn't in docs/context-map.json (name a context it defines)`,
@@ -231,7 +237,10 @@ describe("the lookup", () => {
 
 describe("the lookup run as a command", () => {
   const run = (/** @type {string[]} */ ...args) =>
-    runGroup(process.execPath, [join(ROOT, "loops/route.ts"), ...args], { encoding: "utf8", limit: 30 });
+    runGroup(process.execPath, [join(ROOT, "loops/commands/route.ts"), ...args], {
+      encoding: "utf8",
+      limit: 30,
+    });
 
   it("prints a known word's record on one line", () => {
     const r = run("doc");

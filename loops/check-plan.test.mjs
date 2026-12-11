@@ -904,12 +904,12 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
       file: "loops/serve-stub.test.mjs",
       text: 'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n',
     },
-    { file: "loops/route-table.test.mjs", text: 'import { routes } from "./routes.ts";\n' },
+    { file: "loops/route-table.test.mjs", text: 'import { routes } from "./commands/routes.ts";\n' },
   ];
 
   it("a route table change selects every test starting a command: by cli.ts, bin/risa or a stand-in calling cli.ts", () => {
     expect(startsCommand(FRONT[0])).toBe(true);
-    expect(scriptTests(["loops/routes.ts"], FRONT, []).tests).toEqual([
+    expect(scriptTests(["loops/commands/routes.ts"], FRONT, []).tests).toEqual([
       "loops/land-front.test.mjs",
       "loops/serve-stub.test.mjs",
       "loops/status-bin.test.mjs",

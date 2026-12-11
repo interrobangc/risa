@@ -181,20 +181,20 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 });
 
 describe("the front door's route lookup in fixtures (RISA-1902)", () => {
-  it("loopsFiles brings route.ts and routes.ts with the front door, and neither to roots that never start it", () => {
+  it("loopsFiles brings commands/route.ts and commands/routes.ts with the front door, and neither to roots that never start it", () => {
     expect(loopsFiles({ roots: ["loops/cli.ts"] })).toEqual(
-      expect.arrayContaining(["cli.ts", "route.ts", "routes.ts"]),
+      expect.arrayContaining(["cli.ts", "commands/route.ts", "commands/routes.ts"]),
     );
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
     // only the roots that never start it are read.
     const plain = loopsFiles({ roots: ["loops/ask.mjs", "loops/sessions/bye.ts"] });
-    expect(plain).not.toContain("route.ts");
-    expect(plain).not.toContain("routes.ts");
+    expect(plain).not.toContain("commands/route.ts");
+    expect(plain).not.toContain("commands/routes.ts");
   });
 
   it("loopsCopyFilter keeps modules (JavaScript or TypeScript) and shell scripts, never a test or a declaration", () => {
-    for (const f of ["route.ts", "dispatch.mjs", "cli.ts"]) expect(loopsCopyFilter(f), f).toBe(true);
-    for (const f of ["dispatch.test.mjs", "route.d.ts", "machine.json"])
+    for (const f of ["usage.ts", "dispatch.mjs", "cli.ts"]) expect(loopsCopyFilter(f), f).toBe(true);
+    for (const f of ["dispatch.test.mjs", "usage.d.ts", "machine.json"])
       expect(loopsCopyFilter(f), f).toBe(false);
   });
 
