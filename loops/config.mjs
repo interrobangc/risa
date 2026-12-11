@@ -315,8 +315,8 @@ export const SHAPE = [
   // The model the dispatcher gives a lander topic's orchestrator (fix-lander, RISA-1884;
   // dispatch/lander-model.ts): over the machine's `sessions.landerModel`; none and neither: opus.
   ["lander.model", "text?"],
-  // A service the project runs on a machine that opts in (service-config.mjs, ~/.risa/services.json):
-  // its command (required in a declared service, which service-config.mjs checks), its health
+  // A service the project runs on a machine that opts in (config/service-config.ts, ~/.risa/services.json):
+  // its command (required in a declared service, which config/service-config.ts checks), its health
   // check, the prechecks it waits on, its env lines (`NAME=template`, with {port}, {origin},
   // {main} and {name}) and the preflight a landing's restart runs first.
   ["services.*.command", "command?"],
@@ -1011,7 +1011,7 @@ export function sharedNames(config = loadConfig().config) {
     unsyncedMerge: `${name}-unsynced-merge`,
     /** the watchdog's launchd job */
     launchdLabel: `com.${name}.prd-watchdog`,
-    /** a service's launchd job or systemd unit (service-config.mjs) */
+    /** a service's launchd job or systemd unit (config/service-config.ts) */
     serviceLabel: (/** @type {string} */ service) => `com.${name}.service-${service}`,
     /** the commit status a CI verdict is posted under (`<context>/<tier>`) */
     ciContext: `${name}-ci`,

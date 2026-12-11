@@ -52,7 +52,7 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
  * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
  * link (landing/link-check.mjs's RISA_BIN_LINK empty), never the machine's ~/.local/bin; no
- * services file (service-config.mjs's RISA_SERVICES_CONFIG empty), never the machine's
+ * services file (config/service-config.ts's RISA_SERVICES_CONFIG empty), never the machine's
  * ~/.risa/services.json, whatever the shell held: a test that needs one passes its own
  * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs

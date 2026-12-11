@@ -8,9 +8,9 @@
 // copy), the name, each `needs` command and the command (see that script: the log, the
 // needs at every start, the state file), in that directory, with PATH (the watchdog's:
 // dispatch/autostart.ts jobPath over Node 24's folder, the risa command's folder and the
-// tools' folders) and the service's env (service-config.mjs serviceEnv: PORT,
+// tools' folders) and the service's env (config/service-config.ts serviceEnv: PORT,
 // RISA_SERVICE and the expanded env lines; a copy's RISA_WORKTREE), taken from the
-// whole record. A copy (`base` set; service-config.mjs copyOf) is never `atLogin`.
+// whole record. A copy (`base` set; config/service-config.ts copyOf) is never `atLogin`.
 //
 // A service is the record the services module builds: { name, label, command,
 // health, needs, port, serve, atLogin, env, main, dir, base? }.
@@ -43,8 +43,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "./dispatch/autostart.ts";
 import { serviceHost } from "./host.mjs";
-import { serviceEnv } from "./service-config.mjs";
-import { stateFile } from "./service-state.mjs";
+import { serviceEnv } from "./config/service-config.ts";
+import { stateFile } from "./config/service-state.ts";
 
 /** This release's root: the folder holding loops/service-run.sh. */
 export const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));

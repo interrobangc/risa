@@ -243,7 +243,7 @@ function useRepoFrom(source, { queue }) {
     process.env.RISA_LANDING_DIR = join(root, "landing");
     // The scripts land runs read the config through RISA_CONFIG (they pass process.env on).
     config = process.env.RISA_CONFIG = join(root, "config", "risa.json");
-    // No services (service-config.mjs): no landing reads the machine's real
+    // No services (config/service-config.ts): no landing reads the machine's real
     // ~/.risa/services.json or asks for a restart. land-services.test.mjs sets its own.
     servicesConfig = process.env.RISA_SERVICES_CONFIG;
     process.env.RISA_SERVICES_CONFIG = "";
