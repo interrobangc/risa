@@ -249,7 +249,7 @@ const passes = (cmd: string, dir: string, env: NodeJS.ProcessEnv) =>
 
 type Opts = {
   env?: NodeJS.ProcessEnv;
-  platform?: NodeJS.Process["platform"];
+  platform?: typeof process.platform;
   root?: string;
   host?: ReturnType<typeof serviceHost>;
 };
