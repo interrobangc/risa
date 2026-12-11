@@ -126,7 +126,7 @@ const statusTrim = topical("status-trim", (topic, rest, _h, env, start) =>
 const anchors = topical("anchors", (topic, rest, h, env, start) => {
   const trunk = h.env.TRUNK || configText(h, "branches.trunk");
   const plans = configText(h, "paths.plans");
-  return startNode(start, "checks/anchors.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
+  return startNode(start, "anchors.mjs", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
 
 /** metrics: metrics.mjs with the main checkout, its three logs and the skeptic record folder. */

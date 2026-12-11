@@ -4,7 +4,7 @@
 // files and functions that may have moved since; the orchestrator runs this at
 // PRD start and fixes the plan's misses (`doc orchestrator`).
 //
-//   node anchors.ts <topic> [--base <ref>] [--repo <dir>] [--plans <dir>]
+//   node anchors.mjs <topic> [--base <ref>] [--repo <dir>] [--plans <dir>]
 //     For every slice not yet merged (its row in the plan's or history's
 //     tables has a merge SHA, or a State of merged, landed or done, or a
 //     commit subject on <ref> scoped to <topic> names it: `(slice 3, …)`):
@@ -81,15 +81,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
-import { isMain } from "../shared/is-main.mjs";
-import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../slice-fields.mjs";
-import { fieldsErrorLine, planBudget } from "../check-plan.mjs";
+import { isMain } from "./shared/is-main.mjs";
+import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "./slice-fields.mjs";
+import { fieldsErrorLine, planBudget } from "./check-plan.mjs";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
-const symbolWord = (symbol: string) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;
+const symbolWord = (/** @type {string} */ symbol) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;
 
 /** The backticked spans of one line: { text, start, end } (end is past the closing tick). */
-export function codeSpans(line: string) {
+export function codeSpans(/** @type {string} */ line) {
   const out = [];
   const re = /(`+)([^`]+?)\1(?!`)/g;
   for (const m of line.matchAll(re))
@@ -149,7 +149,7 @@ const RELATIVE = /^(?:\.\.?\/)+[^\s<>*{}$?[\]:"'|\\]*$/;
 const NOT_SYMBOLS = new Set(["null", "undefined", "true", "false", "yes", "no", "none"]);
 
 /** An identifier shaped like code: camelCase, snake_case, a call or a dotted name (RISA-1447). */
-const codeShaped = (text: string) =>
+const codeShaped = (/** @type {string} */ text) =>
   IDENT.test(text) &&
   !NOT_SYMBOLS.has(text) &&
   /[a-z][A-Z]|[A-Za-z\d]_[A-Za-z\d]|\(\)$|\./.test(text) &&
@@ -159,7 +159,7 @@ const codeShaped = (text: string) =>
  * A backticked word as a repo path, or null. `tops` holds the base's
  * top-level entries.
  */
-export function asPath(text: string, tops: Set<string>) {
+export function asPath(/** @type {string} */ text, /** @type {Set<string>} */ tops) {
   if (/[\s<>*{}$?[\]:"'|\\]/.test(text) || /^[-/~]/.test(text)) return null;
   const p = text.replace(/^\.\//, "");
   if (/^\.[^/]+$/.test(p)) return null; // a bare dotfile: a home or machine file as often as the repo's
@@ -173,7 +173,7 @@ export function asPath(text: string, tops: Set<string>) {
  * (its folder, or itself when a folder), or null when there is none or it
  * climbs above the repo (RISA-2161).
  */
-export function resolveRelative(text: string, from: string | null) {
+export function resolveRelative(/** @type {string} */ text, /** @type {string | null} */ from) {
   if (!from) return null;
   const dir = FILE_EXT.test(from) ? posix.dirname(from) : from;
   const p = posix.normalize(posix.join(dir, text)).replace(/\/+$/, "");
@@ -191,13 +191,14 @@ export function resolveRelative(text: string, from: string | null) {
  * after one ("`a`, `b` and `c`"), or marked new after it ("`a` (new)", RISA-3075), is
  * added: not a symbol, not loose, and in `adds`.
  */
-export function anchorsOf(body: string, tops: Set<string>) {
-  const paths: { path: string; isNew: boolean; rel?: string }[] = [];
-  const symbols: { path: string; symbol: string }[] = [];
-  const loose: string[] = [];
-  const adds: string[] = [];
-  const unpinned: string[] = []; // relative paths with no base before them (RISA-2161)
-  let from: string | null = null; // the nearest repo path with a slash: a relative path's base
+export function anchorsOf(/** @type {string} */ body, /** @type {Set<string>} */ tops) {
+  const paths = [];
+  const symbols = [];
+  const loose = [];
+  const adds = [];
+  const unpinned = []; // relative paths with no base before them (RISA-2161)
+  /** @type {string | null} */
+  let from = null; // the nearest repo path with a slash: a relative path's base
   let inFence = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) {
@@ -215,7 +216,7 @@ export function anchorsOf(body: string, tops: Set<string>) {
       const gap = line.slice(prevEnd, span.start);
       prevEnd = span.end;
       const rel = RELATIVE.test(span.text) && (FILE_EXT.test(span.text) || span.text.endsWith("/"));
-      const path: string | null = rel ? resolveRelative(span.text, from) : asPath(span.text, tops);
+      const path = rel ? resolveRelative(span.text, from) : asPath(span.text, tops);
       if (rel && !path) {
         if (!unpinned.includes(span.text)) unpinned.push(span.text);
         owner = null;
@@ -226,7 +227,7 @@ export function anchorsOf(body: string, tops: Set<string>) {
       }
       if (path) {
         if (!rel && path.includes("/")) from = path;
-        const isNew: boolean =
+        const isNew =
           NEW_BEFORE.test(line.slice(0, span.start)) ||
           NEW_AFTER.test(line.slice(span.end)) ||
           UNDER_RUNTIME.test(line.slice(span.end)) ||
@@ -241,7 +242,7 @@ export function anchorsOf(body: string, tops: Set<string>) {
       }
       prevNew = false;
       // A name the slice adds: after an adding word, or listed after one it adds (RISA-1597).
-      const added: boolean =
+      const added =
         ADDS_BEFORE.test(line.slice(0, span.start)) ||
         NEW_AFTER_SYMBOL.test(line.slice(span.end)) ||
         (into && INTO_GAP.test(gap)) ||
@@ -278,28 +279,7 @@ export { mergedSlices };
  * → { checked: number[], misses: [{ slice, kind: "path" | "symbol", path, symbol? }],
  *     warnings: [{ slice, text }], ignored: [{ slice, path }] (not checked, RISA-2730) }
  */
-export type AnchorsBase = {
-  files: string[];
-  read(path: string): string | null | undefined;
-  ignored(path: string): boolean;
-  grep?(word: string): boolean;
-};
-export type Miss = { slice: number; kind: "path" | "symbol"; path: string; symbol?: string };
-export type Warning = { slice: number; text: string };
-
-export function checkAnchors({
-  planText,
-  historyText = "",
-  subjects = "",
-  topic = "",
-  base,
-}: {
-  planText: string;
-  historyText?: string;
-  subjects?: string;
-  topic?: string;
-  base: AnchorsBase;
-}) {
+export function checkAnchors({ planText, historyText = "", subjects = "", topic = "", base }) {
   const files = new Set(base.files);
   const tops = new Set(base.files.map((f) => f.split("/")[0]));
   const merged = mergedSlices([planText, historyText], { subjects, topic });
@@ -307,7 +287,7 @@ export function checkAnchors({
    * The base's files a path names: itself, or, short of the full path (a bare
    * name, `prompts/x.sh`), every file it ends; a directory exists with none.
    */
-  const resolve = (p: string) => {
+  const resolve = (/** @type {string} */ p) => {
     if (files.has(p)) return { exists: true, files: [p] };
     const named = base.files.filter((f) => f.endsWith(`/${p}`));
     if (named.length) return { exists: true, files: named };
@@ -315,17 +295,18 @@ export function checkAnchors({
     return { exists: dir, files: [] };
   };
   /** Paths an earlier unmerged slice creates, and the names its body backticks. */
-  const created = new Set<string>();
-  const named = new Set<string>();
-  const sameFile = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-  const createdBefore = (p: string) => [...created].some((c) => sameFile(c, p));
-  const checked: number[] = [];
-  const misses: Miss[] = [];
-  const warnings: Warning[] = [];
-  const ignored: { slice: number; path: string }[] = [];
+  const created = new Set();
+  const named = new Set();
+  const sameFile = (/** @type {string} */ a, /** @type {string} */ b) =>
+    a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+  const createdBefore = (/** @type {string} */ p) => [...created].some((c) => sameFile(c, p));
+  const checked = [];
+  const misses = [];
+  const warnings = [];
+  const ignored = [];
   /** Every name an earlier slice of the plan, merged or not, backticks (RISA-1447). */
-  const earlier = new Set<string>();
-  const nameAll = (body: string) => {
+  const earlier = new Set();
+  const nameAll = (/** @type {string} */ body) => {
     for (const line of body.split(/\r?\n/))
       for (const { text } of codeSpans(line)) if (IDENT.test(text)) earlier.add(symbolWord(text));
   };
@@ -337,7 +318,7 @@ export function checkAnchors({
     checked.push(n);
     for (const a of lineAnchors(body))
       warnings.push({ slice: n, text: `line-number anchor "${a}": name the file and function instead` });
-    const own: string[] = sliceFields(planText, n).check; // the slice's own test files, likely new
+    const own = sliceFields(planText, n).check; // the slice's own test files, likely new
     const { paths, symbols, loose, adds, unpinned } = anchorsOf(body, tops);
     for (const r of unpinned)
       warnings.push({
@@ -348,7 +329,7 @@ export function checkAnchors({
     // its own test files, and every mention of a file the slice says it creates
     const makes = paths.filter((p) => p.isNew).map((p) => p.path);
     for (const p of paths) if ([...own, ...makes].some((c) => sameFile(c, p.path))) p.isNew = true;
-    const missing = new Set<string>();
+    const missing = new Set();
     for (const { path, isNew } of paths) {
       if (isNew || missing.has(path) || createdBefore(path)) continue;
       if (resolve(path).exists) continue;
@@ -359,7 +340,7 @@ export function checkAnchors({
       missing.add(path);
       misses.push({ slice: n, kind: "path", path });
     }
-    const seen = new Set<string>();
+    const seen = new Set();
     for (const { path, symbol } of symbols) {
       const key = `${path} ${symbol}`;
       if (seen.has(key) || missing.has(path) || added.has(symbolWord(symbol))) continue;
@@ -391,9 +372,11 @@ export function checkAnchors({
 /**
  * The warnings as lines, each text once: the slices that share it on one line
  * (`warning: slices 2, 3: no Check field …`), in first-seen order.
+ * @param {{ slice: number, text: string }[]} warnings
  */
-export function warningLines(warnings: { slice: number; text: string }[]) {
-  const by = new Map<string, number[]>();
+export function warningLines(warnings) {
+  /** @type {Map<string, number[]>} */
+  const by = new Map();
   for (const { slice, text } of warnings) {
     const ns = by.get(text) ?? [];
     if (!ns.includes(slice)) ns.push(slice);
@@ -406,12 +389,12 @@ export function warningLines(warnings: { slice: number; text: string }[]) {
  * The misses as lines, one per slice for its paths and one per file for its
  * symbols: `slice 3: not on main: \`a.mjs\`, \`b.mjs\``,
  * `slice 3: not in \`a.mjs\` on main: \`fn\``, in first-seen order.
+ * @param {{ slice: number, kind: "path" | "symbol", path: string, symbol?: string }[]} misses
+ * @param {string} ref
  */
-export function missLines(
-  misses: { slice: number; kind: "path" | "symbol"; path: string; symbol?: string }[],
-  ref: string,
-) {
-  const by = new Map<string, string[]>();
+export function missLines(misses, ref) {
+  /** @type {Map<string, string[]>} */
+  const by = new Map();
   for (const m of misses) {
     const key =
       m.kind === "path"
@@ -425,9 +408,11 @@ export function missLines(
 /**
  * The ignored paths as lines, one per slice: `slice 2: ignored, not checked: \`.risa-types/x.mjs\``
  * (a generated file, never on the base, RISA-2730).
+ * @param {{ slice: number, path: string }[]} ignored
  */
-export function ignoredLines(ignored: { slice: number; path: string }[]) {
-  const by = new Map<number, string[]>();
+export function ignoredLines(ignored) {
+  /** @type {Map<number, string[]>} */
+  const by = new Map();
   for (const { slice, path } of ignored) by.set(slice, [...(by.get(slice) ?? []), `\`${path}\``]);
   return [...by].map(([slice, names]) => `slice ${slice}: ignored, not checked: ${names.join(", ")}`);
 }
@@ -435,18 +420,9 @@ export function ignoredLines(ignored: { slice: number; path: string }[]) {
 /**
  * The run's one summary line: the slices checked (a count), the misses, and,
  * with budget warnings, where the waves were read from.
+ * @param {{ ref: string, checked: number[], misses: number, budget: { warnings: unknown[], wavesFrom: string } }} r
  */
-export function summaryLine({
-  ref,
-  checked,
-  misses,
-  budget,
-}: {
-  ref: string;
-  checked: number[];
-  misses: number;
-  budget: { warnings: unknown[]; wavesFrom: string };
-}) {
+export function summaryLine({ ref, checked, misses, budget }) {
   const n = checked.length;
   const slices = n ? `${n} unmerged slice${n > 1 ? "s" : ""}` : "no unmerged slices";
   const from = budget.warnings.length ? `; budget ${budget.wavesFrom}` : "";
@@ -456,15 +432,15 @@ export function summaryLine({
 }
 
 /** A view of `ref`'s files in `repo`, through git. */
-export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?: string[] } = {}) {
-  const git = (args: string[]) =>
+export function gitBase(/** @type {string} */ repo, /** @type {string} */ ref, { exclude = [] } = {}) {
+  const git = (/** @type {string[]} */ args) =>
     execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
   const files = git(["ls-tree", "-r", "--name-only", "-z", ref]).split("\0").filter(Boolean);
-  const cache = new Map<string, string | null>();
-  const found = new Map<string, boolean>();
+  const cache = new Map();
+  const found = new Map();
   return {
     files,
-    read(p: string) {
+    read(/** @type {string} */ p) {
       if (!cache.has(p)) {
         const r = spawnSync("git", ["-C", repo, "show", `${ref}:${p}`], {
           encoding: "utf8",
@@ -472,10 +448,10 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
         });
         cache.set(p, r.status === 0 ? r.stdout : null);
       }
-      return cache.get(p) ?? null;
+      return cache.get(p);
     },
     /** The word anywhere in the tree but `exclude`'s directories; a git failure counts as found. */
-    grep(word: string) {
+    grep(/** @type {string} */ word) {
       if (!found.has(word)) {
         const skip = exclude.map((d) => `:(exclude)${d.replace(/\/+$/, "")}/`);
         const r = spawnSync("git", [
@@ -494,14 +470,14 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
         ]);
         found.set(word, r.status !== 1);
       }
-      return found.get(word) ?? false;
+      return found.get(word);
     },
     /**
      * Ignored by the repo's `.gitignore`: the path or a folder it is under. Each
      * leading folder is asked first, since check-ignore fails (128) on a path
      * past a symlink, a generated folder linked in (`.risa-types/`, RISA-2730).
      */
-    ignored(p: string) {
+    ignored(/** @type {string} */ p) {
       const parts = p.split("/");
       for (let i = 1; i <= parts.length; i++) {
         const sub = parts.slice(0, i).join("/");
@@ -513,7 +489,7 @@ export function gitBase(repo: string, ref: string, { exclude = [] }: { exclude?:
 }
 
 /** `ref`'s commit subjects, one per line; "" when git fails. */
-export function gitSubjects(repo: string, ref: string) {
+export function gitSubjects(/** @type {string} */ repo, /** @type {string} */ ref) {
   const r = spawnSync("git", ["-C", repo, "log", "--format=%s", ref], {
     encoding: "utf8",
     maxBuffer: 1 << 28,
@@ -522,15 +498,15 @@ export function gitSubjects(repo: string, ref: string) {
 }
 
 /** A directory as a pathspec inside the repo, or none: the plans dir, when relative and inside. */
-const inRepo = (dir: string) => (isAbsolute(dir) || /^\.\.(?:\/|$)/.test(dir) ? [] : [dir]);
+const inRepo = (/** @type {string} */ dir) => (isAbsolute(dir) || /^\.\.(?:\/|$)/.test(dir) ? [] : [dir]);
 
-function refExists(repo: string, ref: string) {
+function refExists(/** @type {string} */ repo, /** @type {string} */ ref) {
   return spawnSync("git", ["-C", repo, "rev-parse", "--verify", "-q", `${ref}^{commit}`]).status === 0;
 }
 
-function main(argv: string[]) {
+function main(/** @type {string[]} */ argv) {
   const usage = "usage: anchors.mjs <topic> [--base <ref>] [--repo <dir>] [--plans <dir>]";
-  const opts: Record<string, string> = { base: "", repo: "", plans: "plans" };
+  const opts = { base: "", repo: "", plans: "plans" };
   let topic = "";
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -573,7 +549,7 @@ function main(argv: string[]) {
   return budget.errors.length ? 1 : 0;
 }
 
-function die(msg: string, code = 2) {
+function die(/** @type {string} */ msg, code = 2) {
   process.stderr.write(`${msg}\n`);
   return code;
 }

@@ -23,7 +23,7 @@
 // - the last line: `full log: <path>`.
 import { readFileSync } from "node:fs";
 
-import { isMain } from "../shared/is-main.mjs";
+import { isMain } from "./shared/is-main.mjs";
 
 export const LIMITS = Object.freeze({
   lines: 30,
@@ -38,11 +38,11 @@ export const LIMITS = Object.freeze({
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
-const clip = (s: string) => (s.length > LIMITS.width ? `${s.slice(0, LIMITS.width - 1)}…` : s);
-const more = (n: number, what: string) => `  and ${n} more ${what}`;
+const clip = (s) => (s.length > LIMITS.width ? `${s.slice(0, LIMITS.width - 1)}…` : s);
+const more = (n, what) => `  and ${n} more ${what}`;
 
 /** The output's lines, colour codes and trailing blanks gone. */
-function linesOf(output: unknown) {
+function linesOf(output) {
   return String(output ?? "")
     .replace(ANSI, "")
     .replace(/\r/g, "")
@@ -52,7 +52,7 @@ function linesOf(output: unknown) {
 
 const TSC = /\berror TS\d+:/;
 
-function typecheck(lines: string[]) {
+function typecheck(lines) {
   const errors = lines.filter((l) => TSC.test(l));
   if (!errors.length) return [];
   const out = ["typecheck:", ...errors.slice(0, LIMITS.typecheck).map((l) => `  ${clip(l.trim())}`)];
@@ -64,8 +64,8 @@ function typecheck(lines: string[]) {
 // `  12:5  error  Message text  rule-name` (no rule for a parse error).
 const LINT_PROBLEM = /^\s+(\d+):\d+\s+(?:error|warning)\s+(.+?)(?:\s{2,}(\S+))?$/;
 
-function lint(lines: string[]) {
-  const problems: string[] = [];
+function lint(lines) {
+  const problems = [];
   let file = "";
   for (const l of lines) {
     const m = LINT_PROBLEM.exec(l);
@@ -80,8 +80,8 @@ function lint(lines: string[]) {
 }
 
 // Prettier's --check list: `[warn] <file>` per file, then a summary `[warn]` line.
-function format(lines: string[], formatCmd: string) {
-  const files: string[] = [];
+function format(lines, formatCmd) {
+  const files = [];
   for (const l of lines) {
     const m = /^\[warn\] (\S+)$/.exec(l) ?? /^\[error\] ([^\s:]+): /.exec(l);
     if (m && !files.includes(m[1])) files.push(m[1]);
@@ -101,13 +101,12 @@ const VITEST_END = /^\s*(?:⎯|❯\s|FAIL\s|Test Files\s)/;
 const VITEST_SUMMARY = /^\s*Test Files\s+.*\bfailed\b/;
 
 /** The failed files Vitest names, in order: { file, test, error lines }. */
-export type Failure = { file: string; test: string; error: string[] };
-export function vitestFailures(lines: string[]): Failure[] {
-  const byFile = new Map<string, Failure>();
+export function vitestFailures(lines) {
+  const byFile = new Map();
   for (let i = 0; i < lines.length; i++) {
     const m = VITEST_FAIL.exec(lines[i]);
     if (!m || byFile.has(m[1])) continue;
-    const error: string[] = [];
+    const error = [];
     for (let j = i + 1; j < lines.length && !VITEST_END.test(lines[j]); j++)
       if (lines[j].trim()) error.push(lines[j]);
     byFile.set(m[1], { file: m[1], test: m[2] ?? "", error });
@@ -116,9 +115,9 @@ export function vitestFailures(lines: string[]): Failure[] {
 }
 
 /** Whether a `failed` entry is a command (the affected-tests command) and not a file. */
-const isCommand = (entry: string) => /\s/.test(entry.trim());
+const isCommand = (entry) => /\s/.test(entry.trim());
 
-function tests(lines: string[], { failed, testFile }: { failed: string[]; testFile: string }, room: number) {
+function tests(lines, { failed, testFile }, room) {
   let failures = vitestFailures(lines);
   if (!failures.length) {
     if (!lines.some((l) => VITEST_SUMMARY.test(l))) return [];
@@ -127,7 +126,7 @@ function tests(lines: string[], { failed, testFile }: { failed: string[]; testFi
   }
   const shown = failures.slice(0, LIMITS.files);
   const extra = failures.length - shown.length;
-  const rerun = (f: Failure) => (isCommand(f.file) ? f.file : testFile ? `${testFile} ${f.file}` : "");
+  const rerun = (f) => (isCommand(f.file) ? f.file : testFile ? `${testFile} ${f.file}` : "");
   // Each file: its FAIL line, then its rerun line; what room is left goes to the
   // error lines, shared evenly, at most six a file.
   const fixed = 1 + shown.reduce((n, f) => n + 1 + (rerun(f) ? 1 : 0), 0) + (extra > 0 ? 1 : 0);
@@ -145,29 +144,17 @@ function tests(lines: string[], { failed, testFile }: { failed: string[]; testFi
 /**
  * A failed check's digest: at most 30 lines, the first naming the step and the
  * exit code, the last the full log's path.
- * `output` is the check's output (stdout and stderr); `step` the failing step as
- * check-hook.sh writes it (empty: `check`); `exit` the check's exit code; `failed`
- * the state's failed list (files, or a command), a fallback; `testFile` the
- * test-file command (commands.testFile); `formatCmd` the format command; `logPath`
- * the full log's path.
+ * @param {object} o
+ * @param {string} o.output the check's output (stdout and stderr)
+ * @param {string} [o.step] the failing step as check-hook.sh writes it; empty: `check`
+ * @param {number|string} o.exit the check's exit code
+ * @param {string[]|string} [o.failed] the state's failed list (files, or a command), a fallback
+ * @param {string} [o.testFile] the test-file command (commands.testFile)
+ * @param {string} [o.formatCmd] the format command
+ * @param {string} o.logPath the full log's path
+ * @returns {string[]}
  */
-export function digest({
-  output,
-  step,
-  exit,
-  failed = [],
-  testFile = "",
-  formatCmd = "",
-  logPath,
-}: {
-  output: string;
-  step?: string;
-  exit: number | string;
-  failed?: string[] | string;
-  testFile?: string;
-  formatCmd?: string;
-  logPath: string;
-}): string[] {
+export function digest({ output, step, exit, failed = [], testFile = "", formatCmd = "", logPath }) {
   const lines = linesOf(output);
   const failedList = (Array.isArray(failed) ? failed : String(failed).split("\n"))
     .map((f) => f.trim())
@@ -185,13 +172,13 @@ export function digest({
 }
 
 if (isMain(import.meta.url)) {
-  // node check-digest.ts --out <file> [--step <s>] --exit <n> [--failed <a,b>]
+  // node check-digest.mjs --out <file> [--step <s>] --exit <n> [--failed <a,b>]
   //   [--test-file <cmd>] [--format <cmd>] --log <path>
   //   --failed: comma-separated, or newline-separated (a command may hold commas).
   const args = process.argv.slice(2);
-  const opt: Record<string, string> = {};
+  const opt = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
-  let output: string;
+  let output;
   try {
     output = readFileSync(opt.out, "utf8");
   } catch {

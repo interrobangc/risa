@@ -25,8 +25,10 @@
       "purpose": "What a hand-off and landing check runs: the check plan and runner, its digests and budgets, leases, format and doc checks, the tooling tests and CI's parts.",
       "modules": [
         "ci/",
+        "loops/anchors.mjs",
         "loops/changed-list.mjs",
         "loops/check-budget.mjs",
+        "loops/check-digest.mjs",
         "loops/check-hook.sh",
         "loops/check-plan-format.mjs",
         "loops/check-plan.mjs",

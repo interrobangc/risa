@@ -35,7 +35,7 @@
 //     sliceBuild, or an empty line)
 // A slice's body is also read for line-number anchors (`file.mjs ~158`,
 // `:231`), which go stale on hot files: `lineAnchors` finds them, and
-// `anchors` (anchors.ts) warns on each.
+// `anchors` (anchors.mjs) warns on each.
 import { readFileSync } from "node:fs";
 import { headingsOf } from "./doc.mjs";
 import { isMain } from "./shared/is-main.mjs";
@@ -261,7 +261,7 @@ export function sliceFields(planText, n) {
 }
 
 const EXTS = "mjs|cjs|js|jsx|ts|tsx|mts|cts|md|mdx|json|jsonc|ya?ml|sh|bash|sql|css|html|txt|toml|svg|png";
-/** A backticked word ending in one of these extensions names a file (anchors.ts too). */
+/** A backticked word ending in one of these extensions names a file (anchors.mjs too). */
 export const FILE_EXT = new RegExp(`\\.(?:${EXTS})$`);
 const FILE_WORD = `[\\w./-]*\\.(?:${EXTS})\\b`;
 /** A file name, maybe backticked, then ~158, :231, line 158 or #L158. */
@@ -367,7 +367,7 @@ const SUBJECT_SCOPE = /^\w+\(([^)]+)\)!?:\s/;
 const SUBJECT_SLICE = /\(slice (\d+)(?:,[^)]*)?\)/g;
 
 /**
- * The slice numbers a plan's (or its history's) tables mark merged (anchors.ts,
+ * The slice numbers a plan's (or its history's) tables mark merged (anchors.mjs,
  * check-plan.mjs), and, given `subjects` (`git log --format=%s` of the checked ref,
  * one per line) and `topic`, every slice a subject scoped to that topic names
  * (`feat(<topic>): … (slice 3, RISA-9)`): a plan trimmed with no history file

@@ -1,4 +1,4 @@
-// check-digest.ts (slice-waits): a failed check's output as at most 30 lines on
+// check-digest.mjs (slice-waits): a failed check's output as at most 30 lines on
 // fixture output (fictional files): a Vitest failure in two files while the state's
 // failed list holds five (and once a command string), seven failed files, an ESLint
 // list with an empty step, a static output with a lint and a Prettier error, a
@@ -6,8 +6,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LIMITS, digest } from "./check-digest.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { LIMITS, digest } from "./check-digest.mjs";
+import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const LOG = "/work/.loops/.check-last.log";
@@ -235,7 +235,7 @@ describe("the CLI", () => {
     const r = runGroup(
       process.execPath,
       [
-        join(HERE, "check-digest.ts"),
+        join(HERE, "check-digest.mjs"),
         ...["--out", out, "--step", "unit", "--exit", "1", "--failed", FIVE.join(",")],
         ...["--test-file", TEST_FILE, "--format", FORMAT, "--log", LOG],
       ],

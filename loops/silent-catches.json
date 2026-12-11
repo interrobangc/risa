@@ -33,7 +33,7 @@
   "loops/asks/asks-listen.ts": 2,
   "loops/asks/notice.ts": 5,
   "loops/check-budget.mjs": 1,
-  "loops/checks/check-digest.ts": 1,
+  "loops/check-digest.mjs": 1,
   "loops/check-plan-format.mjs": 2,
   "loops/check-plan.mjs": 4,
   "loops/check-times.mjs": 1,
