@@ -21,12 +21,14 @@
 //   node slice-brief.ts <n> <topic> [--prd <file>]   (the plan on stdin)
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
 //   node slice-brief.ts <n> <topic> --commit            (the plan on stdin)
-//     [--topic-items <json>]  prints what the prompt's commit-subject line ends with:
-//     the slice's backlog ids (the plan's _Status_ "Commit ids per slice", else its
-//     heading, Build label or User stories line, else its _Status_ table row's Item,
-//     else the topic's one open item from `backlog list --prd <topic>
-//     --json`), or, naming none, to ask the orchestrator; never an id the slice's
-//     text merely mentions (RISA-2002, RISA-2394, RISA-2644)
+//     [--topic-items <json> | --topic-items-error <cause>]  prints what the prompt's
+//     commit-subject line ends with: the slice's backlog ids (the plan's _Status_
+//     "Commit ids per slice", else its heading, Build label or User stories line,
+//     else its _Status_ table row's Item, else the topic's open items whose notes
+//     name the slice, else its one open item, from `backlog list --prd <topic>
+//     --json --notes`), else the topic's open items to choose from by the Build;
+//     never an id the slice's text merely mentions; a backlog read that failed is
+//     said, never guessed past (RISA-2002, RISA-2394, RISA-2644, RISA-3256)
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogIds } from "../config.mjs";
@@ -200,12 +202,10 @@ export function statusTableItems(planText: string, n: number | string, ids?: Ids
 /** Statuses an item a topic builds now can't have: finished, or not yet claimed. */
 const NOT_BUILDING = new Set(["landed", "staging", "live", "dropped", "archived", "inbox", "triaged"]);
 
-/**
- * The topic's open items, from `backlog list --prd <topic> --json`: those claimed
- * or ready, never finished or unclaimed ones; [] for text that isn't the list,
- * telling `warn` why when there was text (RISA-2776).
- */
-export function topicItems(json: string, warn: (cause: string) => void = () => {}) {
+type Row = { id: string; notes: string };
+
+/** The topic's open rows ({ id, notes }); [] for text that isn't the list, telling `warn` why. */
+function openRows(json: string, warn: (cause: string) => void): Row[] {
   let list: unknown;
   try {
     list = JSON.parse(json);
@@ -218,7 +218,30 @@ export function topicItems(json: string, warn: (cause: string) => void = () => {
     warn("its JSON isn't a list");
     return [];
   }
-  return list.filter((i) => i?.id && !NOT_BUILDING.has(i.status)).map((i) => String(i.id));
+  return list
+    .filter((i) => i?.id && !NOT_BUILDING.has(i.status))
+    .map((i) => ({ id: String(i.id), notes: typeof i.notes === "string" ? i.notes : "" }));
+}
+
+/**
+ * The topic's open items, from `backlog list --prd <topic> --json`: those claimed
+ * or ready, never finished or unclaimed ones; [] for text that isn't the list,
+ * telling `warn` why when there was text (RISA-2776).
+ */
+export function topicItems(json: string, warn: (cause: string) => void = () => {}) {
+  return openRows(json, warn).map((r) => r.id);
+}
+
+/**
+ * The topic's open items whose notes name slice n ("planned: slice 3"), from
+ * `backlog list --prd <topic> --json --notes`: word-bounded, so slice 3 never
+ * reads slice 13's or 3.1's note (RISA-3256). [] for text that isn't the list.
+ */
+export function notedItems(json: string, n: number | string) {
+  const named = new RegExp(`\\bslice\\s+${Number(n)}\\b(?!\\.\\d)`, "i");
+  return openRows(json, () => {})
+    .filter((r) => named.test(r.notes))
+    .map((r) => r.id);
 }
 
 /**
@@ -288,29 +311,44 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
 /**
  * The ids slice n's commits end with, from the first place naming one: the plan's
  * _Status_ list of commit ids per slice, the section's heading, Build label or
- * User stories line, the _Status_ table's Item column; else the topic's open item
- * when it has exactly one (RISA-2002, RISA-2394, RISA-2644, RISA-2090). Several
- * open items name none: which is the slice's is the orchestrator's to say.
+ * User stories line, the _Status_ table's Item column; else the topic's open items
+ * whose notes name the slice, else its open item when it has exactly one
+ * (RISA-2002, RISA-2394, RISA-2644, RISA-2090, RISA-3256). Several open items, none
+ * naming the slice: commitTail lists them.
  * @param topic the topic's open items (topicItems)
+ * @param noted those whose notes name slice n (notedItems)
  */
-export function commitItems(planText: string, n: number | string, ids?: Ids, topic: string[] = []) {
+export function commitItems(
+  planText: string,
+  n: number | string,
+  ids?: Ids,
+  topic: string[] = [],
+  noted: string[] = [],
+) {
   const fromStatus = statusItems(planText, n, ids);
   if (fromStatus.length) return fromStatus;
   const fromSection = sliceItems(sliceSection(planText, n)?.text ?? "", ids);
   if (fromSection.length) return fromSection;
   const fromTable = statusTableItems(planText, n, ids);
   if (fromTable.length) return fromTable;
+  if (noted.length) return [...noted];
   return topic.length === 1 ? [...topic] : [];
 }
 
 /**
  * What the prompt's commit-subject line ends with, for slice n and its items; with
- * none, to ask, naming the topic's open items when there are several.
+ * none, the topic's open items to choose from by the slice's Build when there are
+ * several, else to ask; a backlog read that failed (`failed`, its cause) is said,
+ * so the agent asks rather than guesses (RISA-3256).
  */
-export function commitTail(n: number | string, items: string[], topic: string[] = []) {
+export function commitTail(n: number | string, items: string[], topic: string[] = [], failed = "") {
   if (items.length) return `, ending \`(slice ${n}, ${items.join(", ")})\``;
-  const among = topic.length > 1 ? ` (one of the topic's open items, ${topic.join(", ")})` : "";
-  return `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}${among}: ask your orchestrator for it before your first commit, never a placeholder`;
+  const lead = `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}`;
+  if (failed)
+    return `${lead}, and the topic's backlog items couldn't be read (${failed}): ask your orchestrator for it before your first commit, never a placeholder`;
+  if (topic.length > 1)
+    return `${lead}, and no item's notes name it: use the one of the topic's open items (${topic.join(", ")}) its Build covers, as \`(slice ${n}, <id>)\``;
+  return `${lead}: ask your orchestrator for it before your first commit, never a placeholder`;
 }
 
 /**
@@ -505,19 +543,27 @@ function main(argv: string[]) {
     topicJson = args[ti + 1] ?? "";
     args.splice(ti, 2);
   }
+  let failed = "";
+  const fi = args.indexOf("--topic-items-error");
+  if (fi >= 0) {
+    failed = args[fi + 1] || "backlog list failed";
+    args.splice(fi, 2);
+  }
   const [n, topic] = args;
   if (!n || !/^\d+$/.test(n) || !topic) {
     process.stderr.write(
-      "usage: slice-brief.mjs <n> <topic> [--prd <file> | --commit [--topic-items <json>]]  (the plan on stdin)\n",
+      "usage: slice-brief.mjs <n> <topic> [--prd <file> | --commit [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
     );
     return 2;
   }
   const planText = readFileSync(0, "utf8");
   if (ci >= 0) {
-    const topic = topicItems(topicJson, (cause) =>
-      process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`),
-    );
-    process.stdout.write(`${commitTail(n, commitItems(planText, n, undefined, topic), topic)}\n`);
+    const topic = topicItems(topicJson, (cause) => {
+      process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`);
+      failed ||= `the list ${cause}`;
+    });
+    const items = commitItems(planText, n, undefined, topic, notedItems(topicJson, n));
+    process.stdout.write(`${commitTail(n, items, topic, failed)}\n`);
     return 0;
   }
   let prdText = "";
