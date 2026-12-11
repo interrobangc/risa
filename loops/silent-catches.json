@@ -71,7 +71,6 @@
   "loops/dispatch/keep-alive.mjs": 1,
   "loops/dispatch/load-gate.mjs": 2,
   "loops/dispatch/ready.mjs": 4,
-  "loops/dispatch/tick.ts": 6,
   "loops/dispatch/wave-min.mjs": 4,
   "loops/doc.mjs": 1,
   "loops/docs-budget.mjs": 2,

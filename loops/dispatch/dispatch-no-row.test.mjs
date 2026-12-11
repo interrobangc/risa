@@ -31,4 +31,12 @@ describe("no row: a triaged item whose topic has no PRD row", () => {
     expect(out).not.toContain("RISA-2");
     expect(out).not.toContain("waits on gone");
   });
+
+  it("a dry run whose item list isn't JSON exits 0 and says it couldn't read it", () => {
+    setRows([{ topic: "a", state: "planned" }]);
+    const items = join(root, "items-torn.json");
+    writeFileSync(items, "not json");
+    const out = ok(["--dry-run"], { STUB_ITEMS: items });
+    expect(out).toContain("tick: the item list couldn't be read");
+  });
 });

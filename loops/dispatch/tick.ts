@@ -133,7 +133,8 @@ import type { RotationGates } from "./dispatch-context.ts";
 function configOrNull(env: NodeJS.ProcessEnv) {
   try {
     return loadConfig({ env }).config;
-  } catch {
+  } catch (e) {
+    console.error(`tick: the project config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -142,7 +143,8 @@ function configOrNull(env: NodeJS.ProcessEnv) {
 function headlessHere(env: NodeJS.ProcessEnv): string[] {
   try {
     return headlessKinds(loadMachineConfig({ env }));
-  } catch {
+  } catch (e) {
+    console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
 }
@@ -151,7 +153,8 @@ function headlessHere(env: NodeJS.ProcessEnv): string[] {
 function machineOrNull(env: NodeJS.ProcessEnv) {
   try {
     return loadMachineConfig({ env });
-  } catch {
+  } catch (e) {
+    console.error(`tick: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -532,8 +535,8 @@ export function tick(
   let stalls: Set<string> = new Set();
   try {
     if (p.usage && !drainSettings(env).off) stalls = stalledSessions(readReadings(p.usage), facts.now);
-  } catch {
-    /* no readings: none stalled */
+  } catch (e) {
+    out(`tick: the usage readings couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
   }
   for (const s of facts.sessions) if (!s.live && stalls.has(s.name)) s.stalled = true;
   let choice: DispatchPick = pick(pickFacts);
@@ -758,8 +761,8 @@ export function tick(
     if (listed.ok)
       try {
         head.push(...noRowLines(JSON.parse(listed.out), facts.rows));
-      } catch {
-        /* an unreadable list names none */
+      } catch (e) {
+        head.push(`tick: the item list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
       }
   }
   if (g.gate.busy)
@@ -959,7 +962,10 @@ export function tick(
     if (checks === undefined)
       try {
         checks = readFileSync(releaseScript(bin, "open-session.sh"), "utf8").includes("--claim-wait");
-      } catch {
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          out(`tick: the opener couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
+        // fallback: a release without the opener has no claim wait
         checks = false;
       }
     return checks;
