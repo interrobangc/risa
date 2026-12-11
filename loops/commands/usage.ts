@@ -121,8 +121,11 @@ export function usage(n: Names): string {
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
-    slice <topic> <n> --redo <why>   a Sonnet slice's rerun on Opus (why: check-failed-twice or code-blocker):
-                              its attempt tagged, its merges reverted, then a fresh worktree on opus; an Opus slice: nothing
+    slice <topic> <n> --redo <why>   a Sonnet slice's rerun on Opus: the Sonnet attempt tagged, its worktree and
+                              branch kept, the slice continued on opus; why: check-failed-twice, code-blocker or
+                              stepped-up
+    step-up "<why>"   a Sonnet slice asks to rerun on Opus: writes the reason as the rerun's brief and prints
+                              the hand-off lines
     hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] ["<the fix>"]   a stackless worktree on ${n.hotfixPrefix}<name> from
                               the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here
                               (with no terminal, as from a tool call, in a new background tab)
@@ -611,6 +614,7 @@ export function summaries(n: Names): Record<string, string> {
     plan: "a docs-only worktree for a PRD and plan; no topic: a planning session here",
     inbox: "the inbox agent: ideas in plain words become inbox lines",
     slice: "a slice's worktree (orchestrators run this); --restart its session",
+    "step-up": "a Sonnet slice asks to rerun on Opus (run in its worktree)",
     home: "which machine is each project's home; take one here",
     hotfix: `a stackless worktree on ${n.hotfixPrefix}<name> for a fix outside any PRD`,
     start: "create (or resume) a PRD's worktree and stack",
