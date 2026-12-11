@@ -46,7 +46,6 @@
         "loops/line-limit.mjs",
         "loops/lint-rules.mjs",
         "loops/lint-silent-catch.ts",
-        "loops/new-modules.ts",
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
         "loops/project-check.mjs",
@@ -56,8 +55,7 @@
         "loops/tooling-lint.mjs",
         "loops/tooling-record.mjs",
         "loops/tooling-run.mjs",
-        "loops/tooling-tests.mjs",
-        "loops/typecheck.mjs"
+        "loops/tooling-tests.mjs"
       ]
     },
     {
