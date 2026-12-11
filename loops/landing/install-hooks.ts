@@ -20,7 +20,7 @@ export type LoadedConfig = { config: Record<string, any> } | { error: string };
 export type InstallStep =
   { where: string; cwd: string; command: string } | { where: string; skipped: string };
 
-/** What a step's run returned (spawnSync's shape). */
+/** What a step's run returned (spawnSync's shape; a timeout is error.code ETIMEDOUT). */
 export type StepResult = {
   status: number | null;
   signal?: NodeJS.Signals | null;
@@ -30,7 +30,7 @@ export type StepResult = {
 export type StepSpawn = (
   cmd: string,
   args: string[],
-  opts: { cwd: string; env: Env; timeout: number },
+  opts: { cwd: string; env: Env; timeout: number; graceMs?: number },
 ) => StepResult;
 
 /** A step's default timeout: ten minutes. */
@@ -75,21 +75,71 @@ export function hookEnv(env: Env, extra: Env = {}): Env {
   return { ...out, ...extra };
 }
 
-/** The default spawn: the step's output goes to stderr, stdout keeps install's lines. */
-const defaultSpawn: StepSpawn = (cmd, args, { cwd, env, timeout }) =>
-  spawnSync(cmd, args, { cwd, env: env as NodeJS.ProcessEnv, timeout, stdio: ["ignore", 2, 2] });
+/** How long a timed-out step's process group has after SIGTERM before SIGKILL. */
+export const STEP_GRACE_MS = 5_000;
+
+// The supervisor the default spawn runs (node -e): it starts the step detached (its own
+// process group), and past the timeout SIGTERMs the whole group, then SIGKILLs it after
+// the grace, so a compound step's children never outlive a `failed (timeout)`. It writes
+// {status, signal, timedOut} to its stdout; the step's own output goes to stderr.
+const SUPERVISOR = `
+const { spawn } = require("node:child_process");
+const [ms, grace, cmd, ...args] = process.argv.slice(1);
+const c = spawn(cmd, args, { detached: true, stdio: ["ignore", 2, 2] });
+const send = (r) => { process.stdout.write(JSON.stringify(r)); process.exit(0); };
+const kill = (s) => { try { process.kill(-c.pid, s); return true; } catch { return false; } };
+let result = null, timedOut = false;
+c.on("error", (e) => send({ status: null, signal: null, error: e.message }));
+c.on("exit", (status, signal) => { result = { status, signal }; if (!timedOut) send({ ...result, timedOut: false }); });
+setTimeout(() => {
+  timedOut = true;
+  kill("SIGTERM");
+  const hard = Date.now() + Number(grace);
+  const poll = setInterval(() => {
+    if (!kill(0)) { clearInterval(poll); send({ status: null, signal: null, timedOut: true }); }
+    else if (Date.now() >= hard) { kill("SIGKILL"); clearInterval(poll); setTimeout(() => send({ status: null, signal: null, timedOut: true }), 100); }
+  }, 50);
+}, Number(ms));
+`;
+
+/**
+ * The default spawn: CMD ARGS run under the supervisor, in their own process group,
+ * the whole group stopped past TIMEOUT (SIGTERM, then SIGKILL after GRACEMS). The
+ * step's output goes to stderr, stdout keeps install's lines.
+ */
+const defaultSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = STEP_GRACE_MS }) => {
+  const r = spawnSync(process.execPath, ["-e", SUPERVISOR, String(timeout), String(graceMs), cmd, ...args], {
+    cwd,
+    env: env as NodeJS.ProcessEnv,
+    stdio: ["ignore", "pipe", 2],
+    encoding: "utf8",
+  });
+  if (r.error) return { status: null, error: r.error };
+  let out: { status: number | null; signal: NodeJS.Signals | null; timedOut?: boolean; error?: string };
+  try {
+    out = JSON.parse(r.stdout || "");
+  } catch {
+    return { status: null, error: new Error(`the step's supervisor ended (exit ${r.status ?? r.signal})`) };
+  }
+  if (out.timedOut)
+    return { status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) };
+  if (out.error) return { status: null, error: new Error(out.error) };
+  return { status: out.status, signal: out.signal };
+};
 
 /**
  * Run STEPS in order, each `bash -c <command>` in its cwd with ENV (hookEnv's), each
- * stopped past TIMEOUTMS; SPAWN injected for tests. One line per step; never throws.
+ * stopped past TIMEOUTMS with its whole process group (SIGKILL after GRACEMS); SPAWN
+ * injected for tests. One line per step; never throws.
  */
 export function runInstallSteps(
   steps: InstallStep[],
   {
     env,
     timeoutMs = STEP_TIMEOUT_MS,
+    graceMs = STEP_GRACE_MS,
     spawn = defaultSpawn,
-  }: { env: Env; timeoutMs?: number; spawn?: StepSpawn },
+  }: { env: Env; timeoutMs?: number; graceMs?: number; spawn?: StepSpawn },
 ): string[] {
   const lines: string[] = [];
   for (const step of steps) {
@@ -99,7 +149,7 @@ export function runInstallSteps(
     }
     let r: StepResult;
     try {
-      r = spawn("bash", ["-c", step.command], { cwd: step.cwd, env, timeout: timeoutMs });
+      r = spawn("bash", ["-c", step.command], { cwd: step.cwd, env, timeout: timeoutMs, graceMs });
     } catch (e) {
       r = { status: null, error: e as Error };
     }
