@@ -4,13 +4,17 @@
 // with none it reads both. Its listing and `--done` read the own folder too. Each run is a
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
-// message once the wait has watched the folder, after its first pass.
+// message once the wait has watched the folder, after its first pass. A send is the signed
+// envelope in the machine's outbox (the project's inbox store has `messages` on the hub, none
+// reachable); the waits read mailboxes, so each send is then filed as the pickup files it.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { HOMES_FILE } from "./home.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
+import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
 import { processOf } from "./sessions/sessions.mjs";
@@ -24,6 +28,13 @@ const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).
 const PID = 99_999_999;
+// Nothing listens on port 1: every send queues in the outbox.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+// A send or a pickup with no hub reachable says so once on stderr; everything else there is a fault.
+const unnoticed = (/** @type {string} */ stderr) =>
+  stderr
+    .replace(/^fleet: the hub can't serve the messages .*\n/m, "")
+    .replace(/^messages: the pickup pass couldn't reach the hub: .*\n/m, "");
 const from = { project: "harbor", machine: "test-machine", session: null };
 
 /** A temp main checkout, its records (a backlog one), mailbox and own folder, and the env. */
@@ -311,11 +322,13 @@ function sample() {
     RISA_MESSAGES_DIR: join(root, "box"),
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_POLL_MS: "60000",
+    RISA_HUB_URL: DEAD,
+    RISA_MACHINE_KEY: join(root, "test-machine.key"),
   };
   const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
-  storeFor(remote, { env }).write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", {
-    log: () => {},
-  });
+  const store = storeFor(remote, { env });
+  store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", { log: () => {} });
+  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   // This test's own process stands in for both sessions' pids.
   const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
   const record = (name, extra = {}) =>
@@ -333,8 +346,17 @@ function sample() {
       limit: 30,
       env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
     });
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
+    // Signed in the outbox, addressed to the resolved session; then filed as the pickup does.
+    const sent = entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
+    expect(sent).toMatchObject([{ to: "sample", text, session: to.replace(/^orchestrator:/, "prd-") }]);
+    createMessage(sessionMailbox(main, sent[0].session, env), {
+      from: sent[0].from,
+      to: sent[0].to,
+      text,
+      session: sent[0].session,
+    });
   };
   const landed = () => {
     record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
@@ -458,7 +480,7 @@ syncBuiltinESMExports();
       limit: 30,
       env: s.env,
     });
-    expect(next.stderr).toBe("");
+    expect(unnoticed(next.stderr)).toBe("");
     expect(next.status).toBe(0);
     expect(next.stdout).toMatch(/slice 5 is blocked$/m);
   });
