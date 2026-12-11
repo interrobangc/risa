@@ -516,8 +516,8 @@ async function runProjectSteps(version, env, timeoutMs) {
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
-  } catch {
-    // an unreadable machine config has no machine steps; install's own checks report it
+  } catch (e) {
+    console.log(`warning=machine install steps skipped: ${e instanceof Error ? e.message : e}`);
   }
   const lines = runInstallSteps(installSteps({ repos, configs, machine }), {
     env: hookEnv(env, { RISA_INSTALL_VERSION: version }),
