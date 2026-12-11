@@ -67,7 +67,10 @@ export const backlogOutageLine = (said: string) =>
 export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
   try {
     return Boolean(backlogOnHub(loadConfig({ env }).config, { fetch: false, env }));
-  } catch {
+  } catch (e) {
+    console.error(
+      `tick-steps: reading whether the backlog is on the hub failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return false;
   }
 }
@@ -144,8 +147,9 @@ export function moveNoticeStep(
         : getAsk(p.asks, filed.id);
       const ask = filed.hub ? a?.ask : a;
       done = !a || Boolean(a.archived) || Boolean(ask?.doneAt);
-    } catch {
-      // unreadable (the hub down): read again next tick
+    } catch (e) {
+      // read again next tick
+      out(`tick-steps: reading report ${filed.id} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!done) return void (same || save());
   }
@@ -409,7 +413,8 @@ export function watcherStep(
   if (holds !== null)
     try {
       inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
-    } catch {
+    } catch (e) {
+      homeLines.push(`tick-steps: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
       inbox = undefined;
     }
   const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
@@ -821,7 +826,10 @@ function readHung(file: string): { hungAt: number; probedAt?: number } | null {
   try {
     const h = JSON.parse(readFileSync(file, "utf8"));
     return typeof h?.hungAt === "number" ? h : null;
-  } catch {
+  } catch (e) {
+    // fallback: no marker, not hung
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tick-steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
