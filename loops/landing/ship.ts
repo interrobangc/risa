@@ -215,7 +215,7 @@ const createExclusive = (file: string, text: string) => {
 
 /** The lock's holder: { pid, version }, or null when there's no lock. */
 const lockHolder = (file: string) => {
-  let text;
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
@@ -363,7 +363,7 @@ export const lastShip = (tags: string[], finished: string[], version: string) =>
 
 /** The versions of DIR's finished records. */
 const finishedVersions = (dir: string): string[] => {
-  let names;
+  let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
@@ -465,11 +465,13 @@ async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> 
   const now = Date.now();
   let sessions = [];
   try {
-    sessions = readRecords(factsPaths(asks).sessionsDir).map(({ name, record }) => ({
-      name,
-      kind: record.kind,
-      live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
-    }));
+    sessions = readRecords(factsPaths(asks).sessionsDir).map(
+      ({ name, record }: { name: string; record: any }) => ({
+        name,
+        kind: record.kind,
+        live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+      }),
+    );
   } catch {
     /* an unreadable sessions folder: no sessions */
   }
@@ -640,7 +642,7 @@ export async function runShip(
 ) {
   const refuse = (why: string) => (warn(`ship: ${why}`), 2);
   if (!isVersion(version)) return refuse(`${version} isn't a version (1.2.3)`);
-  const { config } = loadConfigOrExit("ship");
+  const { config } = loadConfigOrExit("ship") as NonNullable<ReturnType<typeof loadConfigOrExit>>;
   if (!config.hooks?.ship) return refuse("the config sets no hooks.ship: this project has no ship steps");
   const asks = process.env.RISA_ASKS_DIR;
   if (!dryRun && !asks) return refuse(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
@@ -664,7 +666,7 @@ export async function runShip(
       return r.ok ? 0 : 1;
     }
     const next = nextPhases(record, { from });
-    if ("refused" in next) return refuse(next.refused);
+    if ("refused" in next) return refuse(next.refused!);
     const rec: ShipRecord = {
       version,
       startedAt: record?.startedAt ?? nowIso(),

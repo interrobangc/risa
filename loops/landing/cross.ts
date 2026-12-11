@@ -110,7 +110,7 @@ export function projectNamed(
  */
 export function sliceRepo(planText: string, n: number | string): string | null {
   const f = sliceFields(planText, n);
-  const bad = f.errors.find((e) => e.startsWith("Repo "));
+  const bad = (f.errors as string[]).find((e) => e.startsWith("Repo "));
   if (bad) throw new CrossError(`slice ${n}: ${bad}`);
   return f.repo;
 }

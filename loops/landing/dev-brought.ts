@@ -58,7 +58,7 @@ export function devBrought(
     guards = GUARD_TESTS,
   }: { plan?: CheckPlan; guards?: { test: string; reads: RegExp }[] } = {},
 ): Answered | Unanswered {
-  const git = (...args: string[]) =>
+  const git = (...args: string[]): string =>
     execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],

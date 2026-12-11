@@ -41,6 +41,7 @@
     "config",
     "cost",
     "fleet",
+    "landing",
     "prompts",
     "sessions",
     "shared",
