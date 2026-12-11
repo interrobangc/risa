@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { SERVE_MISSING, SERVE_UNKNOWN, readServe, serveCheck, serveReport } from "./service-serve.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("../service-cli.mjs", import.meta.url).pathname;
+const CLI = new URL("./service-cli.ts", import.meta.url).pathname;
 const HOST = "sample.tail0000.ts.net";
 
 /** A serve config: https on 443 to 5175, /api on 443 to 5176, and tcp 5432. */

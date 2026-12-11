@@ -50,7 +50,7 @@ import { claudeName as hostClaudeName, serviceHost } from "../host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.mjs";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../machine.mjs";
-import { servicesHere } from "../service-cli.mjs";
+import { servicesHere } from "../config/service-cli.ts";
 import { servicesPath } from "../config/service-config.ts";
 import { stateOf } from "../config/service-state.ts";
 import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.mjs";

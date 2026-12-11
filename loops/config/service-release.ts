@@ -16,20 +16,22 @@
 // print only when a copy was released.
 //
 // CLI (commands/rm.sh's; never through bin/risa), never exiting non-zero:
-//   node service-release.mjs <main checkout> <worktree path>
+//   node service-release.ts <main checkout> <worktree path>
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, configIn, loadConfig, sharedNames } from "./config.mjs";
-import { mainOf } from "./machine.mjs";
-import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./config/service-config.ts";
-import { release } from "./config/service-ports.ts";
-import { remove } from "./config/service.ts";
+import { CONFIG_NAME, configIn, loadConfig, sharedNames } from "../config.mjs";
+import { mainOf } from "../machine.mjs";
+import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./service-config.ts";
+import { release } from "./service-ports.ts";
+import { remove } from "./service.ts";
+import type { serviceHost } from "../host.mjs";
+import type { Service } from "./service-config.ts";
 
-const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** PATH's real path, or with PATH gone its real parent's joined with its name. */
-function realOf(/** @type {string} */ path) {
+function realOf(path: string) {
   try {
     return realpathSync(path);
   } catch {
@@ -43,24 +45,25 @@ function realOf(/** @type {string} */ path) {
 
 /**
  * Release WORKTREE's service copies: free their ports and remove their units.
- * @param {string} worktree
- * @param {{ main?: string | null, env?: NodeJS.ProcessEnv,
- *   host?: ReturnType<typeof import("./host.mjs").serviceHost> }} [opts]
- * @returns {string[]} one line per copy released, and one per failure
+ * Returns one line per copy released, and one per failure.
  */
-export function releaseWorktree(worktree, { main, env = process.env, host } = {}) {
-  /** @type {string[]} */
-  const lines = [];
+export function releaseWorktree(
+  worktree: string,
+  {
+    main,
+    env = process.env,
+    host,
+  }: { main?: string | null; env?: NodeJS.ProcessEnv; host?: ReturnType<typeof serviceHost> } = {},
+): string[] {
+  const lines: string[] = [];
   try {
     const at = resolve(worktree);
     const home = main ?? mainOf(at) ?? mainOf(dirname(at));
     if (!home) return [`service release: no main checkout found for ${at}`];
     const freed = [...new Set([at, realOf(at)])].flatMap((tree) => release(home, tree));
     if (!freed.length) return lines;
-    /** @type {Record<string, any> | null} */
-    let config = null;
-    /** @type {import("./config/service-config.ts").Service[]} */
-    let services = [];
+    let config: Record<string, any> | null = null;
+    let services: Service[] = [];
     try {
       const path = env.RISA_CONFIG || configIn(home) || join(home, CONFIG_NAME);
       config = loadConfig({ path, env }).config;

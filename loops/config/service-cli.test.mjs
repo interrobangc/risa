@@ -1,4 +1,4 @@
-// risa service (service-cli.mjs) against a temp git repo as the main checkout, whose
+// risa service (service-cli.ts) against a temp git repo as the main checkout, whose
 // project config declares two services, a temp services file (RISA_SERVICES_CONFIG)
 // opting into one, and a stub launchctl that logs each call: nothing here touches the
 // real ~/.risa, ~/Library or launchd. The worktree cases call runService in this
@@ -8,12 +8,12 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { ServiceCliError, runService } from "./service-cli.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { ServiceCliError, runService } from "./service-cli.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./service-cli.mjs", import.meta.url).pathname;
-const RISA = new URL("../bin/risa", import.meta.url).pathname;
+const CLI = new URL("./service-cli.ts", import.meta.url).pathname;
+const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
