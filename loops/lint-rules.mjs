@@ -656,7 +656,6 @@ export const KNOWN_EXCEPTIONS = {
     "loops/commands/status-extra.test.mjs",
     "loops/store/checkpoint-due.test.mjs",
     "loops/store/db-clear.test.mjs",
-    "loops/store/db-cutover-messages.test.mjs",
     "loops/store/db-cutover-records.test.mjs",
     "loops/store/db-cutover.test.mjs",
     "loops/store/status-trim.test.mjs",

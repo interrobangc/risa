@@ -13,7 +13,6 @@ import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
-import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -123,8 +122,8 @@ function storeWith(kinds, more = {}) {
     "README.md": "fleet store\n",
     ...(kinds ? { [MARKER_FILE]: markerText(kinds) } : {}),
     [CLAIMS_FILE]: renderClaims(TWO),
-    "bakery.messages.json": renderQueue([message("bakery", 1)]),
-    "pantry.messages.json": renderQueue([message("pantry", 2)]),
+    "bakery.messages.json": json([message("bakery", 1)]),
+    "pantry.messages.json": json([message("pantry", 2)]),
     "bakery.status.json": json(digest(FIRST_RECORDS_RELEASE)),
     "pantry.status.json": json(digest(FIRST_RECORDS_RELEASE)),
     "galley.machine.json": json({ v: 1, machine: "galley", at: T0, lanes: 2 }),
@@ -344,16 +343,21 @@ describe("clear", () => {
     expect(snapshot(store)).toEqual(rest);
   });
 
-  it.each(["machines", "messages", "answers"])("%s: its files go and no other", async (kind) => {
-    const { store } = storeWith(["claims", kind]);
-    const was = snapshot(store);
-    const r = await run({ store, kind });
-    expect(r.err).toBe("");
-    expect(r.code).toBe(0);
-    const files = /** @type {Record<string, string[]>} */ (FILES)[kind];
-    const rest = Object.fromEntries(Object.entries(was).filter(([f]) => !files.includes(f)));
-    expect(snapshot(store)).toEqual(rest);
-  });
+  it.each(["machines", "messages", "answers"])(
+    "%s: its files go in one commit and no other",
+    async (kind) => {
+      const { store, commits } = storeWith(["claims", kind]);
+      const was = snapshot(store);
+      const n = commits();
+      const r = await run({ store, kind });
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      expect(commits()).toBe(n + 1);
+      const files = /** @type {Record<string, string[]>} */ (FILES)[kind];
+      const rest = Object.fromEntries(Object.entries(was).filter(([f]) => !files.includes(f)));
+      expect(snapshot(store)).toEqual(rest);
+    },
+  );
 
   it("after a clear of claims, cutover claims --back writes the claims file from the hub's rows", async () => {
     await resetHub();
@@ -379,27 +383,27 @@ describe("clear", () => {
     ]);
   });
 
-  it("after a clear of messages, cutover messages --back writes the untaken rows' queues; one with none reads empty", async () => {
-    await resetHub();
-    const kept = message("bakery", 4);
-    await onHub((db) => OPS["messages.sync"](db, { entries: [kept] }));
-    const { store } = storeWith(["messages"]);
-    expect((await run({ store, kind: "messages" })).code).toBe(0);
-    expect(store.read(storeFileFor("bakery"))).toBeNull();
-    const code = await cutover({
-      store,
-      kind: "messages",
-      back: true,
-      hub: () => connect(HUB),
-      machine: "galley",
-      now: NOW,
-      records: { env: { HOME: testTempDir("db-clear-home-") }, log: () => {} },
-      out: () => {},
-      err: () => {},
-    });
-    expect(code).toBe(0);
-    expect(parseQueue(store.read(storeFileFor("bakery"))).map((m) => m.id)).toEqual([kept.id]);
-    expect(parseQueue(store.read(storeFileFor("pantry")))).toEqual([]);
+  it("cutover messages, forward or --back, is an unknown kind naming the kinds left, changing nothing", async () => {
+    const { store, head } = storeWith(["claims", "messages"]);
+    const before = head();
+    for (const back of [false, true]) {
+      /** @type {string[]} */
+      const err = [];
+      const code = await cutover({
+        store,
+        kind: "messages",
+        back,
+        hub: () => connect(HUB),
+        machine: "galley",
+        now: NOW,
+        records: { env: { HOME: testTempDir("db-clear-home-") }, log: () => {} },
+        out: () => {},
+        err: (l) => void err.push(l),
+      });
+      expect(code).toBe(2);
+      expect(err.join("\n")).toMatch(/no kind "messages" \(claims, digests, machines, answers\)/);
+    }
+    expect(head()).toBe(before);
   });
 });
 
@@ -432,11 +436,12 @@ describe("risa db clear", () => {
     const db = (/** @type {string[]} */ args) => cli(DB_CLI, args);
     const claims = () => cli(FLEET, ["--main", dir, "claims"]);
 
-    for (const args of [["clear"], ["clear", "asks"]]) {
+    for (const args of [["clear"], ["clear", "asks"], ["cutover", "messages"]]) {
       const r = db(args);
       expect(r.status).toBe(2);
       expect(r.err).toMatch(/usage: risa db/);
     }
+    expect(db(["cutover", "messages"]).err).toMatch(/claims, digests, machines, answers/);
     expect(db(["status"]).out).toContain("leftover files: claims 1 (risa db clear claims)\n");
     const before = claims();
     expect(before.status).toBe(0);
