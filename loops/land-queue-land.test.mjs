@@ -25,10 +25,25 @@ import {
   git,
   commit,
   GH_CI,
-  useLandRepo,
+  usePreparedLandRepo,
 } from "./test-support/land-fixture.mjs";
 
-useLandRepo({ queue: true });
+// What every case starts from, made once for the file: the stubs, and the shared file
+// committed and pushed to origin's dev.
+usePreparedLandRepo(
+  () => {
+    writeFileSync(join(root, "bin", "gh"), GH);
+    writeFileSync(join(root, "bin", "pnpm"), PNPM);
+    chmodSync(join(root, "bin", "pnpm"), 0o755);
+    writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+    writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
+    writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+    commit({ [SHARED]: LINES, "web/x.test.ts": "t" }, "a shared file");
+    git("push", "-q", "origin", "dev");
+  },
+  { queue: true },
+);
 // Each test runs one to three landings (each dozens of node and git starts), some side
 // by side: four times the base (land-unsynced.test.mjs, one landing a test, takes twice).
 vi.setConfig({
@@ -219,18 +234,6 @@ const toOrigin = (files, msg = "elsewhere", push = true) => {
   execFileSync("git", ["-C", clone, "commit", "-qm", msg]);
   if (push) execFileSync("git", ["-C", clone, "push", "-q", "origin", "HEAD:dev"]);
 };
-
-beforeEach(() => {
-  writeFileSync(join(root, "bin", "gh"), GH);
-  writeFileSync(join(root, "bin", "pnpm"), PNPM);
-  chmodSync(join(root, "bin", "pnpm"), 0o755);
-  writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-  writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
-  writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
-  writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-  commit({ [SHARED]: LINES, "web/x.test.ts": "t" }, "a shared file");
-  git("push", "-q", "origin", "dev");
-});
 
 describe("landing/land.sh in the landing queue: prd/ landings", () => {
   it("two landings land in the order they joined; the second syncs and tests once, at the head, after the first left", () => {
