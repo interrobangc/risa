@@ -44,7 +44,9 @@
 # has no Check files to narrow to and runs only the tooling tests the slice's diff
 # reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). A Check
 # field of prose, neither files nor a command whose first word runs, counts as
-# none, with a line (hotfix check-hook-127). No such field or no testFile: the
+# none, with a line (hotfix check-hook-127). A Check file the unit step's Vitest
+# would run no test of (no project includes it; unlisted below) fails the check
+# before the static step, naming it (RISA-3402). No such field or no testFile: the
 # hook, as above. The full check stays at the wave's
 # gate. With commands.affectedTests set too (RISA-1404), a Check field of files
 # runs, as its `unit` step, affectedTests with the Check files and the changed
@@ -408,6 +410,43 @@ unit_tier() {
     for (const f of Object.keys(files)) if (!/\.browser\./.test(f) && existsSync(f)) console.log(f);
   ')
 }
+# unlisted NAME FILE…: the Check files commands.NAME (testFile or affectedTests)
+# would run no test of, one per line (RISA-3402): a project whose Vitest passes
+# with no test files (passWithNoTests) passes a Check file no Vitest project
+# includes, the named test never run. Its `vitest run` (its project filters
+# kept) or `vitest related` asked as `vitest list --filesOnly FILE…` from the
+# checkout's top; a file is listed when a listed path holds it, as Vitest's own
+# filter matches. A command that runs neither, or a list that fails, lists none:
+# the run decides as before.
+unlisted() {
+  local cmd listed f
+  cmd=$(config_get "commands.$1" 2>/dev/null) || return 0
+  shift
+  if [[ $cmd == *"vitest run"* ]]; then
+    cmd=${cmd/vitest run/vitest list --filesOnly}
+  elif [[ $cmd == *"vitest related"* ]]; then
+    cmd="${cmd%%vitest related*}vitest list --filesOnly"
+  else
+    return 0
+  fi
+  listed=$(cd "$top" && eval "$cmd" '"$@"' 2>/dev/null) || return 0
+  listed=$(sed -E 's/^\[[^]]*\] //' <<< "$listed")
+  for f in "$@"; do
+    grep -qF -- "$f" <<< "$listed" || echo "$f"
+  done
+}
+# no_test_run NAME FILE…: fail the check (exit 1) when commands.NAME would run no
+# test of a Check file (unlisted), naming each in a line and in the state's `failed`.
+no_test_run() {
+  local missing f
+  missing=$(unlisted "$@")
+  [[ -n $missing ]] || return 0
+  while IFS= read -r f; do
+    echo "The slice's Check field names $f, which no Vitest project includes, so its tests would never run: fix the path or the projects' include, then check again (RISA-3402)." >&2
+  done <<< "$missing"
+  [[ -z ${RISA_CHECK_STATE:-} ]] || printf '%s\n' "$missing" >> "$RISA_CHECK_STATE/failed"
+  exit 1
+}
 # related_tests FILE…: the test files commands.affectedTests would run, when it
 # runs `vitest related`: Vitest's list of those the changes since the merge base
 # with BASE reach, and FILE…, each once, one per line. Any other command: false.
@@ -718,10 +757,12 @@ if own=$(slice_check); then
         args=("${narrowed[@]}")
         narrow_own
       fi
+      no_test_run affectedTests "${entries[@]}"
       unit=(run_project affectedTests "${args[@]}")
       failed=("$(config_get commands.affectedTests)")
     else
       echo "The slice's Check field names ${own_files[*]}: the slice check runs the project's check without its tests, then only those (commands.testFile)."
+      no_test_run testFile "${own_files[@]}"
       unit=(run_project testFile "${own_files[@]}")
       failed=("${own_files[@]}")
     fi

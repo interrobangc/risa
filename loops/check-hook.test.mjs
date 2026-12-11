@@ -913,7 +913,8 @@ describe("a slice's Check files and its changed files' affected tests, and its q
 
 describe("a slice check narrows affected tests past the cap (RISA-1464)", () => {
   // A sample repo whose affectedTests stub stands in for `vitest related`: its
-  // `list --changed` prints $STUB_LIST, a run echoes the files it is given. The
+  // `list --changed` prints $STUB_LIST, a plain `list` the files it is given (all
+  // included, RISA-3402), a run echoes the files it is given. The
   // slice changes src/hub.mjs, which two tests import directly and one through
   // src/mid.mjs, and adds a test.
   const PLAN =
@@ -924,6 +925,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
+    'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 3; for f; do echo "[tools:unit] $f"; done; exit 0; fi',
     'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
     "shift 3",
     'echo "affected: $*"',
@@ -1538,5 +1540,48 @@ describe("the store's plan copies, formatted by a hook run in the sample repo (R
     const text = readFileSync(join(fmt, "work/plans/t-plan.md"), "utf8");
     expect(text).not.toBe(UNFORMATTED);
     expect(text).toContain("| 1     | 0123456789abcdef |");
+  });
+});
+
+describe("a Check file no Vitest project includes (RISA-3402)", () => {
+  // A sample repo whose testFile runs Vitest (a stub on the PATH, passing with no
+  // test files as a passWithNoTests project does): its `list` prints the files of
+  // $STUB_INCLUDED it is given, as Vitest lists a project's files; its run says
+  // what it ran. Slice 3 names an included file, slice 4 one no project includes.
+  const PLAN =
+    "# T plan\n\n## Slice 3: included\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
+    "## Slice 4: no project's\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs, loops/stray.test.mjs\n";
+  let dir, path;
+  beforeAll(() => {
+    dir = join(root, "unlisted");
+    makeRepo(dir, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN } });
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, { staticCheck: "true", testFile: "vitest run --project unit" });
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
+    mkdirSync(join(root, "unlisted-bin"), { recursive: true });
+    writeFileSync(
+      join(root, "unlisted-bin/vitest"),
+      '#!/bin/sh\nif [ "$1" = list ]; then\n  for f in "$@"; do case ",$STUB_INCLUDED," in *",$f,"*) echo "[unit] $f" ;; esac; done\n  exit 0\nfi\necho "test file: $*"\n',
+    );
+    chmodSync(join(root, "unlisted-bin/vitest"), 0o755);
+    path = { PATH: `${join(root, "unlisted-bin")}:${process.env.PATH}` };
+  });
+  const onSlice = (n) => {
+    spawnSync("git", ["-C", dir, "checkout", "-q", "-B", `part/t/${n}`]);
+    return hook(["slice", "abc123", "0"], { ...path, STUB_INCLUDED: "loops/a.test.mjs" }, dir, dir);
+  };
+
+  it("runs a Check file a project includes as before", () => {
+    const r = onSlice(3);
+    expect(r.status, r.err).toBe(0);
+    expect(r.testFile).toEqual(["run", "--project", "unit", "loops/a.test.mjs"]);
+  });
+
+  it("fails, naming the file, when a Check file runs no test, and runs none", () => {
+    const r = onSlice(4);
+    expect(r.status).toBe(1);
+    expect(named(r.err)).toEqual(["loops/stray.test.mjs"]);
+    expect(r.failed).toEqual(["loops/stray.test.mjs"]);
+    expect(r.testFile).toBeNull();
   });
 });
