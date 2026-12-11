@@ -18,6 +18,7 @@ import {
   configFor,
   gitTooOld,
   inboxModelOf,
+  installStepsOf,
   loadMachineConfig,
   machineConfigPath,
   machineProblems,
@@ -27,6 +28,7 @@ import {
   workOffLine,
   workSwitch,
 } from "./machine.mjs";
+import { installSteps } from "./landing/install-hooks.ts";
 import { checkGit } from "./test-support/test-global-setup.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -647,5 +649,32 @@ describe("the git floor", () => {
   it("the test run's global setup throws the one line on an old git and returns on 2.28", () => {
     expect(() => checkGit(stubGit("2.24.3"))).toThrow(new Error(OLD));
     expect(checkGit(stubGit("2.28.0"))).toBeUndefined();
+  });
+});
+
+describe("the machine's install steps (RISA-1801)", () => {
+  it("a list of non-empty strings is valid; a string or an empty one is a problem", () => {
+    expect(machineProblems({ repos: [], install: ["echo hi"] })).toEqual([]);
+    expect(machineProblems({ repos: [], install: "echo" })).toHaveLength(1);
+    expect(machineProblems({ repos: [], install: [""] })).toHaveLength(1);
+  });
+
+  it("installStepsOf is [] without the key", () => {
+    expect(installStepsOf({ repos: [], path: "x" })).toEqual([]);
+    expect(installStepsOf(null)).toEqual([]);
+    expect(installStepsOf({ repos: [], path: "x", install: ["a"] })).toEqual(["a"]);
+  });
+
+  it("installSteps runs the project's step first, the machine's from home", () => {
+    const steps = installSteps({
+      repos: ["/r/app"],
+      configs: { "/r/app": { config: { name: "app", hooks: { install: "p" } } } },
+      machine: { install: ["m"] },
+      home: "/home/me",
+    });
+    expect(steps).toEqual([
+      { where: "app", cwd: "/r/app", command: "p" },
+      { where: "machine", cwd: "/home/me", command: "m" },
+    ]);
   });
 });

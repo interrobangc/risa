@@ -110,6 +110,8 @@ describe("pinTarget", () => {
       expect(pinTarget({ toolRoot: tool, env: {}, cwd: project("0.1.0"), home, command })).toEqual({
         kind: "missing",
         line: MISSING,
+        version: "0.1.0",
+        root: join(home, ".risa", "releases", "v0.1.0"),
       });
     for (const command of ["ask", "asks"])
       expect(pinTarget({ toolRoot: tool, env: {}, cwd: project("0.1.0"), home, command })).toEqual({
@@ -122,13 +124,13 @@ describe("pinTarget", () => {
     const tool = release(home, "v0.2.0");
     const other = join(project("0.1.0"), "risa.json");
     const here = project(undefined);
-    expect(pinTarget({ toolRoot: tool, env: { RISA_CONFIG: other }, cwd: here, home })).toEqual({
+    expect(pinTarget({ toolRoot: tool, env: { RISA_CONFIG: other }, cwd: here, home })).toMatchObject({
       kind: "missing",
       line: MISSING,
     });
     const found = { RISA_CONFIG: other, RISA_CONFIG_FOUND: other };
     expect(pinTarget({ toolRoot: tool, env: found, cwd: here, home })).toEqual({ kind: "none" });
-    expect(pinTarget({ toolRoot: tool, env: found, cwd: project("0.1.0"), home })).toEqual({
+    expect(pinTarget({ toolRoot: tool, env: found, cwd: project("0.1.0"), home })).toMatchObject({
       kind: "missing",
       line: MISSING,
     });
@@ -152,7 +154,7 @@ describe("pinTarget", () => {
       return { main, tree };
     };
     const missing = linked("0.1.0");
-    expect(pinTarget({ toolRoot: tool, env: {}, cwd: missing.tree, home })).toEqual({
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: missing.tree, home })).toMatchObject({
       kind: "missing",
       line: MISSING,
     });
@@ -176,7 +178,10 @@ describe("pinTarget", () => {
     const d = project("0.1.0", newer);
     // The full loader refuses it; the pin is read without it.
     expect(() => loadConfig({ path: join(d, "risa.json") })).toThrow(/newerOnlyKey/);
-    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home })).toEqual({ kind: "missing", line: MISSING });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home })).toMatchObject({
+      kind: "missing",
+      line: MISSING,
+    });
     const older = release(home, "v0.1.0");
     expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home })).toEqual({ kind: "run", root: older });
     expect(pinTarget({ toolRoot: tool, env: {}, cwd: project("0.2.0", newer), home })).toEqual({
@@ -234,7 +239,10 @@ describe("bin/risa follows the pin", () => {
     expect(risa(away, "--root")).toMatchObject({ status: 0, out: `${newer}\n` });
 
     rmSync(older, { recursive: true, force: true });
-    expect(risa(proj, "--root")).toMatchObject({ status: 2, out: "", err: `${MISSING}\n` });
+    // Its install fails here (the release has no origin): the refusal ends with the line.
+    const gone = risa(proj, "--root");
+    expect(gone).toMatchObject({ status: 2, out: "" });
+    expect(gone.err.trim().split("\n").at(-1)).toBe(MISSING);
     expect(risa(away, "--root")).toMatchObject({ status: 0, out: `${newer}\n` });
 
     const asks = risa(proj, "asks", "--json");
