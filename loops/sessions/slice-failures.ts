@@ -13,6 +13,8 @@
 //       are WORKTREE's real hand-off failures (WORKTREE: its path or its name, the log's
 //       second field). Pure.
 //   rerunHandoff(n)                     the hand-off's first two lines for the rerun
+//   stepUpHandoff(n)                    the same for a step-up (slice-step-up.ts)
+//   mainCheckout(worktree, env)         the main checkout: RISA_MAIN, else the first worktree
 //   RERUN_LINE                          the line the check runner prints at the second
 //   afterCheck({ worktree, branch, main, log, env, model })  RERUN_LINE when the branch is
 //       a slice branch whose model (MODEL, default slice-session.ts modelOf) is sonnet, no
@@ -69,6 +71,9 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
 /** The hand-off's first two lines for the rerun: the marker alone (slice-handoff.mjs isFinal), then `rerun on opus`. */
 export const rerunHandoff = (n: string | number) => `Hand-off: slice ${n}\nrerun on opus`;
 
+/** A step-up's two lines (slice-step-up.ts): the second names it, so it isn't the two failures'. */
+export const stepUpHandoff = (n: string | number) => `${rerunHandoff(n)} (stepped-up)`;
+
 export const RERUN_LINE = (n: string | number) =>
   `This Sonnet slice failed its check twice: hand off now with "Hand-off: slice ${n}" alone on the first line and "rerun on opus" on the next`;
 
@@ -99,8 +104,8 @@ export async function afterCheck({
 }
 
 /** The main checkout: RISA_MAIN, else WORKTREE's repo's first worktree. */
-function mainCheckout(worktree: string) {
-  if (process.env.RISA_MAIN) return process.env.RISA_MAIN;
+export function mainCheckout(worktree: string, env: Env = process.env) {
+  if (env.RISA_MAIN) return env.RISA_MAIN;
   const r = spawnSync("git", ["-C", worktree, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

@@ -25,6 +25,7 @@ import {
   sonnetTokens,
 } from "./slice-redo.ts";
 import { recordVerdict } from "../skeptics.mjs";
+import { handoffPath } from "./slice-handoff.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -229,7 +230,7 @@ describe("slice-session.ts redo", () => {
     ]);
   });
 
-  it("on a sonnet slice keeps its work under the tag, removes worktree and branch, and modelOf turns opus", () => {
+  it("on a sonnet slice tags its work and keeps worktree and branch, drops its hand-off, and modelOf turns opus", () => {
     const wt = cut("2");
     writeFileSync(join(wt, "two.txt"), "committed\n");
     git(wt, "add", "two.txt");
@@ -241,14 +242,21 @@ describe("slice-session.ts redo", () => {
       join(main, ".loops/.sessions/slice-t-2.json"),
       JSON.stringify({ kind: "slice", topic: "t", headless: "true", bgId: "abcd1234", pid: process.pid }),
     );
+    // The attempt's last hand-off: it must not read as the rerun's.
+    const handoff = handoffPath(main, "t", 2);
+    mkdirSync(join(handoff, ".."), { recursive: true });
+    writeFileSync(handoff, "{}\n");
     expect(modelOf("2")).toBe("sonnet");
     const r = launcher(["redo", "t", "2", "check-failed-twice"]);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("sonnet-attempt/t/2");
     expect(readFileSync(calls, "utf8")).toContain('["stop","abcd1234"]');
-    expect(existsSync(wt)).toBe(false);
-    expect(refs()).not.toContain("refs/heads/slice/t/2");
-    expect(git(main, "show", "sonnet-attempt/t/2:two.txt")).toBe("uncommitted");
+    expect(existsSync(handoff)).toBe(false);
+    // The rerun continues on the attempt: worktree and branch kept, the tag on its tip.
+    expect(existsSync(wt)).toBe(true);
+    expect(git(wt, "status", "--porcelain")).toBe("");
+    expect(git(main, "rev-parse", "slice/t/2")).toBe(git(main, "rev-parse", "sonnet-attempt/t/2^{commit}"));
+    expect(git(main, "show", "slice/t/2:two.txt")).toBe("uncommitted");
     expect(git(main, "show", "sonnet-attempt/t/2~1:two.txt")).toBe("committed");
     expect(modelOf("2")).toBe("opus");
     expect(redoCount(main, "t", env)).toBe(1);
@@ -257,7 +265,7 @@ describe("slice-session.ts redo", () => {
     expect(redoCount(main, "t", env)).toBe(1);
   });
 
-  it("on a merged sonnet slice reverts its merges on prd/t in one commit", () => {
+  it("on a merged sonnet slice adds no commit to prd/t and keeps its branch", () => {
     const wt = cut("4");
     writeFileSync(join(wt, "four.txt"), "four\n");
     git(wt, "add", "four.txt");
@@ -277,16 +285,15 @@ describe("slice-session.ts redo", () => {
     expect(redoModel(main, "t", 4, env)).toBeNull();
     const r = launcher(["redo", "t", "4", "code-blocker"]);
     expect(r.status, r.out).toBe(0);
-    // The rerun's brief: slice 4's blockers, which its fresh start leads with.
+    // The rerun's brief: slice 4's blockers, which its start leads with.
     const brief = readFileSync(redoBriefPath(main, "t", 4, env), "utf8");
     expect(brief).toContain("four is wrong");
     expect(brief).not.toContain("five is wrong");
-    expect(git(main, "rev-list", `${before}..prd/t`).split("\n")).toHaveLength(1);
-    expect(git(main, "log", "-1", "--format=%s", "prd/t")).toBe("revert(t): slice 4 reruns on opus");
-    expect(existsSync(join(prdDir, "four.txt"))).toBe(false);
-    expect(git(main, "diff", "--stat", "dev", "prd/t", "--", ".", ":!plans")).toBe("");
+    // Nothing reverted: the Opus fix merges on top.
+    expect(git(main, "rev-parse", "prd/t")).toBe(before);
     expect(git(main, "show", "sonnet-attempt/t/4:four.txt")).toBe("four, fixed");
-    expect(existsSync(wt)).toBe(false);
+    expect(git(main, "rev-parse", "slice/t/4")).toBe(git(main, "rev-parse", "sonnet-attempt/t/4^{commit}"));
+    expect(existsSync(wt)).toBe(true);
   });
 
   // Runs after slice 4's code-blocker rerun, which records its brief; slice 2's rerun records none.
@@ -355,26 +362,41 @@ describe("slice-session.ts redo", () => {
     expect(modelOf("3")).toBe("opus");
   });
 
-  // Run last: it removes prd/t's worktree.
-  it("a rerun cut short after its revert, worktree and branch gone, finishes on a retry with no second revert", () => {
+  it("a continuing start after a code-blocker rerun leads its prompt with the brief, then removes it", () => {
     const wt = cut("5");
     writeFileSync(join(wt, "five.txt"), "five\n");
     git(wt, "add", "five.txt");
     git(wt, "commit", "-q", "-m", "feat(t): five");
     git(prdDir, "merge", "-q", "--no-ff", "-m", "feat(t): adds five (slice 5, RISA-1)", "slice/t/5");
-    expect(launcher(["redo", "t", "5", "code-blocker"]).status).toBe(0);
-    // The crash: no record written; and prd/t is checked out nowhere, so the plan is the branch's.
-    const log = redoPath(main, "t", env);
-    const kept = readFileSync(log, "utf8")
-      .split("\n")
-      .filter((l) => l && JSON.parse(l).slice !== 5);
-    writeFileSync(log, `${kept.join("\n")}\n`);
-    git(main, "worktree", "remove", "--force", prdDir);
-    const head = git(main, "rev-parse", "prd/t");
     const r = launcher(["redo", "t", "5", "code-blocker"]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("sonnet-attempt/t/5");
-    expect(git(main, "rev-parse", "prd/t")).toBe(head);
-    expect(redoModel(main, "t", 5, env)).toBe("opus");
+    const file = redoBriefPath(main, "t", 5, env);
+    const brief = readFileSync(file, "utf8");
+    expect(brief).toContain("five is wrong");
+    // The launcher copied beside a stub prompt.sh and a stub session.sh that keeps its prompt.
+    const kit = join(main, ".loops", "kit");
+    copyLoops(kit, { roots: ["loops/sessions/slice-session.ts"] });
+    writeFileSync(join(kit, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
+    const got = join(main, ".loops", "started-prompt");
+    writeFileSync(
+      join(kit, "loops/sessions/session.sh"),
+      `#!/usr/bin/env bash\nprintf '%s' "\${@: -1}" > ${JSON.stringify(got)}\n`,
+    );
+    const machine = join(main, ".loops", "machine-kit.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
+    const s = runGroup(
+      "node",
+      [join(kit, "loops/sessions/slice-session.ts"), "start", "t", "5", "--continue"],
+      {
+        cwd: main,
+        env: { ...env, RISA_MACHINE_CONFIG: machine },
+        encoding: "utf8",
+      },
+    );
+    expect(s.status, `${s.stdout}${s.stderr}`).toBe(0);
+    const prompt = readFileSync(got, "utf8");
+    expect(prompt.startsWith(brief.trim())).toBe(true);
+    expect(prompt).toContain("PROMPT slice t 5 --continue");
+    expect(existsSync(file)).toBe(false);
   });
 });
