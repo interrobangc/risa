@@ -46,6 +46,7 @@ import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { PickSession } from "./dispatch-pick.mjs";
+import type { Drain } from "./drain-core.mjs";
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 
@@ -468,6 +469,8 @@ export function gather(
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
       waited: waitedOf(p.main, env),
+      // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
+      drain: undefined as (Pick<Drain, "state" | "why"> & { allow: string | null }) | undefined,
     },
   };
   // The self-ended orchestrators' snapshots (RISA-3188), taken the first tick that sees each;

@@ -1,7 +1,7 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
 // its exports and its command line. The prompt itself: ../prompt.test.mjs.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config.mjs";
@@ -19,6 +19,7 @@ import {
   sliceSection,
   squeezeTables,
 } from "./slice-brief.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./slice-brief.ts", import.meta.url).pathname;
@@ -273,6 +274,38 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(one.stdout).toContain(`(slice 1, ${id})`);
     const two = runGroup("node", [CLI, "2", "P", "--commit"], { input: fixes, encoding: "utf8" });
     expect(two.stdout).toMatch(/ask your orchestrator/);
+  });
+
+  it("reads the ids with the config of the project whose plan it is, as slice.sh runs it (RISA-3202)", () => {
+    // Another project, prefix WIDGET: its config in its own checkout, given as
+    // slice.sh gives it (RISA_CONFIG, the found mark, its folder as the cwd).
+    const dir = tempDir("slice-brief-widget-");
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    raw.backlog = { ...raw.backlog, idPrefix: "WIDGET" };
+    delete raw.backlog.formerIdPrefix;
+    mkdirSync(join(dir, ".git"));
+    const config = join(dir, "risa.json");
+    writeFileSync(config, `${JSON.stringify(raw, null, 2)}\n`);
+    const status = (item) =>
+      `# P\n\n## Status\n\n| Slice | Wave | Item | Model |\n| --- | --- | --- | --- |\n| 4 | 2 | ${item} | opus |\n\n`;
+    const plans = {
+      heading: `${status("")}## Slice 4: Fix the widget (WIDGET-114)\n\nStack: no · Reads: none · Tests: unit\n\n**Build:** fix it.\n`,
+      status: `${status("WIDGET-114")}## Slice 4: Fix the widget\n\nStack: no · Reads: none · Tests: unit\n\n**Build:** fix it.\n`,
+    };
+    for (const env of [
+      { ...process.env, RISA_CONFIG: config, RISA_CONFIG_FOUND: config },
+      { ...process.env, RISA_CONFIG: config, RISA_CONFIG_FOUND: "" },
+    ])
+      for (const [where, planText] of Object.entries(plans)) {
+        const r = runGroup("node", [CLI, "4", "P", "--commit", "--topic-items", "[]"], {
+          input: planText,
+          encoding: "utf8",
+          cwd: dir,
+          env,
+        });
+        expect(r.status, where).toBe(0);
+        expect(r.stdout, where).toContain("(slice 4, WIDGET-114)");
+      }
   });
 
   it("says on stderr why unparsable topic items give none, and still prints (RISA-2776)", () => {
