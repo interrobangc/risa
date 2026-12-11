@@ -3,7 +3,15 @@
 // and sleep, notify and spawn given as arguments: nothing here touches the real
 // ~/.risa, launchd or a notice board, and nothing sleeps for real.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -265,6 +273,68 @@ describe("wait", () => {
     expect(host.loads).toBe(1);
     expect(t.r.sleeps).toEqual([60_000, ...Array(15).fill(2000)]);
     expect(t.r.notices).toEqual([`web restarted on ${head().slice(0, 7)} but isn't healthy`]);
+  });
+});
+
+describe("wait, on launchd refusing a bootstrap (RISA-3299)", () => {
+  /**
+   * Three loaded services under a stub launchctl whose bootstrap of worker-a fails with
+   * error 5 FAILS times; the busy window is 0, so each load is one bootstrap.
+   */
+  async function landWith(/** @type {number} */ fails) {
+    const names = ["web", "worker-a", "worker-b"];
+    config.services = Object.fromEntries(names.map((n) => [n, { command: "true" }]));
+    writeFileSync(join(main, "risa.json"), JSON.stringify(config, null, 2));
+    optIn(Object.fromEntries(names.map((n, i) => [n, { port: 5175 + i, restartOnLand: true }])));
+    const labels = names.map((n) => `com.${config.name}.service-${n}`);
+    const state = join(root, "launchd");
+    mkdirSync(state);
+    for (const l of labels) writeFileSync(join(state, `${l}.loaded`), "");
+    writeFileSync(join(state, `${labels[1]}.fail`), String(fails));
+    const launchctl = join(root, "launchctl");
+    writeFileSync(
+      launchctl,
+      `#!/bin/bash
+s="${state}"
+case $1 in
+  bootstrap) l=$(basename "$3" .plist)
+    if [ -f "$s/$l.fail" ] && [ "$(cat "$s/$l.fail")" -gt 0 ]; then
+      echo $(($(cat "$s/$l.fail") - 1)) > "$s/$l.fail"
+      echo "Bootstrap failed: 5: Input/output error" >&2; exit 5
+    fi
+    touch "$s/$l.loaded" ;;
+  bootout) rm -f "$s/\${2##*/}.loaded" ;;
+  print) [ -f "$s/\${2##*/}.loaded" ] ;;
+esac
+`,
+    );
+    chmodSync(launchctl, 0o755);
+    const launchd = {
+      ...env,
+      RISA_LAUNCHCTL: launchctl,
+      RISA_LAUNCH_AGENTS_DIR: join(root, "agents"),
+      RISA_LAUNCHD_SETTLE_MS: "0",
+    };
+    const t = recorder();
+    const req = request({ main, sha: head(), env: launchd, ...t });
+    const r = await wait({ main, id: /** @type {string} */ (req?.id), env: launchd, ...t });
+    const loaded = labels.map((l) => existsSync(join(state, `${l}.loaded`)));
+    return { r, loaded, down: t.r.notices.filter((n) => n.includes("not restarted")) };
+  }
+
+  it("tries a refused service again after the others, and posts nothing when it then loads", async () => {
+    const { r, loaded, down } = await landWith(1);
+    expect(r).toEqual({ restarted: ["web", "worker-b", "worker-a"], stopped: false });
+    expect(loaded).toEqual([true, true, true]);
+    expect(down).toEqual([]);
+  });
+
+  it("posts one notice naming a service refused both times, with launchctl's message", async () => {
+    const { r, loaded, down } = await landWith(2);
+    expect(r.restarted).toEqual(["web", "worker-b"]);
+    expect(loaded).toEqual([true, false, true]);
+    expect(down).toHaveLength(1);
+    expect(down[0]).toMatch(/^worker-a not restarted on .*5: Input\/output error/);
   });
 });
 
