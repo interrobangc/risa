@@ -51,7 +51,7 @@
     "fleet -> store": 22,
     "landing -> asks": 15,
     "landing -> checks": 8,
-    "landing -> config": 44,
+    "landing -> config": 45,
     "landing -> cost": 1,
     "landing -> dispatch": 11,
     "landing -> fleet": 5,
