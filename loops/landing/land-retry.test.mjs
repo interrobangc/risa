@@ -174,14 +174,14 @@ describe("the command line", () => {
 });
 
 /**
- * What `prd finish` runs: landing/finish.ts, landing/land-retry.ts (its rescue record) and ask.mjs
+ * What `prd finish` runs: landing/finish.ts, landing/land-retry.ts (its rescue record) and asks/ask.ts
  * (its report), and commands/rm.sh and end-session.sh with the modules they name.
  */
 const FINISH_LOOPS = {
   roots: [
     "landing/finish.ts",
     "landing/land-retry.ts",
-    "ask.mjs",
+    "asks/ask.ts",
     "sessions/sessions.mjs",
     "sessions/headless.mjs",
     "message-pickup.mjs",

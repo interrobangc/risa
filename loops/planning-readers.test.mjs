@@ -48,7 +48,7 @@ const useConfig = (inbox) => {
   const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   if (inbox === undefined) delete raw.inbox;
   else raw.inbox = inbox;
-  // The heading the registry module loaded here reads, so a child (ask.mjs) reads it too.
+  // The heading the registry module loaded here reads, so a child (asks/ask.ts) reads it too.
   raw.backlog.prdsHeading = SECTION;
   const path = join(root, "cfg.json");
   writeFileSync(path, JSON.stringify(raw));
@@ -83,7 +83,7 @@ afterEach(() => {
 });
 
 /**
- * The asks queue's reasons for a question from TOPIC, through ask.mjs's CLI (it runs at
+ * The asks queue's reasons for a question from TOPIC, through asks/ask.ts's CLI (it runs at
  * import, so it exports nothing): a registry row coming after TOPIC raises it.
  */
 const askReasons = (topic) => {
@@ -103,8 +103,8 @@ const askReasons = (topic) => {
   for (const k of ["RISA_ASK_NOTIFY", "RISA_SESSION", "RISA_SESSION_NAME"]) delete env[k];
   mkdirSync(env.RISA_ASKS_DIR, { recursive: true });
   const run = (...args) => {
-    const r = spawnSync(process.execPath, [join(HERE, "ask.mjs"), ...args], { encoding: "utf8", env });
-    if (r.status !== 0) throw new Error(`ask.mjs ${args[0]}: ${r.stderr}`);
+    const r = spawnSync(process.execPath, [join(HERE, "asks/ask.ts"), ...args], { encoding: "utf8", env });
+    if (r.status !== 0) throw new Error(`ask.ts ${args[0]}: ${r.stderr}`);
     return r.stdout;
   };
   run(

@@ -4,7 +4,6 @@
       "name": "asks",
       "purpose": "Questions to the user and word between sessions: the asks queue and store, messages, notices, reports, signals and the skeptic.",
       "modules": [
-        "loops/ask.mjs",
         "loops/asks-queue.mjs",
         "loops/asks-store.mjs",
         "loops/asks.mjs",
