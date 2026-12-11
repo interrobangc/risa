@@ -16,7 +16,7 @@
 //   refusalsToRecord(marks, requests, machine, project)   PROJECT's marks from MACHINE with no `refusedAt` whose
 //         request settled `refused`, each with `refusedAt` set (the request's doneAt)
 //   newestSafe(project, releases)   PROJECT's newest release with a safe mark, or null
-//   pinBumpBrief(newest, pin)   the requested session's brief: no command writes the pin
+//   pinBumpBrief(newest, pin)   the requested session's brief: read the changelog, then `risa upgrade`
 //   pinRequestName(version)     `pin-v0-2-0`: the request's name (dashes only)
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //
@@ -136,8 +136,11 @@ export function pinBumpBrief(newest: string, pin: string) {
     `2. Read the v${to} section (and those between v${from} and it) of the install's`,
     `   changelog, \`~/.risa/releases/v${to}/CHANGELOG.md\`: a breaking change (\`!\`,`,
     "   `BREAKING CHANGE:`) names what this project must change with it.",
-    `3. Set \`risaVersion\` to \`${to}\` in the project config, with any change step 2 named.`,
-    "4. Run the project's checks.",
+    `3. With no change the project must make by hand, run \`risa upgrade ${to}\`: it installs,`,
+    "   moves the pin (`risaVersion`), runs the project's `hooks.postUpgrade`, commits, lands and",
+    "   tells the peers. Then go to step 6.",
+    `4. Otherwise set \`risaVersion\` to \`${to}\` in the project config, with the change step 2 named,`,
+    "   and run the project's checks.",
     "5. Commit and land as the project's rules say.",
     `6. Report what you did (\`risa report\`), or what stopped you; then end.`,
     "",
