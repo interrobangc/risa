@@ -475,6 +475,34 @@ function agentsCached(/** @type {NodeJS.ProcessEnv} */ env, /** @type {number | 
   return hit.rows;
 }
 
+/**
+ * A ROWS for daemonPid that reads `agents --json` (READ) at most once per config folder for its
+ * own life, its result (rows or failure) kept: one pass over many records, as one filed ask is,
+ * makes one call however many headless records it probes and however long the call takes
+ * (RISA-3429). SINCE is met by every read it keeps: each was made within the pass.
+ * @param {(env: NodeJS.ProcessEnv) => unknown} [read]
+ * @returns {(env: NodeJS.ProcessEnv) => unknown}
+ */
+export function agentsOnce(read = agentsStrict) {
+  /** @type {Map<string, { rows?: unknown, error?: unknown }>} */
+  const kept = new Map();
+  return (env) => {
+    const key = env.CLAUDE_CONFIG_DIR ?? "";
+    let hit = kept.get(key);
+    if (!hit) {
+      hit = {};
+      try {
+        hit.rows = read(env);
+      } catch (e) {
+        hit.error = e;
+      }
+      kept.set(key, hit);
+    }
+    if (hit.error) throw hit.error;
+    return hit.rows;
+  };
+}
+
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
 function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {

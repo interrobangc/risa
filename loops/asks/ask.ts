@@ -220,6 +220,8 @@ import { notify, runBounded } from "../host.mjs";
 import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import {
+  agentsOnce,
+  daemonPid,
   defaultDir,
   processLookup,
   processProbe,
@@ -598,6 +600,10 @@ function gatherSessions(dir: string): SessionFact[] {
   const now = Date.now();
   try {
     const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir);
+    // A headless record whose pid is gone asks the daemon: one `agents --json` read serves
+    // every record of the pass, never one or two a record (RISA-3429).
+    const rows = agentsOnce();
+    const daemon = (record: any) => daemonPid(record, { rows });
     const probed = (r: any) => !r.ended && r.pid;
     // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
     const pids = new Set(
@@ -614,7 +620,7 @@ function gatherSessions(dir: string): SessionFact[] {
       name,
       kind: record.kind,
       topic: record.topic,
-      live: recordLive(record, { now, probe }),
+      live: recordLive(record, { now, probe, daemon }),
       headless: isHeadless(record),
       pid: record.pid,
     }));
