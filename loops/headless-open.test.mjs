@@ -360,6 +360,7 @@ describe("end-session.sh on a headless record", () => {
     const r = run("sessions/end-session.sh", ["plan-T"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/isn't running/);
-    expect(calls()).toEqual([]);
+    // The live read asks the daemon's rows (RISA-3354); nothing is stopped.
+    expect(calls().filter((c) => c.args[0] !== "agents")).toEqual([]);
   });
 });
