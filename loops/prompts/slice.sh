@@ -110,7 +110,11 @@ fi
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
 [[ -n $prd_read ]] && prd_file=$here/$plans_dir/$topic-prd.md
-brief=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
+# Both slice-brief.ts calls read the ids with the config this prompt reads (config_at),
+# the project's whose plan it is, never the tool's own (RISA-3202).
+config_where || true
+brief_config=${config_at:-${RISA_CONFIG:-}}
+brief=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
 if [[ -n $brief ]]; then
   if [[ -n $prd_read ]]; then
     from="$plans_dir/$topic-plan.md and $plans_dir/$topic-prd.md" whole="the whole plan or PRD"
@@ -139,7 +143,7 @@ if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 
   topic_arg=(--topic-items-error)
 fi
 rm -f "$topic_items_err"
-commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+commit_tail=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
 # Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
