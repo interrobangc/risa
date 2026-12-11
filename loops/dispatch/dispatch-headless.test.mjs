@@ -64,7 +64,10 @@ echo "$*" >> "$STUB_STATE/session.calls"
 echo "started $1 headless"
 `;
   // claude: logs its arguments and the config folder it ran under; every command succeeds.
+  // The daemon's rows (sessions.mjs daemonPid): none, so a headless record no ps reads live is
+  // dead, not unknown; a read, not an act, so it isn't logged with the stops.
   const CLAUDE = `#!/usr/bin/env bash
+[[ $1 == agents ]] && { echo '[]'; exit 0; }
 echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
