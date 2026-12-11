@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.2
+
 ### Changes a project may need to act on
 
 - **Hot-file exclusions:** add-only shared lists (tsconfig.json, ci/test-times.json, the lint and silent-catch lists and the context pairs) are never hot, and a project adds its own with the `hot.never` config key. `prd list --json` and `prd set hot=` apply the project's `hot.never` too. A project sets `hot.never` to list any further files that should never count as hot. (RISA-3325)
