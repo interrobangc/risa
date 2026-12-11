@@ -125,6 +125,10 @@
 // printing a line and exiting WAIT_ENDED_EXIT, so an ended session's background wait never
 // polls on nor takes mail (RISA-2744); a record
 // it can't read or a ps call that fails keeps it waiting, with a stderr line (RISA-2788, RISA-2803).
+// A wait whose shell is gone (orphanTest: its parent pid changed, as when a session's
+// background task is stopped and its node child left running) stops the same way, taking
+// nothing: else it took its live session's mail, stamped it shown and printed it where no
+// one reads, and the session's next wait never woke on it, though `messages` listed it (RISA-3407).
 //
 // A CLI `--to` naming a headless slice whose record here isn't live (ended, or its pid gone),
 // its topic claimed by no other machine, is refused naming `<tool> slice <topic> <n> --restart`;
@@ -1737,7 +1741,10 @@ export function waitedSessionLive(main, env, who, deps = {}) {
  *   With WHO null, its `who()` keys the pass once it names the session (RISA-3185: a headless
  *   session's first wait, begun before its record, took `deliveredAt` by any reader, an earlier
  *   session of its name or its hook, as its own, and never woke on that mail)
- * @returns {Promise<"taken" | "ended">}
+ * @param {(() => boolean) | null} [orphaned] whether the wait's shell is gone (orphanTest),
+ *   checked on each pass before any take: once it is, the wait returns "orphaned", taking
+ *   nothing (RISA-3407)
+ * @returns {Promise<"taken" | "ended" | "orphaned">}
  */
 export async function waitForMessages(
   dir,
@@ -1749,6 +1756,7 @@ export async function waitForMessages(
   pass = null,
   self = null,
   live = null,
+  orphaned = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1790,6 +1798,7 @@ export async function waitForMessages(
         await pass();
         passAt = Date.now() + PICKUP_SEC * 1000;
       }
+      if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
       if (own && takeOwn(own)) return "taken";
       const me = who ?? live?.who?.() ?? null;
@@ -1830,6 +1839,20 @@ export async function waitForMessages(
   } finally {
     unwatch();
   }
+}
+
+/**
+ * The orphan test of a wait (RISA-3407): whether this process's parent has changed since the
+ * call, so the shell that ran it is gone (a session's background task stopped while its node
+ * child ran on, reparented to init) and nothing reads what it prints. Null when it started
+ * with no parent to lose (pid 1). PPID reads the parent's pid now (tests).
+ * @param {() => number} [ppid]
+ * @returns {(() => boolean) | null}
+ */
+export function orphanTest(ppid = () => process.ppid) {
+  const first = ppid();
+  if (first <= 1) return null;
+  return () => ppid() !== first;
 }
 
 /**
@@ -1892,7 +1915,24 @@ async function messages(argv, main) {
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
     // Keyed on the name: a caller with no record, or none with `started`, too (RISA-2788).
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
-    const how = await waitForMessages(dir, process.env, main, reads, own, who, pass, name || null, live);
+    const how = await waitForMessages(
+      dir,
+      process.env,
+      main,
+      reads,
+      own,
+      who,
+      pass,
+      name || null,
+      live,
+      orphanTest(),
+    );
+    if (how === "orphaned") {
+      console.error(
+        `messages: this wait's shell is gone: it stops, leaving the mail for the session's next wait`,
+      );
+      process.exit(WAIT_ENDED_EXIT);
+    }
     if (how === "ended") {
       console.log(
         `messages: session ${name} has ended, or had no record when its wait began: its wait stops`,

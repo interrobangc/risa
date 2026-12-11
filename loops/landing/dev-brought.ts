@@ -15,9 +15,10 @@
 // the landing lints the merge instead of syncing. A guard test (check-plan's GUARD_TESTS)
 // reads files by listing them, so file-disjointness can't see it: the branch changing a
 // guard while dev brought a file it reads, or the reverse, is a refusal too, never a lint
-// (`guards`, RISA-1997); a sync sends the merged tip through CI.
+// (`guards`, RISA-1997, check-plan's guardCrossings); a sync sends the merged tip through
+// CI, and ci gate carries no pre-sync verdict past it (RISA-3408).
 import { execFileSync } from "node:child_process";
-import { checkPlan, GUARD_TESTS } from "../check-plan.mjs";
+import { checkPlan, GUARD_TESTS, guardCrossings } from "../check-plan.mjs";
 import type { CheckPlan } from "../check-plan.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
@@ -122,15 +123,7 @@ export function devBrought(
       if (rule.unsynced !== "lint") blocking.push({ file, kind: rule.kind });
     }
     // Guard crossings: one side changed a guard test, the other a file it reads.
-    const theirs = new Set(devFiles);
-    const crossed: { test: string; file: string }[] = [];
-    for (const g of guards) {
-      const reads = (f: string) => f !== g.test && g.reads.test(f);
-      if (own.has(g.test) && !theirs.has(g.test))
-        for (const file of devFiles.filter(reads)) crossed.push({ test: g.test, file });
-      if (theirs.has(g.test) && !own.has(g.test))
-        for (const file of branchFiles.filter(reads)) crossed.push({ test: g.test, file });
-    }
+    const crossed = guardCrossings(branchFiles, devFiles, guards);
     const lint = !shared.length && risky.length > 0 && !blocking.length && !crossed.length;
     const drift = devFiles.some((f) => !BACKLOG.has(f) && !plan.isCiList(f));
 
