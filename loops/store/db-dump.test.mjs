@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import {
   DUMPS_DIR,
@@ -282,6 +282,22 @@ describe("the report", () => {
     expect(reportMain({ machine: machine([chandlery, bakery]) })).toBe(chandlery);
     expect(reportMain({ machine: machine([]) })).toBeNull();
     expect(reportMain({ machine: null })).toBeNull();
+  });
+
+  it("reportMain: a repo whose risa.json isn't JSON is named on stderr, Risa's own is still returned", () => {
+    const root = testTempDir("db-dump-repos-");
+    const broken = project(root, "bakery");
+    writeFileSync(join(broken, "risa.json"), "not json");
+    const toolsmith = project(root, "toolsmith", true);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const machine = /** @type {any} */ ({ repos: [broken, toolsmith].map((path) => ({ path })) });
+      expect(reportMain({ machine })).toBe(toolsmith);
+      const lines = spy.mock.calls.map((c) => String(c[0]));
+      expect(lines.some((l) => l.startsWith("db-dump:") && l.includes(broken))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("the default report runs this release's report script under node with --main, never --risa", () => {

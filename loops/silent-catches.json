@@ -158,8 +158,6 @@
   "loops/skeptics.mjs": 1,
   "loops/store/db-cli.ts": 3,
   "loops/store/db-cutover.ts": 2,
-  "loops/store/db-dump.ts": 5,
-  "loops/store/db-rotate.ts": 1,
   "loops/store/hub-db.mjs": 1,
   "loops/store/hub-ops.mjs": 1,
   "loops/store/hub-rotate.mjs": 5,

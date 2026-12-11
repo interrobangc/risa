@@ -269,6 +269,7 @@ export async function rotate({
           try {
             old = !!(r && release && versionBelow(r, release));
           } catch {
+            // fallback: this release's own version doesn't read; the line goes without its hint.
             old = false;
           }
           say(
