@@ -166,13 +166,9 @@ export function relink(link, dir, env = process.env, { before } = {}) {
   const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
   let from = "none";
   if (present(link)) {
-    if (!lstatSync(link).isSymbolicLink())
-      return { relinked: false, line: `left ${name}: it isn't a symlink` };
-    const releases = resolve(dirname(dir));
-    const to = resolve(dirname(link), readlinkSync(link));
+    const left = outsideReleases(link, dir, name);
+    if (left) return left;
     const real = resolved(link);
-    if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
-      return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
     const runs = linkedVersion(link);
     if (real && real === resolved(target))
       return { relinked: false, line: `left ${name}: it runs v${runs ?? want} already` };
@@ -184,6 +180,23 @@ export function relink(link, dir, env = process.env, { before } = {}) {
     from = runs ? `v${runs}` : "a missing release";
   }
   return writeLink(link, target, name, `${from} → v${want}`, before);
+}
+
+/**
+ * Relink's and relinkTo's guard on a present LINK (NAME in lines): the `left` result when
+ * it isn't a symlink, or links (literally and really) outside DIR's parent, the releases
+ * folder; null when it may move.
+ * @param {string} link @param {string} dir @param {string} name
+ * @returns {{ relinked: false, line: string } | null}
+ */
+function outsideReleases(link, dir, name) {
+  if (!lstatSync(link).isSymbolicLink()) return { relinked: false, line: `left ${name}: it isn't a symlink` };
+  const releases = resolve(dirname(dir));
+  const to = resolve(dirname(link), readlinkSync(link));
+  const real = resolved(link);
+  if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
+    return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
+  return null;
 }
 
 /**
@@ -224,12 +237,9 @@ export function relinkTo(link, dir, env = process.env, { before } = {}) {
   const target = join(dir, "bin", "risa");
   const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
   if (!present(link)) return { relinked: false, line: `left ${name}: it isn't there` };
-  if (!lstatSync(link).isSymbolicLink()) return { relinked: false, line: `left ${name}: it isn't a symlink` };
-  const releases = resolve(dirname(dir));
-  const to = resolve(dirname(link), readlinkSync(link));
+  const left = outsideReleases(link, dir, name);
+  if (left) return left;
   const real = resolved(link);
-  if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
-    return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
   if (!present(target)) return { relinked: false, line: `left ${name}: ${target} isn't there` };
   if (real && real === resolved(target))
     return { relinked: false, line: `left ${name}: it runs v${want} already` };

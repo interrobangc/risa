@@ -33,7 +33,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { hookEnv } from "./install-hooks.ts";
 import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
 import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
-import { machineBusy } from "./machine-busy.mjs";
+import { installBusy } from "./machine-busy.mjs";
 import { spawnRun } from "./pin-write.ts";
 
 type Env = Record<string, string | undefined>;
@@ -100,7 +100,7 @@ const bare = (v: string) =>
 
 /**
  * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
- * the exit code. OUT prints a line. BUSY (machineBusy, off with RISA_BUSY_CHECK=off), SLEEP
+ * the exit code. OUT prints a line. BUSY (install's installBusy), SLEEP
  * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink.
  */
 export async function upgrade({
@@ -111,7 +111,7 @@ export async function upgrade({
   peers = peersOf,
   out = (l) => console.log(l),
   err = (l) => console.error(l),
-  busy = (e) => (e.RISA_BUSY_CHECK === "off" ? null : machineBusy({ env: e })),
+  busy = installBusy,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   autostart = (folder, e) => reinstallAutostart(folder, { env: e }),
 }: {
