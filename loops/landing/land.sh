@@ -614,7 +614,7 @@ judge_drift() {
   [[ -z $taken ]] || resync_why="$drift_ref changed CI lists $branch took from it ($taken)"
 }
 # code_row_read → code_row, once: standing (the registry row's flag), topic (no flag,
-# no registry or no row, as skeptic.mjs's gate reads them) or unread (code_row_why).
+# no registry or no row, as asks/skeptic.ts's gate reads them) or unread (code_row_why).
 code_row="" code_row_why=""
 code_row_read() {
   [[ -z $code_row ]] || return 0

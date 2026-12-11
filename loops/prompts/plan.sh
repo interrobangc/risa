@@ -46,9 +46,9 @@ if [[ -n $store_topic ]]; then
   land_note="(plain: it finishes the plan in the store on the skeptic's verdict, lands a docs branch only if you made one, and never needs a forced landing)"
 fi
 # The plan skeptic's checklist, before the planner writes (RISA-1661): the brief's own text
-# (skeptic.mjs checklist plan); with the doc unreadable the bullet is dropped, not the prompt.
+# (asks/skeptic.ts checklist plan); with the doc unreadable the bullet is dropped, not the prompt.
 checklist_line=""
-plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/skeptic.mjs" checklist plan 2>/dev/null || true)
+plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/asks/skeptic.ts" checklist plan 2>/dev/null || true)
 [[ -z $plan_checklist ]] || checklist_line="- **Write to this checklist, the one the plan skeptic judges by:**
 $plan_checklist"$'\n'
 [[ -z $auto ]] || section run-through
