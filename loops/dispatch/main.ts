@@ -531,8 +531,9 @@ async function main() {
     log([line], now);
     try {
       createNotice(p.notices, { text: `${line}: running PRDs finish; new starts wait under it`, now });
-    } catch {
-      /* the cap is stored; a notice that can't post changes nothing */
+    } catch (e) {
+      // the cap is stored; a notice that can't post changes nothing
+      log([`main: the cap notice couldn't post: ${e instanceof Error ? e.message : String(e)}`], now);
     }
     const holder = lockHolder(p.lock);
     const running = worktreesOf(p.main).filter((w) => branchKinds().is(w.branch, "prd")).length;
@@ -721,7 +722,7 @@ async function main() {
     try {
       if (line) log([line], now);
     } catch {
-      /* no log: the mark still says why */
+      // fallback: no log: the mark still says why
     }
     try {
       updateState(p.state, (s) => {
@@ -729,7 +730,7 @@ async function main() {
         s.stopRequest = null;
       });
     } catch {
-      /* an unwritable state: the log line says why */
+      // fallback: an unwritable state: the log line says why
     }
     if (release) releaseLock(p.lock);
   };
@@ -818,8 +819,13 @@ async function main() {
       let held = null;
       try {
         held = readFileSync(p.lock, "utf8").trim();
-      } catch {
-        /* removed */
+      } catch (e) {
+        // fallback: removed; markEnd below says so
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          log(
+            [`main: the lock file couldn't be read: ${e instanceof Error ? e.message : String(e)}`],
+            nowOf(),
+          );
       }
       if (held !== String(process.pid)) {
         markEnd(`lost its lock (${held ? `it names pid ${held}` : "the lock file is gone"})`, {
