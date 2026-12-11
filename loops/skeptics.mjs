@@ -989,7 +989,7 @@ The evidence's path hints (lines starting \`hint:\`, at most ${MAX_HINTS}) are a
 
 Never list (an assumed decision here must be a question): ${r.neverList}.`,
   stall: (r) =>
-    `An orchestrator's watch says a slice agent has stalled and needs judgement (\`${toolCmd.prd} watch\`'s \`skeptic\`): no progress while still making calls, a second stall, uncommitted changes, a changed migration, a merge under way, or a restart whose stop isn't confirmed. The evidence names the slice, its ages, the agent's last output and its worktree's git state. Decide what the orchestrator does next.
+    `An orchestrator's watch says a slice agent has stalled and needs judgement (\`${toolCmd.prd} watch\`'s \`skeptic\`): no progress while still making calls, a second stall, uncommitted changes, a changed migration, a merge under way, a restart whose stop isn't confirmed, a restart whose hand-off is still missing, a \`left\` mark past its recheck, or an answered ask with nothing marked since. The evidence names the slice, its ages, the agent's last output and its worktree's git state. Decide what the orchestrator does next.
 
 Answer **restart** only when the agent is really stuck and a fresh \`--continue\` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
 
