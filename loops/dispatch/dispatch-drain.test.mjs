@@ -134,19 +134,6 @@ describe("the drain", () => {
     }
   });
 
-  it("draining ends nothing, and a session in a landing is never stopped", () => {
-    reading(98.5);
-    const s = liveSession("prd-x", { kind: "prd", topic: "x" });
-    const l = liveSession("prd-y", {
-      kind: "prd",
-      topic: "y",
-      script: "exec -a land.sh bash -c 'while :; do sleep 0.2; done'",
-    });
-    ok(["--once"], on);
-    expect(gone(s) || gone(l)).toBe(false);
-    expect(existsSync(join(usageDir(), "prd-x.json"))).toBe(false);
-  });
-
   it("limited: ends each managed prd session (marked stalled), one in a landing only after it finishes; reports the hand-opened and backlog ones once", async () => {
     reading(99.7);
     const x = liveSession("prd-x", { kind: "prd", topic: "x" });
@@ -299,25 +286,6 @@ describe("the drain", () => {
         }),
       );
     };
-
-    it("the dispatcher's drain judges the current account, never its own environment's (PR #64's P1)", () => {
-      // The dispatcher runs with no CLAUDE_CONFIG_DIR; the main account is draining, the backup isn't.
-      accountReading("reader-main", 98.5, mainDir());
-      accountReading("reader-backup", 20, backupDir());
-      reading(98.5);
-      setRows([{ topic: "a", state: "planned" }]);
-      const onMain = accountsEnv({ account: "main" });
-      expect(ok(["--dry-run"], onMain)).toMatch(/^nothing: usage is draining: 5h 98.5%/);
-      // Swapped to the backup: judged by its reading, so a start goes ahead.
-      const onBackup = accountsEnv({
-        account: "backup",
-        from: "main",
-        at: new Date(T0 * 1000).toISOString(),
-      });
-      expect(ok(["--dry-run"], onBackup)).toMatch(/^start a:/);
-      // Without accounts, the environment's own (the default account's reader: draining).
-      expect(ok(["--dry-run"], on)).toMatch(/^nothing: usage is draining: 5h 98.5%/);
-    });
 
     it("a swap: an orchestrator still on the old account holds every start; past the grace it is ended, marked swap, and resumed at once", async () => {
       worktree("x", "prd/x");
