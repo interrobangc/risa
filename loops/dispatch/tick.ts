@@ -692,7 +692,6 @@ export function tick(
     fleet.dropIn &&
     fleet.readinessOf &&
     !facts.paused &&
-    // @ts-expect-error facts carry no drain (reported by ddd-boundaries-7-5's planner): always "normal"
     (facts.drain?.state ?? "normal") === "normal"
   )
     try {
@@ -749,8 +748,7 @@ export function tick(
     caps: { prds: pickFacts.caps?.prds, fixesMin: pickFacts.caps?.fixesMin },
     busy: g.gate.busy ? { load: g.gate.load ?? null, threshold: g.gate.threshold } : null,
     work: facts.work ?? null,
-    // @ts-expect-error facts carry no drain (reported by ddd-boundaries-7-5's planner): always "normal"
-    drain: (facts.drain?.state ?? "normal") as string,
+    drain: facts.drain?.state ?? "normal",
     swap: auto?.decision ? { to: auto.decision.swap.name, from: auto.auto.current.name } : null,
   };
   const head = formatPick(choice);
