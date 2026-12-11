@@ -29,10 +29,13 @@
 # worktree; --restart on an existing worktree is sessions/slice-session.ts restart (stop
 # the session, start it again with --continue) and nothing else. Neither starts
 # anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
-# --redo <why> (after <n>; check-failed-twice or code-blocker, RISA-2117) reruns a
-# Sonnet slice on Opus: sessions/slice-session.ts redo, then on its exit 0 the
-# first-start path (a fresh worktree from prd/<topic>, its model opus, headless or
-# not); on its exit 3 (an Opus slice, or one already rerun) this stops, exit 0.
+# --redo <why> (after <n>; a sessions/slice-redo.ts reason, RISA-2117) reruns a
+# Sonnet slice on Opus: sessions/slice-session.ts redo (the attempt tagged, nothing
+# reverted, its worktree and branch kept), then on its exit 0, with the worktree kept,
+# the --continue start on it (headless here and not in a side; else the worktree's
+# ready lines, its model opus, for the orchestrator's agent), with none the existing
+# paths (the kept branch checked out, or a cut from prd/<topic>) (RISA-2851); on its
+# exit 3 (an Opus slice, or one already rerun) this stops, exit 0.
 #
 # A slice whose plan gives `Repo: <project>` naming another configured project (a
 # side; landing/cross.ts) is made there, only by a `tool.self` home (Risa's own): this
@@ -233,7 +236,7 @@ case $kind in
     slice_session=$(dirname "$0")/../sessions/slice-session.ts
     # A Sonnet slice's rerun on Opus (RISA-2117): run after the base and drain checks below.
     if [[ -n $redo ]] && ((restart || continuing)); then
-      echo "--redo starts the slice fresh: not with --restart or --continue" >&2; exit 1
+      echo "--redo continues the slice itself: not with --restart or --continue" >&2; exit 1
     fi
     # Slice N's rerun model (sessions/slice-redo.ts), or nothing; a failed read stops the start.
     rerun_model() {
@@ -364,7 +367,7 @@ if ((stack)) && ! has_hook stackUp; then
   stack=0
 fi
 dir=$loops/$name
-# A rerun (--redo) removes the existing worktree itself, after the checks below.
+# A rerun (--redo) continues on the existing worktree, after the checks below.
 [[ -e $dir && -z ${redo:-} ]] && { echo "$dir already exists" >&2; exit 1; }
 git -C "$main" rev-parse --verify --quiet "$base" >/dev/null || { echo "no branch $base" >&2; exit 1; }
 
@@ -378,10 +381,13 @@ if [[ $kind == slice ]]; then
 fi
 
 # A Sonnet slice's rerun on Opus (RISA-2117), once the checks above passed:
-# slice-session.ts redo clears the way (the attempt tagged, its merges reverted,
-# worktree and branch gone, the rerun logged), then the slice starts fresh below, on
-# opus. A slice it has nothing to rerun for (an Opus one, or one already rerun) stops
-# here, changing nothing.
+# slice-session.ts redo readies it (the attempt tagged, the rerun logged; nothing
+# reverted, its worktree and branch kept), then the Opus rerun continues on the kept
+# worktree (RISA-2851): the --continue path's start where that path starts one, else
+# the worktree's ready lines for the orchestrator's agent; never a second worktree.
+# With no worktree, the slice starts below on opus (the kept branch checked out, or
+# a cut from prd/<topic>). A slice it has nothing to rerun for (an Opus one, or one
+# already rerun) stops here, changing nothing.
 if [[ $kind == slice && -n $redo ]]; then
   redo_rc=0
   # A side's slice (--plan-file, its plan the home's) reads its planned model from that plan.
@@ -392,6 +398,28 @@ if [[ $kind == slice && -n $redo ]]; then
   ((redo_rc == 0)) || exit 1
   rerun=$(rerun_model)
   model=${rerun:-$model}
+  if [[ -e $dir ]]; then
+    if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
+      slice_slot_wait
+      waited=""
+      for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
+      RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" --continue || claim_failed=1
+      exit 0
+    fi
+    test_facts=""
+    if has_hook testDb; then
+      test_facts=$(stack_hook testDb use "$name") || die "test database setup failed for $name"
+    fi
+    prd=$(tool_command prd)
+    echo
+    echo "Worktree $name ready (kept from its sonnet attempt, tag sonnet-attempt/$topic/$n) at $dir on $branch"
+    echo "  checks       pnpm check; integration tests use $(fact summary "$test_facts")"
+    echo "  a stack      $prd stack up   (dev server, browser checks), $prd stack down when done"
+    echo "  model        spawn its agent on $model (the rerun's)"
+    [[ -z ${RISA_CROSS_HOME:-} ]] ||
+      echo "  risa         $RISA_CROSS_HOME/bin/risa (the topic's Risa; plain risa runs the pinned release)"
+    exit 0
+  fi
 fi
 
 # The slice budget's wait (slice_slot_wait, above): a new slice's, before its worktree.
