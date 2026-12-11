@@ -1,13 +1,13 @@
 // The machines' facts on the hub (loops/fleet/state-facts.ts, through loops/store/hub-ops.mjs OPS
 // facts.*), on one migrated PGlite for the file; the same cases on a real Postgres when
 // RISA_TEST_PG_URL is set (CI), each in a database of its own.
-import { randomBytes } from "node:crypto";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
@@ -170,28 +170,12 @@ describe("facts on PGlite", () => {
   });
 });
 
-/** A fresh migrated database on SERVER for this test, dropped when it finishes. */
+/** A fresh migrated database on SERVER for this test: an open connection, closed and dropped when it finishes. */
 async function freshDatabase() {
-  const name = `risa_hub_${randomBytes(6).toString("hex")}`;
-  const admin = await connect(SERVER);
-  try {
-    await admin.query(`create database ${name}`);
-  } finally {
-    await admin.end();
-  }
-  const url = new URL(SERVER);
-  url.pathname = `/${name}`;
-  const db = await connect(url.toString());
-  onTestFinished(async () => {
-    await db.end().catch(() => {});
-    const a = await connect(SERVER);
-    try {
-      await a.query(`drop database if exists ${name} with (force)`);
-    } finally {
-      await a.end();
-    }
-  });
-  await migrate(db);
+  const { url, drop } = await freshHub(testTempDir("hub-pg"), SERVER);
+  onTestFinished(drop);
+  const db = await connect(url);
+  onTestFinished(() => db.end().catch(() => {}));
   return db;
 }
 
