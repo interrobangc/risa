@@ -54,6 +54,8 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import type { RotationGates } from "./dispatch-context.ts";
 
+type GatherRecord = ReturnType<typeof gather>["records"][number];
+
 /** Gathers the context facts and applies the decision. Returns whether it did anything. */
 export function contextStep(
   p: ReturnType<typeof pathsOf>,
@@ -72,7 +74,7 @@ export function contextStep(
   const limit = limitsFor("prd", { env }).hard ?? 225_000;
   const waitMs = positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000;
   const entries = readState(p.state).context ?? {};
-  const sessions = g.records.map((r) => ({
+  const sessions = g.records.map((r: GatherRecord) => ({
     name: r.name,
     pid: r.record.pid ?? 0,
     kind: r.record.kind,
@@ -306,7 +308,7 @@ export function pushStep(
 ) {
   const [ask] = toPush(listAsks(p.asks));
   if (!ask) return false;
-  const record = g.records.find((r) => r.name === ask.session)?.record;
+  const record = g.records.find((r: GatherRecord) => r.name === ask.session)?.record;
   const lab = record?.kind
     ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
     : "";
@@ -361,7 +363,7 @@ export function stuckStep(
   const { limitMs, gapMs, notifiedMs } = stuckSettings(env, every);
   const prev = readState(p.state).stuck ?? {};
   const clockFrom = stuckClock(prev, now, gapMs);
-  const sessions = g.records.map((r) => ({
+  const sessions = g.records.map((r: GatherRecord) => ({
     name: r.name,
     pid: r.record.pid ?? 0,
     kind: r.record.kind,
@@ -728,7 +730,7 @@ export function watchStep(
   });
   const decisions = watchDecision({
     requests: watched,
-    sessions: g.records.map((r) => ({ name: r.name, record: r.record, live: r.live })),
+    sessions: g.records.map((r: GatherRecord) => ({ name: r.name, record: r.record, live: r.live })),
     claims,
     now,
   }).filter(
@@ -791,7 +793,8 @@ function upStep(
       r.openingAt &&
       !r.liveToldAt &&
       g.records.some(
-        (x) => x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt),
+        (x: GatherRecord) =>
+          x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt),
       ),
   );
   for (const r of up) {
@@ -835,7 +838,7 @@ export function requestStep(
     .map(([kind]) => kind);
   const d = requestDecision({
     requests: readRequests(p.requests),
-    sessions: g.records.map((r) => ({
+    sessions: g.records.map((r: GatherRecord) => ({
       name: r.name,
       kind: r.record.kind,
       live: r.live,
