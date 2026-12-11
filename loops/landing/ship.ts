@@ -714,10 +714,10 @@ export async function runShip(
       text: reportText(rec, project),
       ...(push ? { push, notice: true } : {}),
     });
-    say(`ship ${version}: shipped (report ${ask.id})`);
-    for (const step of stepsOf(rec)) say(step);
     const { shipEndNotice } = await import("./ship-end-notice.ts");
     shipEndNotice(version, { main: mainCheckout(), project: storeNameOf(config), say, warn });
+    say(`ship ${version}: shipped (report ${ask.id})`);
+    for (const step of stepsOf(rec)) say(step);
     return 0;
   } finally {
     releaseLock(dir);
