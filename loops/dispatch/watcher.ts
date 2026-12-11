@@ -45,7 +45,12 @@ export const inboxKey = (s: any, away: boolean = Boolean(s?.away)) =>
 export function watchedInbox(p: ReturnType<typeof pathsOf>) {
   try {
     return inboxKey(JSON.parse(readFileSync(join(p.loops, WATCH_INBOX), "utf8")));
-  } catch {
+  } catch (e) {
+    // fallback: no record: no watcher was started on an inbox
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(
+        `watcher.ts: couldn't read the watched inbox record: ${e instanceof Error ? e.message : String(e)}`,
+      );
     return null;
   }
 }
@@ -56,8 +61,12 @@ export function recordWatchedInbox(p: ReturnType<typeof pathsOf>, key: string | 
   if (key !== null) return writeFileSync(file, `${key}\n`);
   try {
     unlinkSync(file);
-  } catch {
-    /* none */
+  } catch (e) {
+    // fallback: no record to remove
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(
+        `watcher.ts: couldn't remove the watched inbox record: ${e instanceof Error ? e.message : String(e)}`,
+      );
   }
 }
 
@@ -96,7 +105,7 @@ export function stopWatcher(p: ReturnType<typeof pathsOf>, kill = realWatcher.ki
   try {
     kill(live);
   } catch {
-    /* gone already */
+    // fallback: gone already
   }
   recordWatchedInbox(p, null);
   return live;
