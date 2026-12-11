@@ -5,9 +5,9 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { KINDS } from "./db-cutover.ts";
-import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.ts";
+import { DRILL_PREFIX, STEPS, drill, guardScratch, markerKinds, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
 import { connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
@@ -610,4 +610,22 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
       await admin.end();
     }
   }, 60_000);
+});
+
+describe("markerKinds", () => {
+  it("a corrupt marker is left out with a db-drill: line, a good one's kinds are kept", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const mk = (/** @type {string} */ project, /** @type {string} */ text) => ({
+        main: "/fictional",
+        project,
+        store: { read: () => text },
+      });
+      const kinds = markerKinds([mk("bad-project", "{not json"), mk("good-project", markerText(["claims"]))]);
+      expect(kinds).toEqual(["claims"]);
+      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toContain("db-drill: marker of bad-project");
+    } finally {
+      err.mockRestore();
+    }
+  });
 });

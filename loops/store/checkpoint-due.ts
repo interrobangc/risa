@@ -94,7 +94,8 @@ if (isMain(import.meta.url)) {
     const r = backlog(["prd", "show", topic, "--json"]);
     try {
       return r.status === 0 ? JSON.parse(r.stdout) : null;
-    } catch {
+    } catch (e) {
+      console.error(`checkpoint-due: couldn't parse prd show ${topic}: ${(e as Error).message}`);
       return null;
     }
   };

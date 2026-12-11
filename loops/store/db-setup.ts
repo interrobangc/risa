@@ -132,8 +132,10 @@ export function formulaOf(dir: string) {
   let real = dir;
   try {
     real = realpathSync(join(dir, "psql"));
-  } catch {
-    // A folder that doesn't resolve: its own path.
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`db-setup: ${dir}/psql not resolved: ${e instanceof Error ? e.message : e}`);
+    // fallback: the folder's own path is matched instead.
   }
   return real.match(/\/(postgresql(?:@\d+)?)\//)?.[1] ?? dir.match(/\/(postgresql(?:@\d+)?)\//)?.[1] ?? null;
 }
