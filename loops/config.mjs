@@ -62,7 +62,7 @@ export const NEVER_HOT = Object.freeze([
   MAP_PATH,
   "tsconfig.json",
   "ci/test-times.json",
-  "loops/lint-rules.mjs",
+  "loops/checks/lint-rules.ts",
   "loops/silent-catches.json",
   "loops/checks/context-pairs.json",
 ]);
