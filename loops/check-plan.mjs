@@ -524,6 +524,30 @@ export const GUARD_TESTS = [
 ];
 
 /**
+ * Guard crossings between a branch and what a trunk sync brought (RISA-1997, RISA-3408):
+ * one side changed a guard test and the other a file it reads. File-disjointness can't
+ * see them, so a crossing refuses an unsynced landing (landing/dev-brought.ts) and keeps a
+ * pre-sync verdict from vouching for the synced tip (ci/ci-gate.mjs).
+ * @param {string[]} branchFiles
+ * @param {string[]} devFiles
+ * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @returns {{ test: string, file: string }[]}
+ */
+export function guardCrossings(branchFiles, devFiles, guards = GUARD_TESTS) {
+  const own = new Set(branchFiles);
+  const theirs = new Set(devFiles);
+  /** @type {{ test: string, file: string }[]} */ const crossed = [];
+  for (const g of guards) {
+    const reads = (/** @type {string} */ f) => f !== g.test && g.reads.test(f);
+    if (own.has(g.test) && !theirs.has(g.test))
+      for (const file of devFiles.filter(reads)) crossed.push({ test: g.test, file });
+    if (theirs.has(g.test) && !own.has(g.test))
+      for (const file of branchFiles.filter(reads)) crossed.push({ test: g.test, file });
+  }
+  return crossed;
+}
+
+/**
  * The guard tests a diff needs (GUARD_TESTS): those among the repo's test files whose
  * paths a changed file matches, less the changed files themselves.
  * @param {string[]} changed files changed against the base
