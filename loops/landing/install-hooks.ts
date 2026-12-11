@@ -80,26 +80,35 @@ export const STEP_GRACE_MS = 5_000;
 
 // The supervisor the default spawn runs (node -e): it starts the step detached (its own
 // process group), and past the timeout SIGTERMs the whole group, then SIGKILLs it after
-// the grace, so a compound step's children never outlive a `failed (timeout)`. It writes
+// the grace, so a compound step's children never outlive a `failed (timeout)`. The
+// detached group is outside the terminal's foreground group, so a SIGINT, SIGTERM or
+// SIGHUP to the supervisor (Ctrl-C on risa install) is forwarded to the group, SIGKILL
+// after the grace, and the supervisor then ends on that signal. It writes
 // {status, signal, timedOut} to its stdout; the step's own output goes to stderr.
-const SUPERVISOR = `
+export const STEP_SUPERVISOR = `
 const { spawn } = require("node:child_process");
 const [ms, grace, cmd, ...args] = process.argv.slice(1);
 const c = spawn(cmd, args, { detached: true, stdio: ["ignore", 2, 2] });
 const send = (r) => { process.stdout.write(JSON.stringify(r)); process.exit(0); };
 const kill = (s) => { try { process.kill(-c.pid, s); return true; } catch { return false; } };
-let result = null, timedOut = false;
-c.on("error", (e) => send({ status: null, signal: null, error: e.message }));
-c.on("exit", (status, signal) => { result = { status, signal }; if (!timedOut) send({ ...result, timedOut: false }); });
-setTimeout(() => {
-  timedOut = true;
-  kill("SIGTERM");
+let stopping = false;
+const stop = (first, done) => {
+  stopping = true;
+  kill(first);
   const hard = Date.now() + Number(grace);
   const poll = setInterval(() => {
-    if (!kill(0)) { clearInterval(poll); send({ status: null, signal: null, timedOut: true }); }
-    else if (Date.now() >= hard) { kill("SIGKILL"); clearInterval(poll); setTimeout(() => send({ status: null, signal: null, timedOut: true }), 100); }
+    if (!kill(0)) { clearInterval(poll); done(); }
+    else if (Date.now() >= hard) { kill("SIGKILL"); clearInterval(poll); setTimeout(done, 100); }
   }, 50);
-}, Number(ms));
+};
+c.on("error", (e) => send({ status: null, signal: null, error: e.message }));
+c.on("exit", (status, signal) => { if (!stopping) send({ status, signal, timedOut: false }); });
+const timer = setTimeout(() => stop("SIGTERM", () => send({ status: null, signal: null, timedOut: true })), Number(ms));
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
+  if (stopping) return;
+  clearTimeout(timer);
+  stop(sig, () => { process.removeAllListeners(sig); process.kill(process.pid, sig); });
+});
 `;
 
 /**
@@ -108,12 +117,16 @@ setTimeout(() => {
  * step's output goes to stderr, stdout keeps install's lines.
  */
 const defaultSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = STEP_GRACE_MS }) => {
-  const r = spawnSync(process.execPath, ["-e", SUPERVISOR, String(timeout), String(graceMs), cmd, ...args], {
-    cwd,
-    env: env as NodeJS.ProcessEnv,
-    stdio: ["ignore", "pipe", 2],
-    encoding: "utf8",
-  });
+  const r = spawnSync(
+    process.execPath,
+    ["-e", STEP_SUPERVISOR, String(timeout), String(graceMs), cmd, ...args],
+    {
+      cwd,
+      env: env as NodeJS.ProcessEnv,
+      stdio: ["ignore", "pipe", 2],
+      encoding: "utf8",
+    },
+  );
   if (r.error) return { status: null, error: r.error };
   let out: { status: number | null; signal: NodeJS.Signals | null; timedOut?: boolean; error?: string };
   try {

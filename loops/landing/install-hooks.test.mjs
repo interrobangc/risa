@@ -10,9 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../config.mjs";
 import { BUSY_EXIT, install } from "./install.mjs";
-import { runInstallSteps } from "./install-hooks.ts";
+import { runInstallSteps, STEP_SUPERVISOR } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A project config: the fixture project's, renamed NAME, with EXTRA's keys. */
 const projectConfig = (/** @type {string} */ name, /** @type {Record<string, any>} */ extra = {}) => {
@@ -159,6 +159,15 @@ const alive = (/** @type {number} */ pid) => {
   }
 };
 
+/** SIGKILL PID if a test left it running. */
+const kill9 = (/** @type {number} */ pid) => {
+  try {
+    if (pid > 0) process.kill(pid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+};
+
 describe("runInstallSteps", () => {
   // Each step is compound (bash keeps running after its child), and the child writes its
   // own pid, so the test sees whether the group's kill reached it.
@@ -177,11 +186,50 @@ describe("runInstallSteps", () => {
     });
     expect(lines).toEqual(["hook=alpha failed (timeout)"]);
     const pid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
-    expect(pid).toBeGreaterThan(0);
-    // A killed orphan can stay a zombie for a moment until init reaps it.
-    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
-    expect(alive(pid)).toBe(false);
+    try {
+      expect(pid).toBeGreaterThan(0);
+      // A killed orphan can stay a zombie for a moment until init reaps it.
+      for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(alive(pid)).toBe(false);
+    } finally {
+      kill9(pid);
+    }
   });
+
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"])(
+    "a %s to the supervisor stops the step's whole group and ends the supervisor",
+    async (signal) => {
+      const cwd = realpathSync(testTempDir("install-hooks-signal-"));
+      const sup = spawnGroup(
+        process.execPath,
+        [
+          "-e",
+          STEP_SUPERVISOR,
+          "60000",
+          "300",
+          "bash",
+          "-c",
+          "bash -c 'echo $$ > child.pid; exec sleep 30'; true",
+        ],
+        { cwd, env: { PATH: process.env.PATH }, stdio: "ignore", limit: 30 },
+      );
+      const ended = new Promise((r) => sup.on("exit", (code, sig) => r({ code, sig })));
+      const pidFile = join(cwd, "child.pid");
+      for (let i = 0; i < 100 && !(existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()); i++)
+        await new Promise((r) => setTimeout(r, 50));
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      try {
+        expect(pid).toBeGreaterThan(0);
+        expect(alive(pid)).toBe(true);
+        process.kill(/** @type {number} */ (sup.pid), signal);
+        expect(await ended).toEqual({ code: null, sig: signal });
+        for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
+        expect(alive(pid)).toBe(false);
+      } finally {
+        kill9(pid);
+      }
+    },
+  );
 
   it("reports a step's own exit code through the supervisor", () => {
     const cwd = realpathSync(testTempDir("install-hooks-exit-"));
