@@ -147,6 +147,27 @@ describe("upgrade", () => {
     expect(readFileSync(join(p.root, "seen.txt"), "utf8").trim()).toBe("[unset] 1.2.3");
   });
 
+  it("fails at postUpgrade with what the hook printed, in the output and the report", async () => {
+    const p = project((c) => {
+      c.hooks = { ...c.hooks, postUpgrade: "echo 'the oven is cold'; echo 'no flour' >&2; exit 1" };
+    });
+    const { code, calls, lines } = await attempt(p);
+    expect(code).toBe(1);
+    expect(lines).toContain("upgrade=failed step=postUpgrade");
+    expect(lines.join("\n")).toMatch(/the oven is cold\nno flour/);
+    const report = calls.find((c) => c.startsWith("risa report risa upgrade v1.2.3 failed at postUpgrade"));
+    expect(report).toMatch(/the oven is cold\nno flour/);
+  });
+
+  it("goes on after a passing hook that prints to stdout and stderr", async () => {
+    const p = project((c) => {
+      c.hooks = { ...c.hooks, postUpgrade: "echo proofed; echo baked >&2" };
+    });
+    const { code, calls } = await attempt(p);
+    expect(code).toBe(0);
+    expect(calls.some((c) => c.startsWith("risa land"))).toBe(true);
+  });
+
   it("runs hooks.postUpgrade as an install step: bash -c in the worktree with RISA_UPGRADE_VERSION", async () => {
     const hook = "pnpm install";
     const p = project((c) => {

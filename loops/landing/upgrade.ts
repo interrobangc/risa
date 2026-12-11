@@ -5,7 +5,7 @@
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
 // `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
 // worktree, hookEnv's env plus RISA_UPGRADE_VERSION, run as an install step runs: `bash -c` under
-// runInstallSteps' 10-minute group-kill supervisor (RISA-3368); none set passes), `commit`
+// runInstallSteps' 10-minute group-kill supervisor (RISA-3368), a failure carrying what it printed (RISA-3376); none set passes), `commit`
 // (`build(tooling): pin Risa to v<x>`), `land` (`risa land <branch> --local -m <subject>` from
 // the main checkout, never --force) and `message` (one `risa message <peer> …` per peer; a
 // failed send is a `warning=` line, never a failure).
@@ -260,17 +260,22 @@ export async function upgrade({
     } else if (step === "postUpgrade") {
       const command = config.hooks?.postUpgrade;
       if (typeof command !== "string" || !command.trim()) continue;
-      // The hook's output streams to stderr; its one line says how it ended (`failed (timeout)` past 10 minutes).
+      // The hook's output streams to stderr and its tail is kept for the failure (RISA-3376); its
+      // one line says how it ended (`failed (timeout)` past 10 minutes).
+      let printed = "";
       const [line = ""] = runInstallSteps([{ where: step, cwd: folder, command }], {
         env: hookEnv(env, { RISA_UPGRADE_VERSION: v }),
-        spawn: hookSpawn,
+        spawn: (cmd, args, opts) => {
+          const r = hookSpawn(cmd, args, opts);
+          printed = r.output?.trimEnd() ?? "";
+          return r;
+        },
       });
-      if (line.endsWith("(timeout)"))
-        return fail(
-          step,
-          `${line}\nthe hook timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`,
-        );
-      if (line !== `hook=${step} ok`) return fail(step, line);
+      if (line === `hook=${step} ok`) continue;
+      const why = line.endsWith("(timeout)")
+        ? `${line}\nthe hook timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`
+        : line;
+      return fail(step, [printed, why].filter(Boolean).join("\n"));
     } else if (step === "commit") {
       const add = git(["add", "-A"], folder);
       if (!add.ok) return fail(step, add.out);

@@ -207,6 +207,7 @@ describe("runInstallSteps", () => {
           STEP_SUPERVISOR,
           "60000",
           "300",
+          "1000",
           "bash",
           "-c",
           "bash -c 'echo $$ > child.pid; exec sleep 30'; true",

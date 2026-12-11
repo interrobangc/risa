@@ -26,6 +26,8 @@ export type StepResult = {
   status: number | null;
   signal?: NodeJS.Signals | null;
   error?: (Error & { code?: string }) | undefined;
+  /** The tail of what the step printed (stdout and stderr as they came), when kept. */
+  output?: string;
 };
 
 export type StepSpawn = (
@@ -85,18 +87,32 @@ export function hookEnv(env: Env, extra: Env = {}): Env {
 /** How long a timed-out step's process group has after SIGTERM before SIGKILL. */
 export const STEP_GRACE_MS = 5_000;
 
+/** How much of a step's output (its last characters) the supervisor keeps for its result. */
+export const STEP_OUTPUT_TAIL = 20_000;
+
 // The supervisor the default spawn runs (node -e): it starts the step detached (its own
 // process group), and past the timeout SIGTERMs the whole group, then SIGKILLs it after
 // the grace, so a compound step's children never outlive a `failed (timeout)`. The
 // detached group is outside the terminal's foreground group, so a SIGINT, SIGTERM or
 // SIGHUP to the supervisor (Ctrl-C on risa install) is forwarded to the group, SIGKILL
-// after the grace, and the supervisor then ends on that signal. It writes
-// {status, signal, timedOut} to its stdout; the step's own output goes to stderr.
+// after the grace, and the supervisor then ends on that signal. The step's stdout and
+// stderr stream to the supervisor's stderr as they come and their tail (the last TAIL
+// characters) is kept (RISA-3376); it writes {status, signal, timedOut, output} to its stdout.
+// A step's exit waits up to a moment for its pipes to drain, never for a child that
+// still holds them open.
 export const STEP_SUPERVISOR = `
 const { spawn } = require("node:child_process");
-const [ms, grace, cmd, ...args] = process.argv.slice(1);
-const c = spawn(cmd, args, { detached: true, stdio: ["ignore", 2, 2] });
-const send = (r) => { process.stdout.write(JSON.stringify(r)); process.exit(0); };
+const [ms, grace, tail, cmd, ...args] = process.argv.slice(1);
+const c = spawn(cmd, args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+let output = "";
+let open = 2;
+let drained = () => {};
+for (const from of [c.stdout, c.stderr]) {
+  from.setEncoding("utf8");
+  from.on("data", (s) => { process.stderr.write(s); output = (output + s).slice(-Number(tail)); });
+  from.on("close", () => { if (--open === 0) drained(); });
+}
+const send = (r) => { process.stdout.write(JSON.stringify({ ...r, output })); process.exit(0); };
 const kill = (s) => { try { process.kill(-c.pid, s); return true; } catch { return false; } };
 let stopping = false;
 const stop = (first, done) => {
@@ -109,7 +125,13 @@ const stop = (first, done) => {
   }, 50);
 };
 c.on("error", (e) => send({ status: null, signal: null, error: e.message }));
-c.on("exit", (status, signal) => { if (!stopping) send({ status, signal, timedOut: false }); });
+c.on("exit", (status, signal) => {
+  if (stopping) return;
+  const r = { status, signal, timedOut: false };
+  if (open === 0) return send(r);
+  drained = () => send(r);
+  setTimeout(() => send(r), 250);
+});
 const timer = setTimeout(() => stop("SIGTERM", () => send({ status: null, signal: null, timedOut: true })), Number(ms));
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
   if (stopping) return;
@@ -121,13 +143,14 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
 /**
  * The default spawn: CMD ARGS run under the supervisor, in their own process group,
  * the whole group stopped past TIMEOUT (SIGTERM, then SIGKILL after GRACEMS). The
- * step's output goes to stderr, stdout keeps install's lines. Upgrade's postUpgrade runs
+ * step's output streams to stderr, stdout keeps install's lines, and its tail comes back as
+ * `output` (STEP_OUTPUT_TAIL). Upgrade's postUpgrade runs
  * under it too (upgrade.ts).
  */
 export const stepSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = STEP_GRACE_MS }) => {
   const r = spawnSync(
     process.execPath,
-    ["-e", STEP_SUPERVISOR, String(timeout), String(graceMs), cmd, ...args],
+    ["-e", STEP_SUPERVISOR, String(timeout), String(graceMs), String(STEP_OUTPUT_TAIL), cmd, ...args],
     {
       cwd,
       env: env as NodeJS.ProcessEnv,
@@ -136,16 +159,23 @@ export const stepSpawn: StepSpawn = (cmd, args, { cwd, env, timeout, graceMs = S
     },
   );
   if (r.error) return { status: null, error: r.error };
-  let out: { status: number | null; signal: NodeJS.Signals | null; timedOut?: boolean; error?: string };
+  let out: {
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    timedOut?: boolean;
+    error?: string;
+    output?: string;
+  };
   try {
     out = JSON.parse(r.stdout || "");
   } catch {
     return { status: null, error: new Error(`the step's supervisor ended (exit ${r.status ?? r.signal})`) };
   }
+  const output = out.output ?? "";
   if (out.timedOut)
-    return { status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) };
-  if (out.error) return { status: null, error: new Error(out.error) };
-  return { status: out.status, signal: out.signal };
+    return { status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }), output };
+  if (out.error) return { status: null, error: new Error(out.error), output };
+  return { status: out.status, signal: out.signal, output };
 };
 
 /**
