@@ -259,7 +259,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
 
   it("selects for docs, CHANGELOG.md and the help-text module's help lines only the tests reading its help or naming those commands", () => {
     const help = helpCommands(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)));
-    const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/usage.ts"], TESTS, {
+    const r = diffTests(["CHANGELOG.md", "loops/docs/hub.md", "loops/commands/usage.ts"], TESTS, {
       usage: { help },
       guards: GUARDS,
     });
@@ -267,7 +267,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   });
 
   it("selects every test starting a command for the help-text module changed outside its text, not the whole suite", () => {
-    const r = diffTests(["loops/usage.ts"], TESTS, { usage: null, guards: GUARDS });
+    const r = diffTests(["loops/commands/usage.ts"], TESTS, { usage: null, guards: GUARDS });
     expect(r).toEqual({
       mode: "narrow",
       tests: ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"],
@@ -407,12 +407,13 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
       mkdirSync(join(dir, "loops/shared"));
-      writeFileSync(join(dir, "loops/usage.ts"), USAGE());
+      mkdirSync(join(dir, "loops/commands"));
+      writeFileSync(join(dir, "loops/commands/usage.ts"), USAGE());
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n");
       for (const t of TESTS) writeFileSync(join(dir, t.file), t.text);
       git("add", "-A");
       git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
-      writeFileSync(join(dir, "loops/usage.ts"), USAGE(READER));
+      writeFileSync(join(dir, "loops/commands/usage.ts"), USAGE(READER));
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n\nReading the hub.\n");
       writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
       git("add", "-A");
@@ -455,7 +456,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     }
   });
 
-  // ddd-command-router-1-2: the help text moves into a module (loops/usage.ts), the
+  // ddd-command-router-1-2: the help text moves into a module (loops/commands/usage.ts), the
   // setup into a front door (loops/cli.ts), and prd.sh loses its heredoc.
   const USAGE = (extra = "", code = "") =>
     [
@@ -505,7 +506,9 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     expect(usageChange(USAGE(), USAGE(READER), hunksOf(USAGE(), USAGE(READER)))).toEqual({
       help: ["db reader"],
     });
-    expect(repoDiff({ "loops/usage.ts": USAGE() }, { "loops/usage.ts": USAGE(READER) })).toEqual({
+    expect(
+      repoDiff({ "loops/commands/usage.ts": USAGE() }, { "loops/commands/usage.ts": USAGE(READER) }),
+    ).toEqual({
       mode: "narrow",
       tests: ["loops/db-reader.test.mjs", "loops/prd-help.test.mjs", "loops/shared/is-main-guards.test.mjs"],
     });
@@ -514,7 +517,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   it("selects every test starting a command for the help-text module changed outside its text, or loops/cli.ts", () => {
     const code = USAGE("", "\n  // one line a command");
     expect(usageChange(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
-    expect(repoDiff({ "loops/usage.ts": USAGE() }, { "loops/usage.ts": code })).toEqual({
+    expect(repoDiff({ "loops/commands/usage.ts": USAGE() }, { "loops/commands/usage.ts": code })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
@@ -523,7 +526,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       tests: GUARDED,
     });
     expect(scriptTests(["loops/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
-    expect(scriptTests(["loops/usage.ts"], TESTS, GUARDS, [], null).tests).toEqual(RUNS);
+    expect(scriptTests(["loops/commands/usage.ts"], TESTS, GUARDS, [], null).tests).toEqual(RUNS);
   });
 
   it("selects every test starting a command for the converted commands' module, loops/commands/arms.ts (ddd-command-router-1-3)", () => {
@@ -535,21 +538,21 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   });
 });
 
-// RISA-2416: direct-messaging-1 changed loops/hub-ops.mjs (35 importers), loops/usage.ts
+// RISA-2416: direct-messaging-1 changed loops/hub-ops.mjs (35 importers), loops/commands/usage.ts
 // and loops/db-cli.mjs: 46 direct importers together, past the cap of 40, so the slice
 // check dropped them all, store/db-cutover-messages.test.mjs among them.
 describe("the slice check's direct importers past its cap (RISA-2416)", () => {
   const TESTS = [
     { file: "loops/store/db-cutover-messages.test.mjs", text: 'import { OPS } from "../hub-ops.mjs";\n' },
     { file: "loops/hub-messages.test.mjs", text: 'import { OPS } from "./hub-ops.mjs";\n' },
-    { file: "loops/help.test.mjs", text: 'import { USAGE } from "./usage.ts";\n' },
+    { file: "loops/help.test.mjs", text: 'import { USAGE } from "./commands/usage.ts";\n' },
     ...["a", "b", "c"].map((n) => ({
       file: `loops/${n}.test.mjs`,
       text: 'import { tempDir } from "./test-support/test-temp.mjs";\n',
     })),
     { file: "loops/other.test.mjs", text: 'import { o } from "./other.mjs";\n' },
   ];
-  const changed = ["loops/hub-ops.mjs", "loops/usage.ts", "loops/test-support/test-temp.mjs"];
+  const changed = ["loops/hub-ops.mjs", "loops/commands/usage.ts", "loops/test-support/test-temp.mjs"];
 
   it("keeps a subfolder test of a module under the cap when the sum passes it, dropping only a widely imported one's", () => {
     expect(diffTests(["loops/hub-ops.mjs"], TESTS, { guards: [] }).tests).toContain(
@@ -664,7 +667,7 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
       "",
     ].join("\n");
   // Split so this file's own text doesn't read as a help test importing usage.ts.
-  const READS_USAGE = "import { usage } from " + '"./usage.ts";\n';
+  const READS_USAGE = "import { usage } from " + '"./commands/usage.ts";\n';
   const BASE = {
     "loops/commands/routes.ts": [
       "export const routes = [",
@@ -673,7 +676,7 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
       "];",
       "",
     ].join("\n"),
-    "loops/usage.ts": "export const usage = () => '';\n",
+    "loops/commands/usage.ts": "export const usage = () => '';\n",
     "loops/job.mjs": JOB(),
     "loops/fmt.mjs": 'export const fmt = (a) => (a === "--json" ? 1 : 0);\n',
     "loops/job.test.mjs": 'import { list } from "./job.mjs";\n',

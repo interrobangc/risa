@@ -251,10 +251,10 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
   (`loops/commands/routes.ts`): a front command (`risa backlog …`, among others) starts its
   file directly; any other `risa …` goes to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, or a `ts` command's function in
-  `loops/commands.ts`, its glue `loops/commands/arms.ts` and `loops/commands/arms-checkout.ts` over
+  `loops/commands/commands.ts`, its glue `loops/commands/arms.ts` and `loops/commands/arms-checkout.ts` over
   `loops/commands/arms-base.ts`, plan, inbox and hotfix in `loops/sessions/start-arms.ts` and
   `loops/sessions/hotfix-arm.ts`; where it
-  runs is `loops/commands/here.ts`, the help text `loops/usage.ts`)
+  runs is `loops/commands/here.ts`, the help text `loops/commands/usage.ts`)
 
 ## Develop
 

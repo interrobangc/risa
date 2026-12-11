@@ -23,7 +23,7 @@ import { briefRenders, SKIPPED_BRIEFS } from "./test-support/brief-renders.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
-import { BARE_WORD, commandUsage } from "./usage.ts";
+import { BARE_WORD, commandUsage } from "./commands/usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const GROUP = 8;

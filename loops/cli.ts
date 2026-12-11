@@ -2,7 +2,7 @@
 // setup prd.sh's first lines did, in TypeScript. Its steps, in prd.sh's order: the command
 // word and its route (commands/route.ts: by `--route <record>` when bin/risa hands one in, else
 // looked up here); the help gate (`risa help` and a line asking for a `lines` entry's help,
-// commands/route.ts's helpAsked: the short list or the command's lines of usage.ts, with the
+// commands/route.ts's helpAsked: the short list or the command's lines of commands/usage.ts, with the
 // configured names when the config loads and Risa's defaults when it doesn't, so help
 // never needs a working config); a front entry refused (one handed in as a pass record
 // too: it is printed help for or refused, never started); where it runs (commands/here.ts: a config
@@ -10,7 +10,7 @@
 // folder is gone; the flag check of plan, start, slice and hotfix; the notice board; the
 // start.
 //
-// A ts entry starts nothing: its function (commands.ts) runs here, with the command word,
+// A ts entry starts nothing: its function (commands/commands.ts) runs here, with the command word,
 // its arguments, where it runs and `start`, and its exit code ends this process.
 //
 // Every start replaces this process (process.execve): a pass entry starts its file, through
@@ -71,8 +71,8 @@ const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./commands/route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./commands/here.ts");
-/** The help text (usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
-const helpText = () => import("./usage.ts");
+/** The help text (commands/usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
+const helpText = () => import("./commands/usage.ts");
 const { onPath } = await import("./host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
@@ -269,9 +269,9 @@ if (route.kind === "pass") {
   start(file, [file, ...argv], env, { runs: true });
 }
 if (route.kind === "ts") {
-  const { commands } = await import("./commands.ts");
+  const { commands } = await import("./commands/commands.ts");
   const run = commands.get(route.name);
-  if (!run) fail(`risa: ${route.name} is a ts command with no function in loops/commands.ts`, 1);
+  if (!run) fail(`risa: ${route.name} is a ts command with no function in loops/commands/commands.ts`, 1);
   process.exit(run(word, rest, h, start));
 }
 fail(`risa: ${word}: a ${route.kind} command has no start here yet`, 1);

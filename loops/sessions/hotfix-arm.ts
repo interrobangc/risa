@@ -23,7 +23,7 @@ import {
   symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Command, Start } from "../commands.ts";
+import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
 import { configText, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";

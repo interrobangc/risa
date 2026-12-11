@@ -1,4 +1,4 @@
-// prd-commands.mjs: the commands a diff of the help-text module (loops/usage.ts,
+// prd-commands.mjs: the commands a diff of the help-text module (loops/commands/usage.ts,
 // ddd-command-router-1-2) touches, for the slice check to narrow the tests that start
 // a command to those naming them (RISA-1515, RISA-1570). check-tooling.mjs's tooling
 // step (diffTests) and check-plan.mjs's --script-tests (check-hook.sh's `named`)
@@ -21,7 +21,7 @@ export const ROUTE_FILES = [
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
   "loops/cli.ts",
   "loops/commands/here.ts",
-  "loops/commands.ts",
+  "loops/commands/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)
   "loops/commands/arms.ts",
   // the glue's shared base and the checkout commands' module (ddd-command-router-1-3-2)
@@ -37,7 +37,7 @@ export const ROUTE_FILES = [
  * to those naming the commands whose lines changed (usageChange); any other change
  * selects them all.
  */
-export const USAGE_TS = "loops/usage.ts";
+export const USAGE_TS = "loops/commands/usage.ts";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
