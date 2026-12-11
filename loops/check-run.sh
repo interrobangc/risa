@@ -76,7 +76,7 @@
 # The quiet slice check (slice-waits): in mode slice the command's output goes to
 # its output file only, not the console. One that fails (not 124, which prints
 # as above) copies it to the worktree's .loops/.check-last.log and prints
-# the digest (check-digest.mjs: the failing step and files from the state, the
+# the digest (checks/check-digest.ts: the failing step and files from the state, the
 # config's commands.testFile and commands.format), its last line the log's path.
 # A pass prints only the budget's line and the time gate's lines. Quick and full
 # checks print the command's output as it runs.
@@ -292,7 +292,7 @@ fi
 if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
   mkdir -p "$top/.loops" 2> /dev/null
   cp "$out" "$last_log" 2> /dev/null || echo "The full log couldn't be kept at $last_log." >&2
-  node "$here/check-digest.mjs" --out "$out" --step "$step" --exit "$code" \
+  node "$here/checks/check-digest.ts" --out "$out" --step "$step" --exit "$code" \
     --failed "$(cat "$state/failed" 2>/dev/null)" \
     --test-file "$(config_get commands.testFile 2>/dev/null || true)" \
     --format "$(project_command format 2>/dev/null || true)" --log "$last_log" ||
