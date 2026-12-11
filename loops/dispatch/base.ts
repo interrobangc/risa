@@ -192,7 +192,10 @@ export function codeHash(root: string) {
       }
     }
     return h.digest("hex").slice(0, 12);
-  } catch {
+  } catch (e) {
+    // fallback: a code folder this root lacks (a partial copy), or a file gone mid-read
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`base: hashing the code under ${root} failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -229,7 +232,10 @@ export const CODE_AT_START = codeHash(OWN_ROOT);
 const real = (p: string) => {
   try {
     return realpathSync(p);
-  } catch {
+  } catch (e) {
+    // fallback: no such path, so nothing to resolve
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`base: resolving ${p} failed: ${(e as Error).message}`);
     return resolve(p);
   }
 };
@@ -248,7 +254,10 @@ export function linkedRoot(env = process.env) {
       timeout: 10_000,
     }).trim();
     return out && !out.includes("\n") && isAbsolute(out) ? out : null;
-  } catch {
+  } catch (e) {
+    // fallback: no `risa` on PATH
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`base: risa --root failed: ${(e as Error).message}`);
     return null;
   }
 }
