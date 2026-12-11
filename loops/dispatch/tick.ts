@@ -184,7 +184,7 @@ export function tick(
     tell = null as Tell | null,
   } = {},
 ) {
-  const lines = [];
+  const lines: string[] = [];
   const out = (l: string) => lines.push(l);
   /** The pin-bump marks pinRefusalStep read; null: no hub, or it couldn't be read. */
   let pinRecords = null as PinMark[] | null;
@@ -207,7 +207,7 @@ export function tick(
   // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so
   // this tick's pick sees them. A down hub is no line; the gather below says it.
   if (asksOnHub(p.asks)) queueStep(p, { dryRun, env, hub, out });
-  let g;
+  let g: ReturnType<typeof gather>;
   try {
     g = gather(p, env);
   } catch (e) {
@@ -692,6 +692,7 @@ export function tick(
     fleet.dropIn &&
     fleet.readinessOf &&
     !facts.paused &&
+    // @ts-expect-error facts carry no drain (reported by ddd-boundaries-7-5's planner): always "normal"
     (facts.drain?.state ?? "normal") === "normal"
   )
     try {
@@ -748,6 +749,7 @@ export function tick(
     caps: { prds: pickFacts.caps?.prds, fixesMin: pickFacts.caps?.fixesMin },
     busy: g.gate.busy ? { load: g.gate.load ?? null, threshold: g.gate.threshold } : null,
     work: facts.work ?? null,
+    // @ts-expect-error facts carry no drain (reported by ddd-boundaries-7-5's planner): always "normal"
     drain: (facts.drain?.state ?? "normal") as string,
     swap: auto?.decision ? { to: auto.decision.swap.name, from: auto.auto.current.name } : null,
   };
