@@ -50,7 +50,7 @@ import "../test-support/config-fixture.mjs";
 const SETTINGS = expect.stringMatching(/^\{.*"disableClaudeAiConnectors":true.*\}$/);
 /** session.sh's allow flag for a backlog-kind session's usual commands, its first argument (RISA-2678). */
 const BACKLOG_ALLOWED = expect.stringMatching(/^--allowedTools=Bash\(risa \*\),/);
-/** Risa's skeptic agents, after the prompt (skeptic-agents.ts, RISA-2324). */
+/** Risa's skeptic agents, after the prompt (asks/skeptic-agents.ts, RISA-2324). */
 const AGENTS = ["--agents", JSON.stringify(skepticAgents())];
 /** The inbox's: its own settings file's low effort too. */
 const INBOX_SETTINGS = expect.stringMatching(
@@ -58,7 +58,7 @@ const INBOX_SETTINGS = expect.stringMatching(
 );
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
-import { skepticAgents } from "../skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
