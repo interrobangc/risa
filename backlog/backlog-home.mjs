@@ -225,7 +225,7 @@ function textsOf(config, main, { fetch = true, env = process.env, hub }, read) {
 export const backlogTexts = (config, main, opts = {}) => textsOf(config, main, opts, (read) => read());
 
 /**
- * backlogTexts for a reader that ranks by the rows (the asks relay: ask.mjs openRows,
+ * backlogTexts for a reader that ranks by the rows (the asks relay: asks/ask.ts openRows,
  * RISA-2985): the same reads, but a failed read of the archive alone gives a null archive,
  * WARN told why: an unreadable archive marks no topic archived, never hides the backlog's
  * rows. A failure of the hub, the switch or the backlog throws with its own cause, and

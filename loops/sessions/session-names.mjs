@@ -1,7 +1,7 @@
 // A session's name for the outside (RISA-799, RISA-914): the Remote Control
 // name, claude's --name and the main backlog's tab title, which session.sh, the
 // one place that qualifies names, asks this module for; and the label a pushed
-// question leads with (ask.mjs).
+// question leads with (asks/ask.ts).
 //
 // The display name is `<name> (<project>)`, led by `<Abbr> <Name> · ` when the
 // session has a persona (RISA-1039: `Adm Morrow · backlog (caretook)`, the rank's

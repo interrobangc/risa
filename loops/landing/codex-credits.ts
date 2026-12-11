@@ -5,7 +5,7 @@
 // The mark is a file in the main checkout's .loops/ (.codex-credits.json:
 // { since, pr, head, branch }). The first out-of-credits verdict with no mark
 // writes it (exclusively: two reviews at once file one report) and files one
-// report (ask.mjs's `ask --report`, the CLI); while it stands, more out-of-credits
+// report (asks/ask.ts's `ask --report`, the CLI); while it stands, more out-of-credits
 // verdicts, on any PR, file nothing. A real review of a head (clean, not carried,
 // or findings) clears it and files a short "reviews again" report, counting the
 // landings since `since` when the run log can be read (land-end events that
@@ -134,7 +134,7 @@ if (isMain(import.meta.url)) {
     if (out) {
       const r = spawnSync(
         process.execPath,
-        [join(HERE, "..", "ask.mjs"), "ask", "--topic", out.topic, "--report", out.report],
+        [join(HERE, "..", "asks", "ask.ts"), "ask", "--topic", out.topic, "--report", out.report],
         {
           stdio: ["ignore", "ignore", "inherit"],
           env: { ...process.env, RISA_ASKS_DIR: process.env.RISA_ASKS_DIR || opt("asks") },

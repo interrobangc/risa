@@ -21,7 +21,8 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const NODE_STUBS = [
-  ...["ask", "metrics", "anchors"].map((n) => `loops/${n}.mjs`),
+  ...["metrics", "anchors"].map((n) => `loops/${n}.mjs`),
+  "loops/asks/ask.ts",
   "loops/asks/notice.ts",
   "loops/asks/skeptic.ts",
   "loops/sessions/watch.ts",
@@ -356,9 +357,9 @@ function caseScript(
 
 /** The program each command starts, under loops/. */
 const PROGRAM = {
-  ask: "ask.mjs",
-  asks: "ask.mjs",
-  answer: "ask.mjs",
+  ask: "asks/ask.ts",
+  asks: "asks/ask.ts",
+  answer: "asks/ask.ts",
   skeptic: "asks/skeptic.ts",
   notice: "asks/notice.ts",
   notices: "asks/notice.ts",
