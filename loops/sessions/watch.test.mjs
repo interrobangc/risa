@@ -431,6 +431,20 @@ describe("a slice waiting on its own job (RISA-1496)", () => {
       reason: "running job main-20261124-114800-ab12",
     });
   });
+
+  // Reopened: a check run as a background Bash (no job) or progress after the stop.
+  const after = (extra) =>
+    one(watchFacts({ topic: "topic", facts: [{ ...f, ...extra }], plan: {}, asks: [], jobs: [] }).workers[0]);
+
+  it("is not stopped with work after its recorded stop; with none since, it is", () => {
+    const check = { source: "process", pid: 7, command: "pnpm exec vitest run", since: at(11) };
+    expect(after({ running: [check] })).toMatchObject({
+      state: "ok",
+      reason: "running pnpm exec vitest run",
+    });
+    expect(after({ lastProgressAt: at(2) }).state).not.toBe("stopped");
+    expect(after({ lastProgressAt: at(20) })).toMatchObject({ state: "stopped" });
+  });
 });
 
 describe("watchFacts and the state", () => {

@@ -152,6 +152,31 @@ describe("the wait on PGlite", () => {
     expect(await commit({ ...live, id: a.id })).toMatchObject({ ok: false, gone: true });
   });
 
+  it("a leave the hub never answers retries, then names the entry and the command that removes it", async () => {
+    let tries = 0;
+    const unreachable = () => {
+      tries++;
+      throw new HubDown(
+        "the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer: write CONNECT_TIMEOUT",
+      );
+    };
+    const err = [];
+    const code = await main(["leave", "--id", "41"], {
+      env,
+      call: unreachable,
+      config: withStore,
+      store: onHub,
+      out: () => {},
+      err: (l) => err.push(l),
+      retry: { sleep: () => {} },
+    });
+    expect(code).toBe(75);
+    expect(tries).toBeGreaterThan(1);
+    const said = err.join("\n");
+    expect(said).toContain("entry 41");
+    expect(said).toContain(`\`node ${CLI} leave --id 41 --project ${PROJECT}\``);
+  });
+
   it("fails with the fence's wording on a down hub; not live, answers at once with no call", async () => {
     const down = () => {
       throw new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer");
