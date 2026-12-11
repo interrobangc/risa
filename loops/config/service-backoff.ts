@@ -9,7 +9,7 @@
 //
 // CLI, as the wrapper runs it before its prechecks:
 //
-//   node service-backoff.mjs record <state file>
+//   node service-backoff.ts record <state file>
 //
 // reads the state file (missing or bad is {}), records this start, sets `backoffUntil`
 // (epoch ms) when the delay is above 0 (else drops it), writes the file atomically, and
@@ -32,10 +32,8 @@ export const CAP_S = 600;
 /**
  * The delay in seconds before a start, given STARTS (epoch ms, this one included) at NOW:
  * 0 under LIMIT starts in WINDOW_MS, otherwise min(FIRST_S × 2^(n − LIMIT), CAP_S).
- * @param {number[]} starts
- * @param {number} now
  */
-export function nextDelay(starts, now) {
+export function nextDelay(starts: number[], now: number) {
   const n = starts.filter((t) => now - t < WINDOW_MS && t <= now).length;
   if (n < LIMIT) return 0;
   return Math.min(FIRST_S * 2 ** (n - LIMIT), CAP_S);
@@ -44,17 +42,17 @@ export function nextDelay(starts, now) {
 /**
  * STATE with NOW appended to its `starts`, and the starts older than KEEP_MS dropped.
  * Starts that aren't numbers are dropped too. STATE is not changed.
- * @param {Record<string, unknown>} state
- * @param {number} now
  */
-export function recordStart(state, now) {
+export function recordStart(state: Record<string, unknown>, now: number) {
   const prior = Array.isArray(state.starts) ? state.starts : [];
-  const starts = prior.filter((t) => typeof t === "number" && Number.isFinite(t) && now - t < KEEP_MS);
+  const starts = prior.filter(
+    (t: unknown) => typeof t === "number" && Number.isFinite(t) && now - t < KEEP_MS,
+  );
   return { ...state, starts: [...starts, now] };
 }
 
 /** The state file's object, or {} when it is missing or unreadable. */
-function readState(/** @type {string} */ file) {
+function readState(file: string) {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
@@ -65,13 +63,10 @@ function readState(/** @type {string} */ file) {
 
 /**
  * The CLI's `record`: records a start in FILE and returns its delay and starts.
- * @param {string} file
- * @param {number} [now]
  */
-export function record(file, now = Date.now()) {
-  /** @type {Record<string, unknown>} */
-  const state = recordStart(readState(file), now);
-  const starts = /** @type {number[]} */ (state.starts);
+export function record(file: string, now: number = Date.now()) {
+  const state: Record<string, unknown> = recordStart(readState(file), now);
+  const starts = state.starts as number[];
   const delay = nextDelay(starts, now);
   if (delay > 0) state.backoffUntil = now + delay * 1000;
   else delete state.backoffUntil;

@@ -16,7 +16,7 @@
 //                                        line per service (service-state.mjs
 //                                        serviceLine); --json: the stateOf records (the
 //                                        problems go to stderr). Under each line, its
-//                                        serve warnings (service-serve.mjs), or once
+//                                        serve warnings (config/service-serve.ts), or once
 //                                        `serve: unknown (...)`. Exit 1 when any listed
 //                                        service is down, waiting or unhealthy; serve
 //                                        warnings never fail it. Under a service whose
@@ -59,7 +59,7 @@ import { isMain } from "./shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";
 import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
 import { copies, portFor } from "./config/service-ports.ts";
-import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
+import { SERVE_UNKNOWN, serveCheck } from "./config/service-serve.ts";
 import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
 import { remove, restart, stop, unitDrift } from "./service.mjs";
 
