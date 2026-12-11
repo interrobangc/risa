@@ -16,6 +16,8 @@
 //                                                 only once the reply is sent or queued; an
 //                                                 id in both the project mailbox and the
 //                                                 session's own folder needs --box
+//   message --thread <id>                         the whole conversation holding a mailbox id or
+//                                                 a hub id, oldest first, from the hub
 //   message --sent [--json]                       the caller's sent messages and their state
 //                                                 (messages on the hub only); one queued for
 //                                                 a project here whose pickup watcher isn't
@@ -1847,12 +1849,68 @@ function cliTo(project, text, given) {
   return project === storeNameOf(config) || project === config.name ? null : "backlog";
 }
 
-function message(argv, main) {
-  const { opts, rest } = parse(argv, ["session", "to", "main", "reply", "box"], ["console", "sent", "json"]);
+/**
+ * The hub id a THREAD asks for: ID's `storeId` when ID names a message of the caller's
+ * mailbox (project or own folder, done ones too), else ID itself (a hub id).
+ * @param {string} main @param {string} id @param {NodeJS.ProcessEnv} env
+ */
+function threadId(main, id, env) {
+  const { dir } = readerOf(main, env);
+  const name = callerSession(main, env) || "";
+  const own = isSessionName(name) ? sessionMailbox(main, name, env) : null;
+  for (const d of [dir, ...(own && resolve(own) !== resolve(dir) ? [own] : [])]) {
+    const m = listMessages(d, { done: true }).find((x) => x.id === id);
+    if (m) return m.storeId ?? m.id;
+  }
+  return id;
+}
+
+/**
+ * The conversation holding ID (a mailbox id or a hub id) from the hub (messages.thread), as
+ * lines: `first message <id> is not on the hub` when its first is gone, then one per row,
+ * oldest first (time, `<project>/<session>` on its machine, to, reply to, text). The hub
+ * down, or no row for ID, rejects with a MessageError naming it.
+ * @param {{ main: string, id: string, env?: Record<string, string | undefined>,
+ *   hub?: (op: string, args?: any) => any, log?: (line: string) => void, stateDir?: string, now?: number }} args
+ */
+export async function threadLines({ main, id, env = process.env, hub, log = defaultLog, stateDir, now }) {
+  const hubId = threadId(main, id, /** @type {NodeJS.ProcessEnv} */ (env));
+  const call = hub ?? defaultHub(env);
+  const r = await viaHub(() => call("messages.thread", { id: hubId }), {
+    log,
+    dir: stateDir ?? dirname(outboxDir(env)),
+    now: now ?? Date.now(),
+    kind: "messages",
+  });
+  if (r.down)
+    throw new MessageError(`the hub is down: a thread is read from the hub, and ${id} can't be read now`);
+  const { rows, missing } = r.result;
+  if (!rows.length) throw new MessageError(`no message ${hubId} on the hub`);
+  const lines = missing ? [`first message ${missing} is not on the hub`] : [];
+  for (const { record: m } of rows) {
+    const from = `${m.from?.project ?? "?"}${m.from?.session ? `/${m.from.session}` : ""}${m.from?.machine ? ` on ${m.from.machine}` : ""}`;
+    lines.push(
+      `${m.sentAt}  ${from}  to ${m.to}${m.session ? `/${m.session}` : ""}${m.inReplyTo ? `  reply to ${m.inReplyTo}` : ""}  ${m.text}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+async function message(argv, main) {
+  const { opts, rest } = parse(
+    argv,
+    ["session", "to", "main", "reply", "box", "thread"],
+    ["console", "sent", "json"],
+  );
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
   // and the reader's, else RISA_SESSION, else the live record of this checkout); a reply comes
   // back to it.
   const session = String(opts.session || callerSession(main, process.env) || "") || null;
+  if (opts.thread != null) {
+    if (rest.length) fail(`usage: ${toolCmd.prd} message --thread <id>`);
+    console.log(await threadLines({ main, id: String(opts.thread) }));
+    return;
+  }
   if (opts.sent) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --sent [--json]`);
     const { rows, hubDown } = sentList({ main, session });
@@ -1892,7 +1950,7 @@ if (isMain(import.meta.url)) {
   const main = i >= 0 ? argv[i + 1] : undefined;
   try {
     if (!main) fail(`message.mjs: --main <main checkout> is required (run this through ${toolCmd.prd})`);
-    else if (cmd === "message") message(argv, main);
+    else if (cmd === "message") await message(argv, main);
     else if (cmd === "messages") await messages(argv, main);
     else fail(`message.mjs: unknown command ${cmd ?? ""} (message, messages)`);
   } catch (e) {

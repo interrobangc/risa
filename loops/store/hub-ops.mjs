@@ -35,6 +35,9 @@
 // - messages.sent({ project, session? }): { rows } of the messages PROJECT sent (from SESSION
 //   only, when given), by seq: { record, seq, state, takenAt, readAt, droppedAt, dropReason },
 //   STATE queued (untaken), delivered (taken), read or dropped.
+// - messages.thread({ id }): { rows, missing } the conversation holding ID: `inReplyTo` walked up
+//   to the first row on the hub, then every row whose chain reaches it, rows as messages.sent's
+//   by seq; MISSING the id the upward walk named with no row, else null.
 // - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
 //   the same key again { published: false }; a different one refused naming the machine and
 //   `risa db keys --replace` (replacing a key takes the user's word).
@@ -442,6 +445,47 @@ async function sentMessages(db, a) {
       droppedAt: isoOrNull(r.dropped_at),
       dropReason: r.drop_reason ?? null,
     })),
+  };
+}
+
+/**
+ * The conversation holding ID: one recursive query walks `inReplyTo` up from ID's row to the
+ * first row the hub holds, then down to every row whose chain reaches it. `rows` by seq
+ * (as messages.sent's), `missing` the id the upward walk named with no row, else null.
+ */
+async function threadMessages(db, a) {
+  await needProtocol(db);
+  const id = a?.id;
+  if (typeof id !== "string" || !id) throw new Error("messages.thread: no id");
+  const rows = await db.query(
+    `with recursive up(id, parent, depth) as (
+       select id, record->>'inReplyTo', 0 from messages where id = $1
+       union
+       select m.id, m.record->>'inReplyTo', up.depth + 1
+       from messages m join up on m.id = up.parent
+     ),
+     root as (select id, parent from up order by depth desc limit 1),
+     down(id) as (
+       select id from root
+       union
+       select m.id from messages m join down on m.record->>'inReplyTo' = down.id
+     )
+     select m.record, m.seq, m.taken_at, m.read_at, m.dropped_at, m.drop_reason,
+            (select parent from root) as missing
+     from messages m join down on m.id = down.id order by m.seq`,
+    [id],
+  );
+  return {
+    rows: rows.map((r) => ({
+      record: recordOf(r),
+      seq: Number(r.seq),
+      state: stateOf(r),
+      takenAt: isoOrNull(r.taken_at),
+      readAt: isoOrNull(r.read_at),
+      droppedAt: isoOrNull(r.dropped_at),
+      dropReason: r.drop_reason ?? null,
+    })),
+    missing: rows.length ? (rows[0].missing ?? null) : null,
   };
 }
 
@@ -1335,6 +1379,7 @@ export const OPS = {
   "messages.read": readMessages,
   "messages.drop": dropMessage,
   "messages.sent": sentMessages,
+  "messages.thread": threadMessages,
   "keys.publish": publishKey,
   "keys.get": getKeys,
   "keys.replace": replaceKey,
