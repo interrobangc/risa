@@ -98,6 +98,8 @@ describe("decide", () => {
     const asked = signalIntent("SIGTERM", "--stop", NOW);
     expect(asked).toBeNull();
     expect(ended(asked)).toMatchObject({ action: "nothing", healthy: true });
+    expect(signalIntent("SIGINT", "", NOW)).toBeNull();
+    expect(signalIntent("SIGHUP", "", NOW)).not.toBeNull();
   });
 
   it("leaves a clean dispatch --stop alone, its managed sessions too", () => {

@@ -205,10 +205,13 @@ export function decide(f: WatchdogFacts): Decision {
 /**
  * The intent to reopen a dispatcher ended by signal SIG keeps (RISA-3416): with no stop request
  * (BY empty: no `dispatch --stop`, `--restart` or `down`), nothing deliberate sent it, so the
- * watchdog's next tick recovers it; a deliberate stop keeps none (null). Pure.
+ * watchdog's next tick recovers it; a deliberate stop keeps none (null), and so does SIGINT:
+ * a Ctrl-C in the dispatcher's own terminal is a person stopping it. Pure.
  */
 export function signalIntent(sig: string, by: string, now: number) {
-  return by ? null : { at: stamp(now), why: `the dispatcher took ${sig} with no stop request` };
+  return by || sig === "SIGINT"
+    ? null
+    : { at: stamp(now), why: `the dispatcher took ${sig} with no stop request` };
 }
 
 /** Keep the dispatcher's intent to reopen (recover's own file), atomically. */
