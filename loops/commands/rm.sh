@@ -9,7 +9,9 @@
 # leftover branch on origin (a PR's head) is deleted too, when origin's tip is
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
-# worktree goes (or when it is already gone) its service copies are released
+# worktree goes (or when it is already gone) its dev server is stopped from serve's
+# record (RISA-3335: serve_stack's --stop; with no worktree, the record's pids), its
+# service copies are released
 # (service-release.mjs: units removed, ports freed, a line each; never fails), and its
 # waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
 # worktree; never fails).
@@ -115,6 +117,7 @@ elif git -C "$main" rev-parse --verify --quiet "refs/heads/$prd_prefix$name" >/d
   [[ -n $registry ]] || die "rm: $name has no worktree at $dir, and with --no-registry there is nothing else to do"
 else
   release_services
+  serve_stop_recorded "$name" || true
   echo "no worktree at $dir" >&2; exit 1
 fi
 # A store topic's planner checkout, detached at the trunk (commands/new.sh plan, RISA-1280): no
@@ -441,6 +444,16 @@ if [[ -z $gone && -n $cost_topic ]] && ! cost_out=$(node "$(dirname "$0")/../cos
   echo "cost ledger: ${why:-it failed} (rm goes on)" >&2
 fi
 
+# Its dev server (RISA-3335): one `serve` recorded stops before the stack and the worktree
+# go, by the same stop `serve --stop` runs (serve_stack: the hook's stop, then the record's
+# pids); with the worktree gone, the record's pids alone. A failure never stops the removal.
+if [[ -f $(serve_record "$name") ]]; then
+  if [[ -z $gone ]]; then
+    serve_stack "$name" --stop || echo "rm: couldn't stop $name's dev server ($(tool_command prd) serve $name --stop)" >&2
+  else
+    serve_stop_recorded "$name" || true
+  fi
+fi
 # Its stack, its data and its env files (the stack hook; nothing without a stack).
 # A repo with no stack hooks has neither to do (RISA-973). With no worktree
 # (RISA-1205), the rm that removed it took these, and its slot, already.

@@ -714,7 +714,11 @@ migrations_current() {
 # logged in the worktree's served file (served_file) as "<kind> <start> <end>",
 # its kind built (--built), dev (--dev), else the last call's (else dev), so the
 # browser checks can tell a server serve started from any other (RISA-1337).
-# With no serve hook it says so and succeeds (RISA-1394).
+# With no serve hook it says so and succeeds (RISA-1394). A start in a .loops
+# worktree records the server it left listening (serve_record_write), and a
+# --stop stops what that record names after the hook's own stop; with the
+# worktree gone, the hook isn't run and the record alone is stopped
+# (serve_stop_recorded), or it says nothing was recorded; both succeed (RISA-3335).
 serve_stack() {
   local name=${1:-} dir a kind="" start rc=0 f
   has_hook serve || { echo "No dev server: the project config sets no hooks.serve; nothing to serve."; return 0; }
@@ -726,7 +730,16 @@ serve_stack() {
   if [[ -n $name ]]; then dir=$loops/$name; else dir=$main; fi
   for a in "$@"; do
     case $a in
-      --stop) stack_hook serve "$@"; return ;;
+      --stop)
+        if [[ -n $name && ! -d $dir ]]; then
+          serve_stop_recorded "$name" ||
+            echo "No dev server recorded for $name (no worktree at $dir); nothing to stop."
+          return 0
+        fi
+        stack_hook serve "$@" || rc=$?
+        [[ -z $name ]] || serve_stop_recorded "$name" || true
+        return "$rc"
+        ;;
       --built) kind=built ;;
       --dev) kind=dev ;;
     esac
@@ -742,7 +755,57 @@ serve_stack() {
     # serve calls) counts as unknown, and is replaced on the next stop.
     tail -100 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
   fi
+  ((rc != 0)) || [[ -z $name || ! -d $dir ]] || serve_record_write "$name" "$dir" || true
   return "$rc"
+}
+
+# serve_record NAME → the record of the dev server serve started for the .loops
+# worktree NAME: in .loops/.served/, outside the worktree, so it outlives the
+# worktree's removal (RISA-3335). Lines "<pid>\t<start>", start as ps's lstart.
+serve_record() { echo "$loops/.served/$1"; }
+
+# serve_record_write NAME DIR → after a start, records the pids listening on
+# DIR's web_port (the stack status hook's) with their start times; nothing
+# without a port or a listener.
+serve_record_write() {
+  local port pid lines="" f
+  port=$(web_port "$2") || port=""
+  [[ -n $port ]] || return 0
+  for pid in $(server_pids "$port"); do
+    lines+="$pid"$'\t'"$(ps -p "$pid" -o lstart= 2>/dev/null | xargs)"$'\n'
+  done
+  [[ -n $lines ]] || return 0
+  f=$(serve_record "$1")
+  mkdir -p "${f%/*}" && printf '%s' "$lines" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+# serve_stop_recorded NAME → stops the dev server NAME's record names, each pid
+# only while it runs with its recorded start time (a reused pid is another
+# process; never a pgrep match), TERM then KILL after 5 s, and says what it
+# stopped; a record whose processes are gone is cleared quietly. False when
+# nothing is recorded.
+serve_stop_recorded() {
+  local f pid started live=() left _
+  f=$(serve_record "$1")
+  [[ -f $f ]] || return 1
+  while IFS=$'\t' read -r pid started; do
+    [[ $pid =~ ^[0-9]+$ && -n $started ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) == "$started" ]] && live+=("$pid")
+  done < "$f"
+  if ((${#live[@]})); then
+    kill "${live[@]}" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      left=()
+      for pid in "${live[@]}"; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
+      ((${#left[@]})) || break
+      sleep 0.25
+    done
+    ((${#left[@]} == 0)) || kill -9 "${left[@]}" 2>/dev/null || true
+    echo "Stopped $1's dev server (pid ${live[*]})"
+  fi
+  rm -f "$f"
+  return 0
 }
 
 # served_file DIR → the log of DIR's successful serve calls (serve_stack), in
