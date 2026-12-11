@@ -99,7 +99,6 @@
         "loops/service-run.sh",
         "loops/service-serve.mjs",
         "loops/service.mjs",
-        "loops/setup.mjs",
         "loops/types-link.mjs"
       ]
     },

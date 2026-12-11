@@ -3,7 +3,7 @@
 // load for yet, so bin/risa routes them here before prd.sh. None commits: each that
 // writes prints the commit to make.
 //
-//   node setup.mjs config migrate [--dry-run]
+//   node setup.ts config migrate [--dry-run]
 //       In the repo's main checkout: git mv risa.json to .risa/config.json and each of
 //       RULE_FILES' data files a paths key names (when the file exists) to its default
 //       name there, drop those keys (the loader finds them by name), turn a tooling
@@ -12,12 +12,12 @@
 //       lines, nothing changed. Exit 2 with one line, changing nothing: outside a repo,
 //       no risa.json, the .risa folder there, a config that doesn't load, a moved file
 //       dirty, untracked or git-ignored (checked before anything moves).
-//   node setup.mjs config check
+//   node setup.ts config check
 //       Loads the config as `config.mjs check` does from the current directory
 //       (configPath: RISA_CONFIG, else the tool's own checkout's, or the current
 //       directory's checkout's when the tool is a package or a release): prints
 //       `config ok: <file>`, else each problem and exit 2.
-//   node setup.mjs init --name <slug> [--trunk <branch>] [--check <command>]
+//   node setup.ts init --name <slug> [--trunk <branch>] [--check <command>]
 //                       [--prefix <kind>=<prefix>]...
 //       Writes .risa/config.json (Risa's defaults for the rest: paths under plans/, the
 //       id prefix from the name, no-op commands, a check hook running --check, the
@@ -53,7 +53,7 @@ import {
   configPath,
   configProblems,
   loadConfig,
-} from "./config.mjs";
+} from "../config.mjs";
 
 /** The folder form's config, from the repo's root. */
 const FOLDER_CONFIG = `${CONFIG_DIR}/${CONFIG_FILE}`;
@@ -73,28 +73,33 @@ export const IGNORED = [".loops/", "to-test/"];
 /** A refusal: one line, exit 2, nothing changed. */
 class Refusal extends Error {}
 
-/** @param {Record<string, any>} raw */
-const json = (raw) => `${JSON.stringify(raw, null, 2)}\n`;
+/** @param raw */
+const json = (raw: Record<string, any>) => `${JSON.stringify(raw, null, 2)}\n`;
 
-/** TEXT as one sh word, single-quoted. @param {string} text */
-const shQuote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+/** TEXT as one sh word, single-quoted. */
+const shQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
-/** A RULE_FILES file's path in the folder, by its key. @param {string} key */
-const ruleFile = (key) => `${CONFIG_DIR}/${RULE_FILES.find(([k]) => k === key)?.[1]}`;
+/** A RULE_FILES file's path in the folder, by its key. */
+const ruleFile = (key: string) => `${CONFIG_DIR}/${RULE_FILES.find(([k]) => k === key)?.[1]}`;
 
 /**
  * What migrate does to a risa.json repo: the moves (from → to, from the root) and the
  * new config's text. A key naming a missing file stays, unmoved.
- * @param {{ root: string, raw: Record<string, any>, exists?: (rel: string) => boolean }} opts
- *   EXISTS: whether a path from the root is there (default: the file system)
- * @returns {{ moves: [string, string][], dropped: string[], text: string }}
+
+ * @param opts EXISTS: whether a path from the root is there (default: the file system)
  */
-export function migratePlan({ root, raw, exists = (rel) => existsSync(join(root, rel)) }) {
-  /** @type {[string, string][]} */
-  const moves = [[CONFIG_NAME, FOLDER_CONFIG]];
+export function migratePlan({
+  root,
+  raw,
+  exists = (rel) => existsSync(join(root, rel)),
+}: {
+  root: string;
+  raw: Record<string, any>;
+  exists?: (rel: string) => boolean;
+}): { moves: [string, string][]; dropped: string[]; text: string } {
+  const moves: [string, string][] = [[CONFIG_NAME, FOLDER_CONFIG]];
   const paths = { ...raw.paths };
-  /** @type {string[]} */
-  const dropped = [];
+  const dropped: string[] = [];
   for (const [key, name] of RULE_FILES) {
     const from = paths[key];
     if (typeof from !== "string" || !exists(from)) continue;
@@ -104,7 +109,7 @@ export function migratePlan({ root, raw, exists = (rel) => existsSync(join(root,
   }
   const moved = new Set(moves.map(([from]) => from));
   if (Array.isArray(paths.tooling))
-    paths.tooling = [...new Set(paths.tooling.map((p) => (moved.has(p) ? CONFIG_DIR : p)))];
+    paths.tooling = [...new Set(paths.tooling.map((p: string) => (moved.has(p) ? CONFIG_DIR : p)))];
   return { moves, dropped, text: json({ ...raw, paths }) };
 }
 
@@ -116,8 +121,7 @@ export function migratePlan({ root, raw, exists = (rel) => existsSync(join(root,
  * (_What to ask_) and the fixes rules. The check hook runs CHECK through sh, which drops
  * the mode, base and test files check-hook.sh appends. PREFIXES (kind → prefix) go over
  * the default branch prefixes.
- * @param {{ name: string, trunk?: string, check?: string, prefixes?: Record<string, string>, date?: string }} opts
- * @returns {Record<string, string>}
+
  */
 export function initFiles({
   name,
@@ -125,7 +129,13 @@ export function initFiles({
   check = "true",
   prefixes = {},
   date = new Date().toISOString().slice(0, 10),
-}) {
+}: {
+  name: string;
+  trunk?: string;
+  check?: string;
+  prefixes?: Record<string, string>;
+  date?: string;
+}): Record<string, string> {
   const idPrefix = String(name)
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, "");
@@ -258,11 +268,10 @@ export function initFiles({
  * TEXT (a .gitignore's, null when there's none) with IGNORED's missing lines appended,
  * every other line as it was. A line matches with or without its leading or trailing
  * slash.
- * @param {string | null} text
- * @returns {{ text: string, added: string[] }}
+
  */
-export function withIgnores(text) {
-  const have = new Set((text ?? "").split("\n").map((l) => l.trim().replace(/^\/|\/$/g, "")));
+export function withIgnores(text: string | null): { text: string; added: string[] } {
+  const have = new Set((text ?? "").split("\n").map((l: string) => l.trim().replace(/^\/|\/$/g, "")));
   const added = IGNORED.filter((line) => !have.has(line.replace(/\/$/, "")));
   if (!added.length) return { text: text ?? "", added };
   const head = text && !text.endsWith("\n") ? `${text}\n` : (text ?? "");
@@ -271,10 +280,9 @@ export function withIgnores(text) {
 
 /**
  * Makes ROOT's .gitignore have IGNORED's lines. Returns the line to print, or none.
- * @param {string} root
- * @returns {string[]}
+
  */
-export function ensureIgnores(root) {
+export function ensureIgnores(root: string): string[] {
   const file = join(root, ".gitignore");
   const before = existsSync(file) ? readFileSync(file, "utf8") : null;
   const { text, added } = withIgnores(before);
@@ -283,12 +291,11 @@ export function ensureIgnores(root) {
   return [`${before === null ? "wrote" : "added to"} .gitignore: ${added.join(" ")}`];
 }
 
-/** @param {string} cwd @param {string[]} args */
-const git = (cwd, ...args) =>
+const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** The repo's root and main checkout, or a Refusal outside one. @param {string} cwd */
-function repoOf(cwd) {
+/** The repo's root and main checkout, or a Refusal outside one. */
+function repoOf(cwd: string) {
   try {
     const root = git(cwd, "rev-parse", "--show-toplevel");
     const main =
@@ -301,8 +308,8 @@ function repoOf(cwd) {
   }
 }
 
-/** The loader's problems as one line, or a Refusal naming them. @param {string} file @param {unknown} raw */
-function mustLoad(file, raw) {
+/** The loader's problems as one line, or a Refusal naming them. */
+function mustLoad(file: string, raw: unknown) {
   const problems = configProblems(raw);
   if (problems.length) throw new Refusal(problems.map((p) => `${file}: ${p}`).join("; "));
 }
@@ -311,10 +318,9 @@ function mustLoad(file, raw) {
  * The FROMS git doesn't track (an ignored one marked so), which git mv would fail on:
  * git status shows nothing for an ignored file, or for an untracked one under
  * status.showUntrackedFiles=no.
- * @param {string} root @param {string[]} froms
- * @returns {string[]}
+
  */
-function untrackedOf(root, froms) {
+function untrackedOf(root: string, froms: string[]): string[] {
   return froms
     .filter((from) => {
       try {
@@ -336,16 +342,18 @@ function untrackedOf(root, froms) {
 
 /**
  * `config migrate`, in CWD's repo. Returns the lines to print.
- * @param {{ cwd?: string, dryRun?: boolean }} [opts]
- * @returns {string[]}
+
  */
-export function migrate({ cwd = process.cwd(), dryRun = false } = {}) {
+export function migrate({
+  cwd = process.cwd(),
+  dryRun = false,
+}: { cwd?: string; dryRun?: boolean } = {}): string[] {
   const { root } = repoOf(cwd);
   if (existsSync(join(root, CONFIG_DIR)))
     throw new Refusal(`${CONFIG_DIR}/ is already there: nothing to migrate`);
   const file = join(root, CONFIG_NAME);
   if (!existsSync(file)) throw new Refusal(`no ${CONFIG_NAME} at ${root}`);
-  let raw;
+  let raw: Record<string, any>;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
@@ -367,7 +375,7 @@ export function migrate({ cwd = process.cwd(), dryRun = false } = {}) {
     const names = dirty
       .split("\0")
       .filter(Boolean)
-      .map((l) => l.slice(3));
+      .map((l: string) => l.slice(3));
     throw new Refusal(`${names.join(", ")}: uncommitted or untracked; commit them first`);
   }
   const lines = plan.moves.map(([from, to]) => `${dryRun ? "would move" : "moved"} ${from} → ${to}`);
@@ -385,12 +393,11 @@ export function migrate({ cwd = process.cwd(), dryRun = false } = {}) {
 /**
  * The steps a kept doc (THERE: the kept docs) needs before the project-data check passes,
  * and one for each other .md beside the preferences doc, which no role names.
- * @param {string} root @param {string[]} there
- * @returns {string[]}
+
  */
-function keptDocSteps(root, there) {
-  const read = (/** @type {string} */ rel) => readFileSync(join(root, rel), "utf8");
-  const steps = [];
+function keptDocSteps(root: string, there: string[]): string[] {
+  const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  const steps: string[] = [];
   if (there.includes(PREFERENCES) && !NEVER_LINE.test(read(PREFERENCES)))
     steps.push(
       `${PREFERENCES} (paths.preferences) has no never list for the skeptic brief: add a line "- **Default on silence:** … Never (\`--waits\`): <the list> (<note>, YYYY-MM-DD)"`,
@@ -401,9 +408,9 @@ function keptDocSteps(root, there) {
     );
   const folder = dirname(PREFERENCES);
   const others = readdirSync(join(root, folder))
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `${folder}/${f}`)
-    .filter((rel) => rel !== PREFERENCES && rel !== PLANNER);
+    .filter((f: string) => f.endsWith(".md"))
+    .map((f: string) => `${folder}/${f}`)
+    .filter((rel: string) => rel !== PREFERENCES && rel !== PLANNER);
   if (others.length)
     steps.push(
       `${others.join(", ")}: no role names it, and every .md beside ${PREFERENCES} must be one's: name it in the config (roles.<role>.additions or replacement), or move it out of ${folder}/`,
@@ -413,13 +420,24 @@ function keptDocSteps(root, there) {
 
 /**
  * `init`, in CWD's repo. Returns the lines to print.
- * @param {{ cwd?: string, name?: string, trunk?: string, check?: string, prefixes?: Record<string, string> }} opts
- * @returns {string[]}
+
  */
-export function init({ cwd = process.cwd(), name, trunk, check, prefixes }) {
+export function init({
+  cwd = process.cwd(),
+  name,
+  trunk,
+  check,
+  prefixes,
+}: {
+  cwd?: string;
+  name?: string;
+  trunk?: string;
+  check?: string;
+  prefixes?: Record<string, string>;
+}): string[] {
   if (name === undefined) throw new Refusal("--name <slug> is required");
   const { root, main } = repoOf(cwd);
-  let found;
+  let found: string | null | undefined;
   try {
     found = configIn(root);
   } catch (e) {
@@ -461,11 +479,12 @@ const USAGE =
 
 /**
  * `config check`: the config configPath finds from CWD (ENV; TOOL_ROOT: the tool's own
- * folder, tests pass one), loaded. @param {string} cwd
- * @param {{ env?: Record<string, string | undefined>, toolRoot?: string }} opts
- * @returns {{ out: string[], err: string[], code: number }}
+ * folder, tests pass one), loaded.
  */
-function configCheck(cwd, { env = process.env, toolRoot }) {
+function configCheck(
+  cwd: string,
+  { env = process.env, toolRoot }: { env?: Record<string, string | undefined>; toolRoot?: string },
+): { out: string[]; err: string[]; code: number } {
   try {
     return {
       out: [`config ok: ${loadConfig({ path: configPath(env, cwd, toolRoot) }).path}`],
@@ -480,12 +499,13 @@ function configCheck(cwd, { env = process.env, toolRoot }) {
 
 /**
  * The CLI: the lines to print and the exit code.
- * @param {string[]} argv @param {string} [cwd]
- * @param {{ env?: Record<string, string | undefined>, toolRoot?: string }} [opts] for
- *   `config check` (default: the process env, the tool's own folder)
- * @returns {{ out: string[], err: string[], code: number }}
+ * @param opts for `config check` (default: the process env, the tool's own folder)
  */
-export function cli(argv, cwd = process.cwd(), opts = {}) {
+export function cli(
+  argv: string[],
+  cwd: string = process.cwd(),
+  opts: { env?: Record<string, string | undefined>; toolRoot?: string } = {},
+): { out: string[]; err: string[]; code: number } {
   const [verb, ...rest] = argv;
   const who = verb === "config" ? "risa config migrate" : "risa init";
   try {
@@ -493,10 +513,8 @@ export function cli(argv, cwd = process.cwd(), opts = {}) {
       return { out: migrate({ cwd, dryRun: rest.includes("--dry-run") }), err: [], code: 0 };
     if (verb === "config" && rest[0] === "check" && rest.length === 1) return configCheck(cwd, opts);
     if (verb === "init") {
-      /** @type {Record<string, string>} */
-      const flags = {};
-      /** @type {Record<string, string>} */
-      const prefixes = {};
+      const flags: Record<string, string> = {};
+      const prefixes: Record<string, string> = {};
       for (let i = 0; i < rest.length; i += 2) {
         const flag = rest[i] ?? "";
         const value = rest[i + 1];
@@ -505,7 +523,7 @@ export function cli(argv, cwd = process.cwd(), opts = {}) {
         if (flag === "--prefix") {
           const at = value.indexOf("=");
           const kind = value.slice(0, at);
-          if (at < 0 || !(/** @type {readonly string[]} */ (BRANCH_KINDS).includes(kind)))
+          if (at < 0 || !(BRANCH_KINDS as readonly string[]).includes(kind))
             return { out: [], err: [USAGE], code: 2 };
           prefixes[kind] = value.slice(at + 1);
         } else flags[flag.slice(2)] = value;
