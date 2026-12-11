@@ -21,7 +21,8 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const NODE_STUBS = [
-  ...["ask", "skeptic", "notice", "metrics", "anchors"].map((n) => `loops/${n}.mjs`),
+  ...["ask", "notice", "metrics", "anchors"].map((n) => `loops/${n}.mjs`),
+  "loops/asks/skeptic.ts",
   "loops/sessions/watch.ts",
   "loops/dispatch/queue.ts",
   "loops/store/status-trim.ts",
