@@ -281,7 +281,7 @@ describe("wait, on launchd refusing a bootstrap (RISA-3299)", () => {
    * Three loaded services under a stub launchctl whose bootstrap of worker-a fails with
    * error 5 FAILS times; the busy window is 0, so each load is one bootstrap.
    */
-  async function landWith(/** @type {number} */ fails) {
+  async function landWith(/** @type {number} */ fails, /** @type {NodeJS.ProcessEnv} */ extra = {}) {
     const names = ["web", "worker-a", "worker-b"];
     config.services = Object.fromEntries(names.map((n) => [n, { command: "true" }]));
     writeFileSync(join(main, "risa.json"), JSON.stringify(config, null, 2));
@@ -311,6 +311,7 @@ esac
     chmodSync(launchctl, 0o755);
     const launchd = {
       ...env,
+      ...extra,
       RISA_LAUNCHCTL: launchctl,
       RISA_LAUNCH_AGENTS_DIR: join(root, "agents"),
       RISA_LAUNCHD_SETTLE_MS: "0",
@@ -335,6 +336,16 @@ esac
     expect(loaded).toEqual([true, false, true]);
     expect(down).toHaveLength(1);
     expect(down[0]).toMatch(/^worker-a not restarted on .*5: Input\/output error/);
+  });
+
+  it("unloads nothing when a restart fails before its load, and posts each at once", async () => {
+    // The services folder is a file: writing each unit fails before any bootout.
+    const services = join(root, "services-file");
+    writeFileSync(services, "");
+    const { r, loaded, down } = await landWith(0, { RISA_SERVICES_DIR: services });
+    expect(r.restarted).toEqual([]);
+    expect(loaded).toEqual([true, true, true]);
+    expect(down).toHaveLength(3);
   });
 });
 

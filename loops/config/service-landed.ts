@@ -21,9 +21,10 @@
 //   before each restart it reads landed.json again and stops when a newer request
 //   holds it, so two waiters never overlap. After the restart it polls health every
 //   2 s for up to 30 s and posts "restarted <name> on <sha7>" or "<name> restarted on
-//   <sha7> but isn't healthy". A failed restart (launchd's bootstrap refused past its
-//   window, RISA-3299) is tried once more after the others, after a fresh unload; only
-//   one that fails again posts "<name> not restarted on <sha7>: <why>".
+//   <sha7> but isn't healthy". A restart that fails at the host's load (launchd's
+//   bootstrap refused past its window, RISA-3299) is tried once more after the others,
+//   after a fresh unload; only one that fails again posts "<name> not restarted on
+//   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
 //
 // Notices go through notice.mjs (`notice --for 360`, no session) into
 // RISA_NOTICES_DIR, which request hands the waiter (its own, else
@@ -44,7 +45,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
-import { NEED_SECS, restart } from "./service.ts";
+import { LoadError, NEED_SECS, restart } from "./service.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 const NOTICE = fileURLToPath(new URL("../notice.mjs", import.meta.url));
@@ -327,15 +328,23 @@ export async function wait({
     try {
       restart(svc, { env, host: h });
     } catch (e) {
-      say(`${svc.name}: restart failed: ${whyOf(e)}; tried again after the others`);
-      failed.push(svc);
+      const why = whyOf(e);
+      if (e instanceof LoadError) {
+        say(`${svc.name}: restart failed: ${why}; tried again after the others`);
+        failed.push(svc);
+      } else {
+        say(`${svc.name}: restart failed: ${why}`);
+        post(`${svc.name} not restarted on ${sha7}: ${why}`);
+      }
       continue;
     }
     await started(svc);
   }
-  // RISA-3299: a restart launchd refused (bootstrap's error 5 past its window) gets one
-  // more try once the others are done, after a fresh unload; only one still down then
-  // is posted.
+  // RISA-3299: a restart the host refused at its load (launchd's bootstrap error 5
+  // past its window; the old unit is already unloaded) gets one more try once the
+  // others are done, after a fresh unload; only one still down then is posted. A
+  // failure before the load (a need, the unit's write) was posted above, and its
+  // old process keeps running.
   for (const svc of failed) {
     if (!mine()) {
       say(`${id}: a newer landing came before ${svc.name}'s second try; it restarts`);
