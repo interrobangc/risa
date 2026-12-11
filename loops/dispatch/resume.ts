@@ -267,8 +267,8 @@ export function resumePrep(
   const d = resumeDecision({
     marks,
     sessions: g.records
-      .filter((r) => mine(r.name))
-      .map((r) => ({
+      .filter((r: (typeof g.records)[number]) => mine(r.name))
+      .map((r: (typeof g.records)[number]) => ({
         name: r.name,
         live: r.live,
         managed: r.record.managed === true,
