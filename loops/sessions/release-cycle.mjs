@@ -50,7 +50,7 @@ import {
   versionParts,
 } from "../landing/link-check.mjs";
 import { workSwitch } from "../machine.mjs";
-import { isLive, processOf, processTable, readRecord, writeRecord } from "./sessions.mjs";
+import { processTable, readRecord, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */
 export const CYCLED_KINDS = [TENDER_KIND, COORDINATOR_KIND];
@@ -170,7 +170,7 @@ export function cycleSessions({
   kinds = CYCLED_KINDS,
   out = () => {},
   run = runCmd,
-  live = (r) => isLive(r, processOf(r?.pid ?? 0)),
+  live = (r) => recordLive(r),
   landing,
   render,
   work,
@@ -285,7 +285,7 @@ export function cycleSessions({
 export function cycleAfterRelink(folder, env = process.env, out = (l) => console.log(l), inject = {}) {
   const target = releaseOf(folder);
   if (!target) return [];
-  const live = inject.live ?? ((/** @type {any} */ r) => isLive(r, processOf(r?.pid ?? 0)));
+  const live = inject.live ?? ((/** @type {any} */ r) => recordLive(r));
   // The repo's own records, whatever the caller's environment names.
   const { RISA_SESSIONS_DIR: _s, RISA_LANDING_DIR: _l, ...rest } = env;
   /** @type {CycleAct[]} */

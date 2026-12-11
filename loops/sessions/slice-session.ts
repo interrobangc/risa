@@ -90,7 +90,7 @@ import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
-import { isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
@@ -231,7 +231,7 @@ function where(topic: string, n: string) {
 /** Whether NAME's record in SESSIONS is live and headless. */
 function liveHeadless(sessions: string, name: string) {
   const record = readRecord(sessions, name) as Record<string, any> | null;
-  return !!record && isHeadless(record) && isLive(record, processOf(record.pid ?? 0));
+  return !!record && isHeadless(record) && recordLive(record);
 }
 
 /** The last line of OUT that says something, without a `headless: ` or `session.sh: ` lead. */

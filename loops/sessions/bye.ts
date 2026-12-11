@@ -69,10 +69,9 @@ import {
   ancestorClaude,
   claudeName,
   defaultDir,
-  isLive,
-  processOf,
   processTable,
   readRecords,
+  recordLive,
   writeRecord,
 } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
@@ -497,7 +496,7 @@ export async function gather({
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
   const rec = sessionPid
     ? readRecords(sessionsDir).find(
-        ({ record }: { record: any }) => record?.pid === sessionPid && isLive(record, processOf(sessionPid)),
+        ({ record }: { record: any }) => record?.pid === sessionPid && recordLive(record),
       )
     : undefined;
 
