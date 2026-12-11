@@ -14,7 +14,9 @@
 // in, `recover` or `nothing` and a reason out. It acts only on evidence of a
 // crash or a reboot:
 //   - a down record older than the last boot (down, then a restart);
-//   - the dispatcher's lock with its pid gone, or its kept intent to reopen;
+//   - the dispatcher's lock with its pid gone, or its kept intent to reopen (recover's, a
+//     stuck one's below, or one a dispatcher keeps when a signal with no stop request ends
+//     it: signalIntent, RISA-3416; the recover's line names its why);
 //   - the dispatcher's lock with its pid alive but its last tick (.dispatch.json
 //     lastTickAt) older than the stale limit (dispatch/dispatch-tick.ts, RISA_DISPATCH_STALE):
 //     stuck (RISA-1461). Its recover first keeps the intent to reopen, then stops the
@@ -57,7 +59,7 @@
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
 import { toolCmd } from "../config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -105,6 +107,8 @@ export type WatchdogFacts = {
     staleS?: number;
   };
   intent: boolean;
+  /** the kept intent's why (a signal's names it) */
+  intentWhy?: string | null;
   recover: { running: boolean; pid: number | null };
   sessions: SessionFact[];
   usage: { limited: boolean; why: string };
@@ -168,7 +172,8 @@ export function decide(f: WatchdogFacts): Decision {
     evidence.push(
       `the dispatcher's pid ${f.dispatcher.pid} is alive but last ticked ${minutesOf(age as number)} min ago`,
     );
-  else if (f.intent && f.dispatcher.lock !== "live") evidence.push("the dispatcher's kept intent to reopen");
+  else if (f.intent && f.dispatcher.lock !== "live")
+    evidence.push(`the dispatcher's kept intent to reopen${f.intentWhy ? ` (${f.intentWhy})` : ""}`);
   const baseline = Math.max(s.since ?? f.now, s.lastSuccess ?? 0);
   const crashed = f.sessions
     .filter((r) => RECOVERED_KINDS.has(r.kind ?? "") && !r.managed && !r.ended && !r.live)
@@ -195,6 +200,31 @@ export function decide(f: WatchdogFacts): Decision {
     report: !s.incident?.reported,
     ...(stuck ? { stop: f.dispatcher.pid as number } : {}),
   };
+}
+
+/**
+ * The intent to reopen a dispatcher ended by signal SIG keeps (RISA-3416): with no stop request
+ * (BY empty: no `dispatch --stop`, `--restart` or `down`), nothing deliberate sent it, so the
+ * watchdog's next tick recovers it; a deliberate stop keeps none (null), and so does SIGINT:
+ * a Ctrl-C in the dispatcher's own terminal is a person stopping it. Pure.
+ */
+export function signalIntent(sig: string, by: string, now: number) {
+  return by || sig === "SIGINT"
+    ? null
+    : { at: stamp(now), why: `the dispatcher took ${sig} with no stop request` };
+}
+
+/** Keep the dispatcher's intent to reopen (recover's own file), atomically. */
+export function keepIntent(main: string, intent: { at: string; why: string }, env = process.env) {
+  writeState(pathsOf(main, env).intent, intent);
+}
+
+/**
+ * Drop a kept intent to reopen: a deliberate stop outranks an earlier stray signal's intent,
+ * so a dispatcher started by hand after one and then stopped on purpose stays stopped.
+ */
+export function dropIntent(main: string, env = process.env) {
+  rmSync(pathsOf(main, env).intent, { force: true });
 }
 
 /** The state after a tick. CODE is recover's exit (null when it didn't run). Pure. */
@@ -393,6 +423,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
       staleS: staleLimitS(env),
     },
     intent: inv.dispatchIntent !== null,
+    intentWhy: inv.dispatchIntent?.why ?? null,
     recover: { running: inv.recover!.running, pid: inv.recover!.pid as number | null },
     sessions: readRecords(p.sessions).map(({ name, record }: { name: string; record: SessionRecord }) => ({
       name,
@@ -407,13 +438,15 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   };
 }
 
-function writeState(file: string, state: WatchdogState) {
+function writeState(file: string, state: object) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
 }
 
-const stamp = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
+function stamp(t: number) {
+  return new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
+}
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -493,7 +526,7 @@ async function main() {
   // recover reopens one and there are never two. One that won't stop is a failed recover.
   if (d.action === "recover" && d.stop) {
     try {
-      writeState(p.intent, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" } as any);
+      keepIntent(mainDir, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" }, env);
     } catch (e) {
       console.log(
         `${stamp(nowOf(env))} couldn't keep the dispatcher's intent: ${e instanceof Error ? e.message : String(e)}`,

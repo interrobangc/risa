@@ -242,11 +242,34 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
       expect(tail(13, json).stdout).toContain("(slice 13, RISA-40)");
     });
 
-    it("takes the topic's one item; with several naming none, lists them to choose by the Build", () => {
+    it("takes the topic's one item; of several naming none, picks one itself by title, never asking (RISA-2090)", () => {
       expect(tail(3, rows(["RISA-50", ""])).stdout).toContain("(slice 3, RISA-50)");
-      const several = tail(3, rows(["RISA-50", "planned: slice 13"], ["RISA-51", ""])).stdout;
-      expect(several).toMatch(/RISA-50, RISA-51/);
-      expect(several).not.toMatch(/ask your orchestrator|\(slice 3, RISA-/);
+      // direct-messaging-2's wave 1: two in-progress items, no id per slice.
+      const titled = JSON.stringify([
+        { id: "RISA-50", status: "in-progress", title: "the old git message path deleted", notes: "" },
+        {
+          id: "RISA-51",
+          status: "in-progress",
+          title: "mail kept past 7 days, with full threads",
+          notes: "",
+        },
+      ]);
+      const plan =
+        "# P\n\n## Slice 2: report tests observe the hub path\n\nUS 2. **Build:** port the tests.\n\n" +
+        "## Slice 8: hub mail kept 90 days\n\nUS 5. **Build:** keep taken mail longer.\n\n" +
+        "## Slice 9: one command\n\n**Build:** a new command.\n";
+      const ids = (out) => out.match(/\(slice \d+, RISA-\d+\)/g);
+      for (const [n, want] of [
+        [2, "RISA-50"],
+        [8, "RISA-51"],
+        [9, "RISA-50"], // no shared word: the first listed
+      ]) {
+        const out = tail(n, titled, plan).stdout;
+        expect(ids(out), `slice ${n}`).toEqual([`(slice ${n}, ${want})`]);
+        expect(out).not.toMatch(/ask your orchestrator/);
+      }
+      // No item open at all: still asks.
+      expect(tail(3, "[]").stdout).toMatch(/ask your orchestrator/);
     });
 
     it("keeps an id the plan gives over a note naming another", () => {

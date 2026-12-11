@@ -6,7 +6,16 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { drainDecision, probeAllowed, readDrain } from "./drain-core.mjs";
-import { backoffMs, decide, limitedOf, nextState } from "./watchdog.ts";
+import {
+  backoffMs,
+  decide,
+  dropIntent,
+  keepIntent,
+  limitedOf,
+  nextState,
+  pathsOf,
+  signalIntent,
+} from "./watchdog.ts";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -81,6 +90,36 @@ describe("decide", () => {
   it("recovers on a kept dispatcher intent with no dispatcher", () => {
     const d = decide(facts({ intent: true, dispatcher: { lock: "none", pid: null, paused: null } }));
     expect(d).toMatchObject({ action: "recover", reason: "the dispatcher's kept intent to reopen" });
+  });
+
+  it("a stray SIGTERM keeps an intent the next tick recovers; a stop request keeps none (RISA-3416)", () => {
+    const ended = (intent) =>
+      decide(
+        facts({
+          intent: intent !== null,
+          intentWhy: intent?.why ?? null,
+          dispatcher: { lock: "none", pid: null, paused: null },
+        }),
+      );
+    const stray = signalIntent("SIGTERM", "", NOW);
+    expect(ended(stray).action).toBe("recover");
+    expect(ended(stray).reason).toContain("SIGTERM");
+    const asked = signalIntent("SIGTERM", "--stop", NOW);
+    expect(asked).toBeNull();
+    expect(ended(asked)).toMatchObject({ action: "nothing", healthy: true });
+    expect(signalIntent("SIGINT", "", NOW)).toBeNull();
+    expect(signalIntent("SIGHUP", "", NOW)).not.toBeNull();
+  });
+
+  it("a deliberate stop drops an intent an earlier stray signal kept (RISA-3416)", () => {
+    const main = tempDir("watchdog-intent-");
+    mkdirSync(join(main, ".loops"), { recursive: true });
+    const file = pathsOf(main).intent;
+    keepIntent(main, signalIntent("SIGTERM", "", NOW));
+    expect(existsSync(file)).toBe(true);
+    dropIntent(main);
+    expect(existsSync(file)).toBe(false);
+    dropIntent(main);
   });
 
   it("leaves a clean dispatch --stop alone, its managed sessions too", () => {
