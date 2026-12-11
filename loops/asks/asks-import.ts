@@ -143,14 +143,15 @@ const realOr = (p: string) => {
   }
 };
 
-// ask.mjs, tend.mjs, or the tender at its new path (sessions/tend.ts), after an optional folder.
-const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts)(?=\s|$)/;
+// ask.mjs, tend.mjs, the tender at its new path (sessions/tend.ts) or ask at its new path
+// (asks/ask.ts), after an optional folder; ask.mjs and tend.mjs stay for older releases' waiters.
+const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts|asks\/ask\.ts)(?=\s|$)/;
 const word = (w: string) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
 
 /**
  * The waiting command ARGS runs (its script as matched, what, the ask it waits on, and its
- * release's loops/ folder: the folder before sessions/ for sessions/tend.ts, the script's own
- * otherwise; null when the script names no folder), or null.
+ * release's loops/ folder: the folder before sessions/ for sessions/tend.ts and before asks/ for
+ * asks/ask.ts, the script's own otherwise; null when the script names no folder), or null.
  */
 function waitOf(args: string) {
   const m = SCRIPT.exec(args);
@@ -158,7 +159,7 @@ function waitOf(args: string) {
   const script = `${m[1] ?? ""}${m[2]}`;
   const loops = m[1] ? dirname(`${m[1]}x`) : null;
   const rest = args.slice(m.index + m[0].length);
-  if (m[2] === "ask.mjs") {
+  if (m[2] === "ask.mjs" || m[2] === "asks/ask.ts") {
     const w = /(?:^|\s)--wait\s+(a\d+)(?=\s|$)/.exec(rest);
     if (w) return { script, loops, what: `ask --wait ${w[1]}`, ask: w[1] };
     if (word("asks").test(rest) && word("--watch").test(rest))
