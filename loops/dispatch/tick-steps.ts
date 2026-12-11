@@ -337,7 +337,7 @@ export function homeStepOf(
           const r = run(
             "node",
             [
-              join(HERE, "ask.mjs"),
+              join(HERE, "asks", "ask.ts"),
               "ask",
               "--topic",
               "dispatch",

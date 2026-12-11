@@ -78,13 +78,13 @@ function workOff(who: string, h: Here, env: Env): number | null {
   return sw.on ? null : refuse(workOffLine(who, sw), 3);
 }
 
-/** ask, asks, answer: ask.mjs with the word; `ask` adds the worktree's session and topic. */
+/** ask, asks, answer: asks/ask.ts with the word; `ask` adds the worktree's session and topic. */
 const ask: Command = (word, args, h, start) => {
   const env = handedOn(h);
   env.RISA_ASKS_DIR = folder(env, "RISA_ASKS_DIR", ".asks", h);
   env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = word === "ask" ? hereArgs(h) : [];
-  return startNode(start, "ask.mjs", [word, ...args, ...here], env);
+  return startNode(start, "asks/ask.ts", [word, ...args, ...here], env);
 };
 
 /** skeptic: asks/skeptic.ts; `skeptic record` adds the worktree's session and topic. */

@@ -1277,7 +1277,7 @@ function main() {
     const r = spawnSync(
       process.execPath,
       [
-        join(HERE, "../ask.mjs"),
+        join(HERE, "..", "asks", "ask.ts"),
         "ask",
         "--topic",
         "tidy",

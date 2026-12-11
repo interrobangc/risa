@@ -364,11 +364,15 @@ function report(text, env, cwd) {
   const main = mainCheckout(cwd);
   const asks = env.RISA_ASKS_DIR || (main ? join(main, ".loops", ".asks") : "");
   if (!asks) return "no asks folder (RISA_ASKS_DIR unset, not in a git repo)";
-  const r = spawnSync("node", [join(HERE, "..", "ask.mjs"), "ask", "--topic", "jobs", "--report", text], {
-    cwd,
-    env: { ...env, RISA_ASKS_DIR: asks },
-    encoding: "utf8",
-  });
+  const r = spawnSync(
+    "node",
+    [join(HERE, "..", "asks", "ask.ts"), "ask", "--topic", "jobs", "--report", text],
+    {
+      cwd,
+      env: { ...env, RISA_ASKS_DIR: asks },
+      encoding: "utf8",
+    },
+  );
   if (r.status === 0) return null;
   return (r.stderr || r.stdout || `ask exited ${r.status}`).trim().split("\n").pop() ?? "ask failed";
 }

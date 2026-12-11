@@ -296,7 +296,16 @@ export function drainStep(
   const report = (text: string) => {
     const r = run(
       "node",
-      [join(HERE, "ask.mjs"), "ask", "--topic", "dispatch", "--report", text, "--session", DRAIN_SESSION],
+      [
+        join(HERE, "asks", "ask.ts"),
+        "ask",
+        "--topic",
+        "dispatch",
+        "--report",
+        text,
+        "--session",
+        DRAIN_SESSION,
+      ],
       { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
     );
     if (!r.ok) out(`usage: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
@@ -609,7 +618,7 @@ export function holdStep(
   const text = `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
   const r = run(
     "node",
-    [join(HERE, "ask.mjs"), "ask", "--topic", "dispatch", "--report", text, "--session", HOLD_SESSION],
+    [join(HERE, "asks", "ask.ts"), "ask", "--topic", "dispatch", "--report", text, "--session", HOLD_SESSION],
     { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
   );
   if (!r.ok) out(`pause lifted, but filing its report failed: ${(r.err || r.out).split("\n").pop()}`);

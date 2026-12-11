@@ -15,7 +15,7 @@
 //     (ROWS, read only then) is flagged `replan`; no card yet or a non-go answer (a _Steer_'s
 //     redraft) allows it.
 //   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
-//     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
+//     asks/ask.ts reads it), else the main checkout's `.loops/.asks` (the first entry of
 //     `git worktree list`, as landing/plan-finish.ts finds its skeptic folder).
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager,
 //     its answer not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the

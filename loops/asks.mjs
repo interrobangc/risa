@@ -1,6 +1,6 @@
 // The asks store: questions and reports for the dev keeper, one JSON file per
 // ask in a directory (`.loops/.asks/<id>.json` in the main checkout; machine
-// local, untracked). `ask.mjs` is its command line (`ask`, `asks`,
+// local, untracked). `asks/ask.ts` is its command line (`ask`, `asks`,
 // `answer`); this module keeps the rules and reads and writes asks only through the
 // store (asks-store.mjs storeFor), the one code that touches their storage.
 //
@@ -878,7 +878,7 @@ export function tidyAsks(
  * commit is an ancestor of the local trunk or its origin copy). The backlog is read
  * in-process through its home with no fetch, as the bye check reads it; a missing or
  * unreadable backlog gives no topics, and a commit git can't place is not landed.
- * Moved here from ask.mjs (importing it runs its CLI) so the watchdog runs the same tidy;
+ * Moved here from asks/ask.ts (importing it runs its CLI) so the watchdog runs the same tidy;
  * CONFIG (else the loaded one) names the trunk, the prd prefix and the backlog's home.
  * @param {string} main the project's main checkout @param {{ config?: any }} [opts]
  * @returns {Promise<{ doneTopics: Set<string>, settledTopics: Set<string>, landed: (sha: string) => boolean }>}

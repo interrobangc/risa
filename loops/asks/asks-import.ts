@@ -143,8 +143,8 @@ const realOr = (p: string) => {
   }
 };
 
-// ask.mjs, tend.mjs, the tender at its new path (sessions/tend.ts) or ask at its new path
-// (asks/ask.ts), after an optional folder; ask.mjs and tend.mjs stay for older releases' waiters.
+// The tender (sessions/tend.ts) or ask (asks/ask.ts), or either's old flat .mjs name (older
+// releases' waiters), after an optional folder.
 const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts|asks\/ask\.ts)(?=\s|$)/;
 const word = (w: string) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
 

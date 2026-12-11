@@ -12,7 +12,7 @@
 //   meanwhile next only ever gives "timeout", and never throws. close() ends the connection,
 //   any retry, and a pending next ("timeout").
 // - waitAsk(dir, id, opts) and watchAsks(dir, opts): `ask --wait` and `asks --watch`
-//   (ask.mjs, which passes its own fail, print, headless, label and sessions). Each pass
+//   (ask.ts, which passes its own fail, print, headless, label and sessions). Each pass
 //   looks at the store's form (asks-store.mjs storeFor): on files it sleeps the
 //   RISA_ASK_POLL poll as before; on the hub it sleeps on next(SAFETY_SEC), or the poll
 //   while a deadline (the --timeout, a default, a relay turning overdue, a held question's
