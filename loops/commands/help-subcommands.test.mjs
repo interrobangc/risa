@@ -10,14 +10,14 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { routes } from "./commands/routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { BARE_WORD, commandUsage, usage } from "./commands/usage.ts";
+import { routes } from "./routes.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { BARE_WORD, commandUsage, usage } from "./usage.ts";
 
-const HERE = fileURLToPath(new URL("..", import.meta.url));
+const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const GROUP = 8;
 
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

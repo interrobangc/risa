@@ -14,14 +14,14 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { routes } from "./commands/routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { DEFAULT_NAMES, commandUsage, shortList } from "./commands/usage.ts";
+import { routes } from "./routes.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { DEFAULT_NAMES, commandUsage, shortList } from "./usage.ts";
 
-const HERE = fileURLToPath(new URL("..", import.meta.url));
+const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const GROUP = 8;
 
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -40,7 +40,7 @@ const NAMES = {
 const LINES = routes.filter((r) => r.help === "lines");
 const SELF = routes.filter((r) => r.help === "self");
 /** Each route's words: its name and its other spellings. */
-const wordsOf = (/** @type {import("./commands/routes.ts").Route} */ r) => [r.name, ...r.spellings];
+const wordsOf = (/** @type {import("./routes.ts").Route} */ r) => [r.name, ...r.spellings];
 
 /** A stub for a lines entry's file: it logs that it started. */
 const NODE_STUB = (/** @type {string} */ rel) =>

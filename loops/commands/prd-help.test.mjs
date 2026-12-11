@@ -4,14 +4,14 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "no
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { routes } from "./commands/routes.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { commandUsage, shortList, summaries, usage } from "./commands/usage.ts";
+import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
+import { routes } from "./routes.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
-const HERE = fileURLToPath(new URL("..", import.meta.url));
+const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const STUBS = {
   "loops/account.mjs": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "account " + process.argv.slice(2).join(" ") + "\\n");\n`,
   "loops/doc.mjs": `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, "doc " + process.argv.slice(2).join(" ") + "\\n");\n`,
