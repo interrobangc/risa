@@ -43,13 +43,6 @@ const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-const msg = (id, text = "the fixture api moved to v2") => ({
-  id,
-  from: { project: "fixture", machine: "laptop", session: "backlog" },
-  to: "sample",
-  text,
-  sentAt: new Date(NOW).toISOString(),
-});
 const local = (text = "hello", extra = {}) => ({
   from: { project: "fixture", machine: "laptop", session: "backlog" },
   to: "sample",
