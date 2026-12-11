@@ -516,6 +516,24 @@ describe("defaultDeps", () => {
       /risa job list failed \(exit null\): spawnSync risa ENOBUFS/,
     );
   });
+
+  it("a config that won't load: the project is the folder's name as before, and one lander line names the file (RISA-2817)", () => {
+    const at = join(testTempDir("lander-run-config-"), "bakery");
+    mkdirSync(at);
+    const file = join(at, "risa.json");
+    writeFileSync(file, "{ not json");
+    /** @type {string[]} */
+    const lines = [];
+    const deps = defaultDeps({
+      mainDir: at,
+      env: { ...process.env, RISA_CONFIG: file },
+      log: (/** @type {string} */ l) => void lines.push(l),
+    });
+    expect([deps.project, deps.project]).toEqual(["bakery", "bakery"]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].startsWith("lander: ")).toBe(true);
+    expect(lines[0]).toContain(file);
+  });
 });
 
 describe("the hub and other machines", () => {
