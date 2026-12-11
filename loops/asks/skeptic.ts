@@ -259,7 +259,7 @@ const mergeSubjectsOf = (repo: string, base: string | null | undefined, tip: str
 const REDO = join(import.meta.dirname, "../sessions/slice-redo.ts");
 
 /**
- * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child: this graph imports no .ts),
+ * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child),
  * read from REPO's main checkout: opus once rerun, else null. A failure fails the command.
  */
 const rerunOf = (repo: string, topic: string): ((n: number) => string | null) => {
