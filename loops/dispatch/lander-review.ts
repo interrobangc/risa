@@ -128,6 +128,7 @@ const readText = (f: string) => {
   try {
     return readFileSync(f, "utf8");
   } catch {
+    // fallback: no plan, no criteria
     return null;
   }
 };
@@ -148,7 +149,8 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
       acct = accountsOf(machine).length
         ? (await import("../account.mjs")).currentAccountOf(machine, env)
         : null;
-    } catch {
+    } catch (e) {
+      console.error(`lander-review: the account lookup failed: ${(e as Error).message}`);
       acct = null;
     }
   if (acct?.dir) {
@@ -216,7 +218,7 @@ export const steps = {
       try {
         deps.job.stop(old.id);
       } catch {
-        /* ended already, or gone: its verdict is refused either way */
+        // fallback: ended already, or gone: its verdict is refused either way
       }
     const dir = deps.sliceDir(topic, slice.n);
     const agent = await startAgent(deps, {

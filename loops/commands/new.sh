@@ -228,7 +228,7 @@ case $kind in
       case $1 in
         --restart) restart=1 ;;
         --continue) continuing=1 ;;
-        --redo) redo=${2:?--redo check-failed-twice or code-blocker}; shift ;;
+        --redo) redo=${2:?--redo check-failed-twice, code-blocker or stepped-up}; shift ;;
         *) echo "slice takes --restart, --continue or --redo <why>, not $1" >&2; exit 1 ;;
       esac
       shift
