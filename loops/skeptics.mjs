@@ -1306,8 +1306,8 @@ export function mergedSlices(subjects, topic) {
 }
 
 /**
- * The subject of a redo's revert commit: sessions/slice-session.ts revertMerges writes it and
- * finds it, revertedSlices reads it (RISA-3097). Pure.
+ * The subject of a redo's revert commit: sessions/slice-session.ts redo wrote it before its
+ * rerun kept the slice's merges (RISA-2851); revertedSlices still reads it in history (RISA-3097). Pure.
  * @param {string} topic @param {number | string} n
  */
 export function rerunRevertSubject(topic, n) {
