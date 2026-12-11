@@ -1,16 +1,15 @@
 // A headless session after a Claude Code daemon restart (RISA-3329): its record names a pid
 // long gone while the daemon runs it under a new one. The shared reader (sessions.mjs
 // recordLive), which status and `message --to` use, asks the daemon's row before reading it dead.
-import { spawnSync } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.mjs";
 import { processOf, recordLive, writeRecord } from "./sessions.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */
-const gonePid = () => /** @type {number} */ (spawnSync(process.execPath, ["-e", ""]).pid);
+const gonePid = () => /** @type {number} */ (runGroup(process.execPath, ["-e", ""], { limit: 10 }).pid);
 
 afterEach(() => vi.unstubAllEnvs());
 
