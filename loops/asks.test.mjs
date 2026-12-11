@@ -29,6 +29,7 @@ import {
   landingCommitOf,
   listAsks,
   markAskerPush,
+  markPushed,
   markRelayed,
   movedPastWhy,
   rankAsks,
@@ -300,6 +301,53 @@ describe("defaults", () => {
     dismissAsk(dir, "a2", { now: T + MIN });
     expect(settleAsk(dir, "a2", { now: T + 31 * MIN })).toMatchObject({ settled: false, why: "dismissed" });
     expect(getAsk(dir, "a2")).toMatchObject({ answer: null, defaulted: false });
+  });
+
+  describe("first told after filing (RISA-3479)", () => {
+    const routed = (extra = {}) => defaulting({ push: "go-between", blocks: "soon", ...extra });
+    const dueFrom = (id, min) => {
+      expect(settleAsk(dir, id, { now: T + min * MIN - 1 }).settled).toBe(false);
+      expect(settleAsk(dir, id, { now: T + min * MIN }).settled).toBe(true);
+    };
+
+    it("pushed by its asker, relayed, or pushed by the dispatcher: the full wait from then", () => {
+      const asker = markAskerPush(dir, routed().id, { now: T + 10 * MIN });
+      expect(asker.pushed).toBe(true);
+      dueFrom("a1", 40);
+      markRelayed(dir, routed().id, { now: T + 10 * MIN });
+      dueFrom("a2", 40);
+      markPushed(dir, routed({ push: "dispatcher" }).id, T + 10 * MIN);
+      dueFrom("a3", 40);
+    });
+
+    it("a second telling doesn't move it again", () => {
+      const { id } = routed();
+      markRelayed(dir, id, { now: T + 10 * MIN });
+      markPushed(dir, id, T + 20 * MIN);
+      markRelayed(dir, id, { now: T + 25 * MIN });
+      dueFrom(id, 40);
+    });
+
+    it("one nobody is told of, or its asker pushed at filing (no push field), keeps its filed time", () => {
+      dueFrom(routed().id, 30);
+      const { id } = defaulting();
+      markRelayed(dir, id, { now: T + 10 * MIN });
+      dueFrom(id, 30);
+    });
+
+    it("a waiting or an already defaulted question is untouched", () => {
+      const waits = question({ now: T, push: "go-between" });
+      expect(markRelayed(dir, waits.id, { now: T + 10 * MIN }).defaultAt).toBe(null);
+      const { id, defaultAt } = routed();
+      settleAsk(dir, id, { now: T + 30 * MIN });
+      expect(markRelayed(dir, id, { now: T + 35 * MIN })).toMatchObject({ defaultAt, defaulted: true });
+    });
+
+    it("the go-between's push line names the time the push will set", () => {
+      routed({ blocks: "now" });
+      const [q] = relayPlan(listAsks(dir), {}, T + 5 * MIN).questions;
+      expect(q.pushLine).toContain(`at ${clock(new Date(T + 35 * MIN).toISOString())} unless answered`);
+    });
   });
 
   it("a waiting ask never settles", () => {
