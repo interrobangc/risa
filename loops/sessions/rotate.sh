@@ -357,7 +357,7 @@ if [[ -n $self ]]; then
       ;;
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
-      [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are on origin/dev)"
+      [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are in its inbox: the inbox store, else the trunk)"
       line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       remote=$(record_remote "$self_name")
