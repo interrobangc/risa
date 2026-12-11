@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.mjs";
 import { overBudget } from "./docs-budget.mjs";
-import { LAST_HEADINGS, lastHeading } from "./docs-headings.mjs";
+import { LAST_HEADINGS, lastHeading } from "./checks/docs-headings.ts";
 import {
   DocError,
   GENERIC_DIR,

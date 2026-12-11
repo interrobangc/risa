@@ -1,11 +1,11 @@
-// docs-headings.mjs: a generic role doc's heading change since the newest v* tag
+// docs-headings.ts: a generic role doc's heading change since the newest v* tag
 // needs a CHANGELOG.md line under "## Unreleased" naming the doc and the heading.
 // On throwaway git repos in the OS temp dir.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bumpChangelog, bumpPackage } from "../release/ship.ts";
+import { bumpChangelog, bumpPackage } from "../../release/ship.ts";
 import {
   LAST_HEADINGS,
   headingDiff,
@@ -13,8 +13,8 @@ import {
   unloggedHeadingChanges,
   unpinnedDocs,
   unreleasedLines,
-} from "./docs-headings.mjs";
-import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
+} from "./docs-headings.ts";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const tmp = realpathSync(tempDir("docs-headings-"));
 afterAll(() => removeTemp(tmp));
@@ -157,7 +157,7 @@ describe("unpinnedDocs (RISA-1368)", () => {
 
   it("names a doc with no LAST_HEADINGS entry and where to add it", () => {
     expect(unpinnedDocs(docsDir({ "brand-new.md": "# New\n\n## Only\n" }))).toEqual([
-      "loops/docs/brand-new.md: no pinned last heading (add it to LAST_HEADINGS in loops/docs-headings.mjs)",
+      "loops/docs/brand-new.md: no pinned last heading (add it to LAST_HEADINGS in loops/checks/docs-headings.ts)",
     ]);
   });
 
