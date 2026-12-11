@@ -103,7 +103,7 @@
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds; on the hub,
-//                                     woken by the asks channel, asks-listen.mjs) and exit 0
+//                                     woken by the asks channel, asks/asks-listen.ts) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
@@ -151,7 +151,7 @@
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
 // hub it wakes on the asks channel instead, checking at least every SAFETY_SEC (60) seconds
-// (asks-listen.mjs, which holds both loops).
+// (asks/asks-listen.ts, which holds both loops).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
@@ -212,7 +212,7 @@ import {
 import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "./config.mjs";
-import { waitAsk, watchAsks } from "./asks-listen.mjs";
+import { waitAsk, watchAsks } from "./asks/asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "./sessions/coordinator-live.mjs";
 import { notify, runBounded } from "./host.mjs";
 import { machineFlavor } from "./sessions/captain.mjs";
@@ -562,7 +562,7 @@ function spendVerdict(opts, input, chose) {
   return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
-/** `ask --wait`: asks-listen.mjs waitAsk with this command's own helpers. */
+/** `ask --wait`: asks/asks-listen.ts waitAsk with this command's own helpers. */
 async function wait(dir, id, timeout) {
   process.exitCode = await waitAsk(dir, id, {
     timeout,
@@ -844,7 +844,7 @@ async function review(dir, id) {
 }
 
 /**
- * `asks --watch`: asks-listen.mjs watchAsks with this command's own helpers (exit 0 once it
+ * `asks --watch`: asks/asks-listen.ts watchAsks with this command's own helpers (exit 0 once it
  * prints).
  * @param {string} dir
  */
@@ -943,11 +943,11 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
 
 /**
  * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
- * (asks-import.mjs moveAsks); one line, then one per thing to restart. Refused: exit 1.
+ * (asks/asks-import.ts moveAsks); one line, then one per thing to restart. Refused: exit 1.
  * @param {string} dir
  */
 async function move(dir) {
-  const { moveAsks } = await import("./asks-import.mjs");
+  const { moveAsks } = await import("./asks/asks-import.ts");
   const r = moveAsks(dir, { env: process.env });
   if ("refused" in r) {
     console.log(`asks: not moved: ${r.refused}`);

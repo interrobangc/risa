@@ -25,11 +25,11 @@
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
 //   and waits on the hub id; an unanswered question with no push field (an attended asker's)
 //   prints the push and --wait lines for the hub id and returns 76.
-import { connect as connectHub, HubDown } from "./store/hub-db.mjs";
-import { hubEnv } from "./store/live-backend.mjs";
-import { HUB_VAR } from "./machine.mjs";
-import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
-import { toolCmd } from "./config.mjs";
+import { connect as connectHub, HubDown } from "../store/hub-db.mjs";
+import { hubEnv } from "../store/live-backend.mjs";
+import { HUB_VAR } from "../machine.mjs";
+import { asksProjectOf, drainQueue, storeFor } from "../asks-store.mjs";
+import { toolCmd } from "../config.mjs";
 import {
   AskError,
   COORDINATOR_MIN,
@@ -46,7 +46,7 @@ import {
   relayOverdue,
   settleAsk,
   span,
-} from "./asks.mjs";
+} from "../asks.mjs";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;
@@ -59,27 +59,39 @@ const SOON_MS = 60_000;
 const TIMED_OUT = 75;
 const PUSH_YOURSELF = 76;
 
-/**
- * A waiter on the `asks` channel for PROJECT.
- * @param {{ project: string, env?: Record<string, string | undefined>,
- *   connect?: (url: string, opts?: any) => Promise<any>, retryMs?: number }} opts
- * @returns {{ next: (ms: number) => Promise<"notified" | "listening" | "timeout">, close: () => Promise<void> }}
- */
-export function asksWaiter({ project, env = process.env, connect = connectHub, retryMs = RETRY_MS }) {
+type Env = Record<string, string | undefined>;
+type Waiter = {
+  next: (ms: number) => Promise<"notified" | "listening" | "timeout">;
+  close: () => Promise<void>;
+};
+type Store = (dir: string) => { form: string };
+
+/** A waiter on the `asks` channel for PROJECT. */
+export function asksWaiter({
+  project,
+  env = process.env,
+  connect = connectHub,
+  retryMs = RETRY_MS,
+}: {
+  project: string;
+  env?: Env;
+  connect?: (url: string, opts?: any) => Promise<any>;
+  retryMs?: number;
+}): Waiter {
   let closed = false;
-  /** @type {any} */ let db = null;
-  /** @type {(() => any) | null} */ let stop = null;
+  let db: any = null;
+  let stop: (() => any) | null = null;
   let listening = false;
   let notified = false;
   let failures = 0;
-  /** @type {ReturnType<typeof setTimeout> | null} */ let retry = null;
-  /** @type {(() => void) | null} */ let wake = null;
+  let retry: NodeJS.Timeout | null = null;
+  let wake: (() => void) | null = null;
   const nudge = () => {
     const w = wake;
     wake = null;
     w?.();
   };
-  const end = async (/** @type {any} */ d, /** @type {(() => any) | null} */ s) => {
+  const end = async (d: any, s: (() => any) | null) => {
     try {
       await s?.();
     } catch {
@@ -94,13 +106,13 @@ export function asksWaiter({ project, env = process.env, connect = connectHub, r
   const open = async () => {
     retry = null;
     if (closed) return;
-    /** @type {any} */ let d = null;
+    let d: any = null;
     try {
-      d = await connect(String(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? ""), { env });
+      d = await connect(String(hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR] ?? ""), { env });
       if (closed) return void (await end(d, null));
       const s = await d.listen(
         "asks",
-        (/** @type {unknown} */ payload) => {
+        (payload: unknown) => {
           if (String(payload) !== project) return;
           notified = true;
           nudge();
@@ -123,8 +135,7 @@ export function asksWaiter({ project, env = process.env, connect = connectHub, r
     }
   };
   void open();
-  /** @returns {"notified" | "listening" | null} */
-  const taken = () => {
+  const taken = (): "notified" | "listening" | null => {
     if (listening) return ((listening = false), "listening");
     if (notified) return ((notified = false), "notified");
     return null;
@@ -164,15 +175,15 @@ export function asksWaiter({ project, env = process.env, connect = connectHub, r
 /**
  * The sleep the loops share: on files the poll, on the hub the waiter's next. A loop holds one
  * of these; close() ends its waiter, if one opened.
- * @param {string} dir
- * @param {{ env: Record<string, string | undefined>, poll: number, waiter?: any,
- *   store: (dir: string) => { form: string } }} opts
  */
-function sleeper(dir, { env, poll, waiter, store }) {
-  /** @type {any} */ let w = null;
+function sleeper(
+  dir: string,
+  { env, poll, waiter, store }: { env: Env; poll: number; waiter?: Waiter; store: Store },
+) {
+  let w: Waiter | null = null;
   return {
     /** Sleep up to MS (the poll at most on files; SAFETY_SEC at most on the hub, the poll when SOON). */
-    async sleep(/** @type {number} */ ms, /** @type {boolean} */ soon) {
+    async sleep(ms: number, soon: boolean) {
       if (store(dir).form !== "hub") {
         if (w) await this.close();
         await new Promise((r) => setTimeout(r, Math.max(0, Math.min(poll, ms))));
@@ -190,7 +201,7 @@ function sleeper(dir, { env, poll, waiter, store }) {
 }
 
 /** RUN's result, or MISS when the hub doesn't answer (HubDown: nothing new). */
-const orDown = (/** @type {() => any} */ run, /** @type {any} */ miss) => {
+const orDown = (run: () => any, miss: any) => {
   try {
     return run();
   } catch (e) {
@@ -206,17 +217,10 @@ const QUEUED_ID = /^q\d+$/;
  * `ask --wait <id>`: print the answer once there is one (0); a due default applied, then said;
  * a triager's settle (answer --settled) said the same way (RISA-3096);
  * 76 after the asker's own push; fail at the timeout (75) or for no ask, a report or a dismissal.
- * @param {string} dir @param {string} id
- * @param {{ timeout?: string | number | null, fail: (msg: string, code?: number) => never,
- *   print?: (line: string) => void, headless: (dir: string, session: string | null) => boolean,
- *   label: (session: string | null) => string, relayMin?: number, tenderMin?: number,
- *   coordinatorMin?: number, poll?: number, env?: Record<string, string | undefined>,
- *   waiter?: any, store?: (dir: string) => { form: string }, now?: () => number }} opts
- * @returns {Promise<number>}
  */
 export async function waitAsk(
-  dir,
-  id,
+  dir: string,
+  id: string,
   {
     timeout = null,
     fail,
@@ -229,22 +233,35 @@ export async function waitAsk(
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
     waiter,
-    store = (d) => storeFor(d, { env }),
+    store = (d: string) => storeFor(d, { env }),
     now = Date.now,
+  }: {
+    timeout?: string | number | null;
+    fail: (msg: string, code?: number) => never;
+    print?: (line: string) => void;
+    headless: (dir: string, session: string | null) => boolean;
+    label: (session: string | null) => string;
+    relayMin?: number;
+    tenderMin?: number;
+    coordinatorMin?: number;
+    poll?: number;
+    env?: Env;
+    waiter?: Waiter;
+    store?: Store;
+    now?: () => number;
   },
-) {
+): Promise<number> {
   const limit = timeout == null ? Infinity : Number(timeout);
   if (!(limit >= 0)) fail("--timeout takes a number of seconds");
   const end = now() + limit * 1000;
-  /** @type {boolean | null} whether the asker's record is headless (read once, on the first overdue look) */
-  let headless = null;
+  /** Whether the asker's record is headless (read once, on the first overdue look). */
+  let headless: boolean | null = null;
   const nap = sleeper(dir, { env, poll, waiter, store });
   try {
     for (;;) {
       // A queued id (q<n>): file what waits here first (a down hub is no error).
       if (QUEUED_ID.test(id)) drainQueue(dir, { env });
-      /** @type {any} */
-      let a = orDown(() => getAsk(dir, id), DOWN);
+      let a: any = orDown(() => getAsk(dir, id), DOWN);
       if (a !== DOWN) {
         a ??= fail(`no ask ${id}`);
         if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
@@ -293,8 +310,7 @@ export async function waitAsk(
           relayOverdue(a, now(), relayMin, tenderMin, coordinatorMin) &&
           !(headless ??= isHeadless(dir, a.session))
         ) {
-          /** @type {any} */
-          let mine = null;
+          let mine: any = null;
           try {
             mine = orDown(
               () => markAskerPush(dir, id, { now: now(), relayMin, tenderMin, coordinatorMin }),
@@ -330,14 +346,9 @@ export async function waitAsk(
  * `asks --watch`: wait until an awaiting, unrelayed question appears that wasn't there at the
  * start (a held one counts once it no longer is), or one there turns overdue; print their ids
  * and return 0. The start is the first read the hub answers.
- * @param {string} dir
- * @param {{ print?: (line: string) => void, sessions: (dir: string) => any[], relayMin?: number,
- *   tenderMin?: number, coordinatorMin?: number, poll?: number, env?: Record<string, string | undefined>,
- *   waiter?: any, store?: (dir: string) => { form: string }, now?: () => number }} opts
- * @returns {Promise<number>}
  */
 export async function watchAsks(
-  dir,
+  dir: string,
   {
     print = console.log,
     sessions,
@@ -347,30 +358,39 @@ export async function watchAsks(
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
     waiter,
-    store = (d) => storeFor(d, { env }),
+    store = (d: string) => storeFor(d, { env }),
     now = Date.now,
+  }: {
+    print?: (line: string) => void;
+    sessions: (dir: string) => any[];
+    relayMin?: number;
+    tenderMin?: number;
+    coordinatorMin?: number;
+    poll?: number;
+    env?: Env;
+    waiter?: Waiter;
+    store?: Store;
+    now?: () => number;
   },
-) {
-  const held = (/** @type {any} */ a, /** @type {any} */ facts, /** @type {number} */ at) =>
-    heldFor(a, facts, at, { tenderMin, coordinatorMin });
+): Promise<number> {
+  const held = (a: any, facts: any, at: number) => heldFor(a, facts, at, { tenderMin, coordinatorMin });
   // The asks awaiting an answer, unrelayed, and the session facts (the records only when one is for someone).
   const read = () => {
-    const asks = listAsks(dir).filter((a) => awaitsAnswer(a) && !a.relayedAt);
-    return { asks, facts: { sessions: asks.some((a) => a.for) ? sessions(dir) : [] } };
+    const asks = listAsks(dir).filter((a: any) => awaitsAnswer(a) && !a.relayedAt);
+    return { asks, facts: { sessions: asks.some((a: any) => a.for) ? sessions(dir) : [] } };
   };
-  const due = (/** @type {any} */ a, /** @type {number} */ at) =>
-    relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
-  /** @type {Set<string> | null} */ let seen = null;
-  /** @type {Set<string>} */ let overdue = new Set();
-  /** @type {{ asks: any[], facts: any } | null} */ let last = null;
+  const due = (a: any, at: number) => relayOverdue(a, at, relayMin, tenderMin, coordinatorMin);
+  let seen: Set<string> | null = null;
+  let overdue = new Set<string>();
+  let last: { asks: any[]; facts: any } | null = null;
   const nap = sleeper(dir, { env, poll, waiter, store });
   try {
-    const first = (/** @type {number} */ t0) => {
+    const first = (t0: number) => {
       const r = orDown(read, null);
       if (!r) return;
-      const start = r.asks.filter((a) => !held(a, r.facts, t0));
-      seen = new Set(start.map((a) => a.id));
-      overdue = new Set(start.filter((a) => due(a, t0)).map((a) => a.id));
+      const start = r.asks.filter((a: any) => !held(a, r.facts, t0));
+      seen = new Set(start.map((a: any) => a.id));
+      overdue = new Set(start.filter((a: any) => due(a, t0)).map((a: any) => a.id));
       last = r;
     };
     first(now());
@@ -379,7 +399,7 @@ export async function watchAsks(
       const ahead = t + SOON_MS;
       const soon =
         last !== null &&
-        /** @type {{ asks: any[], facts: any }} */ (last).asks.some(
+        (last as { asks: any[]; facts: any }).asks.some(
           (a) =>
             (held(a, last?.facts, t) && !held(a, last?.facts, ahead)) ||
             (!overdue.has(a.id) && due(a, ahead)),
@@ -393,12 +413,12 @@ export async function watchAsks(
       const r = orDown(read, null);
       if (!r) continue;
       last = r;
-      const s = /** @type {Set<string>} */ (seen);
+      const s = seen as Set<string>;
       const woke = r.asks
-        .filter((a) => !held(a, r.facts, at))
-        .filter((a) => !s.has(a.id) || (!overdue.has(a.id) && due(a, at)));
+        .filter((a: any) => !held(a, r.facts, at))
+        .filter((a: any) => !s.has(a.id) || (!overdue.has(a.id) && due(a, at)));
       if (woke.length) {
-        print(woke.map((a) => a.id).join(" "));
+        print(woke.map((a: any) => a.id).join(" "));
         return 0;
       }
     }

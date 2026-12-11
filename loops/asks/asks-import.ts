@@ -31,7 +31,7 @@
 import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StoreError, storeFor as inboxStoreFor } from "../backlog/inbox-store.mjs";
+import { StoreError, storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
 import {
   AskError,
   MOVE_WAIT_MS,
@@ -47,36 +47,40 @@ import {
   updateMarker,
   withAskLock,
   withSent,
-} from "./asks-store.mjs";
-import { factsPaths } from "./asks.mjs";
-import { otherRelease } from "./dispatch/autostart.ts";
-import { inboxStore, storeNameOf, toolCmd } from "./config.mjs";
-import { homeOf } from "./home.mjs";
-import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
-import { HUB_VAR } from "./machine.mjs";
-import { liveState, processTable, readRecords } from "./sessions/sessions.mjs";
+} from "../asks-store.mjs";
+import { factsPaths } from "../asks.mjs";
+import { otherRelease } from "../dispatch/autostart.ts";
+import { inboxStore, storeNameOf, toolCmd } from "../config.mjs";
+import { homeOf } from "../home.mjs";
+import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.mjs";
+import { HUB_VAR } from "../machine.mjs";
+import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
 
 /** This release's loops folder: a script elsewhere is another release's. */
-const LOOPS = dirname(fileURLToPath(import.meta.url));
+const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/**
- * @typedef {{ from: string, to: string }} Renumbered
- * @typedef {{ pid: number, ask: string | null, what: string, script: string, line: string }
- *   | { job: string, line: string }} Restart
- * @typedef {{ moved: boolean, imported: number, renumbered: Renumbered[], strays: number,
- *   restart: Restart[] } | { refused: string }} MoveResult
- * @typedef {Map<number, { ppid: number, args: string }>} ProcessTable
- * @typedef {{ afterLock?: () => void, afterFirstImport?: () => void,
- *   afterSecondListing?: () => void }} MoveHooks
- */
+export type Renumbered = { from: string; to: string };
+export type Restart =
+  | { pid: number; ask: string | null; what: string; script: string; line: string }
+  | { job: string; line: string };
+export type MoveResult =
+  | { moved: boolean; imported: number; renumbered: Renumbered[]; strays: number; restart: Restart[] }
+  | { refused: string };
+export type ProcessTable = Map<number, { ppid: number; args: string }>;
+export type MoveHooks = {
+  afterLock?: () => void;
+  afterFirstImport?: () => void;
+  afterSecondListing?: () => void;
+};
+type Hub = (op: string, args?: any) => any;
 
 /** Whether a hub is configured for ENV (RISA_HUB_URL, else the machine's hub.url). */
-const hubConfigured = (/** @type {NodeJS.ProcessEnv} */ env) => Boolean(hubEnv(env)[HUB_VAR]);
+const hubConfigured = (env: NodeJS.ProcessEnv) => Boolean(hubEnv(env)[HUB_VAR]);
 
 /** The refusal line for a hub error, or null for any other error. */
-function hubRefusal(/** @type {unknown} */ e) {
-  const name = /** @type {any} */ (e)?.name;
-  if (name === "HubDown") return `the hub can't be reached (${/** @type {Error} */ (e).message})`;
+function hubRefusal(e: unknown) {
+  const name = (e as any)?.name;
+  if (name === "HubDown") return `the hub can't be reached (${(e as Error).message})`;
   if (name === "HubOld") return `the hub has no asks table yet: run ${toolCmd.prd} db migrate`;
   return null;
 }
@@ -85,10 +89,12 @@ function hubRefusal(/** @type {unknown} */ e) {
  * Whether this machine is PROJECT's home: true when the config has no store or the store has
  * no claim for it (the operation then lets only the first move keep clashing ids). Throws a
  * StoreError when the claims can't be read.
- * @param {Record<string, any>} config @param {string} project @param {NodeJS.ProcessEnv} env
- * @returns {{ home: boolean, machine: string | null }}
  */
-function homeHere(config, project, env) {
+function homeHere(
+  config: Record<string, any>,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): { home: boolean; machine: string | null } {
   const store = inboxStore(config);
   if (!store) return { home: true, machine: null };
   const holder = homeOf(inboxStoreFor(store.repo, { env }), project);
@@ -100,9 +106,8 @@ function homeHere(config, project, env) {
  * ids): one written after the move, and one an interrupted move left unsent, whenever it was
  * written (RISA-1806). A marker with no sent list keeps only those written after its `at`.
  * None for an unmarked folder.
- * @param {string} dir @returns {string[]}
  */
-export function strayAsks(dir) {
+export function strayAsks(dir: string): string[] {
   const marker = readMarker(dir);
   if (!marker) return [];
   const at = Date.parse(marker.at ?? "");
@@ -118,10 +123,11 @@ export function strayAsks(dir) {
 /**
  * What the dispatcher says of DIR: `{ unmoved: true }` unmarked with a hub configured,
  * `{ strays: [ids] }` marked with strays, else null. Calls no hub.
- * @param {string} dir @param {{ env?: NodeJS.ProcessEnv }} [opts]
- * @returns {{ unmoved: true } | { strays: string[] } | null}
  */
-export function moveNote(dir, { env = process.env } = {}) {
+export function moveNote(
+  dir: string,
+  { env = process.env }: { env?: NodeJS.ProcessEnv } = {},
+): { unmoved: true } | { strays: string[] } | null {
   if (onHub(dir)) {
     const strays = strayAsks(dir);
     return strays.length ? { strays } : null;
@@ -129,7 +135,7 @@ export function moveNote(dir, { env = process.env } = {}) {
   return hubConfigured(env) ? { unmoved: true } : null;
 }
 
-const realOr = (/** @type {string} */ p) => {
+const realOr = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -139,14 +145,14 @@ const realOr = (/** @type {string} */ p) => {
 
 // ask.mjs, tend.mjs, or the tender at its new path (sessions/tend.ts), after an optional folder.
 const SCRIPT = /(?:^|\s)(\S*\/)?(ask\.mjs|tend\.mjs|sessions\/tend\.ts)(?=\s|$)/;
-const word = (/** @type {string} */ w) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
+const word = (w: string) => new RegExp(`(?:^|\\s)${w}(?=\\s|$)`);
 
 /**
  * The waiting command ARGS runs (its script as matched, what, the ask it waits on, and its
  * release's loops/ folder: the folder before sessions/ for sessions/tend.ts, the script's own
  * otherwise; null when the script names no folder), or null.
  */
-function waitOf(/** @type {string} */ args) {
+function waitOf(args: string) {
   const m = SCRIPT.exec(args);
   if (!m) return null;
   const script = `${m[1] ?? ""}${m[2]}`;
@@ -163,12 +169,12 @@ function waitOf(/** @type {string} */ args) {
 }
 
 /** The pids of the live sessions recorded for DIR's checkout (factsPaths' sessions folder); a headless session the daemon moved gives its new pid (RISA-3355). */
-function liveSessionPids(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv} */ env) {
+function liveSessionPids(dir: string, env: NodeJS.ProcessEnv) {
   const now = Date.now();
   try {
     return readRecords(factsPaths(dir, env).sessionsDir)
-      .map(({ record }) => liveState(record, { now }))
-      .flatMap((s) => (s.state === "live" ? [s.pid] : []));
+      .map(({ record }: { record: any }) => liveState(record, { now }))
+      .flatMap((s: any) => (s.state === "live" ? [s.pid] : []));
   } catch {
     return [];
   }
@@ -179,13 +185,16 @@ function liveSessionPids(/** @type {string} */ dir, /** @type {NodeJS.ProcessEnv
  * checkout's live sessions whose release's loops/ folder is another's (TABLE: the process table,
  * read when a session is live), and the watchdog job when JOBRELEASE (the prd.sh it runs,
  * null for none) is another release's.
- * @param {string} dir
- * @param {{ env: NodeJS.ProcessEnv, table?: ProcessTable, jobRelease?: () => string | null }} opts
- * @returns {Restart[]}
  */
-export function restartList(dir, { env, table, jobRelease }) {
-  /** @type {Restart[]} */
-  const out = [];
+export function restartList(
+  dir: string,
+  {
+    env,
+    table,
+    jobRelease,
+  }: { env: NodeJS.ProcessEnv; table?: ProcessTable; jobRelease?: () => string | null },
+): Restart[] {
+  const out: Restart[] = [];
   const live = liveSessionPids(dir, env);
   if (live.length) {
     let t = table;
@@ -195,14 +204,13 @@ export function restartList(dir, { env, table, jobRelease }) {
       } catch {
         t = new Map(); // no ps: no waits seen
       }
-    /** @type {Map<number, number[]>} */
-    const children = new Map();
+    const children = new Map<number, number[]>();
     for (const [p, row] of t) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
     const seen = new Set(live);
-    const todo = live.flatMap((p) => children.get(p) ?? []);
+    const todo = live.flatMap((p: number) => children.get(p) ?? []);
     const own = realOr(LOOPS);
     while (todo.length) {
-      const p = /** @type {number} */ (todo.pop());
+      const p = todo.pop() as number;
       if (seen.has(p)) continue;
       seen.add(p);
       todo.push(...(children.get(p) ?? []));
@@ -216,7 +224,7 @@ export function restartList(dir, { env, table, jobRelease }) {
         line: `restart pid ${p} (${w.what}): it runs another release (${w.script}) and reads the files, never the hub`,
       });
     }
-    out.sort((a, b) => /** @type {any} */ (a).pid - /** @type {any} */ (b).pid);
+    out.sort((a, b) => (a as any).pid - (b as any).pid);
   }
   const runs = (
     jobRelease ??
@@ -235,15 +243,30 @@ export function restartList(dir, { env, table, jobRelease }) {
 
 /**
  * Move the asks folder DIR to the hub, or send a marked folder's strays. Synchronous.
- * @param {string} dir
- * @param {{ env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any, home?: boolean,
- *   now?: number, table?: ProcessTable, jobRelease?: () => string | null, hooks?: MoveHooks }} [opts]
- *   home: whether this machine is the project's home (default: homeOf names it, or no claim);
- *   now: the marker's `at` (default: when it is written); table, jobRelease: restartList's;
- *   hooks: test hooks after the folder lock, the first import and the second listing.
- * @returns {MoveResult}
+ * home: whether this machine is the project's home (default: homeOf names it, or no claim);
+ * now: the marker's `at` (default: when it is written); table, jobRelease: restartList's;
+ * hooks: test hooks after the folder lock, the first import and the second listing.
  */
-export function moveAsks(dir, { env = process.env, hub, home, now, table, jobRelease, hooks = {} } = {}) {
+export function moveAsks(
+  dir: string,
+  {
+    env = process.env,
+    hub,
+    home,
+    now,
+    table,
+    jobRelease,
+    hooks = {},
+  }: {
+    env?: NodeJS.ProcessEnv;
+    hub?: Hub;
+    home?: boolean;
+    now?: number;
+    table?: ProcessTable;
+    jobRelease?: () => string | null;
+    hooks?: MoveHooks;
+  } = {},
+): MoveResult {
   if (!hub && !hubConfigured(env)) return { refused: "no hub is configured: the asks stay in files" };
   const call = hub ?? defaultHub(env);
   const config = asksConfigOf(dir, env);
@@ -253,8 +276,7 @@ export function moveAsks(dir, { env = process.env, hub, home, now, table, jobRel
   const state = { marked: false };
   try {
     if (onHub(dir)) return moveStrays(dir, { call, project, machine, restart });
-    /** @type {string | null} */
-    let homeMachine = null;
+    let homeMachine: string | null = null;
     if (home === undefined) {
       try {
         ({ home, machine: homeMachine } = homeHere(config, project, env));
@@ -285,23 +307,40 @@ export function moveAsks(dir, { env = process.env, hub, home, now, table, jobRel
 
 /**
  * The move of the unmarked folder DIR, under its folder lock and each ask's.
- * @param {string} dir
- * @param {{ call: (op: string, args?: any) => any, project: string, machine: string, home: boolean,
- *   homeMachine: string | null, now?: number, hooks: MoveHooks, state: { marked: boolean },
- *   restart: () => Restart[] }} o
- * @returns {MoveResult}
  */
-function moveFolder(dir, { call, project, machine, home, homeMachine, now, hooks, state, restart }) {
+function moveFolder(
+  dir: string,
+  {
+    call,
+    project,
+    machine,
+    home,
+    homeMachine,
+    now,
+    hooks,
+    state,
+    restart,
+  }: {
+    call: Hub;
+    project: string;
+    machine: string;
+    home: boolean;
+    homeMachine: string | null;
+    now?: number;
+    hooks: MoveHooks;
+    state: { marked: boolean };
+    restart: () => Restart[];
+  },
+): MoveResult {
   const release = takeMoveLock(dir);
-  /** @type {Map<string, () => void>} */
-  const held = new Map();
-  const hold = (/** @type {string} */ id) => {
+  const held = new Map<string, () => void>();
+  const hold = (id: string) => {
     if (!held.has(id)) held.set(id, takeAskLock(dir, id, { waitMs: MOVE_WAIT_MS }));
   };
   try {
     hooks.afterLock?.();
-    /** @type {Map<string, string>} the text each sent ask's file had */
-    const sent = new Map();
+    /** The text each sent ask's file had. */
+    const sent = new Map<string, string>();
     const asks = [];
     for (const id of askFileIds(dir)) {
       hold(id);
@@ -316,8 +355,7 @@ function moveFolder(dir, { call, project, machine, home, homeMachine, now, hooks
         refused: `this machine is not ${project}'s home: move the asks on ${homeMachine ?? "its home machine"} first`,
       };
     hooks.afterFirstImport?.();
-    /** @type {Renumbered[]} */
-    const renumbered = [...(first.renumbered ?? [])];
+    const renumbered: Renumbered[] = [...(first.renumbered ?? [])];
     const at = new Date(now ?? Date.now()).toISOString();
     updateMarker(dir, () => ({ v: 1, project, at, renumbered, sent: [...sent.keys()] }));
     state.marked = true;
@@ -363,17 +401,20 @@ function moveFolder(dir, { call, project, machine, home, homeMachine, now, hooks
 
 /**
  * The strays of the marked folder DIR sent under its folder lock, under a free id.
- * @param {string} dir
- * @param {{ call: (op: string, args?: any) => any, project: string, machine: string,
- *   restart: () => Restart[] }} o
- * @returns {MoveResult}
  */
-function moveStrays(dir, { call, project, machine, restart }) {
+function moveStrays(
+  dir: string,
+  {
+    call,
+    project,
+    machine,
+    restart,
+  }: { call: Hub; project: string; machine: string; restart: () => Restart[] },
+): MoveResult {
   const release = takeMoveLock(dir);
-  /** @type {(() => void)[]} */
-  const held = [];
+  const held: (() => void)[] = [];
   try {
-    const ids = [];
+    const ids: string[] = [];
     const asks = [];
     for (const id of strayAsks(dir)) {
       held.push(takeAskLock(dir, id, { waitMs: MOVE_WAIT_MS }));
@@ -397,7 +438,7 @@ function moveStrays(dir, { call, project, machine, restart }) {
 const CLEAR_LOCK_WAIT_MS = 1000;
 
 /** The send time (ms) of the sent id ID in MARKER: its `sentAt` when recorded, else AT. */
-function sentTime(/** @type {any} */ marker, /** @type {string} */ id, /** @type {number} */ at) {
+function sentTime(marker: any, id: string, at: number) {
   const t = Date.parse(marker?.sentAt?.[id] ?? "");
   return Number.isNaN(t) ? at : t;
 }
@@ -408,20 +449,19 @@ function sentTime(/** @type {any} */ marker, /** @type {string} */ id, /** @type
  * unless DIR is marked moved, the marker's `at` is readable and more than RENUMBERED_MS past,
  * and no stray waits (strayAsks). Only the folder's own `a<n>.json` files whose ids the marker
  * lists as sent are sorted. Calls no hub.
- * @param {string} dir @param {{ now?: number }} [opts]
- * @returns {{ at: string | null, go: string[], kept: string[] }}
  */
-export function clearableAsks(dir, { now = Date.now() } = {}) {
+export function clearableAsks(
+  dir: string,
+  { now = Date.now() }: { now?: number } = {},
+): { at: string | null; go: string[]; kept: string[] } {
   const none = { at: null, go: [], kept: [] };
   if (!onHub(dir)) return none;
   const marker = readMarker(dir);
   const at = Date.parse(marker?.at ?? "");
   if (Number.isNaN(at) || now - at <= RENUMBERED_MS || strayAsks(dir).length) return none;
   const sent = new Set(Array.isArray(marker.sent) ? marker.sent : []);
-  /** @type {string[]} */
-  const go = [];
-  /** @type {string[]} */
-  const kept = [];
+  const go: string[] = [];
+  const kept: string[] = [];
   for (const id of askFileIds(dir)) {
     if (!sent.has(id)) continue;
     const f = readAskFile(dir, id);
@@ -432,7 +472,7 @@ export function clearableAsks(dir, { now = Date.now() } = {}) {
 }
 
 /** Whether the hub's ask ROW is the same ask as the file's ASK (asks.import's test). */
-const sameAsk = (/** @type {any} */ row, /** @type {any} */ ask) =>
+const sameAsk = (row: any, ask: any) =>
   Boolean(row) &&
   (row.ask?.askedAt ?? null) === (ask?.askedAt ?? null) &&
   (row.ask?.session ?? null) === (ask?.session ?? null);
@@ -446,11 +486,11 @@ const sameAsk = (/** @type {any} */ row, /** @type {any} */ ask) =>
  * the file was still last written by its send time. A file whose ask the hub lacks, or written
  * after its send time, is returned in `kept`. The hub down or behind: nothing deleted,
  * `hub: "down"`.
- * @param {string} dir
- * @param {{ now?: number, env?: NodeJS.ProcessEnv, hub?: (op: string, args?: any) => any }} [opts]
- * @returns {{ deleted: number, kept: string[], moving?: true, hub?: "down" }}
  */
-export function clearSentAsks(dir, { now = Date.now(), env = process.env, hub } = {}) {
+export function clearSentAsks(
+  dir: string,
+  { now = Date.now(), env = process.env, hub }: { now?: number; env?: NodeJS.ProcessEnv; hub?: Hub } = {},
+): { deleted: number; kept: string[]; moving?: true; hub?: "down" } {
   if (!onHub(dir)) return { deleted: 0, kept: [] };
   let release;
   try {
@@ -463,8 +503,7 @@ export function clearSentAsks(dir, { now = Date.now(), env = process.env, hub } 
     const { go, kept } = clearableAsks(dir, { now });
     if (!go.length) return { deleted: 0, kept };
     const project = storeNameOf(asksConfigOf(dir, env));
-    /** @type {any[]} */
-    let rows;
+    let rows: any[];
     try {
       rows = (hub ?? defaultHub(env))("asks.list", { project, archived: true }) ?? [];
     } catch (e) {
@@ -478,7 +517,7 @@ export function clearSentAsks(dir, { now = Date.now(), env = process.env, hub } 
     let deleted = 0;
     const left = [...kept];
     for (const id of go) {
-      const to = renumbered.find((/** @type {any} */ r) => r?.from === id)?.to ?? id;
+      const to = renumbered.find((r: any) => r?.from === id)?.to ?? id;
       try {
         const done = withAskLock(dir, id, () => {
           const f = readAskFile(dir, id);

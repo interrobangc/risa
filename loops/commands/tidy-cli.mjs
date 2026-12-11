@@ -9,7 +9,7 @@
 //            --prune, the stackLeftovers hook's remove, deleting tickets, logs and ended records,
 //            an old ended job's record, log and result file (`<id>.json`, `.log`,
 //            `.result.json` in the jobs dir), backlog archive for finished items, a moved
-//            asks folder's sent ask files the hub holds (asks-import.mjs clearSentAsks: a
+//            asks folder's sent ask files the hub holds (asks/asks-import.ts clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
 //            lease only through lease.sh's takeover, which keeps one retaken since; an
 //            unused release: removeRelease; a loose .loops/ file a week untouched), then
@@ -67,7 +67,7 @@ import { gh as hostGh } from "../host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
-import { clearSentAsks, clearableAsks } from "../asks-import.mjs";
+import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { pinIn } from "../landing/pin.mjs";
