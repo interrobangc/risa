@@ -11,7 +11,9 @@
 //       liveBackend): ok, and no hub call;
 //     - else one `claims.list` for the project, asked of the hub directly (never claimsNow
 //       or viaHub: their cache and quiet period would answer for a hub that is down):
-//       HubDown, HubOld or any other failure: not ok, the landing waits for the hub; a
+//       a failure to connect is tried again a few times first, about two minutes in all,
+//       one line on stderr a retry (landing/hub-retry.ts); then HubDown, HubOld or any
+//       other failure: not ok, the landing waits for the hub; a
 //       running claim of the topic held by another machine: not ok, the line naming the
 //       holder, the fence, since when and the two ways out; anything else (no row, a
 //       landed one, this machine's running one): ok.
@@ -28,6 +30,7 @@ import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
 import { targetOf } from "../fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.mjs";
+import { type RetryOpts, withRetry } from "./hub-retry.ts";
 
 /** Whether E says the hub can't serve: HubDown or HubOld. */
 const unserved = (e: unknown) =>
@@ -40,8 +43,10 @@ export function check({
   hub,
   store,
   config,
+  retry,
 }: {
   branch: string;
+  retry?: RetryOpts;
   env?: NodeJS.ProcessEnv;
   hub?: (op: string, args?: any) => any;
   store?: { read?: (file: string, opts?: { fetch?: boolean }) => string | null };
@@ -58,7 +63,8 @@ export function check({
   const name = `${project}/${topic}`;
   let listed;
   try {
-    listed = (hub ?? defaultHub(env))("claims.list", { project });
+    const ask = withRetry(hub ?? defaultHub(env), { what: "land: the hub", ...retry });
+    listed = ask("claims.list", { project });
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     const what = unserved(e) ? "can't be asked" : "didn't list the claims";

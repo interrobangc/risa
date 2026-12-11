@@ -114,25 +114,76 @@ describe("check", () => {
   });
 
   it.each([
-    ["HubDown", () => new HubDown("connect ECONNREFUSED 127.0.0.1:1")],
+    [
+      "HubDown",
+      () => new HubDown("the @electric-sql/pglite package isn't installed: run risa install 0.0.0"),
+    ],
     ["HubOld", () => new HubOld(2, 3)],
-  ])("refuses on %s: the landing waits for the hub, and the claims cache is never read", (_name, err) => {
-    // A cache holding this machine's own claim: a degraded read would pass the landing.
-    writeFileSync(join(env.HOME, CLAIMS_CACHE), JSON.stringify(listOf(claim("x", "galley"))));
-    const r = check({
-      branch: "prd/x",
-      env,
-      hub: hubOf(() => {
-        throw err();
-      }),
-      store: onHub,
-      config: withStore,
+  ])(
+    "refuses on %s at once: the landing waits for the hub, and the claims cache is never read",
+    (_name, err) => {
+      // A cache holding this machine's own claim: a degraded read would pass the landing.
+      writeFileSync(join(env.HOME, CLAIMS_CACHE), JSON.stringify(listOf(claim("x", "galley"))));
+      const r = check({
+        branch: "prd/x",
+        env,
+        hub: hubOf(() => {
+          throw err();
+        }),
+        store: onHub,
+        config: withStore,
+      });
+      expect(r.ok).toBe(false);
+      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
+      expect(r.line).toContain("the landing waits for the hub");
+      expect(calls).toHaveLength(1);
+      expect(existsSync(join(env.HOME, HUB_STATE))).toBe(false);
+    },
+  );
+
+  describe("a hub that doesn't connect", () => {
+    const timeout = () =>
+      new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer: CONNECT_TIMEOUT");
+    let lines;
+    let slept;
+    const retry = () => ({ log: (l) => lines.push(l), sleep: (ms) => slept.push(ms) });
+    beforeEach(() => {
+      lines = [];
+      slept = [];
     });
-    expect(r.ok).toBe(false);
-    expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
-    expect(r.line).toContain("the landing waits for the hub");
-    expect(calls).toHaveLength(1);
-    expect(existsSync(join(env.HOME, HUB_STATE))).toBe(false);
+    const go = (answer) =>
+      check({ branch: "prd/x", env, hub: hubOf(answer), store: onHub, config: withStore, retry: retry() });
+
+    it("passes once the hub answers, after a line a retry", () => {
+      let n = 0;
+      const r = go(() => {
+        if (++n <= 2) throw timeout();
+        return listOf(claim("x", "galley"));
+      });
+      expect(r).toEqual({ ok: true, line: "" });
+      expect(calls).toHaveLength(3);
+      expect(lines).toHaveLength(2);
+      expect(slept).toHaveLength(2);
+    });
+
+    it("refuses as before once the retries are spent, within about two minutes", () => {
+      const r = go(() => {
+        throw timeout();
+      });
+      expect(r.ok).toBe(false);
+      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
+      expect(calls.length).toBeGreaterThan(2);
+      expect(lines).toHaveLength(calls.length - 1);
+      expect(slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(120_000);
+    });
+
+    it("refuses another machine's held claim at once, with no retry", () => {
+      const r = go(listOf(claim("x", "pantry", { fence: 7 })));
+      expect(r.ok).toBe(false);
+      expect(r.line).toContain("land: pantry holds fixture/x's claim");
+      expect(calls).toHaveLength(1);
+      expect(lines).toEqual([]);
+    });
   });
 
   it("its command: usage, and exit 0 on a branch that isn't prd/", () => {
