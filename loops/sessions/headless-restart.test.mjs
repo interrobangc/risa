@@ -118,5 +118,20 @@ describe("a headless record whose pid the daemon replaced", () => {
       expect(r.status).toBe(0);
       expect(JSON.parse(String(r.stdout))).toMatchObject([{ name: "slice-demo-1", live: true }]);
     });
+
+    it("prints the daemon's live pid, not the record's, in `sessions.mjs live`", () => {
+      const { dir, record } = daemonOf([process.pid]);
+      const sessions = join(dir, ".loops", ".sessions");
+      writeRecord(sessions, "slice-demo-1", record);
+      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.mjs");
+      const r = runGroup(process.execPath, [cli, "live", "slice-demo-1"], {
+        limit: 30,
+        encoding: "utf8",
+        env: { ...process.env, RISA_SESSIONS_DIR: sessions },
+      });
+      expect(r.status).toBe(0);
+      expect(String(r.stdout).trim()).toBe(String(process.pid));
+      expect(record.pid).not.toBe(process.pid);
+    });
   });
 });

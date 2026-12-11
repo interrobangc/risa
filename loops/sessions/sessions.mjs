@@ -932,9 +932,14 @@ if (isMain(import.meta.url)) {
   };
   try {
     const dir = defaultDir();
+    // The record with the pid and start liveState found: a headless session the daemon moved
+    // runs under its row's pid, never the record's stale one (rotate kills what this prints).
     const liveRecord = (/** @type {string} */ name) => {
       const r = readRecord(dir, name);
-      return r && recordLive(r) ? r : null;
+      const s = liveState(r);
+      return r && s.state === "live"
+        ? { ...r, pid: s.pid, started: new Date(s.startedMs).toISOString() }
+        : null;
     };
     const ancestor = (/** @type {number} */ from) => ancestorClaude(from, processTable(), claudeName());
     switch (cmd) {
