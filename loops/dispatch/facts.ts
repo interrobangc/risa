@@ -531,8 +531,8 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
       normalize = undefined;
     }
     return waitedItems(waits, normalize);
-  } catch (e) {
-    console.error(`warning: facts: reading the declared waits failed: ${(e as Error).message}`);
+  } catch {
+    // fallback: no waits read; the job tick reports a broken jobs folder
     return {};
   }
 }
