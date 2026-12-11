@@ -357,7 +357,7 @@ const PROGRAM = {
   ask: "ask.mjs",
   asks: "ask.mjs",
   answer: "ask.mjs",
-  skeptic: "skeptic.mjs",
+  skeptic: "asks/skeptic.ts",
   notice: "notice.mjs",
   notices: "notice.mjs",
   watch: "sessions/watch.ts",

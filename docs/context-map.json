@@ -21,7 +21,6 @@
         "loops/outbox.mjs",
         "loops/report.mjs",
         "loops/signal.mjs",
-        "loops/skeptic.mjs",
         "loops/skeptics.mjs"
       ]
     },

@@ -87,12 +87,12 @@ const ask: Command = (word, args, h, start) => {
   return startNode(start, "ask.mjs", [word, ...args, ...here], env);
 };
 
-/** skeptic: skeptic.mjs; `skeptic record` adds the worktree's session and topic. */
+/** skeptic: asks/skeptic.ts; `skeptic record` adds the worktree's session and topic. */
 const skeptic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = args[0] === "record" ? hereArgs(h) : [];
-  return startNode(start, "skeptic.mjs", [...args, ...here], env);
+  return startNode(start, "asks/skeptic.ts", [...args, ...here], env);
 };
 
 /** notice (notices): notice.mjs with the word; `notice` adds the worktree's session and topic. */
@@ -215,7 +215,7 @@ const startTopic: Command = (_word, args, h, start) => {
   // A design topic starts only on a design review's go for its current plan.
   const node = onPath("node", env);
   const gate = node
-    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", name], {
+    ? spawnSync(node, [join(LOOPS_DIR, "asks", "skeptic.ts"), "gate", name], {
         env: { ...env, [SKEPTIC_DIR_VAR]: skepticDir(h.main, env) },
         stdio: ["inherit", "pipe", "inherit"],
         encoding: "utf8",

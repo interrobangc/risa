@@ -1,7 +1,7 @@
 // The skeptic's records and brief. A skeptic is a fresh subagent a session
 // spawns before it asks the user or takes a risky landing; nothing here calls a
 // model. The session records what it answered, and the commands that act on it
-// (`ask`, `land`) check that record with checkRecord. `skeptic.mjs` is the
+// (`ask`, `land`) check that record with checkRecord. `asks/skeptic.ts` is the
 // command line.
 //
 // A record: { id, kind: "ask" | "land" | "plan" | "stall" | "hard" | "code", verdict, why, option,
@@ -952,7 +952,7 @@ export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check t
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
  * carries it, and the planner's prompt carries the same text before it writes
- * (`skeptic.mjs checklist plan`, RISA-1661), so the two can't drift.
+ * (`asks/skeptic.ts checklist plan`, RISA-1661), so the two can't drift.
  */
 export const planChecklist = () => `What to look for:
 
@@ -1096,7 +1096,7 @@ ${body}
 
 /**
  * The commandments block of a plan or code brief: the merged principles doc (the role doc,
- * additions included), or the note naming what was missing (skeptic.mjs passes it).
+ * additions included), or the note naming what was missing (asks/skeptic.ts passes it).
  * @param {string | undefined} principles
  */
 const commandmentsBlock = (principles) => ({
@@ -1185,7 +1185,8 @@ export const joinParts = (parts) => parts.map((p) => p.text).join("");
  * @param {{ evidence: string, rules: ReturnType<typeof readRules>,
  *   plan?: { topic: string, text: string | null, prd?: string | null }, earlier?: string,
  *   code?: { tip: string, round: 1 | 2 | 3, diffStat: string, from?: string | null, mergeSubjects?: string[] | null,
- *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot } }} input
+ *     rerun?: (n: number) => string | null, hot?: import("./card-gate.mjs").RunningHot },
+ *   principles?: string }} input
  *   plan: a plan brief's topic and PRD (text null), for its card block
  *     a code brief's topic, plan text (for its slice sections) and PRD (for its card block)
  *   earlier: a plan pass 2: pass 1's redesign and its answer

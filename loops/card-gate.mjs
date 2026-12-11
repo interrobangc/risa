@@ -8,7 +8,7 @@
 //   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails.
 //   - hotTopics(rows, own), runningTopics(repo, own): the running topics' hot files, from those
 //     rows: check-plan's rule on a draft naming one, and the code review's slice rules
-//     (skeptic.mjs). Here, not in check-plan.mjs, so skeptic.mjs reaches them with no ci/ and
+//     (asks/skeptic.ts). Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/ and
 //     no .ts module in its graph (RISA-2870).
 //   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
 //     null: the topic's card still waiting or answered with a go refuses it, unless the row

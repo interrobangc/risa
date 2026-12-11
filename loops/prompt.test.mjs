@@ -158,7 +158,7 @@ beforeAll(() => {
     roots: [
       "loops/prompts/slice-brief.ts",
       "loops/landing/cross.ts",
-      "loops/skeptic.mjs",
+      "loops/asks/skeptic.ts",
       "loops/dispatch/slice-budget.ts",
     ],
     extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
@@ -170,7 +170,7 @@ beforeAll(() => {
   machineBefore = process.env.RISA_MACHINE_CONFIG;
   process.env.RISA_MACHINE_CONFIG = machine;
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
-  // The planner handbook, for the plan prompt's checklist (skeptic.mjs checklist plan).
+  // The planner handbook, for the plan prompt's checklist (asks/skeptic.ts checklist plan).
   cpSync(join(HERE, "docs"), join(main, "loops/docs"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
