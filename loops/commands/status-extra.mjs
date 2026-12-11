@@ -60,7 +60,7 @@ import {
 } from "../dispatch.mjs";
 import { branchKind, readData, usualTime } from "../metrics.mjs";
 import { pendingPart } from "../sessions/session-requests.ts";
-import { isLive, processOf, readRecords } from "../sessions/sessions.mjs";
+import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { linkPart } from "../landing/link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { live as liveWait } from "../dispatch/job-watch.ts";
@@ -212,7 +212,7 @@ export function statusParts(sessionsDir, asksDir, opts = {}) {
  * @param {{ now?: number, live?: (record: any) => boolean }} [opts]
  */
 export function sessionsPart(sessionsDir, { now = Date.now(), live } = {}) {
-  const isUp = live ?? ((/** @type {any} */ r) => !r.ended && isLive(r, processOf(r.pid ?? 0, now), now));
+  const isUp = live ?? ((/** @type {any} */ r) => recordLive(r, { now }));
   const out = [];
 
   const rows = [];
@@ -485,12 +485,12 @@ function gatherWorkerInput(sessionsDir, { now = Date.now(), env = process.env } 
   const loops = dirname(sessionsDir);
   /** @type {Map<number, string>} */
   const live = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }) => ({
-    name,
-    record,
-    live: Boolean(record.pid && !record.ended && isLive(record, processOf(record.pid, now), now)),
-  }));
-  for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
+  const records = readRecords(sessionsDir).map(({ name, record }) => {
+    const s = liveState(record, { now });
+    // A headless session the daemon resumed runs under the daemon's pid (RISA-3329).
+    return { name, record, live: s.state !== "dead", pid: s.state === "live" ? s.pid : record.pid };
+  });
+  for (const { name, pid, live: up } of records) if (up && pid) live.set(pid, name);
   const leaseRoot = env.RISA_LEASE_ROOT || join(loops, ".lease");
   const browserRoot = env.RISA_BROWSER_LEASES || undefined;
   // The process table only when it's needed: commands need a live session, workerFacts a worktree.
@@ -644,7 +644,7 @@ export const PARTS = {
  * @param {{ now?: number, live?: (record: any) => boolean }} [opts] live: the liveness test (default: a pid check)
  */
 export function liveSessions(sessionsDir, { now = Date.now(), live } = {}) {
-  const isUp = live ?? ((/** @type {any} */ r) => !r.ended && isLive(r, processOf(r.pid ?? 0, now), now));
+  const isUp = live ?? ((/** @type {any} */ r) => recordLive(r, { now }));
   return readRecords(sessionsDir).filter(({ record }) => isUp(record)).length;
 }
 
