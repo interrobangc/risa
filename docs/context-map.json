@@ -92,7 +92,6 @@
         "loops/hooks.mjs",
         "loops/host.mjs",
         "loops/machine.mjs",
-        "loops/service-landed.mjs",
         "loops/service-run.sh",
         "loops/types-link.mjs"
       ]
