@@ -156,8 +156,6 @@
   "loops/shared/run-group.mjs": 1,
   "loops/signal.mjs": 2,
   "loops/skeptics.mjs": 1,
-  "loops/store/db-cli.ts": 3,
-  "loops/store/db-cutover.ts": 2,
   "loops/store/hub-db.mjs": 1,
   "loops/store/hub-ops.mjs": 1,
   "loops/store/hub-rotate.mjs": 5,

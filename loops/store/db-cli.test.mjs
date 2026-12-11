@@ -3,8 +3,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { PGLITE_MISSING, dbMain, maskUrl, pinsOf } from "./db-cli.ts";
+import { describe, expect, it, vi } from "vitest";
+import { PGLITE_MISSING, dbMain, maskUrl, pinsOf, storePins } from "./db-cli.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "../machine.mjs";
@@ -278,5 +278,21 @@ describe("risa db setup's arguments", () => {
     expect(r.code).toBe(2);
     expect(r.seen).toEqual([]);
     expect(r.errs.join("\n")).toContain("db setup: unknown argument --bogus");
+  });
+});
+
+describe("storePins on a broken config", () => {
+  it("returns no pins and leaves a db-cli: line on stderr", () => {
+    const main = testTempDir("db-cli-main-");
+    writeFileSync(join(main, "risa.json"), "not json {");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(storePins(main, envWith({}))).toEqual([]);
+      expect(spy.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
+        "db-cli: the inbox store could not be found",
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
