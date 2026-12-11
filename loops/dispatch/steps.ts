@@ -3,7 +3,7 @@
 // the session requests, the untrusted inbox's report, and the job tick.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, toPush } from "../asks.mjs";
+import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";
@@ -319,7 +319,8 @@ export function pushStep(
   const lab = record?.kind
     ? sessionLabel({ name: ask.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
     : "";
-  const line = pushText(ask, lab ? `${lab} · ` : "");
+  // The default's time as markPushed below leaves it.
+  const line = pushText(toldAt(ask, g.facts.now), lab ? `${lab} · ` : "");
   const who = ask.session ?? "a headless session";
   if (dryRun) {
     out(`push: would push ${ask.id} for ${who}: ${line}`);
