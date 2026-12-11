@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HubDown } from "./store/hub-db.mjs";
-import { HOMES_FILE } from "./home.mjs";
+import { HOMES_FILE } from "./fleet/home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { sentList } from "./message.mjs";
 import { pickupPass, watchLockOf } from "./message-pickup.mjs";

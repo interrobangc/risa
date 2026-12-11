@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { cutover } from "./db-cutover.ts";
-import { CLAIMS_FILE, renderClaims } from "../fleet-claims.mjs";
+import { CLAIMS_FILE, renderClaims } from "../fleet/fleet-claims.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";

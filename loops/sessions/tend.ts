@@ -107,7 +107,7 @@ import {
 } from "../messages.mjs";
 import { liveState, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
-import { storeNameOf } from "../peers.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";

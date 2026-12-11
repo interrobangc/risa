@@ -24,7 +24,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { digestOf } from "../fleet-digest.mjs";
+import { digestOf } from "../fleet/fleet-digest.mjs";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));

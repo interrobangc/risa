@@ -59,7 +59,7 @@ import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "../config.mjs";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
-import { digestsNow } from "../fleet-budget.mjs";
+import { digestsNow } from "../fleet/fleet-budget.mjs";
 import {
   HubDown,
   HubOld,

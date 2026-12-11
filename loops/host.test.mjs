@@ -27,7 +27,7 @@ import {
   trustFolder,
   withSettings,
 } from "./host.mjs";
-import { writerArgs } from "./fleet-brief.mjs";
+import { writerArgs } from "./fleet/fleet-brief.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { readUsage, runStatusLine } from "./cost/usage.mjs";
 import {

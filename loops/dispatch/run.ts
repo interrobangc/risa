@@ -23,28 +23,28 @@ export const setOnEnd = (fn: ((why: string) => void) | null) => {
 export const endHook = () => onEnd;
 
 /** home.mjs, when the project has `inbox` (main loads it); null: no homes. */
-export let homeModule: typeof import("../home.mjs") | null = null;
+export let homeModule: typeof import("../fleet/home.mjs") | null = null;
 
 /** fleet-digest.mjs, loaded with home.mjs; null: no digest. */
 export let fleetModule: FleetDigest | null = null;
 
 export type FleetDigest = Pick<
-  typeof import("../fleet-digest.mjs"),
+  typeof import("../fleet/fleet-digest.mjs"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
-> & { answersStep?: typeof import("../fleet-asks.mjs").answersStep } & Partial<
-    Pick<typeof import("../fleet-overlay.mjs"), "applyRanks" | "ranksNow">
+> & { answersStep?: typeof import("../fleet/fleet-asks.mjs").answersStep } & Partial<
+    Pick<typeof import("../fleet/fleet-overlay.mjs"), "applyRanks" | "ranksNow">
   > &
-  Partial<Pick<typeof import("../fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
+  Partial<Pick<typeof import("../fleet/fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<
-      typeof import("../fleet-machine.mjs"),
+      typeof import("../fleet/fleet-machine.mjs"),
       "machineStep" | "machineRecordOf" | "runningLanes" | "machinesNow"
     >
   > &
   Partial<Pick<typeof import("./ready.mjs"), "readyAll" | "readinessOf">> &
   Partial<
     Pick<
-      typeof import("../fleet-claims.mjs"),
+      typeof import("../fleet/fleet-claims.mjs"),
       | "applyClaims"
       | "claimsNow"
       | "claimIn"
@@ -57,7 +57,7 @@ export type FleetDigest = Pick<
     >
   > &
   Partial<Pick<typeof import("../store/live-backend.mjs"), "liveBackend">> &
-  Partial<Pick<typeof import("../fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
+  Partial<Pick<typeof import("../fleet/fleet-queue.mjs"), "awayFacts" | "placeTick" | "queueNow" | "hereOf">>;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
@@ -90,7 +90,7 @@ export async function loadHome(env = process.env) {
     return homeModule;
   }
   homeSeen = seen;
-  homeModule = gated ? await import("../home.mjs") : null;
+  homeModule = gated ? await import("../fleet/home.mjs") : null;
   // A copy of loops/ without the digest's module runs without the digest (and without
   // the answers' module, without the answers step).
   fleetModule = gated ? await loadFleet() : null;
@@ -99,16 +99,16 @@ export async function loadHome(env = process.env) {
 
 /** The digest's module with the answers step beside it; null without the digest's. */
 async function loadFleet() {
-  const digest = await import("../fleet-digest.mjs").catch(() => null);
+  const digest = await import("../fleet/fleet-digest.mjs").catch(() => null);
   if (!digest) return null;
-  const answers = await import("../fleet-asks.mjs").catch(() => null);
-  const overlay = await import("../fleet-overlay.mjs").catch(() => null);
-  const budget = await import("../fleet-budget.mjs").catch(() => null);
-  const machine = await import("../fleet-machine.mjs").catch(() => null);
+  const answers = await import("../fleet/fleet-asks.mjs").catch(() => null);
+  const overlay = await import("../fleet/fleet-overlay.mjs").catch(() => null);
+  const budget = await import("../fleet/fleet-budget.mjs").catch(() => null);
+  const machine = await import("../fleet/fleet-machine.mjs").catch(() => null);
   const ready = machine ? await import("./ready.mjs").catch(() => null) : null;
-  const claims = await import("../fleet-claims.mjs").catch(() => null);
+  const claims = await import("../fleet/fleet-claims.mjs").catch(() => null);
   const live = claims ? await import("../store/live-backend.mjs").catch(() => null) : null;
-  const queue = await import("../fleet-queue.mjs").catch(() => null);
+  const queue = await import("../fleet/fleet-queue.mjs").catch(() => null);
   return {
     ...digest,
     ...(answers ? { answersStep: answers.answersStep } : {}),

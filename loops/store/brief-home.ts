@@ -24,7 +24,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
 import { ConfigError, inboxStore, loadConfig } from "../config.mjs";
-import { machineName } from "../home.mjs";
+import { machineName } from "../fleet/home.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** A brief older than this reads as none and is dropped. */

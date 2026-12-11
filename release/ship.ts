@@ -148,7 +148,7 @@ import {
 import { thisMachine } from "../loops/store/live-backend.mjs";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
-import { storeNameOf } from "../loops/peers.mjs";
+import { storeNameOf } from "../loops/fleet/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
 import {
   binLink,
@@ -160,7 +160,7 @@ import {
 } from "../loops/landing/link-check.mjs";
 import { autostartScript, optionalPeers } from "../loops/landing/install.mjs";
 import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
-import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
+import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.mjs";
 

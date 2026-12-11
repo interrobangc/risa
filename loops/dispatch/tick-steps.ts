@@ -28,7 +28,7 @@ import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims } from "../fleet-claims.mjs";
+import type { Claims } from "../fleet/fleet-claims.mjs";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------

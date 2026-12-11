@@ -271,9 +271,10 @@ const mover =
 const backlogMover = process.argv[2] === "to-store" ? await import("./backlog-move.mjs") : null;
 // Loaded only for the plans' move, which to-store runs too.
 const plansMover = process.argv[2] === "to-store" ? await import("./plans-move.mjs") : null;
-const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet-claims.mjs") : null;
+const fleetClaims = process.argv[2] === "to-store" ? await import("../loops/fleet/fleet-claims.mjs") : null;
 /** This machine's name (home.mjs), for to-store's busy branches. */
-const machineOf = process.argv[2] === "to-store" ? (await import("../loops/home.mjs")).machineName : null;
+const machineOf =
+  process.argv[2] === "to-store" ? (await import("../loops/fleet/home.mjs")).machineName : null;
 // Loaded only for the move to the hub.
 const hubMover = process.argv[2] === "to-hub" ? await import("./backlog-to-hub.mjs") : null;
 // Loaded only for the plans commands.
@@ -287,9 +288,9 @@ const unblocking =
   process.argv[2] === "unblock"
     ? {
         ...(await import("./unblock.mjs")),
-        fleetOf: (await import("../loops/fleet.mjs")).fleetOf,
+        fleetOf: (await import("../loops/fleet/fleet.mjs")).fleetOf,
         send: (await import("../loops/message.mjs")).send,
-        storeNameOf: (await import("../loops/peers.mjs")).storeNameOf,
+        storeNameOf: (await import("../loops/fleet/peers.mjs")).storeNameOf,
       }
     : null;
 // Loaded only for the commands that fetch the store for a reason of their own (prd list
@@ -1399,7 +1400,7 @@ function busyNow() {
   const worktreeBranches = [
     ...git(mainCheckout, "worktree", "list", "--porcelain").matchAll(/^branch (.+)$/gm),
   ].map((m) => m[1]);
-  /** @type {import("../loops/fleet-claims.mjs").Claims | null} */
+  /** @type {import("../loops/fleet/fleet-claims.mjs").Claims | null} */
   let claims = null;
   if (STORE) {
     const s = projectStore();

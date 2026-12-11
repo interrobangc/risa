@@ -88,20 +88,7 @@
     {
       "name": "fleet",
       "purpose": "Many machines and projects: the fleet's digests, claims, queue, budgets, ranks, homes and peers, and the state tender's machine facts.",
-      "modules": [
-        "loops/fleet-asks.mjs",
-        "loops/fleet-brief.mjs",
-        "loops/fleet-budget.mjs",
-        "loops/fleet-claims.mjs",
-        "loops/fleet-digest.mjs",
-        "loops/fleet-machine.mjs",
-        "loops/fleet-overlay.mjs",
-        "loops/fleet-queue.mjs",
-        "loops/fleet-records.mjs",
-        "loops/fleet.mjs",
-        "loops/home.mjs",
-        "loops/peers.mjs"
-      ]
+      "modules": []
     },
     {
       "name": "landing",

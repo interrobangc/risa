@@ -41,11 +41,11 @@ import {
   dropIn,
   parseClaims,
   renderClaims,
-} from "../fleet-claims.mjs";
-import { DIGEST_V } from "../fleet-digest.mjs";
-import { machineFileFor } from "../fleet-machine.mjs";
-import { awayFacts, hereOf, placeTick, queueNow } from "../fleet-queue.mjs";
-import { HOMES_FILE, homeTick } from "../home.mjs";
+} from "../fleet/fleet-claims.mjs";
+import { DIGEST_V } from "../fleet/fleet-digest.mjs";
+import { machineFileFor } from "../fleet/fleet-machine.mjs";
+import { awayFacts, hereOf, placeTick, queueNow } from "../fleet/fleet-queue.mjs";
+import { HOMES_FILE, homeTick } from "../fleet/home.mjs";
 import { readinessOf } from "./ready.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

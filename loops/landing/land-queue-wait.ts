@@ -29,7 +29,7 @@
 //   list throw QueueDown, its message the landing fence's wording for a hub that can't be
 //   asked.
 import { loadConfig } from "../config.mjs";
-import { targetOf } from "../fleet-digest.mjs";
+import { targetOf } from "../fleet/fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";
