@@ -9,7 +9,7 @@
 #
 # 1. Under <dir>/.loops/.services/ it moves <name>.log to <name>.log.1 when the log
 #    is over 5 MB, then sends its own output to <name>.log.
-# 2. It records this start in <name>.json's `starts` (service-backoff.mjs, with the
+# 2. It records this start in <name>.json's `starts` (service-backoff.ts, with the
 #    unit's node) and, at 5 or more starts in 5 minutes, logs and sleeps the backoff
 #    first (RISA_SERVICE_BACKOFF_SLEEP=0 logs it without sleeping).
 # 3. It runs each --need command (bash -c, in this folder) with a 10 s bound. On the
@@ -95,11 +95,11 @@ bounded() {
   wait "$p"
 }
 
-# This start in the state file, and the backoff before it (service-backoff.mjs). The
+# This start in the state file, and the backoff before it (service-backoff.ts). The
 # later writes keep `starts` and drop `backoffUntil`. With no node, no backoff.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 starts='[]'
-if backoff=$(node "$here/service-backoff.mjs" record "$state" 2> /dev/null); then
+if backoff=$(node "$here/config/service-backoff.ts" record "$state" 2> /dev/null); then
   delay=$(printf '%s\n' "$backoff" | sed -n 1p)
   starts=$(printf '%s\n' "$backoff" | sed -n 2p)
   [ -n "$starts" ] || starts='[]'

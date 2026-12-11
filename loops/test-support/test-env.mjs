@@ -14,7 +14,7 @@ import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
 
 /**
- * The tailscale binary every test runs in place of the machine's (service-serve.mjs, as
+ * The tailscale binary every test runs in place of the machine's (config/service-serve.ts, as
  * RISA_TAILSCALE): a path that never exists, so a services status reads no real serve
  * config. A test that needs one sets its own stub.
  */

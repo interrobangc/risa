@@ -92,12 +92,10 @@
         "loops/hooks.mjs",
         "loops/host.mjs",
         "loops/machine.mjs",
-        "loops/service-backoff.mjs",
         "loops/service-cli.mjs",
         "loops/service-landed.mjs",
         "loops/service-release.mjs",
         "loops/service-run.sh",
-        "loops/service-serve.mjs",
         "loops/service.mjs",
         "loops/types-link.mjs"
       ]
