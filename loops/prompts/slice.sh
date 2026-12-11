@@ -258,7 +258,7 @@ elif [[ $planned_model == sonnet && -z $rerun ]]; then
   section step-up
   cat <<EOF
 
-**Stepping up:** if an edit the plan doesn't spell out, a no-go area ($(role_doc slice-rules)) the slice turns out to touch, or a check failure you can't explain stops you, commit what you have, run \`$prd_cmd step-up "<why>"\` and end with the two lines it prints as your hand-off.
+**Stepping up:** if an edit the plan doesn't spell out, a no-go area ($(role_doc slice-rules "No-go areas")) the slice turns out to touch, or a check failure you can't explain stops you, commit what you have, run \`$prd_cmd step-up "<why>"\` and end with the two lines it prints as your hand-off.
 EOF
 fi
 if [[ -n $continuing ]]; then
