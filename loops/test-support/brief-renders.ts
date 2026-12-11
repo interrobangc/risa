@@ -46,6 +46,9 @@ const RULES = {
   ].join("\n"),
 };
 
+/** Fictional commandments (skepticBrief reads `principles`; its input type omits it). */
+const PRINCIPLES = { principles: "Fictional principles." };
+
 const PLAN_TEXT = "## Slice 1: Fictional shelf\n\nModel: sonnet\n\nFictional slice text.\n";
 
 /** Each skeptic brief kind, from fictional evidence, rules, plan and principles. */
@@ -55,7 +58,7 @@ const skepticBriefs = (): Record<string, string> => {
     skepticBrief("code", {
       ...base,
       plan: { topic: TOPIC, text: PLAN_TEXT, prd: null },
-      principles: "Fictional principles.",
+      ...PRINCIPLES,
       earlier: round === 2 ? "Fictional earlier blockers." : undefined,
       code: {
         tip: TIP,
@@ -63,7 +66,7 @@ const skepticBriefs = (): Record<string, string> => {
         diffStat: "fictional.ts | 1 +",
         from: round === 2 ? TIP : null,
         mergeSubjects: [],
-        hot: { ok: true, running: [{ topic: "orchard-paths", hot: ["src/fictional.ts"] }] },
+        hot: { ok: true, running: [{ topic: "orchard-paths", state: "running", hot: ["src/fictional.ts"] }] },
       },
     });
   return {
@@ -72,7 +75,7 @@ const skepticBriefs = (): Record<string, string> => {
     "skepticBrief plan": skepticBrief("plan", {
       ...base,
       plan: { topic: TOPIC, text: null, prd: null },
-      principles: "Fictional principles.",
+      ...PRINCIPLES,
       earlier: "Fictional first-pass redesign.",
     }),
     "skepticBrief stall": skepticBrief("stall", base),
