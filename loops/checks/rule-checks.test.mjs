@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runtimeDeps, testsBeside } from "./rule-checks.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A temp folder holding FILES (path to text). */
 const folder = (files) => {
@@ -59,7 +59,10 @@ describe("the CLI", () => {
   const CLI = new URL("./rule-checks.ts", import.meta.url).pathname;
 
   it("exits 0 on Risa's own tree", () => {
-    const run = runGroup("node", [CLI], { cwd: new URL("..", import.meta.url).pathname, encoding: "utf8" });
+    const run = runGroup("node", [CLI], {
+      cwd: new URL("../..", import.meta.url).pathname,
+      encoding: "utf8",
+    });
     expect(run.stderr).toBe("");
     expect(run.status, run.stdout).toBe(0);
   });

@@ -892,6 +892,71 @@ describe("the go-between (asks-relay)", () => {
     expect(stored("a1").push).toBe("dispatcher");
   });
 
+  it("filing reads `claude agents --json` at most once, a report and a --decided ask not at all (RISA-3429)", () => {
+    // Headless records whose pids are gone, each asking the daemon; only the go-between's has a row,
+    // under a running pid, so the relay decision rests on the one read.
+    const bin = mkdtempSync(join(root, "claude-"));
+    const calls = join(bin, "calls");
+    const rows = JSON.stringify([{ kind: "background", id: "bg-backlog-1", pid: process.pid }]);
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/bin/sh\n[ "$1 $2" = "agents --json" ] && echo x >> "${calls}"\nprintf '%s' '${rows}'\n`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+    const headlessAt = (name, kind, bgId) =>
+      record(name, { kind, pid: GONE, headless: "true", sessionId: `s-${name}`, bgId });
+    headlessAt("prd-demo", "prd", "bg-demo");
+    headlessAt("prd-other", "prd", "bg-other");
+    headlessAt("plan-third", "plan", "bg-third");
+    headlessAt("backlog", "backlog", "bg-backlog");
+    const extra = { PATH: `${bin}:${env.PATH}`, RISA_CLAUDE_BIN: undefined };
+    const count = () =>
+      existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0;
+    const r = fileAs("prd-demo", [], extra);
+    expect(r.status, r.stderr).toBe(0);
+    expect(count()).toBe(1);
+    expect(stored("a1").push).toBe("go-between");
+    rmSync(calls, { force: true });
+    const report = raw(["ask", "--topic", "demo", "--report", "Wave 1 landed."], {
+      ...extra,
+      RISA_SESSION_NAME: "prd-demo",
+    });
+    expect(report.status, report.stderr).toBe(0);
+    const id = recordVerdict(skepticDir, {
+      kind: "ask",
+      verdict: "decide",
+      option: "yes",
+      why: "reversible",
+      topic: "demo",
+      question: "Land wave 1 now?",
+      offers: ["yes", "after the check"],
+      askerClass: "defaults",
+    }).id;
+    const decided = raw(
+      [
+        "ask",
+        "--topic",
+        "demo",
+        "--question",
+        "Land wave 1 now?",
+        "--option",
+        "yes",
+        "--option",
+        "after the check",
+        "--decided",
+        "--skeptic",
+        id,
+        "--chose",
+        "yes",
+        "--session",
+        "prd-demo",
+      ],
+      { ...extra, RISA_SESSION_NAME: "prd-demo" },
+    );
+    expect(decided.status, decided.stderr).toBe(0);
+    expect(count()).toBe(0);
+  });
+
   it("--wait on an overdue relay exits 76 with the push line once; the next --wait waits on", async () => {
     tab();
     goBetween();

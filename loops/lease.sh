@@ -126,7 +126,7 @@
 # every worktree has run `sync`. Drop this once nothing uses the old path.
 #
 # Source it for the functions (commands/browser.sh does): lease_take, lease_write,
-# lease_release, lease_holders. Node callers in the core use lease.mjs
+# lease_release, lease_holders. Node callers in the core use checks/lease.ts
 # (takeLease). A project's code runs `lease.sh hold` through the config's lease
 # command (hooks.lease: `<command> <kind> [--wait S] [--label L] [--watch P]`,
 # "lease <N> <dir>" once held, 75 on giving up): keep that CLI stable.

@@ -22,7 +22,7 @@
 //                     feat/fix commits since the last tag (RISA-1800): draft (writerDrain,
 //                     then a Sonnet print run on draftPrompt), placeDraft, mdChecks
 //                     (Prettier on CHANGELOG.md, the worktree's docs-budget.mjs and
-//                     docs-headings.mjs), a `docs(release): changelog for v<version>`
+//                     checks/docs-headings.ts), a `docs(release): changelog for v<version>`
 //                     commit; changelog=drafted (<n> lines), or changelog=kept for a
 //                     filled one. A usage-limited account, a failed draft or a failed
 //                     check refuses, printing the draft and saying to fill it by hand;
@@ -161,7 +161,7 @@ import {
 import { autostartScript, optionalPeers } from "../loops/landing/install.mjs";
 import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
 import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
-import { MAX_WRITE_PASSES, prettierFormat } from "../loops/format-check.mjs";
+import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.mjs";
 
 export { compareVersions };
@@ -605,12 +605,12 @@ function claudeDraft(prompt: string, { main }: { main: string }) {
 }
 
 /** The Markdown checks a drafted CHANGELOG.md passes, each script from the worktree's own loops/. */
-const MD_SCRIPTS = ["loops/docs-budget.mjs", "loops/docs-headings.mjs"];
+const MD_SCRIPTS = ["loops/docs-budget.mjs", "loops/checks/docs-headings.ts"];
 
 /**
  * The default mdChecks (RISA-1800): Prettier (the shipping checkout's, prettierFormat) on
  * CHANGELOG.md alone in DIR, `--write` up to MAX_WRITE_PASSES passes until `--check`
- * passes, then DIR's own docs-budget.mjs and docs-headings.mjs (a script DIR lacks is
+ * passes, then DIR's own docs-budget.mjs and loops/checks/docs-headings.ts (a script DIR lacks is
  * skipped with a line). Throws an Error naming the first failure.
  */
 export function changelogChecks(dir: string) {

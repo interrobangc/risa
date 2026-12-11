@@ -7,10 +7,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fileSplits } from "./line-limit.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { fileSplits } from "./line-limit.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const SCRIPT = fileURLToPath(new URL("./line-limit.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./line-limit.ts", import.meta.url));
 const { RISA_CONFIG: _config, RISA_CONFIG_FOUND: _found, ...BASE_ENV } = process.env;
 const ENV = {
   ...BASE_ENV,
@@ -53,7 +53,7 @@ const repoWith = (files, changes) => {
 const run = (repo, ...args) =>
   runGroup("node", [SCRIPT, ...args], { cwd: repo, encoding: "utf8", env: ENV, limit: 60 });
 
-describe("line-limit.mjs check", () => {
+describe("line-limit.ts check", () => {
   it("warns on a new code file over the limit and passes", () => {
     const { repo } = repoWith({}, { "loops/big.mjs": lines(700) });
     const r = run(repo);
@@ -120,7 +120,7 @@ describe("line-limit.mjs check", () => {
   });
 });
 
-describe("line-limit.mjs follow-ups", () => {
+describe("line-limit.ts follow-ups", () => {
   it("prints the new and pushed-past paths, not one already over", () => {
     const { repo, base, head } = repoWith(
       { "loops/grow.mjs": lines(550), "loops/old.mjs": lines(900) },
@@ -132,7 +132,7 @@ describe("line-limit.mjs follow-ups", () => {
   });
 });
 
-describe("line-limit.mjs errors", () => {
+describe("line-limit.ts errors", () => {
   it("prints an error that isn't git's as its own, not as a git failure", () => {
     const { repo, base, head } = repoWith({}, { "risa.json": "{}\n", ".risa/config.json": "{}\n" });
     const r = run(repo, "follow-ups", "--base", base, "--head", head, "--repo", repo);

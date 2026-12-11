@@ -1,19 +1,19 @@
-// rule-checks.ts: two of Risa's rules as checks (RISA-2332): no runtime dependencies,
+// loops/checks/rule-checks.ts: two of Risa's rules as checks (RISA-2332): no runtime dependencies,
 // and every test file beside something it names. Each check returns its failures.
-//   node loops/rule-checks.ts
+//   node loops/checks/rule-checks.ts
 //     Both on the current checkout (its tracked files), one `<check>: <path>: <why>`
 //     line per failure. Exit 1 on a failure, 2 when the repo can't be read.
-//   node loops/rule-checks.ts --project   (`risa rules`)
+//   node loops/checks/rule-checks.ts --project   (`risa rules`)
 //     The current directory's configured project (RISA-2328): both checks (no exceptions
 //     list), the line limit (checks.lineLimit, against branches.trunk) and the swallowed-catch
-//     rule through the project's own ESLint (rule-lint.ts), each skipped when checks.off names it,
+//     rule through the project's own ESLint (checks/rule-lint.ts), each skipped when checks.off names it,
 //     a skip said on its own line. Exit 1 on a failure, 2 on a config problem or a git one.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { checkRepo } from "./line-limit.mjs";
+import { configIn, lineLimit, loadConfigOrExit } from "../config.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { checkRepo } from "./line-limit.ts";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
 export type Failure = {
@@ -66,7 +66,7 @@ export const RISA_EXCEPTIONS: readonly string[] = [
   "loops/land-unsynced-sync-instead.test.mjs",
   "loops/land-unsynced-sync.test.mjs",
   "loops/land-unsynced.test.mjs",
-  "loops/line-limit-land.test.mjs",
+  "loops/checks/line-limit-land.test.mjs",
   "loops/mktemp-template.test.mjs",
   "loops/open-session-carry.test.mjs",
   "loops/pr-codex-ask.test.mjs",

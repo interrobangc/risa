@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { sectionOf } from "./doc.mjs";
-import { LAST_HEADINGS, lastHeading } from "./docs-headings.mjs";
+import { LAST_HEADINGS, lastHeading } from "./checks/docs-headings.ts";
 
 const docs = new URL("./docs/", import.meta.url);
 

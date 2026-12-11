@@ -1,4 +1,4 @@
-// rule-lint.ts: Risa's swallowed-catch rule run by a project's own ESLint (RISA-2328).
+// checks/rule-lint.ts: Risa's swallowed-catch rule run by a project's own ESLint (RISA-2328).
 // The rule is TypeScript, so a project's lint config can't import it from node_modules;
 // instead `risa rules` loads the project's own `eslint` (never Risa's), runs it over the
 // project's code files under the project's own config, test files left out (as Risa's own

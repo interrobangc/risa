@@ -1,11 +1,11 @@
-// format-check.mjs, the format step, in a throwaway repo's worktree: an unformatted store
+// format-check.ts, the format step, in a throwaway repo's worktree: an unformatted store
 // plan copy, untracked and listed in the repo's info/exclude, passes the check; a tracked
 // unformatted Markdown file still fails it (RISA-1246). `--write` repeats until the files
 // settle, at most 3 passes, and names a format that never does (RISA-1355).
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
@@ -14,9 +14,9 @@ import {
   prettierFormat,
   runFormat,
   UNSTABLE_MESSAGE,
-} from "./format-check.mjs";
+} from "./format-check.ts";
 
-const SCRIPT = fileURLToPath(new URL("./format-check.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./format-check.ts", import.meta.url));
 const tmp = realpathSync(tempDir("format-check-"));
 afterAll(() => removeTemp(tmp));
 
@@ -75,7 +75,7 @@ describe("the format pass", () => {
     git(wt, ["add", "notes.md"]);
     /** @type {string[]} */
     const modes = [];
-    /** @type {import("./format-check.mjs").Formatter} */
+    /** @type {import("./format-check.ts").Formatter} */
     const real = (mode, targets, dir, quiet) => (modes.push(mode), prettierFormat(mode, targets, dir, quiet));
     expect(runFormat("--write", wt, real)).toBe(0);
     expect(readFileSync(join(wt, "notes.md"), "utf8")).toBe("# Plan\n\n- one\n- two\n");
