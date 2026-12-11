@@ -24,7 +24,9 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { parseQueue, storeFileFor } from "../loops/messages.mjs";
+import { HOMES_FILE } from "../loops/home.mjs";
+import { entries, outboxDir } from "../loops/outbox.mjs";
+import { MARKER_FILE, markerText } from "../loops/store/live-backend.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../loops/sample-project/repo.mjs";
 import { NOTIFY_TOPIC, installDir, releaseMessage } from "./ship.ts";
 
@@ -288,28 +290,43 @@ describe("notify", () => {
     for (const f of files) s.write(f, () => `# ${f}\n`, `seed ${f}`, { log: () => {} });
     return { remote, clones };
   };
-  /** The messages in REMOTE's store file for PROJECT, read through a fresh clone. */
-  const queued = (/** @type {string} */ remote, /** @type {string} */ project) => {
-    const file = storeFileFor(project);
-    const probe = {
-      ...process.env,
-      RISA_INBOX_STORE: join(root, `probe-${Math.random().toString(36).slice(2)}`),
+  // Nothing listens on port 1: every send queues in the outbox.
+  const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+  /** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
+  const unnoticed = (/** @type {string} */ stderr) =>
+    stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
+  /**
+   * REMOTE's store (through CLONES) with `messages` on the hub and faraway's home on another
+   * machine; the env a send then queues its signed envelope in HOME's outbox with.
+   */
+  const onHub = (/** @type {string} */ remote, /** @type {string} */ clones) => {
+    const s = storeFor(remote, { env: { ...process.env, ...ident, RISA_INBOX_STORE: clones } });
+    const away = { machine: "mac-far", since: "2026-11-28T10:00:00Z" };
+    s.write(HOMES_FILE, () => `${JSON.stringify({ faraway: away })}\n`, "homes", { log: () => {} });
+    s.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+    return {
+      ...ident,
+      RISA_INBOX_STORE: clones,
+      RISA_HUB_URL: DEAD,
+      RISA_MACHINE_KEY: join(home, "machine.key"),
     };
-    return parseQueue(storeFor(remote, { env: probe }).read(file), file);
   };
+  /** The signed envelopes in this test's outbox addressed to PROJECT. */
+  const queued = (/** @type {string} */ project) =>
+    entries({ dir: outboxDir({ HOME: home }) }).filter((e) => e.to === project);
 
   it("messages each store project with no checkout here, and files the local checkout's report", () => {
     expect(smoke(VERSION).status).toBe(0);
     // faraway is on another machine; sample-old has a checkout here; sample-ship is this one.
     const { remote, clones } = store("faraway.md", "sample-old.md", "sample-ship.md");
     const before = asksIn(join(root, "old")).length;
-    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
-    expect(r.err).toBe("");
+    const r = hook("notify", VERSION, onHub(remote, clones));
+    expect(unnoticed(r.err)).toBe("");
     expect(r.status).toBe(0);
     expect(r.out).toBe(
       `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
     );
-    const [m, ...more] = queued(remote, "faraway");
+    const [m, ...more] = queued("faraway");
     expect(more).toEqual([]);
     expect(m).toMatchObject({
       to: "faraway",
@@ -318,8 +335,8 @@ describe("notify", () => {
     });
     expect(m.text).toMatch("If this project pins a lower risaVersion");
     expect(m.text).toMatch(`run risa install ${VERSION}, then set risaVersion to ${VERSION}`);
-    expect(queued(remote, "sample-old")).toEqual([]);
-    expect(queued(remote, "sample-ship")).toEqual([]);
+    expect(queued("sample-old")).toEqual([]);
+    expect(queued("sample-ship")).toEqual([]);
     expect(asksIn(join(root, "old"))).toHaveLength(before + 1);
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
@@ -331,15 +348,15 @@ describe("notify", () => {
     writeFileSync(join(bad, "risa.json"), JSON.stringify({ ...config, risaVersion: 7 }));
     machine(repo, join(root, "old"), bad);
     const { remote, clones } = store("faraway.md", "sample-old.md", "sample-bad.md", "sample-ship.md");
-    const r = hook("notify", VERSION, { ...ident, RISA_INBOX_STORE: clones });
+    const r = hook("notify", VERSION, onHub(remote, clones));
     expect(r.status).toBe(0);
     expect(r.out).toBe(
       `notified=sample-old (0.1.0)\nelsewhere=faraway\nstep=pinned below v${VERSION}: sample-old (v0.1.0)\n`,
     );
     expect(r.err).toMatch(`ship notify: ${bad} skipped: `);
     expect(r.err).not.toMatch("may be messaged as well");
-    expect(queued(remote, "sample-bad")).toEqual([]);
-    expect(queued(remote, "faraway")).toHaveLength(1);
+    expect(queued("sample-bad")).toEqual([]);
+    expect(queued("faraway")).toHaveLength(1);
     git("worktree", "remove", "--force", installDir(VERSION, home));
   }, 60_000);
 

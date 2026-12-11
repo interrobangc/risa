@@ -70,7 +70,7 @@
     "sessions -> landing": 5,
     "sessions -> prompts": 2,
     "sessions -> store": 16,
-    "store -> asks": 3,
+    "store -> asks": 2,
     "store -> checks": 3,
     "store -> config": 36,
     "store -> cost": 1,

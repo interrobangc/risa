@@ -1,8 +1,9 @@
 // Sending, listing and waiting (message.mjs): routeFor, pure, over made-up facts; then
-// the CLI on a temp bare repo standing in for the inbox store and a temp machine config
-// with two repos (a sender with `inbox`, a peer without). RISA_MACHINE_NAME,
-// RISA_INBOX_STORE and RISA_MESSAGES_DIR are each test's; nothing reads ~/.risa or the
-// real .loops.
+// the CLI on a temp bare repo standing in for the inbox store, whose marker puts messages
+// on the hub, and a temp machine config whose repos each read that store. The hub is
+// unreachable, so a send is observed as its signed envelope queued in the machine's outbox
+// (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
+// RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +18,10 @@ import { consoleTarget, namelessTest, routeFor } from "./message.mjs";
 import {
   MAX_TEXT,
   backlogMailbox,
+  createMessage,
   listMessages,
   mailboxDir,
-  parseQueue,
   sessionMailbox,
-  storeFileFor,
 } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "./sessions/sessions.mjs";
@@ -31,6 +31,11 @@ import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");
+// Nothing listens on port 1.
+const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
+/** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
+const unnoticed = (/** @type {string} */ stderr) =>
+  stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
 
 describe("routeFor", () => {
   const facts = {
@@ -185,20 +190,24 @@ describe("the CLI", () => {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
+  /** The machine's outbox entries carrying TEXT (the hub is down: every send waits there). */
+  const queuedWith = (/** @type {string} */ text) =>
+    entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
 
   beforeAll(() => {
     root = realpathSync(tempDir("message-test-"));
     remote = join(root, "store.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    // Every project reads the one inbox store, whose marker puts messages on the hub.
     sender = project("sender", { repo: remote });
-    peer = project("plain", null);
+    peer = project("plain", { repo: remote });
     // plain's backlog runs here: its checkout has a backlog session record (ended).
     mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
     writeFileSync(
       join(peer, ".loops", ".sessions", "backlog.json"),
       JSON.stringify({ pid: 1, kind: "backlog", ended: "2026-11-28T09:00:00Z", exit: 0 }),
     );
-    project("idle", null);
+    project("idle", { repo: remote });
     const machineFile = join(root, "machine.json");
     writeFileSync(
       machineFile,
@@ -216,61 +225,54 @@ describe("the CLI", () => {
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_MESSAGES_DIR: join(root, "sender-box"),
       RISA_SESSION: "backlog",
+      RISA_HUB_URL: DEAD_HUB,
+      RISA_MACHINE_KEY: join(root, "mac-a.key"),
     };
+    const store = storeFor(remote, { env });
     // faraway's home is another machine's.
-    storeFor(remote, { env }).write(
+    store.write(
       HOMES_FILE,
       () => JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } }) + "\n",
       "home: faraway on mac-b",
       { log: () => {} },
     );
+    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  // These send --to coordinator: a CLI send to a peer with no --to goes to its backlog
-  // session (message-peer-backlog.test.mjs); the project mailbox is what they exercise.
-  it("a local send lands in the peer's main checkout's mailbox, not the sender's", () => {
+  it("a send to a peer on this machine is one envelope for it in the outbox, its session the --to", () => {
     const r = run(sender, ["message", "plain", "the fixture api moved to v2", "--to", "coordinator"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent m1 to plain --to coordinator (this machine)");
-    const [m] = listMessages(mailboxDir(peer));
-    expect(m).toMatchObject({
-      id: "m1",
-      to: "plain",
-      text: "the fixture api moved to v2",
-      storeId: null,
-      from: { project: "sender", machine: "mac-a", session: "backlog" },
-    });
+    expect(r.stdout).toContain("queued to plain");
+    expect(queuedWith("the fixture api moved to v2")).toMatchObject([
+      {
+        to: "plain",
+        session: "coordinator",
+        from: { project: "sender", machine: "mac-a", session: "backlog" },
+      },
+    ]);
     expect(existsSync(join(root, "sender-box"))).toBe(false);
   });
 
-  it("an away send adds one entry to the project's store file and prints its home", () => {
+  it("a send to a project homed elsewhere is one envelope for it, the line naming its home", () => {
     const r = run(sender, ["message", "faraway", "tell me when the fix ships"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent to faraway through the inbox store (home: mac-b)");
-    const probe = { ...env, RISA_INBOX_STORE: join(root, "probe-clones") };
-    const file = storeFileFor("faraway");
-    const queue = parseQueue(storeFor(remote, { env: probe }).read(file), file);
-    expect(queue).toHaveLength(1);
-    expect(queue[0]).toMatchObject({
-      to: "faraway",
-      text: "tell me when the fix ships",
-      from: { project: "sender", machine: "mac-a" },
-    });
-    const subject = execFileSync("git", ["-C", remote, "log", "-1", "--format=%s", "main"], {
-      encoding: "utf8",
-    }).trim();
-    expect(subject).toBe("message: sender to faraway");
+    expect(r.stdout).toContain("queued to faraway");
+    expect(r.stdout).toContain("(home: mac-b)");
+    expect(queuedWith("tell me when the fix ships")).toMatchObject([
+      { to: "faraway", from: { project: "sender", machine: "mac-a" } },
+    ]);
   });
 
-  it("a peer with a checkout here but no backlog session here goes through the store", () => {
+  it("a peer with a checkout here but no backlog session here gets an envelope, no home yet", () => {
     const r = run(sender, ["message", "idle", "is this read anywhere"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent to idle through the inbox store (home: no home yet)");
-    expect(listMessages(mailboxDir(join(root, "idle")))).toEqual([]);
+    expect(r.stdout).toContain("queued to idle");
+    expect(r.stdout).toContain("(home: no home yet)");
+    expect(queuedWith("is this read anywhere")).toMatchObject([{ to: "idle" }]);
   });
 
   it("refuses an unknown project, naming the known ones but not itself", () => {
@@ -279,10 +281,11 @@ describe("the CLI", () => {
     expect(r.stderr).toContain("no project nobody");
     expect(r.stderr).toContain("plain");
     expect(r.stderr.match(/\(known: ([^)]*)\)/)?.[1].split(", ")).not.toContain("sender");
+    expect(queuedWith("hello")).toEqual([]);
   });
 
-  it("a send to its own project, its backlog here, lands in its own mailbox naming the sending session", () => {
-    const own = project("own", null);
+  it("a send to its own project, its backlog here, is an envelope naming the sending session", () => {
+    const own = project("own", { repo: remote });
     mkdirSync(join(own, ".loops", ".sessions"), { recursive: true });
     writeFileSync(
       join(own, ".loops", ".sessions", "backlog.json"),
@@ -290,32 +293,15 @@ describe("the CLI", () => {
     );
     const machineFile = join(root, "machine-own.json");
     writeFileSync(machineFile, JSON.stringify({ repos: [{ path: own }, { path: peer }] }));
-    const box = join(root, "own-box");
     const r = run(own, ["message", "own", "the triage found two duplicates", "--session", "inbox"], {
       RISA_MACHINE_CONFIG: machineFile,
-      RISA_INBOX_STORE: join(root, "own-clones"),
-      RISA_MESSAGES_DIR: box,
+      RISA_MESSAGES_DIR: join(root, "own-box"),
     });
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("sent m1 to own (this machine)");
-    const [m] = listMessages(box);
-    expect(m).toMatchObject({
-      id: "m1",
-      to: "own",
-      text: "the triage found two duplicates",
-      storeId: null,
-      from: { project: "own", machine: "mac-a", session: "inbox" },
-    });
-    // Without RISA_MESSAGES_DIR, its own mailbox is its main checkout's.
-    const plainBox = run(own, ["message", "own", "a second note"], {
-      RISA_MACHINE_CONFIG: machineFile,
-      RISA_INBOX_STORE: join(root, "own-clones"),
-      RISA_MESSAGES_DIR: "",
-    });
-    expect(plainBox.status).toBe(0);
-    expect(listMessages(mailboxDir(own))).toMatchObject([
-      { text: "a second note", from: { project: "own", session: "backlog" } },
+    expect(r.stdout).toContain("queued to own");
+    expect(queuedWith("the triage found two duplicates")).toMatchObject([
+      { to: "own", from: { project: "own", machine: "mac-a", session: "inbox" } },
     ]);
   });
 
@@ -332,13 +318,20 @@ describe("the CLI", () => {
     expect(r.stderr).toContain("inbox to-repo");
   });
 
-  it("--wait, started before a local send, exits with it and marks it delivered; --done hides it", async () => {
-    // The peer's own mailbox is its main checkout's (no RISA_MESSAGES_DIR).
+  it("--wait, started before a message is filed, exits with it and marks it delivered; --done hides it", async () => {
+    // The peer's own mailbox is its main checkout's (no RISA_MESSAGES_DIR); the pickup files
+    // mail there, as these do.
     const asPeer = {
       RISA_CONFIG: join(peer, "risa.json"),
       RISA_MESSAGES_DIR: "",
       RISA_MESSAGES_POLL_MS: "50",
     };
+    const file = (/** @type {string} */ text) =>
+      createMessage(mailboxDir(peer), {
+        from: { project: "sender", machine: "mac-a", session: "backlog" },
+        to: "plain",
+        text,
+      });
     // The waiter is plain's backlog session, live (this test's process): a wait whose
     // session's record is ended stops (RISA-2744, RISA-2788). The ended record comes back after.
     const record = join(peer, ".loops", ".sessions", "backlog.json");
@@ -346,7 +339,8 @@ describe("the CLI", () => {
     const started = new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString();
     writeFileSync(record, JSON.stringify({ pid: process.pid, kind: "backlog", started }));
     onTestFinished(() => writeFileSync(record, ended));
-    // What earlier tests sent is waiting already: a first --wait takes it at once.
+    // What is waiting already: a first --wait takes it at once.
+    file("the fixture api moved to v2");
     const first = run(peer, ["messages", "--wait"], asPeer);
     expect(first.status).toBe(0);
     expect(first.stdout).toContain("m1  sender@mac-a");
@@ -357,8 +351,7 @@ describe("the CLI", () => {
     const exited = new Promise((res) => waiter.on("exit", res));
     await new Promise((res) => setTimeout(res, 300));
     expect(out).toBe("");
-    const sent = run(sender, ["message", "plain", "answer when you can", "--to", "coordinator"]);
-    expect(sent.stdout.trim()).toBe("sent m2 to plain --to coordinator (this machine)");
+    expect(file("answer when you can").id).toBe("m2");
     const timeout = new Promise((res) => setTimeout(() => res("timed out"), scaledWait(15_000)));
     const code = await Promise.race([exited, timeout]);
     if (code === "timed out") waiter.kill();
@@ -402,19 +395,18 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
   const asPeer = () => ({ RISA_CONFIG: join(peer, "risa.json"), RISA_MESSAGES_DIR: "" });
-  let probes = 0;
-  const storeQueue = (/** @type {string} */ name) => {
-    const file = storeFileFor(name);
-    const probe = { ...env, RISA_INBOX_STORE: join(root, `probe-${probes++}`) };
-    return parseQueue(storeFor(remote, { env: probe }).read(file), file);
-  };
+  /** The texts of the machine's outbox entries to TO (the hub is down: every send waits there). */
+  const queuedTo = (/** @type {string} */ to) =>
+    entries({ dir: outboxDir(env) })
+      .filter((e) => e.to === to)
+      .map((e) => e.text);
 
   beforeAll(() => {
     root = realpathSync(tempDir("message-parts-"));
     remote = join(root, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
     sender = project("sender", { repo: remote });
-    peer = project("plain", null);
+    peer = project("plain", { repo: remote });
     mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
     writeFileSync(
       join(peer, ".loops", ".sessions", "backlog.json"),
@@ -435,22 +427,33 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       RISA_MESSAGES_DIR: join(root, "sender-box"),
       RISA_SESSIONS_DIR: join(root, "sessions"),
       RISA_SESSION: "backlog",
+      RISA_HUB_URL: DEAD_HUB,
+      RISA_MACHINE_KEY: join(root, "mac-a.key"),
     };
-    storeFor(remote, { env }).write(
+    const store = storeFor(remote, { env });
+    store.write(
       HOMES_FILE,
       () => JSON.stringify({ faraway: { machine: "mac-b", since: "2026-11-28T10:00:00Z" } }) + "\n",
       "home: faraway on mac-b",
       { log: () => {} },
     );
+    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("a two-paragraph text shows both paragraphs in the listing and in --wait", () => {
+  it("a two-paragraph text is sent whole and shows both paragraphs in the listing and in --wait", () => {
     const text =
       "part 1 of 2: the fixture api moved to v2.\n\npart 2 of 2: the sample client follows next week.";
     const sent = run(sender, ["message", "plain", text, "--to", "coordinator"]);
-    expect(sent.stderr).toBe("");
+    expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
+    expect(queuedTo("plain")).toEqual([text]);
+    // The pickup files it in plain's mailbox as it came off the hub.
+    createMessage(mailboxDir(peer), {
+      from: { project: "sender", machine: "mac-a", session: "backlog" },
+      to: "plain",
+      text,
+    });
     const listed = run(peer, ["messages"], asPeer());
     expect(listed.status).toBe(0);
     expect(listed.stdout).toContain("part 1 of 2: the fixture api moved to v2.");
@@ -468,35 +471,26 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     expect(waited.stdout).toContain("part 2 of 2: the sample client follows next week.");
   });
 
-  it("two sends back to back on the local route leave both in the recipient's mailbox", () => {
-    const before = listMessages(mailboxDir(peer)).length;
+  it("two sends back to back leave both in the outbox, neither lost", () => {
     expect(run(sender, ["message", "plain", "local part 1 of 2", "--to", "coordinator"]).status).toBe(0);
     expect(run(sender, ["message", "plain", "local part 2 of 2", "--to", "coordinator"]).status).toBe(0);
-    const texts = listMessages(mailboxDir(peer)).map((m) => m.text);
-    expect(texts).toHaveLength(before + 2);
-    expect(texts.slice(-2)).toEqual(["local part 1 of 2", "local part 2 of 2"]);
-  });
-
-  it("two sends back to back on the store route leave both in the recipient's queue", () => {
-    expect(run(sender, ["message", "faraway", "store part 1 of 2"]).status).toBe(0);
-    expect(run(sender, ["message", "faraway", "store part 2 of 2"]).status).toBe(0);
-    expect(storeQueue("faraway").map((m) => m.text)).toEqual(["store part 1 of 2", "store part 2 of 2"]);
+    expect(
+      queuedTo("plain")
+        .filter((t) => t.startsWith("local part"))
+        .sort(),
+    ).toEqual(["local part 1 of 2", "local part 2 of 2"]);
   });
 
   it("a text over MAX_TEXT exits non-zero naming its length and the limit, sending nothing", () => {
     const long = "x".repeat(MAX_TEXT + 1);
-    const before = listMessages(mailboxDir(peer)).length;
-    const local = run(sender, ["message", "plain", long, "--to", "coordinator"]);
-    expect(local.status).not.toBe(0);
-    expect(local.stderr).toContain(String(MAX_TEXT + 1));
-    expect(local.stderr).toContain(String(MAX_TEXT));
-    expect(listMessages(mailboxDir(peer))).toHaveLength(before);
-    const queued = storeQueue("faraway").length;
-    const away = run(sender, ["message", "faraway", long]);
-    expect(away.status).not.toBe(0);
-    expect(away.stderr).toContain(String(MAX_TEXT + 1));
-    expect(away.stderr).toContain(String(MAX_TEXT));
-    expect(storeQueue("faraway")).toHaveLength(queued);
+    for (const to of ["plain", "faraway"]) {
+      const before = queuedTo(to).length;
+      const r = run(sender, ["message", to, long, "--to", "coordinator"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(String(MAX_TEXT + 1));
+      expect(r.stderr).toContain(String(MAX_TEXT));
+      expect(queuedTo(to)).toHaveLength(before);
+    }
   });
 });
 
@@ -544,9 +538,9 @@ describe("message --console to a session (console-direct)", () => {
   /**
    * A project "studio" with `inbox` on a fresh bare store, on mac-a, with records
    * prd-alpha (live, unless PRD is false) and plan-alpha (ended); MARKER in the store
-   * when given.
+   * (messages on the hub, unless given), the hub unreachable.
    */
-  const studio = (/** @type {string | null} */ marker = null, { prd = true } = {}) => {
+  const studio = (marker = markerText(["messages"]), { prd = true } = {}) => {
     const dir = realpathSync(tempDir("message-console-"));
     const remote = join(dir, "store.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -589,25 +583,19 @@ describe("message --console to a session (console-direct)", () => {
       RISA_INBOX_STORE: join(dir, "clones"),
       RISA_MESSAGES_DIR: join(dir, "box"),
       RISA_SESSIONS_DIR: join(dir, "elsewhere-sessions"),
-      // Nothing listens on port 1.
-      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_HUB_URL: DEAD_HUB,
     };
     const store = storeFor(remote, { env });
-    if (marker !== null) store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
+    store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
     const run = (/** @type {string} */ input) =>
       spawnSync(process.execPath, [CLI, "message", "--console", "--main", main], {
         input,
         encoding: "utf8",
         env,
       });
-    let p = 0;
-    const queue = () =>
-      parseQueue(
-        storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(dir, `probe-${p++}`) } }).read(
-          storeFileFor("studio"),
-        ),
-      );
-    return { dir, main, env, store, run, queue };
+    /** The machine's outbox entries: what is queued for the hub. */
+    const outbox = () => entries({ dir: outboxDir(env) });
+    return { dir, main, env, store, run, outbox };
   };
 
   it("files a live session's message once in its own mailbox", () => {
@@ -639,7 +627,7 @@ describe("message --console to a session (console-direct)", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("plan-alpha");
     expect(r.stderr).toContain("not filed");
-    expect(s.queue()).toEqual([]);
+    expect(s.outbox()).toEqual([]);
     const at = new Date().toISOString();
     s.store.write(
       CLAIMS_FILE,
@@ -662,10 +650,10 @@ describe("message --console to a session (console-direct)", () => {
       { log: () => {} },
     );
     const q = s.run(signed("plan-alpha"));
-    expect(q.stderr).toBe("");
+    expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
     expect(q.stdout).toContain("queued console message c-plan-alpha for plan-alpha");
-    expect(s.queue()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
+    expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
   });
 
   it("refuses a slice with no record while its prd is live here, naming the prd", () => {
@@ -673,51 +661,32 @@ describe("message --console to a session (console-direct)", () => {
     const r = s.run(signed("slice-alpha-2"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("prd-alpha");
-    expect(s.queue()).toEqual([]);
+    expect(s.outbox()).toEqual([]);
   });
 
-  it("queues a name with no record here as one store entry carrying session, via and console", () => {
+  it("queues a name with no record here as one outbox envelope carrying session, via and console", () => {
     // No prd-alpha here: the topic runs on another machine.
-    const s = studio(null, { prd: false });
-    const r = s.run(signed("slice-alpha-3"));
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe(
-      "queued console message c-slice-alpha-3 for slice-alpha-3, for whichever machine runs it: sent to studio through the inbox store (home: no home yet)",
-    );
-    const queue = s.queue();
-    expect(queue).toHaveLength(1);
-    expect(queue[0]).toMatchObject({
-      to: "studio",
-      text: "a fictional note for slice-alpha-3",
-      from: { project: "studio", machine: "mac-a", session: "console" },
-      session: "slice-alpha-3",
-      via: "console",
-      console: {
-        id: "c-slice-alpha-3",
-        to: "slice-alpha-3",
-        text: "a fictional note for slice-alpha-3",
-        sig: SIG,
-      },
-    });
-  });
-
-  it("with messages on the hub, puts the same record in the outbox", () => {
-    const s = studio(markerText(["messages"]), { prd: false });
+    const s = studio(undefined, { prd: false });
     const r = s.run(signed("slice-alpha-3"));
     expect(r.stderr).not.toContain("not filed");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued console message c-slice-alpha-3 for slice-alpha-3");
     expect(r.stdout).toContain("outbox");
-    expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
+    expect(s.outbox()).toMatchObject([
       {
         to: "studio",
+        text: "a fictional note for slice-alpha-3",
+        from: { project: "studio", machine: "mac-a", session: "console" },
         session: "slice-alpha-3",
         via: "console",
-        console: { id: "c-slice-alpha-3", sig: SIG },
+        console: {
+          id: "c-slice-alpha-3",
+          to: "slice-alpha-3",
+          text: "a fictional note for slice-alpha-3",
+          sig: SIG,
+        },
       },
     ]);
-    expect(s.queue()).toEqual([]);
   });
 
   it("files backlog in the backlog session's own folder, never the coordinator's mailbox (RISA-2383)", () => {
@@ -751,7 +720,7 @@ describe("message --console to a session (console-direct)", () => {
     const e = ended.run(signed("coordinator"));
     expect(e.status).toBe(0);
     expect(listMessages(join(ended.dir, "box"))).toHaveLength(1);
-    expect(ended.queue()).toEqual([]);
+    expect(ended.outbox()).toEqual([]);
   });
 
   it("refuses a name that isn't a session's, naming the rule", () => {
@@ -834,13 +803,10 @@ describe("message --console to a session (console-direct)", () => {
     const fetches = (/** @type {string[]} */ calls) => calls.filter((c) => / fetch /.test(c)).length;
 
     it("a hub send by the last fetched copy fetches nothing and reads the store in three calls", () => {
-      const s = studio(markerText(["messages"]), { prd: false });
+      const s = studio(undefined, { prd: false });
       const { r, calls, children } = counted(s, "a fictional note through the hub");
       expect(r.status).toBe(0);
-      expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
-        { to: "studio", text: "a fictional note through the hub" },
-      ]);
-      expect(s.queue()).toEqual([]);
+      expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note through the hub" }]);
       // Before: a fetch and ten reads (the homes, the files, the marker, peersOf's again).
       expect(fetches(calls)).toBe(0);
       expect(calls.length).toBeLessThanOrEqual(3);
@@ -850,22 +816,9 @@ describe("message --console to a session (console-direct)", () => {
       expect(calls.length + children.length).toBeLessThanOrEqual(4);
     });
 
-    it("a store send reads its facts with one fetch in seven calls, and a cutover its copy predates still reaches the hub", () => {
+    it("a cutover the last fetched copy predates still reaches the hub", () => {
       const s = studio(markerText(["claims"]), { prd: false });
-      const { r, calls, children } = counted(s, "a fictional note through the store");
-      expect(r.status).toBe(0);
-      expect(s.queue()).toMatchObject([{ to: "studio", text: "a fictional note through the store" }]);
-      // The facts (the last copy's tip, texts and listing; not the hub's, so a fetch and
-      // the three again), then the write's own fetch-edit-push. Before: a fetch and ten
-      // reads ahead of the write.
-      const facts = calls.findIndex((c) => / fetch /.test(c));
-      const write = calls.findIndex((c, i) => i > facts && / fetch /.test(c));
-      expect(facts).toBeGreaterThanOrEqual(0);
-      expect(write).toBeGreaterThan(facts);
-      expect(write).toBeLessThanOrEqual(7);
-      // A store send calls no hub: no node child.
-      expect(children).toEqual([]);
-      // The cutover reaches the store through another clone: this one's copy predates it.
+      // The cutover reaches the store through another clone: the send's copy predates it.
       storeFor(s.store.repo, { env: { ...s.env, RISA_INBOX_STORE: join(s.dir, "cutover") } }).write(
         MARKER_FILE,
         () => markerText(["messages"]),
@@ -874,10 +827,7 @@ describe("message --console to a session (console-direct)", () => {
       );
       const later = counted(s, "a fictional note after the cutover");
       expect(later.r.status).toBe(0);
-      expect(entries({ dir: outboxDir(s.env) })).toMatchObject([
-        { to: "studio", text: "a fictional note after the cutover" },
-      ]);
-      expect(s.queue()).toHaveLength(1);
+      expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note after the cutover" }]);
       expect(later.children).toEqual([expect.stringMatching(/hub-ops\.mjs$/)]);
     });
   });
@@ -894,7 +844,9 @@ describe("message --to (direct-messaging)", () => {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra },
     });
-  const texts = (/** @type {string} */ dir) => listMessages(dir).map((m) => m.text);
+  /** The machine's outbox entries carrying TEXT (the hub is down: every send waits there). */
+  const queuedWith = (/** @type {string} */ text) =>
+    entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
 
   beforeAll(() => {
     root = realpathSync(tempDir("message-to-test-"));
@@ -944,72 +896,64 @@ describe("message --to (direct-messaging)", () => {
       RISA_MESSAGES_DIR: "",
       RISA_SESSION: "coordinator",
       RISA_SESSION_NAME: "coordinator",
+      RISA_HUB_URL: DEAD_HUB,
+      RISA_MACHINE_KEY: join(root, "alpha.key"),
     };
+    const store = storeFor(remote, { env });
     // other's home is beta.
-    storeFor(remote, { env }).write(
+    store.write(
       HOMES_FILE,
       () => JSON.stringify({ other: { machine: "beta", since: "2026-11-28T10:00:00Z" } }) + "\n",
       "home: other on beta",
       { log: () => {} },
     );
+    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("a coordinator's --to backlog lands in the backlog folder, never the project mailbox (RISA-1564)", () => {
+  it("a coordinator's --to backlog is addressed to the backlog session (RISA-1564)", () => {
     const r = run(["message", "sample", "the wave landed", "--to", "backlog"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(listMessages(backlogMailbox(sample))).toMatchObject([
-      { text: "the wave landed", to: "sample-store", session: "backlog" },
-    ]);
-    expect(texts(mailboxDir(sample))).not.toContain("the wave landed");
+    expect(queuedWith("the wave landed")).toMatchObject([{ to: "sample-store", session: "backlog" }]);
   });
 
-  it("--to coordinator lands in the project mailbox, a session name in its own folder", () => {
+  it("--to coordinator and a session name are each the envelope's session", () => {
     expect(run(["message", "sample", "for the coordinator", "--to", "coordinator"]).status).toBe(0);
     expect(run(["message", "sample", "for the prd", "--to", "prd-alpha"]).status).toBe(0);
-    expect(texts(mailboxDir(sample))).toContain("for the coordinator");
-    expect(listMessages(sessionMailbox(sample, "prd-alpha", {}))).toMatchObject([
-      { text: "for the prd", session: "prd-alpha" },
-    ]);
-    expect(texts(backlogMailbox(sample))).not.toContain("for the coordinator");
+    expect(queuedWith("for the coordinator")).toMatchObject([{ session: "coordinator" }]);
+    expect(queuedWith("for the prd")).toMatchObject([{ session: "prd-alpha" }]);
   });
 
-  it("a project named by its config name reaches its store name's mailbox (RISA-1815)", () => {
+  it("a project named by its config name is sent to its store name (RISA-1815)", () => {
     const r = run(["message", "sample", "checkpoints due"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    const m = listMessages(mailboxDir(sample)).find((x) => x.text === "checkpoints due");
-    expect(m).toMatchObject({ to: "sample-store", from: { project: "sample-store" } });
+    expect(queuedWith("checkpoints due")).toMatchObject([
+      { to: "sample-store", from: { project: "sample-store" } },
+    ]);
   });
 
   it("a send to another machine carries the addressed name in session", () => {
     const r = run(["message", "other", "is the fixture ready", "--to", "prd-beta"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    const probe = { ...env, RISA_INBOX_STORE: join(root, "probe-clones") };
-    const file = storeFileFor("other");
-    expect(parseQueue(storeFor(remote, { env: probe }).read(file), file)).toMatchObject([
-      { to: "other", text: "is the fixture ready", session: "prd-beta" },
-    ]);
+    expect(queuedWith("is the fixture ready")).toMatchObject([{ to: "other", session: "prd-beta" }]);
   });
 
   it("orchestrator:<topic> and a bare registry topic reach prd-<topic>; an unknown name is refused (RISA-2662, RISA-2667)", () => {
     for (const to of ["orchestrator:t1", "t1"]) {
       const r = run(["message", "sample", `asked via ${to}`, "--to", to]);
-      expect(r.stderr).toBe("");
+      expect(unnoticed(r.stderr)).toBe("");
       expect(r.status).toBe(0);
     }
-    expect(texts(sessionMailbox(sample, "prd-t1", {}))).toEqual([
-      "asked via orchestrator:t1",
-      "asked via t1",
-    ]);
+    for (const to of ["orchestrator:t1", "t1"])
+      expect(queuedWith(`asked via ${to}`)).toMatchObject([{ session: "prd-t1" }]);
     const r = run(["message", "sample", "for nobody", "--to", "nobody"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("orchestrator:<topic>");
-    expect(r.stdout).not.toContain("sent");
-    expect(texts(sessionMailbox(sample, "nobody", {}))).toEqual([]);
-    expect([...texts(mailboxDir(sample)), ...texts(backlogMailbox(sample))]).not.toContain("for nobody");
+    expect(r.stdout).not.toContain("queued");
+    expect(queuedWith("for nobody")).toEqual([]);
   });
 
   it("a slice live only on another machine (its topic claimed there) is accepted (RISA-2727)", () => {
@@ -1037,9 +981,9 @@ describe("message --to (direct-messaging)", () => {
       { log: () => {} },
     );
     const r = run(["message", "sample", "for the far slice", "--to", "slice-gamma-3"]);
-    expect(r.stderr).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
-    expect(texts(sessionMailbox(sample, "slice-gamma-3", {}))).toEqual(["for the far slice"]);
+    expect(queuedWith("for the far slice")).toMatchObject([{ session: "slice-gamma-3" }]);
   });
 
   it("a headless slice whose session has ended is refused naming its restart, the message kept; a live one is sent (RISA-3016)", () => {
@@ -1063,11 +1007,15 @@ describe("message --to (direct-messaging)", () => {
     expect(ended.status).not.toBe(0);
     expect(ended.stdout).not.toContain("sent");
     expect(ended.stderr).toContain("slice t1 4 --restart");
-    expect(texts(sessionMailbox(sample, "slice-t1-4", {}))).toEqual(["fix the lint"]);
+    // The refusal keeps it in the ended slice's mailbox, read once it restarts; nothing is sent.
+    expect(listMessages(sessionMailbox(sample, "slice-t1-4", {})).map((m) => m.text)).toEqual([
+      "fix the lint",
+    ]);
+    expect(queuedWith("fix the lint")).toEqual([]);
     const live = run(["message", "sample", "fix the format", "--to", "slice-t1-5"]);
-    expect(live.stderr).toBe("");
+    expect(unnoticed(live.stderr)).toBe("");
     expect(live.status).toBe(0);
-    expect(texts(sessionMailbox(sample, "slice-t1-5", {}))).toEqual(["fix the format"]);
+    expect(queuedWith("fix the format")).toMatchObject([{ session: "slice-t1-5" }]);
   });
 
   it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
@@ -1078,7 +1026,7 @@ describe("message --to (direct-messaging)", () => {
       const r = run(["message", "sample", "while claims are broken", "--to", "slice-delta-2"]);
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain("fleet claims can't be read");
-      expect(texts(sessionMailbox(sample, "slice-delta-2", {}))).toEqual([]);
+      expect(queuedWith("while claims are broken")).toEqual([]);
     } finally {
       store.write(CLAIMS_FILE, () => kept ?? "", "fleet: claims back", { log: () => {} });
     }
@@ -1105,9 +1053,7 @@ describe("message --to (direct-messaging)", () => {
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(to);
     }
-    expect([...texts(mailboxDir(sample)), ...texts(backlogMailbox(sample))]).not.toContain(
-      "not for a project",
-    );
+    expect(queuedWith("not for a project")).toEqual([]);
   });
 
   it("the message help names --to and the text limit", () => {

@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Hub mail kept 90 days:** the hub deletes a taken message 90 days after its taking, a dropped one 90 days after its drop and a console one 90 days after its sending (was 7); untaken mail stays of any age. Each client prunes at its own pickup, so the longer keep holds once every project on the hub pins this release. A project does nothing. (RISA-2398)
+- **`risa db cutover messages` removed:** messages travel on the hub only, so `risa db cutover messages` and its `--back` exit 2 as an unknown kind, naming the kinds left (claims, digests, machines, answers); `risa db clear messages` still removes a store's leftover `*.messages.json` files. A project does nothing. (RISA-2397)
+
 ## v0.20.3
 
 ### Changes a project may need to act on
