@@ -1,12 +1,11 @@
 // RISA-3372: finish's session list and ship's headlessPush read a headless session that
 // moved to another pid (Claude Code's daemon resumed it) as live, by sessions.mjs recordLive.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { gatherFinish } from "./finish.ts";
 import { headlessPush } from "./ship.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-11T10:00:00Z");
 const GONE_PID = 4101;
@@ -26,7 +25,7 @@ const daemon = (moved) => () => (moved ? { state: "live", pid: MOVED_PID } : { s
 /** A throwaway main checkout with one session record NAME in its sessions folder. */
 function mainWith(name, kind) {
   const main = testTempDir("record-live");
-  execFileSync("git", ["init", "-q", "-b", "main", main]);
+  expect(runGroup("git", ["init", "-q", "-b", "main", main]).status).toBe(0);
   const sessions = join(main, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });
   writeFileSync(join(sessions, `${name}.json`), JSON.stringify(record(kind)));
