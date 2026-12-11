@@ -167,6 +167,29 @@ if [[ -n $test_file ]]; then
 else
   slice_tests="every unit test and only the integration and component test files you added or edited"
 fi
+# Whether the slice's rerun on Opus is recorded (sessions/slice-redo.ts), in the checkout
+# whose log and branches are the slice's (a side's for a side slice); a failed read says so
+# on stderr and the prompt treats the slice as not rerun.
+rerun_main=${side_main:-$main}
+rr_rc=0
+rerun=$(node "$(dirname "$0")/sessions/slice-redo.ts" model "$rerun_main" "$scope" "$n") || rr_rc=$?
+if ((rr_rc != 0)); then
+  echo "slice $topic-$n: couldn't read whether its rerun is recorded (sessions/slice-redo.ts model exited $rr_rc): the prompt treats it as not rerun; check $topic's rerun log before starting" >&2
+  rerun=""
+fi
+planned_model=$(node "$fields_cli" "$n" --get model <<<"$plan_text" 2>/dev/null)
+# The Sonnet attempt's tag and base: the first parent of the oldest first-parent merge on the
+# topic branch that brought the attempt in (its second parent on the tag's own first-parent
+# line, so never an earlier slice's merge or a sync), else where the two branches meet.
+# No tag (the slice had no branch to keep): no attempt to review.
+attempt_tag="" attempt_base=""
+if [[ -n $rerun ]] && git -C "$rerun_main" rev-parse --verify --quiet "refs/tags/sonnet-attempt/$scope/$n" >/dev/null; then
+  attempt_tag=sonnet-attempt/$scope/$n
+  attempt_base=$(awk 'NR == FNR { own[$1] = 1; next } $3 in own { base = $2 } END { print base }' \
+    <(git -C "$rerun_main" rev-list --first-parent "$attempt_tag") \
+    <(git -C "$rerun_main" log --first-parent --merges --format='%H %P' "$prd_branch"))
+  [[ -n $attempt_base ]] || attempt_base=$(git -C "$rerun_main" merge-base "$prd_branch" "$attempt_tag" || true)
+fi
 # A code-blocker rerun's brief (sessions/slice-redo.ts redoBriefPath, RISA-3100): the
 # first thing the agent reads, while one is recorded for the slice; a headless fresh
 # start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
@@ -174,11 +197,11 @@ redo_brief_line=""
 if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
   # Empty output means no brief; a failed read says so on stderr, never passing as none.
   rb_rc=0
-  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$main" "$topic" "$n") || rb_rc=$?
+  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$rerun_main" "$scope" "$n") || rb_rc=$?
   ((rb_rc == 0)) ||
     echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rb_rc): the prompt names none; check $topic's rerun log before starting" >&2
   [[ -z $redo_brief ]] ||
-    redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus after a code review's blockers, and that file names them. Build the slice so each is fixed."
+    redo_brief_line=$'\n'"- **Read $redo_brief first, before anything else:** this slice reruns on opus, and that file says why (a code review's blockers, or the reason it stepped up). Build the slice so each is answered."
 fi
 [[ -z $side_line ]] || section side
 [[ -z $redo_brief_line ]] || section redo-brief
@@ -225,16 +248,36 @@ $(report_rule)
 - **A message of just 'bye'**: first the checks $(role_doc loop) names under _Bye_, then run \`$prd_cmd bye\` (a slice only reports; it ends no session). Clean: send your hand-off. Otherwise send your orchestrator the open things it lists and wait for its word on each.
 - **A fix request is these steps and nothing else:** \`$prd_cmd stack up\` if your slice uses a stack; \`git merge --no-ff -m "chore($topic): merge $prd_branch for a fix" $prd_branch\` (the one merge you make); a new commit with the fix; \`$prd_cmd job run --label "slice check" --timeout 170 -- $prd_cmd check --quick "slice fix"\` on your own tests, in the foreground as above; a new hand-off line. Your orchestrator merges it again.
 EOF
+if [[ -n $attempt_tag ]]; then
+  section rerun
+  cat <<EOF
+
+**This is an Opus rerun of a Sonnet attempt.** The attempt's commits are \`git log --oneline $attempt_base..$attempt_tag\` (diff: \`git diff $attempt_base $attempt_tag\`), on this branch and, after a code review, merged into \`$prd_branch\`. Review each against the acceptance criteria and keep, fix or undo it; the brief, if any, says why it was rerun. Don't hand off on the attempt's work as it stands without that review.
+EOF
+elif [[ $planned_model == sonnet && -z $rerun ]]; then
+  section step-up
+  cat <<EOF
+
+**Stepping up:** if an edit the plan doesn't spell out, a no-go area ($(role_doc slice-rules)) the slice turns out to touch, or a check failure you can't explain stops you, commit what you have, run \`$prd_cmd step-up "<why>"\` and end with the two lines it prints as your hand-off.
+EOF
+fi
 if [[ -n $continuing ]]; then
+  # On a rerun, the rerun section stands in for the lines that trust the committed work.
+  if [[ -n $attempt_tag ]]; then
+    did_line="- Read what isn't committed: \`git status\` and \`git diff\`. Uncommitted changes are its work too: keep them unless they're broken."
+    trust_lines=""
+  else
+    did_line="- Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken."
+    trust_lines=$'\n'"- Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work."
+    trust_lines+=$'\n'"- If everything is committed and \`$prd_cmd check\` (or \`--quick\`) passes, don't rebuild: run whatever the slice's checks still need, and write the hand-off from the branch (its commits are the record)."
+  fi
   section continue
   cat <<EOF
 
 **You're continuing slice $n, not starting it.** An earlier agent worked in this worktree and was interrupted (a restart, a crash or a usage limit), and its hand-off was lost, or it ended after its hand-off and was restarted for a message. Before writing any code:
 - **Mailbox first:** run \`$prd_cmd messages\` (your undone messages). An undone fix request there (a CI failure, a review blocker sent after the hand-off) is the work: run the fix request steps above before anything else, then mark it done (\`$prd_cmd messages --done <id>\`). The bullets below are for a slice with no such message.
 - **Jobs first:** run \`$prd_cmd job list --mine\` before running any check again. Re-attach to a \`running\` one (a check the earlier agent started) with \`$prd_cmd job wait <id> --timeout 170\` in the foreground (a Bash timeout of 200000 ms; again on each 75); read an ended one's result with \`$prd_cmd job show <id>\`.
-- Read what it did: \`$log_cmd --oneline $prd_branch..HEAD\`, \`git status\`, \`git diff $prd_branch...HEAD\` (what's committed) and \`git diff\` (what isn't). Uncommitted changes are its work too: keep them unless they're broken.
-- Check that against the slice's acceptance criteria and finish what's missing from there. Don't start over, and don't redo committed work.
-- If everything is committed and \`$prd_cmd check\` (or \`--quick\`) passes, don't rebuild: run whatever the slice's checks still need, and write the hand-off from the branch (its commits are the record).
+$did_line$trust_lines
 EOF
 fi
 if [[ -n $brief ]]; then
