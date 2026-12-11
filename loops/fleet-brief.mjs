@@ -36,7 +36,7 @@ import { drainDecision, drainSettings, planOf, probeAllowed } from "./dispatch/d
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "./host.mjs";
-import { readUsage, staleMsOf } from "./usage.mjs";
+import { readUsage, staleMsOf } from "./cost/usage.mjs";
 
 /** The stored brief's file. */
 export const BRIEF_FILE = "fleet-brief.json";

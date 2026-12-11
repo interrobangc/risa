@@ -28,7 +28,7 @@ import {
 } from "../landing/pin-bump.ts";
 import { createRequest, readRequests } from "../sessions/session-requests.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
-import { clearStalled, readReadings } from "../usage.mjs";
+import { clearStalled, readReadings } from "../cost/usage.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { HERE, launchBin } from "./base.ts";
 import { alive, projectName, readState, updateState } from "./state.ts";

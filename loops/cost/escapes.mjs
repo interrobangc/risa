@@ -33,7 +33,7 @@
 //     then the totals, a by-kind line, then how many common files were set aside (naming up to five).
 import { execFileSync } from "node:child_process";
 
-import { backlogIds, loadConfig } from "./config.mjs";
+import { backlogIds, loadConfig } from "../config.mjs";
 
 const DAY = 86_400_000;
 /** An ISO time or a YYYY-MM-DD day → its UTC day. @param {string} t */
@@ -186,8 +186,8 @@ export function bugsOf(items, ids = backlogIds()) {
  * @returns {Promise<Bug[]>}
  */
 export async function readBugs(main, config = loadConfig().config) {
-  const fmt = await import("../backlog/format.mjs");
-  const { archiveText, backlogText } = await import("../backlog/backlog-home.mjs");
+  const fmt = await import("../../backlog/format.mjs");
+  const { archiveText, backlogText } = await import("../../backlog/backlog-home.mjs");
   const items = [backlogText(config, main), archiveText(config, main)].flatMap((t) =>
     t === null ? [] : fmt.parse(t, { lenient: true }).items,
   );

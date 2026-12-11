@@ -58,7 +58,7 @@ import {
   readState,
   staleCode,
 } from "../dispatch.mjs";
-import { branchKind, readData, usualTime } from "../metrics.mjs";
+import { branchKind, readData, usualTime } from "../cost/metrics.mjs";
 import { pendingPart } from "../sessions/session-requests.ts";
 import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { linkPart } from "../landing/link-check.mjs";

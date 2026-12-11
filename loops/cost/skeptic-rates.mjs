@@ -4,7 +4,7 @@
 // Pure over the records; readSkepticRates reads a record folder.
 import { existsSync } from "node:fs";
 
-import { listRecords } from "./skeptics.mjs";
+import { listRecords } from "../skeptics.mjs";
 
 /** The day skeptic-placement landed: earlier records came from the older reviews. */
 export const RATES_SINCE = "2026-12-06";

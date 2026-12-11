@@ -129,12 +129,12 @@ const anchors = topical("anchors", (topic, rest, h, env, start) => {
   return startNode(start, "checks/anchors.ts", [topic, "--base", trunk, "--plans", plans, ...rest], env);
 });
 
-/** metrics: metrics.mjs with the main checkout, its three logs and the skeptic record folder. */
+/** metrics: cost/metrics.mjs with the main checkout, its three logs and the skeptic record folder. */
 const metrics: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   return startNode(
     start,
-    "metrics.mjs",
+    "cost/metrics.mjs",
     [
       "--main",
       h.main,

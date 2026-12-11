@@ -841,7 +841,7 @@ async function main() {
     await unpinLanes(r.account.name, /** @type {string} */ (r.state.at), machine);
     return;
   }
-  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./usage.mjs");
+  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./cost/usage.mjs");
   const now = Date.now();
   const dir = usageDirOf();
   if (verb === "swap") {

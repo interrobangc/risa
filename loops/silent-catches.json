@@ -62,7 +62,9 @@
   "loops/config/setup.ts": 2,
   "loops/cost/cost-standing.ts": 12,
   "loops/cost/cost.ts": 10,
+  "loops/cost/escapes.mjs": 1,
   "loops/cost/token-price.ts": 1,
+  "loops/cost/usage.mjs": 3,
   "loops/dispatch/drain-core.mjs": 2,
   "loops/dispatch/job-agent.mjs": 10,
   "loops/dispatch/job-tick.mjs": 8,
@@ -75,7 +77,6 @@
   "loops/doc.mjs": 1,
   "loops/docs-budget.mjs": 2,
   "loops/envelope.mjs": 2,
-  "loops/escapes.mjs": 1,
   "loops/flavor.mjs": 1,
   "loops/fleet-asks.mjs": 1,
   "loops/fleet-digest.mjs": 1,
@@ -171,6 +172,5 @@
   "loops/time-gate.mjs": 1,
   "loops/tooling-run.mjs": 2,
   "loops/types-link.mjs": 4,
-  "loops/usage.mjs": 3,
   "release/ship.ts": 3
 }
