@@ -1,17 +1,16 @@
 // `risa upgrade` (RISA-1676, RISA-1675): upgrade() over a temp project repo with a bare origin.
 // git and the hook really run in it; `risa install`, `risa land` and `risa message` are
 // injected fakes that record their calls, and so is the pin. Project and peers are fictional.
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { BUSY_EXIT } from "./install.mjs";
 import { upgrade, upgradeSteps } from "./upgrade.ts";
 
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...args) => {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = runGroup("git", args, { cwd, encoding: "utf8" });
   return { ok: r.status === 0, out: `${r.stdout}${r.stderr}`.trim() };
 };
 
@@ -23,8 +22,8 @@ const project = (edit = () => {}) => {
   const root = realpathSync(testTempDir("upgrade-"));
   const main = join(root, "bakery");
   const origin = join(root, "origin.git");
-  spawnSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
-  spawnSync("git", ["init", "-q", "-b", "dev", main]);
+  runGroup("git", ["init", "-q", "--bare", "-b", "dev", origin]);
+  runGroup("git", ["init", "-q", "-b", "dev", main]);
   for (const [k, v] of [
     ["user.email", "t@example.com"],
     ["user.name", "T"],
@@ -78,7 +77,7 @@ const attempt = (p, opts = {}) => {
         if (args[0] === "message" && opts.message === false) return { ok: false, code: 1, out: "no route" };
         return { ok: true, code: 0, out: "" };
       }
-      const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8" });
+      const r = runGroup(cmd, args, { cwd, env, encoding: "utf8" });
       return { ok: r.status === 0, code: r.status, out: `${r.stdout}${r.stderr}` };
     },
   });
@@ -130,7 +129,7 @@ describe("upgrade", () => {
   it("refuses a trunk behind origin with exit 2 and no worktree", () => {
     const p = project();
     const other = join(p.root, "other");
-    spawnSync("git", ["clone", "-q", p.origin, other]);
+    runGroup("git", ["clone", "-q", p.origin, other]);
     git(other, "config", "user.email", "t@example.com");
     git(other, "config", "user.name", "T");
     git(other, "config", "core.hooksPath", "/dev/null");
