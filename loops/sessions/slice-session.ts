@@ -265,7 +265,7 @@ function planModel(worktree: string, topic: string, n: string) {
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
 function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
-  const r = spawnSync("node", [join(HERE, "..", "slice-fields.mjs"), n, plan, "--get", "model"], {
+  const r = spawnSync("node", [join(HERE, "..", "prompts", "slice-fields.mjs"), n, plan, "--get", "model"], {
     encoding: "utf8",
   });
   if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);

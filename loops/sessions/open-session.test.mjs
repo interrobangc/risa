@@ -26,7 +26,7 @@ import {
   projectFolder,
   runThrough,
 } from "./open-session.ts";
-import { namesOf } from "../flavor.mjs";
+import { namesOf } from "../prompts/flavor.mjs";
 import { requestLine } from "./session-requests.ts";
 import "../test-support/config-fixture.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";

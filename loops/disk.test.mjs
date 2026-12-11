@@ -96,7 +96,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
-      "loops/slice-fields.mjs",
+      "loops/prompts/slice-fields.mjs",
       "loops/config.mjs",
       "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",

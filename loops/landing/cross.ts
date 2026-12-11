@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A topic's sides: the configured projects (subprojects) whose code its slices
 // change. A slice names one with an optional `Repo: <project name>` field
-// (slice-fields.mjs); left out, the slice is the topic's own repo's (its home).
+// (loops/prompts/slice-fields.mjs); left out, the slice is the topic's own repo's (its home).
 // This module is the only code that reads `Repo` fields, finds a subproject on
 // this machine, names a side or reads a marker; the shell scripts (commands/new.sh,
 // prompts/slice.sh, land.sh, commands/rm.sh) and cross-gate.ts call its CLI.
@@ -45,7 +45,7 @@ import {
   workOffLine,
   workSwitch,
 } from "../machine.mjs";
-import { sliceFields, sliceSections } from "../slice-fields.mjs";
+import { sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
 
 /** The folder of a repo's worktrees, and the markers' folder in it. */
 const LOOPS = ".loops";

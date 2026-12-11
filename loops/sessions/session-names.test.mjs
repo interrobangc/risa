@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.mjs";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
-import { label, personaFor, poolOf, shortLabel } from "../flavor.mjs";
+import { label, personaFor, poolOf, shortLabel } from "../prompts/flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";

@@ -15,7 +15,7 @@ import {
   pickCaptain,
   wornBy,
 } from "./captain.mjs";
-import { namesOf, personaFor } from "../flavor.mjs";
+import { namesOf, personaFor } from "../prompts/flavor.mjs";
 import { startName } from "./session-names.mjs";
 import { processOf, readRecord, writeRecord } from "./sessions.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

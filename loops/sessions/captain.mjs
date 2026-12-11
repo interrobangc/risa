@@ -34,7 +34,7 @@ import {
   personaFor,
   poolOf,
   sessionPersona,
-} from "../flavor.mjs";
+} from "../prompts/flavor.mjs";
 import { loadMachineConfig } from "../machine.mjs";
 import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 
@@ -150,7 +150,7 @@ const ownSessions = () =>
  * @param {{ sessions?: string | null, machine?: import("../machine.mjs").Machine | null,
  *   live?: (record: import("./sessions.mjs").SessionRecord) => boolean }} [facts]
  *   SESSIONS, this session's records' folder (default: RISA_SESSIONS_DIR, else RISA_MAIN's)
- * @returns {import("../flavor.mjs").Persona | null}
+ * @returns {import("../prompts/flavor.mjs").Persona | null}
  */
 export function machinePersona(role, name, flavor = machineFlavor(), facts = {}) {
   if (role === "backlog") return sessionPersona(role, name, flavor);
@@ -190,7 +190,7 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
  * no keeping; the backlog's admiral lives in its remote). session.sh writes it into
  * a starting session's first record (session-names.mjs start, RISA-1064), so the
  * other sessions' draws (machineHeld) read the stepped one from the start.
- * @param {string} role @param {string} name @param {import("../flavor.mjs").Persona | null | undefined} p
+ * @param {string} role @param {string} name @param {import("../prompts/flavor.mjs").Persona | null | undefined} p
  * @returns {string | undefined}
  */
 export function keptPersona(role, name, p, flavor = machineFlavor()) {

@@ -9,8 +9,8 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { flavorLine, personaFor } from "./flavor.mjs";
-import { makeRepo } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
+import { makeRepo } from "../sample-project/repo.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("flavor-prompts-"));
 afterAll(() => removeTemp(root));

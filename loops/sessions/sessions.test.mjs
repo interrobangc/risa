@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config.mjs";
-import { namesOf } from "../flavor.mjs";
+import { namesOf } from "../prompts/flavor.mjs";
 import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,

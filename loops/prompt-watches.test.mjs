@@ -7,7 +7,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { messagesNote, sessionNote } from "./sessions/context.mjs";
-import { flavorLine } from "./flavor.mjs";
+import { flavorLine } from "./prompts/flavor.mjs";
 import { writeRecord } from "./dispatch/job.mjs";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";

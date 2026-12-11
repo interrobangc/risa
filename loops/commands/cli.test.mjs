@@ -206,7 +206,7 @@ describe("the front door's pass starts", () => {
       const r = run(f, [word, "x"], { env: { STUB_LOG: log } });
       expect(r.status, r.err).toBe(0);
       expect(logOf(log)).toContain(
-        `ran ${word === "doc" ? "loops/doc.mjs" : "loops/commands/stack.sh"} ${r.pid}`,
+        `ran ${word === "doc" ? "loops/prompts/doc.mjs" : "loops/commands/stack.sh"} ${r.pid}`,
       );
     }
   });
@@ -237,7 +237,7 @@ describe("the front door's pass starts", () => {
     writeFileSync(join(sub, ".nvmrc"), "23\n");
     const doc = run(f, ["doc", "x"], { cwd: sub, env: { STUB_LOG: log } });
     expect(doc.status, doc.err).toBe(0);
-    expect(logOf(log)).toContain(`nvm-node ${f.repo}/loops/doc.mjs x`);
+    expect(logOf(log)).toContain(`nvm-node ${f.repo}/loops/prompts/doc.mjs x`);
   });
 });
 
@@ -293,7 +293,7 @@ describe("the front door's steps before a start", () => {
     }
     const doc = run(f, ["doc", "--help"]);
     expect(doc.status, doc.err).toBe(0);
-    expect(doc.out).toMatch(/^file loops\/doc\.mjs\narg --help\n/);
+    expect(doc.out).toMatch(/^file loops\/prompts\/doc\.mjs\narg --help\n/);
   });
 
   it("a shell whose folder is gone: a command not marked gone refuses, one marked gone runs", () => {
@@ -344,14 +344,14 @@ describe("the front door's steps before a start", () => {
 
   it("a start that can't happen: one line and the shell's code, never Node's abort", () => {
     const f = fixture();
-    rmSync(join(f.repo, "loops/doc.mjs"));
+    rmSync(join(f.repo, "loops/prompts/doc.mjs"));
     chmodSync(join(f.repo, "loops/commands/stack.sh"), 0o644);
     const doc = run(f, ["doc", "x"]);
     expect(doc).toMatchObject({
       status: 127,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/doc.mjs: No such file or directory\n`,
+      err: `risa: ${f.repo}/loops/prompts/doc.mjs: No such file or directory\n`,
     });
     const stack = run(f, ["stack", "x"]);
     expect(stack).toMatchObject({

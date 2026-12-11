@@ -103,7 +103,7 @@ flavor_end() {
     watches_line "$watch_session" || true
   fi
   if ((rc == 0)) && [[ -n $flavor_role && -n $flavor_name ]]; then
-    line=$(node "$(dirname "$0")/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
+    line=$(node "$(dirname "$0")/prompts/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
     [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
   exit "$rc"

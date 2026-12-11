@@ -111,7 +111,7 @@
     {
       "name": "prompts",
       "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
-      "modules": ["loops/doc.mjs", "loops/flavor.mjs", "loops/prompt.sh", "loops/slice-fields.mjs"]
+      "modules": ["loops/prompt.sh"]
     },
     {
       "name": "sessions",

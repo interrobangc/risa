@@ -1,7 +1,7 @@
 // The slice fields parser, through its exports and its command line.
 import { execFileSync, spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { runGroup } from "./test-support/test-temp.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import {
   formatFields,
   lineAnchors,

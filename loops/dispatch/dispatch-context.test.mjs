@@ -14,7 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAsk, getAsk, listAsks } from "../asks.mjs";
-import { namesOf } from "../flavor.mjs";
+import { namesOf } from "../prompts/flavor.mjs";
 import {
   CONTEXT_OPTIONS,
   CONTEXT_SESSION,
