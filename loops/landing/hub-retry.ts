@@ -11,7 +11,6 @@
 //     fails to connect and the BUDGET (120 s) since the first try isn't spent. FN may
 //     answer a promise: its rejection retries the same way.
 //   withRetry(call, opts) → CALL, each call through retryConnect.
-import { HubDown } from "../store/hub-db.mjs";
 
 /** The waits between tries, in seconds. */
 export const RETRY_DELAYS = [5, 10, 20, 40];
@@ -21,9 +20,10 @@ export const RETRY_BUDGET_MS = 120_000;
 const CONNECT =
   /CONNECT_TIMEOUT|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|took over \d+ s/;
 
-/** Whether E is a failure to reach the hub (never a query error or an old schema). */
+/** Whether E is a failure to reach the hub (never a query error or an old schema); by its
+ * name, as store/hub.mjs rethrows a child's HubDown. */
 export const connectFailure = (e: unknown) =>
-  (e instanceof HubDown || (e as any)?.name === "HubDown") && CONNECT.test(String((e as any)?.message ?? ""));
+  (e as any)?.name === "HubDown" && CONNECT.test(String((e as any)?.message ?? ""));
 
 /** Waits MS, blocking: the callers are one-shot commands. */
 export const sleepSync = (ms: number) => {
