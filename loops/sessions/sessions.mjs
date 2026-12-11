@@ -433,15 +433,17 @@ export const choiceOf = (/** @type {string | undefined} */ dir) =>
  * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
  * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default one call
  * per config folder serves every record read within ROWS_TTL_MS (a status pass reads many).
+ * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
+ * (RISA-3341).
  * @param {Record<string, any> | null | undefined} record
- * @param {{ rows?: (env: NodeJS.ProcessEnv) => unknown }} [deps]
+ * @param {{ rows?: (env: NodeJS.ProcessEnv, since?: number) => unknown, since?: number }} [deps]
  * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
  */
-export function daemonPid(record, { rows = agentsCached } = {}) {
+export function daemonPid(record, { rows = agentsCached, since } = {}) {
   if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
   let list;
   try {
-    list = rows(claudeEnv(process.env, choiceOf(record.configDir)));
+    list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since);
   } catch (e) {
     return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
   }
@@ -456,11 +458,11 @@ const ROWS_TTL_MS = 2000;
 /** @type {Map<string, { at: number, rows?: unknown, error?: unknown }>} */
 const rowsRead = new Map();
 
-/** agentsStrict, its result (rows or failure) kept ROWS_TTL_MS per config folder. */
-function agentsCached(/** @type {NodeJS.ProcessEnv} */ env) {
+/** agentsStrict, its result (rows or failure) kept ROWS_TTL_MS per config folder; a read made before SINCE is not used. */
+function agentsCached(/** @type {NodeJS.ProcessEnv} */ env, /** @type {number | undefined} */ since) {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
   let hit = rowsRead.get(key);
-  if (!hit || Date.now() - hit.at > ROWS_TTL_MS) {
+  if (!hit || Date.now() - hit.at > ROWS_TTL_MS || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now() };
     try {
       hit.rows = agentsStrict(env);
@@ -502,12 +504,15 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
  * is live while its pid runs. A headless record (headless.mjs isHeadless) whose pid is gone
  * asks Claude Code's daemon (headless.mjs daemonPid): a daemon restart resumes its sessions
  * under new pids, so a running pid in the daemon's row keeps it live, returned with that
- * pid's start (a caller may read it again with that pid). No row: dead. A ps or daemon call
- * that fails is `unknown` with its cause, never dead. An ended record is never probed.
- * PROBE and DAEMON stand in for ps and the daemon (tests).
+ * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
+ * read: the daemon's rows are kept a moment (daemonPid), and a session it moved twice within
+ * that time has a kept row naming a pid already gone, so a kept read without a running pid is
+ * read once more past the keep (RISA-3341). A ps or daemon call that fails is `unknown` with
+ * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
+ * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
  * @param {SessionRecord | null | undefined} record
  * @param {{ now?: number, startless?: boolean, probe?: (pid: number, now: number) => ProcessState,
- *   daemon?: (record: any) => { state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string } }} [opts]
+ *   daemon?: (record: any, opts?: { since?: number }) => { state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string } }} [opts]
  * @returns {LiveState}
  */
 export function liveState(
@@ -520,14 +525,18 @@ export function liveState(
   if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
     return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
   if (!isHeadless(record)) return { state: "dead" };
-  const d = (daemon ?? daemonPid)(record);
-  if (d.state === "unknown") return d;
-  if (d.state === "gone") return { state: "dead" };
-  const q = probe(d.pid, now);
-  if (q.state === "unknown") return q;
-  return q.state === "running"
-    ? { state: "live", pid: d.pid, startedMs: q.proc.startedMs }
-    : { state: "dead" };
+  const ask = daemon ?? daemonPid;
+  // A read this call makes itself is fresh, so the second one reads again only past a kept read.
+  const since = Date.now();
+  for (const d of [() => ask(record), () => ask(record, { since })]) {
+    const row = d();
+    if (row.state === "unknown") return row;
+    if (row.state === "gone") continue;
+    const q = probe(row.pid, now);
+    if (q.state === "unknown") return q;
+    if (q.state === "running") return { state: "live", pid: row.pid, startedMs: q.proc.startedMs };
+  }
+  return { state: "dead" };
 }
 
 /**
@@ -925,7 +934,7 @@ if (isMain(import.meta.url)) {
     const dir = defaultDir();
     const liveRecord = (/** @type {string} */ name) => {
       const r = readRecord(dir, name);
-      return r && isLive(r, processOf(r.pid ?? 0)) ? r : null;
+      return r && recordLive(r) ? r : null;
     };
     const ancestor = (/** @type {number} */ from) => ancestorClaude(from, processTable(), claudeName());
     switch (cmd) {
@@ -955,7 +964,7 @@ if (isMain(import.meta.url)) {
         const rows = readRecords(dir).map(({ name, record }) => ({
           name,
           ...record,
-          live: isLive(record, processOf(record.pid ?? 0)),
+          live: recordLive(record),
         }));
         if (args.includes("--json")) console.log(JSON.stringify(rows));
         else

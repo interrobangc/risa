@@ -2,10 +2,11 @@
 // long gone while the daemon runs it under a new one. The shared reader (sessions.mjs
 // recordLive), which status and `message --to` use, asks the daemon's row before reading it dead.
 import { chmodSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.mjs";
-import { processOf, recordLive, writeRecord } from "./sessions.mjs";
+import { daemonPid, liveState, processOf, recordLive, writeRecord } from "./sessions.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */
@@ -49,5 +50,73 @@ describe("a headless record whose pid the daemon replaced", () => {
     const record = { pid: gonePid(), started: iso(Date.now()), headless: "true", bgId: "abcd1234" };
     const daemon = () => /** @type {const} */ ({ state: "unknown", cause: "claude agents failed" });
     expect(recordLive(record, { daemon })).toBe(true);
+  });
+
+  // RISA-3341: the daemon's rows are kept 2 s, so a session it moved twice within that time has
+  // a kept row naming a pid already gone; only a fresh read without a running pid is dead.
+  describe("a kept daemon row naming a gone pid", () => {
+    /**
+     * A fake `claude agents --json` answering each call in turn from REPLIES (a pid for row
+     * abcd1234, or "fail"); the last repeats. Its own config folder, so no kept read is shared.
+     * @param {(number | "fail")[]} replies
+     */
+    const daemonOf = (replies) => {
+      const dir = testTempDir("headless-kept-");
+      const claude = join(dir, "claude");
+      const out = replies.map((r) =>
+        r === "fail"
+          ? "echo 'daemon down' >&2; exit 1"
+          : `echo '${JSON.stringify([{ id: "abcd1234", sessionId: "s-1", kind: "background", pid: r }])}'`,
+      );
+      const cases = out.map((o, i) => `  ${i + 1}) ${o} ;;`).join("\n");
+      writeFileSync(
+        claude,
+        `#!/bin/sh\nn=$(( $(cat "${dir}/n" 2>/dev/null || echo 0) + 1 ))\necho $n > "${dir}/n"\n` +
+          `case $n in\n${cases}\n  *) ${out[out.length - 1]} ;;\nesac\n`,
+      );
+      chmodSync(claude, 0o755);
+      vi.stubEnv("RISA_CLAUDE_BIN", claude);
+      vi.stubEnv("CLAUDE_CONFIG_DIR", join(dir, "config"));
+      const started = iso(/** @type {{ startedMs: number }} */ (processOf(process.pid)).startedMs);
+      const record = {
+        pid: gonePid(),
+        started,
+        kind: "slice",
+        headless: "true",
+        configDir: join(dir, "config"),
+        bgId: "abcd1234",
+        sessionId: "s-1",
+      };
+      // The first read, kept: the daemon's row as it was a moment ago.
+      daemonPid(record);
+      return { dir, record };
+    };
+
+    it("reads live when a fresh read names a running pid, dead when it names none", () => {
+      const gone = gonePid();
+      expect(liveState(daemonOf([gone, process.pid]).record)).toMatchObject({
+        state: "live",
+        pid: process.pid,
+      });
+      expect(liveState(daemonOf([gone, gone]).record)).toEqual({ state: "dead" });
+    });
+
+    it("reads a failed fresh read as unknown", () => {
+      expect(liveState(daemonOf([gonePid(), "fail"]).record).state).toBe("unknown");
+    });
+
+    it("shows the moved session live in `sessions.mjs list`", () => {
+      const { dir, record } = daemonOf([process.pid]);
+      const sessions = join(dir, ".loops", ".sessions");
+      writeRecord(sessions, "slice-demo-1", record);
+      const cli = join(dirname(fileURLToPath(import.meta.url)), "sessions.mjs");
+      const r = runGroup(process.execPath, [cli, "list", "--json"], {
+        limit: 30,
+        encoding: "utf8",
+        env: { ...process.env, RISA_SESSIONS_DIR: sessions },
+      });
+      expect(r.status).toBe(0);
+      expect(JSON.parse(String(r.stdout))).toMatchObject([{ name: "slice-demo-1", live: true }]);
+    });
   });
 });

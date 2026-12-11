@@ -107,7 +107,7 @@ import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
-import { isLive, pendingPid, processOf, readRecord } from "./sessions.mjs";
+import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 import type { Machine } from "../machine.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config.mjs";
@@ -432,7 +432,7 @@ export function chooseMainCommand({
 
 /** Refuses a session that is still running: a second one would fight it for its name and checkout. */
 function refuseLive(name: string, r: SessionRecord | null) {
-  if (r && isLive(r, processOf(r.pid ?? 0))) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
+  if (r && recordLive(r)) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
 }
 
 /**
@@ -568,7 +568,7 @@ function headlessFacts(
   sessions: string,
   projects: string | undefined,
 ): HeadlessFacts {
-  const live = isLive(record, processOf(record.pid ?? 0));
+  const live = recordLive(record);
   const env = claudeEnvOf(kind, main);
   const attachLine = live
     ? execFileSync(

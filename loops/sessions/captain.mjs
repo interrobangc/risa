@@ -36,7 +36,7 @@ import {
   sessionPersona,
 } from "../flavor.mjs";
 import { loadMachineConfig } from "../machine.mjs";
-import { defaultDir, isLive, processOf, readRecord, readRecords, writeRecord } from "./sessions.mjs";
+import { defaultDir, readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The pool before the flavor packs, in no order that matters. */
 export const CAPTAINS = Object.freeze([
@@ -86,10 +86,6 @@ const real = (p) => {
     return resolve(p);
   }
 };
-
-/** Whether RECORD's session is running (sessions.mjs's isLive on its pid's process). */
-const recordLive = (/** @type {import("./sessions.mjs").SessionRecord} */ record) =>
-  !!record?.pid && !record.ended && isLive(record, processOf(record.pid));
 
 /**
  * The name the session NAME, whose record is RECORD, wears: its kept `persona`, the
