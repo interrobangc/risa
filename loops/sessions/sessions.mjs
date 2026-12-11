@@ -23,6 +23,10 @@
 //     record ended): the one ended or dead record whose dir is its cwd, the
 //     latest started of one kind; a live record of another claude there, or
 //     candidates of two kinds, are refused.
+//   - liveState(record, opts) / recordLive(record, opts): whether a record's
+//     session runs now, by its pid or, for a headless record whose pid is
+//     gone, the daemon's row (RISA-3329): the reader status, `message --to`
+//     and `messages --wait` share.
 //   - liveIn(dir, { table, cwdOf, claude }): the live claude pids whose working
 //     directory is DIR or under it, recorded or not (landing/finish.ts, tidy).
 //
@@ -93,6 +97,8 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { claudeName as hostClaudeName } from "../host.mjs";
+// A cycle (headless.mjs imports this file): neither reads the other's bindings at load.
+import { daemonPid, isHeadless } from "./headless.mjs";
 
 /** How far a process's start may be from the record's `started`. */
 export const START_SLACK_MS = 60_000;
@@ -374,6 +380,51 @@ export function processOf(/** @type {number} */ pid, now = Date.now()) {
   const p = processProbe(pid, now);
   return p.state === "running" ? p.proc : null;
 }
+
+/**
+ * @typedef {{ state: "live", pid: number, startedMs: number } | { state: "dead" } | { state: "unknown", cause: string }} LiveState
+ */
+
+/**
+ * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
+ * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
+ * is live while its pid runs. A headless record (headless.mjs isHeadless) whose pid is gone
+ * asks Claude Code's daemon (headless.mjs daemonPid): a daemon restart resumes its sessions
+ * under new pids, so a running pid in the daemon's row keeps it live, returned with that
+ * pid's start (a caller may read it again with that pid). No row: dead. A ps or daemon call
+ * that fails is `unknown` with its cause, never dead. An ended record is never probed.
+ * PROBE and DAEMON stand in for ps and the daemon (tests).
+ * @param {SessionRecord | null | undefined} record
+ * @param {{ now?: number, startless?: boolean, probe?: (pid: number, now: number) => ProcessState,
+ *   daemon?: (record: any) => { state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string } }} [opts]
+ * @returns {LiveState}
+ */
+export function liveState(
+  record,
+  { now = Date.now(), startless = false, probe = processProbe, daemon } = {},
+) {
+  if (!record || record.ended || !record.pid) return { state: "dead" };
+  const p = probe(record.pid, now);
+  if (p.state === "unknown") return p;
+  if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
+    return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
+  if (!isHeadless(record)) return { state: "dead" };
+  const d = (daemon ?? daemonPid)(record);
+  if (d.state === "unknown") return d;
+  if (d.state === "gone") return { state: "dead" };
+  const q = probe(d.pid, now);
+  if (q.state === "unknown") return q;
+  return q.state === "running"
+    ? { state: "live", pid: d.pid, startedMs: q.proc.startedMs }
+    : { state: "dead" };
+}
+
+/**
+ * liveState as a yes or no for a reader that shows or counts sessions: `unknown` reads as
+ * live (a failed read is never taken for a dead session).
+ * @param {SessionRecord | null | undefined} record @param {Parameters<typeof liveState>[1]} [opts]
+ */
+export const recordLive = (record, opts) => liveState(record, opts).state !== "dead";
 
 /** The highest pid the platform gives (macOS's PID_MAX, Linux's PID_MAX_LIMIT); else none. */
 export const platformMaxPid = (platform = process.platform) =>

@@ -106,6 +106,7 @@ import {
   isLive,
   isSessionName,
   liveDirRefusal,
+  liveState,
   pendingPid,
   processOf,
   readRecord,
@@ -338,12 +339,13 @@ function agents(/** @type {NodeJS.ProcessEnv} */ env) {
  * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
  * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
  * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
- * doesn't parse. ROWS runs the call (tests): the parsed output, or throws.
+ * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default one call
+ * per config folder serves every record read within ROWS_TTL_MS (a status pass reads many).
  * @param {Record<string, any> | null | undefined} record
  * @param {{ rows?: (env: NodeJS.ProcessEnv) => unknown }} [deps]
  * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
  */
-export function daemonPid(record, { rows = agentsStrict } = {}) {
+export function daemonPid(record, { rows = agentsCached } = {}) {
   if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
   let list;
   try {
@@ -355,6 +357,28 @@ export function daemonPid(record, { rows = agentsStrict } = {}) {
   return row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0
     ? { state: "live", pid: /** @type {number} */ (row.pid) }
     : { state: "gone" };
+}
+
+/** How long one `agents --json` read serves daemonPid's later records of the same config folder. */
+const ROWS_TTL_MS = 2000;
+/** @type {Map<string, { at: number, rows?: unknown, error?: unknown }>} */
+const rowsRead = new Map();
+
+/** agentsStrict, its result (rows or failure) kept ROWS_TTL_MS per config folder. */
+function agentsCached(/** @type {NodeJS.ProcessEnv} */ env) {
+  const key = env.CLAUDE_CONFIG_DIR ?? "";
+  let hit = rowsRead.get(key);
+  if (!hit || Date.now() - hit.at > ROWS_TTL_MS) {
+    hit = { at: Date.now() };
+    try {
+      hit.rows = agentsStrict(env);
+    } catch (e) {
+      hit.error = e;
+    }
+    rowsRead.set(key, hit);
+  }
+  if (hit.error) throw hit.error;
+  return hit.rows;
 }
 
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
@@ -517,8 +541,9 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
   const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
-  if (isLive(record, processOf(record.pid ?? 0)))
-    throw new Refusal(`${name} is live (pid ${record.pid}): attach`);
+  // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
+  const now = liveState(record);
+  if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
   const env = claudeEnv(process.env, choiceOf(record.configDir));
   const fields = start(
     name,
