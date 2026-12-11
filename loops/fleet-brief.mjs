@@ -180,7 +180,7 @@ Write it in these five sections, in this order, under these headings, in under a
 
 ## Needs you
 Every ask waiting on the user across the fleet (an ask with no answer), the blocking ones first
-(a question or a decision before a report). For each: the project and its id, what is asked, its
+(a question before a report). For each: the project and its id, what is asked, its
 options (numbered), the recommendation, the facts from the digests that bear on it, and its
 answer line: \`${cmd} fleet answer <project> <ask id> <option number>\` (a report:
 \`${cmd} fleet answer <project> <ask id> --done\`).
