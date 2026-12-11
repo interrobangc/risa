@@ -105,12 +105,12 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../messages.mjs";
-import { readRecords, recordLive } from "./sessions.mjs";
+import { liveState, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";
-import { WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
+import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";
 import type { Waiting } from "./tend-waiting.ts";
 
 /** Whether a tender is live: asks.mjs tenderLive, exported here for tend's readers. */
@@ -420,15 +420,18 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   const now = Date.now();
   const ds = readJson(p.dispatchState);
   let sessions = [];
-  let liveRecords: { name: string; record: any }[] = [];
+  let liveRecords: LiveRecord[] = [];
   try {
-    const records = readRecords(p.sessions).map((r: any) => ({
-      ...r,
-      live: recordLive(r.record, { now }),
-    }));
+    const records = readRecords(p.sessions).map((r: any) => {
+      const st = liveState(r.record, { now });
+      return { ...r, live: st.state !== "dead", pid: st.state === "live" ? st.pid : undefined };
+    });
     sessions = records.map(({ name, record, live }: any) => ({ name, kind: record.kind, live }));
-    // The waiting pass reuses this probe (RISA-2528): one ps per pid a poll.
-    liveRecords = records.filter((r: any) => r.live).map(({ name, record }: any) => ({ name, record }));
+    // The waiting pass reuses this probe (RISA-2528): one ps per pid and one daemon read a
+    // poll; a moved headless session's live pid finds its heartbeat (RISA-3357).
+    liveRecords = records
+      .filter((r: any) => r.live)
+      .map(({ name, record, pid }: any) => ({ name, record, ...(pid ? { pid } : {}) }));
   } catch {
     // an unreadable sessions folder: none live
   }
