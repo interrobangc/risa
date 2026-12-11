@@ -4,7 +4,7 @@
 //
 // - releaseWorktree(worktree, { main, env, host }): drops the worktree's records from
 //   the allocation file (config/service-ports.ts release), then for each copy it held builds
-//   the copy (service-config.mjs copyOf, from this machine's joined record for MAIN)
+//   the copy (config/service-config.ts copyOf, from this machine's joined record for MAIN)
 //   and removes its unit (service.mjs remove). A copy whose service no longer joins (no
 //   longer opted in, or the services file is broken) is removed by its label all the
 //   same, from the project config's name. Returns one line per copy; none for a
@@ -22,7 +22,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { mainOf } from "./machine.mjs";
-import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./service-config.mjs";
+import { copyOf, loadServicesFile, servicesFor, worktreeName } from "./config/service-config.ts";
 import { release } from "./config/service-ports.ts";
 import { remove } from "./service.mjs";
 
@@ -59,7 +59,7 @@ export function releaseWorktree(worktree, { main, env = process.env, host } = {}
     if (!freed.length) return lines;
     /** @type {Record<string, any> | null} */
     let config = null;
-    /** @type {import("./service-config.mjs").Service[]} */
+    /** @type {import("./config/service-config.ts").Service[]} */
     let services = [];
     try {
       const path = env.RISA_CONFIG || configIn(home) || join(home, CONFIG_NAME);

@@ -13,7 +13,7 @@
 //                                        under CLAUDECODE it refuses without --user
 //   risa service status [<name>] [--json]
 //                                        each file problem on its own line, then one
-//                                        line per service (service-state.mjs
+//                                        line per service (config/service-state.ts
 //                                        serviceLine); --json: the stateOf records (the
 //                                        problems go to stderr). Under each line, its
 //                                        serve warnings (service-serve.mjs), or once
@@ -39,7 +39,7 @@
 //   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
 //                                        service.mjs remove), its record
-//                                        (service-config.mjs copyOf), its unit restarted
+//                                        (config/service-config.ts copyOf), its unit restarted
 //   risa service stop <name>             unloads the copy; no --user needed
 //   risa service status [<name>] [--json]
 //                                        this worktree's copies, each with its serve
@@ -57,10 +57,10 @@ import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNam
 import { serviceHost } from "./host.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";
-import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
+import { copyOf, loadServicesFile, servicesFor } from "./config/service-config.ts";
 import { copies, portFor } from "./config/service-ports.ts";
 import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
-import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
+import { isFailing, serviceLine, stateOf } from "./config/service-state.ts";
 import { remove, restart, stop, unitDrift } from "./service.mjs";
 
 export const USAGE = `usage: risa service restart <name>

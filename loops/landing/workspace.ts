@@ -51,8 +51,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.mjs";
 import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../machine.mjs";
 import { servicesHere } from "../service-cli.mjs";
-import { servicesPath } from "../service-config.mjs";
-import { stateOf } from "../service-state.mjs";
+import { servicesPath } from "../config/service-config.ts";
+import { stateOf } from "../config/service-state.ts";
 import { cwdOf as sessionCwdOf, processTable, runs } from "../sessions/sessions.mjs";
 import type { Plan, StepResult } from "./workspace-steps.ts";
 import {

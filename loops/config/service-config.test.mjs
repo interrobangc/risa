@@ -1,11 +1,11 @@
-// The service record (service-config.mjs): the project's declared services joined
+// The service record (service-config.ts): the project's declared services joined
 // with the machine's opt-ins, and the problems each bad entry gives. Every file is
 // in a temp dir; nothing reads the real ~/.risa.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { ConfigError, loadConfig } from "./config.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { ConfigError, loadConfig } from "../config.mjs";
 import {
   copyOf,
   loadServicesFile,
@@ -13,8 +13,8 @@ import {
   servicesFor,
   servicesPath,
   worktreeName,
-} from "./service-config.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+} from "./service-config.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const MAIN = "/tmp/fictional/main";
 const SERVE = "https:443 -> http://127.0.0.1:5175";

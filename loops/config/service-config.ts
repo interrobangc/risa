@@ -30,7 +30,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { CONFIG_NAME, sharedNames } from "./config.mjs";
+import { CONFIG_NAME, sharedNames } from "../config.mjs";
 
 export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";
@@ -44,20 +44,21 @@ const RESERVED_ENV = ["PATH", "PORT", "RISA_SERVICE", "RISA_PREFLIGHT", "RISA_WO
 /** The placeholders an env line's template may read. */
 const PLACEHOLDERS = ["port", "origin", "main", "name"];
 
-/** @param {unknown} v */
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param v */
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** @param {unknown} v a whole number from 1024 to 65535 */
-const isPort = (v) => Number.isInteger(v) && Number(v) >= 1024 && Number(v) <= 65535;
+/** @param v a whole number from 1024 to 65535 */
+const isPort = (v: unknown) => Number.isInteger(v) && Number(v) >= 1024 && Number(v) <= 65535;
 
-/** @param {unknown} v */
-const oneLine = (v) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
+/** @param v */
+const oneLine = (v: unknown) => typeof v === "string" && /^\S(.*\S)?$/.test(v) && !/[\n\r\t]/.test(v);
 
-/** @param {unknown} v an http:// or https:// URL on one line */
-const isOrigin = (v) => {
-  if (!oneLine(v) || !/^https?:\/\//.test(/** @type {string} */ (v))) return false;
+/** @param v an http:// or https:// URL on one line */
+const isOrigin = (v: unknown) => {
+  if (!oneLine(v) || !/^https?:\/\//.test(v as string)) return false;
   try {
-    return ["http:", "https:"].includes(new URL(/** @type {string} */ (v)).protocol);
+    return ["http:", "https:"].includes(new URL(v as string).protocol);
   } catch {
     return false;
   }
@@ -65,56 +66,67 @@ const isOrigin = (v) => {
 
 /**
  * Where the machine's services file is, or null when RISA_SERVICES_CONFIG is set empty.
- * @param {Record<string, string | undefined>} [env]
+ * @param env
  */
-export function servicesPath(env = process.env) {
+export function servicesPath(env: Record<string, string | undefined> = process.env) {
   if (env.RISA_SERVICES_CONFIG !== undefined)
     return env.RISA_SERVICES_CONFIG ? resolve(env.RISA_SERVICES_CONFIG) : null;
   return join(env.HOME || homedir(), SERVICES_DIR, SERVICES_NAME);
 }
 
-/**
- * @typedef {{ path: string, services: Record<string, Record<string, unknown>> }} ServicesRepo
- * @typedef {{ repos: ServicesRepo[], problems: string[] }} ServicesFile
- * @typedef {{ name: string, label: string, command: string, health: string | null,
- *   needs: string[], preflight: string | null, port: number, serve: string[], atLogin: boolean,
- *   origins: string[], restartOnLand: boolean, worktreePorts: [number, number] | null,
- *   env: Record<string, string>, envLines: string[], main: string, dir: string,
- *   base?: string }} Service
- */
+export type ServicesRepo = { path: string; services: Record<string, Record<string, unknown>> };
+export type ServicesFile = { repos: ServicesRepo[]; problems: string[] };
+export type Service = {
+  name: string;
+  label: string;
+  command: string;
+  health: string | null;
+  needs: string[];
+  preflight: string | null;
+  port: number;
+  serve: string[];
+  atLogin: boolean;
+  origins: string[];
+  restartOnLand: boolean;
+  worktreePorts: [number, number] | null;
+  env: Record<string, string>;
+  envLines: string[];
+  main: string;
+  dir: string;
+  base?: string;
+};
 
 /**
  * The machine's services file: its repos, and a line per problem. A repo of the wrong
  * shape is skipped; a missing file (or none named) is no repos and no problems.
- * @param {{ path?: string | null, env?: Record<string, string | undefined> }} [opts]
- * @returns {ServicesFile}
  */
-export function loadServicesFile({ path, env = process.env } = {}) {
+export function loadServicesFile({
+  path,
+  env = process.env,
+}: { path?: string | null; env?: Record<string, string | undefined> } = {}): ServicesFile {
   const file = path === undefined ? servicesPath(env) : path;
   if (!file) return { repos: [], problems: [] };
-  let text;
+  let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return { repos: [], problems: [] };
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { repos: [], problems: [] };
     return { repos: [], problems: [`${file}: can't read it (${message(e)})`] };
   }
-  let raw;
+  let raw: any;
   try {
     raw = JSON.parse(text);
   } catch (e) {
     return { repos: [], problems: [`${file}: not JSON (${message(e)})`] };
   }
   if (!isObject(raw)) return { repos: [], problems: [`${file}: the file must hold one JSON object`] };
-  /** @type {string[]} */
-  const problems = [];
+  const problems: string[] = [];
   for (const key of Object.keys(raw)) if (key !== "repos") problems.push(`${file}: ${key}: unknown key`);
   if (raw.repos === undefined) return { repos: [], problems };
   if (!Array.isArray(raw.repos))
     return { repos: [], problems: [...problems, `${file}: repos: must be a list`] };
-  /** @type {ServicesRepo[]} */
-  const repos = [];
-  raw.repos.forEach((repo, i) => {
+  const repos: ServicesRepo[] = [];
+  raw.repos.forEach((repo: any, i: number) => {
     const at = `${file}: repos.${i}`;
     if (!isObject(repo)) return problems.push(`${at}: must be an object`);
     const unknown = Object.keys(repo).filter((k) => k !== "path" && k !== "services");
@@ -123,22 +135,21 @@ export function loadServicesFile({ path, env = process.env } = {}) {
       return problems.push(`${at}.path: must be the main checkout's path`);
     const services = repo.services ?? {};
     if (!isObject(services)) return problems.push(`${at}.services: must be an object of services`);
-    repos.push({ path: repo.path, services: /** @type {ServicesRepo["services"]} */ (services) });
+    repos.push({ path: repo.path, services: services as ServicesRepo["services"] });
   });
   return { repos, problems };
 }
 
 /**
  * The problems with one machine entry, each naming its field.
- * @param {unknown} entry @param {string} at the entry's field (services.web)
+ * @param entry @param at the entry's field (services.web)
  */
-function entryProblems(entry, at) {
+function entryProblems(entry: unknown, at: string) {
   if (!isObject(entry)) return [`${at}: must be an object`];
-  const e = /** @type {Record<string, unknown>} */ (entry);
+  const e = entry as Record<string, unknown>;
   const unknown = Object.keys(e).filter((k) => !ENTRY_KEYS.includes(k));
   if (unknown.length) return unknown.map((k) => `${at}.${k}: unknown key`);
-  /** @type {string[]} */
-  const problems = [];
+  const problems: string[] = [];
   if (e.port === undefined) problems.push(`${at}.port: missing`);
   else if (!isPort(e.port)) problems.push(`${at}.port: must be a whole number from 1024 to 65535`);
   if (e.atLogin !== undefined && typeof e.atLogin !== "boolean")
@@ -154,34 +165,30 @@ function entryProblems(entry, at) {
   return problems;
 }
 
-/** @param {unknown} v [from, to], each a port, from <= to */
-const isRange = (v) => Array.isArray(v) && v.length === 2 && v.every(isPort) && v[0] <= v[1];
+/** @param v [from, to], each a port, from <= to */
+const isRange = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(isPort) && v[0] <= v[1];
 
 /**
  * The range problems across the whole file, every repo: each entry whose worktreePorts
  * holds any entry's port (its own too) or overlaps another entry's range, keyed by
  * "<repo path>\0<name>", each problem naming both. Entries with their own problems
  * are left out: they never run.
- * @param {ServicesFile} file
- * @returns {Map<string, string[]>}
+ * @param file
  */
-function rangeProblems(file) {
-  /** @type {{ key: string, at: string, port: number, range: [number, number] | null }[]} */
-  const entries = [];
+function rangeProblems(file: ServicesFile): Map<string, string[]> {
+  const entries: { key: string; at: string; port: number; range: [number, number] | null }[] = [];
   for (const repo of file.repos) {
     const home = resolve(repo.path);
     for (const [name, entry] of Object.entries(repo.services)) {
       const at = `${home}: services.${name}`;
       if (entryProblems(entry, at).length) continue;
-      const e = /** @type {Record<string, any>} */ (entry);
+      const e = entry as Record<string, any>;
       entries.push({ key: `${home}\0${name}`, at, port: e.port, range: e.worktreePorts ?? null });
     }
   }
-  /** @type {Map<string, string[]>} */
-  const found = new Map();
-  const add = (/** @type {string} */ key, /** @type {string} */ problem) =>
-    found.set(key, [...(found.get(key) ?? []), problem]);
-  const show = (/** @type {[number, number]} */ r) => `[${r[0]}, ${r[1]}]`;
+  const found = new Map<string, string[]>();
+  const add = (key: string, problem: string) => found.set(key, [...(found.get(key) ?? []), problem]);
+  const show = (r: [number, number]) => `[${r[0]}, ${r[1]}]`;
   for (const a of entries) {
     if (!a.range) continue;
     const [from, to] = a.range;
@@ -201,18 +208,17 @@ function rangeProblems(file) {
 /**
  * A service's env lines expanded, or the problems with them, each naming the service
  * and the line.
- * @param {unknown} lines risa.json's services.<name>.env
- * @param {{ name: string, port: number, origins: string[], main: string }} svc
- * @returns {{ env: Record<string, string>, problems: string[] }}
+ * @param lines risa.json's services.<name>.env
+ * @param svc
  */
-function expandEnv(lines, { name, port, origins, main }) {
-  /** @type {Record<string, string>} */
-  const env = {};
-  /** @type {string[]} */
-  const problems = [];
-  /** @type {Record<string, string | undefined>} */
-  const values = { port: String(port), origin: origins[0], main, name };
-  for (const line of /** @type {string[]} */ (lines ?? [])) {
+function expandEnv(
+  lines: unknown,
+  { name, port, origins, main }: { name: string; port: number; origins: string[]; main: string },
+): { env: Record<string, string>; problems: string[] } {
+  const env: Record<string, string> = {};
+  const problems: string[] = [];
+  const values: Record<string, string | undefined> = { port: String(port), origin: origins[0], main, name };
+  for (const line of (lines ?? []) as string[]) {
     const at = `${CONFIG_NAME}: services.${name}.env: ${line}`;
     const eq = line.indexOf("=");
     const key = eq < 0 ? line : line.slice(0, eq);
@@ -224,9 +230,8 @@ function expandEnv(lines, { name, port, origins, main }) {
       problems.push(`${at}: ${key} is set by Risa`);
       continue;
     }
-    /** @type {string[]} */
-    const bad = [];
-    const value = line.slice(eq + 1).replace(/\{([A-Za-z_]\w*)\}/g, (whole, p) => {
+    const bad: string[] = [];
+    const value = line.slice(eq + 1).replace(/\{([A-Za-z_]\w*)\}/g, (whole: string, p: string) => {
       if (!PLACEHOLDERS.includes(p))
         bad.push(`{${p}} is not a placeholder (${PLACEHOLDERS.map((x) => `{${x}}`).join(", ")})`);
       else if (values[p] === undefined) bad.push(`{${p}} needs origins in this machine's entry`);
@@ -246,11 +251,13 @@ function expandEnv(lines, { name, port, origins, main }) {
  * preflight, which must never bind the live port), RISA_SERVICE, RISA_PREFLIGHT=1 for
  * a preflight, then the service's expanded env lines. A copy (base set) gets its base
  * name as RISA_SERVICE and RISA_WORKTREE its worktree's name. Pure.
- * @param {Pick<Service, "name" | "port" | "env"> & Partial<Pick<Service, "base" | "dir">>} svc
- * @param {{ preflight?: boolean }} [opts]
- * @returns {Record<string, string>}
+ * @param svc
+ * @param opts
  */
-export function serviceEnv(svc, { preflight = false } = {}) {
+export function serviceEnv(
+  svc: Pick<Service, "name" | "port" | "env"> & Partial<Pick<Service, "base" | "dir">>,
+  { preflight = false }: { preflight?: boolean } = {},
+): Record<string, string> {
   return {
     ...(preflight ? {} : { PORT: String(svc.port) }),
     RISA_SERVICE: svc.base ?? svc.name,
@@ -263,9 +270,9 @@ export function serviceEnv(svc, { preflight = false } = {}) {
 /**
  * A worktree's name as a copy's name and label take it: its directory's name,
  * lowercased, each run of anything outside a-z0-9 made "-".
- * @param {string} path
+ * @param path
  */
-export function worktreeName(path) {
+export function worktreeName(path: string) {
   return basename(resolve(path))
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-");
@@ -277,11 +284,10 @@ export function worktreeName(path) {
  * origins, atLogin or restartOnLand. Its env lines are filled in again: {port} the
  * copy's port, {origin} http://127.0.0.1:<port>, {main} still the main checkout, {name}
  * the declared name. Pure.
- * @param {Service} svc a main service's record
- * @param {{ worktree: string, port: number }} at
- * @returns {Service}
+ * @param svc a main service's record
+ * @param at
  */
-export function copyOf(svc, { worktree, port }) {
+export function copyOf(svc: Service, { worktree, port }: { worktree: string; port: number }): Service {
   const dir = resolve(worktree);
   const wt = worktreeName(dir);
   const base = svc.base ?? svc.name;
@@ -305,20 +311,25 @@ export function copyOf(svc, { worktree, port }) {
 /**
  * This machine's services for one main checkout, sorted by name: the project's
  * declarations joined with the machine's opt-ins. Entries with a problem are skipped.
- * @param {{ config: Record<string, any>, file: ServicesFile, main: string }} opts
- * @returns {{ services: Service[], problems: string[] }}
+ * @param opts
  */
-export function servicesFor({ config, file, main }) {
+export function servicesFor({
+  config,
+  file,
+  main,
+}: {
+  config: Record<string, any>;
+  file: ServicesFile;
+  main: string;
+}): { services: Service[]; problems: string[] } {
   const home = resolve(main);
-  const declared = /** @type {Record<string, Record<string, any>>} */ (config.services ?? {});
+  const declared = (config.services ?? {}) as Record<string, Record<string, any>>;
   const { serviceLabel } = sharedNames(config);
-  /** @type {string[]} */
-  const problems = [];
+  const problems: string[] = [];
   const repos = file.repos.filter((r) => resolve(r.path) === home);
   if (!repos.length) return { services: [], problems };
   const ranges = rangeProblems(file);
-  /** @type {Service[]} */
-  const wanted = [];
+  const wanted: Service[] = [];
   for (const repo of repos)
     for (const [name, entry] of Object.entries(repo.services)) {
       const at = `${home}: services.${name}`;
@@ -341,7 +352,7 @@ export function servicesFor({ config, file, main }) {
         problems.push(...crossed);
         continue;
       }
-      const e = /** @type {Record<string, any>} */ (entry);
+      const e = entry as Record<string, any>;
       const origins = e.origins ?? [];
       const expanded = expandEnv(decl.env, { name, port: e.port, origins, main: home });
       if (expanded.problems.length) {
@@ -367,10 +378,9 @@ export function servicesFor({ config, file, main }) {
         dir: home,
       });
     }
-  /** @type {Map<number, string[]>} */
-  const byPort = new Map();
+  const byPort = new Map<number, string[]>();
   for (const s of wanted) byPort.set(s.port, [...(byPort.get(s.port) ?? []), s.name]);
-  const shared = new Set();
+  const shared = new Set<string>();
   for (const [port, names] of byPort)
     if (names.length > 1) {
       const fields = [...names]
@@ -384,4 +394,4 @@ export function servicesFor({ config, file, main }) {
   return { services, problems };
 }
 
-const message = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -39,8 +39,8 @@ import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { isMain } from "./shared/is-main.mjs";
-import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.mjs";
-import { stateOf } from "./service-state.mjs";
+import { loadServicesFile, serviceEnv, servicesFor } from "./config/service-config.ts";
+import { stateOf } from "./config/service-state.ts";
 import { NEED_SECS, restart } from "./service.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -87,7 +87,7 @@ function landingConfig(main, env) {
  * why any the services file opts in isn't among them (its config doesn't declare it
  * or can't be read, its entry is wrong), or null.
  * @param {string} main @param {NodeJS.ProcessEnv} env
- * @returns {{ services: import("./service-config.mjs").Service[], lost: string | null }}
+ * @returns {{ services: import("./config/service-config.ts").Service[], lost: string | null }}
  */
 function optedIn(main, env) {
   const file = loadServicesFile({ env });
@@ -223,7 +223,7 @@ function runLogged(cmd, dir, env, secs, fd) {
  * @returns {{ ok: true } | { ok: false, cmd: string, log: string }}
  */
 function preflight(
-  /** @type {import("./service-config.mjs").Service} */ svc,
+  /** @type {import("./config/service-config.ts").Service} */ svc,
   /** @type {NodeJS.ProcessEnv} */ env,
 ) {
   const log = join(landedDir(svc.main), `${svc.name}.preflight.log`);

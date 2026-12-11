@@ -67,9 +67,9 @@ import { live as liveWait } from "../dispatch/job-watch.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { serviceHost } from "../host.mjs";
-import { loadServicesFile, servicesFor } from "../service-config.mjs";
+import { loadServicesFile, servicesFor } from "../config/service-config.ts";
 import { SERVE_UNKNOWN, serveCheck } from "../service-serve.mjs";
-import { serviceLine, stateOf } from "../service-state.mjs";
+import { serviceLine, stateOf } from "../config/service-state.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */
