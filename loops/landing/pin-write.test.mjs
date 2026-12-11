@@ -11,6 +11,7 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 const ORIGIN = "https://example.com/acme/tool.git";
 const TAG_SHA = "1111111111111111111111111111111111111111";
 const PEELED = "2222222222222222222222222222222222222222";
+const GIT_FATAL = "fatal: unable to access 'https://example.com/acme/tool.git/': Could not resolve host";
 const OLD = "3333333333333333333333333333333333333333";
 
 /** A config with an odd layout, so a reformat shows. */
@@ -59,6 +60,8 @@ function project(files, after = null) {
   /** @type {import("./pin-write.ts").PinRun} */
   const run = (cmd, args) => {
     calls.push([cmd, ...args]);
+    if (cmd === "git" && args.includes("refs/tags/v0.6.6"))
+      return { status: 128, stdout: "", stderr: `${GIT_FATAL}\n` };
     if (cmd === "git") {
       const known = args.includes("refs/tags/v0.2.0");
       return {
@@ -71,9 +74,11 @@ function project(files, after = null) {
     return { status: 0, stdout: "", stderr: "" };
   };
   const read = (name) => (existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), "utf8") : null);
+  /** @type {string[]} */
+  const errs = [];
   const pin = (version = "0.2.0") =>
-    pinWrite({ cwd, version, origin: ORIGIN, run, out: () => {}, err: () => {} });
-  return { cwd, calls, read, pin };
+    pinWrite({ cwd, version, origin: ORIGIN, run, out: () => {}, err: (l) => errs.push(l) });
+  return { cwd, calls, read, pin, errs };
 }
 
 const pnpmRuns = (calls) => calls.filter((c) => c[0] === "pnpm").length;
@@ -120,6 +125,16 @@ describe("risa pin", () => {
     const files = { "risa.json": withPin, "package.json": pkg(), "pnpm-lock.yaml": lock(OLD) };
     const p = project(files, lock(PEELED));
     expect(p.pin("0.9.9")).toBe(2);
+    for (const [name, text] of Object.entries(files)) expect(p.read(name)).toBe(text);
+    expect(pnpmRuns(p.calls)).toBe(0);
+  });
+
+  it("refuses a failed ls-remote with git's own line, not as a missing tag, with nothing written", () => {
+    const withPin = config(',\n  "pin": { "package": "tool" }');
+    const files = { "risa.json": withPin, "package.json": pkg(), "pnpm-lock.yaml": lock(OLD) };
+    const p = project(files, lock(PEELED));
+    expect(p.pin("0.6.6")).toBe(2);
+    expect(p.errs.join("\n")).toContain(GIT_FATAL);
     for (const [name, text] of Object.entries(files)) expect(p.read(name)).toBe(text);
     expect(pnpmRuns(p.calls)).toBe(0);
   });
