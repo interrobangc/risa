@@ -1,4 +1,4 @@
-// The restart after a landing (service-landed.mjs) against a temp git repo as the main
+// The restart after a landing (service-landed.ts) against a temp git repo as the main
 // checkout, a temp services file (RISA_SERVICES_CONFIG), a fake host kept in memory,
 // and sleep, notify and spawn given as arguments: nothing here touches the real
 // ~/.risa, launchd or a notice board, and nothing sleeps for real.
@@ -6,12 +6,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { landedDir, readLanded, request, wait } from "./service-landed.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { landedDir, readLanded, request, wait } from "./service-landed.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./service-landed.mjs", import.meta.url).pathname;
-const NOTICE = new URL("./notice.mjs", import.meta.url).pathname;
+const CLI = new URL("./service-landed.ts", import.meta.url).pathname;
+const NOTICE = new URL("../notice.mjs", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;

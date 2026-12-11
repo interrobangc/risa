@@ -30,9 +30,8 @@ const LINE = /^([a-z][a-z-]*):(\d+)(\/\S*)?\s*->\s*(\S+)$/i;
 /**
  * A serve line in one form (single spaces, no `/` path), and its port; port null when
  * the line isn't in the serve-line form.
- * @param {string} line
  */
-export function parseLine(line) {
+export function parseLine(line: string) {
   const text = line.trim().replace(/\s+/g, " ");
   const m = LINE.exec(text);
   if (!m) return { line: text, port: null };
@@ -41,31 +40,29 @@ export function parseLine(line) {
 }
 
 /** The port of a `host:port` key, or null. */
-const portOf = (/** @type {string} */ hostPort) => {
+const portOf = (hostPort: string) => {
   const n = Number(hostPort.slice(hostPort.lastIndexOf(":") + 1));
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
-const isObject = (/** @type {unknown} */ v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isObject = (v: unknown): v is Record<string, any> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
 
 /**
  * The serve configs in JSON: the top one and each foreground session's.
- * @param {any} json
  */
-function configsOf(json) {
+function configsOf(json: any): any[] {
   if (!isObject(json)) return [];
   const fg = isObject(json.Foreground) ? Object.values(json.Foreground).filter(isObject) : [];
   return [json, ...fg];
 }
 
 /**
- * What tailscale serves, as serve lines with their ports.
- * @param {any} json `tailscale serve status --json`
- * @returns {{ line: string, port: number }[]}
+ * What tailscale serves, as serve lines with their ports, from JSON (`tailscale serve
+ * status --json`).
  */
-export function servedLines(json) {
-  /** @type {{ line: string, port: number }[]} */
-  const found = [];
+export function servedLines(json: any): { line: string; port: number }[] {
+  const found: { line: string; port: number }[] = [];
   for (const cfg of configsOf(json)) {
     const tcp = isObject(cfg.TCP) ? cfg.TCP : {};
     for (const [port, t] of Object.entries(tcp)) {
@@ -95,11 +92,8 @@ export function servedLines(json) {
  * SVC's serve warnings against SERVEJSON (`tailscale serve status --json`): each
  * expected line missing (or another on its port), and funnel on for a port SVC serves
  * or listens on. [] with none.
- * @param {{ port: number, serve?: string[] }} svc
- * @param {any} serveJson
- * @returns {string[]}
  */
-export function serveReport(svc, serveJson) {
+export function serveReport(svc: { port: number; serve?: string[] }, serveJson: any): string[] {
   const found = servedLines(serveJson);
   const have = new Set(found.map((f) => f.line));
   const warnings = [];
@@ -126,9 +120,11 @@ export function serveReport(svc, serveJson) {
 /**
  * What tailscale serves: `serve status --json` from `$RISA_TAILSCALE` (else
  * `tailscale`), bounded at BOUNDMS. SERVE_MISSING with no binary; null when unknown.
- * @param {NodeJS.ProcessEnv} [env] @param {{ boundMs?: number }} [opts]
  */
-export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) {
+export function readServe(
+  env: NodeJS.ProcessEnv = process.env,
+  { boundMs = SERVE_BOUND_MS }: { boundMs?: number } = {},
+) {
   const r = spawnSync(env.RISA_TAILSCALE || "tailscale", ["serve", "status", "--json"], {
     encoding: "utf8",
     env,
@@ -136,7 +132,7 @@ export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) 
     timeout: boundMs,
     killSignal: "SIGKILL",
   });
-  if (/** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ENOENT") return SERVE_MISSING;
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return SERVE_MISSING;
   if (r.error || r.signal || r.status !== 0) return null;
   const text = r.stdout.trim();
   // An empty serve config prints nothing, or `{}`: both mean nothing is served.
@@ -154,12 +150,15 @@ export function readServe(env = process.env, { boundMs = SERVE_BOUND_MS } = {}) 
  * Reads tailscale (READ, default readServe) whenever one is listed. With no serve lines
  * among them, a missing binary (SERVE_MISSING) is no warnings and not unknown; a failed
  * read is unknown either way.
- * @param {{ name: string, port: number, serve?: string[] }[]} services
- * @param {{ env?: NodeJS.ProcessEnv, read?: (env: NodeJS.ProcessEnv) => any }} [opts]
  */
-export function serveCheck(services, { env = process.env, read = readServe } = {}) {
-  /** @type {Map<string, string[]>} */
-  const warnings = new Map();
+export function serveCheck(
+  services: { name: string; port: number; serve?: string[] }[],
+  {
+    env = process.env,
+    read = readServe,
+  }: { env?: NodeJS.ProcessEnv; read?: (env: NodeJS.ProcessEnv) => any } = {},
+) {
+  const warnings = new Map<string, string[]>();
   if (!services.length) return { warnings, unknown: false };
   const json = read(env);
   if (json === SERVE_MISSING && !services.some((s) => s.serve?.length)) return { warnings, unknown: false };

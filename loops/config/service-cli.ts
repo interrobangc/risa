@@ -8,19 +8,19 @@
 // In the main checkout it acts on the services themselves:
 //
 //   risa service restart <name>          its needs, then its unit, (re)loaded on the
-//                                        current code (service.mjs restart)
+//                                        current code (config/service.ts restart)
 //   risa service stop <name> --user      unloads it; only the user stops a service, so
 //                                        under CLAUDECODE it refuses without --user
 //   risa service status [<name>] [--json]
 //                                        each file problem on its own line, then one
-//                                        line per service (service-state.mjs
+//                                        line per service (config/service-state.ts
 //                                        serviceLine); --json: the stateOf records (the
 //                                        problems go to stderr). Under each line, its
-//                                        serve warnings (service-serve.mjs), or once
+//                                        serve warnings (config/service-serve.ts), or once
 //                                        `serve: unknown (...)`. Exit 1 when any listed
 //                                        service is down, waiting or unhealthy; serve
 //                                        warnings never fail it. Under a service whose
-//                                        unit file no longer fits it (service.mjs
+//                                        unit file no longer fits it (config/service.ts
 //                                        unitDrift: a moved checkout, a removed
 //                                        release), `unit stale: <reason>: risa service
 //                                        restart <name>`, and exit 1 (--json: `drift`,
@@ -38,8 +38,8 @@
 //
 //   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
-//                                        service.mjs remove), its record
-//                                        (service-config.mjs copyOf), its unit restarted
+//                                        config/service.ts remove), its record
+//                                        (config/service-config.ts copyOf), its unit restarted
 //   risa service stop <name>             unloads the copy; no --user needed
 //   risa service status [<name>] [--json]
 //                                        this worktree's copies, each with its serve
@@ -53,15 +53,15 @@
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "./config.mjs";
-import { serviceHost } from "./host.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { mainOf } from "./machine.mjs";
-import { copyOf, loadServicesFile, servicesFor } from "./service-config.mjs";
-import { copies, portFor } from "./config/service-ports.ts";
-import { SERVE_UNKNOWN, serveCheck } from "./service-serve.mjs";
-import { isFailing, serviceLine, stateOf } from "./service-state.mjs";
-import { remove, restart, stop, unitDrift } from "./service.mjs";
+import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "../config.mjs";
+import { serviceHost } from "../host.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { mainOf } from "../machine.mjs";
+import { copyOf, loadServicesFile, servicesFor } from "./service-config.ts";
+import { copies, portFor } from "./service-ports.ts";
+import { SERVE_UNKNOWN, serveCheck } from "./service-serve.ts";
+import { isFailing, serviceLine, stateOf } from "./service-state.ts";
+import { remove, restart, stop, unitDrift } from "./service.ts";
 
 export const USAGE = `usage: risa service restart <name>
        risa service stop <name> --user
@@ -75,8 +75,8 @@ every worktree copy.`;
 
 /** A refusal or failure: its message and exit code. */
 export class ServiceCliError extends Error {
-  /** @param {string} message @param {number} [code] */
-  constructor(message, code = 2) {
+  code: number;
+  constructor(message: string, code = 2) {
     super(message);
     this.code = code;
   }
@@ -84,10 +84,9 @@ export class ServiceCliError extends Error {
 
 /**
  * The arguments: the verb, the name, and the flags.
- * @param {string[]} argv
  */
-export function parseArgs(argv) {
-  const words = [];
+export function parseArgs(argv: string[]) {
+  const words: string[] = [];
   let json = false;
   let user = false;
   let help = false;
@@ -109,7 +108,7 @@ export function parseArgs(argv) {
   return { verb, name, json, user };
 }
 
-const real = (/** @type {string} */ p) => {
+const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
@@ -121,9 +120,8 @@ const real = (/** @type {string} */ p) => {
  * This machine's services for the project CWD is in, and the problems with them;
  * worktree: the checkout root when it is not the main checkout, else null; labelOf: a
  * declared name's unit label.
- * @param {{ env: NodeJS.ProcessEnv, cwd: string }} ctx
  */
-export function servicesHere({ env, cwd }) {
+export function servicesHere({ env, cwd }: { env: NodeJS.ProcessEnv; cwd: string }) {
   const top = checkoutRoot(cwd);
   if (!top) throw new ServiceCliError("risa service: not in a project's checkout: run it from one");
   const main = real(mainOf(top) ?? top);
@@ -145,9 +143,8 @@ export function servicesHere({ env, cwd }) {
 
 /**
  * The service named NAME, or a refusal listing the known names.
- * @param {ReturnType<typeof servicesHere>["services"]} services @param {string} name
  */
-function pick(services, name) {
+function pick(services: ReturnType<typeof servicesHere>["services"], name: string) {
   const svc = services.find((s) => s.name === name);
   if (svc) return svc;
   const known = services.map((s) => s.name);
@@ -159,27 +156,34 @@ function pick(services, name) {
 /**
  * Why SVC's written unit file (its own place first, then the other) no longer fits it,
  * or null: none written, or it fits.
- * @param {any} svc @param {ReturnType<typeof serviceHost>} host
  */
-function driftOf(svc, host) {
+function driftOf(svc: any, host: ReturnType<typeof serviceHost>) {
   const atLogin = svc.atLogin === true;
   const file = [host.fileOf(svc.label, atLogin), host.fileOf(svc.label, !atLogin)].find((f) => existsSync(f));
   return file ? unitDrift(svc, readFileSync(file, "utf8")) : null;
 }
 
 /** The state part of a status line: serviceLine without its name and port. */
-const stateText = (/** @type {any} */ svc, /** @type {any} */ state, /** @type {number} */ now) =>
+const stateText = (svc: any, state: any, now: number) =>
   serviceLine(svc, state, now).split("  ").slice(2).join("  ");
 
 /**
  * Run `risa service` with ARGV. Resolves { out, err, code }; rejects with a
  * ServiceCliError on a refusal. LISTENING is the free-port probe portFor uses.
- * @param {string[]} argv
- * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, now?: number, listening?: (port: number) => boolean | Promise<boolean> }} [ctx]
  */
 export async function runService(
-  argv,
-  { env = process.env, cwd = process.cwd(), now = Date.now(), listening } = {},
+  argv: string[],
+  {
+    env = process.env,
+    cwd = process.cwd(),
+    now = Date.now(),
+    listening,
+  }: {
+    env?: NodeJS.ProcessEnv;
+    cwd?: string;
+    now?: number;
+    listening?: (port: number) => boolean | Promise<boolean>;
+  } = {},
 ) {
   const args = parseArgs(argv);
   if (args.verb === "help") return { out: [USAGE], err: [], code: 0 };
@@ -191,7 +195,7 @@ export async function runService(
       `risa service: only the user stops a service: run \`! risa service stop ${args.name} --user\``,
     );
   if (args.verb === "restart") {
-    const svc = pick(services, /** @type {string} */ (args.name));
+    const svc = pick(services, args.name as string);
     try {
       const { file } = restart(svc, { env });
       return { out: [`restarted ${svc.name} (${file})`], err: problems, code: 0 };
@@ -200,7 +204,7 @@ export async function runService(
     }
   }
   if (args.verb === "stop") {
-    const svc = pick(services, /** @type {string} */ (args.name));
+    const svc = pick(services, args.name as string);
     stop(svc, { env });
     return { out: [`stopped ${svc.name}`], err: problems, code: 0 };
   }
@@ -209,13 +213,13 @@ export async function runService(
   const host = listed.length || recorded.length ? serviceHost(env) : null;
   const states = listed.map((svc) => ({
     svc,
-    state: stateOf(svc, { host: /** @type {any} */ (host), env }),
-    drift: driftOf(svc, /** @type {any} */ (host)),
+    state: stateOf(svc, { host: host as any, env }),
+    drift: driftOf(svc, host as any),
   }));
   // A copy's record and state; one whose worktree is gone has no state.
   const copyStates = recorded.map((c) => {
     const svc = copyOf(baseOf(here, c.service), { worktree: c.worktree, port: c.port });
-    return { c, svc, state: c.gone ? null : stateOf(svc, { host: /** @type {any} */ (host), env }) };
+    return { c, svc, state: c.gone ? null : stateOf(svc, { host: host as any, env }) };
   });
   // Only the main services set the exit code: never a copy, never a serve warning.
   const code = states.some(({ state, drift }) => isFailing(state) || drift) ? 1 : 0;
@@ -224,7 +228,7 @@ export async function runService(
   const serve = serveCheck([...listed, ...copyStates.filter(({ c }) => !c.gone).map(({ svc }) => svc)], {
     env,
   });
-  const serveOf = (/** @type {string} */ name) => (serve.unknown ? null : (serve.warnings.get(name) ?? []));
+  const serveOf = (name: string) => (serve.unknown ? null : (serve.warnings.get(name) ?? []));
   if (args.json) {
     const records = [
       ...states.map(({ svc, state, drift }) => ({
@@ -266,12 +270,11 @@ export async function runService(
 /**
  * The main record of service NAME, for building its copy: the opted-in one, else (a
  * copy recorded for a service no longer opted into) a bare record with its label.
- * @param {ReturnType<typeof servicesHere>} here @param {string} name
  */
-function baseOf({ services, labelOf, main }, name) {
+function baseOf({ services, labelOf, main }: ReturnType<typeof servicesHere>, name: string) {
   return (
     services.find((s) => s.name === name) ??
-    /** @type {any} */ ({
+    ({
       name,
       label: labelOf(name),
       command: "",
@@ -280,20 +283,25 @@ function baseOf({ services, labelOf, main }, name) {
       envLines: [],
       main,
       dir: main,
-    })
+    } as any)
   );
 }
 
 /**
  * `risa service` in a worktree: ARGS act on this worktree's copies.
- * @param {ReturnType<typeof parseArgs>} args
- * @param {ReturnType<typeof servicesHere>} here
- * @param {{ env: NodeJS.ProcessEnv, now: number, listening?: (port: number) => boolean | Promise<boolean> }} ctx
  */
-async function inWorktree(args, here, { env, now, listening }) {
+async function inWorktree(
+  args: ReturnType<typeof parseArgs>,
+  here: ReturnType<typeof servicesHere>,
+  {
+    env,
+    now,
+    listening,
+  }: { env: NodeJS.ProcessEnv; now: number; listening?: (port: number) => boolean | Promise<boolean> },
+) {
   const { main, services, problems } = here;
-  const worktree = /** @type {string} */ (here.worktree);
-  const ranged = (/** @type {string} */ name) => {
+  const worktree = here.worktree as string;
+  const ranged = (name: string) => {
     const svc = pick(services, name);
     if (!svc.worktreePorts)
       throw new ServiceCliError(
@@ -303,7 +311,7 @@ async function inWorktree(args, here, { env, now, listening }) {
   };
   const mine = copies(main).filter((c) => c.worktree === worktree);
   if (args.verb === "restart") {
-    const svc = ranged(/** @type {string} */ (args.name));
+    const svc = ranged(args.name as string);
     try {
       const port = await portFor(main, svc, worktree, {
         ...(listening ? { listening } : {}),
@@ -320,7 +328,7 @@ async function inWorktree(args, here, { env, now, listening }) {
     }
   }
   if (args.verb === "stop") {
-    const svc = ranged(/** @type {string} */ (args.name));
+    const svc = ranged(args.name as string);
     const at = mine.find((c) => c.service === svc.name);
     const copy = copyOf(svc, { worktree, port: at?.port ?? svc.port });
     stop(copy, { env });
@@ -333,7 +341,7 @@ async function inWorktree(args, here, { env, now, listening }) {
   const host = listed.length ? serviceHost(env) : null;
   const states = listed.map((svc) => ({
     svc,
-    state: stateOf(svc, { host: /** @type {any} */ (host), env }),
+    state: stateOf(svc, { host: host as any, env }),
   }));
   const code = states.some(({ state }) => isFailing(state)) ? 1 : 0;
   const serve = serveCheck(listed, { env });

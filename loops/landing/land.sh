@@ -164,7 +164,7 @@
 #
 # After a merge of a prd/ or hotfix/ branch whose diff isn't Markdown only, land
 # writes to-test/<date>-<time>-<topic>.md in the main checkout (gitignored: risa
-# init adds the line, setup.mjs): what landed, how to try it, what wasn't
+# init adds the line, loops/config/setup.ts): what landed, how to try it, what wasn't
 # checked, the follow-ups. Land writes it
 # itself so it exists even if the session dies after merging; agents only add
 # files there. No file for a plan/ branch, a docs-only landing or a failed merge.
@@ -179,7 +179,7 @@
 # files; otherwise, or when the install fails, it says why and posts a notice
 # for the dev keeper (lib.sh, main_install). Under the same test, it asks for
 # the restart of this machine's services that opt in (restartOnLand,
-# service-landed.mjs); otherwise, when one does, a notice says why.
+# config/service-landed.ts); otherwise, when one does, a notice says why.
 #
 # The quarantine (paths.quarantine): the lines naming the items the landing closes
 # (the topic's done items, read before the merge) leave the trunk with it, in the
@@ -1888,7 +1888,7 @@ install_main() {
   return 0
 }
 # restart_services → after a landing, the restart of this machine's services that
-# opt in (restartOnLand; service-landed.mjs request): asked for when the main
+# opt in (restartOnLand; config/service-landed.ts request): asked for when the main
 # checkout is on the trunk and holds the landed commit (main_install's test), else
 # a notice naming why, posted only when some service opts in. Never fails the
 # landing; a resume asks again, and the later request replaces the first.
@@ -1900,7 +1900,7 @@ restart_services() {
   elif ! git -C "$main" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
     off="isn't at the landed tip ${sha:0:7}"
   fi
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../service-landed.mjs" request \
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../config/service-landed.ts" request \
     --main "$main" --sha "$sha" ${off:+--skip "the main checkout $off"} 2>&1 ||
     echo "warning: couldn't ask for the services' restart (ignored)" >&2
   return 0

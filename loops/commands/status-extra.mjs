@@ -15,7 +15,7 @@
 // configured repos pinned below it (RISA-1316). Then the services part (servicesPart):
 // `Services:` and one line per service this machine runs for the main checkout
 // (~/.risa/services.json), after a `services: <problem>` line per problem. Its serve
-// warnings (service-serve.mjs) go under each service's line, or `serve: unknown (...)`
+// warnings (config/service-serve.ts) go under each service's line, or `serve: unknown (...)`
 // once at the end; nothing when it runs none. Their health checks share SERVICES_HEALTH_MS.
 // Ended sessions older than a day are left out to keep the list short. Each part
 // runs in a child process of its own, side by side: one still running at its bound
@@ -67,9 +67,9 @@ import { live as liveWait } from "../dispatch/job-watch.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { serviceHost } from "../host.mjs";
-import { loadServicesFile, servicesFor } from "../service-config.mjs";
-import { SERVE_UNKNOWN, serveCheck } from "../service-serve.mjs";
-import { serviceLine, stateOf } from "../service-state.mjs";
+import { loadServicesFile, servicesFor } from "../config/service-config.ts";
+import { SERVE_UNKNOWN, serveCheck } from "../config/service-serve.ts";
+import { serviceLine, stateOf } from "../config/service-state.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How much of the dispatcher's log's end is read for its last entry. */

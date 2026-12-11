@@ -128,13 +128,13 @@ const skepticDir = def(SKEPTIC_DIR_VAR, SKEPTIC_FOLDER);
 export const routes: Route[] = [
   // bin/risa's chain
   front("backlog", "store", "backlog/backlog.mjs", { config: true }),
-  front("init", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
-  front("config", "config", "loops/setup.mjs", { passWord: true, help: "lines" }),
+  front("init", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
+  front("config", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
   front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
   front("types", "config", "loops/types-link.mjs", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/dispatch/job.mjs", { help: "lines" }),
-  front("service", "config", "loops/service-cli.mjs"),
+  front("service", "config", "loops/config/service-cli.ts"),
   front("report", "asks", "loops/report.mjs", { help: "lines" }),
   front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
   front("rules", "checks", "loops/rule-checks.ts", { words: ["--project"], help: "lines" }),

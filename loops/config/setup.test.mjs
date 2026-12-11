@@ -1,4 +1,4 @@
-// risa config migrate, risa init and risa config check (loops/setup.mjs), through
+// risa config migrate, risa init and risa config check (loops/config/setup.ts), through
 // bin/risa or its cli, on temp repos (makeRepo's, or a bare git repo): the move to the
 // .risa folder form, a new project's files, each refusal exiting 2 with one line and
 // changing nothing, and the check naming the file it checked. Every machine config here
@@ -15,20 +15,20 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { tiersFrom } from "../ci/tier-data.mjs";
-import { checkPlanFor } from "./check-plan.mjs";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { tiersFrom } from "../../ci/tier-data.mjs";
+import { checkPlanFor } from "../check-plan.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "../config.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
+import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.ts";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const RISA = join(HERE, "../bin/risa");
-const CONFIG_CLI = join(HERE, "config.mjs");
-const BACKLOG = join(HERE, "../backlog/backlog.mjs");
-const CHECK_PLAN = join(HERE, "check-plan.mjs");
-const CHECK_HOOK = join(HERE, "check-hook.sh");
-const PROJECT_CHECK = join(HERE, "project-check.mjs");
+const RISA = join(HERE, "../../bin/risa");
+const CONFIG_CLI = join(HERE, "../config.mjs");
+const BACKLOG = join(HERE, "../../backlog/backlog.mjs");
+const CHECK_PLAN = join(HERE, "../check-plan.mjs");
+const CHECK_HOOK = join(HERE, "../check-hook.sh");
+const PROJECT_CHECK = join(HERE, "../project-check.mjs");
 const tmp = realpathSync(tempDir("setup-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -68,7 +68,7 @@ mkdirSync(join(tmp, "old-config", "tools"), { recursive: true });
 writeFileSync(oldConfig, `${JSON.stringify(raw, null, 2)}\n`);
 writeFileSync(
   join(tmp, "old-config", "tools/tiers.json"),
-  readFileSync(join(HERE, "sample-project/tools/tiers.json")),
+  readFileSync(join(HERE, "../sample-project/tools/tiers.json")),
 );
 const oldRepo = () => {
   const root = mkdtempSync(join(tmp, "old-"));

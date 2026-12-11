@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config.mjs";
-import { initFiles } from "./setup.mjs";
+import { initFiles } from "./config/setup.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));

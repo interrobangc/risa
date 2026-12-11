@@ -1,4 +1,4 @@
-// risa config migrate (loops/setup.mjs) on a source git doesn't track: a git-ignored rule
+// risa config migrate (./setup.ts) on a source git doesn't track: a git-ignored rule
 // file, or an untracked one git status hides (status.showUntrackedFiles=no). Migrate
 // refuses before it moves or stages anything, and runs as before once the file is
 // tracked. Throwaway repos in the OS temp dir; the machine config is a temp file.
@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-const RISA = join(HERE, "../bin/risa");
+const RISA = join(HERE, "../../bin/risa");
 const tmp = realpathSync(tempDir("setup-migrate-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -45,7 +45,7 @@ mkdirSync(join(tmp, "old-config", "tools"), { recursive: true });
 writeFileSync(oldConfig, `${JSON.stringify(raw, null, 2)}\n`);
 writeFileSync(
   join(tmp, "old-config", "tools/tiers.json"),
-  readFileSync(join(HERE, "sample-project/tools/tiers.json")),
+  readFileSync(join(HERE, "../sample-project/tools/tiers.json")),
 );
 const QUARANTINE = "tools/quarantine.txt";
 

@@ -101,7 +101,7 @@ export function linkState(path, folder) {
 }
 
 /**
- * TEXT (a .gitignore, null when there is none) with IGNORE_LINE, as setup.mjs's
+ * TEXT (a .gitignore, null when there is none) with IGNORE_LINE, as config/setup.ts's
  * withIgnores adds its lines: a line already there with or without its slashes counts.
  * @param {string | null} text
  * @returns {{ text: string, added: boolean }}
