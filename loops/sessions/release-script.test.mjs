@@ -3,13 +3,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
+import { releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
 
 /** A loops folder holding FILES (paths from it). @param {string[]} files */
 const loopsWith = (...files) => {
   const dir = testTempDir("risa-release-script-");
   mkdirSync(join(dir, "sessions"));
   mkdirSync(join(dir, "commands"));
+  mkdirSync(join(dir, "asks"));
   for (const f of files) writeFileSync(join(dir, f), "");
   return dir;
 };
@@ -33,6 +34,16 @@ describe("releaseCommand", () => {
   ])("gives %s", (_, files, expected) => {
     const dir = loopsWith(...files);
     expect(releaseCommand(dir, "tidy-cli.mjs")).toBe(join(dir, expected));
+  });
+});
+
+describe("releaseAsk", () => {
+  it.each([
+    ["the asks/ one when it exists", ["asks/ask.ts"], "asks/ask.ts"],
+    ["the flat one in an older release", ["ask.mjs"], "ask.mjs"],
+  ])("gives %s", (_, files, expected) => {
+    const dir = loopsWith(...files);
+    expect(releaseAsk(dir)).toBe(join(dir, expected));
   });
 });
 
