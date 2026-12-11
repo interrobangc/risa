@@ -1347,7 +1347,7 @@ export function planBudget(planText, { merged = mergedSlices([planText]) } = {})
   return { warnings, errors, wavesFrom };
 }
 
-/** One of planBudget's errors as a line: `error: slice <n>: <text>` (check-plan --plan, anchors.mjs). */
+/** One of planBudget's errors as a line: `error: slice <n>: <text>` (check-plan --plan, anchors.ts). */
 export function fieldsErrorLine(/** @type {{ slice: number, text: string }} */ e) {
   return `error: slice ${e.slice}: ${e.text}`;
 }

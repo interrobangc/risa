@@ -365,7 +365,7 @@ const PROGRAM = {
   notices: "asks/notice.ts",
   watch: "sessions/watch.ts",
   "status-trim": "store/status-trim.ts",
-  anchors: "anchors.mjs",
+  anchors: "checks/anchors.ts",
   metrics: "metrics.mjs",
   wait: "lease.sh",
   queue: "dispatch/queue.ts",
