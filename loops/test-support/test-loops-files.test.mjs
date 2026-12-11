@@ -182,8 +182,8 @@ describe("the modules a shell script runs (RISA-2875)", () => {
 
 describe("the front door's route lookup in fixtures (RISA-1902)", () => {
   it("loopsFiles brings commands/route.ts and commands/routes.ts with the front door, and neither to roots that never start it", () => {
-    expect(loopsFiles({ roots: ["loops/cli.ts"] })).toEqual(
-      expect.arrayContaining(["cli.ts", "commands/route.ts", "commands/routes.ts"]),
+    expect(loopsFiles({ roots: ["loops/commands/cli.ts"] })).toEqual(
+      expect.arrayContaining(["commands/cli.ts", "commands/route.ts", "commands/routes.ts"]),
     );
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
     // only the roots that never start it are read.

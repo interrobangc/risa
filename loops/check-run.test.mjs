@@ -999,7 +999,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
   });
   const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
   const check = (cwd, extra = {}) =>
-    runGroup(process.execPath, [join(main, "loops/cli.ts"), "check", "--quick", "tc"], {
+    runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "check", "--quick", "tc"], {
       cwd,
       encoding: "utf8",
       env: {

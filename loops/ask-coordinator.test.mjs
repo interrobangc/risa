@@ -29,7 +29,7 @@ import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const FRONT = new URL("./cli.ts", import.meta.url).pathname;
+const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 

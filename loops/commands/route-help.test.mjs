@@ -83,7 +83,7 @@ describe("the lookup", () => {
   it("asks one predicate, helpAsked, which the front door's gate imports too", () => {
     expect(helpAsked(TABLE[0], ["a", "-h"])).toBe(true);
     expect(helpAsked(TABLE[1], ["--help"])).toBe(false);
-    const cli = readFileSync(join(ROOT, "loops/cli.ts"), "utf8");
+    const cli = readFileSync(join(ROOT, "loops/commands/cli.ts"), "utf8");
     expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/commands\/route\.ts"\)/);
     expect(cli).not.toMatch(/["']--help["']/);
   });
@@ -98,7 +98,10 @@ describe("help through bin/risa when the config doesn't load", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", sample.branches.trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
+      extra: ["shared/lib.sh"],
+    });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     if (config !== null) writeFileSync(join(repo, "risa.json"), config);
     const home = join(root, "home");
@@ -173,7 +176,7 @@ describe("help through bin/risa when the config doesn't load", () => {
     const record = recordOf({ ...front, kind: "pass" });
     const r = runGroup(
       process.execPath,
-      [join(f.repo, "loops/cli.ts"), "--route", record, front.name, "alpha"],
+      [join(f.repo, "loops/commands/cli.ts"), "--route", record, front.name, "alpha"],
       {
         cwd: f.repo,
         env: { ...process.env, RISA_NO_PIN: "1", HOME: f.home, RISA_MACHINE_CONFIG: "" },

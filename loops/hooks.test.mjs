@@ -144,7 +144,7 @@ describe("risa test-db", () => {
     const env = { ...process.env };
     delete env.RISA_CONFIG;
     const args = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
-      const r = runGroup(process.execPath, [join(main, "loops/cli.ts"), "test-db", ...a], {
+      const r = runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "test-db", ...a], {
         cwd,
         encoding: "utf8",
         env,

@@ -105,7 +105,7 @@
     "loops/check-times.test.mjs": 0.1,
     "loops/check-tooling.test.mjs": 9,
     "loops/checks/context-report.test.mjs": 2,
-    "loops/cli.test.mjs": 12.4,
+    "loops/commands/cli.test.mjs": 12.4,
     "loops/commands/arms-check.test.mjs": 47.5,
     "loops/commands/arms-checkout.test.mjs": 42.6,
     "loops/commands/arms-hotfix.test.mjs": 64.2,

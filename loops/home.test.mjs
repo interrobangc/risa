@@ -511,7 +511,7 @@ describe("the front door's inbox hop to the inbox keeper", () => {
 
   it("moves an inherited RISA_SESSIONS_DIR to the keeper's, so the record lands there (RISA-1072)", () => {
     const own = join(repos.second, ".loops/.sessions");
-    const r = spawnSync(process.execPath, [join(HERE, "cli.ts"), "inbox"], {
+    const r = spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), "inbox"], {
       cwd: repos.second,
       encoding: "utf8",
       env: { ...machine("mac-a"), RISA_SESSIONS_DIR: own },

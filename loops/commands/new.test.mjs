@@ -69,7 +69,7 @@ describe("commands/new.sh slice and the committed plan", () => {
   };
   const newSlice = (topic, n) => newSh("slice", topic, String(n));
   const prdSh = (...args) => {
-    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), ...args], {
+    const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), ...args], {
       cwd: main,
       env,
       encoding: "utf8",

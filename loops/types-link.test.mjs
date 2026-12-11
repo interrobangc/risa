@@ -186,7 +186,7 @@ describe("risa types link", () => {
     chmodSync(join(release, "loops", "prd.sh"), 0o755);
     // And a stand-in front door, which bin/risa starts itself on Node 24 (RISA-2585).
     writeFileSync(
-      join(release, "loops", "cli.ts"),
+      join(release, "loops", "commands", "cli.ts"),
       'const a = process.argv.slice(2);\nconsole.log(`front door ${(a[0] === "--route" ? a.slice(2) : a).join(" ")}`);\n',
     );
     const dir = testTempDir("types-link-proj-");

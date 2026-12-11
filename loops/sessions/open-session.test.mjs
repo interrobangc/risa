@@ -103,7 +103,7 @@ fi
 
 let root, main, loops, log, state, projects, iterm, env;
 const open = (args, extra = {}) =>
-  spawnSync(process.execPath, [join(main, "loops/cli.ts"), "open", ...args], {
+  spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "open", ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...env, ...extra },
@@ -174,7 +174,7 @@ beforeAll(() => {
     git(main, "config", k, v);
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
-    roots: ["loops/cli.ts", "loops/sessions/open-session.ts", ...SESSION_FILES.roots],
+    roots: ["loops/commands/cli.ts", "loops/sessions/open-session.ts", ...SESSION_FILES.roots],
     extra: ["sessions/open-session.sh", ...SESSION_FILES.extra],
   });
   mkdirSync(join(main, "backlog"));
@@ -435,7 +435,7 @@ describe("backlog, recovery and hotfix sessions", () => {
 
   it("starts one orchestrator per worktree: a resume or a fresh start while one is live is refused, naming it; once it ends a resume starts (RISA-2022)", () => {
     const openGroup = (args) =>
-      runGroup(process.execPath, [join(main, "loops/cli.ts"), "open", ...args], {
+      runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "open", ...args], {
         cwd: main,
         encoding: "utf8",
         env,
@@ -959,7 +959,15 @@ describe("pnpm prd open", () => {
       // spawnSync's stdin and stdout are pipes, as in a tool call.
       const r = spawnSync(
         process.execPath,
-        [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open", "trim the 'x' rows"],
+        [
+          join(main, "loops/commands/cli.ts"),
+          "hotfix",
+          "trim",
+          "--by",
+          "user",
+          "--open",
+          "trim the 'x' rows",
+        ],
         {
           cwd: main,
           encoding: "utf8",
@@ -977,7 +985,7 @@ describe("pnpm prd open", () => {
       rmSync(log, { force: true });
       const none = spawnSync(
         process.execPath,
-        [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
+        [join(main, "loops/commands/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
         {
           cwd: main,
           encoding: "utf8",
@@ -1070,11 +1078,15 @@ describe("the opened session's start (RISA-1470)", () => {
 
   it("hotfix --open waits for its session through --session; RISA_OPEN_START_WAIT=0 doesn't wait", () => {
     const hotfix = (extra) =>
-      spawnSync(process.execPath, [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"], {
-        cwd: main,
-        encoding: "utf8",
-        env: { ...env, ...extra },
-      });
+      spawnSync(
+        process.execPath,
+        [join(main, "loops/commands/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
+        {
+          cwd: main,
+          encoding: "utf8",
+          env: { ...env, ...extra },
+        },
+      );
     try {
       const started = hotfix({
         RISA_OPEN_START_WAIT: "20",
@@ -1105,7 +1117,7 @@ describe("the opened session's start (RISA-1470)", () => {
     chmodSync(bin, 0o755);
     return runGroup(
       process.execPath,
-      [join(main, "loops/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
+      [join(main, "loops/commands/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
       {
         cwd: main,
         encoding: "utf8",
@@ -1196,7 +1208,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     runGroup(
       process.execPath,
       [
-        join(main, "loops/cli.ts"),
+        join(main, "loops/commands/cli.ts"),
         "open",
         "--command",
         `cd ${root} && ${wrapper} x ${how}${tail}`,
@@ -1290,7 +1302,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
     const r = runGroup(
       process.execPath,
       [
-        join(main, "loops/cli.ts"),
+        join(main, "loops/commands/cli.ts"),
         "open",
         "--command",
         "true",
@@ -1415,7 +1427,7 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
       const r = runGroup(
         process.execPath,
         [
-          join(main, "loops/cli.ts"),
+          join(main, "loops/commands/cli.ts"),
           "open",
           "--command",
           line,

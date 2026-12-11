@@ -228,7 +228,7 @@ export function useRotateRepo() {
       RISA_ROTATE_START_WAIT: waitSecs(3),
       BACKLOG_BY: "",
       STUB_STATE: state,
-      FRONT: scripts("cli.ts"),
+      FRONT: scripts("commands/cli.ts"),
       NODE: process.execPath,
       RISA_CONFIG: config,
       SAMPLE_STACK_STATE: join(root, "stack-state"),

@@ -2,7 +2,7 @@
 // Fixture copied from sync-plans.test.mjs. prd.sh sync on a branch that still tracks plan files the trunk moved to the store
 // (backlog to-store; backlog/plan-sync.mjs, RISA-1229). test-support/land-fixture.mjs's throwaway repo,
 // with `inbox.planning` on a temp bare store and the clones folders under the test's root.
-// Tests ./cli.ts sync (through ./commands/arms-checkout.ts).
+// Tests ./commands/cli.ts sync (through ./commands/arms-checkout.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ describe("prd.sh sync keeps git's conflict noise to itself", () => {
   const wt = () => join(repo, ".loops", "throwaway-x");
   const storeAt = () => storeFor(store, { env: { RISA_INBOX_STORE: join(root, "clones-other") } });
   const syncIt = (/** @type {string[]} */ ...args) =>
-    spawnSync(process.execPath, [join(wt(), "loops/cli.ts"), "sync", ...args], {
+    spawnSync(process.execPath, [join(wt(), "loops/commands/cli.ts"), "sync", ...args], {
       cwd: wt(),
       encoding: "utf8",
       env: {

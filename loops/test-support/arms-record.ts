@@ -1,6 +1,6 @@
 // arms-record.ts: the harness of the records of serve, dev-sync (commands/arms-checkout.test.mjs) and
 // check (commands/arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
-// bin/risa and the front door (`node loops/cli.ts`), each in a fresh temp project of its own
+// bin/risa and the front door (`node loops/commands/cli.ts`), each in a fresh temp project of its own
 // (dev-sync moves the trunk, check writes its record): a git repo with the sample config (with a
 // serve and a migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch with a commit of its own, and a slice's worktree .loops/t-1 on its branch with one more.
@@ -152,7 +152,7 @@ export const gitDir = (dir: string): string => git(dir, "rev-parse", "--absolute
 function installTool(dir: string): void {
   copyLoops(dir, {
     roots: [
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/machine.mjs",
       "loops/config.mjs",
@@ -344,13 +344,13 @@ function untty(s: string): string {
   }
 }
 
-/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts): code, stdout, stderr, the log. */
+/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/commands/cli.ts): code, stdout, stderr, the log. */
 function runDoor(f: Project, c: Case, door: string): Promise<Run> {
   const log = join(f.root, "stub.log");
   writeFileSync(log, "");
   const tool = c.tool ? c.tool(f) : f.tool;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}), STUB_LOG: log };
-  let start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
+  let start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/commands/cli.ts")];
   if (c.tty) {
     const line = [...start, ...c.args].map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
     start =

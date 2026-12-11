@@ -26,9 +26,9 @@
 // start is checked first: 127 for a missing file or interpreter, 126 for a script that
 // can't run, as bash gives. It writes no state.
 //
-// Run as a file:  node loops/cli.ts [--route <record>] [<command> [<argument>…]]
-import type { Route } from "./commands/routes.ts";
-import type { Env, Here } from "./commands/here.ts";
+// Run as a file:  node loops/commands/cli.ts [--route <record>] [<command> [<argument>…]]
+import type { Route } from "./routes.ts";
+import type { Env, Here } from "./here.ts";
 
 // An old Node runs nothing: no process.execve, or a major version under 24.
 if (typeof process.execve !== "function" || Number(String(process.versions.node).split(".")[0]) < 24)
@@ -69,11 +69,11 @@ process.on("SIGPIPE", () => {});
 
 const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
-const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./commands/route.ts");
-const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./commands/here.ts");
+const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./route.ts");
+const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
 /** The help text (commands/usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
-const helpText = () => import("./commands/usage.ts");
-const { onPath } = await import("./host.mjs");
+const helpText = () => import("./usage.ts");
+const { onPath } = await import("../host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
 function fail(text: string, code: number): never {
@@ -269,7 +269,7 @@ if (route.kind === "pass") {
   start(file, [file, ...argv], env, { runs: true });
 }
 if (route.kind === "ts") {
-  const { commands } = await import("./commands/commands.ts");
+  const { commands } = await import("./commands.ts");
   const run = commands.get(route.name);
   if (!run) fail(`risa: ${route.name} is a ts command with no function in loops/commands/commands.ts`, 1);
   process.exit(run(word, rest, h, start));

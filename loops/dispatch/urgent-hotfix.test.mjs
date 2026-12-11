@@ -1,6 +1,6 @@
 // Lone urgent routing (urgent-hotfix.mjs, RISA-1659): loneUrgent on fixture facts; the pick's
 // hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
-// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (cli.ts) stubbed to send a hotfix
+// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (commands/cli.ts) stubbed to send a hotfix
 // to the stubbed opener, so no tab opens.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -172,7 +172,7 @@ describe("the pick", () => {
 });
 
 describe("through a tick", () => {
-  // The front door's hotfix (scripts("cli.ts"), as dispatch-fixture.mjs's pickup stub):
+  // The front door's hotfix (scripts("commands/cli.ts"), as dispatch-fixture.mjs's pickup stub):
   // recorded, then sent to the stubbed opener (STUB_OPEN_FAIL fails it).
   const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
 const { spawnSync } = process.getBuiltinModule("node:child_process");
@@ -196,7 +196,7 @@ if (r.status !== 0) {
   const urgent = () => setRows([urgentRow()]);
 
   beforeAll(() => {
-    writeFileSync(scripts("cli.ts"), CLI_TS);
+    writeFileSync(scripts("commands/cli.ts"), CLI_TS);
     items = join(root, "items.json");
   });
 

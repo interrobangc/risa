@@ -557,7 +557,7 @@ describe("a move of risaVersion relinks .risa-types", () => {
     // A link off the pin: a sync that doesn't move the pin leaves it there.
     symlinkSync(release("0.8.2"), join(wt, ".risa-types"));
     const sync = () =>
-      runGroup(process.execPath, [join(wt, "loops/cli.ts"), "sync", "--force"], {
+      runGroup(process.execPath, [join(wt, "loops/commands/cli.ts"), "sync", "--force"], {
         cwd: wt,
         encoding: "utf8",
         env: env(),

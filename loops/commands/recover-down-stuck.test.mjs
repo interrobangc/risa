@@ -1,7 +1,7 @@
 // `pnpm prd down` when the dispatcher won't stop (down.sh): it stops nothing else,
 // keeps the record and says how to retry; the retry stops them all. The throwaway
 // repo and fakes are test-support/recover-fixture.mjs's.
-// Tests ./down.sh through the front door (cli.ts)
+// Tests ./down.sh through the front door (./cli.ts)
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +43,7 @@ describe("down when the dispatcher won't stop", () => {
   // down's wait for the dispatcher to go, scaled for the load: a busy machine's
   // TERM takes longer to end even a dispatcher that stops.
   const down = () =>
-    spawnSync(process.execPath, [join(main, "loops/cli.ts"), "down"], {
+    spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "down"], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, RISA_DISPATCH_STOP_SECS: String(scaledWait(500) / 1000) },

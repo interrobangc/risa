@@ -129,7 +129,7 @@ describe("prd ship --by", () => {
 - prd: fixes-bug
 `;
   const ship = (/** @type {string[]} */ args) =>
-    runGroup(process.execPath, [join(HERE, "../cli.ts"), "ship", ...args], {
+    runGroup(process.execPath, [join(HERE, "../commands/cli.ts"), "ship", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
@@ -238,7 +238,8 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     runGroup("bash", args, { cwd: main, encoding: "utf8", env });
   const run = (/** @type {string[]} */ ...args) =>
     runGroup(process.execPath, args, { cwd: main, encoding: "utf8", env });
-  const hotfix = (/** @type {string[]} */ ...args) => run(join(main, "loops/cli.ts"), "hotfix", ...args);
+  const hotfix = (/** @type {string[]} */ ...args) =>
+    run(join(main, "loops/commands/cli.ts"), "hotfix", ...args);
   const subject = (/** @type {string} */ branch) =>
     bash("-c", 'source "$1/loops/shared/lib.sh" && land_subject "$2"', "_", main, branch).stdout.trim();
   const backlog = (/** @type {string[]} */ ...args) =>
@@ -266,7 +267,12 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
     ])
       git("config", k, v);
     copyLoops(main, {
-      roots: ["loops/cli.ts", "loops/sessions/sessions.mjs", "loops/machine.mjs", "loops/config.mjs"],
+      roots: [
+        "loops/commands/cli.ts",
+        "loops/sessions/sessions.mjs",
+        "loops/machine.mjs",
+        "loops/config.mjs",
+      ],
       extra: ["shared/lib.sh", "backlog-config.sh"],
     });
     copyBacklog(main);
@@ -324,7 +330,7 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       'FAIL_OPEN=1 "$1" "$2" hotfix export --by coordinator --open --item B-1',
       "_",
       process.execPath,
-      join(main, "loops/cli.ts"),
+      join(main, "loops/commands/cli.ts"),
     );
     expect(failed.status).not.toBe(0);
     expect(items().find((i) => i.id === "B-1")).toMatchObject({ status: "triaged" });

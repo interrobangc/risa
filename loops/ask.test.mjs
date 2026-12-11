@@ -1,4 +1,4 @@
-// pnpm prd ask | asks | answer (ask.mjs, run straight: the front door, cli.ts, only where
+// pnpm prd ask | asks | answer (ask.mjs, run straight: the front door, commands/cli.ts, only where
 // a case says so) against a throwaway RISA_ASKS_DIR. osascript is a stub that records its
 // arguments (never a real notification), and RISA_ASK_NOTIFY names stub hooks.
 import { spawn, spawnSync } from "node:child_process";
@@ -35,8 +35,8 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 /** S seconds, scaled for the load, as a script's seconds argument. */
 const secs = (s) => String(Math.round(scaledWait(s * 1000) / 1000));
 
-const FRONT = new URL("./cli.ts", import.meta.url).pathname;
-// ask.mjs itself: the front door (bash, then cli.ts) adds two process starts a call and
+const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
+// ask.mjs itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
 // only sets the folders these tests set, so only the route's own cases go through it.
 const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
 const BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
@@ -89,7 +89,7 @@ afterAll(() => removeTemp(root));
 
 const raw = (args, extra = {}) =>
   spawnSync(process.execPath, [ASK_MJS, ...args], { cwd: root, encoding: "utf8", env: { ...env, ...extra } });
-/** Through the front door (cli.ts, its route), as a session runs it. */
+/** Through the front door (commands/cli.ts, its route), as a session runs it. */
 const front = (args, extra = {}) =>
   spawnSync(process.execPath, [FRONT, ...args], { cwd: root, encoding: "utf8", env: { ...env, ...extra } });
 // The queue's own behavior, filed as the dispatcher (no skeptic); the skeptic's tests use raw.

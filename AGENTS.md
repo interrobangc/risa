@@ -44,5 +44,5 @@ lookup reads either (`backlog.formerIdPrefix`). New ids start above Caretook's h
 
 ## Layout
 
-`loops/` (orchestration, the front door `cli.ts`, role docs in `loops/docs/`), `backlog/` (the backlog and
+`loops/` (orchestration, the front door `commands/cli.ts`, role docs in `loops/docs/`), `backlog/` (the backlog and
 PRD registry), `ci/` (CI parts a project's workflow calls), `bin/risa` (the command).

@@ -520,7 +520,7 @@ describe("a flagged wave after `risa lander start` (RISA-2064)", () => {
       config,
       JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")), name: "bakery" }),
     );
-    // The front door (cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
+    // The front door (commands/cli.ts, a Node file `node` runs) and bin/risa (the lander's `risa`, m1021)
     // answer the row read with the flag; everything else as the fixture's stub.
     const stub = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/prd.calls"
@@ -539,7 +539,7 @@ else console.log("dev-sync: dev already has origin/dev");
 `;
     const risaBin = join(main, "bin", "risa");
     mkdirSync(dirname(risaBin), { recursive: true });
-    writeFileSync(scripts("cli.ts"), frontStub);
+    writeFileSync(scripts("commands/cli.ts"), frontStub);
     writeFileSync(risaBin, stub);
     chmodSync(risaBin, 0o755);
     const machine = join(hubRoot, "machine.json");

@@ -106,7 +106,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("prd's help names the branches by their prefixes", () => {
     const runs = ["help", "land", "check"].map((w) =>
-      w === "help" ? sh(main, "cli.ts", w) : sh(main, "cli.ts", w, "--help"),
+      w === "help" ? sh(main, "commands/cli.ts", w) : sh(main, "commands/cli.ts", w, "--help"),
     );
     expect(runs.map((r) => r.status)).toEqual([0, 0, 0]);
     const out = runs.map((r) => r.out).join("");
@@ -119,7 +119,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("prd's help prints its backticked words verbatim, with nothing on stderr (B-766)", () => {
     const runs = ["plan", "wait", "inbox"].map((w) =>
-      spawnSync(process.execPath, [join(main, "loops/cli.ts"), w, "--help"], {
+      spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), w, "--help"], {
         cwd: main,
         encoding: "utf8",
         env,
@@ -191,7 +191,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
     copyFileSync(join(HERE, "../ci/tier-data.mjs"), join(main, "ci/tier-data.mjs"));
     writeFileSync(tiers, "not json");
     try {
-      const r = sh(slice, "cli.ts", "check", "--quick", "t");
+      const r = sh(slice, "commands/cli.ts", "check", "--quick", "t");
       expect(r.status).not.toBe(0);
       expect(r.out).toMatch(/check-plan: .*tiers\.json: can't read the tier data/);
       expect(r.out).toContain("no check ran");
@@ -211,7 +211,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
       `#!/bin/sh\ncase " $* " in *" diff --name-only "*) echo "fatal: a broken diff" >&2; exit 128 ;; esac\nexec '${real}' "$@"\n`,
       { mode: 0o755 },
     );
-    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "check", "--quick", "t"], {
+    const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "check", "--quick", "t"], {
       cwd: join(main, ".loops/x-1"),
       encoding: "utf8",
       env: { ...env, PATH: `${bin}:${env.PATH}` },
