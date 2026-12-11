@@ -127,7 +127,9 @@ export const dumpToday = (files: string[], now: number) =>
 const listDir = (dir: string) => {
   try {
     return readdirSync(dir);
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`db-dump: reading ${dir} failed: ${(e as Error).message}`);
     return [];
   }
 };
@@ -214,6 +216,7 @@ export async function isHubHost(
   try {
     host = urlParts(url).host.toLowerCase();
   } catch {
+    // fallback: a URL that doesn't parse names no host of this machine.
     return false;
   }
   if (!host) return false;
@@ -224,7 +227,10 @@ export async function isHubHost(
   if (IP.test(host)) return false;
   try {
     return (await lookup(host)).some((a) => local.has(a.toLowerCase()));
-  } catch {
+  } catch (e) {
+    // fallback: a name that doesn't resolve here is no host of this machine.
+    if ((e as NodeJS.ErrnoException).code !== "ENOTFOUND")
+      console.error(`db-dump: looking up ${host} failed: ${(e as Error).message}`);
     return false;
   }
 }
@@ -362,7 +368,8 @@ export function reportMain({
     try {
       const path = configFor({ top: r.path, main: r.path });
       if (loadConfig({ path, env }).config.tool?.self === true) return r.path;
-    } catch {
+    } catch (e) {
+      console.error(`db-dump: loading the config of ${r.path} failed: ${(e as Error).message}`);
       // A repo whose config doesn't load isn't Risa's own.
     }
   }
@@ -463,7 +470,8 @@ export function nightly({
   let machine: Machine | null = null;
   try {
     machine = loadMachineConfig({ env });
-  } catch {
+  } catch (e) {
+    out(`db-dump: reading the machine config failed: ${(e as Error).message}`);
     // No config: no hub URL but RISA_HUB_URL's, and no checkout to report from.
   }
   const send = report ?? reportVia({ main: reportMain({ machine, env }), run, env });
