@@ -150,6 +150,8 @@ import { defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
+  checkText,
+  isText,
   MessageError,
   MAX_QUEUED,
   REPORT_MIN,
@@ -805,18 +807,13 @@ function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
   return drainLine(message.to, home, { dir, ...opts });
 }
 
-const isText = (/** @type {unknown} */ v) => typeof v === "string";
-
 /**
  * Refuses (a MessageError) MESSAGE for the outbox when its text is empty or over MAX_TEXT, it
  * lacks a message's shape, or QUEUED (the outbox's entries for its project) is MAX_QUEUED already.
  * @param {any} message @param {number} queued
  */
 function checkSend(message, queued) {
-  const text = message?.text;
-  if (!isText(text) || !text.trim()) throw new MessageError("a message needs its text");
-  if (text.length > MAX_TEXT)
-    throw new MessageError(`a message is at most ${MAX_TEXT} characters (this one has ${text.length})`);
+  checkText(message?.text);
   const from = message.from;
   const shaped =
     isText(message.id) &&
