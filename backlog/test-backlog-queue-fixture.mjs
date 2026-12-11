@@ -119,6 +119,9 @@ export function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: hubUrl(),
+    // A send's outbox and machine key are the test's, never ~/.risa.
+    HOME: join(side.root, "home"),
+    RISA_MACHINE_KEY: join(side.root, "shed-mac.key"),
     T_HUB_LOG: side.log,
     ...hubInProcEnv(),
     ...over,
@@ -171,6 +174,8 @@ export const call = (/** @type {string} */ op, /** @type {any} */ args) =>
 export const hubItems = () => call("backlog.read", { project: "sample", archived: true }).items;
 export const notesOf = (/** @type {string} */ id) =>
   hubItems().find((/** @type {any} */ x) => x.id === id)?.notes ?? "";
+/** The messages to sample on the hub its pickup hasn't taken: every send goes through the hub. */
+export const toldOnHub = () => call("messages.untaken", { project: "sample" }).records;
 export const entryFiles = () =>
   existsSync(side.queue)
     ? readdirSync(side.queue)
@@ -279,6 +284,8 @@ export function useQueueFixture(/** @type {string} */ prefix) {
       rmSync(join(side.root, to), { recursive: true, force: true });
       cpSync(join(side.root, from), join(side.root, to), { recursive: true });
     }
+    // A fresh outbox: it keeps a synced entry until taken, and would sync it to the fresh hub.
+    rmSync(join(side.root, "home"), { recursive: true, force: true });
     setClock(T0);
   });
 }

@@ -9,8 +9,8 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { requestStep } from "../dispatch/steps.ts";
-import { listMessages } from "../messages.mjs";
 import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../notices.mjs";
+import { entries, outboxDir } from "../outbox.mjs";
 import {
   KEEP_SETTLED_MS,
   backlogRemoteOf,
@@ -770,8 +770,13 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
       RISA_MESSAGES_DIR: join(root, `${name}-box`),
       RISA_PROCESS_FILE: join(root, `${name}.ps`),
       RISA_SESSION_NAME: "",
+      // Nothing listens on port 1: every send queues in HOME's outbox.
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_KEY: join(root, `${name}.key`),
     };
-    return { p, env, box: () => listMessages(env.RISA_MESSAGES_DIR) };
+    // The signed envelopes the sends queued in HOME's outbox (the hub is dead), oldest first.
+    const box = () => entries({ dir: outboxDir(env) }).sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+    return { p, env, box };
   };
   const refuse = (/** @type {any} */ p, /** @type {any} */ env) =>
     requestStep(

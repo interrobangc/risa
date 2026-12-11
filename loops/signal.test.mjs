@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { listMessages } from "./messages.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
 import { readRunLog, reportHash } from "./report.mjs";
 import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -107,7 +107,8 @@ describe("signalReport", () => {
     what: "a job was lost",
     evidence: "job j7 lost at 03:00",
   };
-  const own = () => listMessages(/** @type {string} */ (env.RISA_MESSAGES_DIR));
+  /** The signed envelopes the sends queued in this test's outbox (the hub is dead), oldest first. */
+  const own = () => entries({ dir: outboxDir(env) }).sort((x, y) => x.sentAt.localeCompare(y.sentAt));
   const events = (/** @type {string} */ kind) =>
     readRunLog(/** @type {string} */ (env.RISA_RUN_LOG)).filter((e) => e.kind === kind);
 
@@ -134,6 +135,9 @@ describe("signalReport", () => {
       RISA_SESSION: "prd-widgets",
       RISA_SESSION_NAME: "",
       RISA_SIGNAL: "",
+      // Nothing listens on port 1: every send queues in HOME's outbox.
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_KEY: join(t, "mac-a.key"),
     };
   });
 
