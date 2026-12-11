@@ -1,9 +1,9 @@
 // start-lines.ts: what a pass entry's stub prints when the front door starts it, built from
-// the route table (loops/routes.ts), for the tests that start every pass entry
+// the route table (loops/commands/routes.ts), for the tests that start every pass entry
 // (cli.test.mjs, prd-front.test.mjs). Their stubs print `file <path>`, an `arg` line per
 // argument and an `env` line per RISA_* variable, sorted; the temp root is written <root>
 // and the fixture's repo is <root>/repo.
-import type { Route } from "../routes.ts";
+import type { Route } from "../commands/routes.ts";
 
 /** The fixture repo's main checkout, as the stubs' output writes it. */
 const MAIN = "<root>/repo";

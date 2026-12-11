@@ -946,10 +946,11 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "src/far.test.mjs": 'import { hub } from "./mid.mjs";\n',
         "src/c.test.mjs": "// the Check file\n",
         "src/z.test.mjs": "// hub.mjs, mentioned only\n",
-        "loops/sample-run.test.mjs": 'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "sample"]);\n',
+        "loops/sample-run.test.mjs":
+          'spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "sample"]);\n',
         "loops/stack-run.test.mjs":
-          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);\n',
-        "loops/routes.ts": "export const ROUTES = [];\n",
+          'spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "stack", "up"]);\n',
+        "loops/commands/routes.ts": "export const ROUTES = [];\n",
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -970,7 +971,7 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
     // RISA-1940: slice 6 changes the route table, which every test starting a command follows.
     git("checkout", "-q", "-B", "part/t/6", base);
-    writeFileSync(join(cap, "loops/routes.ts"), "export const ROUTES = [1];\n");
+    writeFileSync(join(cap, "loops/commands/routes.ts"), "export const ROUTES = [1];\n");
     git("commit", "-qam", "part/t/6");
     // RISA-1689: slice 7 is slice 6 with a Check file and a new test.
     git("checkout", "-q", "-B", "part/t/7", "part/t/6");

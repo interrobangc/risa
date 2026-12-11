@@ -684,12 +684,12 @@ export function helperRuns(helper, script) {
 /**
  * The scripts a test starts a command by (RISA-1940): the front door and bin/risa that runs it.
  */
-export const FRONT_DOOR = ["loops/cli.ts", "bin/risa"];
+export const FRONT_DOOR = ["loops/commands/cli.ts", "bin/risa"];
 
 /**
  * Whether TEST starts a command by the front door (FRONT_DOOR, RISA-1940): it runs one of
  * its scripts (runsScript), as a spawn of the running Node or `node` on `join(LOOPS,
- * "cli.ts")`, a URL to `./cli.ts` or bin/risa or a stand-in for it.
+ * "commands/cli.ts")`, a URL to `./commands/cli.ts` or bin/risa or a stand-in for it.
  * @param {{ file: string, text: string }} test
  */
 export const startsCommand = (test) => FRONT_DOOR.some((script) => runsScript(test, script));
@@ -779,7 +779,7 @@ export function readsScript(test, script) {
  * Whether TEXT (a test's or a helper module's) sources SCRIPT or passes its path to a
  * runner call or a fixture list (runsScript). A script with no extension (`bin/risa`)
  * is also run by its path built from its parts, `join(ROOT, "bin", "risa")`, and by a
- * stand-in for it, `join(bin, "risa")`, in a text that runs the front door (loops/cli.ts)
+ * stand-in for it, `join(bin, "risa")`, in a text that runs the front door (loops/commands/cli.ts)
  * as the stand-in hands its commands on as bin/risa does (RISA-1404, RISA-1940).
  * A helper's text doesn't run a script it writes a stub over (`writeFileSync(scripts("prd.sh"), …)`).
  * @param {string} text

@@ -10,7 +10,7 @@
 // Run as a script:
 //   node loops/context-map.mjs --draft   prints a map drafted from names and imports
 //   node loops/context-map.mjs --check   prints the map's problems, exit 1 on any; a
-//                                        route (loops/routes.ts) naming a context the map
+//                                        route (loops/commands/routes.ts) naming a context the map
 //                                        doesn't define is one (RISA-2444: the map is docs
 //                                        to the test gates, so this check, not routes.test.mjs,
 //                                        catches a bad merge of it)
@@ -224,7 +224,7 @@ export function routeContextProblems(map, routes) {
     .filter((r) => !defined.has(r.context))
     .map(
       (r) =>
-        `loops/routes.ts: ${r.name}'s context "${r.context}" isn't in ${MAP_PATH}: name a context it defines`,
+        `loops/commands/routes.ts: ${r.name}'s context "${r.context}" isn't in ${MAP_PATH}: name a context it defines`,
     );
 }
 
@@ -402,7 +402,7 @@ async function main(argv, root) {
     }
     const folders = FOLDERS.filter((d) => existsSync(join(root, d)));
     const p = mapProblems(map, files, { folders });
-    const routesFile = join(root, "loops", "routes.ts");
+    const routesFile = join(root, "loops", "commands", "routes.ts");
     const routes = existsSync(routesFile) ? (await import(pathToFileURL(routesFile).href)).routes : [];
     const lines = [
       ...routeContextProblems(map, routes),

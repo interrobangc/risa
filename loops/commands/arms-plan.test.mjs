@@ -1,5 +1,5 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
-// (bin/risa and the front door, `node loops/cli.ts`), which must print the same. The harness, its temp project and
+// (bin/risa and the front door, `node loops/commands/cli.ts`), which must print the same. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
@@ -11,7 +11,7 @@
 // and where, the project each start was told (RISA_MAIN) and the variables the case is about. The
 // inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
 // the hop's own program. No output is compared as text.
-// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -106,7 +106,7 @@ const toolOf = (/** @type {Case} */ c, /** @type {Project} */ f) => (c.tool ? c.
 
 /** The stubs over TOOL's loops/, with home.mjs, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
-  copyLoops(tool, { roots: ["loops/home.mjs", "loops/commands.ts"], extra: [] });
+  copyLoops(tool, { roots: ["loops/home.mjs", "loops/commands/commands.ts"], extra: [] });
   copyBacklog(tool, { roots: ["loops/home.mjs"], cli: false });
   const put = (/** @type {string} */ rel, /** @type {string} */ text) => {
     mkdirSync(join(tool, "loops", rel, ".."), { recursive: true });

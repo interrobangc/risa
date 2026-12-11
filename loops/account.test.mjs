@@ -532,7 +532,7 @@ describe("risa account status", () => {
   });
 
   it("is routed from risa account, with a usage line", () => {
-    const front = new URL("./cli.ts", import.meta.url).pathname;
+    const front = new URL("./commands/cli.ts", import.meta.url).pathname;
     const help = spawnSync(process.execPath, [front, "account", "--help"], { encoding: "utf8" });
     expect(help.stdout).toMatch(/^ {4}account \[status\] \[--json\] /m);
   });

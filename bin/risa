@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # risa: the tool's one command. It runs only what must run before Node starts, then
 # what loops/commands/launch.ts decides: the pinned release's command, a front command's
-# file from the route table (loops/routes.ts), the front door (loops/cli.ts) or the
+# file from the route table (loops/commands/routes.ts), the front door (loops/commands/cli.ts) or the
 # orchestration command (loops/prd.sh). The repo it acts on is the one the current
 # directory is in, as the machine config lists it.
 set -euo pipefail
@@ -39,11 +39,11 @@ if [[ -z ${NODE_COMPILE_CACHE:-} ]]; then
 fi
 # Run from a node_modules install (a git dependency, RISA-2303), where Node strips no
 # types: every node this command starts, itself and its children, preloads the hook that
-# strips Risa's own .ts modules (loops/ts-hook.mjs explains); once per environment, so a
+# strips Risa's own .ts modules (loops/commands/ts-hook.mjs explains); once per environment, so a
 # nested `risa` adds no second copy. Before the launch below, a .ts module; a
 # node_modules install is never a release, so its pin never runs another.
-if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/ts-hook.mjs"* ]]; then
-  export NODE_OPTIONS="--import \"$root/loops/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
+if [[ $root == */node_modules/* && ${NODE_OPTIONS:-} != *"$root/loops/commands/ts-hook.mjs"* ]]; then
+  export NODE_OPTIONS="--import \"$root/loops/commands/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
 fi
 # The launch (RISA-1939): one Node process (loops/commands/launch.ts) decides what this line
 # runs: the pin first (a project whose risaVersion names another release runs that

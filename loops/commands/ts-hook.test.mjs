@@ -1,4 +1,4 @@
-// loops/ts-hook.mjs and bin/risa's preload of it (RISA-2303): Risa run from a
+// loops/commands/ts-hook.mjs and bin/risa's preload of it (RISA-2303): Risa run from a
 // node_modules install, as a project pinning it as a git dependency runs it.
 import {
   chmodSync,
@@ -13,9 +13,9 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROOT } from "./test-support/test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { ownsUrl, strip } from "./ts-hook.mjs";
 
 /** A project with Risa installed under node_modules/risa: bin/risa, package.json and what `risa doc` reads. */
@@ -45,7 +45,7 @@ const env = () => {
 describe("ts-hook", () => {
   it("owns only a .ts file inside its own package", () => {
     const root = "file:///p/node_modules/risa/";
-    expect(ownsUrl(`${root}loops/route.ts`, root)).toBe(true);
+    expect(ownsUrl(`${root}loops/commands/route.ts`, root)).toBe(true);
     expect(ownsUrl(`${root}loops/dispatch/base.ts`, root)).toBe(true);
     expect(ownsUrl(`${root}loops/doc.mjs`, root)).toBe(false);
     expect(ownsUrl("file:///p/node_modules/other/x.ts", root)).toBe(false);
@@ -65,7 +65,7 @@ describe("ts-hook", () => {
 
   it("Node alone refuses Risa's .ts under node_modules (the fault the hook answers)", () => {
     const { project, pkg } = installed();
-    const r = runGroup(process.execPath, [join(pkg, "loops", "route.ts"), "doc"], {
+    const r = runGroup(process.execPath, [join(pkg, "loops", "commands", "route.ts"), "doc"], {
       cwd: project,
       env: env(),
       encoding: "utf8",
@@ -95,7 +95,7 @@ describe("ts-hook", () => {
       `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$*" "\${NODE_OPTIONS:-}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
     );
     chmodSync(join(shim, "node"), 0o755);
-    const hook = realpathSync(join(pkg, "loops", "ts-hook.mjs"));
+    const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
@@ -109,7 +109,8 @@ describe("ts-hook", () => {
       const runs = readFileSync(log, "utf8").trim().split("\n");
       const after = runs.filter((l) => !l.includes("landing/pin.mjs"));
       const ran = after.map((l) => l.split("|")[0]).join("\n");
-      for (const f of ["loops/commands/launch.ts", "loops/cli.ts", "loops/doc.mjs"]) expect(ran).toContain(f);
+      for (const f of ["loops/commands/launch.ts", "loops/commands/cli.ts", "loops/doc.mjs"])
+        expect(ran).toContain(f);
       for (const l of after) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
     }
   });
@@ -123,7 +124,7 @@ describe("ts-hook", () => {
       `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$*" "\${NODE_OPTIONS:-}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
     );
     chmodSync(join(shim, "node"), 0o755);
-    const hook = realpathSync(join(pkg, "loops", "ts-hook.mjs"));
+    const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
@@ -148,7 +149,7 @@ describe("ts-hook", () => {
     writeFileSync(join(other, "x.ts"), "export const x: number = 1;\n");
     const r = runGroup(
       process.execPath,
-      ["--import", join(pkg, "loops", "ts-hook.mjs"), join(other, "x.ts")],
+      ["--import", join(pkg, "loops", "commands", "ts-hook.mjs"), join(other, "x.ts")],
       {
         cwd: project,
         env: env(),

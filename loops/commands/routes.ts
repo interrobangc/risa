@@ -5,13 +5,13 @@
 //   front  bin/risa starts the file directly, before prd.sh and its setup
 //   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
 //          under the project's .loops, set only when unset), words put first, --main
-//   ts     the front door (cli.ts) calls its function, in its own process: the file is the
-//          TypeScript module that holds it, and loops/commands.ts maps the name to it
+//   ts     the front door (./cli.ts) calls its function, in its own process: the file is the
+//          TypeScript module that holds it, and loops/commands/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
-// loops/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
+// loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "./card-section.mjs";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../card-section.mjs";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";
@@ -105,7 +105,7 @@ const script = (name: string, context: string, file: string, facts: Facts = {}):
   file,
 });
 
-/** A ts entry: the front door calls its function (loops/commands.ts); FILE is its module. */
+/** A ts entry: the front door calls its function (loops/commands/commands.ts); FILE is its module. */
 const ts = (name: string, context: string, file: string, facts: Facts = {}): Route => ({
   ...base,
   ...facts,
@@ -217,5 +217,9 @@ export const routes: Route[] = [
   node("release", "landing", "loops/landing/release-cmd.ts"),
   node("pin", "landing", "loops/landing/pin-write.ts"),
   node("upgrade", "landing", "loops/landing/upgrade.ts"),
-  ts("help", "commands", "loops/usage.ts", { spellings: ["-h", "--help"], help: "self", gone: true }),
+  ts("help", "commands", "loops/commands/usage.ts", {
+    spellings: ["-h", "--help"],
+    help: "self",
+    gone: true,
+  }),
 ];

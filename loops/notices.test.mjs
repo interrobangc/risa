@@ -229,7 +229,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
   const git = (dir, ...a) =>
     execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
   const prd = (args, { cwd = wt, env = {} } = {}) =>
-    spawnSync(process.execPath, [join(main, "loops/cli.ts"), ...args], {
+    spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), ...args], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, RISA_NOTICES_DIR: board, RISA_SESSION: "", RISA_HUB_URL: "", ...env },

@@ -7,12 +7,12 @@
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines to a log. Each
-// case runs through both doors, bin/risa and `node loops/cli.ts`, which must give the same, and
+// case runs through both doors, bin/risa and `node loops/commands/cli.ts`, which must give the same, and
 // checks what it did, as data (test-support/arms-record.ts's startsIn): the exit code, the programs started and
 // the helpers run (each its file, folder, arguments and the variables the case is about), the
 // Node put first on PATH, the hook's own lines (its stdin) and the session command printed. Temp
 // paths read <root>, a commit <sha>. No output is compared as text.
-// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import {
   chmodSync,
   copyFileSync,
@@ -136,7 +136,7 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
     roots: [
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/machine.mjs",
       "loops/config.mjs",
@@ -729,7 +729,7 @@ function signalGroup(/** @type {number} */ pgid, /** @type {NodeJS.Signals} */ s
 }
 
 /**
- * Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts) with LOG as
+ * Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/commands/cli.ts) with LOG as
  * the stubs' log: code, stdout, stderr and the log's text.
  */
 function runDoor(
@@ -741,7 +741,7 @@ function runDoor(
   const tool = c.tool ? c.tool(f) : f.tool;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}), STUB_LOG: log };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
-  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
+  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/commands/cli.ts")];
   let cmd = start[0];
   let args = [...start.slice(1), ...c.args];
   let cwd = cwdOf(f, c.at);

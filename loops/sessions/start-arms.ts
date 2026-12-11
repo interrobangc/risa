@@ -10,9 +10,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Command, Start } from "../commands.ts";
-import { LOOPS_DIR } from "../here.ts";
-import type { Env, Here } from "../here.ts";
+import type { Command, Start } from "../commands/commands.ts";
+import { LOOPS_DIR } from "../commands/here.ts";
+import type { Env, Here } from "../commands/here.ts";
 import { getValue } from "../config.mjs";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
@@ -212,7 +212,7 @@ const inbox: Command = (_word, args, h, start) => {
       if (env.RISA_SESSIONS_DIR) hop.RISA_SESSIONS_DIR = `${home}/.loops/.sessions`;
       process.chdir(home);
       // The front door's own Node, as prd.sh's start of it found one new enough.
-      return start(process.execPath, ["node", join(LOOPS_DIR, "cli.ts"), "inbox", ...args], hop);
+      return start(process.execPath, ["node", join(LOOPS_DIR, "commands/cli.ts"), "inbox", ...args], hop);
     }
   }
   delete env.RISA_INBOX_FROM;

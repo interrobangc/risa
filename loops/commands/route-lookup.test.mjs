@@ -18,12 +18,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ARGS = ["alpha", "--beta"];
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 /** The help text's names for the sample config. */
@@ -65,7 +65,7 @@ function fixture(/** @type {Record<string, string>} */ files = {}) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "bin"), { recursive: true });
   expect(runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo], { limit: 60 }).status).toBe(0);
-  copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+  copyLoops(repo, { roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
   copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
   chmodSync(join(repo, "bin/risa"), 0o755);
   copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
@@ -110,12 +110,12 @@ const risa = (
   /** @type {Record<string, string>} */ extra = {},
 ) => start(f, join(f.repo, "bin", "risa"), args, extra);
 
-/** `node loops/cli.ts ARGS…` in F's repo, no bin/risa. */
+/** `node loops/commands/cli.ts ARGS…` in F's repo, no bin/risa. */
 const front = (
   /** @type {{ repo: string, home: string }} */ f,
   /** @type {string[]} */ args,
   /** @type {Record<string, string>} */ extra = {},
-) => start(f, process.execPath, [join(f.repo, "loops", "cli.ts"), ...args], extra);
+) => start(f, process.execPath, [join(f.repo, "loops", "commands", "cli.ts"), ...args], extra);
 
 /** The stub lines a run printed: `file`, then its `arg`s. */
 const ran = (/** @type {string} */ out) => out.split("\n").filter((l) => /^(file|arg) /.test(l));
@@ -225,7 +225,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
 describe("the front door's route lookup", () => {
   it("exits 1 starting nothing when the table can't be read", () => {
     const f = fixture();
-    chmodSync(join(f.repo, "loops", "routes.ts"), 0o000);
+    chmodSync(join(f.repo, "loops", "commands", "routes.ts"), 0o000);
     const r = front(f, ["doc", "planner"]);
     expect(r.status).toBe(1);
     expect(ran(r.out)).toEqual([]);

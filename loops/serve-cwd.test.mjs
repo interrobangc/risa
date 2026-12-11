@@ -4,7 +4,7 @@
 // repo whose serve hook logs its arguments, and asks as a project's does. Through
 // `risa job run` too (RISA-1367): the job runs its command in the caller's cwd, so
 // the worktree reaches the hook the same way.
-// Tests ./shared/lib.sh through the front door, ./cli.ts serve.
+// Tests ./shared/lib.sh through the front door, ./commands/cli.ts serve.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +48,7 @@ beforeAll(() => {
     join(bin, "risa"),
     `#!/usr/bin/env bash
 if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/dispatch/job.mjs")} "$@"; fi
-exec ${process.execPath} ${join(main, "loops/cli.ts")} "$@"
+exec ${process.execPath} ${join(main, "loops/commands/cli.ts")} "$@"
 `,
     { mode: 0o755 },
   );
@@ -64,7 +64,7 @@ afterAll(() => removeTemp(tmp));
 
 const serve = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
   rmSync(log, { force: true });
-  const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "serve", ...args], {
+  const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "serve", ...args], {
     cwd,
     env,
     encoding: "utf8",
@@ -136,7 +136,7 @@ describe("serve with no serve hook (RISA-1394)", () => {
   });
 
   it.each([["--restart"], ["--stop"]])("serve %s says there's no dev server and exits 0", (arg) => {
-    const r = spawnSync(process.execPath, [join(bare, "loops/cli.ts"), "serve", arg], {
+    const r = spawnSync(process.execPath, [join(bare, "loops/commands/cli.ts"), "serve", arg], {
       cwd: bare,
       env,
       encoding: "utf8",

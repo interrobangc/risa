@@ -3,7 +3,7 @@
 // an entry, and the exceptions bin/risa and the launch decide are named and are their only
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
-// (loops/commands.ts), and `help`, the first, run end to end.
+// (loops/commands/commands.ts), and `help`, the first, run end to end.
 import {
   chmodSync,
   copyFileSync,
@@ -19,16 +19,16 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { commands } from "./commands.ts";
-import { loadMap } from "./context-map.mjs";
+import { loadMap } from "../context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "./card-section.mjs";
+import { skepticDir } from "../card-section.mjs";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
 const LAUNCH = readFileSync(join(ROOT, "loops/commands/launch.ts"), "utf8");
 
@@ -59,7 +59,7 @@ function chainWords() {
   return out;
 }
 
-/** The usage text's entry words (loops/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
+/** The usage text's entry words (loops/commands/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
 function usageWords() {
   const names = /** @type {import("./usage.ts").Names} */ (Object.fromEntries(NAME_ORDER.map((k) => [k, k])));
   const words = new Set();
@@ -80,13 +80,15 @@ describe("the route table", () => {
       if (exception) continue;
       if (args)
         problems.push(
-          `routes: bin/risa's "${word}" line reads more than the command word (add it to EXCEPTIONS in loops/routes.test.mjs)`,
+          `routes: bin/risa's "${word}" line reads more than the command word (add it to EXCEPTIONS in loops/commands/routes.test.mjs)`,
         );
       else if (!findRoute(word))
-        problems.push(`routes: no entry for bin/risa's "${word}" (add it to loops/routes.ts, kind front)`);
+        problems.push(
+          `routes: no entry for bin/risa's "${word}" (add it to loops/commands/routes.ts, kind front)`,
+        );
       else if (findRoute(word)?.kind !== "front")
         problems.push(
-          `routes: bin/risa starts "${word}" itself (make its entry in loops/routes.ts kind front)`,
+          `routes: bin/risa starts "${word}" itself (make its entry in loops/commands/routes.ts kind front)`,
         );
     }
     for (const e of EXCEPTIONS)
@@ -97,7 +99,7 @@ describe("the route table", () => {
     for (const r of routes) {
       if (r.kind === "ts" && !commands.has(r.name))
         problems.push(
-          `routes: ${r.name} is ts but loops/commands.ts has no function for it (add it to the map)`,
+          `routes: ${r.name} is ts but loops/commands/commands.ts has no function for it (add it to the map)`,
         );
       if (r.kind === "ts" && !r.file.endsWith(".ts"))
         problems.push(`routes: ${r.name} is ts but its file ${r.file} isn't a .ts module (name the module)`);
@@ -105,7 +107,7 @@ describe("the route table", () => {
     for (const name of commands.keys())
       if (findRoute(name)?.kind !== "ts" || findRoute(name)?.name !== name)
         problems.push(
-          `routes: loops/commands.ts maps ${name} but the table has no ts entry by that name (make its entry kind ts, or drop it from the map)`,
+          `routes: loops/commands/commands.ts maps ${name} but the table has no ts entry by that name (make its entry kind ts, or drop it from the map)`,
         );
     expect(problems).toEqual([]);
   });
@@ -117,11 +119,13 @@ describe("the route table", () => {
     const usage = usageWords();
     for (const r of routes) {
       for (const w of [r.name, ...r.spellings]) {
-        if (seen.has(w)) problems.push(`routes: "${w}" appears twice (keep one in loops/routes.ts)`);
+        if (seen.has(w)) problems.push(`routes: "${w}" appears twice (keep one in loops/commands/routes.ts)`);
         seen.add(w);
       }
       if (!existsSync(join(ROOT, r.file)))
-        problems.push(`routes: ${r.name}'s file ${r.file} doesn't exist (fix its file in loops/routes.ts)`);
+        problems.push(
+          `routes: ${r.name}'s file ${r.file} doesn't exist (fix its file in loops/commands/routes.ts)`,
+        );
       if (!contexts.has(r.context))
         problems.push(
           `routes: ${r.name}'s context "${r.context}" isn't in docs/context-map.json (name a context it defines)`,
@@ -231,7 +235,10 @@ describe("the lookup", () => {
 
 describe("the lookup run as a command", () => {
   const run = (/** @type {string[]} */ ...args) =>
-    runGroup(process.execPath, [join(ROOT, "loops/route.ts"), ...args], { encoding: "utf8", limit: 30 });
+    runGroup(process.execPath, [join(ROOT, "loops/commands/route.ts"), ...args], {
+      encoding: "utf8",
+      limit: 30,
+    });
 
   it("prints a known word's record on one line", () => {
     const r = run("doc");
@@ -260,7 +267,10 @@ describe("help, the first ts command", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
+      extra: ["shared/lib.sh"],
+    });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const sourced = join(root, "sourced");
@@ -271,7 +281,7 @@ describe("help, the first ts command", () => {
     return { repo, home, sourced };
   }
 
-  it("lists every route through bin/risa and loops/cli.ts by path, exit 0, sourcing no shell library", () => {
+  it("lists every route through bin/risa and loops/commands/cli.ts by path, exit 0, sourcing no shell library", () => {
     const f = fixture();
     const env = {
       ...Object.fromEntries(
@@ -289,7 +299,7 @@ describe("help, the first ts command", () => {
     const names = routes.map((r) => r.name);
     for (const [via, start] of [
       ["bin/risa", [join(f.repo, "bin/risa")]],
-      ["cli.ts", [process.execPath, join(f.repo, "loops/cli.ts")]],
+      ["cli.ts", [process.execPath, join(f.repo, "loops/commands/cli.ts")]],
     ])
       for (const args of [[], ["help"], ["-h"], ["--help"]]) {
         const r = runGroup(start[0], [...start.slice(1), ...args], {
@@ -322,7 +332,10 @@ describe("bin/risa's start (RISA-2585)", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
+      extra: ["shared/lib.sh"],
+    });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const stub = (/** @type {string} */ rel) =>
@@ -378,7 +391,7 @@ describe("bin/risa's start (RISA-2585)", () => {
       f.repo,
     ]);
     // The lookup (pin and route in one), the front door, the command. The stub isn't Node
-    // itself, so the front door asks it its version once (here.ts nodeDir); a real node
+    // itself, so the front door asks it its version once (commands/here.ts nodeDir); a real node
     // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);

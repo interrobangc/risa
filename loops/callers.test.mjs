@@ -2,10 +2,10 @@
 // fails here while code still calls it. It scans loops/, release/, backlog/, bin/ and
 // ci/ code (.mjs, .ts, .sh and bin/risa; test files, test fixtures and the sample and
 // fixture projects skipped) for
-//   (a) the front door (cli.ts) called with a literal first word: a spawn's argument array
-//       after the front door's path (inline `join(…, "cli.ts")`, or a constant bound to one
-//       in the same module), a template line `${…"cli.ts"…} word`, or a shell line
-//       `cli.ts word`; it fails when the route table has no route for the word or routes it
+//   (a) the front door (commands/cli.ts) called with a literal first word: a spawn's argument array
+//       after the front door's path (inline `join(…, "commands/cli.ts")`, or a constant bound to one
+//       in the same module), a template line `${…"commands/cli.ts"…} word`, or a shell line
+//       `commands/cli.ts word`; it fails when the route table has no route for the word or routes it
 //       `front` (bin/risa starts those itself, and the front door refuses them);
 //   (b) a literal file joined to a launcher folder (`join(HERE|BIN|bin|launchBin(…)|
 //       dirname(wrapper), "x")`, or a shell `"$bin/x"`/`"$HERE/x"`), failing when the file
@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { findRoute } from "./route.ts";
+import { findRoute } from "./commands/route.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOPS = ["loops", "release", "backlog", "bin", "ci"];
@@ -92,8 +92,8 @@ function exprFolder(file, text, expr, offset) {
 /** The string literals of `, "a", "b"`. @param {string} s */
 const literals = (s) => [...s.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 
-/** A front door path expression: `join(…, "cli.ts")`, with one level of nested calls. */
-const FRONT_JOIN = String.raw`join\((?:[^()]|\([^()]*\))*?"(?:loops\/)?cli\.ts"\)`;
+/** A front door path expression: `join(…, "commands/cli.ts")`, with one level of nested calls. */
+const FRONT_JOIN = String.raw`join\((?:[^()]|\([^()]*\))*?"(?:loops\/)?(?:commands\/)?cli\.ts"\)`;
 const WORD = String.raw`([a-z][\w-]*)`;
 
 /**
@@ -126,7 +126,7 @@ function scanFile(file, raw, exists = (rel) => existsSync(join(ROOT, rel))) {
     const paths = [FRONT_JOIN, ...consts.map((c) => String.raw`\b${c}\b`)].join("|");
     const call = new RegExp(String.raw`(?:${paths})\s*,\s*\[?\s*"${WORD}"`, "g");
     for (const m of text.matchAll(call)) words.add(m[1]);
-    const line = new RegExp(String.raw`"(?:loops\/)?cli\.ts"\)+\}[ \t]+${WORD}`, "g");
+    const line = new RegExp(String.raw`"(?:loops\/)?(?:commands\/)?cli\.ts"\)+\}[ \t]+${WORD}`, "g");
     for (const m of text.matchAll(line)) words.add(m[1]);
     const folder = String.raw`(HERE|BIN|bin|launchBin\([^()]*\)|dirname\(wrapper\))`;
     const joins = new RegExp(String.raw`join\(${folder}((?:\s*,\s*"[^"$]+")+)\s*\)`, "g");
@@ -166,14 +166,14 @@ describe("the caller check", () => {
   it("finds no caller of a missing file or a refused command in the repo", () => {
     const files = codeFiles();
     const problems = files.flatMap((f) => scanFile(f, readFileSync(join(ROOT, f), "utf8")));
-    expect(files).toContain("loops/cli.ts");
+    expect(files).toContain("loops/commands/cli.ts");
     expect(problems).toEqual([]);
   });
 
   it("fails a front door call of a front command (the lander's job call before f8f3fa70)", () => {
     const text = [
       "const HERE = dirname(fileURLToPath(import.meta.url));",
-      'const FRONT = join(HERE, "..", "cli.ts");',
+      'const FRONT = join(HERE, "..", "commands", "cli.ts");',
       'export const BIN = join(HERE, "..", "..", "bin");',
       'const r = spawnSync(process.execPath, [FRONT, "job", "agent", "--label", a.label, "--", a.prompt], {',
       "  encoding: 'utf8',",
@@ -185,13 +185,13 @@ describe("the caller check", () => {
   });
 
   it("fails a front door call of a word with no route, in code and in a shell line", () => {
-    const code = 'run(process.execPath, [join(bin, "cli.ts"), "frobnicate", name]);';
+    const code = 'run(process.execPath, [join(bin, "commands", "cli.ts"), "frobnicate", name]);';
     expect(scanFile("loops/dispatch/x.ts", `const bin = launchBin({ main });\n${code}`)).toEqual([
       "loops/dispatch/x.ts: calls the front door frobnicate, which has no route",
     ]);
-    expect(scanFile("loops/x.sh", 'bin=$(dirname "$0")\nnode "$bin/cli.ts" frobnicate --now\n')).toEqual([
-      "loops/x.sh: calls the front door frobnicate, which has no route",
-    ]);
+    expect(
+      scanFile("loops/x.sh", 'bin=$(dirname "$0")\nnode "$bin/commands/cli.ts" frobnicate --now\n'),
+    ).toEqual(["loops/x.sh: calls the front door frobnicate, which has no route"]);
   });
 
   it("fails a call of a deleted script, naming the file", () => {
@@ -216,11 +216,11 @@ describe("the caller check", () => {
   it("skips a front door call whose word isn't a literal", () => {
     const code = [
       "const HERE = dirname(fileURLToPath(import.meta.url));",
-      'const FRONT = join(HERE, "cli.ts");',
+      'const FRONT = join(HERE, "commands/cli.ts");',
       'spawnSync(process.execPath, [FRONT, word, "agent"]);',
       "spawnSync(process.execPath, [FRONT, ...args]);",
     ].join("\n");
     expect(scanFile("loops/x.mjs", code)).toEqual([]);
-    expect(scanFile("loops/x.sh", 'node "$bin/cli.ts" "${args[@]}"\n')).toEqual([]);
+    expect(scanFile("loops/x.sh", 'node "$bin/commands/cli.ts" "${args[@]}"\n')).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { findRoute, recordOf } from "../route.ts";
+import { findRoute, recordOf } from "./route.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { decide } from "./launch.ts";
@@ -38,7 +38,7 @@ describe("decide", () => {
   it("fails open to this release when the pinned command isn't executable", () => {
     expect(plan({ args: ["nope"], pin: { ...pinned, executable: false } })).toEqual([
       "node",
-      "/tool/loops/cli.ts",
+      "/tool/loops/commands/cli.ts",
       "nope",
     ]);
   });
@@ -56,11 +56,17 @@ describe("decide", () => {
       "--db",
       "url",
     ]);
-    expect(plan({ args: ["db", "migrate", "--db=url"], route: db })[1]).toBe("/tool/loops/cli.ts");
+    expect(plan({ args: ["db", "migrate", "--db=url"], route: db })[1]).toBe("/tool/loops/commands/cli.ts");
   });
 
   it("hands an unknown word to the front door, as typed", () => {
-    expect(plan({ args: ["nope", "a b", ""] })).toEqual(["node", "/tool/loops/cli.ts", "nope", "a b", ""]);
+    expect(plan({ args: ["nope", "a b", ""] })).toEqual([
+      "node",
+      "/tool/loops/commands/cli.ts",
+      "nope",
+      "a b",
+      "",
+    ]);
   });
 
   it("starts a front route's file, the word dropped unless its record passes it", () => {
@@ -84,7 +90,7 @@ describe("decide", () => {
   it("starts any other route at the front door on Node 24, no plan on 22", () => {
     const r = route("pass");
     const tail = ["--route", recordOf(r), "word"];
-    expect(plan({ args: ["word"], route: r })).toEqual(["node", "/tool/loops/cli.ts", ...tail]);
+    expect(plan({ args: ["word"], route: r })).toEqual(["node", "/tool/loops/commands/cli.ts", ...tail]);
     expect(plan({ args: ["word"], route: r, nodeMajor: 22 })).toBeNull();
     expect(plan({ args: ["nope"], nodeMajor: 22 })).toBeNull();
   });
@@ -133,7 +139,7 @@ describe("the entry", () => {
   it("prints an unknown word's plan, each item ended by a NUL, and says nothing", () => {
     expect(run(["nope", "two\nlines"])).toEqual({
       code: 0,
-      out: ["node", join(tool, "loops/cli.ts"), "nope", "two\nlines", ""].join("\0"),
+      out: ["node", join(tool, "loops/commands/cli.ts"), "nope", "two\nlines", ""].join("\0"),
       err: "",
     });
   });
@@ -160,12 +166,12 @@ describe("the entry", () => {
     expect(go(["nope"]).code).toBe(2);
     expect(go(["--no-pin", "nope"])).toEqual({
       code: 0,
-      out: ["node", join(release, "loops/cli.ts"), "nope", ""].join("\0"),
+      out: ["node", join(release, "loops/commands/cli.ts"), "nope", ""].join("\0"),
     });
   });
 
   it("looks up help for no arguments and passes none on", () => {
-    const help = /** @type {import("../routes.ts").Route} */ (findRoute("help"));
+    const help = /** @type {import("./routes.ts").Route} */ (findRoute("help"));
     expect(run([]).out.split("\0").slice(2)).toEqual(["--route", recordOf(help), ""]);
   });
 });

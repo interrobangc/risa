@@ -1,13 +1,13 @@
 // What the 12 starting commands start (ddd-command-router-1-3 slice 1): ask, asks, answer,
 // skeptic, notice (and its spelling notices), watch, status-trim, anchors, metrics, wait, queue and
-// slice, each run through both doors (bin/risa and `node loops/cli.ts`) in a temp project holding
+// slice, each run through both doors (bin/risa and `node loops/commands/cli.ts`) in a temp project holding
 // a copy of loops/, every program the commands start replaced by a stub that prints its path, its
 // arguments, its folder, every RISA_* variable and TRUNK, whether CDPATH is set and the folder put
 // first on PATH. The two doors must print the same. Each case checks what it started against the
 // rules the commands keep (want() below): the exit code, the program and its arguments, the folder
 // it ran in, the project and folders it was told and the Node put first on PATH. No output is
 // compared as text.
-// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -71,9 +71,9 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
 function install(/** @type {string} */ top) {
   copyLoops(top, {
     roots: [
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
-      "loops/route.ts",
+      "loops/commands/route.ts",
       "loops/host.mjs",
       "loops/machine.mjs",
       "loops/config.mjs",
@@ -341,7 +341,7 @@ function caseScript(
     .join(" ");
   const doors = {
     a: [join(top, "bin/risa")],
-    b: [NODE, join(top, "loops/cli.ts")],
+    b: [NODE, join(top, "loops/commands/cli.ts")],
   };
   return Object.entries(doors)
     .map(([d, door]) => {

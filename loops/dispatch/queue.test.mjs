@@ -18,7 +18,7 @@ import { queueLine } from "./queue.ts";
 import "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
-import { DEFAULT_NAMES, usage } from "../usage.ts";
+import { DEFAULT_NAMES, usage } from "../commands/usage.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -65,7 +65,7 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const queue = (...args) => {
-  const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "queue", ...args], {
+  const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "queue", ...args], {
     cwd: main,
     encoding: "utf8",
     env,

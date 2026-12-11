@@ -17,13 +17,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompts/prompt-render.ts";
-import { routes } from "./routes.ts";
+import { routes } from "./commands/routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { briefRenders, SKIPPED_BRIEFS } from "./test-support/brief-renders.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
-import { BARE_WORD, commandUsage } from "./usage.ts";
+import { BARE_WORD, commandUsage } from "./commands/usage.ts";
 
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 const GROUP = 8;
@@ -180,7 +180,7 @@ function fixture({ stub = false } = {}) {
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
       "loops/landing/install.mjs",
       "loops/landing/pin.mjs",
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
     ],
     extra: [

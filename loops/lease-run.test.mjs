@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
-const FRONT = new URL("./cli.ts", import.meta.url).pathname;
+const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 
 const envFor = (root) => {
   const env = { ...process.env, RISA_LEASE_ROOT: join(root, "leases"), RISA_LEASE_POLL: "0.2" };

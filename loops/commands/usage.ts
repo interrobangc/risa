@@ -8,18 +8,18 @@
 // prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:
 // keep it one template literal, opened on its first line and closed on a line of its own.
 //
-// `risa help` is a ts command (routes.ts): the front door calls `help` here, through
-// loops/commands.ts, and `<command> --help` reads commandUsage.
+// `risa help` is a ts command (commands/routes.ts): the front door calls `help` here, through
+// loops/commands/commands.ts, and `<command> --help` reads commandUsage.
 //
 // Run as a file:
-//   node loops/usage.ts <prd> <backlog> <idPrefix> <prdPrefix> <slicePrefix> <planPrefix> \
+//   node loops/commands/usage.ts <prd> <backlog> <idPrefix> <prdPrefix> <slicePrefix> <planPrefix> \
 //     <hotfixPrefix> <trunk> [<command>]
 //   the whole text, or with a command its lines (commandUsage).
 import { writeSync } from "node:fs";
 import type { Command } from "./commands.ts";
-import { getValue } from "./config.mjs";
+import { getValue } from "../config.mjs";
 import type { Here } from "./here.ts";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { type Route, routes } from "./routes.ts";
 
 /** The names the text prints: lib.sh's prd_cmd, backlog_cmd, backlog_id_prefix (with its dash), the branch prefixes, and the trunk (TRUNK over the config's). */
@@ -552,7 +552,7 @@ export const DEFAULT_NAMES: Names = {
   trunk: "main",
 };
 
-/** One line per route word (routes.ts's names), written from its entry in the text: the short list's. */
+/** One line per route word (commands/routes.ts's names), written from its entry in the text: the short list's. */
 export function summaries(n: Names): Record<string, string> {
   return {
     backlog: `the backlog and the PRD registry (${n.backlog} help lists its commands)`,
@@ -752,7 +752,7 @@ if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length < 8 || args.length > 9) {
     process.stderr.write(
-      `usage: node loops/usage.ts ${NAME_ORDER.map((k) => `<${k}>`).join(" ")} [<command>]\n`,
+      `usage: node loops/commands/usage.ts ${NAME_ORDER.map((k) => `<${k}>`).join(" ")} [<command>]\n`,
     );
     process.exit(2);
   }

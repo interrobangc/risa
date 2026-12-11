@@ -1,19 +1,19 @@
-// The front door (loops/cli.ts, ddd-command-router-1-2 slice 4), run by itself: a temp git
+// The front door (loops/commands/cli.ts, ddd-command-router-1-2 slice 4), run by itself: a temp git
 // repo with the sample project's config and the loops/ files the front door reaches
 // (copyLoops), every pass entry's file and the notice board stubs that print their
 // path, arguments and RISA_* variables, and (with STUB_LOG set) log their process id, the
 // blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`. Every pass
-// entry must start as its route (loops/routes.ts) says, replacing
+// entry must start as its route (loops/commands/routes.ts) says, replacing
 // the front door's process.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { startLines } from "./test-support/start-lines.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { startLines } from "../test-support/start-lines.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
 const ARGS = ["alpha", "--beta"];
@@ -88,7 +88,7 @@ function fixture({ warn = false } = {}) {
     ["commit.gpgsign", "false"],
   ])
     git(repo, "config", k, v);
-  copyLoops(repo, { roots: ["loops/cli.ts"], extra: ["cli.ts"] });
+  copyLoops(repo, { roots: ["loops/commands/cli.ts"], extra: ["commands/cli.ts"] });
   writeFileSync(join(repo, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
@@ -128,14 +128,14 @@ function envFor(/** @type {{ home: string }} */ f) {
 }
 
 /**
- * `node loops/cli.ts ARGS…` in F's repo (opts.cwd), with opts.env over envFor (an undefined
+ * `node loops/commands/cli.ts ARGS…` in F's repo (opts.cwd), with opts.env over envFor (an undefined
  * value unsets it) and opts.nodeArgs before the file: code, signal, pid, stdout, stderr.
  */
 function run(f, /** @type {string[]} */ args, { env = {}, cwd = f.repo, nodeArgs = [], via = [] } = {}) {
   const e = { ...envFor(f), ...env };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete e[k];
   const [cmd, ...pre] = [...via, process.execPath];
-  const r = runGroup(cmd, [...pre, ...nodeArgs, join(f.repo, "loops", "cli.ts"), ...args], {
+  const r = runGroup(cmd, [...pre, ...nodeArgs, join(f.repo, "loops", "commands", "cli.ts"), ...args], {
     cwd,
     env: e,
     encoding: "utf8",
@@ -149,7 +149,7 @@ function runAll(f, /** @type {string[][]} */ runs) {
   const outs = join(f.root, "outs");
   mkdirSync(outs, { recursive: true });
   const quote = (/** @type {string} */ a) => `'${a.replaceAll("'", "'\\''")}'`;
-  const cli = [process.execPath, join(f.repo, "loops", "cli.ts")];
+  const cli = [process.execPath, join(f.repo, "loops", "commands", "cli.ts")];
   const results = [];
   for (let i = 0; i < runs.length; i += GROUP) {
     const group = runs.slice(i, i + GROUP);

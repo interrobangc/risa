@@ -105,7 +105,7 @@ describe("entry point guards", () => {
   it("holds the code folders' and flat TypeScript modules on the real tree", () => {
     const files = sources();
     expect(files.has("loops/dispatch/main.ts")).toBe(true);
-    expect(files.has("loops/cli.ts")).toBe(true);
+    expect(files.has("loops/commands/cli.ts")).toBe(true);
     expect(files.has("loops/shared/run-group.mjs")).toBe(true);
   });
 

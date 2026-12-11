@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sharedNames } from "../config.mjs";
-import { DEFAULT_NAMES, usage } from "../usage.ts";
+import { DEFAULT_NAMES, usage } from "./usage.ts";
 import {
   DEAD_PID,
   root,

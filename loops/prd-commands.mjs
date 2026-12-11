@@ -1,4 +1,4 @@
-// prd-commands.mjs: the commands a diff of the help-text module (loops/usage.ts,
+// prd-commands.mjs: the commands a diff of the help-text module (loops/commands/usage.ts,
 // ddd-command-router-1-2) touches, for the slice check to narrow the tests that start
 // a command to those naming them (RISA-1515, RISA-1570). check-tooling.mjs's tooling
 // step (diffTests) and check-plan.mjs's --script-tests (check-hook.sh's `named`)
@@ -14,14 +14,14 @@ import { basename, join } from "node:path";
  * change to one selects every test starting a command by the front door.
  */
 export const ROUTE_FILES = [
-  "loops/routes.ts",
-  "loops/route.ts",
+  "loops/commands/routes.ts",
+  "loops/commands/route.ts",
   // what bin/risa runs (ddd-shell-tools-6b)
   "loops/commands/launch.ts",
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
-  "loops/cli.ts",
-  "loops/here.ts",
-  "loops/commands.ts",
+  "loops/commands/cli.ts",
+  "loops/commands/here.ts",
+  "loops/commands/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)
   "loops/commands/arms.ts",
   // the glue's shared base and the checkout commands' module (ddd-command-router-1-3-2)
@@ -37,7 +37,7 @@ export const ROUTE_FILES = [
  * to those naming the commands whose lines changed (usageChange); any other change
  * selects them all.
  */
-export const USAGE_TS = "loops/usage.ts";
+export const USAGE_TS = "loops/commands/usage.ts";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
@@ -179,7 +179,7 @@ function repoChange(root, base, file, read) {
 }
 
 /** The route table: the file each command runs (ddd-command-router-1). */
-export const ROUTES_TS = "loops/routes.ts";
+export const ROUTES_TS = "loops/commands/routes.ts";
 
 /**
  * The command files the route table's text names (its front, node, script and ts

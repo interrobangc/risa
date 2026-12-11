@@ -6,7 +6,7 @@ One Postgres the machines share for state git carries badly. No hub and no marke
 
 - **`hub-db.mjs`** alone imports a client (`postgres`, or PGlite for `pglite:<folder>`); a missing package or silent server is `HubDown`.
 - **Migrations:** `db/migrations/NNN-<name>.sql`, add-only, each in a transaction, advisory-locked; one headed `-- contract: <version>` waits, with every later one, for every project's pin. Below `LOWEST_SCHEMA`: `HubOld`.
-- **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. Run from under `node_modules` without the type-stripping hook in `NODE_OPTIONS`, the child preloads `loops/ts-hook.mjs` (`hubOpsArgs`, RISA-2854): `hub-ops.mjs` imports `.ts` modules.
+- **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. Run from under `node_modules` without the type-stripping hook in `NODE_OPTIONS`, the child preloads `loops/commands/ts-hook.mjs` (`hubOpsArgs`, RISA-2854): `hub-ops.mjs` imports `.ts` modules.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
 - **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days).

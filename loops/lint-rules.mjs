@@ -735,7 +735,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/tender-prompt.test.mjs",
     "loops/tender-session.test.mjs",
     "loops/commands/tidy-cli.test.mjs",
-    "loops/ts-hook.test.mjs",
+    "loops/commands/ts-hook.test.mjs",
   ],
   "fixed-timeout": [
     "backlog/backlog-frozen.test.mjs",
@@ -761,7 +761,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/commands/browser-port.test.mjs",
     "loops/commands/browser.test.mjs",
     "loops/check-tooling.test.mjs",
-    "loops/cli.test.mjs",
+    "loops/commands/cli.test.mjs",
     "loops/sessions/coordinator.test.mjs",
     "loops/cost/cost-import.test.mjs",
     "loops/cost/cost-items-churn.test.mjs",

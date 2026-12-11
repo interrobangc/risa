@@ -1960,7 +1960,7 @@ code_gate() {
   die "$out"
 }
 # code_topic → the topic a code review of this branch is recorded under: a hotfix's
-# worktree name (hotfix-<name>, here.ts topicOf's answer there), else the topic (RISA-2329).
+# worktree name (hotfix-<name>, commands/here.ts topicOf's answer there), else the topic (RISA-2329).
 code_topic() {
   [[ $branch == "$hotfix_prefix"* ]] && echo "hotfix-${topic//\//-}" || echo "$topic"
 }

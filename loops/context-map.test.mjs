@@ -125,7 +125,7 @@ describe("routeContextProblems (RISA-2444)", () => {
     const map = { contexts: [{ name: "store", purpose: "p", modules: [] }] };
     expect(routeContextProblems(map, [{ name: "doc", context: "store" }])).toEqual([]);
     expect(routeContextProblems(map, [{ name: "doc", context: "gone" }])).toEqual([
-      `loops/routes.ts: doc's context "gone" isn't in ${MAP_PATH}: name a context it defines`,
+      `loops/commands/routes.ts: doc's context "gone" isn't in ${MAP_PATH}: name a context it defines`,
     ]);
   });
 });

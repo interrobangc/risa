@@ -241,20 +241,20 @@ line, no rate-limit stall, and not one an automatic swap left before its reset.
 
 ## Layout
 
-- `loops/`: the orchestration: `cli.ts` (the front door, below), the
+- `loops/`: the orchestration: `commands/cli.ts` (the front door, below), the
   sessions, worktrees, leases, landing and the dispatcher; `loops/docs/` holds the
   generic role docs, which a project's own additions extend
 - `backlog/`: the backlog and the PRD registry (`backlog.mjs`)
 - `ci/`: the CI parts a project's workflow calls (gates, verdicts, promotion)
 - `loops/sample-project/`, `loops/fixture-project/`: the configs the tests run on
 - `bin/risa`: the one command. It looks the command up in the route table
-  (`loops/routes.ts`): a front command (`risa backlog …`, among others) starts its
-  file directly; any other `risa …` goes to the front door, `loops/cli.ts` (the setup, `--help`, the flag check, the notice
+  (`loops/commands/routes.ts`): a front command (`risa backlog …`, among others) starts its
+  file directly; any other `risa …` goes to the front door, `loops/commands/cli.ts` (the setup, `--help`, the flag check, the notice
   board, then the start: a pass-through file, or a `ts` command's function in
-  `loops/commands.ts`, its glue `loops/commands/arms.ts` and `loops/commands/arms-checkout.ts` over
+  `loops/commands/commands.ts`, its glue `loops/commands/arms.ts` and `loops/commands/arms-checkout.ts` over
   `loops/commands/arms-base.ts`, plan, inbox and hotfix in `loops/sessions/start-arms.ts` and
   `loops/sessions/hotfix-arm.ts`; where it
-  runs is `loops/here.ts`, the help text `loops/usage.ts`)
+  runs is `loops/commands/here.ts`, the help text `loops/commands/usage.ts`)
 
 ## Develop
 
@@ -263,8 +263,8 @@ docs budget and headings, the line limit, the new-modules check, the type check,
 context check and the tests). `pnpm test:browser-harness` runs the browser gate's test.
 There are no runtime dependencies.
 
-Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/routes.ts`, `loops/route.ts`, `loops/cli.ts`):
+Code is `.mjs`, or TypeScript Node 24 runs unbuilt (`loops/commands/routes.ts`, `loops/commands/route.ts`, `loops/commands/cli.ts`):
 erasable syntax only (no `enum`, `namespace` or parameter property), a `.ts` import
 names its extension, a type comes in by `import type`; tests stay `.test.mjs`. Node
 strips no types under `node_modules`, so `bin/risa` and `loops/sessions/session.sh` run from there (a
-project's git dependency) preload `loops/ts-hook.mjs` once, until a build step ships JavaScript.
+project's git dependency) preload `loops/commands/ts-hook.mjs` once, until a build step ships JavaScript.

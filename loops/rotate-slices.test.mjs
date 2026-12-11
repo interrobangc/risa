@@ -89,7 +89,7 @@ describe("rotate.sh with a headless slice", () => {
     await withSlices([2], async () => {
       headlessSlice(2);
       await withOrchestrator((pid) => {
-        const r = run("cli.ts", ["rotate", "w"]);
+        const r = run("commands/cli.ts", ["rotate", "w"]);
         expect([r.status, r.stderr]).toEqual([0, ""]);
         expect(r.stdout).toContain(`pid ${pid} (from its record), leaving w-2 running headless`);
         expect(r.stdout).not.toContain("mid-wave");
@@ -101,13 +101,13 @@ describe("rotate.sh with a headless slice", () => {
   it("still refuses a subagent slice worktree, and --mid-wave names the headless one as left running", async () => {
     await withSlices([1, 2], async () => {
       headlessSlice(2);
-      let r = run("cli.ts", ["rotate", "w"]);
+      let r = run("commands/cli.ts", ["rotate", "w"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(
         /slice worktrees of w still exist \(w-1: no commits yet\): merge them first, or pass --mid-wave/,
       );
       await withOrchestrator((pid) => {
-        r = run("cli.ts", ["rotate", "w", "--mid-wave"]);
+        r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"]);
         expect(r.status).toBe(0);
         expect(r.stdout).toContain(
           `pid ${pid} (from its record), mid-wave (the agents of w-1 end too), leaving w-2 running headless`,
@@ -119,7 +119,7 @@ describe("rotate.sh with a headless slice", () => {
   it("counts an ended headless record as a subagent slice", async () => {
     await withSlices([2], async () => {
       headlessSlice(2, { ended: new Date().toISOString() });
-      const r = run("cli.ts", ["rotate", "w"]);
+      const r = run("commands/cli.ts", ["rotate", "w"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/slice worktrees of w still exist \(w-2: no commits yet\)/);
     });
@@ -130,11 +130,11 @@ describe("rotate.sh with a headless slice", () => {
     await withSlices([3, 4], async () => {
       headlessSlice(4);
       await withOrchestrator(() => {
-        let r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+        let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
         expect(r.status).toBe(1);
         expect(r.stderr).toContain("waits for the slices still at work (3)");
         headlessSlice(3);
-        r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+        r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
         expect([r.status, r.stderr]).toEqual([0, ""]);
         expect(r.stdout).toContain("leaving w-3 w-4 running headless");
       });
@@ -157,13 +157,13 @@ describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
         writeFileSync(join(d, "test-results", "out.json"), "{}\n");
         writeFileSync(join(d, "scratch.env"), "A=1\n");
         await withOrchestrator((pid) => {
-          const r = run("cli.ts", ["rotate", "w"]);
+          const r = run("commands/cli.ts", ["rotate", "w"]);
           expect([r.status, r.stderr]).toEqual([0, ""]);
           expect(r.stdout).toContain(`pid ${pid} (from its record)`);
           expect(r.stdout).not.toContain("mid-wave");
         });
         const refused = (/** @type {string} */ why) => {
-          const r = run("cli.ts", ["rotate", "w"]);
+          const r = run("commands/cli.ts", ["rotate", "w"]);
           expect(r.status).toBe(1);
           expect(r.stderr).toContain(
             `slice worktrees of w still exist (w-5: ${why}): merge them first, or pass --mid-wave`,
@@ -213,7 +213,7 @@ describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
         );
         expect([merged.status, merged.stderr]).toEqual([0, ""]);
         await withOrchestrator((pid) => {
-          const r = run("cli.ts", ["rotate", "w"]);
+          const r = run("commands/cli.ts", ["rotate", "w"]);
           expect([r.status, r.stderr]).toEqual([0, ""]);
           expect(r.stdout).toContain(`pid ${pid} (from its record)`);
         });
@@ -231,7 +231,11 @@ describe("rotate.sh with a slice the plan holds unmerged (RISA-1711)", () => {
       expect([r.status, r.stderr]).toEqual([0, ""]);
     };
     const rotate = () =>
-      runGroup(process.execPath, [scripts("cli.ts"), "rotate", "w"], { cwd: main, encoding: "utf8", env });
+      runGroup(process.execPath, [scripts("commands/cli.ts"), "rotate", "w"], {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      });
     const state = (/** @type {string} */ s) => {
       writeFileSync(join(wt, "plans/w-plan.md"), plan(`${MERGED}\n| 7 | 2 | ${s} | |`));
       sh(wt, ["commit", "-q", "-am", `chore(w): slice 7 ${s}`]);
