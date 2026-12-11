@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.4
+
 ### Changes a project may need to act on
 
 - **Hub mail kept 90 days:** the hub deletes a taken message 90 days after its taking, a dropped one 90 days after its drop and a console one 90 days after its sending (was 7); untaken mail stays of any age. Each client prunes at its own pickup, so the longer keep holds once every project on the hub pins this release. A project does nothing. (RISA-2398)
