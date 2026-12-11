@@ -96,17 +96,17 @@ describe("messages on PGlite", () => {
     expect(await untaken(db, "attic")).toEqual({ records: [], imported: [] });
   });
 
-  it("deletes a row taken over 7 days ago, and keeps an untaken row of any age", async () => {
+  it("deletes a row taken over 90 days ago, and keeps an untaken row of any age", async () => {
     await db.query("delete from messages");
     const old = message("pantry", "2025-01-01T00:00:00.000Z");
     const done = message("pantry");
     await sync(db, [old, done]);
     await taken(db, [done.id], T0);
-    expect(await taken(db, [], new Date(Date.parse(T0) + 6 * DAY).toISOString())).toEqual({
+    expect(await taken(db, [], new Date(Date.parse(T0) + 89 * DAY).toISOString())).toEqual({
       stamped: 0,
       deleted: 0,
     });
-    expect(await taken(db, [], new Date(Date.parse(T0) + 8 * DAY).toISOString())).toEqual({
+    expect(await taken(db, [], new Date(Date.parse(T0) + 91 * DAY).toISOString())).toEqual({
       stamped: 0,
       deleted: 1,
     });
@@ -176,22 +176,28 @@ describe("messages on PGlite", () => {
     expect((await OPS["messages.sent"](db, { project: "sample" })).rows).toHaveLength(5);
   });
 
-  it("deletes console rows sent and dropped rows dropped over 7 days ago, and keeps an untaken row as old", async () => {
+  it("deletes console rows sent and dropped rows dropped over 90 days ago, and keeps an untaken row as old", async () => {
     await db.query("delete from messages");
     const OLD = "2026-11-01T09:00:00.000Z";
-    const reply = { ...message("console", OLD), from: FROM };
+    const sentAgo = (days) => new Date(Date.parse(T0) - days * DAY).toISOString();
+    const reply = { ...message("console", sentAgo(91)), from: FROM };
+    const replyInside = { ...message("console", sentAgo(89)), from: FROM };
     const droppedLong = message("other", OLD);
+    const droppedInside = message("other", OLD);
     const droppedNow = message("other", OLD);
     const waiting = message("other", OLD);
     const fresh = { ...message("console", T0), from: FROM };
-    await sync(db, [reply, droppedLong, droppedNow, waiting, fresh]);
-    const longAgo = new Date(Date.parse(T0) - 8 * DAY).toISOString();
-    await OPS["messages.drop"](db, { id: droppedLong.id, reason: "unknown name", now: longAgo });
+    await sync(db, [reply, replyInside, droppedLong, droppedInside, droppedNow, waiting, fresh]);
+    await OPS["messages.drop"](db, { id: droppedLong.id, reason: "unknown name", now: sentAgo(91) });
+    await OPS["messages.drop"](db, { id: droppedInside.id, reason: "unknown name", now: sentAgo(89) });
     await OPS["messages.drop"](db, { id: droppedNow.id, reason: "bad signature", now: T0 });
     expect(await taken(db, [], T0)).toEqual({ stamped: 0, deleted: 2 });
     const left = await db.query("select id from messages order by id");
-    expect(left.map((r) => r.id).sort()).toEqual([droppedNow.id, waiting.id, fresh.id].sort());
+    expect(left.map((r) => r.id).sort()).toEqual(
+      [replyInside.id, droppedInside.id, droppedNow.id, waiting.id, fresh.id].sort(),
+    );
     expect((await OPS["messages.sent"](db, { project: "bakery" })).rows.map((r) => r.state)).toEqual([
+      "dropped",
       "dropped",
       "queued",
     ]);
@@ -276,7 +282,7 @@ describe.skipIf(!SERVER)("messages on Postgres", () => {
     expect(await untaken(db, "pantry")).toEqual({ records: [a, b], imported: [] });
     await taken(db, [a.id], T0);
     expect(await sync(db, [a, b])).toEqual({ taken: [a.id] });
-    expect(await taken(db, [], new Date(Date.parse(T0) + 8 * DAY).toISOString())).toEqual({
+    expect(await taken(db, [], new Date(Date.parse(T0) + 91 * DAY).toISOString())).toEqual({
       stamped: 0,
       deleted: 1,
     });
