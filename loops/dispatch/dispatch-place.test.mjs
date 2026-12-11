@@ -476,9 +476,17 @@ describe("the placement in the tick away from home", () => {
     nothingPlaced(await tickOnce());
   });
 
-  it("limited places nothing", async () => {
-    reading("reader", null, 99);
-    nothingPlaced(await tickOnce({ RISA_USAGE_WATCH: "" }));
+  it("limited or draining places nothing, its summary naming the drain; none reads normal (RISA-3395)", async () => {
+    reading("reader", null, 100);
+    const limited = await tickOnce({ RISA_USAGE_WATCH: "" });
+    nothingPlaced(limited);
+    expect(limited.summary.drain).toBe("limited");
+    reading("reader", null, 98.5);
+    const draining = await tickOnce({ RISA_USAGE_WATCH: "" });
+    nothingPlaced(draining);
+    expect(draining.summary.drain).toBe("draining");
+    rmSync(usageDir(), { recursive: true, force: true });
+    expect((await tickOnce({}, true)).summary.drain).toBe("normal");
   });
 
   it("a busy load gate places nothing", async () => {

@@ -279,7 +279,7 @@ export function limitsOf(
     out(`account swap: ${e instanceof Error ? e.message : String(e)}`);
   }
   const drain = drainOf(p, g, env, acct.account, auto?.backup.has(acct.account) ?? false);
-  (facts as any).drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
+  facts.drain = { state: drain.state, why: drain.why, allow: drain.allow ?? null };
   // The account swap (drain-core.mjs swapActions): a managed session still on the old account holds
   // the pick as draining (no start, plan or reopen; no allowance past it).
   let swap: ReturnType<typeof swapOf> = null;
@@ -290,7 +290,7 @@ export function limitsOf(
     swapError = `account swap: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (swap?.step.holding && drain.state !== "limited")
-    (facts as any).drain = {
+    facts.drain = {
       state: "draining",
       why: drain.state === "normal" ? swap.step.why : `${drain.why}; ${swap.step.why}`,
       allow: null,
@@ -532,7 +532,6 @@ export function resumeOf(
   const resumeOut = (l: string) => void resumeLines.push(l);
   try {
     // The swap's hold reaches the resume too: nothing reopens while old-account sessions hand off (RISA-1146).
-    // @ts-expect-error gather's facts carry no `drain` type: limitsOf adds it to them untyped
     resume = resumePrep(p, g, swap?.step.holding && !limited ? { ...drain, ...g.facts.drain } : drain, {
       dryRun,
       env,
@@ -689,7 +688,7 @@ export function drainJobsStep(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
   try {
-    jobStep(p, (g.facts as any).drain.state, { dryRun, env, out });
+    jobStep(p, g.facts.drain?.state ?? "normal", { dryRun, env, out });
   } catch (e) {
     out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
   }
