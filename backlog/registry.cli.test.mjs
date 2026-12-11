@@ -209,6 +209,25 @@ describe("backlog prd", () => {
     expect(gamma().flags).toEqual([]);
   });
 
+  it("closes a held follow-on with no unfinished item with flags=done (RISA-3485)", () => {
+    const head = git(main, "rev-parse", "HEAD");
+    const why = "why=follows beta; waits for the user's pick at its checkpoint";
+    cli(prd, "prd", "add", "beta-2", "flags=hold", why);
+    try {
+      const r = cliFails(prd, "prd", "set", "beta-2", "flags-=hold");
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("prd set beta-2 flags=done");
+      cli(prd, "prd", "set", "beta-2", "flags=done");
+      const row = JSON.parse(cli(prd, "prd", "list", "--json")).find((x) => x.topic === "beta-2");
+      expect(row).toMatchObject({ state: "done", flags: ["done"] });
+      expect(row.held).toBeUndefined();
+      expect(cli(prd, "prd", "archive")).toContain("beta-2");
+      expect(order()).not.toContain("beta-2");
+    } finally {
+      git(main, "reset", "-q", "--hard", head);
+    }
+  });
+
   it("adds rows where it's told", () => {
     cli(prd, "prd", "add", "delta");
     cli(
