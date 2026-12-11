@@ -30,7 +30,7 @@
     "docs:headings": "node loops/checks/docs-headings.ts",
     "lines:check": "node loops/line-limit.mjs",
     "modules:check": "node loops/checks/new-modules.ts",
-    "rules:check": "node loops/rule-checks.ts",
+    "rules:check": "node loops/checks/rule-checks.ts",
     "typecheck": "node loops/checks/typecheck.ts",
     "contexts": "node loops/checks/context-report.ts",
     "check": "pnpm format:check && pnpm lint && pnpm docs:budget && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts && pnpm test"

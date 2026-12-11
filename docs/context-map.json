@@ -44,7 +44,6 @@
         "loops/package-diff.mjs",
         "loops/prd-commands.mjs",
         "loops/project-check.mjs",
-        "loops/rule-checks.ts",
         "loops/time-gate.mjs",
         "loops/tooling-lint.mjs",
         "loops/tooling-record.mjs",

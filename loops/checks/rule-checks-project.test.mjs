@@ -2,14 +2,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { configProblems } from "./config.mjs";
+import { configProblems } from "../config.mjs";
 import { projectChecks } from "./rule-checks.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./rule-checks.ts", import.meta.url).pathname;
 // Risa's own dev copy of ESLint stands in for the project's.
-const RISA_ESLINT = new URL("../package.json", import.meta.url).pathname;
-const FIXTURE = new URL("./fixture-project/risa.json", import.meta.url).pathname;
+const RISA_ESLINT = new URL("../../package.json", import.meta.url).pathname;
+const FIXTURE = new URL("../fixture-project/risa.json", import.meta.url).pathname;
 
 /** The fixture project's config, with CHECKS as its checks group when given. */
 const configWith = (checks) => {
