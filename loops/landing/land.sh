@@ -241,7 +241,9 @@ queue_leave() {
     kill "$queue_holder" 2> /dev/null || true
     wait "$queue_holder" 2> /dev/null || true
   fi
-  node "$queue_cli" leave --id "$queue_id" > /dev/null 2>&1 ||
+  # A hub that doesn't answer is tried again (landing/hub-retry.ts); still down, the
+  # command's line names the entry and the command that removes it.
+  node "$queue_cli" leave --id "$queue_id" > /dev/null ||
     echo "warning: couldn't leave the landing queue (entry $queue_id): its lease drops it" >&2
   return 0
 }
@@ -534,7 +536,8 @@ land_sync() {
 # refusal there would leave a cut-off landing, and a skip would miss the report.
 land_fence() {
   local rc=0 line skip
-  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main" 2>&1) || rc=$?
+  # Its retries' lines (a hub that doesn't answer yet) go to stderr as they come.
+  line=$(node "$land_here/land-fence.ts" check --branch "$branch" --main "$main") || rc=$?
   ((rc)) || return 0
   if [[ -z $force || -z $byuser ]]; then
     refuse_cause=fence

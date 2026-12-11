@@ -732,8 +732,14 @@ serve_stack() {
     case $a in
       --stop)
         if [[ -n $name && ! -d $dir ]]; then
-          serve_stop_recorded "$name" ||
+          serve_stop_recorded "$name" || {
             echo "No dev server recorded for $name (no worktree at $dir); nothing to stop."
+            # A listener started some other way, its cwd the removed worktree's: named, not stopped.
+            f=$(cd "$loops" && pwd -P)/$name
+            worktree_listeners "$f" | while IFS=$'\t' read -r l_pid l_port; do
+              echo "Still listening with its cwd in $f: pid $l_pid, port $l_port (kill $l_pid)"
+            done
+          }
           return 0
         fi
         stack_hook serve "$@" || rc=$?
@@ -785,7 +791,7 @@ serve_record_write() {
 # stopped; a record whose processes are gone is cleared quietly. False when
 # nothing is recorded.
 serve_stop_recorded() {
-  local f pid started live=() left _
+  local f pid started live=()
   f=$(serve_record "$1")
   [[ -f $f ]] || return 1
   while IFS=$'\t' read -r pid started; do
@@ -794,18 +800,68 @@ serve_stop_recorded() {
     [[ $(ps -p "$pid" -o lstart= 2>/dev/null | xargs) == "$started" ]] && live+=("$pid")
   done < "$f"
   if ((${#live[@]})); then
-    kill "${live[@]}" 2>/dev/null || true
-    for _ in $(seq 1 20); do
-      left=()
-      for pid in "${live[@]}"; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
-      ((${#left[@]})) || break
-      sleep 0.25
-    done
-    ((${#left[@]} == 0)) || kill -9 "${left[@]}" 2>/dev/null || true
+    stop_pids "${live[@]}"
     echo "Stopped $1's dev server (pid ${live[*]})"
   fi
   rm -f "$f"
   return 0
+}
+
+# stop_pids PID… → TERM, then KILL whichever still run after 5 s.
+stop_pids() {
+  local pid left=() _
+  kill "$@" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    left=()
+    for pid in "$@"; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
+    ((${#left[@]})) || break
+    sleep 0.25
+  done
+  ((${#left[@]} == 0)) || kill -9 "${left[@]}" 2>/dev/null || true
+}
+
+# worktree_listeners DIR → "<pid>\t<port>" for each process listening on a TCP port
+# whose cwd (lsof's) is DIR, a real path, or inside it: never one elsewhere (the main
+# checkout's, another worktree's), nor this shell or its ancestors. Without lsof, one
+# line on stderr and nothing (RISA-3335).
+worktree_listeners() {
+  local root=$1 mine=" " p listening pids pid cwd
+  if ! command -v lsof >/dev/null 2>&1; then
+    echo "No lsof here: a listener left in $root isn't looked for." >&2
+    return 0
+  fi
+  p=$$
+  while [[ $p =~ ^[0-9]+$ ]] && ((p > 1)); do
+    mine+="$p "
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') || p=""
+  done
+  listening=$({ lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null || true; } |
+    awk '/^p/ { pid = substr($0, 2) } /^n/ { n = substr($0, 2); sub(/.*:/, "", n); print pid "\t" n }' | sort -u)
+  [[ -n $listening ]] || return 0
+  pids=$(cut -f1 <<<"$listening" | sort -u | paste -sd, -)
+  { lsof -a -p "$pids" -d cwd -Fpn 2>/dev/null || true; } |
+    awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }' |
+    while IFS=$'\t' read -r pid cwd; do
+      [[ $cwd == "$root" || $cwd == "$root"/* ]] || continue
+      [[ $mine != *" $pid "* ]] || continue
+      awk -F'\t' -v p="$pid" '$1 == p' <<<"$listening"
+    done
+}
+
+# stop_worktree_listeners NAME DIR → stops each listener worktree_listeners finds in
+# DIR (one no serve record names: started some other way), as serve_stop_recorded
+# stops a recorded one, and names each pid and port it stopped (RISA-3335).
+stop_worktree_listeners() {
+  local found pid port pids=()
+  found=$(worktree_listeners "$2")
+  [[ -n $found ]] || return 0
+  while IFS=$'\t' read -r pid port; do
+    [[ " ${pids[*]-} " == *" $pid "* ]] || pids+=("$pid")
+  done <<<"$found"
+  stop_pids "${pids[@]}"
+  while IFS=$'\t' read -r pid port; do
+    echo "Stopped a listener left in $1 with no serve record: pid $pid, port $port"
+  done <<<"$found"
 }
 
 # served_file DIR → the log of DIR's successful serve calls (serve_stack), in

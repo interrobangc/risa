@@ -65,7 +65,9 @@
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
 // runner alive, dispatch/dispatch-stuck.ts liveJobs) counts as a running command: a slice check
 // runs outside the agent's process tree, so an agent whose stop is recorded while it
-// waits on one is ok (`running job <id>`), not stopped (RISA-1496). A headless slice
+// waits on one is ok (`running job <id>`), not stopped (RISA-1496). So is one with work after
+// its stop: a live process in its worktree (a check run as a background Bash, no job), a call
+// after the stop, or a commit or change after its latest stop (RISA-1496, reopened). A headless slice
 // whose record has ended is still stopped. A running wait it declared (`risa job watch`,
 // RISA-1708; a lost one reads running, liveJobs) is kept apart: a known wait, ok with no
 // action ahead of the busy-stale and no-progress rules, its reason naming the wait.
@@ -290,9 +292,17 @@ export function watchFacts({
     // A lost hand-off (RISA-2557): a check passed on HEAD, no final hand-off of HEAD, the session gone.
     const head = checks[n]?.head ?? null;
     const h = handoffs[n] ?? null;
-    const gone = f.headless
-      ? !f.headless.live
-      : agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length);
+    // Live work after the recorded stop wins over it (RISA-1496, reopened): a live process in
+    // the worktree (a check started as a background Bash, not a `risa job`; the stop cleared
+    // the agent's calls), a call after the stop, or a commit or change after the latest stop.
+    const stops = agents.map((a) => ms(a.stoppedAt) ?? -Infinity);
+    const workSinceStop =
+      f.running.length > 0 ||
+      agents.some((a) => (ms(a.lastActivityAt) ?? -Infinity) > (ms(a.stoppedAt) ?? Infinity)) ||
+      (ms(f.lastProgressAt) ?? -Infinity) > Math.max(...stops);
+    const allStopped =
+      agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length) && !workSinceStop;
+    const gone = f.headless ? !f.headless.live : allStopped;
     // A headless session that ended with no final hand-off of HEAD is one too, checked or not
     // (RISA-2752, RISA-2417): its record's stop alone woke no one.
     const checked = head !== null && checks[n]?.checked === head;
@@ -310,9 +320,7 @@ export function watchFacts({
       status: plan[n] ?? null,
       // A headless slice whose session is gone has ended, its `ended` written or not (RISA-3016).
       unknown: f.headless && !f.headless.live ? false : f.unknown,
-      stopped: f.headless
-        ? !f.headless.live
-        : !job && !wait && agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length),
+      stopped: f.headless ? !f.headless.live : !job && !wait && allStopped,
       headless: own ? { name: own, restart: restartLine(topic, n) } : null,
       ended:
         f.headless && !f.headless.live ? { name: f.headless.name, restart: restartLine(topic, n) } : null,

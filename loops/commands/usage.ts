@@ -2,7 +2,7 @@
 // heredoc, a command's lines of it for `<command> --help`, and the short list `risa help`
 // prints (RISA-1955): the text's headings and a line per command (summaries), in the
 // text's order. The text prints eight configured names (Names); nothing else in it varies.
-// Help that changes changes here; loops/prd-help.test.mjs holds the short list to the
+// Help that changes changes here; loops/commands/prd-help.test.mjs holds the short list to the
 // route table (a summary per route) and every line of the text to the list or some
 // command's lines, and
 // prd-commands.mjs reads the text's lines to narrow the tests a change to them runs:

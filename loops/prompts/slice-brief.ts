@@ -26,9 +26,11 @@
 //     "Commit ids per slice", else its heading, Build label or User stories line,
 //     else its _Status_ table row's Item, else the topic's open items whose notes
 //     name the slice, else its one open item, from `backlog list --prd <topic>
-//     --json --notes`), else the topic's open items to choose from by the Build;
-//     never an id the slice's text merely mentions; a backlog read that failed is
-//     said, never guessed past (RISA-2002, RISA-2394, RISA-2644, RISA-3256)
+//     --json --notes`), else, of several, the one whose title its heading or Build
+//     shares the most words with, said as the brief's choice; never an id the
+//     slice's text merely mentions; a backlog read that failed, or a topic with no
+//     open item, is said, never guessed past (RISA-2002, RISA-2394, RISA-2644,
+//     RISA-3256, RISA-2090)
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogIds } from "../config.mjs";
@@ -202,9 +204,11 @@ export function statusTableItems(planText: string, n: number | string, ids?: Ids
 /** Statuses an item a topic builds now can't have: finished, or not yet claimed. */
 const NOT_BUILDING = new Set(["landed", "staging", "live", "dropped", "archived", "inbox", "triaged"]);
 
-type Row = { id: string; notes: string };
+type Row = { id: string; notes: string; title: string };
+/** A topic item to choose from: its id, and its title when the list gave one. */
+export type Item = { id: string; title: string };
 
-/** The topic's open rows ({ id, notes }); [] for text that isn't the list, telling `warn` why. */
+/** The topic's open rows ({ id, notes, title }); [] for text that isn't the list, telling `warn` why. */
 function openRows(json: string, warn: (cause: string) => void): Row[] {
   let list: unknown;
   try {
@@ -220,7 +224,11 @@ function openRows(json: string, warn: (cause: string) => void): Row[] {
   }
   return list
     .filter((i) => i?.id && !NOT_BUILDING.has(i.status))
-    .map((i) => ({ id: String(i.id), notes: typeof i.notes === "string" ? i.notes : "" }));
+    .map((i) => ({
+      id: String(i.id),
+      notes: typeof i.notes === "string" ? i.notes : "",
+      title: typeof i.title === "string" ? i.title : "",
+    }));
 }
 
 /**
@@ -230,6 +238,11 @@ function openRows(json: string, warn: (cause: string) => void): Row[] {
  */
 export function topicItems(json: string, warn: (cause: string) => void = () => {}) {
   return openRows(json, warn).map((r) => r.id);
+}
+
+/** The topic's open items with their titles ({ id, title }), as topicItems reads them. */
+export function topicRows(json: string, warn: (cause: string) => void = () => {}): Item[] {
+  return openRows(json, warn).map(({ id, title }) => ({ id, title }));
 }
 
 /**
@@ -335,19 +348,73 @@ export function commitItems(
   return topic.length === 1 ? [...topic] : [];
 }
 
+/** Words too common to tell two titles apart. */
+const COMMON = new Set(
+  "a an and are as at be by for from in into is it its of on or the to with without no not one each every all".split(
+    " ",
+  ),
+);
+
+/** A text's telling words, lowercased, a plural's s dropped ("threads" reads "thread"). */
+const words = (text: string) =>
+  new Set(
+    (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+      .filter((w) => w.length > 1 && !COMMON.has(w))
+      .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)),
+  );
+
+/** A slice section's heading and Build lines: what its item's title is matched against. */
+function buildText(sectionText: string) {
+  const lines = sectionText.split("\n");
+  return [
+    lines[0] ?? "",
+    ...lines.slice(1).filter((l) => /^\s*(?:[-*]\s+)?(?:US [^*]*)?\**build\b/i.test(l)),
+  ].join("\n");
+}
+
+/**
+ * Of several open items, the one whose title shares the most words with the slice's
+ * heading and Build; a tie goes to the first listed (RISA-2090).
+ */
+export function pickItem(sectionText: string, topic: Item[]) {
+  const have = words(buildText(sectionText));
+  let best = topic[0];
+  let most = -1;
+  for (const item of topic) {
+    const shared = [...words(item.title)].filter((w) => have.has(w)).length;
+    if (shared > most) [best, most] = [item, shared];
+  }
+  return best;
+}
+
+const asItem = (t: string | Item): Item => (typeof t === "string" ? { id: t, title: "" } : t);
+
 /**
  * What the prompt's commit-subject line ends with, for slice n and its items; with
- * none, the topic's open items to choose from by the slice's Build when there are
- * several, else to ask; a backlog read that failed (`failed`, its cause) is said,
- * so the agent asks rather than guesses (RISA-3256).
+ * none and several open topic items, the brief's own choice among them by the
+ * slice's heading and Build (pickItem), the others named; a backlog read that
+ * failed (`failed`, its cause) or a topic with no open item is said, so the agent
+ * asks rather than guesses (RISA-3256, RISA-2090).
+ * @param sectionText slice n's section, which the choice reads
  */
-export function commitTail(n: number | string, items: string[], topic: string[] = [], failed = "") {
+export function commitTail(
+  n: number | string,
+  items: string[],
+  topic: (string | Item)[] = [],
+  failed = "",
+  sectionText = "",
+) {
   if (items.length) return `, ending \`(slice ${n}, ${items.join(", ")})\``;
   const lead = `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}`;
   if (failed)
     return `${lead}, and the topic's backlog items couldn't be read (${failed}): ask your orchestrator for it before your first commit, never a placeholder`;
-  if (topic.length > 1)
-    return `${lead}, and no item's notes name it: use the one of the topic's open items (${topic.join(", ")}) its Build covers, as \`(slice ${n}, <id>)\``;
+  if (topic.length > 1) {
+    const all = topic.map(asItem);
+    const pick = pickItem(sectionText, all);
+    const named = (i: Item) => (i.title ? `${i.id} (${i.title})` : i.id);
+    const others = all.filter((i) => i !== pick).map(named);
+    return `, ending \`(slice ${n}, ${pick.id})\`: the plan names no id for slice ${n}, so commit under ${named(pick)}, the topic's item whose title its heading or Build shares the most words with; the topic's other items: ${others.join(", ")}`;
+  }
   return `${lead}: ask your orchestrator for it before your first commit, never a placeholder`;
 }
 
@@ -558,12 +625,14 @@ function main(argv: string[]) {
   }
   const planText = readFileSync(0, "utf8");
   if (ci >= 0) {
-    const topic = topicItems(topicJson, (cause) => {
+    const topic = topicRows(topicJson, (cause) => {
       process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`);
       failed ||= `the list ${cause}`;
     });
-    const items = commitItems(planText, n, undefined, topic, notedItems(topicJson, n));
-    process.stdout.write(`${commitTail(n, items, topic, failed)}\n`);
+    const ids = topic.map((t) => t.id);
+    const items = commitItems(planText, n, undefined, ids, notedItems(topicJson, n));
+    const section = sliceSection(planText, n)?.text ?? "";
+    process.stdout.write(`${commitTail(n, items, topic, failed, section)}\n`);
     return 0;
   }
   let prdText = "";
