@@ -13,7 +13,9 @@
 // A question awaits an answer until it is answered or dismissed; a report is
 // listed until it is dismissed (it can't be answered). A question filed with
 // `defaults` (it needs a recommendation) may take its recommendation once
-// `defaultAt` (askedAt plus the wait at filing) has passed: settleAsk writes it
+// `defaultAt` has passed (askedAt plus the wait at filing, moved once, when the user is first
+// told of it by a relay or a push after filing, to that time plus the same wait: toldAt; one
+// nobody is told of keeps its filed time): settleAsk writes it
 // as the answer and marks the ask `defaulted`, only while the ask is still
 // unanswered and not dismissed. A defaulted ask stays listed ("decided for
 // you") until dismissed, and can't be answered afterwards. Answering, settling
@@ -370,6 +372,21 @@ export const isListed = (ask) =>
 /** An awaiting question that may default and whose time has come. */
 export const isDue = (ask, now = Date.now()) =>
   awaitsAnswer(ask) && ask.defaults === true && Date.parse(ask.defaultAt ?? "") <= now;
+
+/**
+ * ASK as it stands once the user is told of it at AT: an awaiting question that may default,
+ * told for the first time, has its `defaultAt` moved to AT plus its own wait (`defaultAt` less
+ * `askedAt`), never earlier. Any other comes back as it is: one already relayed or pushed, or
+ * one with no `push`, whose asker told the user at filing. Pure; call it before setting
+ * `relayedAt` or `pushedAt`.
+ * @param {any} ask @param {number} at @returns {any}
+ */
+export function toldAt(ask, at) {
+  if (!awaitsAnswer(ask) || ask.defaults !== true || !ask.push || ask.relayedAt || ask.pushedAt) return ask;
+  const late = at - Date.parse(ask.askedAt);
+  const due = Date.parse(ask.defaultAt ?? "");
+  return late > 0 && !Number.isNaN(due) ? { ...ask, defaultAt: nowIso(due + late) } : ask;
+}
 
 /** How blocking a question is: its `blocks`, or `now` for an older ask with none; null for a report. */
 export const blocksOf = (ask) =>
@@ -956,7 +973,8 @@ export const toPush = (asks, { machine = thisMachine() } = {}) =>
 
 /**
  * Record that an ask was pushed (`pushedAt`), under its lock, a notice dismissed with it
- * (`doneAt`), a question marked as needing the user (markNeedsUser); returns the ask.
+ * (`doneAt`), a question marked as needing the user (markNeedsUser) and, told for the first
+ * time, its default moved (toldAt); returns the ask.
  */
 export function markPushed(dir, id, at, { lockWaitMs } = {}) {
   return storeFor(dir).change(
@@ -964,7 +982,7 @@ export function markPushed(dir, id, at, { lockWaitMs } = {}) {
     (a) => {
       const told = a.kind === "report" && a.notice === true && !a.doneAt ? { doneAt: nowIso(at) } : {};
       const mark = a.kind === "question" ? markNeedsUser(a, at) : {};
-      return { ...a, pushedAt: nowIso(at), ...told, ...mark };
+      return { ...toldAt(a, at), pushedAt: nowIso(at), ...told, ...mark };
     },
     { lockWaitMs },
   );
@@ -1058,7 +1076,7 @@ export const relayOverdue = (
  * with `needsUser` (its needs-you mark, true or false), `push` (true only when its urgency is now, a go-between took it with no push yet,
  * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
- * on a pushable one; else null); then the listed reports, oldest first, as a digest. Pure.
+ * on a pushable one, its default's time as if told now: toldAt; else null); then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
  * Another machine's ask is ranked as a live, attended asker's (rankAsks).
  * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string,
@@ -1089,7 +1107,7 @@ export function relayPlan(
         ...a,
         needsUser: needsUser(a),
         push,
-        pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null,
+        pushLine: push ? `Now send a PushNotification: ${pushText(toldAt(a, now), label(a))}` : null,
       };
     });
   const reports = ranked
@@ -1144,7 +1162,8 @@ export function formatRelay({ questions, reports }, now = Date.now(), { reports:
 /**
  * Mark a question relayed (`relayedAt`) and needing the user (markNeedsUser), under its lock, and pushed (`pushedAt`, through
  * markPushed) when the go-between pushed it too; returns the ask. A notice relayed is told,
- * so dismissed (`doneAt`) as well; any other report is refused.
+ * so dismissed (`doneAt`) as well; any other report is refused. A question told for the first
+ * time has its default moved (toldAt).
  * @param {string} dir @param {string} id @param {{ pushed?: boolean, now?: number, lockWaitMs?: number }} [opts]
  */
 export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
@@ -1156,7 +1175,7 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
         throw new AskError(`${id} is a report: there's nothing to relay`);
       const told = a.kind === "report" && !a.doneAt ? { doneAt: nowIso(at) } : {};
       const mark = a.kind === "question" ? markNeedsUser(a, at) : {};
-      return { ...a, relayedAt: a.relayedAt ?? nowIso(at), ...told, ...mark };
+      return { ...toldAt(a, at), relayedAt: a.relayedAt ?? nowIso(at), ...told, ...mark };
     },
     { lockWaitMs },
   );
@@ -1166,7 +1185,7 @@ export function markRelayed(dir, id, { pushed = false, now, lockWaitMs } = {}) {
 
 /**
  * The asker's own push after an overdue relay: under the lock, while the relay is still
- * overdue, sets `push: "asker"` and `pushedAt` and marks it needing the user. Returns { pushed, ask } (pushed false
+ * overdue, sets `push: "asker"` and `pushedAt`, moves its default (toldAt) and marks it needing the user. Returns { pushed, ask } (pushed false
  * when it was relayed, pushed or answered meanwhile).
  * @param {string} dir @param {string} id
  * @param {{ now?: number, relayMin?: number, tenderMin?: number, coordinatorMin?: number, lockWaitMs?: number }} [opts]
@@ -1182,7 +1201,7 @@ export function markAskerPush(
     id,
     (a) =>
       relayOverdue(a, at, relayMin, tenderMin, coordinatorMin)
-        ? { ...a, push: "asker", pushedAt: nowIso(at), ...markNeedsUser(a, at) }
+        ? { ...toldAt(a, at), push: "asker", pushedAt: nowIso(at), ...markNeedsUser(a, at) }
         : null,
     lockWaitMs,
   );
