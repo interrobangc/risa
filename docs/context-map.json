@@ -37,8 +37,6 @@
         "loops/check-tooling.mjs",
         "loops/context-map.mjs",
         "loops/docs-budget.mjs",
-        "loops/docs-headings.mjs",
-        "loops/format-check.mjs",
         "loops/importer-tests.mjs",
         "loops/lease-run.sh",
         "loops/lease.mjs",

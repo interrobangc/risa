@@ -20,21 +20,19 @@
 // flips between two forms each pass), so one pass could leave a file `--check` refuses.
 // Still unsettled after 3, it names the unstable state and fails.
 //
-//   node loops/format-check.mjs --check|--write
+//   node loops/checks/format-check.ts --check|--write
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /**
  * The files git sees in DIR (tracked, or untracked and not ignored by `.gitignore`,
  * `info/exclude` or the global excludes), relative to DIR; null outside a git checkout.
- * @param {string} dir
- * @returns {string[] | null}
  */
-export function formatTargets(dir) {
-  let out;
+export function formatTargets(dir: string): string[] | null {
+  let out: string;
   try {
     out = execFileSync("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
       encoding: "utf8",
@@ -53,15 +51,23 @@ export const MAX_WRITE_PASSES = 3;
 
 export const UNSTABLE_MESSAGE = `prettier --write did not settle after ${MAX_WRITE_PASSES} passes: a non-idempotent format; rewrite the expression, e.g. drop the cast around a parenthesised expression`;
 
-/**
- * @typedef {(mode: "--check" | "--write", targets: string[], dir: string, quiet?: boolean) => number} Formatter
- */
+/** The formatter `runFormat` calls (tests stub it). */
+export type Formatter = (
+  mode: "--check" | "--write",
+  targets: string[],
+  dir: string,
+  quiet?: boolean,
+) => number;
 
 /**
  * Runs Prettier in MODE over TARGETS in DIR; its exit code. QUIET silences its output.
- * @type {Formatter}
  */
-export function prettierFormat(mode, targets, dir, quiet = false) {
+export function prettierFormat(
+  mode: "--check" | "--write",
+  targets: string[],
+  dir: string,
+  quiet = false,
+): number {
   const prettier = createRequire(import.meta.url).resolve("prettier/bin/prettier.cjs");
   const args = [prettier, mode, "--ignore-unknown", ...(quiet ? ["--log-level=silent"] : []), ...targets];
   const res = spawnSync(process.execPath, args, { cwd: dir, stdio: quiet ? "ignore" : "inherit" });
@@ -71,11 +77,13 @@ export function prettierFormat(mode, targets, dir, quiet = false) {
 /**
  * Runs Prettier in MODE over DIR's format targets; its exit code. `--write` repeats while a
  * quiet `--check` still fails, at most MAX_WRITE_PASSES passes (RISA-1355).
- * @param {"--check" | "--write"} mode
- * @param {string} [dir]
- * @param {Formatter} [format] the formatter (tests stub it)
+ * `format` is the formatter (tests stub it).
  */
-export function runFormat(mode, dir = process.cwd(), format = prettierFormat) {
+export function runFormat(
+  mode: "--check" | "--write",
+  dir: string = process.cwd(),
+  format: Formatter = prettierFormat,
+): number {
   const files = formatTargets(dir);
   if (files && !files.length) return 0;
   const targets = files ?? ["."];
@@ -92,7 +100,7 @@ export function runFormat(mode, dir = process.cwd(), format = prettierFormat) {
 if (isMain(import.meta.url)) {
   const mode = process.argv[2];
   if (mode !== "--check" && mode !== "--write") {
-    console.error("usage: node loops/format-check.mjs --check|--write");
+    console.error("usage: node loops/checks/format-check.ts --check|--write");
     process.exit(2);
   }
   process.exit(runFormat(mode));

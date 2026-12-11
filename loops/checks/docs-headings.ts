@@ -1,4 +1,4 @@
-// docs-headings.mjs: a project's role additions name the generic docs' ## headings
+// docs-headings.ts: a project's role additions name the generic docs' ## headings
 // (an additions section merges into the one it names) and continue the last
 // section, so a release that adds, renames, removes or moves one says so. For each
 // loops/docs/*.md, its ## headings and its last section's heading against the newest
@@ -11,12 +11,12 @@
 // continue the last section), so the script also prints each loops/docs/*.md with no
 // LAST_HEADINGS entry or not ending with its own (unpinnedDocs, RISA-1368): a new doc
 // needs its row here as well as in docs-budget.mjs's BUDGETS.
-//   node loops/docs-headings.mjs
+//   node loops/checks/docs-headings.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { headingsOf } from "./doc.mjs";
+import { headingsOf } from "../doc.mjs";
 
 const DOCS = "loops/docs";
 
@@ -41,9 +41,8 @@ export const LAST_HEADINGS = {
 
 /**
  * A Markdown text's last heading line, any level, outside code fences ("" for none).
- * @param {string} text
  */
-export const lastHeading = (text) => {
+export const lastHeading = (text: string) => {
   let last = "";
   let fence = false;
   for (const line of text.split("\n")) {
@@ -56,19 +55,19 @@ export const lastHeading = (text) => {
 /**
  * One line per .md in DIR with no LAST_HEADINGS entry, and one per doc not ending
  * with its pinned heading.
- * @param {string} dir a loops/docs folder
- * @param {Record<string, string>} [pins]
- * @returns {string[]}
+ * `dir` is a loops/docs folder.
  */
-export function unpinnedDocs(dir, pins = LAST_HEADINGS) {
-  const out = [];
+export function unpinnedDocs(dir: string, pins: Record<string, string> = LAST_HEADINGS): string[] {
+  const out: string[] = [];
   const files = readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
+    .filter((f: string) => f.endsWith(".md"))
     .sort();
   for (const f of files) {
     const heading = Object.hasOwn(pins, f) ? pins[f] : undefined;
     if (heading === undefined) {
-      out.push(`${DOCS}/${f}: no pinned last heading (add it to LAST_HEADINGS in loops/docs-headings.mjs)`);
+      out.push(
+        `${DOCS}/${f}: no pinned last heading (add it to LAST_HEADINGS in loops/checks/docs-headings.ts)`,
+      );
       continue;
     }
     const got = lastHeading(readFileSync(join(dir, f), "utf8"));
@@ -80,29 +79,27 @@ export function unpinnedDocs(dir, pins = LAST_HEADINGS) {
   return out;
 }
 
-/** @param {string} root @param {string[]} args */
-const git = (root, ...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+const git = (root: string, ...args: string[]) =>
+  spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
 
 /**
  * The newest v* tag reachable from HEAD, or undefined.
- * @param {string} root
  */
-export function latestTag(root) {
+export function latestTag(root: string) {
   const r = git(root, "tag", "-l", "v*", "--merged", "HEAD", "--sort=-v:refname");
   return r.status === 0 ? r.stdout.split("\n").find(Boolean) : undefined;
 }
 
 /**
  * A doc's ## headings and its last heading (any level).
- * @param {string} markdown
  */
-const outline = (markdown) => {
+const outline = (markdown: string) => {
   const heads = headingsOf(markdown.split("\n")).filter((h) => h !== undefined);
   return { sections: heads.filter((h) => h.level === 2).map((h) => h.text), last: heads.at(-1)?.text };
 };
 
-/** The items of a not in b's longest common subsequence with it. @param {string[]} a @param {string[]} b */
-const outOfOrder = (a, b) => {
+/** The items of a not in b's longest common subsequence with it. */
+const outOfOrder = (a: string[], b: string[]) => {
   const n = a.length;
   const m = b.length;
   const len = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
@@ -124,11 +121,8 @@ const outOfOrder = (a, b) => {
 /**
  * The heading changes between two versions of a doc: each with the headings a
  * CHANGELOG line may name for it (any one does) and what changed.
- * @param {string} before
- * @param {string} after
- * @returns {{ headings: string[], what: string }[]}
  */
-export function headingDiff(before, after) {
+export function headingDiff(before: string, after: string): { headings: string[]; what: string }[] {
   const a = outline(before);
   const b = outline(after);
   const changes = [];
@@ -146,10 +140,8 @@ export function headingDiff(before, after) {
 
 /**
  * The lines of CHANGELOG.md's first ## section whose heading matches RE (none without one).
- * @param {string} root
- * @param {RegExp} re
  */
-const sectionLines = (root, re) => {
+const sectionLines = (root: string, re: RegExp) => {
   const file = join(root, "CHANGELOG.md");
   if (!existsSync(file)) return [];
   const lines = readFileSync(file, "utf8").split("\n");
@@ -157,22 +149,20 @@ const sectionLines = (root, re) => {
   const start = heads.findIndex((h) => h?.level === 2 && re.test(h.text));
   if (start < 0) return [];
   const end = heads.findIndex((h, i) => i > start && h !== undefined && h.level <= 2);
-  return lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => l.trim());
+  return lines.slice(start + 1, end < 0 ? undefined : end).filter((l: string) => l.trim());
 };
 
 /**
  * The lines under CHANGELOG.md's `## Unreleased` heading (none without one).
- * @param {string} root
  */
-export const unreleasedLines = (root) => sectionLines(root, /^unreleased$/i);
+export const unreleasedLines = (root: string) => sectionLines(root, /^unreleased$/i);
 
 /**
  * The pending release's lines (RISA-1165): those under `## v<version>` when <version>
  * is package.json's and no v<version> tag is reachable from HEAD yet, as on a release
  * bump commit before its tag; else none.
- * @param {string} root
  */
-export function pendingLines(root) {
+export function pendingLines(root: string) {
   let version;
   try {
     version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -190,19 +180,18 @@ export function pendingLines(root) {
 /**
  * The heading changes since the newest tag that no unreleased CHANGELOG line names,
  * one line each; none without a tag.
- * @param {string} root the repo
- * @returns {string[]}
+ * `root` is the repo.
  */
-export function unloggedHeadingChanges(root) {
+export function unloggedHeadingChanges(root: string): string[] {
   const tag = latestTag(root);
   if (!tag) return [];
   const tagged = git(root, "ls-tree", "--name-only", `${tag}:${DOCS}`);
   const now = existsSync(join(root, DOCS)) ? readdirSync(join(root, DOCS)) : [];
   const names = [...new Set([...(tagged.status === 0 ? tagged.stdout.split("\n") : []), ...now])]
-    .filter((f) => f.endsWith(".md"))
+    .filter((f: string) => f.endsWith(".md"))
     .sort();
   const logged = [...unreleasedLines(root), ...pendingLines(root)];
-  const out = [];
+  const out: string[] = [];
   for (const name of names) {
     const old = git(root, "show", `${tag}:${DOCS}/${name}`);
     const before = old.status === 0 ? old.stdout : "";
@@ -228,7 +217,7 @@ const isMain = () => {
 };
 
 if (isMain()) {
-  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   const out = [...unpinnedDocs(join(root, DOCS)), ...unloggedHeadingChanges(root)];
   if (out.length) {
     for (const line of out) console.log(line);
