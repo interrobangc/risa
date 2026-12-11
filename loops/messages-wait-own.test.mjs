@@ -5,7 +5,7 @@
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
 // message once the wait has watched the folder, after its first pass.
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
 import { processOf } from "./sessions/sessions.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
@@ -274,76 +274,76 @@ describe("a wait whose session ends", () => {
 // shown stamps on, and took a message any reader had stamped delivered (here an earlier session
 // of its name) as its own. A temp sample project whose registry names `documents`, its home this
 // machine; the sends are the CLI's, the wait in process as `messages --wait` runs it.
-describe("an orchestrator's wait begun before its record", () => {
-  const LAUNCH = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a9f";
-  const ORCH = "prd-documents";
+const LAUNCH = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a9f";
+const ORCH = "prd-documents";
 
-  function sample() {
-    const root = realpathSync(testTempDir("orchestrator-wait-"));
-    const remote = join(root, "store.git");
-    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
-    const main = join(root, "sample");
-    const sessions = join(main, ".loops", ".sessions");
-    mkdirSync(join(sessions, ".headless"), { recursive: true });
-    mkdirSync(join(main, "plans"));
-    const config = join(main, "risa.json");
-    const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    writeFileSync(
-      config,
-      JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample.md" } }),
-    );
-    writeFileSync(
-      join(main, "plans", "backlog.md"),
-      "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `documents` | — | — | — | — |\n",
-    );
-    const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-    const env = {
-      PATH: process.env.PATH,
-      HOME: join(root, "home"),
-      GIT_AUTHOR_NAME: "T",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "T",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-      RISA_CONFIG: config,
-      RISA_MACHINE_CONFIG: machine,
-      RISA_MACHINE_NAME: "test-machine",
-      RISA_INBOX_STORE: join(root, "clones"),
-      RISA_MESSAGES_DIR: join(root, "box"),
-      RISA_SESSIONS_DIR: sessions,
-      RISA_MESSAGES_POLL_MS: "60000",
-    };
-    const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
-    storeFor(remote, { env }).write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", {
-      log: () => {},
+function sample() {
+  const root = realpathSync(testTempDir("orchestrator-wait-"));
+  const remote = join(root, "store.git");
+  expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+  const main = join(root, "sample");
+  const sessions = join(main, ".loops", ".sessions");
+  mkdirSync(join(sessions, ".headless"), { recursive: true });
+  mkdirSync(join(main, "plans"));
+  const config = join(main, "risa.json");
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(
+    config,
+    JSON.stringify({ ...fixture, name: "sample", inbox: { repo: remote, file: "sample.md" } }),
+  );
+  writeFileSync(
+    join(main, "plans", "backlog.md"),
+    "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `documents` | — | — | — | — |\n",
+  );
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+  const env = {
+    PATH: process.env.PATH,
+    HOME: join(root, "home"),
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+    RISA_CONFIG: config,
+    RISA_MACHINE_CONFIG: machine,
+    RISA_MACHINE_NAME: "test-machine",
+    RISA_INBOX_STORE: join(root, "clones"),
+    RISA_MESSAGES_DIR: join(root, "box"),
+    RISA_SESSIONS_DIR: sessions,
+    RISA_MESSAGES_POLL_MS: "60000",
+  };
+  const home = { machine: "test-machine", since: "2026-11-28T10:00:00Z" };
+  storeFor(remote, { env }).write(HOMES_FILE, () => `${JSON.stringify({ sample: home })}\n`, "home", {
+    log: () => {},
+  });
+  // This test's own process stands in for both sessions' pids.
+  const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
+  const record = (name, extra = {}) =>
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ pid: process.pid, started, ...extra }));
+  record("slice-documents-1", { kind: "slice" });
+  // The orchestrator's headless launch in flight: no record yet (RISA-3063).
+  writeFileSync(join(sessions, `${ORCH}.pending`), JSON.stringify({ pid: process.pid, started }));
+  writeFileSync(
+    join(sessions, ".headless", `${ORCH}.settings.json`),
+    JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
+  );
+  const send = (to, text) => {
+    const r = runGroup("node", [CLI, "message", "sample", text, "--to", to, "--main", main], {
+      encoding: "utf8",
+      limit: 30,
+      env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
     });
-    // This test's own process stands in for both sessions' pids.
-    const started = new Date(/** @type {any} */ (processOf(process.pid, Date.now())).startedMs).toISOString();
-    const record = (name, extra = {}) =>
-      writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ pid: process.pid, started, ...extra }));
-    record("slice-documents-1", { kind: "slice" });
-    // The orchestrator's headless launch in flight: no record yet (RISA-3063).
-    writeFileSync(join(sessions, `${ORCH}.pending`), JSON.stringify({ pid: process.pid, started }));
-    writeFileSync(
-      join(sessions, ".headless", `${ORCH}.settings.json`),
-      JSON.stringify({ env: { RISA_SESSION_ID: LAUNCH } }),
-    );
-    const send = (to, text) => {
-      const r = runGroup("node", [CLI, "message", "sample", text, "--to", to, "--main", main], {
-        encoding: "utf8",
-        limit: 30,
-        env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
-      });
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-    };
-    const landed = () => {
-      record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
-      rmSync(join(sessions, `${ORCH}.pending`));
-    };
-    return { main, env: { ...env, RISA_SESSION_NAME: ORCH, RISA_SESSION_ID: LAUNCH }, send, landed };
-  }
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  };
+  const landed = () => {
+    record(ORCH, { kind: "prd", headless: true, launchId: LAUNCH });
+    rmSync(join(sessions, `${ORCH}.pending`));
+  };
+  return { main, env: { ...env, RISA_SESSION_NAME: ORCH, RISA_SESSION_ID: LAUNCH }, send, landed };
+}
 
+describe("an orchestrator's wait begun before its record", () => {
   it("takes what is sent --to orchestrator:<topic> and --to prd-<topic>, though another reader stamped it, and leaves another session's", async () => {
     const s = sample();
     const box = sessionMailbox(s.main, ORCH, {});
@@ -373,5 +373,93 @@ describe("an orchestrator's wait begun before its record", () => {
     expect(out).toMatch(/slice 1 is blocked$/m);
     expect(out).not.toMatch(/for the slice/);
     expect(listMessages(sessionMailbox(s.main, "slice-documents-1", {}))[0].deliveredAt).toBeNull();
+  });
+});
+
+// RISA-3407 (caretook m2618: two messages --to orchestrator:filters-later sat 20 minutes past
+// the orchestrator's wait while `messages` listed both): a session's background task stopped
+// leaves its `messages --wait` running, reparented to init. That orphan took the session's
+// mail, stamping it shown, and printed it where no one reads; the session's next wait skipped
+// it as shown. The orchestrator's record is live (this test's pid); each wait is the CLI run
+// by a shell, a preload naming its pid in a file once it watches its mailbox.
+describe("an orchestrator's wait whose shell is gone", () => {
+  /** Resolves once FILE exists, with its text; fails past a deadline. @param {string} file */
+  async function whenWritten(file) {
+    const end = Date.now() + 20_000;
+    while (!existsSync(file)) {
+      if (Date.now() > end) throw new Error(`${file} never written`);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return readFileSync(file, "utf8");
+  }
+
+  /** S's orchestrator `messages --wait` run by a bash; resolves with the shell and the wait's pid. */
+  async function shellWait(s) {
+    const root = dirname(s.main);
+    const box = sessionMailbox(s.main, ORCH, {});
+    const marker = join(root, "watching");
+    const preload = join(root, "mark-watch.mjs");
+    writeFileSync(
+      preload,
+      `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.watch;
+fs.watch = (dir, ...rest) => {
+  const w = real(dir, ...rest);
+  if (dir === ${JSON.stringify(box)}) fs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+  return w;
+};
+syncBuiltinESMExports();
+`,
+    );
+    const out = join(root, "wait.out");
+    const shell = spawnGroup(
+      "bash",
+      [
+        "-c",
+        'node "$@" >"$OUT" 2>&1; echo "exit $?" >>"$OUT"',
+        "wait",
+        `--import=${pathToFileURL(preload).href}`,
+        CLI,
+        "messages",
+        "--wait",
+        "--main",
+        s.main,
+      ],
+      { limit: 60, env: { ...s.env, OUT: out } },
+    );
+    const exited = new Promise((r) => shell.on("exit", r));
+    const pid = Number(await whenWritten(marker));
+    return { shell, exited, pid, out, box };
+  }
+
+  it("takes what is sent --to orchestrator:<topic> after it began", async () => {
+    const s = sample();
+    s.landed();
+    const w = await shellWait(s);
+    s.send("orchestrator:documents", "may slice 3 split the filter?");
+    await w.exited;
+    expect(readFileSync(w.out, "utf8")).toMatch(/may slice 3 split the filter\?\nexit 0\n$/);
+  });
+
+  it("stops once its shell is gone, taking nothing, and the next wait takes the mail at once", async () => {
+    const s = sample();
+    s.landed();
+    const w = await shellWait(s);
+    process.kill(/** @type {number} */ (w.shell.pid), "SIGKILL");
+    await w.exited;
+    s.send("orchestrator:documents", "slice 5 is blocked");
+    const end = Date.now() + 20_000;
+    while (alive(w.pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    expect(alive(w.pid)).toBe(false);
+    expect(listMessages(w.box).map((m) => m.deliveredAt)).toEqual([null]);
+    const next = runGroup("node", [CLI, "messages", "--wait", "--main", s.main], {
+      encoding: "utf8",
+      limit: 30,
+      env: s.env,
+    });
+    expect(next.stderr).toBe("");
+    expect(next.status).toBe(0);
+    expect(next.stdout).toMatch(/slice 5 is blocked$/m);
   });
 });
