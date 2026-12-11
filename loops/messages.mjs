@@ -78,8 +78,9 @@ export class MessageError extends Error {}
 export const newStoreId = (machine, now = Date.now()) =>
   `${machine}-${now}-${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
 
-const isText = (v) => typeof v === "string";
-const checkText = (text) => {
+export const isText = (v) => typeof v === "string";
+/** Refuses (a MessageError) a text that is empty or over MAX_TEXT. @param {unknown} text */
+export const checkText = (text) => {
   if (!isText(text) || !text.trim()) throw new MessageError("a message needs its text");
   if (text.length > MAX_TEXT)
     throw new MessageError(`a message is at most ${MAX_TEXT} characters (this one has ${text.length})`);
