@@ -193,8 +193,8 @@ export function checkoutsOf(machine: Machine | null, env: Record<string, string 
       const config = loadConfig({ path: configFor({ top: r.path, main: r.path }), env }).config;
       const target = targetOf(config, env);
       if (target) out.push({ main: r.path, project: target.project, store: target.store, config });
-    } catch {
-      // Not a checkout the drill can read.
+    } catch (e) {
+      console.error(`db-drill: checkout ${r.path} not read: ${e instanceof Error ? e.message : e}`);
     }
   }
   return out;
@@ -206,8 +206,8 @@ export function markerKinds(checkouts: Checkout[]) {
   for (const c of checkouts) {
     try {
       for (const k of parseMarker(c.store.read?.(MARKER_FILE, { fetch: false }) ?? null).kinds) kinds.add(k);
-    } catch {
-      // A marker that doesn't read lists nothing.
+    } catch (e) {
+      console.error(`db-drill: marker of ${c.project} not read: ${e instanceof Error ? e.message : e}`);
     }
   }
   return [...kinds].sort();
@@ -384,8 +384,10 @@ async function dumpStep(ctx: Ctx): ReturnType<Step> {
   let names = [];
   try {
     names = readdirSync(dir);
-  } catch {
-    // No folder: no dump.
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`db-drill: dumps folder ${dir} not read: ${e instanceof Error ? e.message : e}`);
+    // fallback: no folder, no dump.
   }
   const newest = dumpsOf(names)[0];
   if (!newest) return { ok: true, line: `dump: none yet in ${dir}: nothing to restore` };
@@ -456,8 +458,8 @@ export async function drill({
   let machineConfig: Machine | null = null;
   try {
     machineConfig = loadMachineConfig({ env });
-  } catch {
-    // No config: RISA_HUB_URL's hub, and no checkouts.
+  } catch (e) {
+    out(`db-drill: machine config not read: ${e instanceof Error ? e.message : e}`);
   }
   const hub = url ?? null;
   if (!hub) {
@@ -542,7 +544,7 @@ export async function drill({
       try {
         await db.end();
       } catch {
-        // Already closed.
+        // fallback: already closed.
       }
     for (const name of made.reverse())
       try {
