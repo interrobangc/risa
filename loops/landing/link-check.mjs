@@ -12,6 +12,8 @@
 //   linkStep(version, dir, env)  the step when the link doesn't run DIR's bin/risa
 //   relink(link, dir, env)  points LINK at DIR's bin/risa when it's missing or an older
 //                         release's: { relinked, line } (line says what it did, or why not)
+//   relinkTo(link, dir, env)  points LINK back at DIR's bin/risa whatever its version (a
+//                         failed upgrade's rollback), only a symlink into the releases folder
 //   pinnedBelow(version, repos, env)  the line naming the repos pinned below VERSION
 //   linkPart(env)         status's flag and pinned line for the newest installed release
 //
@@ -181,6 +183,17 @@ export function relink(link, dir, env = process.env, { before } = {}) {
       };
     from = runs ? `v${runs}` : "a missing release";
   }
+  return writeLink(link, target, name, `${from} → v${want}`, before);
+}
+
+/**
+ * BEFORE's busy hook, then a temp symlink to TARGET beside LINK renamed over it (relink's
+ * and relinkTo's write); MOVE names the move in the `relinked` line.
+ * @param {string} link @param {string} target @param {string} name @param {string} move
+ * @param {(() => string | null) | undefined} before
+ * @returns {{ relinked: boolean, line: string, waits?: string }}
+ */
+function writeLink(link, target, name, move, before) {
   const waits = before?.();
   if (waits) return { relinked: false, line: `waits: ${waits}`, waits };
   const tmp = join(dirname(link), `.${basename(link)}.relink-${process.pid}`);
@@ -193,7 +206,35 @@ export function relink(link, dir, env = process.env, { before } = {}) {
     rmSync(tmp, { force: true });
     return { relinked: false, line: `can't relink ${name}: ${/** @type {Error} */ (e).message}` };
   }
-  return { relinked: true, line: `relinked ${name}: ${from} → v${want}` };
+  return { relinked: true, line: `relinked ${name}: ${move}` };
+}
+
+/**
+ * Point LINK back at DIR's bin/risa whatever its version (RISA-1677: a failed upgrade's
+ * rollback; relink only moves forward). Only a symlink into the releases folder (DIR's
+ * parent) moves, and only to a DIR that has a bin/risa; a missing link, a file, a link
+ * elsewhere (a dev checkout's) is left, `line` saying why. BEFORE and the write are
+ * relink's: a busy machine leaves it, `waits` holding the reason.
+ * @param {string} link @param {string} dir @param {Record<string, string | undefined>} [env]
+ * @param {{ before?: () => string | null }} [opts]
+ * @returns {{ relinked: boolean, line: string, waits?: string }}
+ */
+export function relinkTo(link, dir, env = process.env, { before } = {}) {
+  const name = linkName(link, env);
+  const target = join(dir, "bin", "risa");
+  const want = versionParts(basename(dir)) ? bare(basename(dir)) : (linkedVersion(target) ?? basename(dir));
+  if (!present(link)) return { relinked: false, line: `left ${name}: it isn't there` };
+  if (!lstatSync(link).isSymbolicLink()) return { relinked: false, line: `left ${name}: it isn't a symlink` };
+  const releases = resolve(dirname(dir));
+  const to = resolve(dirname(link), readlinkSync(link));
+  const real = resolved(link);
+  if (!inside(to, releases) && !(real && inside(real, resolved(releases) ?? releases)))
+    return { relinked: false, line: `left ${name}: it links ${to}, outside ${releases}` };
+  if (!present(target)) return { relinked: false, line: `left ${name}: ${target} isn't there` };
+  if (real && real === resolved(target))
+    return { relinked: false, line: `left ${name}: it runs v${want} already` };
+  const runs = linkedVersion(link);
+  return writeLink(link, target, name, `${runs ? `v${runs}` : "a missing release"} → v${want}`, before);
 }
 
 /**
