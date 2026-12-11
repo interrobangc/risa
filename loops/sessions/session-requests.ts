@@ -60,12 +60,11 @@ import { CLAUDE } from "../host.mjs";
 import {
   ancestorClaude,
   claudeName,
-  isLive,
   START_CONFIRM_MS,
-  processOf,
   processTable,
   readRecord,
   readRecords,
+  recordLive,
   runs,
 } from "./sessions.mjs";
 import type { SessionRecord } from "./sessions.mjs";
@@ -741,7 +740,7 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
  * its session's record started at or after its doneAt and live, or ended with
  * exit 0, confirms it; such a record that ended otherwise fails it.
  * @param record the session's record
- * @param live whether that record is live (sessions.mjs isLive)
+ * @param live whether that record is live (sessions.mjs recordLive)
  */
 export function waitOutcome(
   r: SessionRequest,
@@ -785,7 +784,7 @@ async function waitFor(dir: string, args: string[]) {
       throw e;
     }
     const record = r.state === "opened" && !r.openingAt ? readRecord(sessionsDir, r.session) : null;
-    const live = Boolean(record?.pid && isLive(record, processOf(record.pid as number)));
+    const live = Boolean(record?.pid && recordLive(record));
     const outcome = waitOutcome(r, record, live);
     if (outcome) {
       console.log(outcome.line);
@@ -805,11 +804,9 @@ function callerName(sessionsDir: string | undefined) {
   try {
     const pid = ancestorClaude(process.pid, processTable(), claudeName());
     if (!pid) return null;
-    const proc = processOf(pid);
     return (
       readRecords(sessionsDir).find(
-        (x: { name: string; record: SessionRecord | null }) =>
-          x.record?.pid === pid && isLive(x.record, proc),
+        (x: { name: string; record: SessionRecord | null }) => x.record?.pid === pid && recordLive(x.record),
       )?.name ?? null
     );
   } catch {

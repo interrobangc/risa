@@ -375,7 +375,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { collectFacts } = await import("../commands/inventory-facts.mjs");
-  const { readRecords, isLive, processOf } = await import("../sessions/sessions.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
   const lock = inv.locks.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);
@@ -399,7 +399,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
       managed: record.managed === true,
       started: record.started,
       ended: record.ended,
-      live: !record.ended && isLive(record, processOf(record.pid ?? 0, Date.now()), Date.now()),
+      live: recordLive(record),
     })),
     usage: limitedOf(readDrain(p.usage, { now, env })),
     state: readObject(p.state) ?? {},

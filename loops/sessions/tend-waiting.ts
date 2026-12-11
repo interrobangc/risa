@@ -6,7 +6,7 @@
 // else would tell anyone (one sat 8 hours).
 //
 //   - waitingSessions(sessionsDir, { now, proc, live }): each live recorded session (sessions.mjs
-//     isLive) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },
+//     recordLive: a headless one the daemon moved too, RISA-3340) whose own heartbeat record, under its pid, holds a waitingAt: { session, since },
 //     oldest first; none from an unreadable sessions folder. It reads and never writes. `live`,
 //     the live records a caller has just probed (tend's gather, RISA-2528), skips its own read
 //     and probe, so a poll probes each pid once.
@@ -18,7 +18,7 @@
 //     new waitingAt is a new key.
 import { COORDINATOR } from "./coordinator-live.mjs";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { processOf, readRecords, recordLive } from "./sessions.mjs";
 
 /** Minutes a session waits on the user before the tender raises it (RISA_TEND_WAIT_MIN). */
 export const WAIT_MIN = 5;
@@ -57,9 +57,11 @@ export function waitingSessions(
     } catch {
       return []; // an unreadable sessions folder: none live, as tend's other facts read it
     }
-    live = records.filter(({ record }) =>
-      isLive(record, record.ended || !record.pid ? null : proc(record.pid, now), now),
-    );
+    const probe = (pid: number, at: number) => {
+      const p = proc(pid, at);
+      return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+    };
+    live = records.filter(({ record }) => recordLive(record, { now, probe }));
   }
   if (!live.length) return [];
   const pids = new Map(live.map(({ name, record }) => [name, Number(record.pid)]));

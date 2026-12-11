@@ -257,10 +257,10 @@ export function workAlive(env, cwd) {
     if (r?.kind !== "agent") return groupLive(r?.pid);
     if (!r.session) return false;
     dir ??= sessionsDirOf(env, cwd);
-    const { isLive, pendingPid, processOf, readRecord: readSession } = sessionsMod();
+    const { pendingPid, readRecord: readSession, recordLive } = sessionsMod();
     try {
       const s = /** @type {any} */ (readSession(dir, r.session));
-      return Boolean((s && isLive(s, processOf(s.pid ?? 0))) || pendingPid(dir, r.session));
+      return Boolean((s && recordLive(s)) || pendingPid(dir, r.session));
     } catch {
       return false;
     }
@@ -358,7 +358,7 @@ export function stopSide(record, env, endWait = STOP_END_WAIT) {
   const liveRecord = () => {
     try {
       const s = /** @type {any} */ (S.readRecord(dir, name));
-      return Boolean(s && S.isLive(s, S.processOf(s.pid ?? 0)));
+      return Boolean(s && S.recordLive(s));
     } catch {
       return false;
     }
@@ -632,9 +632,9 @@ export function superviseAgent(record, env) {
         : sessionsMod().START_CONFIRM_MS;
     const check = () => {
       if (ended || stopping || result()) return;
-      const { isLive, pendingPid, processOf, readRecord: readSession } = sessionsMod();
+      const { pendingPid, readRecord: readSession, recordLive } = sessionsMod();
       const s = /** @type {any} */ (readSession(sessions, record.session));
-      if (s && isLive(s, processOf(s.pid ?? 0))) return;
+      if (s && recordLive(s)) return;
       // Still starting: a live wrapper holds the claim (each of its steps is bounded), or
       // the start grace hasn't run out with no record yet.
       if (pendingPid(sessions, record.session)) return;

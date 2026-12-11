@@ -157,8 +157,10 @@ role=""
 managed=""
 [[ $(field "$before" managed) == true ]] && managed=1
 # A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
+# Its pid is the record's, or the one the daemon moved it to (sessions.mjs live resolves it).
 headless=""
-[[ ($kind == prd || $kind == slice || $kind == plan) && $(field "$before" headless) == true && $(field "$before" pid) == "$old" ]] && headless=1
+[[ ($kind == prd || $kind == slice || $kind == plan) && $(field "$before" headless) == true ]] &&
+  { [[ $(field "$before" pid) == "$old" ]] || [[ $(sessions live "$name" 2>/dev/null || true) == "$old" ]]; } && headless=1
 [[ $kind != slice || -n $headless ]] || die "rotate-into: $name isn't a headless slice at pid $old; nothing was ended"
 # Its session.sh will write ended when the old pid exits (only when the record is its).
 wrapped=""

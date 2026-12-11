@@ -51,7 +51,7 @@ import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
 import { plannerModel } from "../sessions/planner-model.ts";
 import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
-import { isLive, processOf, readRecord, writeRecord } from "../sessions/sessions.mjs";
+import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage.mjs";
@@ -994,7 +994,7 @@ export function tick(
     if (d.action === "open") {
       // A session that came up since the facts were read keeps its record.
       const current = readRecord(p.sessions, d.kind);
-      if (current && isLive(current, processOf(current.pid ?? 0))) {
+      if (current && recordLive(current)) {
         out(`  ${d.kind}: came up meanwhile, nothing opened`);
         continue;
       }

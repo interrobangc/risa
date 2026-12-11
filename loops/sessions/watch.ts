@@ -127,7 +127,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { readRecords, recordLive } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -921,7 +921,7 @@ export function reading({
   const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
     name,
     record,
-    live: Boolean(record.pid && isLive(record, processOf(record.pid, now), now)),
+    live: Boolean(record.pid && recordLive(record, { now })),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
   const facts = workerFacts({

@@ -105,7 +105,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../messages.mjs";
-import { isLive, processOf, readRecords } from "./sessions.mjs";
+import { readRecords, recordLive } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
@@ -424,7 +424,7 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   try {
     const records = readRecords(p.sessions).map((r: any) => ({
       ...r,
-      live: isLive(r.record, r.record.ended || !r.record.pid ? null : processOf(r.record.pid, now), now),
+      live: recordLive(r.record, { now }),
     }));
     sessions = records.map(({ name, record, live }: any) => ({ name, kind: record.kind, live }));
     // The waiting pass reuses this probe (RISA-2528): one ps per pid a poll.

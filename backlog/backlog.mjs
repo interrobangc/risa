@@ -107,7 +107,9 @@
 // project's backlog is there (a move this checkout hasn't pulled), it refuses, naming the
 // pickup. The doctor names local backlog commits not on origin/dev once origin/dev's
 // config sets the key: stranded, to redo after the pickup.
-//   backlog list [--all] [--prd P] [--status S] [--type T] [--owner O] [--json]
+//   backlog list [--all] [--prd P] [--status S] [--type T] [--owner O] [--json [--notes]]
+//                                            --notes: the JSON rows keep each item's notes
+//                                            (a slice brief reads its slice's item, RISA-3256)
 //   backlog show B-n                    finds archived items too (list --all lists them)
 //   backlog similar <text…>             open and archived items that look like it (read only)
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--anyway]
@@ -409,6 +411,7 @@ function parseArgs(argv) {
         "refreeze",
         "pending",
         "quiet",
+        "notes",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -1644,7 +1647,8 @@ function list(opts) {
     .filter((i) => !opts.status || i.status === opts.status)
     .filter((i) => !opts.type || i.type === opts.type)
     .filter((i) => !opts.owner || i.owner === opts.owner);
-  if (opts.json) return console.log(JSON.stringify(rows.map(({ notes: _notes, ...r }) => r)));
+  if (opts.json)
+    return console.log(JSON.stringify(opts.notes ? rows : rows.map(({ notes: _notes, ...r }) => r)));
   const w = (k, min) => Math.max(min, ...rows.map((r) => r[k].length));
   const ws = {
     id: w("id", 4),
