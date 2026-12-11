@@ -61,7 +61,7 @@ const askFrom = (/** @type {string} */ name, /** @type {string[]} */ args) => {
   }
   return spawnSync(
     "node",
-    [scripts("ask.mjs"), "ask", "--topic", "x", ...args, "--session", name, ...extra],
+    [scripts("asks/ask.ts"), "ask", "--topic", "x", ...args, "--session", name, ...extra],
     {
       cwd: root,
       encoding: "utf8",
@@ -137,7 +137,7 @@ describe("the tick pushes a headless session's question", () => {
     recordFor("prd-x", false);
     const shown = askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout.split("\n")[1];
     const line = shown.slice("Now send a PushNotification: ".length);
-    execFileSync("node", [scripts("ask.mjs"), "asks", "--done", "a1"], {
+    execFileSync("node", [scripts("asks/ask.ts"), "asks", "--done", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
     });
     recordFor("prd-x");

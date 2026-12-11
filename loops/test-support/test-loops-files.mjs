@@ -30,12 +30,12 @@ import { dirname, join } from "node:path";
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
 /**
- * The dispatcher's entry points: dispatch.mjs, ask.mjs and dispatch/lander.ts (which it spawns) and
+ * The dispatcher's entry points: dispatch.mjs, asks/ask.ts and dispatch/lander.ts (which it spawns) and
  * sessions/bye.ts (which its fixtures run).
  */
 export const DISPATCH_ROOTS = [
   "loops/dispatch.mjs",
-  "loops/ask.mjs",
+  "loops/asks/ask.ts",
   "loops/dispatch/lander.ts",
   "loops/sessions/bye.ts",
 ];

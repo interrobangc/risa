@@ -28,7 +28,7 @@ import { tidy } from "./tidy.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
-const ASK_MJS = new URL("../ask.mjs", import.meta.url).pathname;
+const ASK_MJS = new URL("../asks/ask.ts", import.meta.url).pathname;
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
 const CASE_MS = 240_000;

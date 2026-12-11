@@ -269,7 +269,7 @@ describe("reports retire with their topic", () => {
       report(1 / 24, "old");
       report(1 / 24, "upstream");
       question("d");
-      const out = execFileSync("node", [scripts("ask.mjs"), "asks", "--tidy", "--json"], {
+      const out = execFileSync("node", [scripts("asks/ask.ts"), "asks", "--tidy", "--json"], {
         env: { ...env, ...KNOBS, RISA_ASKS_DIR: asks },
         encoding: "utf8",
       });

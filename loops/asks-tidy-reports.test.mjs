@@ -88,7 +88,7 @@ describe("ask --report --unless-same", () => {
       delete env[k];
     Object.assign(env, { RISA_MACHINE_NAME: "deck-a", RISA_SESSIONS_DIR: sessions });
     const args = ["ask", "--topic", "tidy", "--session", "tidy", "--report", text, "--unless-same"];
-    const r = runGroup(process.execPath, [join(HERE, "ask.mjs"), ...args], {
+    const r = runGroup(process.execPath, [join(HERE, "asks/ask.ts"), ...args], {
       cwd: ROOT,
       encoding: "utf8",
       env,
