@@ -628,6 +628,7 @@ export function summaries(n: Names): Record<string, string> {
     fleet: "every project's state, readiness, machines, claims and queue",
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",
     release: "mark a shipped release safe on the hub; list them",
+    pin: "move risaVersion (and pin.package's commit) to a release; pnpm install",
     help: `this list; every command has --help (${n.prd} <command> --help)`,
   };
 }
