@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { isatty } from "node:tty";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Command, Start } from "../commands.ts";
+import type { Command, Start } from "./commands.ts";
 import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "../config.mjs";

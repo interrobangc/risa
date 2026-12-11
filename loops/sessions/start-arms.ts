@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Command, Start } from "../commands.ts";
+import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
 import { getValue } from "../config.mjs";

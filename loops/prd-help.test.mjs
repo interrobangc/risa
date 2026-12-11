@@ -1,4 +1,4 @@
-// The help text and `risa help`'s short list (loops/usage.ts), `<command> --help`, and an
+// The help text and `risa help`'s short list (loops/commands/usage.ts), `<command> --help`, and an
 // unknown command.
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { routes } from "./commands/routes.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { commandUsage, shortList, summaries, usage } from "./usage.ts";
+import { commandUsage, shortList, summaries, usage } from "./commands/usage.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.

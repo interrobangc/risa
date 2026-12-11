@@ -3,7 +3,7 @@
 // an entry, and the exceptions bin/risa and the launch decide are named and are their only
 // command words), the lookup's pure part, the record as bash's `read` splits it, and the
 // lookup run as a command; the ts entries held to the map of their functions
-// (loops/commands.ts), and `help`, the first, run end to end.
+// (loops/commands/commands.ts), and `help`, the first, run end to end.
 import {
   chmodSync,
   copyFileSync,
@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { commands } from "../commands.ts";
+import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
 import { skepticDir } from "../card-section.mjs";
@@ -26,7 +26,7 @@ import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { NAME_ORDER, usage as usageText } from "../usage.ts";
+import { NAME_ORDER, usage as usageText } from "./usage.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
@@ -59,11 +59,9 @@ function chainWords() {
   return out;
 }
 
-/** The usage text's entry words (loops/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
+/** The usage text's entry words (loops/commands/usage.ts), by cmd_usage's rule: an indent of 2 to 4, the first word. */
 function usageWords() {
-  const names = /** @type {import("../usage.ts").Names} */ (
-    Object.fromEntries(NAME_ORDER.map((k) => [k, k]))
-  );
+  const names = /** @type {import("./usage.ts").Names} */ (Object.fromEntries(NAME_ORDER.map((k) => [k, k])));
   const words = new Set();
   for (const line of usageText(names).split("\n")) {
     const ind = /^ */.exec(line)?.[0].length ?? 0;
@@ -101,7 +99,7 @@ describe("the route table", () => {
     for (const r of routes) {
       if (r.kind === "ts" && !commands.has(r.name))
         problems.push(
-          `routes: ${r.name} is ts but loops/commands.ts has no function for it (add it to the map)`,
+          `routes: ${r.name} is ts but loops/commands/commands.ts has no function for it (add it to the map)`,
         );
       if (r.kind === "ts" && !r.file.endsWith(".ts"))
         problems.push(`routes: ${r.name} is ts but its file ${r.file} isn't a .ts module (name the module)`);
@@ -109,7 +107,7 @@ describe("the route table", () => {
     for (const name of commands.keys())
       if (findRoute(name)?.kind !== "ts" || findRoute(name)?.name !== name)
         problems.push(
-          `routes: loops/commands.ts maps ${name} but the table has no ts entry by that name (make its entry kind ts, or drop it from the map)`,
+          `routes: loops/commands/commands.ts maps ${name} but the table has no ts entry by that name (make its entry kind ts, or drop it from the map)`,
         );
     expect(problems).toEqual([]);
   });

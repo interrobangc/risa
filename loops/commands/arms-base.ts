@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import type { Start } from "../commands.ts";
+import type { Start } from "./commands.ts";
 import { LOOPS_DIR, hereName, nodeDir, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config.mjs";

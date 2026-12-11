@@ -5,11 +5,11 @@
 // the process with a program, checked first), and returns its exit code or never returns.
 // Before a start it writes only by descriptor, as the front door does. loops/commands/routes.test.mjs
 // holds this map and the table's ts entries to each other.
-import type { Env, Here } from "./commands/here.ts";
-import { arms } from "./commands/arms.ts";
-import { checkoutArms } from "./commands/arms-checkout.ts";
-import { startArms } from "./sessions/start-arms.ts";
-import { hotfixArms } from "./sessions/hotfix-arm.ts";
+import type { Env, Here } from "./here.ts";
+import { arms } from "./arms.ts";
+import { checkoutArms } from "./arms-checkout.ts";
+import { startArms } from "../sessions/start-arms.ts";
+import { hotfixArms } from "../sessions/hotfix-arm.ts";
 import { help } from "./usage.ts";
 
 /** The front door's start: replaces the process with FILE, ARGV (its first: the program's name) and ENV. */
