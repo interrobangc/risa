@@ -53,7 +53,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { loadMachineConfig } from "../machine.mjs";
-import { isLive, parseEtime, readRecords } from "../sessions/sessions.mjs";
+import { parseEtime, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { readBranchMerged } from "../sessions/slice-merged.ts";
@@ -425,14 +425,18 @@ export function readSlices(
       return r.merged;
     });
     const sessionsDir = join(loops, ".sessions");
-    const records = readRecords(sessionsDir).map(({ name, record }) => {
-      const started = record?.pid ? procs.get(Number(record.pid)) : undefined;
-      return {
-        name,
-        record,
-        live: Boolean(isLive(record, started === undefined ? null : { startedMs: started }, now)),
-      };
-    });
+    // The one ps table probes every pid (a moved headless session's daemon pid too, RISA-3340).
+    const probe = (pid: number) => {
+      const startedMs = procs.get(Number(pid));
+      return startedMs === undefined
+        ? { state: "gone" as const }
+        : { state: "running" as const, proc: { startedMs } };
+    };
+    const records = readRecords(sessionsDir).map(({ name, record }) => ({
+      name,
+      record,
+      live: recordLive(record, { now, probe }),
+    }));
     const handedOff = slices.filter((name) => {
       const m = /^(.+)-(\d+)$/.exec(name);
       return m !== null && readHandoff(main, m[1], m[2])?.final === true;

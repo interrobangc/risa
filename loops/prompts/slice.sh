@@ -122,21 +122,24 @@ else
   read_line="Then read ${prd_read}slice $n in $plans_dir/$topic-plan.md${no_prd:-}, then the docs its Reads field names."
 fi
 # How a commit subject ends: the slice's backlog ids from its Build label, else the
-# topic's one open item (the main checkout's backlog, a side's slice included), or,
-# naming none, to ask the orchestrator; never an id the slice's text only mentions
-# (slice-brief.ts --commit, RISA-2002, RISA-2644).
+# topic's open item whose notes name the slice, else its one open item (the main
+# checkout's backlog, a side's slice included), else the open items to choose from
+# by the Build; never an id the slice's text only mentions (slice-brief.ts --commit,
+# RISA-2002, RISA-2644, RISA-3256).
 # Either step failing still writes the brief, without items, but says why on
-# stderr (RISA-2776).
+# stderr (RISA-2776) and in the brief (RISA-3256).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
-if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json 2>"$topic_items_err"); then
+topic_arg=(--topic-items)
+if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 2>"$topic_items_err"); then
   # Node's error line, not its stack; else the whole stderr on one line; else the exit.
   cause=$(grep -m1 -E '^[A-Za-z]*Error:' "$topic_items_err" || true)
   [[ -n $cause ]] || cause=$(tr '\n' ' ' <"$topic_items_err" | sed 's/  */ /g; s/^ //; s/ $//')
   echo "slice: couldn't read $topic's backlog items: ${cause:-backlog list failed}" >&2
-  topic_items=""
+  topic_items=${cause:-backlog list failed}
+  topic_arg=(--topic-items-error)
 fi
 rm -f "$topic_items_err"
-commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --topic-items "$topic_items" <<<"$plan_text" || true)
+commit_tail=$(node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
 # Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi

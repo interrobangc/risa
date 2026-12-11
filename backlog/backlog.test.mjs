@@ -820,6 +820,10 @@ describe("backlog CLI: look-alikes and archive by id", () => {
     const rows = JSON.parse(cli(m4, "list", "--all", "--json"));
     expect(rows.find((r) => r.id === "B-2").archived).toBe(true);
     expect(rows.find((r) => r.id === "B-1").archived).toBeUndefined();
+    // --notes keeps each row's notes, which a slice brief reads its slice's item from (RISA-3256).
+    expect(rows.find((r) => r.id === "B-5").notes).toBeUndefined();
+    const noted = JSON.parse(cli(m4, "list", "--json", "--notes"));
+    expect(noted.find((r) => r.id === "B-5").notes).toContain("Looks like: B-3");
   });
 });
 

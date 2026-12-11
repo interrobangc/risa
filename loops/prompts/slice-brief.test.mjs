@@ -11,6 +11,7 @@ import {
   citedParts,
   commitItems,
   commitTail,
+  notedItems,
   topicItems,
   DECISIONS_WHOLE,
   sliceBrief,
@@ -162,10 +163,10 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     );
     expect(commitTail(1, commitItems(plan, 1, ids, topic))).toBe(", ending `(slice 1, RISA-20)`");
     expect(commitTail(2, commitItems(plan, 2, ids, topic))).toBe(", ending `(slice 2, RISA-30)`");
-    // Several open items, or none: ask, never one picked from the text.
+    // Several open items: none picked from the text; none at all: ask.
     const two = ["RISA-30", "RISA-33"];
     expect(commitItems(plan, 2, ids, two)).toEqual([]);
-    expect(commitTail(2, [], two)).toMatch(/RISA-30, RISA-33\): ask your orchestrator/);
+    expect(commitTail(2, [])).toMatch(/ask your orchestrator/);
     expect(commitItems(plan, 2, ids, topicItems("not json"))).toEqual([]);
   });
 
@@ -209,6 +210,58 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
       expect(commitItems(plan, 7, former, ["RISA-30"])).toEqual(["RISA-30"]);
       expect(commitItems(plan, 7, former, ["RISA-30", "RISA-31"])).toEqual([]);
       expect(commitItems(plan, 7, former, [])).toEqual([]);
+    });
+  });
+
+  describe("the backlog's notes when the plan names no id (RISA-3256)", () => {
+    // What `backlog list --prd <topic> --json --notes` prints for a fixture topic.
+    const rows = (...items) =>
+      JSON.stringify(items.map(([id, notes, status = "in-progress"]) => ({ id, status, notes })));
+    const noId =
+      "# P\n\n## Slice 3: C\n\n**User stories:** US 3.\n\n## Slice 13: M\n\n**User stories:** US 4.\n";
+    const tail = (n, json, planText = noId) =>
+      runGroup("node", [CLI, String(n), "P", "--commit", "--topic-items", json], {
+        input: planText,
+        encoding: "utf8",
+      });
+
+    it("takes the item noted for the slice, never one noted for a slice sharing its digits", () => {
+      const json = rows(
+        ["RISA-40", "- 2026-12-01 (Ann): planned: slice 13"],
+        ["RISA-41", "- 2026-12-01 (Ann): planned: slice 3."],
+        ["RISA-42", "- 2026-12-01 (Ann): planned: slice 3.1"],
+        ["RISA-43", "planned: slice 3", "landed"],
+      );
+      expect(notedItems(json, 3)).toEqual(["RISA-41"]);
+      expect(notedItems(json, 13)).toEqual(["RISA-40"]);
+      expect(notedItems(json, 1)).toEqual([]);
+      const r = tail(3, json);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("(slice 3, RISA-41)");
+      expect(tail(13, json).stdout).toContain("(slice 13, RISA-40)");
+    });
+
+    it("takes the topic's one item; with several naming none, lists them to choose by the Build", () => {
+      expect(tail(3, rows(["RISA-50", ""])).stdout).toContain("(slice 3, RISA-50)");
+      const several = tail(3, rows(["RISA-50", "planned: slice 13"], ["RISA-51", ""])).stdout;
+      expect(several).toMatch(/RISA-50, RISA-51/);
+      expect(several).not.toMatch(/ask your orchestrator|\(slice 3, RISA-/);
+    });
+
+    it("keeps an id the plan gives over a note naming another", () => {
+      const id = `${backlogIds().prefix}60`;
+      const given = `# P\n\n## Slice 3: C (${id})\n\nText.\n`;
+      expect(tail(3, rows(["RISA-41", "planned: slice 3"]), given).stdout).toContain(`(slice 3, ${id})`);
+    });
+
+    it("says in the brief when the backlog read failed, and guesses no id", () => {
+      const r = runGroup("node", [CLI, "3", "P", "--commit", "--topic-items-error", "hub down"], {
+        input: noId,
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/couldn't be read \(hub down\): ask your orchestrator/);
+      expect(r.stdout).not.toMatch(/\(slice 3, RISA-/);
     });
   });
 
