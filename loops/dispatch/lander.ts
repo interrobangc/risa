@@ -261,7 +261,7 @@ export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
     Object.defineProperty(d, "machine", { get: () => thisMachine(env), enumerable: true });
   if (!over.job)
     d.job = {
-      start: ({ label, cmd, cwd: at }) => {
+      start: ({ label, cmd, cwd: at }: { label: string; cmd: string[]; cwd: string }) => {
         const r = d.run(["job", "start", "--label", label, "--", ...cmd], { cwd: at });
         if (r.status !== 0) throw new Error(`risa job start failed: ${r.stderr.trim()}`);
         return r.stdout.trim().split(/\s+/).pop();
