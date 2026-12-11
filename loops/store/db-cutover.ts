@@ -94,7 +94,12 @@ export function dispatchersHere(
     try {
       const pid = Number(readFileSync(join(main, ".loops", ".dispatch.lock"), "utf8").trim());
       return Number.isInteger(pid) && pid > 0 && alive(pid);
-    } catch {
+    } catch (e) {
+      // fallback: no lock file, no dispatcher.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+      console.error(
+        `db-cutover: the dispatch lock in ${main} could not be read: ${e instanceof Error ? e.message : e}`,
+      );
       return false;
     }
   });
@@ -638,8 +643,9 @@ export async function clear({
         let listed = false;
         try {
           listed = parseMarker(texts[MARKER_FILE]).kinds.includes(kind);
-        } catch {
+        } catch (e) {
           // A marker that doesn't read lists nothing.
+          err(`db-cutover: the marker did not read: ${e instanceof Error ? e.message : e}`);
         }
         unlisted = !listed;
         return {

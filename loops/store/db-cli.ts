@@ -56,7 +56,7 @@
 // answer, a refused contract or a failed file. A machine config that doesn't load: 2.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
+import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
 import { configIn, inboxStore, loadConfig } from "../config.mjs";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
 import { digestsNow } from "../fleet-budget.mjs";
@@ -110,7 +110,11 @@ function storeOf(main: string | undefined, env: Record<string, string | undefine
     const own = path ? inboxStore(loadConfig({ path, env }).config) : null;
     const repo = own ? own.repo : findStoreRepo({ env });
     return repo ? storeFor(repo, { env }) : null;
-  } catch {
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    // fallback: a machine with no inbox store has none to read.
+    if (!(e instanceof StoreError && message.startsWith("no inbox store:")))
+      console.error(`db-cli: the inbox store could not be found: ${message}`);
     return null;
   }
 }
@@ -164,8 +168,11 @@ async function markerLines(
     let n = 0;
     try {
       n = table[kind].files(store).length;
-    } catch {
+    } catch (e) {
       // A store that can't be read has no line.
+      console.error(
+        `db-cli: the leftover ${kind} files could not be counted: ${e instanceof Error ? e.message : e}`,
+      );
     }
     if (n) lines.push(`leftover files: ${kind} ${n} (risa db clear ${kind})`);
   }
@@ -177,8 +184,8 @@ function mainsOf(main: string | undefined, env: Record<string, string | undefine
   let repos: string[] = [];
   try {
     repos = loadMachineConfig({ env })?.repos.map((r) => r.path) ?? [];
-  } catch {
-    // A config that doesn't load was refused before.
+  } catch (e) {
+    console.error(`db-cli: the machine config did not load: ${e instanceof Error ? e.message : e}`);
   }
   return main ? [...repos, main] : repos;
 }
