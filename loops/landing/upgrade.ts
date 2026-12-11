@@ -1,6 +1,6 @@
 // `risa upgrade <version>` (RISA-1676, RISA-1675): move a project to a Risa release with
 // one command. The steps, in order (upgradeSteps): `clean` (the main checkout has no
-// changes and its trunk isn't behind origin), `install` (`risa install <v>`, steps included;
+// changes, is on its trunk and that trunk is level with origin), `install` (`risa install <v>`, steps included;
 // exit 75, a busy machine whose link waits, goes on: the release is installed), `worktree`
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
 // `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
@@ -214,11 +214,22 @@ export async function upgrade({
       const status = git(["status", "--porcelain"]);
       if (!status.ok) return refuse(`git status failed: ${status.out.trim()}`);
       if (status.out.trim()) return refuse("the main checkout has changes: commit or put them aside");
+      // Off trunk, the run would get through install, worktree, pin and commit before land refuses (RISA-3369).
+      const head = git(["symbolic-ref", "--short", "-q", "HEAD"]);
+      const current = head.ok ? head.out.trim() : "";
+      if (!current) return refuse(`the main checkout's HEAD is detached: check out ${trunk} first`);
+      if (current !== trunk)
+        return refuse(`the main checkout is on ${current}, not ${trunk}: check out ${trunk} first`);
       const fetch = git(["fetch", "origin"]);
       if (!fetch.ok) return refuse(`git fetch failed: ${fetch.out.trim()}`);
       const behind = git(["rev-list", "--count", `${trunk}..origin/${trunk}`]);
       if (!behind.ok || behind.out.trim() !== "0")
         return refuse(`${trunk} is behind origin (or can't be compared): sync it first`);
+      // Unpushed commits would ride into the pin's landing.
+      const ahead = git(["rev-list", "--count", `origin/${trunk}..${trunk}`]);
+      if (!ahead.ok) return refuse(`${trunk} can't be compared with origin: ${ahead.out.trim()}`);
+      if (ahead.out.trim() !== "0")
+        return refuse(`${trunk} is ${ahead.out.trim()} commit(s) ahead of origin: push or drop them first`);
     } else if (step === "install") {
       state.linkedBefore = link ? linkedVersion(link) : null;
       const r = run("risa", ["install", v], { cwd, env });
