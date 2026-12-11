@@ -76,7 +76,8 @@ export function orchestrationMessages(out: string) {
   let data;
   try {
     data = JSON.parse(out);
-  } catch {
+  } catch (e) {
+    console.error(`lander-measure: the cost output unreadable: ${(e as Error).message}`);
     return null;
   }
   if (!data || !Array.isArray(data.lines)) return null;
@@ -154,8 +155,9 @@ export function fileMeasure(deps: {
     try {
       const r = deps.run(args);
       if (r.status === 0) messages = orchestrationMessages(r.stdout);
-    } catch {
-      /* the command in place of the number */
+    } catch (e) {
+      // the command in place of the number
+      console.error(`lander-measure: ${cmd} failed: ${(e as Error).message}`);
     }
     return { ...t, messages, cmd };
   });
