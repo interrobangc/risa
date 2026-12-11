@@ -3,36 +3,15 @@
 // RISA_TEST_PG_URL; anywhere it is unset (a local check) every test here is skipped.
 // Locally, `risa test-db`'s shared Postgres serves it. Each test makes a database of its
 // own on that server, a random name dropped after, so shards and reruns never meet.
-import { randomBytes } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const T0 = "2026-11-30T09:00:00.000Z";
 const N = 20;
-
-/** A fresh empty database on SERVER for this test, dropped when it finishes: its URL. */
-async function freshDatabase() {
-  const name = `risa_hub_${randomBytes(6).toString("hex")}`;
-  const admin = await connect(SERVER);
-  try {
-    await admin.query(`create database ${name}`);
-  } finally {
-    await admin.end();
-  }
-  onTestFinished(async () => {
-    const db = await connect(SERVER);
-    try {
-      await db.query(`drop database if exists ${name} with (force)`);
-    } finally {
-      await db.end();
-    }
-  });
-  const url = new URL(SERVER);
-  url.pathname = `/${name}`;
-  return url.toString();
-}
 
 /** COUNT open connections to URL, closed when the test finishes. */
 async function connections(url, count) {
@@ -41,11 +20,10 @@ async function connections(url, count) {
   return dbs;
 }
 
-/** A migrated database's URL. */
-async function hub() {
-  const url = await freshDatabase();
-  const [db] = await connections(url, 1);
-  await migrate(db);
+/** A fresh database's URL, migrated unless OPTIONS says `migrate: false`, dropped when the test finishes. */
+async function hub(options) {
+  const { url, drop } = await freshHub(testTempDir("hub-claims"), SERVER, options);
+  onTestFinished(drop);
   return url;
 }
 
@@ -70,7 +48,7 @@ describe.skipIf(!SERVER)("the hub on real Postgres", () => {
   });
 
   it("records each file once when two migrators run at once on an empty database", async () => {
-    const [a, b] = await connections(await freshDatabase(), 2);
+    const [a, b] = await connections(await hub({ migrate: false }), 2);
     const [ra, rb] = await Promise.all([migrate(a), migrate(b)]);
     const files = migrationFiles();
     const applied = [...ra.applied, ...rb.applied].map((f) => f.n).sort((x, y) => x - y);

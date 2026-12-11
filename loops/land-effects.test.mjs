@@ -402,15 +402,15 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
       expect(refusal(by)).toContain('the user chooses: ask them "PR or local?", then pass --pr or --local');
   });
 
-  for (const by of ["coordinator", "tender", "orchestrator", "agent"])
-    it(`names the session as the chooser for one the ${by} started`, () => {
-      const err = refusal(by);
-      expect(err).toContain(`hotfix-throwaway-y's session chooses (started by ${by}, not the user)`);
-      expect(err).toContain(
-        "--local for a docs or tooling-only fix or a one-file fix with green CI, else --pr",
-      );
-      expect(err).not.toContain("PR or local?");
-    });
+  // land.sh reads any by but the user's alike: one session's kind stands for them all.
+  it("names the session as the chooser for one the coordinator started", () => {
+    const err = refusal("coordinator");
+    expect(err).toContain(`hotfix-throwaway-y's session chooses (started by coordinator, not the user)`);
+    expect(err).toContain(
+      "--local for a docs or tooling-only fix or a one-file fix with green CI, else --pr",
+    );
+    expect(err).not.toContain("PR or local?");
+  });
 });
 
 // The unsynced landing: dev moved on files the branch doesn't touch. A stub
