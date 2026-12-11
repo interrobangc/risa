@@ -263,7 +263,7 @@ describe("defaults on silence", () => {
     setClock(T0 + 31 * 60);
     expect(ok()).toContain('ask a1 (a) defaulted to "yes": no answer came');
     expect(getAsk(asks, "a1")).toMatchObject({ answer: "yes", defaulted: true });
-    const waited = execFileSync("node", [scripts("ask.mjs"), "ask", "--wait", "a1"], {
+    const waited = execFileSync("node", [scripts("asks/ask.ts"), "ask", "--wait", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
       encoding: "utf8",
     });

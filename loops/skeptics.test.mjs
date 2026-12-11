@@ -33,7 +33,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
 const FIXTURE = join(HERE, "fixture-project");
 const FRONT = join(HERE, "commands/cli.ts");
-const SKEPTIC = join(HERE, "skeptic.mjs");
+const SKEPTIC = join(HERE, "asks", "skeptic.ts");
 const TIP = "a".repeat(40);
 const OTHER_TIP = "b".repeat(40);
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -790,7 +790,7 @@ describe("the commands", () => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_CONFIG: join(FIXTURE, "risa.json") };
     const r = spawnSync(
       process.execPath,
-      [join(HERE, "skeptic.mjs"), "brief", "plan", "--topic", "t", "--evidence", file, "--parts"],
+      [join(HERE, "asks", "skeptic.ts"), "brief", "plan", "--topic", "t", "--evidence", file, "--parts"],
       {
         cwd: wt,
         encoding: "utf8",

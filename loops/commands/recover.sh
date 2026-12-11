@@ -123,7 +123,7 @@ release_lock() {
 # terminal). Filing it failing is only a warning.
 report() {
   [[ ${RISA_RECOVER_REPORT:-on} != off ]] || { echo "recover: (not reported again this incident) $1" >&2; return 0; }
-  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/../ask.mjs" ask --topic recover --session recover \
+  RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$bin/../asks/ask.ts" ask --topic recover --session recover \
     --report "$1" </dev/null >/dev/null 2>&1 || echo "recover: couldn't file the report: $1" >&2
 }
 

@@ -7,11 +7,11 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { answerAsk, archiveAsks, createAsk, getAsk, settleDue } from "./asks.mjs";
-import { findCard } from "./card-gate.mjs";
+import { answerAsk, archiveAsks, createAsk, getAsk, settleDue } from "../asks.mjs";
+import { findCard } from "../card-gate.mjs";
 import { cardCommand, cardSection, readCard, sectionOf, withCard } from "./card.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CARD = new URL("./card.ts", import.meta.url).pathname;
 const T0 = Date.parse("2026-11-20T09:00:00Z");

@@ -28,7 +28,12 @@ describe("loopsFiles", () => {
   it("holds every loops/ module dispatch.mjs reaches, and their imports", () => {
     const files = loopsFiles();
     expect(files).toEqual(
-      expect.arrayContaining(["dispatch.mjs", "dispatch/dispatch-pick.mjs", "ask.mjs", "sessions/bye.ts"]),
+      expect.arrayContaining([
+        "dispatch.mjs",
+        "dispatch/dispatch-pick.mjs",
+        "asks/ask.ts",
+        "sessions/bye.ts",
+      ]),
     );
     expect(files.some((f) => f.includes(".test."))).toBe(false);
     // Closed: each listed module's loops/ imports are listed too.
@@ -187,7 +192,7 @@ describe("the front door's route lookup in fixtures (RISA-1902)", () => {
     );
     // The dispatcher and its lander import the launcher (their jobs start the front door), so
     // only the roots that never start it are read.
-    const plain = loopsFiles({ roots: ["loops/ask.mjs", "loops/sessions/bye.ts"] });
+    const plain = loopsFiles({ roots: ["loops/asks/ask.ts", "loops/sessions/bye.ts"] });
     expect(plain).not.toContain("commands/route.ts");
     expect(plain).not.toContain("commands/routes.ts");
   });

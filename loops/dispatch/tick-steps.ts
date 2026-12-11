@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { createNotice } from "../notices.mjs";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks.mjs";
-import { moveNote } from "../asks-import.mjs";
+import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks-store.mjs";
 import { entries as queueEntries } from "../asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.mjs";
@@ -75,7 +75,7 @@ export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
 const DAY_MS = 86_400_000;
 
 /**
- * The move's notices (asks-import.mjs moveNote): a checkout with a hub whose asks are still in
+ * The move's notices (asks/asks-import.ts moveNote): a checkout with a hub whose asks are still in
  * files, or a moved one holding ask files nobody sends (strays). Each condition's line is said
  * once (`moveNotice` in the state: its kind, its key, the report filed) and filed as a report
  * (topic `dispatch`) through the store; one done (expired or dismissed) while the condition
@@ -337,7 +337,7 @@ export function homeStepOf(
           const r = run(
             "node",
             [
-              join(HERE, "ask.mjs"),
+              join(HERE, "asks", "ask.ts"),
               "ask",
               "--topic",
               "dispatch",

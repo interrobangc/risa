@@ -96,7 +96,7 @@ function fixture({ warn = false } = {}) {
     writeFileSync(join(repo, rel), text, { mode: 0o755 });
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
-  stub("loops/notice.mjs", NOTICE_STUB);
+  stub("loops/asks/notice.ts", NOTICE_STUB);
   stub("loops/check-times.mjs", NODE_STUB("loops/check-times.mjs"));
   // A module that warns as it loads (config.mjs, which the setup imports).
   if (warn)
