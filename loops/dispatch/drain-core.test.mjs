@@ -40,6 +40,7 @@ import {
   swapGraceMs,
 } from "./drain-core.mjs";
 import { resumeDecision } from "./resume-decision.ts";
+import { resumePrep } from "./resume.ts";
 import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
@@ -872,6 +873,31 @@ describe("each session on its own account", () => {
         now: after,
       });
       expect(d.claim.map((c) => c.session)).toEqual(["prd-b"]);
+    } finally {
+      removeTemp(dir);
+    }
+  });
+
+  it("resumePrep with a refused process list says so through out (RISA-2817)", () => {
+    const dir = tempDir("risa-drain-resume-ps-");
+    try {
+      markStalled(dir, "prd-b", { error: "limited", resetsAt: NOW - MIN, pid: 21, now: NOW, account: B });
+      /** @type {string[]} */
+      const lines = [];
+      const g = {
+        facts: { now: NOW, worktrees: [], rows: [], paused: false },
+        records: [],
+        processes: () => {
+          throw new Error("ps refused");
+        },
+      };
+      resumePrep(
+        /** @type {any} */ ({ state: join(dir, "state.json"), usage: dir, landing: join(dir, "landing") }),
+        /** @type {any} */ (g),
+        /** @type {any} */ ({ state: "normal", why: "" }),
+        { dryRun: true, env: process.env, out: (l) => void lines.push(l) },
+      );
+      expect(lines).toContain("resume: the process list couldn't be read: ps refused");
     } finally {
       removeTemp(dir);
     }
