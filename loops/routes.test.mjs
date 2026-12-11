@@ -378,7 +378,7 @@ describe("bin/risa's start (RISA-2585)", () => {
       f.repo,
     ]);
     // The lookup (pin and route in one), the front door, the command. The stub isn't Node
-    // itself, so the front door asks it its version once (here.ts nodeDir); a real node
+    // itself, so the front door asks it its version once (commands/here.ts nodeDir); a real node
     // on PATH is known without. Before: the pin, the lookup and the front door's
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);

@@ -18,7 +18,7 @@
 import { writeSync } from "node:fs";
 import type { Command } from "./commands.ts";
 import { getValue } from "./config.mjs";
-import type { Here } from "./here.ts";
+import type { Here } from "./commands/here.ts";
 import { isMain } from "./shared/is-main.mjs";
 import { type Route, routes } from "./routes.ts";
 

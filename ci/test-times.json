@@ -308,7 +308,7 @@
     "loops/help-every.test.mjs": 18.7,
     "loops/help-named.test.mjs": 15.5,
     "loops/help-subcommands.test.mjs": 7.8,
-    "loops/here.test.mjs": 7.1,
+    "loops/commands/here.test.mjs": 7.1,
     "loops/home.test.mjs": 30.1,
     "loops/hooks.test.mjs": 2.1,
     "loops/host.test.mjs": 4,

@@ -20,7 +20,7 @@ export const ROUTE_FILES = [
   "loops/commands/launch.ts",
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
   "loops/cli.ts",
-  "loops/here.ts",
+  "loops/commands/here.ts",
   "loops/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)
   "loops/commands/arms.ts",

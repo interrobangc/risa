@@ -1,11 +1,11 @@
 // commands.ts: the commands the front door (loops/cli.ts) runs in its own process, the
 // route table's `ts` entries (routes.ts): each one's name to its function, imported
 // statically, so the fixture copier follows them. A function takes the command word as
-// typed, its arguments, where it runs (here.ts) and the front door's start (which replaces
+// typed, its arguments, where it runs (commands/here.ts) and the front door's start (which replaces
 // the process with a program, checked first), and returns its exit code or never returns.
 // Before a start it writes only by descriptor, as the front door does. loops/routes.test.mjs
 // holds this map and the table's ts entries to each other.
-import type { Env, Here } from "./here.ts";
+import type { Env, Here } from "./commands/here.ts";
 import { arms } from "./commands/arms.ts";
 import { checkoutArms } from "./commands/arms-checkout.ts";
 import { startArms } from "./sessions/start-arms.ts";

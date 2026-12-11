@@ -7,10 +7,11 @@
 // its stderr text and exit code (2: the machine config; 1: the project config).
 //
 // Run as a command (it sets up as sourcing lib.sh does, then prints):
-//   node loops/here.ts <fact> [<fact>…]   one fact: its value; several: each after a line
-//                                          `== <fact>`. Facts: dir, main, loops, env (the
-//                                          four variables lib.sh exports, KEY=value),
-//                                          hereName, hereSession, nodeDir, topicOf=<name>
+//   node loops/commands/here.ts <fact> [<fact>…]   one fact: its value; several: each
+//                                                   after a line `== <fact>`. Facts: dir,
+//                                                   main, loops, env (the four variables
+//                                                   lib.sh exports, KEY=value), hereName,
+//                                                   hereSession, nodeDir, topicOf=<name>
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -22,10 +23,10 @@ import {
   getValue,
   loadConfig,
   ownConfigElsewhere,
-} from "./config.mjs";
-import { nvmNode, onPath } from "./host.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "./machine.mjs";
+} from "../config.mjs";
+import { nvmNode, onPath } from "../host.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../machine.mjs";
 
 /** An environment: process.env's shape. */
 export type Env = Record<string, string | undefined>;
@@ -40,8 +41,8 @@ export class HereError extends Error {
   }
 }
 
-/** This module's folder: `lib.sh`'s `loops_lib_dir`. */
-export const LOOPS_DIR = dirname(fileURLToPath(import.meta.url));
+/** The tool's `loops/`, the parent of this module's folder: `lib.sh`'s `loops_lib_dir`. */
+export const LOOPS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The line `lib.sh` adds when the project config doesn't load. */
 export const CONFIG_LINE = "lib.sh: the project config didn't load";
@@ -337,7 +338,7 @@ function shellDir(): string {
 if (isMain(import.meta.url)) {
   const facts = process.argv.slice(2);
   if (!facts.length) {
-    process.stderr.write("usage: node loops/here.ts <fact>…\n");
+    process.stderr.write("usage: node loops/commands/here.ts <fact>…\n");
     process.exit(2);
   }
   try {
