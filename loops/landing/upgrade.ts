@@ -1,10 +1,11 @@
 // `risa upgrade <version>` (RISA-1676, RISA-1675): move a project to a Risa release with
 // one command. The steps, in order (upgradeSteps): `clean` (the main checkout has no
-// changes and its trunk isn't behind origin), `install` (`risa install <v>`, steps included;
+// changes, is on its trunk and that trunk is level with origin), `install` (`risa install <v>`, steps included;
 // exit 75, a busy machine whose link waits, goes on: the release is installed), `worktree`
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
 // `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
-// worktree, hookEnv's env plus RISA_UPGRADE_VERSION; none set passes), `commit`
+// worktree, hookEnv's env plus RISA_UPGRADE_VERSION, run as an install step runs: `bash -c` under
+// runInstallSteps' 10-minute group-kill supervisor (RISA-3368); none set passes), `commit`
 // (`build(tooling): pin Risa to v<x>`), `land` (`risa land <branch> --local -m <subject>` from
 // the main checkout, never --force) and `message` (one `risa message <peer> …` per peer; a
 // failed send is a `warning=` line, never a failure).
@@ -13,8 +14,8 @@
 //                            and the step's output (exit 1); a refusal at `clean` or `worktree`
 //                            (nothing done, nothing removed) exits 2
 //
-// Every command goes through the injected `run` (git, risa, the hook), so no test reaches a
-// network or a real project.
+// Every command goes through the injected `run` (git, risa) or `hookSpawn` (the hook), so no
+// test reaches a network or a real project.
 //
 // Rollback (RISA-1677): the landing is the commit point. A failure before it (and a refusal
 // at `worktree`) undoes what rollbackPlan lists: the worktree and branch this run made
@@ -25,16 +26,16 @@
 // back itself (dispatch/base.ts followsLink); tenders and coordinators started on the new
 // release stay on it until they next cycle. Then `risa report "risa upgrade v<x> failed at
 // <step>" --evidence <its output>`. A failed peer message is reported, never rolled back.
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, configIn, isVersion, loadConfig } from "../config.mjs";
 import { peersOf } from "../peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { hookEnv } from "./install-hooks.ts";
+import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";
 import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
 import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
 import { installBusy } from "./machine-busy.mjs";
-import { spawnRun } from "./pin-write.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -101,7 +102,8 @@ const bare = (v: string) =>
 /**
  * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
  * the exit code. OUT prints a line. BUSY (install's installBusy), SLEEP
- * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink.
+ * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink. HOOKSPAWN
+ * (install-hooks' stepSpawn) runs the postUpgrade hook.
  */
 export async function upgrade({
   cwd,
@@ -114,6 +116,7 @@ export async function upgrade({
   busy = installBusy,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   autostart = (folder, e) => reinstallAutostart(folder, { env: e }),
+  hookSpawn = stepSpawn,
 }: {
   cwd: string;
   version: string;
@@ -126,6 +129,7 @@ export async function upgrade({
   busy?: (env: Env) => string | null;
   sleep?: (ms: number) => Promise<unknown>;
   autostart?: (folder: string, env: Env) => Promise<string>;
+  hookSpawn?: StepSpawn;
 }): Promise<number> {
   const v = bare(version);
   if (!isVersion(v)) {
@@ -214,11 +218,22 @@ export async function upgrade({
       const status = git(["status", "--porcelain"]);
       if (!status.ok) return refuse(`git status failed: ${status.out.trim()}`);
       if (status.out.trim()) return refuse("the main checkout has changes: commit or put them aside");
+      // Off trunk, the run would get through install, worktree, pin and commit before land refuses (RISA-3369).
+      const head = git(["symbolic-ref", "--short", "-q", "HEAD"]);
+      const current = head.ok ? head.out.trim() : "";
+      if (!current) return refuse(`the main checkout's HEAD is detached: check out ${trunk} first`);
+      if (current !== trunk)
+        return refuse(`the main checkout is on ${current}, not ${trunk}: check out ${trunk} first`);
       const fetch = git(["fetch", "origin"]);
       if (!fetch.ok) return refuse(`git fetch failed: ${fetch.out.trim()}`);
       const behind = git(["rev-list", "--count", `${trunk}..origin/${trunk}`]);
       if (!behind.ok || behind.out.trim() !== "0")
         return refuse(`${trunk} is behind origin (or can't be compared): sync it first`);
+      // Unpushed commits would ride into the pin's landing.
+      const ahead = git(["rev-list", "--count", `origin/${trunk}..${trunk}`]);
+      if (!ahead.ok) return refuse(`${trunk} can't be compared with origin: ${ahead.out.trim()}`);
+      if (ahead.out.trim() !== "0")
+        return refuse(`${trunk} is ${ahead.out.trim()} commit(s) ahead of origin: push or drop them first`);
     } else if (step === "install") {
       state.linkedBefore = link ? linkedVersion(link) : null;
       const r = run("risa", ["install", v], { cwd, env });
@@ -245,11 +260,17 @@ export async function upgrade({
     } else if (step === "postUpgrade") {
       const command = config.hooks?.postUpgrade;
       if (typeof command !== "string" || !command.trim()) continue;
-      const r = run("sh", ["-c", command], {
-        cwd: folder,
+      // The hook's output streams to stderr; its one line says how it ended (`failed (timeout)` past 10 minutes).
+      const [line = ""] = runInstallSteps([{ where: step, cwd: folder, command }], {
         env: hookEnv(env, { RISA_UPGRADE_VERSION: v }),
+        spawn: hookSpawn,
       });
-      if (!r.ok) return fail(step, r.out);
+      if (line.endsWith("(timeout)"))
+        return fail(
+          step,
+          `${line}\nthe hook timed out after ${STEP_TIMEOUT_MS / 60_000} minutes and was stopped`,
+        );
+      if (line !== `hook=${step} ok`) return fail(step, line);
     } else if (step === "commit") {
       const add = git(["add", "-A"], folder);
       if (!add.ok) return fail(step, add.out);
@@ -275,10 +296,73 @@ export async function upgrade({
   return 0;
 }
 
-/** pin-write's runner, its result as a step's. */
-const stepRun: UpgradeRun = (cmd, args, opts) => {
-  const r = spawnRun(cmd, args, opts);
-  return { ok: r.status === 0, code: r.status, out: `${r.stdout}${r.stderr}` };
+/**
+ * The step's result from what its child did: TEXT (stdout and stderr as they came), its exit
+ * CODE, the SIGNAL that killed it, the ERROR its spawn failed with. A spawn error or a signal
+ * goes into `out` after the text, never in place of it. Pure.
+ */
+export function stepResult({
+  text,
+  code,
+  signal,
+  error,
+}: {
+  text: string;
+  code: number | null;
+  signal: string | null;
+  error: string | null;
+}): StepRun {
+  const why = [error && `spawn failed: ${error}`, signal && `killed by ${signal}`].filter(Boolean);
+  const out = why.length ? [text.trimEnd(), ...why].filter(Boolean).join("\n") : text;
+  return { ok: !error && !signal && code === 0, code, out };
+}
+
+// The runner's middle process: spawns the command, streams its stdout and stderr to its own
+// (the terminal's) as they come while keeping the text, and writes what happened to fd 3.
+const STREAM = `
+const { spawn } = require("node:child_process");
+const { writeSync } = require("node:fs");
+const [cmd, ...args] = JSON.parse(process.argv[1]);
+let text = "";
+let sent = false;
+const done = (r) => {
+  if (sent) return;
+  sent = true;
+  writeSync(3, JSON.stringify({ text, ...r }));
+};
+const child = spawn(cmd, args, { stdio: ["inherit", "pipe", "pipe"] });
+for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+  from.setEncoding("utf8");
+  from.on("data", (s) => { text += s; to.write(s); });
+}
+child.on("error", (e) => done({ code: null, signal: null, error: e.message }));
+child.on("close", (code, signal) => done({ code, signal, error: null }));
+`;
+
+/**
+ * Upgrade's runner (RISA-3367): the command's output streams to the terminal as it comes and
+ * is kept for the step's `out`, with no cap that can kill it; a failed spawn (not found, a
+ * signal) says why in `out` beside whatever stderr said.
+ */
+export const upgradeRun: UpgradeRun = (cmd, args, { cwd, env }) => {
+  const r = spawnSync(process.execPath, ["-e", STREAM, JSON.stringify([cmd, ...args])], {
+    cwd,
+    env: env as NodeJS.ProcessEnv | undefined,
+    stdio: ["inherit", "inherit", "inherit", "pipe"],
+    encoding: "utf8",
+    maxBuffer: Infinity,
+  });
+  try {
+    return stepResult(JSON.parse(String(r.output?.[3] ?? "")));
+  } catch {
+    // The middle process itself failed: its own spawn error, signal or exit says why.
+    return stepResult({
+      text: "",
+      code: r.status,
+      signal: r.signal,
+      error: r.error ? r.error.message : r.status === 0 ? null : `${cmd} runner exited ${r.status}`,
+    });
+  }
 };
 
 if (isMain(import.meta.url)) {
@@ -292,7 +376,7 @@ if (isMain(import.meta.url)) {
       cwd: checkoutRoot(process.cwd()) ?? process.cwd(),
       version: args[0] ?? "",
       env: process.env,
-      run: stepRun,
+      run: upgradeRun,
     }),
   );
 }

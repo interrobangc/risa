@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { STEP_TIMEOUT_MS } from "./install-hooks.ts";
 import { BUSY_EXIT } from "./install.mjs";
 import { upgrade } from "./upgrade.ts";
 
@@ -54,7 +55,7 @@ const envOf = () => ({
 /**
  * upgrade() with fakes; CALLS lists each risa call as `<cmd> <args>`, in order.
  * @param {ReturnType<typeof project>} p
- * @param {{ install?: number, message?: boolean }} [opts]
+ * @param {{ install?: number, message?: boolean, hookSpawn?: import("./install-hooks.ts").StepSpawn }} [opts]
  */
 const attempt = async (p, opts = {}) => {
   /** @type {string[]} */
@@ -68,6 +69,7 @@ const attempt = async (p, opts = {}) => {
     out: (l) => lines.push(l),
     err: (l) => lines.push(l),
     peers: () => [{ name: "pantry" }],
+    ...(opts.hookSpawn ? { hookSpawn: opts.hookSpawn } : {}),
     run: (cmd, args, { cwd, env }) => {
       if (cmd === "risa") {
         calls.push(`risa ${args.join(" ")}`);
@@ -143,6 +145,64 @@ describe("upgrade", () => {
     expect(lines).toContain("upgrade=failed step=postUpgrade");
     expect(calls.some((c) => c.startsWith("risa land"))).toBe(false);
     expect(readFileSync(join(p.root, "seen.txt"), "utf8").trim()).toBe("[unset] 1.2.3");
+  });
+
+  it("runs hooks.postUpgrade as an install step: bash -c in the worktree with RISA_UPGRADE_VERSION", async () => {
+    const hook = "pnpm install";
+    const p = project((c) => {
+      c.hooks = { ...c.hooks, postUpgrade: hook };
+    });
+    /** @type {any[]} */
+    const spawns = [];
+    const { code } = await attempt(p, {
+      hookSpawn: (cmd, args, o) => {
+        spawns.push({ cmd, args, cwd: o.cwd, version: o.env.RISA_UPGRADE_VERSION, timeout: o.timeout });
+        return { status: 0 };
+      },
+    });
+    expect(code).toBe(0);
+    expect(spawns).toEqual([
+      {
+        cmd: "bash",
+        args: ["-c", hook],
+        cwd: join(p.main, ".loops", "hotfix-risa-pin-1.2.3"),
+        version: "1.2.3",
+        timeout: STEP_TIMEOUT_MS,
+      },
+    ]);
+  });
+
+  it("skips the hook when none is configured", async () => {
+    const p = project();
+    let spawned = 0;
+    const { code } = await attempt(p, {
+      hookSpawn: () => {
+        spawned++;
+        return { status: 0 };
+      },
+    });
+    expect(code).toBe(0);
+    expect(spawned).toBe(0);
+  });
+
+  it("fails at postUpgrade on a timed-out hook, says so, and rolls the worktree and branch back", async () => {
+    const p = project((c) => {
+      c.hooks = { ...c.hooks, postUpgrade: "sleep 9999" };
+    });
+    const { code, calls, lines } = await attempt(p, {
+      hookSpawn: () => ({ status: null, error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }) }),
+    });
+    expect(code).toBe(1);
+    expect(lines).toContain("upgrade=failed step=postUpgrade");
+    expect(lines.some((l) => /timed? ?out/.test(l))).toBe(true);
+    expect(calls.some((c) => c.startsWith("risa land"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("risa report risa upgrade v1.2.3 failed at postUpgrade"))).toBe(
+      true,
+    );
+    expect(existsSync(join(p.main, ".loops", "hotfix-risa-pin-1.2.3"))).toBe(false);
+    expect(git(p.main, "rev-parse", "--verify", "--quiet", "refs/heads/hotfix/risa-pin-1.2.3").ok).toBe(
+      false,
+    );
   });
 
   it("goes on when install exits 75", async () => {
