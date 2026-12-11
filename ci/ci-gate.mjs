@@ -5,7 +5,7 @@
 import { toolCmd } from "../loops/config.mjs";
 import { writeFileSync } from "node:fs";
 
-import { keepsVerdict, syncTier } from "../loops/check-plan.mjs";
+import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";
 import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
 import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
@@ -61,6 +61,9 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
       // A trunk sync: a merge whose second parent the base already holds.
       const second = io.git(["rev-parse", "--verify", "--quiet", `${commit}^2`]);
       if (second.ok && second.out && io.git(["merge-base", "--is-ancestor", second.out, base]).ok) {
+        // A sync crossing a guard (the branch changed a guard test the trunk brought a file
+        // for, or the reverse) carries no verdict: CI runs on the synced tip (RISA-3408).
+        if (guardCrossings(touched, files).length) return null;
         seconds.set(commit, second.out);
         return { tier: syncTier(files, touched).tier, sync: true };
       }

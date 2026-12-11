@@ -1210,10 +1210,11 @@ describe("ci gate and ci file", () => {
      * with a green push run, if any; DEV's own diff is `devFiles`.
      */
     const syncWorld = (
-      /** @type {{ brought?: string, trunkAt?: string | null, devFiles?: string }} */ {
+      /** @type {{ brought?: string, trunkAt?: string | null, devFiles?: string, touched?: string }} */ {
         brought = "web/x.ts",
         trunkAt = DEV,
         devFiles = "web/x.ts",
+        touched = "web/y.ts",
       } = {},
     ) => {
       const w = world({ verdict: fresh });
@@ -1227,7 +1228,7 @@ describe("ci gate and ci file", () => {
           return (w.calls.push(line), { ok: true, out: brought });
         if (args[0] === "diff" && args[3] === `${DEV}^1`)
           return (w.calls.push(line), { ok: true, out: devFiles });
-        if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: "web/y.ts" });
+        if (args[0] === "diff") return (w.calls.push(line), { ok: true, out: touched });
         if (args[0] === "rev-parse" && args.at(-1) === `${SHA}^2`) return { ok: true, out: DEV };
         if (args[0] === "merge-base") return (w.calls.push(line), { ok: args[2] === DEV });
         return git(args);
@@ -1287,6 +1288,11 @@ describe("ci gate and ci file", () => {
       ["the trunk tip has no verdict", { trunkAt: null }, {}],
       ["the trunk tip's own diff doesn't keep a verdict", { trunkAt: DEV_PARENT }, {}],
       ["RISA_SYNC_CARRY is off", {}, { RISA_SYNC_CARRY: "off" }],
+      [
+        "the sync brought a file a guard test reads and the branch changed that guard (RISA-3408)",
+        { touched: "loops/platform.test.mjs", brought: "loops/x.sh", devFiles: "loops/x.sh" },
+        {},
+      ],
     ])("requests a run as today when %s", async (_name, opts, env) => {
       const saved = process.env.RISA_SYNC_CARRY;
       Object.assign(process.env, env);
