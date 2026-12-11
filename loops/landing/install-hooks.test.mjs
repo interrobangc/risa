@@ -4,7 +4,6 @@
 // v9.9.9 (fictional) with a passing loops/machine.mjs; HOME, the link and the machine
 // config (naming temp project repos, each a copy of the fixture project's config) are
 // temp; the busy check and the autostart job are injected.
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +12,7 @@ import { loadConfig } from "../config.mjs";
 import { BUSY_EXIT, install } from "./install.mjs";
 import { runInstallSteps } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A project config: the fixture project's, renamed NAME, with EXTRA's keys. */
 const projectConfig = (/** @type {string} */ name, /** @type {Record<string, any>} */ extra = {}) => {
@@ -32,8 +31,11 @@ const fixture = (repos) => {
   mkdirSync(join(src, "loops"), { recursive: true });
   writeFileSync(join(src, "package.json"), JSON.stringify({ name: "fixture", version: "9.9.9" }));
   writeFileSync(join(src, "loops", "machine.mjs"), "process.exit(0);\n");
-  const g = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", src, ...a], { stdio: "pipe" });
-  execFileSync("git", ["init", "-q", "-b", "main", src]);
+  const g = (/** @type {string[]} */ ...a) => {
+    const r = runGroup("git", ["-C", src, ...a], { stdio: "pipe" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+  };
+  g("init", "-q", "-b", "main");
   g("config", "user.email", "t@example.com");
   g("config", "user.name", "T");
   g("config", "core.hooksPath", "/dev/null");
