@@ -407,6 +407,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       git("init", "-q", "-b", "main");
       mkdirSync(join(dir, "loops/docs"), { recursive: true });
       mkdirSync(join(dir, "loops/shared"));
+      mkdirSync(join(dir, "loops/commands"));
       writeFileSync(join(dir, "loops/commands/usage.ts"), USAGE());
       writeFileSync(join(dir, "loops/docs/hub.md"), "# Hub\n");
       for (const t of TESTS) writeFileSync(join(dir, t.file), t.text);
