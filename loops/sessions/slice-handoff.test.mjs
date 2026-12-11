@@ -11,6 +11,13 @@ describe("isFinal", () => {
     expect(isFinal("", 2)).toBe(false);
   });
 
+  it("takes a note after the number, not more of a number (RISA-3389)", () => {
+    expect(isFinal("Hand-off: slice 6 (CI fix)\n\nFixed it.", 6)).toBe(true);
+    expect(isFinal("**Hand-off: slice 6 — fix round**", 6)).toBe(true);
+    expect(isFinal("Hand-off: slice 6-2", 6)).toBe(false);
+    expect(isFinal("Hand-off: slice 6.1", 6)).toBe(false);
+  });
+
   it("finds the hand-off line after a short preamble, only within five lines (RISA-2464)", () => {
     const preamble = "All done; here is the hand-off:\n\n";
     expect(isFinal(`${preamble}Hand-off: slice 7\n- built it`, 7)).toBe(true);

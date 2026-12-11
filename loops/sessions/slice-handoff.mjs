@@ -9,7 +9,7 @@
 //   head       the worktree's HEAD (`git -C <cwd> rev-parse HEAD`), or null
 //   text       the turn's last assistant message
 //   final      whether it is the slice's hand-off: one of its first five non-blank
-//              lines is `Hand-off: slice <n>` (isFinal)
+//              lines is `Hand-off: slice <n>`, a note after it allowed (isFinal)
 //
 // It acts only for the record of RISA_SESSION_NAME in RISA_SESSIONS_DIR when that is a
 // headless slice (`slice-<topic>-<n>`) whose `sessionId` is the input's `session_id`. A
@@ -50,7 +50,9 @@ const HEADER_LINES = 5;
 /**
  * Whether TEXT is slice N's final hand-off: a line `Hand-off: slice <n>` (heading marks,
  * bold, case and trailing punctuation aside) among its first five non-blank lines, so a
- * short preamble before it still counts (RISA-2464). Pure.
+ * short preamble before it still counts (RISA-2464). A note after the number counts too
+ * (`Hand-off: slice 6 (CI fix)`, a fix round's; RISA-3389), not more of a number or name
+ * (`slice 22`, `slice 2-1`). Pure.
  */
 export function isFinal(/** @type {unknown} */ text, /** @type {number | string} */ n) {
   if (typeof text !== "string") return false;
@@ -59,7 +61,10 @@ export function isFinal(/** @type {unknown} */ text, /** @type {number | string}
     .split("\n")
     .filter((l) => l.trim() !== "")
     .slice(0, HEADER_LINES)
-    .some((l) => headerLine(l) === want);
+    .some((l) => {
+      const line = headerLine(l);
+      return line.startsWith(want) && /^(?:$|[^\w.-])/.test(line.slice(want.length));
+    });
 }
 
 /** LINE without its heading marks, bold and trailing punctuation, lower-cased. Pure. */
