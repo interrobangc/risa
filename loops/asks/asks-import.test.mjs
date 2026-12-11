@@ -567,11 +567,14 @@ describe("what still runs an older release", () => {
         [900001, { ppid: process.pid, args: `node ${join(other, "ask.mjs")} ask --wait a2` }],
         [900002, { ppid: process.pid, args: `node ${join(LOOPS, "ask.mjs")} ask --wait a1` }],
         [900003, { ppid: 1, args: `node ${join(other, "tend.mjs")} --watch` }],
+        [900004, { ppid: process.pid, args: `node ${join(other, "asks", "ask.ts")} ask --wait a3` }],
+        [900005, { ppid: process.pid, args: `node ${join(LOOPS, "asks", "ask.ts")} ask --wait a4` }],
       ]);
       const got = moveAsks(dir, { table, jobRelease: noJob });
       expect(got).toMatchObject({ moved: true, imported: 2 });
       expect(/** @type {any} */ (got).restart).toEqual([
         expect.objectContaining({ pid: 900001, ask: "a2", what: "ask --wait a2" }),
+        expect.objectContaining({ pid: 900004, ask: "a3", what: "ask --wait a3" }),
       ]);
       const job = restartList(dir, {
         env: process.env,
