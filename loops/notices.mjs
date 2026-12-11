@@ -1,7 +1,7 @@
 // The notice board's store: one-way, advisory lines sessions post for each
 // other ("landed X: sync at your next wave boundary"), one JSON file per notice
 // in a directory (`.loops/.notices/<id>.json` in the main checkout; machine
-// local, untracked). `notice.mjs` is its command line (`notice`,
+// local, untracked). `asks/notice.ts` is its command line (`notice`,
 // `notices`); this module only reads and writes the files it is handed.
 //
 // A notice: { id, session, topic, text, postedAt, expiresAt }. Ids are n1, n2,

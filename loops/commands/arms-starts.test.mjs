@@ -34,7 +34,7 @@ const NODE = process.execPath;
 
 /** A Node stub at ABS: the record's lines on stdout; the notice board's own run (`gate`) is silent. */
 const NODE_STUB = (/** @type {string} */ abs) => `const a = process.argv.slice(2);
-if (${JSON.stringify(abs.endsWith("/notice.mjs"))} && a[0] === "gate") process.exit(0);
+if (${JSON.stringify(abs.endsWith("/asks/notice.ts"))} && a[0] === "gate") process.exit(0);
 const out = [${JSON.stringify(`file ${abs}`)}];
 for (const x of a) out.push(\`arg \${x}\`);
 let cwd = "gone";
@@ -358,8 +358,8 @@ const PROGRAM = {
   asks: "ask.mjs",
   answer: "ask.mjs",
   skeptic: "skeptic.mjs",
-  notice: "notice.mjs",
-  notices: "notice.mjs",
+  notice: "asks/notice.ts",
+  notices: "asks/notice.ts",
   watch: "sessions/watch.ts",
   "status-trim": "store/status-trim.ts",
   anchors: "anchors.mjs",

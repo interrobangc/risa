@@ -94,7 +94,7 @@ function installTool(/** @type {string} */ dir) {
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
   chmodSync(join(dir, "bin/risa"), 0o755);
   // The notice board runs in the front door: silenced, and no part of a block.
-  writeFileSync(join(dir, "loops/notice.mjs"), "// The notice board, silenced.\n");
+  writeFileSync(join(dir, "loops/asks/notice.ts"), "// The notice board, silenced.\n");
 }
 
 /**

@@ -173,7 +173,7 @@ function installTool(dir: string): void {
   stub("loops/check-times.mjs", TIMES_STUB);
   stub("loops/lease.sh", LEASE);
   // The notice board runs in the front door: silenced, and no part of a block.
-  stub("loops/notice.mjs", "// The notice board, silenced.\n");
+  stub("loops/asks/notice.ts", "// The notice board, silenced.\n");
 }
 
 /** A case's temp project. */

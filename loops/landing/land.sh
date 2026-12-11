@@ -172,7 +172,7 @@
 # write`, landing/landings.ts: to-test-<folder>/<same name>.md), and land prints the
 # command that opens it; a store write that fails falls back to the checkout's
 # file and says why: the landing never fails over its report.
-# The same landings post a notice on the notice board (notice.mjs) for six
+# The same landings post a notice on the notice board (asks/notice.ts) for six
 # hours: "landed <branch> in dev as <sha>: sync at your next wave boundary".
 # A landing that changes pnpm-lock.yaml or a package.json runs the install in the
 # main checkout only when it is on dev, at the landed tip and clean of those
@@ -1865,7 +1865,7 @@ landing_session() {
 }
 # post_landed → after a code landing (the same test as the to-test file's: a
 # prd/ or hotfix/ branch whose diff isn't Markdown only), the notice board's
-# "landed, sync at your next wave boundary" line for six hours (notice.mjs),
+# "landed, sync at your next wave boundary" line for six hours (asks/notice.ts),
 # from the topic's session. A failure to post only warns: it never fails the landing.
 post_landed() {
   [[ -n $want_to_test ]] || return 0
@@ -1878,7 +1878,7 @@ post_landed() {
 }
 # post_notice TEXT → TEXT on the notice board for six hours, from the landing's session.
 post_notice() {
-  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../notice.mjs" notice \
+  RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../asks/notice.ts" notice \
     --session "$(landing_session)" --topic "$topic" --for 360 "$1" >/dev/null 2>&1
 }
 # install_main → main_install (lib.sh) after a landing; when it couldn't install,
