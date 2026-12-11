@@ -180,7 +180,7 @@ const { dirname, join } = process.getBuiltinModule("node:path");
 const args = process.argv.slice(2);
 appendFileSync(process.env.STUB_STATE + "/prd.calls", args.join(" ") + "\\n");
 if (args[0] !== "hotfix") process.exit(0);
-const open = join(dirname(process.argv[1]), "sessions/open-session.sh");
+const open = join(dirname(process.argv[1]), "../sessions/open-session.sh");
 const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1], "--background"], { stdio: "inherit" });
 if (r.status !== 0) {
   console.error("hotfix: hotfix-" + args[1] + "'s session didn't open");

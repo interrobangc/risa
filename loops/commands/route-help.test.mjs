@@ -84,7 +84,7 @@ describe("the lookup", () => {
     expect(helpAsked(TABLE[0], ["a", "-h"])).toBe(true);
     expect(helpAsked(TABLE[1], ["--help"])).toBe(false);
     const cli = readFileSync(join(ROOT, "loops/commands/cli.ts"), "utf8");
-    expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/commands\/route\.ts"\)/);
+    expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/route\.ts"\)/);
     expect(cli).not.toMatch(/["']--help["']/);
   });
 });
