@@ -503,7 +503,13 @@ export async function install(argv, tool, opts = {}) {
  */
 async function runProjectSteps(version, env, timeoutMs) {
   const { machineRepos, repoConfigs } = await import("./link-check.mjs");
-  const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import("./install-hooks.ts");
+  // By URL, not a literal specifier: store/hub-db.mjs loads this module for its peer
+  // repair line, so a project's node_modules copy of Risa reaches it, and Node won't strip
+  // a .ts file's types there; this path runs only from a release folder (`risa install`),
+  // never node_modules, and the node_modules guard (ts-modules.test.mjs) reads literal
+  // specifiers only.
+  const hooksUrl = new URL("./install-hooks.ts", import.meta.url).href;
+  const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
   const configs = repoConfigs(repos, env);
   const lines = runInstallSteps(installSteps({ repos, configs }), {
