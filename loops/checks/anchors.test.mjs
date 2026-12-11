@@ -1,4 +1,4 @@
-// pnpm prd anchors (anchors.mjs): a plan's file and symbol anchors against the base.
+// pnpm prd anchors (anchors.ts): a plan's file and symbol anchors against the base.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,10 +13,10 @@ import {
   missLines,
   summaryLine,
   warningLines,
-} from "./anchors.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+} from "./anchors.ts";
+import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const CLI = new URL("./anchors.mjs", import.meta.url).pathname;
+const CLI = new URL("./anchors.ts", import.meta.url).pathname;
 
 /** A base of these files and contents, nothing ignored but under .loops/. */
 function fakeBase(/** @type {Record<string, string>} */ files) {
