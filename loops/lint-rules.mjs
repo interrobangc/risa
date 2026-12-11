@@ -431,7 +431,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/account-headroom.test.mjs",
     "loops/account-links.test.mjs",
     "loops/account.test.mjs",
-    "loops/anchors.test.mjs",
+    "loops/checks/anchors.test.mjs",
     "loops/commands/arms-logic.test.mjs",
     "loops/commands/arms-starts.test.mjs",
     "loops/ask-coordinator.test.mjs",
