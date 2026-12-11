@@ -32,7 +32,7 @@ import { isMain } from "../shared/is-main.mjs";
  * `info/exclude` or the global excludes), relative to DIR; null outside a git checkout.
  */
 export function formatTargets(dir: string): string[] | null {
-  let out;
+  let out: string;
   try {
     out = execFileSync("git", ["-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
       encoding: "utf8",

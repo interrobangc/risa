@@ -60,7 +60,7 @@ export const lastHeading = (text: string) => {
 export function unpinnedDocs(dir: string, pins: Record<string, string> = LAST_HEADINGS): string[] {
   const out: string[] = [];
   const files = readdirSync(dir)
-    .filter((f) => f.endsWith(".md"))
+    .filter((f: string) => f.endsWith(".md"))
     .sort();
   for (const f of files) {
     const heading = Object.hasOwn(pins, f) ? pins[f] : undefined;
@@ -149,7 +149,7 @@ const sectionLines = (root: string, re: RegExp) => {
   const start = heads.findIndex((h) => h?.level === 2 && re.test(h.text));
   if (start < 0) return [];
   const end = heads.findIndex((h, i) => i > start && h !== undefined && h.level <= 2);
-  return lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => l.trim());
+  return lines.slice(start + 1, end < 0 ? undefined : end).filter((l: string) => l.trim());
 };
 
 /**
@@ -188,7 +188,7 @@ export function unloggedHeadingChanges(root: string): string[] {
   const tagged = git(root, "ls-tree", "--name-only", `${tag}:${DOCS}`);
   const now = existsSync(join(root, DOCS)) ? readdirSync(join(root, DOCS)) : [];
   const names = [...new Set([...(tagged.status === 0 ? tagged.stdout.split("\n") : []), ...now])]
-    .filter((f) => f.endsWith(".md"))
+    .filter((f: string) => f.endsWith(".md"))
     .sort();
   const logged = [...unreleasedLines(root), ...pendingLines(root)];
   const out: string[] = [];
