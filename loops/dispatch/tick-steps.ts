@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
 import { createNotice } from "../notices.mjs";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks.mjs";
-import { moveNote } from "../asks-import.mjs";
+import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks-store.mjs";
 import { entries as queueEntries } from "../asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.mjs";
@@ -67,7 +67,10 @@ export const backlogOutageLine = (said: string) =>
 export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
   try {
     return Boolean(backlogOnHub(loadConfig({ env }).config, { fetch: false, env }));
-  } catch {
+  } catch (e) {
+    console.error(
+      `tick-steps: reading whether the backlog is on the hub failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return false;
   }
 }
@@ -75,7 +78,7 @@ export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
 const DAY_MS = 86_400_000;
 
 /**
- * The move's notices (asks-import.mjs moveNote): a checkout with a hub whose asks are still in
+ * The move's notices (asks/asks-import.ts moveNote): a checkout with a hub whose asks are still in
  * files, or a moved one holding ask files nobody sends (strays). Each condition's line is said
  * once (`moveNotice` in the state: its kind, its key, the report filed) and filed as a report
  * (topic `dispatch`) through the store; one done (expired or dismissed) while the condition
@@ -144,8 +147,9 @@ export function moveNoticeStep(
         : getAsk(p.asks, filed.id);
       const ask = filed.hub ? a?.ask : a;
       done = !a || Boolean(a.archived) || Boolean(ask?.doneAt);
-    } catch {
-      // unreadable (the hub down): read again next tick
+    } catch (e) {
+      // read again next tick
+      out(`tick-steps: reading report ${filed.id} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!done) return void (same || save());
   }
@@ -337,7 +341,7 @@ export function homeStepOf(
           const r = run(
             "node",
             [
-              join(HERE, "ask.mjs"),
+              join(HERE, "asks", "ask.ts"),
               "ask",
               "--topic",
               "dispatch",
@@ -409,7 +413,8 @@ export function watcherStep(
   if (holds !== null)
     try {
       inbox = inboxKey(inboxStore(loadConfig({ env }).config), awayMode);
-    } catch {
+    } catch (e) {
+      homeLines.push(`tick-steps: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
       inbox = undefined;
     }
   const on = holds !== null && env.RISA_MESSAGES_WATCH !== "off" && (holds === true || homeRead);
@@ -821,7 +826,10 @@ function readHung(file: string): { hungAt: number; probedAt?: number } | null {
   try {
     const h = JSON.parse(readFileSync(file, "utf8"));
     return typeof h?.hungAt === "number" ? h : null;
-  } catch {
+  } catch (e) {
+    // fallback: no marker, not hung
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tick-steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

@@ -34,7 +34,8 @@ export function accountNameOf(key: string | null, env: NodeJS.ProcessEnv) {
   if (key === null) return "default";
   try {
     return accountsOf(loadMachineConfig({ env })).find((x) => accountKey(x.dir, env) === key)?.name ?? key;
-  } catch {
+  } catch (e) {
+    console.error(`lanes: the machine config failed to load: ${(e as Error).message}`);
     return key;
   }
 }
@@ -48,7 +49,8 @@ function releaseOf(main: string, config: Record<string, any>) {
   if (!config.tool?.self) return null;
   try {
     return JSON.parse(readFileSync(join(main, "package.json"), "utf8")).version ?? null;
-  } catch {
+  } catch (e) {
+    console.error(`lanes: ${join(main, "package.json")} unreadable: ${(e as Error).message}`);
     return null;
   }
 }
@@ -58,6 +60,7 @@ const idPrefixOf = (config: Record<string, any>) => {
   try {
     return backlogIds(config).prefix.replace(/-$/, "");
   } catch {
+    // fallback: the config names no prefix (its own check says so), so the digest carries none
     return null;
   }
 };
@@ -381,7 +384,10 @@ export function publishedPlan(main: string, topic: string, env: NodeJS.ProcessEn
         { ...opts, cwd: main, env },
       );
     return execFileSync("git", ["-C", main, "show", `${trunk}:${config.paths.plans}/${topic}-plan.md`], opts);
-  } catch {
+  } catch (e) {
+    // fallback: a read that ran and exited non-zero: no plan there
+    if (typeof (e as { status?: unknown }).status !== "number")
+      console.error(`lanes: ${topic}'s published plan unread: ${(e as Error).message}`);
     return null;
   }
 }
@@ -407,7 +413,10 @@ export function branchMerged(
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 10_000,
       }).trim();
-    } catch {
+    } catch (e) {
+      // fallback: exit 1 is git's no (no such ref, not an ancestor)
+      if ((e as { status?: unknown }).status !== 1)
+        console.error(`lanes: git ${args.join(" ")} failed: ${(e as Error).message}`);
       return null;
     }
   };

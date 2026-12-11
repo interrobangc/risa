@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks, strayAsks } from "./asks-import.mjs";
+import { moveAsks, strayAsks } from "./asks/asks-import.ts";
 import { ON_HUB, readMarker } from "./asks-store.mjs";
 import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
 import { openAsksOf } from "./sessions/bye.ts";
@@ -44,7 +44,7 @@ const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
 // Each hub call is a child opening the PGlite folder (about a second, more under load).
 const CASE_MS = 240_000;
-const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
+const ASK_MJS = new URL("./asks/ask.ts", import.meta.url).pathname;
 
 const root = realpathSync(tempDir("asks-move-tick-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

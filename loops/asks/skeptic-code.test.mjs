@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { markLanded } from "./landing/land-skeptic.ts";
+import { markLanded } from "../landing/land-skeptic.ts";
 import {
   FINDING_LEVELS,
   codeBriefRefusal,
@@ -13,10 +13,10 @@ import {
   listRecords,
   parseFindings,
   recordVerdict,
-} from "./skeptics.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+} from "../skeptics.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const SKEPTIC = join(import.meta.dirname, "skeptic.mjs");
+const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
 const TIP = "a".repeat(40);
 const OTHER = "b".repeat(40);
 

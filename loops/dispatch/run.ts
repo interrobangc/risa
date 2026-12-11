@@ -67,7 +67,10 @@ export function configStamp(env = process.env) {
   try {
     const st = statSync(configPath(env));
     return `${st.ino}:${st.size}:${st.mtimeMs}`;
-  } catch {
+  } catch (e) {
+    // fallback: no config file there
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`run.ts: couldn't stat the config file: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

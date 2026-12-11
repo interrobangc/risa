@@ -505,6 +505,16 @@ describe("pnpm prd watchdog (stub recover)", () => {
     rmSync(join(loops, ".dispatch.lock"));
   });
 
+  it("a state file it can't parse leaves a line saying so (RISA-2817)", () => {
+    const file = join(loops, ".stay-down.json");
+    writeFileSync(file, "{ not json");
+    try {
+      expect(run().stdout).toMatch(`watchdog.ts: couldn't read ${file}: `);
+    } finally {
+      rmSync(file);
+    }
+  });
+
   it("never fails: a main it can't write to exits 0 with one line", () => {
     writeFileSync(join(root, "a-file"), "");
     const r = spawnSync(process.execPath, [join(HERE, "watchdog.ts"), "--main", join(root, "a-file")], {

@@ -1,13 +1,13 @@
-// Waiting on the asks channel (loops/asks-listen.mjs, fleet-state-3 slice 5): the waiter in
+// Waiting on the asks channel (loops/asks/asks-listen.ts, fleet-state-3 slice 5): the waiter in
 // process on one in-memory PGlite hub (its connect injected, as message-pickup-hub.test.mjs
 // does) and on fakes for the failures; the two loops on a temp files folder with an injected
 // waiter, store form and clock. The projects (sample, other) are fictional.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.mjs";
-import { answerAsk, createAsk } from "./asks.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./asks-listen.ts";
+import { answerAsk, createAsk } from "../asks.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const PROJECT = "sample";
 const ENV = { RISA_HUB_URL: "pglite:", RISA_MACHINE_NAME: "mac-a" };

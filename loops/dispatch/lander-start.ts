@@ -147,7 +147,8 @@ function readRow(deps: any, topic: string) {
     const row = JSON.parse(r.stdout);
     const flags = Array.isArray(row.flags) ? row.flags : [];
     return { ...row, lander: flags.some((f: string) => /^lander\b/.test(String(f))) };
-  } catch {
+  } catch (e) {
+    deps.log(`lander-start: ${topic}'s row unreadable: ${(e as Error).message}`);
     return null;
   }
 }
@@ -180,7 +181,8 @@ function hubFact(deps: any, topic: string) {
   if (!url) {
     try {
       url = hubUrlOf(loadMachineConfig({ env: deps.env }), deps.env);
-    } catch {
+    } catch (e) {
+      deps.log(`lander-start: the hub URL read failed: ${(e as Error).message}`);
       url = deps.env[HUB_VAR] || null;
     }
   }
@@ -198,13 +200,17 @@ function landerLogged(deps: any) {
   let text;
   try {
     text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
-  } catch {
+  } catch (e) {
+    // fallback: no run log yet, no lander event
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      deps.log(`lander-start: the run log unreadable: ${(e as Error).message}`);
     return false;
   }
   return text.split("\n").some((l: string) => {
     try {
       return JSON.parse(l)?.kind === "lander";
     } catch {
+      // fallback: a torn line
       return false;
     }
   });
@@ -217,8 +223,8 @@ function titles(deps: any, topic: string) {
   if (r.status !== 0) return by;
   try {
     for (const i of JSON.parse(r.stdout)) if (i?.id && i?.title) by[i.id] = i.title;
-  } catch {
-    /* none */
+  } catch (e) {
+    deps.log(`lander-start: ${topic}'s item titles unreadable: ${(e as Error).message}`);
   }
   return by;
 }

@@ -2,7 +2,7 @@
 // (ddd-command-router-1-3 slice 2, RISA-1985). Each case builds its own temp project (a git repo
 // with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch) in which every program the arms start or read is a stub: the design gate
-// (skeptic.mjs), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
+// (asks/skeptic.ts), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
 // (check-plan.mjs), the backlog (backlog/backlog.mjs) and the config's testDb hook
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
@@ -151,13 +151,13 @@ function installTool(/** @type {string} */ dir) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text, { mode: 0o755 });
   };
-  stub("loops/skeptic.mjs", GATE_STUB);
+  stub("loops/asks/skeptic.ts", GATE_STUB);
   stub("loops/commands/new.sh", NEW_STUB);
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("backlog/backlog.mjs", ROWS_STUB);
   // The notice board runs in the front door: silenced, and no part of a block.
-  stub("loops/notice.mjs", "// The notice board, silenced.\n");
+  stub("loops/asks/notice.ts", "// The notice board, silenced.\n");
 }
 
 /**
@@ -251,7 +251,7 @@ const release = (/** @type {Project} */ f) => join(f.home, ".risa/releases/v9.9.
 const SKEPTIC_DIR = "<root>/repo/.loops/.skeptic";
 /** The design gate's start from FROM for ARG, given the skeptic folder DIR. */
 const gate = (/** @type {string} */ arg, from = "repo", env = {}) => [
-  "loops/skeptic.mjs",
+  "loops/asks/skeptic.ts",
   from,
   "gate",
   arg,

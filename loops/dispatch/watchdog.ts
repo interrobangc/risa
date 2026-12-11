@@ -252,7 +252,9 @@ const readObject = (p: string) => {
   try {
     const v = JSON.parse(readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.log(`watchdog.ts: couldn't read ${p}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 };
@@ -270,7 +272,10 @@ export function bootTime(env = process.env) {
     });
     const m = /sec\s*=\s*(\d+)/.exec(out);
     return m ? Number(m[1]) * 1000 : null;
-  } catch {
+  } catch (e) {
+    // fallback: kern.boottime is macOS's own; elsewhere the boot time is unknown by design
+    if (process.platform === "darwin")
+      console.log(`watchdog.ts: couldn't read the boot time: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -282,7 +287,7 @@ export function nowOf(env = process.env) {
       const n = Number(readFileSync(env.RISA_CLOCK_FILE, "utf8").trim());
       if (Number.isFinite(n)) return n * 1000;
     } catch {
-      /* the clock */
+      // fallback: the tests' clock file isn't readable: the real clock
     }
   return Date.now();
 }

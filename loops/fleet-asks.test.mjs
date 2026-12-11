@@ -205,7 +205,7 @@ describe("the answers codec", () => {
 // ---- two machines ------------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("./fleet.mjs", import.meta.url));
-const ASK = fileURLToPath(new URL("./ask.mjs", import.meta.url));
+const ASK = fileURLToPath(new URL("./asks/ask.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-asks-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));

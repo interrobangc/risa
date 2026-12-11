@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks } from "../asks-import.mjs";
+import { moveAsks } from "../asks/asks-import.ts";
 import { entries, put } from "../asks-queue.mjs";
 import {
   T0,

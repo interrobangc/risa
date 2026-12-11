@@ -33,6 +33,7 @@ import {
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { accountNameOf } from "./lanes.ts";
 
 useDispatchRepo();
 
@@ -381,5 +382,21 @@ describe("tidy", () => {
     ok();
     expect(calls("tidy")).toEqual(["--yes"]);
     expect(dstate().lastTidy).toBe((T0 + TIDY_EVERY_MS / 1000) * 1000);
+  });
+});
+
+describe("a lanes read that fails (RISA-2817)", () => {
+  it("keeps its fallback and leaves a line naming what failed", () => {
+    const bad = join(tempDir("lanes-machine-"), "machine.json");
+    writeFileSync(bad, "{ not json");
+    const told = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(accountNameOf("k1", { ...env, RISA_MACHINE_CONFIG: bad })).toBe("k1");
+      expect(told.mock.calls.map((c) => String(c[0]))).toEqual([
+        expect.stringMatching(/^lanes: the machine config failed to load: /),
+      ]);
+    } finally {
+      told.mockRestore();
+    }
   });
 });

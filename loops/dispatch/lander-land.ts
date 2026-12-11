@@ -55,7 +55,10 @@ function events(deps: any) {
   let text;
   try {
     text = readFileSync(runLogPath(deps.env, deps.mainDir), "utf8");
-  } catch {
+  } catch (e) {
+    // fallback: no run log yet, no events
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      deps.log(`lander-land: the run log unreadable: ${(e as Error).message}`);
     return [];
   }
   const list: any[] = [];
@@ -64,7 +67,7 @@ function events(deps: any) {
     try {
       list.push(JSON.parse(line));
     } catch {
-      /* a torn line */
+      // fallback: a torn line
     }
   }
   return list;

@@ -22,9 +22,9 @@
 // unreadable directory, a broken file), they print nothing and exit 0, so they
 // can't change the exit code of the command they decorate.
 import { execFileSync } from "node:child_process";
-import { branchKinds, toolCmd } from "./config.mjs";
-import { gateLine, line as outageLine } from "./store/hub-outage.ts";
-import { isMain } from "./shared/is-main.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
+import { gateLine, line as outageLine } from "../store/hub-outage.ts";
+import { isMain } from "../shared/is-main.mjs";
 import {
   NoticeError,
   createNotice,
@@ -33,9 +33,9 @@ import {
   sessionGateLines,
   statusPart,
   withdrawNotice,
-} from "./notices.mjs";
+} from "../notices.mjs";
 
-const fail = (msg, code = 1) => {
+const fail = (msg: string, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
   process.exit(code);
 };
@@ -43,9 +43,12 @@ const fail = (msg, code = 1) => {
 const dirOf = () =>
   process.env.RISA_NOTICES_DIR || fail(`RISA_NOTICES_DIR isn't set (run this through ${toolCmd.prd})`);
 
-function parse(argv, valued, flags = []) {
-  const opts = {};
-  const rest = [];
+type Valued = "for" | "topic" | "session" | "here-topic" | "here-session" | "done";
+type Opts = Partial<Record<Valued, string>> & { json?: boolean };
+
+function parse(argv: string[], valued: string[], flags: string[] = []) {
+  const opts: Record<string, string | boolean> = {};
+  const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const name = a.startsWith("--") ? a.slice(2) : null;
@@ -57,10 +60,10 @@ function parse(argv, valued, flags = []) {
     else if (name) fail(`unknown option ${a}`);
     else rest.push(a);
   }
-  return { opts, rest };
+  return { opts: opts as Opts, rest };
 }
 
-function notice(argv) {
+function notice(argv: string[]) {
   const { opts, rest } = parse(argv, ["for", "topic", "session", "here-topic", "here-session"]);
   if (rest.length !== 1)
     fail(`usage: ${toolCmd.prd} notice "<text>" [--for <minutes>] [--topic <t>] (quote the text)`);
@@ -74,7 +77,7 @@ function notice(argv) {
   console.log(n.id);
 }
 
-function notices(argv) {
+function notices(argv: string[]) {
   const { opts, rest } = parse(argv, ["done"], ["json"]);
   if (rest.length) fail(`notices: unexpected ${rest.join(" ")}`);
   const dir = dirOf();
@@ -113,7 +116,7 @@ function onSliceBranch() {
 }
 
 // FN's value, or null when it throws: advisory only.
-function advisory(fn) {
+function advisory<T>(fn: () => T): T | null {
   try {
     return fn();
   } catch {
@@ -122,7 +125,7 @@ function advisory(fn) {
 }
 
 // Never fails: prints what it can, else nothing.
-function quietly(fn) {
+function quietly(fn: (live: ReturnType<typeof listNotices>) => string) {
   const outage = advisory(() => outageLine());
   if (outage) process.stdout.write(`${outage}\n`);
   try {
@@ -135,7 +138,7 @@ function quietly(fn) {
   }
 }
 
-const main = (cmd, argv) => {
+const main = (cmd: string | undefined, argv: string[]) => {
   if (cmd === "notice") return notice(argv);
   if (cmd === "notices") return notices(argv);
   if (cmd === "gate") {

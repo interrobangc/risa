@@ -74,7 +74,8 @@ export function pinRefusalStep(
   let config;
   try {
     config = loadConfig({ env }).config;
-  } catch {
+  } catch (e) {
+    out(`resume: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
   if (!config.risaVersion || config.tool?.self === true) return null;
@@ -124,7 +125,8 @@ export function pinStep(
   let config;
   try {
     config = loadConfig({ env }).config;
-  } catch {
+  } catch (e) {
+    out(`resume: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
     return;
   }
   const pin = config.risaVersion ? String(config.risaVersion) : null;
@@ -192,7 +194,16 @@ function fileReport(
 ) {
   const r = run(
     "node",
-    [join(HERE, "ask.mjs"), "ask", "--topic", "dispatch", "--report", text, "--session", DRAIN_SESSION],
+    [
+      join(HERE, "asks", "ask.ts"),
+      "ask",
+      "--topic",
+      "dispatch",
+      "--report",
+      text,
+      "--session",
+      DRAIN_SESSION,
+    ],
     { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
   );
   if (!r.ok) out(`resume: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
@@ -242,8 +253,9 @@ export function resumePrep(
   let table: Map<number, { ppid: number; args: string }> | null = null;
   try {
     table = g.processes();
-  } catch {
-    /* commands: null below */
+  } catch (e) {
+    // commands: null below
+    out(`resume: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
   }
   const journals = listLandings(p.landing);
   const journalPids = new Set(journals.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0));
@@ -432,8 +444,11 @@ export function finishStep(
   for (const n of existsSync(slotDir) ? readdirSync(slotDir) : [])
     try {
       slots.add(readFileSync(join(slotDir, n, "name"), "utf8").trim());
-    } catch {
-      /* not a slot */
+    } catch (e) {
+      // fallback: no name file, or a stray file among the slots: not a slot
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        out(`resume: slot ${n} couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
   const open = (t: string) => "flags" in doneFlags(rows, t);
   // Row order first, then the worktrees and slots no row names.
@@ -455,8 +470,9 @@ export function finishStep(
   let table: Map<number, { ppid: number; args: string }> | undefined;
   try {
     table = g.processes();
-  } catch {
-    /* gatherFinish reads it itself */
+  } catch (e) {
+    // gatherFinish reads it itself
+    out(`resume: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
   }
   const candidates = topics
     .filter((t) => plain[t] || code[t])
@@ -561,7 +577,16 @@ export function landIdleStep(
   const report = (topic: string, text: string) =>
     run(
       "node",
-      [join(HERE, "ask.mjs"), "ask", "--topic", topic, "--report", text, "--session", LAND_IDLE_SESSION],
+      [
+        join(HERE, "asks", "ask.ts"),
+        "ask",
+        "--topic",
+        topic,
+        "--report",
+        text,
+        "--session",
+        LAND_IDLE_SESSION,
+      ],
       {
         cwd: p.main,
         env: { ...env, RISA_ASKS_DIR: p.asks },
