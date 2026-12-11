@@ -448,7 +448,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/landing/sync-changelog.test.mjs",
     "loops/sessions/bye.test.mjs",
     "loops/sessions/captain.test.mjs",
-    "loops/card.test.mjs",
+    "loops/asks/card.test.mjs",
     "loops/check-budget.test.mjs",
     "loops/check-hook.test.mjs",
     "loops/check-plan-format.test.mjs",

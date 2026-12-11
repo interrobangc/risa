@@ -23,7 +23,7 @@ import { label, personaFor, poolOf, shortLabel } from "../flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
-import { skepticAgents } from "../skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { recordVerdict } from "../skeptics.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";

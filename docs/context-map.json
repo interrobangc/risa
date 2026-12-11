@@ -12,7 +12,6 @@
         "loops/asks.mjs",
         "loops/card-gate.mjs",
         "loops/card-section.mjs",
-        "loops/card.ts",
         "loops/envelope.mjs",
         "loops/message-pickup.mjs",
         "loops/message.mjs",
@@ -22,7 +21,6 @@
         "loops/outbox.mjs",
         "loops/report.mjs",
         "loops/signal.mjs",
-        "loops/skeptic-agents.ts",
         "loops/skeptic.mjs",
         "loops/skeptics.mjs"
       ]

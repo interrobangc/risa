@@ -1,5 +1,5 @@
 // The card gate (card-gate): what a plan's finish asks of a topic's card. Plain JavaScript,
-// so landing/plan-finish.ts, which landing/land.sh starts with Node, reaches it without a .ts file; card.ts,
+// so landing/plan-finish.ts, which landing/land.sh starts with Node, reaches it without a .ts file; asks/card.ts,
 // which owns the card, re-exports it.
 //
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks

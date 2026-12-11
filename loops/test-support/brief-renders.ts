@@ -5,7 +5,7 @@
 // command and flag a render names answers --help). SKIPPED_BRIEFS names the builders left
 // out, each with its reason.
 import { skepticBrief } from "../skeptics.mjs";
-import { skepticAgents } from "../skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { briefPrompt } from "../fleet-brief.mjs";
 import { promptLines } from "../fleet.mjs";
 import { EXCEPTIONS } from "../dispatch/lander-exceptions.ts";
