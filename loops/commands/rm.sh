@@ -12,7 +12,7 @@
 # worktree goes (or when it is already gone) its dev server is stopped from serve's
 # record (RISA-3335: serve_stack's --stop; with no worktree, the record's pids), its
 # service copies are released
-# (service-release.mjs: units removed, ports freed, a line each; never fails), and its
+# (config/service-release.ts: units removed, ports freed, a line each; never fails), and its
 # waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
 # worktree; never fails).
 #
@@ -102,11 +102,11 @@ for a in "$@"; do
   esac
 done
 dir=$loops/$name
-# The worktree's service copies (service-release.mjs, the services-3 PRD): their units
+# The worktree's service copies (config/service-release.ts, the services-3 PRD): their units
 # removed and ports freed just before the worktree goes, or with it already gone. It
 # prints a line per copy and never fails, and a failure here never stops the removal.
 release_services() {
-  node "$(dirname "$0")/../service-release.mjs" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
+  node "$(dirname "$0")/../config/service-release.ts" "$main" "$dir" || echo "rm: couldn't release $name's service copies" >&2
 }
 gone=""
 if [[ -d $dir ]]; then

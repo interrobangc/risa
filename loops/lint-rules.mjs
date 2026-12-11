@@ -623,7 +623,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/serve-cwd.test.mjs",
     "loops/serve-typegen-lock.test.mjs",
     "loops/config/service-backoff.test.mjs",
-    "loops/service-cli.test.mjs",
+    "loops/config/service-cli.test.mjs",
     "loops/service-landed.test.mjs",
     "loops/config/service-serve.test.mjs",
     "loops/config/service-state.test.mjs",
