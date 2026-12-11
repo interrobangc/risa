@@ -21,6 +21,7 @@ import {
   writeMark,
 } from "./watch.ts";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { isFinal } from "./slice-handoff.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -261,6 +262,21 @@ describe("a re-sent hand-off (RISA-1443)", () => {
   it("one whose head is past the merge (a fix's new commit) is raised", () => {
     const w = one(worker(4, { handoff, handoffMerged: false }));
     expect(w).toMatchObject({ action: "handoff", handoffAt: handoff.at });
+  });
+
+  it("a merged slice's fix commit with a noted hand-off line is raised though _Status_ says merged (RISA-3389)", () => {
+    // Merged at the old tip, restarted for a CI fix: its hand-off line carries a note, as the hook reads it.
+    const text = "Hand-off: slice 6 (CI fix)\n\nFixed the failing test.";
+    const fix = { at: at(2), head: "1904756460000000", final: isFinal(text, 6), text };
+    const merged = { status: "merged (opus)", lastActivityAt: at(31), mergedAt: at(40) };
+    const w = one(worker(6, { ...merged, handoff: fix, handoffMerged: false }), {
+      handoffsRaised: { 6: at(60) },
+    });
+    expect(w).toMatchObject({ action: "handoff", handoffAt: fix.at });
+    // No new commit: its raised hand-off's head is merged with its branch, and it stays quiet.
+    const old = { at: at(60), head: "abcdef0123456789", final: true, text: "Hand-off: slice 6" };
+    const idle = { ...merged, handoff: old, handoffMerged: true, branchMerged: true };
+    expect(one(worker(6, idle), { handoffsRaised: { 6: old.at } }).action).toBe("none");
   });
 
   it("watchFacts carries each slice's merged flag, false when unread", () => {

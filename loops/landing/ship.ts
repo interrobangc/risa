@@ -64,6 +64,8 @@
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
 //                                the user is told after.
+//                                A ship that ends tagged tells the coordinator itself
+//                                (ship-end-notice.ts shipEndNotice, RISA-3394).
 //                                The CI wait (RISA-1499, ship-ci-wait.ts): a hook phase
 //                                failing with ciVerdict's "CI is still running on <sha>" or
 //                                "no CI run on <sha>" waits for that commit's run (at most
@@ -88,7 +90,7 @@ import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks.mjs";
-import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "../config.mjs";
+import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config.mjs";
 import { startHook } from "../hooks.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
@@ -457,11 +459,18 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (asks.mjs goBetweenLive over the asks folder's sessions), else "dispatcher".
+ * while one is live (asks.mjs goBetweenLive over the asks folder's sessions, each read by
+ * sessions.mjs recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
-async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> {
+export async function headlessPush(
+  asks: string,
+  live: Pick<
+    NonNullable<Parameters<typeof import("../sessions/sessions.mjs").recordLive>[1]>,
+    "probe" | "daemon"
+  > = {},
+): Promise<"go-between" | "dispatcher"> {
   const { factsPaths, goBetweenLive } = await import("../asks.mjs");
-  const { isLive, processOf, readRecords } = await import("../sessions/sessions.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const now = Date.now();
   let sessions = [];
   try {
@@ -469,7 +478,7 @@ async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> 
       ({ name, record }: { name: string; record: any }) => ({
         name,
         kind: record.kind,
-        live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+        live: recordLive(record, { ...live, now }),
       }),
     );
   } catch {
@@ -712,6 +721,8 @@ export async function runShip(
       text: reportText(rec, project),
       ...(push ? { push, notice: true } : {}),
     });
+    const { shipEndNotice } = await import("./ship-end-notice.ts");
+    shipEndNotice(version, { main: mainCheckout(), project: storeNameOf(config), say, warn });
     say(`ship ${version}: shipped (report ${ask.id})`);
     for (const step of stepsOf(rec)) say(step);
     return 0;
