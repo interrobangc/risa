@@ -86,12 +86,19 @@ export function newMail(seen: Iterable<string>, undelivered: Iterable<string>) {
  * oldest first; null when it can't be read. Each tick lists them (its `mail`), and the
  * loop's sleep wakes on one the tick didn't see.
  */
+let mailTold: string | null = null;
 export function undeliveredIds(main: string, env = process.env) {
   try {
-    return listMessages(ownMailbox(main, env))
+    const ids = listMessages(ownMailbox(main, env))
       .filter((m) => !m.deliveredAt)
       .map((m) => String(m.id));
-  } catch {
+    mailTold = null;
+    return ids;
+  } catch (e) {
+    // Once per failure: the loop's sleep reads it every second.
+    const told = `state: the mailbox unreadable: ${(e as Error).message}`;
+    if (told !== mailTold) console.error(told);
+    mailTold = told;
     return null;
   }
 }
@@ -104,7 +111,8 @@ export function undeliveredIds(main: string, env = process.env) {
 export function projectName(env = process.env) {
   try {
     return loadConfig({ env }).config.name ?? null;
-  } catch {
+  } catch (e) {
+    console.error(`state: the config failed to load: ${(e as Error).message}`);
     return null;
   }
 }
@@ -140,7 +148,10 @@ export function storedCap(file: string) {
   let text;
   try {
     text = readFileSync(file, "utf8").trim();
-  } catch {
+  } catch (e) {
+    // fallback: no stored cap
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
     return null;
   }
   const n = /^[1-9][0-9]?$/.test(text) ? Number(text) : 0;
@@ -203,7 +214,10 @@ export type DispatchState = {
 export function readState(file: string): DispatchState {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    // fallback: no state file yet (written by rename, so never half read)
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: ${file} unreadable: ${(e as Error).message}`);
     return {};
   }
 }
@@ -232,7 +246,10 @@ export function lockHolder(lock: string) {
   try {
     const pid = Number(readFileSync(lock, "utf8").trim());
     return alive(pid) ? pid : null;
-  } catch {
+  } catch (e) {
+    // fallback: no lock
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: the lock ${lock} unreadable: ${(e as Error).message}`);
     return null;
   }
 }
@@ -250,7 +267,10 @@ export const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 const guardNames = (guard: string) => {
   try {
     return readdirSync(guard);
-  } catch {
+  } catch (e) {
+    // fallback: no guard stands
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: the guard ${guard} unreadable: ${(e as Error).message}`);
     return null;
   }
 };
@@ -264,13 +284,16 @@ const fsNow = (path: string) => {
   try {
     writeFileSync(probe, "");
     return statSync(probe).mtimeMs;
-  } catch {
+  } catch (e) {
+    console.error(
+      `state: the clock probe ${probe} failed, the process clock judges: ${(e as Error).message}`,
+    );
     return Date.now();
   } finally {
     try {
       unlinkSync(probe);
     } catch {
-      /* never written */
+      // fallback: never written
     }
   }
 };
@@ -285,8 +308,11 @@ const guardOld = (path: string, probeAt: string = path) => {
   let mtime;
   try {
     mtime = statSync(path).mtimeMs;
-  } catch {
-    return false; // gone: released meanwhile
+  } catch (e) {
+    // fallback: gone: released meanwhile
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: ${path} unreadable: ${(e as Error).message}`);
+    return false;
   }
   return fsNow(probeAt) - mtime > TAKEOVER_STALE_MS;
 };
@@ -312,7 +338,7 @@ function takeGuard(guard: string, pid: number) {
     try {
       unlinkSync(join(tmp, owner));
     } catch {
-      /* never written */
+      // fallback: never written
     }
     rmdirSync(tmp);
     if (["EEXIST", "ENOTEMPTY", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "")) return null;
@@ -325,12 +351,13 @@ function dropGuard(guard: string, owner: string) {
   try {
     unlinkSync(join(guard, owner));
   } catch {
-    return; // not ours (any more): leave whatever stands
+    // fallback: not ours (any more): leave whatever stands
+    return;
   }
   try {
     rmdirSync(guard);
   } catch {
-    /* gone, or a new taker's guard was renamed onto the empty one meanwhile */
+    // fallback: gone, or a new taker's guard was renamed onto the empty one meanwhile
   }
 }
 
@@ -386,7 +413,7 @@ export function takeLock(
       try {
         unlinkSync(lock);
       } catch {
-        /* already gone */
+        // fallback: already gone
       }
       writeFileSync(lock, `${pid}\n`, { flag: "wx" });
       return { ok: true };
@@ -413,8 +440,9 @@ export async function stopHolder(
     updateState(state, (s) => {
       s.stopRequest = { pid: holder, by };
     });
-  } catch {
-    /* the TERM still stops it; its mark just won't say who sent it */
+  } catch (e) {
+    // the TERM still stops it; its mark just won't say who sent it
+    console.error(`state: the stop request failed to save: ${(e as Error).message}`);
   }
   process.kill(holder, "SIGTERM");
   const held = () => lockHolder(lock) === holder;
@@ -441,7 +469,7 @@ export const releaseLock = (lock: string) => {
   try {
     if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
   } catch {
-    /* gone */
+    // fallback: gone
   }
 };
 

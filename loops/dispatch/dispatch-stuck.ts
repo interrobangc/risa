@@ -272,6 +272,7 @@ export function notifiedAtOf(text: string) {
     try {
       e = JSON.parse(line);
     } catch {
+      // fallback: a torn line (the tail's cut first, or one mid-write)
       continue;
     }
     const t = ms(e?.timestamp);
@@ -300,7 +301,10 @@ export function transcriptNotifiedAt(file: unknown) {
     const buf = Buffer.alloc(n);
     readSync(fd, buf, 0, n, total - n);
     return notifiedAtOf(buf.toString("utf8"));
-  } catch {
+  } catch (e) {
+    // fallback: no transcript (yet, or any more)
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`dispatch-stuck: ${file} unreadable: ${(e as Error).message}`);
     return null;
   } finally {
     if (fd !== undefined) closeSync(fd);
