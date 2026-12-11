@@ -552,7 +552,7 @@ function main(argv: string[]) {
   const [n, topic] = args;
   if (!n || !/^\d+$/.test(n) || !topic) {
     process.stderr.write(
-      "usage: slice-brief.mjs <n> <topic> [--prd <file> | --commit [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
+      "usage: slice-brief.ts <n> <topic> [--prd <file> | --commit [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
     );
     return 2;
   }
