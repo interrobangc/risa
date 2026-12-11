@@ -354,7 +354,7 @@ describe("commands/new.sh slice --redo", () => {
     if (root) removeTemp(root);
   });
 
-  it("on a merged headless sonnet slice: a fresh worktree from prd/t, started on opus; the attempt kept", () => {
+  it("on a merged headless sonnet slice: a continuing start on its kept worktree, on opus", () => {
     expect(newSh(["2"]).status).toBe(0);
     expect(bgModels()).toEqual(["sonnet"]);
     const wt = join(main, ".loops/t-2");
@@ -381,10 +381,10 @@ describe("commands/new.sh slice --redo", () => {
       .filter((a) => a[0] === "--bg")
       .at(-1);
     expect(started.join(" ")).toContain("two keeps the sonnet text");
-    // Fresh: the revert is on prd/t, and the new worktree has neither the attempt's file nor its commit.
-    expect(existsSync(join(wt, "two.txt"))).toBe(false);
-    expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "prd/t"));
-    expect(git(main, "show", "sonnet-attempt/t/2:two.txt")).toBe("sonnet");
+    // Continuing: the --continue prompt, on the attempt's own worktree and commits (RISA-2851).
+    expect(started.join(" ")).toContain("PROMPT slice t 2 --continue");
+    expect(readFileSync(join(wt, "two.txt"), "utf8")).toBe("sonnet\n");
+    expect(git(wt, "rev-parse", "HEAD")).toBe(git(main, "rev-parse", "sonnet-attempt/t/2^{commit}"));
   });
 
   it("on an opus slice starts nothing and changes nothing", () => {

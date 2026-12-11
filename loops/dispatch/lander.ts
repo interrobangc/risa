@@ -129,7 +129,10 @@ const alive = (pid: number) => {
 const readJson = (file: string) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    // fallback: no file reads as none
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`lander: ${file} unreadable: ${(e as Error).message}`);
     return null;
   }
 };
@@ -195,8 +198,9 @@ function nameJobs(topic: string, ids: string[], at: { env?: NodeJS.ProcessEnv; c
     if (existsSync(file) && readFileSync(file, "utf8") === text) return;
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, text);
-  } catch {
+  } catch (e) {
     // the prune then keeps nothing for this wave beyond the keep
+    console.error(`lander: naming ${topic}'s jobs failed: ${(e as Error).message}`);
   }
 }
 
@@ -246,12 +250,15 @@ export function defaultDeps(over: Partial<Deps> & { cwd?: string } = {}): Deps {
     seams: SEAMS,
     ...over,
   };
+  let configTold = false;
   if (!("project" in over))
     Object.defineProperty(d, "project", {
       get: () => {
         try {
           return configOf(d).name ?? basename(mainDir);
-        } catch {
+        } catch (e) {
+          if (!configTold) d.log(`lander: the config failed to load: ${(e as Error).message}`);
+          configTold = true;
           return basename(mainDir);
         }
       },
@@ -298,7 +305,8 @@ function readRow(deps: Deps, topic: string) {
       ...row,
       lander: row.lander === true || flags.some((f: string) => /^lander\b/.test(String(f))),
     };
-  } catch {
+  } catch (e) {
+    deps.log(`lander: ${topic}'s row unreadable: ${(e as Error).message}`);
     return null;
   }
 }
@@ -313,7 +321,8 @@ async function watchOf(deps: Deps, topic: string) {
     for (const w of r.workers ?? [])
       if (w.action && w.action !== "none") by[Number(w.n)] = { action: w.action, since: w.since ?? null };
     return by;
-  } catch {
+  } catch (e) {
+    deps.log(`lander: ${topic}'s watch reading failed: ${(e as Error).message}`);
     return {};
   }
 }
@@ -342,6 +351,7 @@ function rotatingAt(rec: any, file: string) {
   try {
     return statSync(file).mtimeMs;
   } catch {
+    // fallback: the record went between its read and this stat
     return null;
   }
 }
@@ -429,6 +439,7 @@ const readFileSync_ = (f: string) => {
   try {
     return readFileSync(f, "utf8");
   } catch {
+    // fallback: no check record
     return null;
   }
 };
@@ -507,7 +518,7 @@ export const HANDLERS: Record<string, (step: any, ctx: any) => any> = {
       try {
         deps.job.stop(id);
       } catch {
-        /* already ended */
+        // fallback: already ended
       }
     return {};
   },
@@ -718,8 +729,9 @@ export async function doJob(topic: string, kind: string, deps: Deps): Promise<nu
     deps.log(`lander ${topic} ${kind}: ${e instanceof Error ? e.message : e}`);
     try {
       await end(1);
-    } catch {
-      /* the lock or the hub: the job's exit says it */
+    } catch (e) {
+      // the lock or the hub: the job's exit says it
+      deps.log(`lander ${topic} ${kind}: ending failed: ${e instanceof Error ? e.message : e}`);
     }
     return 1;
   }
@@ -776,7 +788,7 @@ function markOf(m: { topic: string; wave: number }, deps: Deps): boolean {
           try {
             deps.job.stop(id);
           } catch {
-            /* already ended */
+            // fallback: already ended
           }
         deps.log(`lander ${m.topic}: ${what}; stopped ${left.join(", ")}`);
       }

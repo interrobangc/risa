@@ -33,7 +33,9 @@
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
 //       --model <m> "<prompt>"` in the worktree, CLAUDE_CONFIG_DIR set to
 //       configDirFor's folder, or the stamped account's (stampAccount). A fresh start (no --continue) first removes the
-//       slice's old hand-off file and drops its brief in the private store. With
+//       slice's old hand-off file and drops its brief in the private store. A rerun's
+//       brief (slice-redo.ts redoBriefPath), fresh or --continue, leads the prompt and is
+//       removed once the session started (RISA-3092, RISA-2851). With
 //       --continue and no --brief, the brief is the local draft
 //       (<main>/.loops/.briefs/slice-<topic>-<n>.md, `rotate --self --brief-path`'s)
 //       when there, else with an inbox store the store's pending brief (under 24
@@ -56,20 +58,22 @@
 //   node slice-session.ts enabled
 //       exit 0 when the machine config's `headless` lists `slice`, else 1
 //   node slice-session.ts redo <topic> <n> <why> [--plan <file>]
-//       clears the way for a fresh Opus start of a slice whose plan model is sonnet
-//       (RISA-2117; WHY: check-failed-twice or code-blocker, slice-redo.ts): stops its
-//       headless session if live, commits the worktree's uncommitted work to the slice
-//       branch, tags its tip sonnet-attempt/<topic>/<n> (nothing removes it), reverts the
-//       slice's merges on the prd branch (found by their subjects, skeptics.mjs
-//       mergedSlices) in one commit `revert(<topic>): slice <n> reruns on opus`, removes
-//       the worktree and deletes the branch, then records the rerun; modelOf answers opus
-//       from then on. An Opus slice, or one already rerun: prints that there is nothing
-//       to rerun, exits 3 and changes nothing. A failure exits 1. --plan <file> reads the
-//       planned model from FILE: a side's slice, whose plan is the home's (RISA-2877).
+//       readies a slice whose plan model is sonnet for its Opus rerun (RISA-2117,
+//       RISA-2851; WHY: a slice-redo.ts REDO_WHYS reason): stops its headless session if
+//       live, commits the worktree's uncommitted work to the slice branch, tags its tip
+//       sonnet-attempt/<topic>/<n> (nothing removes it: it marks where Sonnet stopped),
+//       removes the slice's hand-off file (the attempt's last hand-off never reads as the
+//       rerun's), then records the rerun; modelOf answers opus from then on. The worktree,
+//       the branch and the slice's merges on the prd branch are kept: the Opus rerun
+//       continues on them (commands/new.sh starts it with --continue on the kept
+//       worktree), and a code-blocker rerun's fix merges on top. An Opus slice, or one
+//       already rerun: prints that there is nothing to rerun, exits 3 and changes nothing.
+//       A failure exits 1. --plan <file> reads the planned model from FILE: a side's
+//       slice, whose plan is the home's (RISA-2877).
 //       A code-blocker rerun first reads the review's blockers for the slice
 //       (slice-redo.ts codeBlockerBrief; none recorded: it refuses, exit 1, before any
 //       change) and writes them to its brief file (redoBriefPath), which its line names;
-//       the fresh start leads its prompt with that brief and removes it once started
+//       the start leads its prompt with that brief and removes it once started
 //       (RISA-3092).
 import { spawnSync } from "node:child_process";
 import {
@@ -92,7 +96,6 @@ import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
 import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
-import { mergedSlices, rerunRevertSubject } from "../skeptics.mjs";
 import {
   codeBlockerBrief,
   REDO_WHYS,
@@ -335,7 +338,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
   const draft = draftPath(w.main, w.name);
   let brief: string | null = null;
-  // A code-blocker rerun's brief (slice-redo.ts redoBriefPath): a fresh start leads with it.
+  // A rerun's brief (slice-redo.ts redoBriefPath): a fresh or a continuing start leads with it.
   const redoBrief = redoBriefPath(w.main, topic, n);
   let fromRedo = false;
   // Where the brief came from: the local draft (put back on a failed start) or the store (dropped once started).
@@ -362,7 +365,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
       fromStore = brief !== null;
     }
   }
-  if (!opts.continuing && existsSync(redoBrief)) {
+  if (existsSync(redoBrief)) {
     const text = readFileSync(redoBrief, "utf8");
     brief = brief ? `${text.trim()}\n\n${brief.trim()}\n` : text;
     fromRedo = true;
@@ -499,68 +502,8 @@ function checkedOutAt(main: string, branch: string) {
 }
 
 /**
- * The merges on PRD's first-parent chain (past the trunk) whose subjects merged slice N of
- * TOPIC (skeptics.mjs mergedSlices), newest first, reverted in one commit
- * `revert(<topic>): slice <n> reruns on opus` where PRD is checked out (else in a
- * throwaway worktree). Returns that commit, or null when none merged it.
- */
-function revertMerges(main: string, topic: string, n: string, prd: string, trunk: string) {
-  const base = [trunk, `origin/${trunk}`].find((ref) => gitOr(main, "rev-parse", "--verify", "-q", ref));
-  const log = git(
-    main,
-    "log",
-    "--first-parent",
-    "--merges",
-    "--format=%H %s",
-    base ? `${base}..${prd}` : prd,
-  );
-  const shas = log
-    .split("\n")
-    .filter(Boolean)
-    .filter((l: string) => mergedSlices([l.slice(41)], topic).has(Number(n)))
-    .map((l: string) => l.slice(0, 40));
-  if (!shas.length) return null;
-  // A rerun cut short after its revert commit: that commit already covers every merge.
-  const subject = rerunRevertSubject(topic, n);
-  const done = git(main, "log", "--first-parent", "--format=%H %s", base ? `${base}..${prd}` : prd)
-    .split("\n")
-    .find((l: string) => l.slice(41) === subject)
-    ?.slice(0, 40);
-  if (done && shas.every((sha: string) => gitOr(main, "merge-base", "--is-ancestor", sha, done) !== null))
-    return done;
-  let dir: string = checkedOutAt(main, prd) as string;
-  let made: string | null = null;
-  if (dir) {
-    if (git(dir, "status", "--porcelain", "--untracked-files=no"))
-      throw new Failure(`${prd} has uncommitted changes in ${dir}: commit or set them aside, then rerun`);
-  } else {
-    made = mkdtempSync(join(tmpdir(), "risa-redo-"));
-    dir = join(made, "prd");
-    git(main, "worktree", "add", "-q", dir, prd);
-  }
-  try {
-    try {
-      for (const sha of shas) git(dir, "revert", "--no-edit", "--no-commit", "-m", "1", sha);
-    } catch (e) {
-      const reset = gitOr(dir, "reset", "-q", "--merge", "HEAD") === null;
-      throw new Failure(
-        `reverting slice ${n}'s merges on ${prd}: ${(e as Error).message}${reset ? `; the reset after it failed too: ${dir} holds a half-done revert` : ""}`,
-      );
-    }
-    git(dir, "commit", "-q", "--no-verify", "-m", subject);
-    return git(dir, "rev-parse", "HEAD");
-  } finally {
-    if (made) {
-      if (gitOr(main, "worktree", "remove", "--force", dir) === null)
-        warn(`couldn't remove the throwaway worktree ${dir}: git worktree prune drops it`);
-      rmSync(made, { recursive: true, force: true });
-    }
-  }
-}
-
-/**
- * `redo`: clears the way for slice N's fresh start on Opus (see the header); returns its
- * line. Throws NothingToRerun for an Opus slice or one already rerun, before any change.
+ * `redo`: readies slice N's Opus rerun on its kept worktree and branch (see the header);
+ * returns its line. Throws NothingToRerun for an Opus slice or one already rerun, before any change.
  */
 export async function redo(topic: string, n: string, why: string, { plan }: { plan?: string } = {}) {
   const w = where(topic, n);
@@ -604,10 +547,9 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
     if (had && had !== tip) throw new Failure(`tag ${tag} already names another commit (${had.slice(0, 7)})`);
     if (!had) git(w.main, "tag", tag, tip);
   }
-  const reverted = revertMerges(w.main, topic, n, prd, branches.trunk);
-  if (existsSync(w.worktree)) git(w.main, "worktree", "remove", "--force", w.worktree);
-  if (gitOr(w.main, "worktree", "prune") === null) warn("git worktree prune failed: run it by hand");
-  if (tip) git(w.main, "branch", "-D", slice);
+  // The attempt's last hand-off (a rerun line, a step-up's, a reviewed one) isn't the rerun's;
+  // a continuing start keeps the file, so it goes here.
+  rmSync(handoffPath(w.main, topic, n), { force: true });
   const kept = tip ?? gitOr(w.main, "rev-parse", "--verify", "-q", `refs/tags/${tag}^{commit}`);
   await recordRedo(w.main, topic, n, why);
   const briefFile = redoBriefPath(w.main, topic, n);
@@ -618,13 +560,12 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
   return [
     `slice ${n} of ${topic} reruns on opus (${why})`,
     kept ? `its sonnet attempt is tag ${tag}` : "it had no branch to keep",
-    ...(reverted ? [`its merges are reverted on ${prd} (${reverted.slice(0, 7)})`] : []),
     ...(blockers
       ? [
           `its brief, ${blockers.id}'s blockers, is ${briefFile} (a headless start leads with it, the slice prompt names it)`,
         ]
       : []),
-    `start it fresh: ${toolCommands().prd} slice ${topic} ${n}`,
+    `start it on opus: ${toolCommands().prd} slice ${topic} ${n}`,
   ].join("; ");
 }
 

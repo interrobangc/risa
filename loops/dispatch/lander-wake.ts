@@ -233,8 +233,9 @@ export async function facts(wave: any, facts: any, deps: any) {
     try {
       const a = getAsk(dir, id) as any;
       if (a) asks[id] = a.answeredAt ? { open: false, answer: a.answer ?? null } : { open: true };
-    } catch {
-      /* unread: it waits */
+    } catch (e) {
+      // unread: it waits
+      deps.log(`lander-wake: ask ${id} unreadable: ${(e as Error).message}`);
     }
   return { asks };
 }
