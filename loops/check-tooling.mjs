@@ -102,7 +102,7 @@ const dataTests = (f, tests, modules) => [
  * the cheapest of the rest by ci/test-times.json, CONFIG_CAP in all; the wave's CI run runs
  * the rest. package.json and vitest.config.mjs, which decide how every test runs, are not here.
  */
-export const CONFIG_FILES = ["tsconfig.json", "eslint.config.mjs", "loops/lint-rules.mjs"];
+export const CONFIG_FILES = ["tsconfig.json", "eslint.config.mjs", "loops/checks/lint-rules.ts"];
 /** The most tooling test files a config change alone selects (RISA-2396). */
 export const CONFIG_CAP = 12;
 /**
@@ -143,7 +143,7 @@ const configTests = (f, tests, modules) => [
  * move's old path and the files that only follow it (not a test) place nothing, so a
  * move reaches only the moved file's own tests and its importers'. A config file
  * (CONFIG_FILES, RISA-2396): its readers (configTests; its own test, as
- * loops/lint-rules.test.mjs, first) and then the cheapest tests by `seconds`
+ * loops/checks/lint-rules.test.mjs, first) and then the cheapest tests by `seconds`
  * (ci/test-times.json's files; untimed ones last) until `cap` files are picked, the
  * other changes' tests and the guard tests counted in it; `left` names the tests it
  * leaves to the wave's CI run.

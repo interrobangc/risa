@@ -348,7 +348,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       ...filler,
       { file: "loops/typecheck.test.mjs", text: `readFileSync("tsconfig.json")` },
       { file: "loops/skip.test.mjs", text: `import { skip } from "./skip-list.mjs";` },
-      { file: "loops/lint-rules.test.mjs", text: `import { plugin } from "./lint-rules.mjs";` },
+      { file: "loops/checks/lint-rules.test.mjs", text: `import { plugin } from "./lint-rules.ts";` },
     ];
     const modules = [{ file: "loops/skip-list.mjs", text: `read("tsconfig.json")` }];
     /** @type {Record<string, number>} */
@@ -366,7 +366,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       expect(r.left?.some((t) => r.tests.includes(t))).toBe(false);
     };
     config("tsconfig.json", ["loops/typecheck.test.mjs", "loops/skip.test.mjs"]);
-    config("loops/lint-rules.mjs", ["loops/lint-rules.test.mjs"]);
+    config("loops/checks/lint-rules.ts", ["loops/checks/lint-rules.test.mjs"]);
     // A tooling module itself selects as before: its importers, nothing left unnamed.
     expect(diffTests(["loops/f3.mjs"], tests, { guards: [], modules, seconds })).toEqual({
       mode: "narrow",

@@ -3,7 +3,7 @@ import globals from "globals";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { plugin as silentCatch } from "./loops/checks/lint-silent-catch.ts";
 import silentCatches from "./loops/silent-catches.json" with { type: "json" };
-import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/lint-rules.mjs";
+import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/checks/lint-rules.ts";
 
 // No *.test.ts: tests stay .mjs (AGENTS.md).
 const TEST_FILES = ["**/*.test.mjs"];
