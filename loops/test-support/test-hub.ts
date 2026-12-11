@@ -7,12 +7,13 @@ import { randomBytes } from "node:crypto";
 import { connect, migrate } from "../store/hub-db.mjs";
 
 /**
- * A migrated hub: its URL, and `drop`, which removes its database (nothing for a PGlite
+ * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
  * FOLDER, which goes with the test's temp folder). SERVER: the test Postgres's URL.
  */
 export async function freshHub(
   folder: string,
   server: string = process.env.RISA_TEST_PG_URL ?? "",
+  { migrate: doMigrate = true }: { migrate?: boolean } = {},
 ): Promise<{ url: string; drop: () => Promise<void> }> {
   let url = `pglite:${folder}`;
   let drop = async () => {};
@@ -36,11 +37,13 @@ export async function freshHub(
     u.pathname = `/${name}`;
     url = u.toString();
   }
-  const db = await connect(url);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
+  if (doMigrate) {
+    const db = await connect(url);
+    try {
+      await migrate(db);
+    } finally {
+      await db.end();
+    }
   }
   return { url, drop };
 }
