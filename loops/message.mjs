@@ -174,8 +174,9 @@ import { drain, entries, outboxDir, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
-  START_SLACK_MS,
   isLive,
+  liveState,
+  recordLive,
   isSessionName,
   processOf,
   processProbe,
@@ -471,7 +472,7 @@ function addressFacts(main, own, env) {
   const records = readRecords(sessions).map(({ name, record }) => ({
     name,
     record,
-    live: isLive(record, processOf(record.pid ?? 0), now),
+    live: recordLive(record, { now }),
   }));
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
   const ended = (/** @type {string} */ name) => {
@@ -1608,7 +1609,7 @@ export function namelessTest(name) {
  * daemon resumes its sessions under new pids (a daemon restart), so with its pid gone the
  * daemon's row for it (headless.mjs daemonPid) is asked, and a running pid there keeps the
  * wait going, that pid then probed on each pass (its start fixed) and the daemon asked again
- * once it goes (RISA-3321). A record that can't be read, or a ps or daemon call that fails
+ * once it goes (RISA-3321), all by the shared reader (sessions.mjs liveState, RISA-3329). A record that can't be read, or a ps or daemon call that fails
  * (processProbe's `unknown`), keeps the wait going and says so on stderr once per distinct
  * cause (RISA-2803). Reads the pid only for a record not marked ended; never acts on any process.
  * @param {string} main @param {NodeJS.ProcessEnv} env
@@ -1699,41 +1700,18 @@ export function waitedSessionLive(main, env, who, deps = {}) {
     if (started === undefined) return true;
     if (!record) return false;
     if (record.ended || !record.pid || (record.started ?? null) !== started) return false;
-    const now = Date.now();
-    // The pid the daemon moved a headless session to, while it still runs (RISA-3321).
-    if (moved) {
-      const m = probe(moved.pid, now);
-      if (m.state === "unknown") {
-        note(m.cause);
-        return true;
-      }
-      if (m.state === "running" && Math.abs(m.proc.startedMs - moved.startedMs) <= START_SLACK_MS)
-        return true;
-      moved = null;
-    } else {
-      const p = probe(record.pid, now);
-      if (p.state === "unknown") {
-        note(p.cause);
-        return true;
-      }
-      // With no `started` to match the pid's start against, a running pid is the session's.
-      if (p.state === "running" && (started === null || isLive(record, p.proc, now))) return true;
-    }
-    // Its pid gone: a headless session the daemon resumed runs on under a new pid (RISA-3321).
-    if (!isHeadless(record)) return false;
-    const d = daemon(record);
-    if (d.state === "unknown") {
-      note(d.cause);
+    // The shared reader (sessions.mjs liveState, RISA-3329): a headless session the daemon
+    // resumed runs on under a new pid (RISA-3321), read from then on by that pid and start.
+    const read = moved
+      ? { ...record, pid: moved.pid, started: new Date(moved.startedMs).toISOString() }
+      : record;
+    const s = liveState(read, { now: Date.now(), startless: !moved, probe, daemon });
+    if (s.state === "unknown") {
+      note(s.cause);
       return true;
     }
-    if (d.state === "gone") return false;
-    const q = probe(d.pid, now);
-    if (q.state === "unknown") {
-      note(q.cause);
-      return true;
-    }
-    if (q.state !== "running") return false;
-    moved = { pid: d.pid, startedMs: q.proc.startedMs };
+    if (s.state === "dead") return false;
+    moved = s.pid !== record.pid ? { pid: s.pid, startedMs: s.startedMs } : null;
     return true;
   };
   return check;

@@ -2,8 +2,9 @@
 // Headless sessions (RISA-438): a planner, orchestrator, slice or side agent run as a Claude Code
 // background session (`claude --bg`), owned by Claude Code's daemon, with no
 // terminal tab. This is the one file that runs claude's background commands
-// (`--bg`, `agents --json`, `stop`, `attach`) or reads their output; every other
-// file calls this CLI. The facts it relies on are the spike's
+// (`--bg`, `agents --json`, `stop`, `attach`) or reads their output, except
+// sessions.mjs's daemonPid (liveState's read of `agents --json`, re-exported here,
+// RISA-3329); every other file calls this CLI. The facts it relies on are the spike's
 // (`risa research show self-recovery-4-spike`, Claude Code 2.1.332):
 //
 //   - `claude --bg …` exits at once, printing `backgrounded · <id> · <name>`: the
@@ -50,7 +51,7 @@
 //   restartLine(topic, n, tool)   a headless slice's restart command, `<tool> slice
 //       <topic> <n> --restart` (TOOL: toolCmd.prd by default)
 //
-// In-process (runs `agents --json`):
+// In-process (runs `agents --json`; sessions.mjs's, re-exported):
 //   daemonPid(record)             the pid the daemon runs a headless record's session
 //       under now (a daemon restart resumes its sessions under new pids, RISA-3321):
 //       live with it, gone (no row), or unknown (the call failed)
@@ -87,7 +88,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -102,15 +102,26 @@ import {
   withSettings,
 } from "../host.mjs";
 import {
+  choiceOf,
+  daemonPid,
   defaultDir,
+  defaultHome,
+  isHeadless,
   isLive,
   isSessionName,
   liveDirRefusal,
+  liveState,
   pendingPid,
   processOf,
   readRecord,
+  rowFor,
   writeRecord,
 } from "./sessions.mjs";
+
+// The daemon's row read lives in sessions.mjs (liveState's, RISA-3329); importers keep this path.
+export { daemonPid, isHeadless, rowFor };
+/** @typedef {import("./sessions.mjs").AgentRow} AgentRow */
+/** @typedef {import("./sessions.mjs").Want} Want */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -236,36 +247,6 @@ export function parseBg(/** @type {string} */ text) {
 }
 
 /**
- * @typedef {{ pid?: number, id?: string, sessionId?: string, name?: string, kind?: string,
- *   startedAt?: number, status?: string | null, state?: string, cwd?: string }} AgentRow
- */
-
-/** @typedef {{ bgId?: string | null, sessionId?: string, name?: string }} Want */
-
-/**
- * The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure.
- * @param {unknown} rows
- * @param {Want} want
- * @returns {AgentRow | null}
- */
-export function rowFor(rows, { bgId, sessionId, name }) {
-  if (!Array.isArray(rows)) return null;
-  const bg = /** @type {AgentRow[]} */ (rows).filter(
-    (r) => r && typeof r === "object" && r.kind === "background",
-  );
-  if (bgId) {
-    const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
-    if (byBg) return byBg;
-  }
-  if (sessionId) {
-    const byId = bg.find((r) => r.sessionId === sessionId);
-    if (byId) return byId;
-  }
-  if (name) return bg.find((r) => r.name === name) ?? null;
-  return null;
-}
-
-/**
  * The record's fields from a row, its pid's start (epoch ms) and the config folder. Pure.
  * @param {AgentRow} row
  * @param {number} startedMs
@@ -281,12 +262,6 @@ export function recordFields(row, startedMs, configDir) {
   };
 }
 
-/**
- * Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure.
- * @param {Record<string, any> | null | undefined} record
- */
-export const isHeadless = (record) => record?.headless === true || record?.headless === "true";
-
 /** A headless slice's restart command: `<tool> slice <topic> <n> --restart`. Pure. */
 export const restartLine = (
   /** @type {string} */ topic,
@@ -294,22 +269,15 @@ export const restartLine = (
   /** @type {string} */ tool = toolCmd.prd,
 ) => `${tool} slice ${topic} ${n} --restart`;
 
-/** Claude Code's default config folder. */
-const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
-
-/** The config folder a claude with ENV uses. */
-const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || defaultHome(env);
-
-/** The host layer's choice for a recorded config folder: the default unsets the variable. */
-const choiceOf = (/** @type {string | undefined} */ dir) =>
-  !dir || dir === defaultHome() ? { dir: null, from: "record" } : { dir, from: "record" };
-
 /** claude ARGS under ENV: { code, out } (stdout and stderr together). */
 function claude(/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) {
   const r = spawnSync(claudeBin(env), args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.error) return { code: 127, out: r.error.message };
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
+
+/** The config folder a claude with ENV uses. */
+const configDirOf = (env = process.env) => env.CLAUDE_CONFIG_DIR || defaultHome(env);
 
 /** The first line of OUT that says something. */
 const firstLine = (/** @type {string} */ out) =>
@@ -330,44 +298,6 @@ function agents(/** @type {NodeJS.ProcessEnv} */ env) {
   } catch {
     return [];
   }
-}
-
-/**
- * Where Claude Code's daemon runs RECORD's background session now (RISA-3321): the daemon
- * restarts its sessions under new pids (a daemon restart resumes each), so a live headless
- * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
- * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
- * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
- * doesn't parse. ROWS runs the call (tests): the parsed output, or throws.
- * @param {Record<string, any> | null | undefined} record
- * @param {{ rows?: (env: NodeJS.ProcessEnv) => unknown }} [deps]
- * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
- */
-export function daemonPid(record, { rows = agentsStrict } = {}) {
-  if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
-  let list;
-  try {
-    list = rows(claudeEnv(process.env, choiceOf(record.configDir)));
-  } catch (e) {
-    return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
-  }
-  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
-  return row && Number.isInteger(row.pid) && /** @type {number} */ (row.pid) > 0
-    ? { state: "live", pid: /** @type {number} */ (row.pid) }
-    : { state: "gone" };
-}
-
-/** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
-function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
-  const r = spawnSync(claudeBin(env), ["agents", "--json"], {
-    env,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 15_000,
-  });
-  if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error(firstLine(`${r.stderr ?? ""}`) || `exit ${r.status}`);
-  return JSON.parse(r.stdout);
 }
 
 /** PID's start in epoch ms (`ps -o lstart=`), or null. */
@@ -517,8 +447,9 @@ function resume(/** @type {string} */ name, /** @type {string[]} */ rest) {
   if (rest.length !== 1) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
   const record = /** @type {Record<string, any> | null} */ (readRecord(defaultDir(), name));
   if (!record?.headless || !record.sessionId) throw new Refusal(`${name} has no headless record to resume`);
-  if (isLive(record, processOf(record.pid ?? 0)))
-    throw new Refusal(`${name} is live (pid ${record.pid}): attach`);
+  // Live by its pid, or by the daemon's row after a daemon restart (RISA-3329).
+  const now = liveState(record);
+  if (now.state === "live") throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
   const env = claudeEnv(process.env, choiceOf(record.configDir));
   const fields = start(
     name,
