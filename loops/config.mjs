@@ -84,7 +84,7 @@ export const liveHot = (hot = [], never = NEVER_HOT) =>
 /** An id prefix (B, RISA, R2): the loader's type and backlogIds both test it with this. */
 const ID_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
-/** Risa's checks a project can switch off with `checks.off` (rule-checks.ts --project). */
+/** Risa's checks a project can switch off with `checks.off` (checks/rule-checks.ts --project). */
 export const CHECK_NAMES = Object.freeze(["line-limit", "runtime-deps", "tests-beside", "silent-catch"]);
 
 /** @param {unknown} v */
@@ -255,7 +255,7 @@ export const SHAPE = [
   // The line limit for a code file (lineLimit below; 600 when unset): lines:check fails a new
   // file over it and warns on one a change pushes past it.
   ["checks.lineLimit", "count?"],
-  // Risa's checks the project switches off (CHECK_NAMES): rule-checks.ts --project skips each.
+  // Risa's checks the project switches off (CHECK_NAMES): checks/rule-checks.ts --project skips each.
   ["checks.off", "check[]?"],
   // The env file a stack keeps the dev server's port in (WEB_PORT), which the slice prompt names.
   ["stack.portEnv", "path?"],
