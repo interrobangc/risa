@@ -409,6 +409,9 @@ export function usage(n: Names): string {
                               --box (a console message's reply goes to the console)
     message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
                               outbox's, queued)
+    message --thread <id>     the whole conversation holding a mailbox id or a hub id, from the hub: oldest first,
+                              each message's time, sender, recipient, reply-to and text (a first message gone
+                              from the hub is named first; the hub down exits non-zero)
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it; it reads as the user's only when
