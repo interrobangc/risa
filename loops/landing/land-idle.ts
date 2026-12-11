@@ -53,7 +53,7 @@ import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { parseRunLog } from "../metrics.mjs";
+import { parseRunLog } from "../cost/metrics.mjs";
 import { noRotation } from "./run-log.mjs";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";

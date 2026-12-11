@@ -17,7 +17,7 @@ import { prdOf } from "./check-times.mjs";
 import { worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { parentOf } from "./commands/inventory-facts.mjs";
 import { classify } from "./commands/inventory.mjs";
-import { branchKind } from "./metrics.mjs";
+import { branchKind } from "./cost/metrics.mjs";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";

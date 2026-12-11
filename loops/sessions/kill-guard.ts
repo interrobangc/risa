@@ -10,7 +10,7 @@
 //   node kill-guard.ts        the refusal for the command on stdin, or nothing
 
 import { readFileSync } from "node:fs";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** One command of a pipeline: its words (a substitution leaves a placeholder) and the inner text of each substitution or group in it. */
 interface Stage {

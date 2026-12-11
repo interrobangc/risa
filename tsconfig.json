@@ -71,6 +71,8 @@
     "loops/check-plan.mjs",
     "loops/check-times.mjs",
     "loops/commands/inventory.mjs",
+    "loops/cost/metrics.mjs",
+    "loops/cost/usage.mjs",
     "loops/landing/codex-review.mjs",
     "loops/sessions/context.mjs",
     "loops/fleet-asks.mjs",
@@ -87,7 +89,6 @@
     "loops/message-pickup.mjs",
     "loops/message.mjs",
     "loops/messages.mjs",
-    "loops/metrics.mjs",
     "loops/notices.mjs",
     "loops/shared/run-group.mjs",
     "loops/landing/run-log.mjs",
@@ -96,7 +97,6 @@
     "loops/commands/status-extra.mjs",
     "loops/test-support/test-limits.mjs",
     "loops/test-support/test-progress.mjs",
-    "loops/test-support/test-temp.mjs",
-    "loops/usage.mjs"
+    "loops/test-support/test-temp.mjs"
   ]
 }

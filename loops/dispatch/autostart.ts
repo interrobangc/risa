@@ -472,7 +472,7 @@ async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promi
       `  last recover: ${new Date(st.lastAttempt).toISOString()}${st.failures ? `, ${st.failures} failed in a row (backing off)` : ", succeeded"}`,
     );
   try {
-    const { readUsage } = await import("../usage.mjs");
+    const { readUsage } = await import("../cost/usage.mjs");
     if (readUsage(env.RISA_USAGE_DIR || join(loops, ".usage"), { env }).spendLimit)
       console.log(
         "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",

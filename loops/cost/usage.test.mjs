@@ -26,8 +26,8 @@ import {
   stalledReading,
   statusLine,
 } from "./usage.mjs";
-import { NO_CLAUDE_STATE } from "./test-support/test-env.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { NO_CLAUDE_STATE } from "../test-support/test-env.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -439,7 +439,7 @@ describe("the commands", () => {
       env: { PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG, HOME: root, TZ: "UTC", ...env },
     });
   const prd = (args, env) =>
-    spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), ...args], {
+    spawnSync(process.execPath, [join(HERE, "..", "commands/cli.ts"), ...args], {
       encoding: "utf8",
       env: { ...process.env, TZ: "UTC", RISA_USAGE_DIR: "", ...env },
     });
@@ -575,16 +575,18 @@ describe("the commands", () => {
 
   it("the settings files run the status line every minute and the StopFailure hook, both beside the context hook", () => {
     for (const f of ["context-settings.json", "inbox-settings.json"]) {
-      const s = JSON.parse(readFileSync(join(HERE, f), "utf8"));
+      const s = JSON.parse(readFileSync(join(HERE, "..", f), "utf8"));
       expect(s.statusLine).toMatchObject({ type: "command", refreshInterval: 60 });
-      expect(s.statusLine.command).toContain('"${RISA_CONTEXT_HOOK%/loops/*}/loops/usage.mjs" statusline');
-      expect(s.hooks.StopFailure[0].hooks[0].command).toContain('usage.mjs" stop-failure');
+      expect(s.statusLine.command).toContain(
+        '"${RISA_CONTEXT_HOOK%/loops/*}/loops/cost/usage.mjs" statusline',
+      );
+      expect(s.hooks.StopFailure[0].hooks[0].command).toContain('cost/usage.mjs" stop-failure');
     }
     // The command as a shell runs it: the hook's folder found from RISA_CONTEXT_HOOK, silent without it.
     // Hermetic (RISA-1370): the shell's `node` is this test's own, never whichever one the
     // inherited PATH finds first (a broken one prints nothing, as context-link.sh swallows
     // its error); HOME is the temp root; no machine config or Claude state.
-    const s = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
+    const s = JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8"));
     const { dir, env } = fresh();
     const now = Date.now();
     const run = (extra) =>
@@ -603,7 +605,7 @@ describe("the commands", () => {
       });
     expect(run({}).stdout).toBe("");
     expect(files(dir)).toEqual([]);
-    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "sessions", "context.mjs") });
+    const r = run({ RISA_CONTEXT_HOOK: join(HERE, "..", "sessions", "context.mjs") });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("5h 5%\n");
     expect(files(dir)).toEqual(["prd-a.json"]);

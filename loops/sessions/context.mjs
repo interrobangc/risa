@@ -1250,7 +1250,7 @@ function killDenial(raw) {
   if (typeof command !== "string") return "";
   let why;
   try {
-    why = execFileSync(process.execPath, [join(HERE, "..", "kill-guard.ts")], {
+    why = execFileSync(process.execPath, [join(HERE, "kill-guard.ts")], {
       input: command,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],

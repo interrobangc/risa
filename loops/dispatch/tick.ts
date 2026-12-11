@@ -54,7 +54,7 @@ import { heldText } from "../../backlog/registry.mjs";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
-import { readReadings } from "../usage.mjs";
+import { readReadings } from "../cost/usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
   HELPER_SESSION,

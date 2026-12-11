@@ -8,10 +8,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { backlogIds } from "./config.mjs";
+import { backlogIds } from "../config.mjs";
 import { bugsOf, escapeTotals, escapes, formatEscapes, readLandings } from "./escapes.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
 const METRICS = new URL("./metrics.mjs", import.meta.url).pathname;

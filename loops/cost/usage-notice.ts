@@ -21,7 +21,7 @@
 //
 // The hub record is the told set: two machines reading the same account tell it once, and a
 // new reset time (the window rolled over) is a new key, so the next window tells again.
-import { mergeReadings } from "../usage.mjs";
+import { mergeReadings } from "./usage.mjs";
 
 /** The notice's windows: the machine config's name, the reading's, and the label people read. */
 export const NOTICE_WINDOWS = [

@@ -26,7 +26,7 @@
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, drainHolds } from "./drain-core.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
-import { stallHolds, timeOf } from "../usage.mjs";
+import { stallHolds, timeOf } from "../cost/usage.mjs";
 import { branchKinds, toolCmd } from "../config.mjs";
 
 /** a landing journal: the session its branch belongs to, its start, whether its pid runs */

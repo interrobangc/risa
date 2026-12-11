@@ -71,7 +71,7 @@
     {
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
-      "modules": ["loops/escapes.mjs", "loops/metrics.mjs", "loops/skeptic-rates.mjs", "loops/usage.mjs"]
+      "modules": []
     },
     {
       "name": "dispatch",
@@ -126,7 +126,6 @@
         "loops/sessions/end-session.sh",
         "loops/sessions/headless.mjs",
         "loops/sessions/heartbeat.mjs",
-        "loops/kill-guard.ts",
         "loops/sessions/open-session.ts",
         "loops/sessions/open-session.sh",
         "loops/sessions/release-cycle.mjs",

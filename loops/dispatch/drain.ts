@@ -21,7 +21,7 @@ import { accountsOf, loadMachineConfig } from "../machine.mjs";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../host.mjs";
-import { markStalled, readReadings, readUsage, staleMsOf } from "../usage.mjs";
+import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.mjs";
 import { toolCmd } from "../config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";

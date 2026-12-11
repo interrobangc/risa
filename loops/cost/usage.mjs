@@ -38,15 +38,15 @@
 //   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled
 //   node usage.mjs [--json]       usage: the merged reading
 //   node usage.mjs status         the line status prints
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "../config.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isMain } from "./shared/is-main.mjs";
-import { span } from "./asks.mjs";
-import { updateRecord } from "./sessions/context.mjs";
-import { claudeAccount, claudeInput } from "./host.mjs";
-import { sessionPidFor } from "./sessions/heartbeat.mjs";
-import { readRecord } from "./sessions/sessions.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { span } from "../asks.mjs";
+import { updateRecord } from "../sessions/context.mjs";
+import { claudeAccount, claudeInput } from "../host.mjs";
+import { sessionPidFor } from "../sessions/heartbeat.mjs";
+import { readRecord } from "../sessions/sessions.mjs";
 
 const MIN_MS = 60_000;
 /** Two resets this close are the same window (a reading's rounding). */

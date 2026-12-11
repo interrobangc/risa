@@ -22,7 +22,7 @@ import {
   renderBrief,
 } from "./fleet-brief.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
-import { markStalled } from "./usage.mjs";
+import { markStalled } from "./cost/usage.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
 
