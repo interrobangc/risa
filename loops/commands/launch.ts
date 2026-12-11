@@ -7,10 +7,13 @@
 //                                bin/risa's own arguments (no word: help). The pin and the
 //                                lookup run in this process; the plan goes to stdout, each
 //                                item ended by a NUL, exit 0. A missing pinned release
-//                                prints its refusal, exit 2; a lookup failure exits 1.
+//                                is installed (`install <v> --no-link`, its output on
+//                                stderr) and run (RISA-1538); a failed install prints
+//                                why and the install line, exit 2; a lookup failure exits 1.
 //                                A leading `--no-pin` is dropped and skips the pin. A line
 //                                with no plan (Node under 24 for the front door) exits 1,
 //                                writing nothing: bin/risa retries on nvm's Node 24.
+import { spawnSync } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +83,47 @@ export function decide({ args, root, pin, route, nodeMajor }: Inputs): string[] 
   return [...frontDoor(root), "--route", recordOf(route), ...args];
 }
 
+/** The pin's answer for a pinned release not installed: its version and the folder it runs from. */
+export type Missing = { kind: "missing"; line: string; version: string; root: string };
+
+/** Runs a program with its arguments; its output goes to stderr (stdout carries the plan). */
+export type InstallRunner = (program: string, args: string[]) => { status: number | null; error?: Error };
+
+/**
+ * A missing pinned release (RISA-1538): the install script of the release at ROOT run with
+ * RUN (`install <version> --no-link`: no relink, no install steps), then the pin to follow
+ * when it exited 0 and left the release's bin/risa (EXECUTABLE says whether it runs); else
+ * the refusal, why and the pin's own install line.
+ */
+export function installMissing(
+  missing: Missing,
+  {
+    root,
+    run,
+    executable: canRun,
+  }: { root: string; run: InstallRunner; executable: (file: string) => boolean },
+): { pin: Pin } | { refusal: string } {
+  const script = join(root, "loops", "landing", "install.mjs");
+  let why: string;
+  try {
+    const r = run(process.execPath, [script, "install", missing.version, "--no-link"]);
+    const bin = join(missing.root, "bin", "risa");
+    if (r.status === 0 && !r.error && canRun(bin))
+      return { pin: { kind: "run", root: missing.root, executable: true } };
+    why = r.error
+      ? r.error.message
+      : r.status === 0
+        ? `it left no ${bin}`
+        : `it exited ${r.status ?? "on a signal"}`;
+  } catch (e) {
+    why = e instanceof Error ? e.message : String(e);
+  }
+  return { refusal: `risa: installing v${missing.version} failed (${why})\n${missing.line}` };
+}
+
+/** The install runner: the install's output, stdout and stderr, on this process's stderr. */
+const runInstall: InstallRunner = (program, args) => spawnSync(program, args, { stdio: ["ignore", 2, 2] });
+
 /** Whether FILE is one this user can execute. */
 function executable(file: string): boolean {
   try {
@@ -107,8 +151,13 @@ async function launch(argv: string[]): Promise<void> {
       if (t.kind === "run")
         pin = { kind: "run", root: t.root, executable: executable(join(t.root, "bin", "risa")) };
       if (t.kind === "missing") {
-        process.stderr.write(`${t.line}\n`);
-        process.exit(2);
+        // Installed here and run (RISA-1538); a failed install refuses as before.
+        const got = installMissing(t, { root, run: runInstall, executable });
+        if ("refusal" in got) {
+          process.stderr.write(`${got.refusal}\n`);
+          process.exit(2);
+        }
+        pin = got.pin;
       }
     } catch (e) {
       // Fails open: no pin followed, said in one line.
