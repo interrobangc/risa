@@ -55,11 +55,10 @@ import { landedTopics } from "../landing/landed.mjs";
 import {
   claudeName,
   cwdOf as cwdOfPid,
-  isLive,
   liveIn,
-  processOf,
   processTable,
   readRecords,
+  recordLive,
 } from "../sessions/sessions.mjs";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "../hooks.mjs";
@@ -427,7 +426,7 @@ export function collectSessionTmp({ main, env = process.env, now = Date.now() })
   for (const d of recordDirs) {
     try {
       for (const { name, record } of readRecords(d))
-        if (record.rotating || isLive(record, processOf(record.pid ?? 0, now), now)) live.add(name);
+        if (record.rotating || recordLive(record, { now })) live.add(name);
     } catch (e) {
       return { root, dirs, skipped: `${d} can't be read (${e instanceof Error ? e.message : e})` };
     }
@@ -578,7 +577,7 @@ function releaseKeep({ main, env, now, dir, cwds, procs }) {
       return fail(`the session records in ${d} can't be read (${messageOf(e)})`);
     }
     for (const { name, record } of records) {
-      if (!isLive(record, processOf(record.pid ?? 0, now), now)) continue;
+      if (!recordLive(record, { now })) continue;
       if (!record.release) return fail(`the live session ${name} records no release`);
       add(String(record.release), `the live session ${name} started from it`);
     }
@@ -691,7 +690,7 @@ export function collectTidyFacts({
     const w = worktree ? byName.get(worktree) : undefined;
     return {
       name,
-      live: isLive(record, processOf(record.pid ?? 0, now), now),
+      live: recordLive(record, { now }),
       rotating: !!record.rotating,
       worktree,
       worktreeless: record.kind === "backlog" || record.kind === "recovery",
