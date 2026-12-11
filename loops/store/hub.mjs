@@ -8,13 +8,13 @@
 // failure as an Error carrying the operation's error name; a result printed past MAXBUFFER
 // is an Error saying so, never a HubDown. The child reads the hub's URL
 // from RISA_HUB_URL in ENV (default: this process's environment).
-// Under node_modules the child preloads loops/ts-hook.mjs, as hub-ops.mjs reaches .ts (RISA-2854).
+// Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.mjs reaches .ts (RISA-2854).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { HubDown, HubOld } from "./hub-db.mjs";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
-const TS_HOOK = fileURLToPath(new URL("../ts-hook.mjs", import.meta.url));
+const TS_HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
 /** How long one call may take, connect included. */
 export const HUB_TIMEOUT_MS = 30_000;
 /** The most one call may print: a project's whole cost ledger (cost.rows) runs to megabytes. */
