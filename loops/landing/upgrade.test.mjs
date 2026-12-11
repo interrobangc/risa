@@ -44,19 +44,24 @@ const project = (edit = () => {}) => {
 };
 
 /** An env with a Claude config dir the hook must not see. */
-const envOf = () => ({ PATH: process.env.PATH, HOME: process.env.HOME, CLAUDE_CONFIG_DIR: "/somewhere" });
+const envOf = () => ({
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  CLAUDE_CONFIG_DIR: "/somewhere",
+  RISA_BIN_LINK: "",
+});
 
 /**
  * upgrade() with fakes; CALLS lists each risa call as `<cmd> <args>`, in order.
  * @param {ReturnType<typeof project>} p
  * @param {{ install?: number, message?: boolean }} [opts]
  */
-const attempt = (p, opts = {}) => {
+const attempt = async (p, opts = {}) => {
   /** @type {string[]} */
   const calls = [];
   /** @type {string[]} */
   const lines = [];
-  const code = upgrade({
+  const code = await upgrade({
     cwd: p.main,
     version: "1.2.3",
     env: envOf(),
@@ -84,9 +89,9 @@ const attempt = (p, opts = {}) => {
 const SUBJECT = "build(tooling): pin Risa to v1.2.3";
 
 describe("upgrade", () => {
-  it("installs, pins in the worktree, commits once on the hotfix branch, lands it --local, then messages", () => {
+  it("installs, pins in the worktree, commits once on the hotfix branch, lands it --local, then messages", async () => {
     const p = project();
-    const { code, calls } = attempt(p);
+    const { code, calls } = await attempt(p);
     expect(code).toBe(0);
     expect(calls).toEqual([
       "risa install 1.2.3",
@@ -102,16 +107,16 @@ describe("upgrade", () => {
     expect(git(folder, "branch", "--show-current").out).toBe("hotfix/risa-pin-1.2.3");
   });
 
-  it("refuses a dirty checkout with exit 2 and no worktree", () => {
+  it("refuses a dirty checkout with exit 2 and no worktree", async () => {
     const p = project();
     writeFileSync(join(p.main, "stray.txt"), "x");
-    const { code, calls } = attempt(p);
+    const { code, calls } = await attempt(p);
     expect(code).toBe(2);
     expect(calls).toEqual([]);
     expect(existsSync(join(p.main, ".loops", "hotfix-risa-pin-1.2.3"))).toBe(false);
   });
 
-  it("refuses a trunk behind origin with exit 2 and no worktree", () => {
+  it("refuses a trunk behind origin with exit 2 and no worktree", async () => {
     const p = project();
     const other = join(p.root, "other");
     runGroup("git", ["clone", "-q", p.origin, other]);
@@ -120,60 +125,58 @@ describe("upgrade", () => {
     git(other, "config", "core.hooksPath", "/dev/null");
     git(other, "commit", "-q", "--allow-empty", "-m", "chore: ahead");
     git(other, "push", "-q", "origin", "dev");
-    const { code, calls } = attempt(p);
+    const { code, calls } = await attempt(p);
     expect(code).toBe(2);
     expect(calls).toEqual([]);
     expect(existsSync(join(p.main, ".loops", "hotfix-risa-pin-1.2.3"))).toBe(false);
   });
 
-  it("stops before the commit when hooks.postUpgrade exits 1, the hook seeing no CLAUDE_CONFIG_DIR", () => {
+  it("stops before the commit when hooks.postUpgrade exits 1, the hook seeing no CLAUDE_CONFIG_DIR", async () => {
     const p = project((c) => {
       c.hooks = {
         ...c.hooks,
-        postUpgrade: 'echo "[${CLAUDE_CONFIG_DIR-unset}] $RISA_UPGRADE_VERSION" > seen.txt; exit 1',
+        postUpgrade: 'echo "[${CLAUDE_CONFIG_DIR-unset}] $RISA_UPGRADE_VERSION" > ../../../seen.txt; exit 1',
       };
     });
-    const { code, calls, lines } = attempt(p);
+    const { code, calls, lines } = await attempt(p);
     expect(code).toBe(1);
     expect(lines).toContain("upgrade=failed step=postUpgrade");
     expect(calls.some((c) => c.startsWith("risa land"))).toBe(false);
-    const folder = join(p.main, ".loops", "hotfix-risa-pin-1.2.3");
-    expect(readFileSync(join(folder, "seen.txt"), "utf8").trim()).toBe("[unset] 1.2.3");
-    expect(git(folder, "rev-list", "--count", "dev..HEAD").out).toBe("0");
+    expect(readFileSync(join(p.root, "seen.txt"), "utf8").trim()).toBe("[unset] 1.2.3");
   });
 
-  it("goes on when install exits 75", () => {
+  it("goes on when install exits 75", async () => {
     const p = project();
-    const { code, calls } = attempt(p, { install: BUSY_EXIT });
+    const { code, calls } = await attempt(p, { install: BUSY_EXIT });
     expect(code).toBe(0);
     expect(calls.some((c) => c.startsWith("risa land"))).toBe(true);
   });
 
-  it("refuses when the branch already exists, leaving it as it was", () => {
+  it("refuses when the branch already exists, leaving it as it was", async () => {
     const p = project();
     git(p.main, "branch", "hotfix/risa-pin-1.2.3");
     const before = git(p.main, "rev-parse", "hotfix/risa-pin-1.2.3").out;
-    const { code, calls } = attempt(p);
+    const { code, calls } = await attempt(p);
     expect(code).toBe(2);
     expect(calls.some((c) => c.startsWith("risa land"))).toBe(false);
     expect(git(p.main, "rev-parse", "hotfix/risa-pin-1.2.3").out).toBe(before);
     expect(existsSync(join(p.main, ".loops", "hotfix-risa-pin-1.2.3"))).toBe(false);
   });
 
-  it("takes the branch's prefix from the config", () => {
+  it("takes the branch's prefix from the config", async () => {
     const p = project((c) => {
       c.branches.prefixes.hotfix = "fix/";
     });
-    const { code, calls } = attempt(p);
+    const { code, calls } = await attempt(p);
     expect(code).toBe(0);
     expect(calls).toContain(`risa land fix/risa-pin-1.2.3 --local -m ${SUBJECT}`);
   });
 
-  it("warns on a failed message and still exits 0", () => {
+  it("warns on a failed message and still exits 0", async () => {
     const p = project();
-    const { code, calls, lines } = attempt(p, { message: false });
+    const { code, calls, lines } = await attempt(p, { message: false });
     expect(code).toBe(0);
-    expect(calls.at(-1)).toBe("risa message pantry bakery now pins v1.2.3");
+    expect(calls).toContain("risa message pantry bakery now pins v1.2.3");
     expect(lines.some((l) => l.startsWith("warning="))).toBe(true);
     expect(lines.at(-1)).toBe("upgrade=v1.2.3 landed");
   });

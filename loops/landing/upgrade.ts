@@ -14,14 +14,26 @@
 //                            (nothing done, nothing removed) exits 2
 //
 // Every command goes through the injected `run` (git, risa, the hook), so no test reaches a
-// network or a real project. Rollback is a later slice.
+// network or a real project.
+//
+// Rollback (RISA-1677): the landing is the commit point. A failure before it (and a refusal
+// at `worktree`) undoes what rollbackPlan lists: the worktree and branch this run made
+// (the pin and lockfile changed only there), and, when the install moved the link, the
+// link back to the release it ran before (link-check.mjs relinkTo, through install's busy
+// check: a busy machine waits, retried every minute up to 30 minutes, then left and said
+// so), the autostart job reinstalled from that release. The dispatcher follows the link
+// back itself (dispatch/base.ts followsLink); tenders and coordinators started on the new
+// release stay on it until they next cycle. Then `risa report "risa upgrade v<x> failed at
+// <step>" --evidence <its output>`. A failed peer message is reported, never rolled back.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, configIn, isVersion, loadConfig } from "../config.mjs";
 import { peersOf } from "../peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hookEnv } from "./install-hooks.ts";
-import { BUSY_EXIT } from "./install.mjs";
+import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
+import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
+import { machineBusy } from "./machine-busy.mjs";
 import { spawnRun } from "./pin-write.ts";
 
 type Env = Record<string, string | undefined>;
@@ -47,6 +59,36 @@ export const upgradeSteps = (_version: string): UpgradeStep[] => [
   "message",
 ];
 
+/** What a run did that a rollback may undo: the worktree it made, the link's release before and after the install. */
+export type UpgradeState = {
+  made: { branch: string; folder: string } | null;
+  linkedBefore: string | null;
+  linkedAfter: string | null;
+};
+
+/** One undo: remove the worktree and delete its branch, or point the link back at a release. */
+export type Undo =
+  { act: "removeWorktree"; branch: string; folder: string } | { act: "relink"; version: string };
+
+/**
+ * What a failure at FAILED undoes, in order. Pure. Nothing at `clean` (nothing done) or
+ * after `land` (the commit point); else the worktree and branch this run made, then the
+ * link back to the release it ran before, when the install moved it.
+ */
+export function rollbackPlan(failed: UpgradeStep, state: UpgradeState): Undo[] {
+  const steps = upgradeSteps("");
+  if (failed === "clean" || steps.indexOf(failed) > steps.indexOf("land")) return [];
+  const undo: Undo[] = [];
+  if (state.made) undo.push({ act: "removeWorktree", ...state.made });
+  if (state.linkedBefore && state.linkedAfter !== state.linkedBefore)
+    undo.push({ act: "relink", version: state.linkedBefore });
+  return undo;
+}
+
+/** How often a busy machine's relink is tried again, and how long it waits in all. */
+export const BUSY_RETRY_MS = 60_000;
+export const BUSY_WAIT_MS = 30 * 60_000;
+
 /** The commit's subject (and the landing's). */
 export const upgradeSubject = (version: string) => `build(tooling): pin Risa to v${version}`;
 
@@ -57,10 +99,11 @@ const bare = (v: string) =>
     .replace(/^v/, "");
 
 /**
- * Upgrade the project whose main checkout is CWD to VERSION (see the header). Returns the
- * exit code. OUT prints a line.
+ * Upgrade the project whose main checkout is CWD to VERSION (see the header). Resolves to
+ * the exit code. OUT prints a line. BUSY (machineBusy, off with RISA_BUSY_CHECK=off), SLEEP
+ * and AUTOSTART (install.mjs reinstallAutostart) serve the rollback's relink.
  */
-export function upgrade({
+export async function upgrade({
   cwd,
   version,
   env,
@@ -68,6 +111,9 @@ export function upgrade({
   peers = peersOf,
   out = (l) => console.log(l),
   err = (l) => console.error(l),
+  busy = (e) => (e.RISA_BUSY_CHECK === "off" ? null : machineBusy({ env: e })),
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  autostart = (folder, e) => reinstallAutostart(folder, { env: e }),
 }: {
   cwd: string;
   version: string;
@@ -77,7 +123,10 @@ export function upgrade({
   peers?: (cwd: string, env: Env, warn: (line: string) => void) => { name: string }[];
   out?: (line: string) => void;
   err?: (line: string) => void;
-}): number {
+  busy?: (env: Env) => string | null;
+  sleep?: (ms: number) => Promise<unknown>;
+  autostart?: (folder: string, env: Env) => Promise<string>;
+}): Promise<number> {
   const v = bare(version);
   if (!isVersion(v)) {
     err("usage: risa upgrade <version>");
@@ -86,11 +135,6 @@ export function upgrade({
   const refuse = (why: string) => {
     err(`risa upgrade: ${why}`);
     return 2;
-  };
-  const fail = (step: UpgradeStep, text: string) => {
-    out(`upgrade=failed step=${step}`);
-    if (text.trim()) out(text.trimEnd());
-    return 1;
   };
   let config: Record<string, any>;
   try {
@@ -105,6 +149,65 @@ export function upgrade({
   const branch = `${config.branches.prefixes.hotfix}risa-pin-${v}`;
   const folder = join(cwd, ".loops", `hotfix-risa-pin-${v}`);
   const git = (args: string[], at = cwd) => run("git", args, { cwd: at, env });
+  const link = binLink(env);
+  const state: UpgradeState = { made: null, linkedBefore: null, linkedAfter: null };
+
+  /** Undo what rollbackPlan lists for STEP; the lines it printed. */
+  const rollback = async (step: UpgradeStep) => {
+    const said: string[] = [];
+    const say = (l: string) => {
+      said.push(l);
+      out(l);
+    };
+    for (const undo of rollbackPlan(step, state)) {
+      if (undo.act === "removeWorktree") {
+        const rm = git(["worktree", "remove", "--force", undo.folder]);
+        say(rm.ok ? `rollback=removed ${undo.folder}` : `rollback=left ${undo.folder}: ${rm.out.trim()}`);
+        const del = git(["branch", "-D", undo.branch]);
+        say(del.ok ? `rollback=deleted ${undo.branch}` : `rollback=left ${undo.branch}: ${del.out.trim()}`);
+        continue;
+      }
+      if (!link) continue;
+      const dir = join(releasesDir(env), `v${undo.version}`);
+      let waited = 0;
+      let r = relinkTo(link, dir, env, { before: () => busy(env) });
+      while (r.waits && waited < BUSY_WAIT_MS) {
+        say(`rollback=waits ${r.waits}`);
+        await sleep(BUSY_RETRY_MS);
+        waited += BUSY_RETRY_MS;
+        r = relinkTo(link, dir, env, { before: () => busy(env) });
+      }
+      say(
+        r.waits
+          ? `rollback=left the link after ${BUSY_WAIT_MS / 60_000} minutes: ${r.waits}`
+          : `rollback=${r.line}`,
+      );
+      if (r.relinked) say(await autostart(dir, env));
+    }
+    return said;
+  };
+
+  /** Roll STEP's failure back, report it, print the failure; CODE is the exit code. */
+  const fail = async (step: UpgradeStep, text: string, code = 1) => {
+    out(`upgrade=failed step=${step}`);
+    if (text.trim()) out(text.trimEnd());
+    const said = await rollback(step);
+    report(step, [text.trimEnd(), ...said].filter(Boolean).join("\n"));
+    return code;
+  };
+
+  /** `risa report` of a failure at STEP; a report that can't be sent is a warning. */
+  const report = (step: UpgradeStep, evidence: string) => {
+    const r = run(
+      "risa",
+      ["report", `risa upgrade v${v} failed at ${step}`, "--evidence", evidence || "(no output)"],
+      {
+        cwd,
+        env,
+      },
+    );
+    if (!r.ok) out(`warning=report failed: ${r.out.trim().split("\n")[0] ?? ""}`);
+  };
 
   for (const step of upgradeSteps(v)) {
     if (step === "clean") {
@@ -117,17 +220,25 @@ export function upgrade({
       if (!behind.ok || behind.out.trim() !== "0")
         return refuse(`${trunk} is behind origin (or can't be compared): sync it first`);
     } else if (step === "install") {
+      state.linkedBefore = link ? linkedVersion(link) : null;
       const r = run("risa", ["install", v], { cwd, env });
+      state.linkedAfter = link ? linkedVersion(link) : null;
       if (r.code === BUSY_EXIT) out(`install=busy v${v} installed, the link waits`);
       else if (!r.ok) return fail(step, r.out);
     } else if (step === "worktree") {
+      // A refusal here made nothing: only the link goes back.
+      const refused = (why: string) => {
+        refuse(why);
+        return fail(step, why, 2);
+      };
       if (git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok)
-        return refuse(`the branch ${branch} is already there: nothing changed`);
+        return refused(`the branch ${branch} is already there: nothing changed`);
       if (git(["worktree", "list", "--porcelain"]).out.split("\n").includes(`worktree ${folder}`))
-        return refuse(`${folder} is already a worktree: nothing changed`);
-      if (existsSync(folder)) return refuse(`${folder} is already there: nothing removed`);
+        return refused(`${folder} is already a worktree: nothing changed`);
+      if (existsSync(folder)) return refused(`${folder} is already there: nothing removed`);
       const r = git(["worktree", "add", "-b", branch, folder, trunk]);
       if (!r.ok) return fail(step, r.out);
+      state.made = { branch, folder };
     } else if (step === "pin") {
       const r = run("risa", ["pin", v], { cwd: folder, env });
       if (!r.ok) return fail(step, r.out);
@@ -148,12 +259,16 @@ export function upgrade({
       const r = run("risa", ["land", branch, "--local", "-m", subject], { cwd, env });
       if (!r.ok) return fail(step, r.out);
     } else {
-      // The landing is the commit point: a send's failure is only a warning.
+      // The landing is the commit point: a send's failure is a warning and a report, no rollback.
+      const failed: string[] = [];
       for (const peer of peers(cwd, env, err)) {
         const text = `${config.name} now pins v${v}`;
         const r = run("risa", ["message", peer.name, text], { cwd, env });
-        if (!r.ok) out(`warning=message to ${peer.name} failed: ${r.out.trim().split("\n")[0] ?? ""}`);
+        if (r.ok) continue;
+        out(`warning=message to ${peer.name} failed: ${r.out.trim().split("\n")[0] ?? ""}`);
+        failed.push(`${peer.name}: ${r.out.trim()}`);
       }
+      if (failed.length) report(step, failed.join("\n"));
     }
   }
   out(`upgrade=v${v} landed`);
@@ -173,7 +288,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   process.exit(
-    upgrade({
+    await upgrade({
       cwd: checkoutRoot(process.cwd()) ?? process.cwd(),
       version: args[0] ?? "",
       env: process.env,
