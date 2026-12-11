@@ -533,12 +533,14 @@ export const isFollowOn = (row) =>
 /**
  * Why lifting BEFORE's hold (AFTER, the row once set) is refused, or null (RISA-2333): a held
  * follow-on released with no unfinished item in it would start with nothing to build, its
- * card's later parts lost. ITEMS: its unfinished items' count.
+ * card's later parts lost. One set done is closed, not started, so it may go (RISA-3485).
+ * ITEMS: its unfinished items' count.
  * @param {Row} before @param {Row} after @param {number} items
  */
 export function liftRefusal(before, after, items) {
-  if (!isFollowOn(before) || after.flags.includes("hold") || items > 0) return null;
-  return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${toolCmd.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${toolCmd.backlog} set <id> prd=${before.topic}\`, then lift its hold`;
+  if (!isFollowOn(before) || items > 0) return null;
+  if (after.flags.includes("hold") || after.flags.includes("done")) return null;
+  return `${before.topic} is a follow-on with no items: file the parts it follows up (its topic's card, "Later, if you want it") with \`${toolCmd.backlog} add <type> <title> --prd ${before.topic} --status triaged\` or move them in with \`${toolCmd.backlog} set <id> prd=${before.topic}\`, then lift its hold; or close it with \`${toolCmd.backlog} prd set ${before.topic} flags=done\``;
 }
 
 // ---- doctor -------------------------------------------------------------------------
