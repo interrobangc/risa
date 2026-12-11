@@ -1,4 +1,4 @@
-// here.ts held to lib.sh (ddd-command-router-1-2, US 4): in one temp repo with a copy of
+// ./here.ts held to lib.sh (ddd-command-router-1-2, US 4): in one temp repo with a copy of
 // loops/, each fixture runs `source loops/shared/lib.sh` and here.ts in the same folder with the
 // same environment, and every fact (and every failure's stderr and exit code) must agree.
 // The parity test goes when lib.sh does.
