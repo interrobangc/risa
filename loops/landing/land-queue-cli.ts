@@ -238,7 +238,11 @@ export async function main(
       if (!r.ok) err(`land: ${r.refused}`);
       return r.ok ? 0 : 1;
     }
-    const retried = withRetry(call, { what: "land: the landing queue's hub", log: err, ...io.retry });
+    const retried = withRetry(call as (op: string, args?: any) => any, {
+      what: "land: the landing queue's hub",
+      log: err,
+      ...io.retry,
+    });
     try {
       await leave({ ...base, call: retried, id });
     } catch (e) {
