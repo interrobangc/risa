@@ -761,7 +761,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/commands/browser-port.test.mjs",
     "loops/commands/browser.test.mjs",
     "loops/check-tooling.test.mjs",
-    "loops/cli.test.mjs",
+    "loops/commands/cli.test.mjs",
     "loops/sessions/coordinator.test.mjs",
     "loops/cost/cost-import.test.mjs",
     "loops/cost/cost-items-churn.test.mjs",

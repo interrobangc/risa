@@ -342,7 +342,7 @@ describe("pnpm prd rotate", () => {
   it("prints the rotate-into command with the record's pid when there's no iTerm2, and ends nothing", async () => {
     const { s, pid } = await liveSession();
     const log = runLog();
-    const r = run("cli.ts", ["rotate", "w", "--reason", "slow now"], log.env);
+    const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], log.env);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record)`);
     // One rotate event (RISA-1040).
@@ -369,13 +369,13 @@ describe("pnpm prd rotate", () => {
   it("logs opened once the opener has opened the tab, and failed, never opened, when it fails (RISA-1168)", async () => {
     const { s, pid } = await liveSession();
     const opens = runLog();
-    const r = run("cli.ts", ["rotate", "w"], { ...tabEnv, ...opens.env, FAKE_TAB: "none" });
+    const r = run("commands/cli.ts", ["rotate", "w"], { ...tabEnv, ...opens.env, FAKE_TAB: "none" });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^Opened prd-w in a new background iTerm2 tab/m);
     expect(opens.rotations()).toEqual([expect.objectContaining({ name: "prd-w", outcome: "opened" })]);
 
     const fails = runLog();
-    const f = run("cli.ts", ["rotate", "w"], { ...tabEnv, ...fails.env, FAKE_TAB: "fail" });
+    const f = run("commands/cli.ts", ["rotate", "w"], { ...tabEnv, ...fails.env, FAKE_TAB: "fail" });
     expect(f.status).not.toBe(0);
     expect(f.stdout).not.toContain("Opened");
     expect(fails.rotations()).toEqual([
@@ -423,12 +423,12 @@ describe("pnpm prd rotate", () => {
     const withGh = { PATH: `${ghBin}:${env.PATH}` };
     try {
       const { s, pid } = await liveSession();
-      let r = run("cli.ts", ["rotate", "w"], withGh);
+      let r = run("commands/cli.ts", ["rotate", "w"], withGh);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(
         "has a requested run with no verdict: ci/integration/prd-w (https://ci.example/77)",
       );
-      r = run("cli.ts", ["rotate", "w", "--mid-wave"], withGh);
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"], withGh);
       expect(r.status).toBe(0);
       process.kill(pid, "SIGTERM");
       await s.done;
@@ -441,7 +441,7 @@ describe("pnpm prd rotate", () => {
     const planFile = join(wt, "plans/w-plan.md");
     writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
     const log = runLog();
-    let r = run("cli.ts", ["rotate", "w"], log.env);
+    let r = run("commands/cli.ts", ["rotate", "w"], log.env);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/plans\/w-plan\.md has uncommitted changes: commit _Status_ first/);
     expect(log.rotations()).toEqual([
@@ -450,25 +450,25 @@ describe("pnpm prd rotate", () => {
     git(wt, "checkout", "--", "plans/w-plan.md");
 
     // No record, from the main checkout: the ancestor doesn't count here.
-    r = run("cli.ts", ["rotate", "w"]);
+    r = run("commands/cli.ts", ["rotate", "w"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(
       /no session to end: no live record prd-w \(without one, run it from w's own session\)/,
     );
     // From the worktree, with no claude above the shell.
-    r = run("cli.ts", ["rotate"], {}, wt);
+    r = run("commands/cli.ts", ["rotate"], {}, wt);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/no live record prd-w, and this shell isn't under a claude process/);
 
     git(main, "worktree", "add", "-q", "-b", "slice/w/1", join(loops, "w-1"), "prd/w");
     try {
-      r = run("cli.ts", ["rotate", "w"]);
+      r = run("commands/cli.ts", ["rotate", "w"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(
         /slice worktrees of w still exist \(w-1: no commits yet\): merge them first, or pass --mid-wave/,
       );
       const { s, pid } = await liveSession();
-      r = run("cli.ts", ["rotate", "w", "--mid-wave"]);
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(`pid ${pid} (from its record), mid-wave (the agents of w-1 end too)`);
       process.kill(pid, "SIGTERM");
@@ -519,7 +519,7 @@ describe("pnpm prd rotate", () => {
       writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
       expect(git(swt, "status", "--porcelain")).toBe("");
       const log = runLog();
-      let r = run("cli.ts", ["rotate", "s"], { ...storeEnv, ...log.env });
+      let r = run("commands/cli.ts", ["rotate", "s"], { ...storeEnv, ...log.env });
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(
         "rotate: s's plan has unsaved changes (plan): pnpm backlog plans save s first, so the fresh session reads where you are",
@@ -537,7 +537,7 @@ describe("pnpm prd rotate", () => {
       );
       await until(() => existsSync(join(state, "ready")));
       const pid = stubPid();
-      r = run("cli.ts", ["rotate", "s"], storeEnv);
+      r = run("commands/cli.ts", ["rotate", "s"], storeEnv);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       process.kill(pid, "SIGTERM");
       await s.done;
@@ -553,21 +553,21 @@ describe("pnpm prd rotate", () => {
     const sizeFile = join(loops, ".context/prd-w.json");
     try {
       const { s, pid } = await liveSession();
-      let r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+      let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("waits for the slices still at work (3)");
       expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
       // Another reason (the user's word) goes ahead.
-      r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
       expect(r.status).toBe(0);
       // So does an account swap's hand-off (account.mjs handOffLine).
-      r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       // Past the hard limit, a context rotation goes ahead too.
       mkdirSync(join(loops, ".context"), { recursive: true });
       writeFileSync(sizeFile, JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
-      r = run("cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       process.kill(pid, "SIGTERM");
@@ -665,7 +665,7 @@ Intro.
   const closes = async () => {
     const { s } = await rpSession();
     const log = runLog();
-    const r = run("cli.ts", ["rotate", "rp"], log.env);
+    const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
     expect(r.stdout).not.toContain("Rotating prd-rp");
@@ -727,7 +727,7 @@ Intro.
     const tip = git(main, "rev-parse", "prd/rp");
     const { s, pid } = await rpSession();
     const log = runLog();
-    const r = run("cli.ts", ["rotate", "rp", ...args], log.env);
+    const r = run("commands/cli.ts", ["rotate", "rp", ...args], log.env);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
@@ -766,7 +766,7 @@ Intro.
       const { s, pid } = await rpSession();
       try {
         const log = runLog();
-        const r = run("cli.ts", ["rotate", "rp"], log.env);
+        const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
         expect(r.status).toBe(1);
         expect(r.stderr).toMatch(
           /rm --replan: prd\/rp's 1 commit\(s\) past its last landing didn't merge into dev \(error: .*would be overwritten by merge.*\); nothing was removed/,
@@ -840,7 +840,7 @@ Intro.
       commit("plans/rp-plan.md", plan(`${MERGED}\n\nLanded.`), "docs(rp): status: landed");
       const { s } = await rpSession();
       const log = runLog();
-      const r = run("cli.ts", ["rotate", "rp"], log.env);
+      const r = run("commands/cli.ts", ["rotate", "rp"], log.env);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(r.stdout).toContain("Replan dropped: rp is done.");
       expect(r.stdout).toContain("Marked rp done in the PRD registry (flags done)");

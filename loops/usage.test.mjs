@@ -439,7 +439,7 @@ describe("the commands", () => {
       env: { PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG, HOME: root, TZ: "UTC", ...env },
     });
   const prd = (args, env) =>
-    spawnSync(process.execPath, [join(HERE, "cli.ts"), ...args], {
+    spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), ...args], {
       encoding: "utf8",
       env: { ...process.env, TZ: "UTC", RISA_USAGE_DIR: "", ...env },
     });

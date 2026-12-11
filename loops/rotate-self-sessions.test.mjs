@@ -220,7 +220,7 @@ describe("pnpm prd rotate --self", () => {
         HOME: home(),
         RISA_CONFIG: undefined,
         RISA_CONFIG_FOUND: undefined,
-        FRONT: rel("cli.ts"),
+        FRONT: rel("commands/cli.ts"),
         SESSIONS_MJS: rel("sessions/sessions.mjs"),
         ...extra,
       });

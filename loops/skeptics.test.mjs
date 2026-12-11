@@ -32,7 +32,7 @@ import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 const HERE = new URL(".", import.meta.url).pathname;
 // The brief's rules come from the fixture project's docs, never this repo's.
 const FIXTURE = join(HERE, "fixture-project");
-const FRONT = join(HERE, "cli.ts");
+const FRONT = join(HERE, "commands/cli.ts");
 const SKEPTIC = join(HERE, "skeptic.mjs");
 const TIP = "a".repeat(40);
 const OTHER_TIP = "b".repeat(40);

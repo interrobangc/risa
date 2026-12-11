@@ -1,4 +1,4 @@
-// commands.ts: the commands the front door (loops/cli.ts) runs in its own process, the
+// commands.ts: the commands the front door (loops/commands/cli.ts) runs in its own process, the
 // route table's `ts` entries (commands/routes.ts): each one's name to its function, imported
 // statically, so the fixture copier follows them. A function takes the command word as
 // typed, its arguments, where it runs (commands/here.ts) and the front door's start (which replaces

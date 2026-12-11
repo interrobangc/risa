@@ -1,12 +1,12 @@
 // What check starts and does (ddd-command-router-1-3-2 slice 1, US 7), each case through both
-// doors (bin/risa and the front door, `node loops/cli.ts`), which must print the same. The harness, its temp
+// doors (bin/risa and the front door, `node loops/commands/cli.ts`), which must print the same. The harness, its temp
 // project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; the helpers it ran and where (the plan checker, the check hook's --steps and --files, the
 // budget, the times summary), each with its arguments; the lease it started (the check's mode,
 // reason, base and tooling files) with the variables the check hands on; and the record file it
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
 // with CDPATH unset and PATH as given. No output is compared as text.
-// Tests ./arms-checkout.ts through bin/risa and ../cli.ts
+// Tests ./arms-checkout.ts through bin/risa and ./cli.ts
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

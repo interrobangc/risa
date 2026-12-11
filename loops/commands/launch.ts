@@ -56,7 +56,7 @@ function isDbMigrate(args: string[]): boolean {
 
 /** The front door's command: the program and its file, from the release at ROOT. */
 export function frontDoor(root: string): string[] {
-  return ["node", join(root, "loops/cli.ts")];
+  return ["node", join(root, "loops/commands/cli.ts")];
 }
 
 /** The program and arguments to run for the line; null when none can run on this Node. */

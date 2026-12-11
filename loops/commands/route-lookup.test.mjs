@@ -65,7 +65,7 @@ function fixture(/** @type {Record<string, string>} */ files = {}) {
   const repo = join(root, "repo");
   mkdirSync(join(repo, "bin"), { recursive: true });
   expect(runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo], { limit: 60 }).status).toBe(0);
-  copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+  copyLoops(repo, { roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
   copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
   chmodSync(join(repo, "bin/risa"), 0o755);
   copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
@@ -110,12 +110,12 @@ const risa = (
   /** @type {Record<string, string>} */ extra = {},
 ) => start(f, join(f.repo, "bin", "risa"), args, extra);
 
-/** `node loops/cli.ts ARGS…` in F's repo, no bin/risa. */
+/** `node loops/commands/cli.ts ARGS…` in F's repo, no bin/risa. */
 const front = (
   /** @type {{ repo: string, home: string }} */ f,
   /** @type {string[]} */ args,
   /** @type {Record<string, string>} */ extra = {},
-) => start(f, process.execPath, [join(f.repo, "loops", "cli.ts"), ...args], extra);
+) => start(f, process.execPath, [join(f.repo, "loops", "commands", "cli.ts"), ...args], extra);
 
 /** The stub lines a run printed: `file`, then its `arg`s. */
 const ran = (/** @type {string} */ out) => out.split("\n").filter((l) => /^(file|arg) /.test(l));

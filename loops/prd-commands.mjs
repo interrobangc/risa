@@ -19,7 +19,7 @@ export const ROUTE_FILES = [
   // what bin/risa runs (ddd-shell-tools-6b)
   "loops/commands/launch.ts",
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
-  "loops/cli.ts",
+  "loops/commands/cli.ts",
   "loops/commands/here.ts",
   "loops/commands/commands.ts",
   // the converted commands' module (ddd-command-router-1-3)

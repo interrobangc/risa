@@ -37,7 +37,7 @@
   "loops/check-plan.mjs": 4,
   "loops/check-times.mjs": 1,
   "loops/check-tooling.mjs": 7,
-  "loops/cli.ts": 3,
+  "loops/commands/cli.ts": 3,
   "loops/commands/arms-base.ts": 3,
   "loops/commands/arms-checkout.ts": 1,
   "loops/commands/arms.ts": 3,

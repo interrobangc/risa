@@ -53,21 +53,21 @@ function run(
 describe("the front door's <command> --help and an unknown command", () => {
   it("account --help and lease --help print their usage lines and start nothing; doc gets --help itself", () => {
     const f = stubbed();
-    const account = run(f, "loops/cli.ts", ["account", "--help"]);
+    const account = run(f, "loops/commands/cli.ts", ["account", "--help"]);
     expect(account.status, account.err).toBe(0);
     expect(account.out).toBe(commandUsage(SAMPLE_NAMES, "account"));
-    const lease = run(f, "loops/cli.ts", ["lease", "--help"]);
+    const lease = run(f, "loops/commands/cli.ts", ["lease", "--help"]);
     expect(lease.status, lease.err).toBe(0);
     expect(lease.out).toBe(commandUsage(SAMPLE_NAMES, "lease"));
     expect(readFileSync(f.log, "utf8")).toBe("");
-    const doc = run(f, "loops/cli.ts", ["doc", "--help"]);
+    const doc = run(f, "loops/commands/cli.ts", ["doc", "--help"]);
     expect(doc.status, doc.err).toBe(0);
     expect(readFileSync(f.log, "utf8")).toBe("doc --help\n");
   });
 
   it("an unknown command gets one line naming the nearest, through the front door and bin/risa", () => {
     const f = stubbed();
-    for (const file of ["loops/cli.ts", "bin/risa"]) {
+    for (const file of ["loops/commands/cli.ts", "bin/risa"]) {
       const r = run(f, file, ["dco"]);
       expect(r.status).toBe(1);
       expect(r.out).toBe("");
@@ -77,9 +77,9 @@ describe("the front door's <command> --help and an unknown command", () => {
 
   it("no word prints the usage, as help does", () => {
     const f = stubbed();
-    const none = run(f, "loops/cli.ts", []);
+    const none = run(f, "loops/commands/cli.ts", []);
     expect(none.status).toBe(0);
-    expect(none.out).toBe(run(f, "loops/cli.ts", ["help"]).out);
+    expect(none.out).toBe(run(f, "loops/commands/cli.ts", ["help"]).out);
   });
 });
 
@@ -117,7 +117,7 @@ function changedConfig() {
   return file;
 }
 
-/** `node loops/cli.ts ARGS` in S's repo, no RISA_* or TRUNK inherited (EXTRA: more variables). */
+/** `node loops/commands/cli.ts ARGS` in S's repo, no RISA_* or TRUNK inherited (EXTRA: more variables). */
 function inSample(
   /** @type {ReturnType<typeof sample>} */ s,
   /** @type {string[]} */ args,
@@ -126,7 +126,7 @@ function inSample(
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),
   );
-  const r = runGroup(process.execPath, [join(s.repo, "loops/cli.ts"), ...args], {
+  const r = runGroup(process.execPath, [join(s.repo, "loops/commands/cli.ts"), ...args], {
     cwd: s.repo,
     encoding: "utf8",
     env: { ...env, HOME: s.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", ...extra },
@@ -156,11 +156,11 @@ const SAMPLE_NAMES = {
   trunk: "main",
 };
 
-/** `node loops/cli.ts <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
+/** `node loops/commands/cli.ts <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
 function helpAll(/** @type {ReturnType<typeof sample>} */ s, /** @type {string[]} */ words) {
   const outs = join(s.root, "outs");
   mkdirSync(outs, { recursive: true });
-  const front = join(s.repo, "loops/cli.ts");
+  const front = join(s.repo, "loops/commands/cli.ts");
   const at = (/** @type {string} */ file) => readFileSync(join(outs, file), "utf8");
   const results = [];
   for (let i = 0; i < words.length; i += 8) {

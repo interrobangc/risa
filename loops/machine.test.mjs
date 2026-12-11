@@ -388,7 +388,7 @@ describe("the bash side", () => {
       ["plan", "nope"],
       ["slice", "nope", "1"],
     ]) {
-      const r = spawnSync(process.execPath, [join(HERE, "cli.ts"), cmd, ...args], {
+      const r = spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), cmd, ...args], {
         cwd: HERE,
         encoding: "utf8",
         env,
@@ -396,7 +396,7 @@ describe("the bash side", () => {
       expect(r.status, cmd).toBe(3);
       expect(r.stderr, cmd).toMatch(new RegExp(`^${cmd}: the work switch is off .*RISA_WORK_SELF=1`, "m"));
     }
-    const doc = spawnSync(process.execPath, [join(HERE, "cli.ts"), "doc", "--help"], {
+    const doc = spawnSync(process.execPath, [join(HERE, "commands/cli.ts"), "doc", "--help"], {
       cwd: HERE,
       encoding: "utf8",
       env,

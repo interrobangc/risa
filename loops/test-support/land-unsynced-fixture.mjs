@@ -99,7 +99,7 @@ export const leftover = () => {
 };
 
 export const syncIt = (/** @type {string[]} */ ...args) =>
-  spawnSync(process.execPath, [join(wt(), "loops/cli.ts"), "sync", ...args], {
+  spawnSync(process.execPath, [join(wt(), "loops/commands/cli.ts"), "sync", ...args], {
     cwd: wt(),
     encoding: "utf8",
     env: { ...process.env, ...env() },

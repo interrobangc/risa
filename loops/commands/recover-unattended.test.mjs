@@ -2,7 +2,7 @@
 // and its kept intent, the agent in a background tab, the reports it files, the
 // migrate marker, and down --stay. The throwaway repo and fakes are
 // test-support/recover-fixture.mjs's.
-// Tests ./recover.sh through the front door (cli.ts)
+// Tests ./recover.sh through the front door (./cli.ts)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -140,7 +140,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
 
   it("--unattended needs no terminal: the agent opens in a background tab after the dispatcher holds its lock", () => {
     crashed();
-    const r = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "recover", "--unattended"], {
+    const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "recover", "--unattended"], {
       cwd: main,
       encoding: "utf8",
       env,
@@ -261,11 +261,15 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     put("listen", "");
     endDispatchers();
     rmSync(lock(), { force: true });
-    const d = spawnSync(process.execPath, [join(main, "loops/cli.ts"), "down", "--stay", "profiling"], {
-      cwd: main,
-      encoding: "utf8",
-      env,
-    });
+    const d = spawnSync(
+      process.execPath,
+      [join(main, "loops/commands/cli.ts"), "down", "--stay", "profiling"],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      },
+    );
     expect(d.status).toBe(0);
     expect(d.stdout).toMatch(/Down, and staying down/);
     expect(JSON.parse(readFileSync(stay, "utf8"))).toEqual({ at: expect.any(String), why: "profiling" });

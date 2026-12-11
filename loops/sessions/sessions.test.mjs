@@ -433,7 +433,7 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
-      "cli.ts",
+      "commands/cli.ts",
       "sessions/sessions.mjs",
       "message-pickup.mjs",
       "sessions/session-names.mjs",
@@ -472,7 +472,7 @@ beforeAll(() => {
     RISA_END_WAIT: "",
     STUB_STATE: state,
     SESSIONS_MJS: scripts("sessions/sessions.mjs"),
-    FRONT: scripts("cli.ts"),
+    FRONT: scripts("commands/cli.ts"),
     NODE: process.execPath,
   };
 }, scaledWait(60_000));
@@ -809,7 +809,7 @@ describe("pnpm prd end", () => {
     mkdirSync(box, { recursive: true });
     const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
     await until(() => existsSync(join(state, "ready")));
-    const r = run("cli.ts", ["end", "prd-t"]);
+    const r = run("commands/cli.ts", ["end", "prd-t"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`Ending prd-t \\(pid ${stubPid()}, from its record\\)`));
     expect(r.stderr).not.toMatch(/warning/);
@@ -818,7 +818,7 @@ describe("pnpm prd end", () => {
     expect(code).toBe(143);
     expect(record("prd-t")).toMatchObject({ exit: 143 });
     // Again: it has ended.
-    expect(run("cli.ts", ["end", "prd-t"]).stdout).toMatch(/prd-t isn't running/);
+    expect(run("commands/cli.ts", ["end", "prd-t"]).stdout).toMatch(/prd-t isn't running/);
   });
 
   // RISA-2804: a missing pickup module skipped the drop silently; a failed drop warns and
@@ -834,7 +834,7 @@ describe("pnpm prd end", () => {
         join(sessions, "prd-gone.json"),
         JSON.stringify({ kind: "prd", pid: 1, ended: "2026-01-01T00:00:00Z", exit: 0 }),
       );
-      const r = run("cli.ts", ["end", "prd-gone"]);
+      const r = run("commands/cli.ts", ["end", "prd-gone"]);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toMatch(/prd-gone isn't running/);
       expect(r.stderr).toMatch(/warning: couldn't remove prd-gone's empty mailbox folder: .*Error/);
@@ -870,7 +870,7 @@ describe("pnpm prd end", () => {
   it("kills a session that ignores TERM after the wait", async () => {
     const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "stubborn" });
     await until(() => existsSync(join(state, "ready")));
-    const r = run("cli.ts", ["end", "prd-t"], { RISA_END_WAIT: "1" });
+    const r = run("commands/cli.ts", ["end", "prd-t"], { RISA_END_WAIT: "1" });
     expect(r.stdout).toMatch(/ignored TERM for 1s: killed it/);
     expect((await s.done).code).toBe(137);
   });
@@ -884,7 +884,7 @@ describe("pnpm prd end", () => {
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
       for (const pid of [sleeper.pid, strayPid]) {
         writeRecord(sessions, "prd-s", { pid, started, kind: "prd", topic: "s", dir: main });
-        const r = run("cli.ts", ["end", "prd-s"]);
+        const r = run("commands/cli.ts", ["end", "prd-s"]);
         expect(r.status).toBe(1);
         expect(r.stderr).toMatch(new RegExp(`end: pid ${pid} in prd-s's record isn't its claude`));
         expect(r.stdout).not.toMatch(/Ending/);
@@ -905,7 +905,7 @@ describe("pnpm prd end", () => {
       // The record went back to an older session's pid, still a running process.
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
       writeRecord(sessions, "prd-t", { pid: sleeper.pid, started });
-      const r = run("cli.ts", ["end", "prd-t"]);
+      const r = run("commands/cli.ts", ["end", "prd-t"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toMatch(
         new RegExp(
@@ -921,10 +921,10 @@ describe("pnpm prd end", () => {
   });
 
   it("refuses with neither a record nor a claude above it, and an unknown name", () => {
-    const r = run("cli.ts", ["end"]);
+    const r = run("commands/cli.ts", ["end"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/no session to end/);
-    const named = run("cli.ts", ["end", "prd-nope"]);
+    const named = run("commands/cli.ts", ["end", "prd-nope"]);
     expect(named.status).toBe(1);
     expect(named.stderr).toMatch(/no session record prd-nope/);
   });
@@ -932,18 +932,20 @@ describe("pnpm prd end", () => {
 
 describe("sessions start through the wrapper", () => {
   it("pnpm prd start prints a command through session.sh", () => {
-    const r = run("cli.ts", ["start", "w"]);
+    const r = run("commands/cli.ts", ["start", "w"]);
     expect(r.stdout).toContain(
       `cd ${join(loops, "w")} && ${scripts("sessions/session.sh")} prd-w -- --model opus --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
     );
   });
 
   it("pnpm prd plan --open records a planner; without --open it prints the wrapped command", () => {
-    const printed = run("cli.ts", ["plan", "v"]);
+    const printed = run("commands/cli.ts", ["plan", "v"]);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "plan-v")} && ${scripts("sessions/session.sh")} plan-v -- --model opus --remote-control plan-v`,
     );
-    expect(run("cli.ts", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
+    expect(
+      run("commands/cli.ts", ["plan", "v", "--open", "--model", "opus"], { RISA_OPEN_HERE: "1" }).status,
+    ).toBe(0);
     expect(record("plan-v")).toMatchObject({ pid: stubPid(), kind: "plan", topic: "v", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args.slice(0, 8)).toEqual([
@@ -964,11 +966,13 @@ describe("sessions start through the wrapper", () => {
       "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `v` | design-fable, design | — | — | — |\n",
     );
     try {
-      expect(run("cli.ts", ["plan", "v"]).stdout).toContain("-- --model fable --remote-control plan-v");
-      expect(run("cli.ts", ["plan", "v", "--model", "sonnet"]).stdout).toContain(
+      expect(run("commands/cli.ts", ["plan", "v"]).stdout).toContain(
+        "-- --model fable --remote-control plan-v",
+      );
+      expect(run("commands/cli.ts", ["plan", "v", "--model", "sonnet"]).stdout).toContain(
         "-- --model sonnet --remote-control plan-v",
       );
-      expect(run("cli.ts", ["plan", "v", "--open"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
+      expect(run("commands/cli.ts", ["plan", "v", "--open"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       expect(args.slice(0, 6)).toEqual([
         "--settings",
@@ -984,7 +988,7 @@ describe("sessions start through the wrapper", () => {
   });
 
   it("pnpm prd plan with no topic is a recorded backlog session in the main checkout", () => {
-    expect(run("cli.ts", ["plan", "--model", "sonnet"]).status).toBe(0);
+    expect(run("commands/cli.ts", ["plan", "--model", "sonnet"]).status).toBe(0);
     expect(record("backlog")).toMatchObject({ pid: stubPid(), kind: "backlog", model: "sonnet", exit: 0 });
     const args = readFileSync(join(state, "args"), "utf8").split("\n");
     expect(args[0]).toEqual(BACKLOG_ALLOWED);
@@ -998,7 +1002,7 @@ describe("sessions start through the wrapper", () => {
   it("each start of the main backlog session is a new captain, its tab titled the same", () => {
     let last = null;
     for (let i = 0; i < 6; i++) {
-      const r = run("cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
+      const r = run("commands/cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
       expect(r.status).toBe(0);
       const captain = record("backlog").remote;
       expect(ADMIRALS).toContain(captain);
@@ -1031,12 +1035,12 @@ describe("sessions start through the wrapper", () => {
     const machine = join(root, "machine-accept.json");
     writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
     const mode = { RISA_MACHINE_CONFIG: machine };
-    const printed = run("cli.ts", ["hotfix", "trim"], mode);
+    const printed = run("commands/cli.ts", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
     // No machine config: auto, the default.
-    expect(run("cli.ts", ["hotfix", "trim"]).stdout).toContain(
+    expect(run("commands/cli.ts", ["hotfix", "trim"]).stdout).toContain(
       "-- --model opus --permission-mode auto --remote-control hotfix-trim",
     );
     // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
@@ -1047,7 +1051,7 @@ describe("sessions start through the wrapper", () => {
     );
     chmodSync(opener, 0o755);
     try {
-      expect(run("cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], mode).status).toBe(0);
+      expect(run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], mode).status).toBe(0);
     } finally {
       rmSync(opener);
     }
@@ -1059,8 +1063,10 @@ describe("sessions start through the wrapper", () => {
     expect(opened.slice(2, 5)).toEqual(["--title", "hotfix-trim", "--background"]);
     // No tty here: RISA_OPEN_HERE keeps the in-place session a terminal would get (RISA-1418).
     expect(
-      run("cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], { ...mode, RISA_OPEN_HERE: "1" })
-        .status,
+      run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], {
+        ...mode,
+        RISA_OPEN_HERE: "1",
+      }).status,
     ).toBe(0);
     expect(record("hotfix-trim")).toMatchObject({
       pid: stubPid(),
@@ -1094,7 +1100,7 @@ describe("sessions start through the wrapper", () => {
       });
     git(main, "worktree", "add", "-q", "-b", "hotfix/menu", join(loops, "hotfix-menu"), "dev");
     try {
-      const r = sh("cli.ts", ["hotfix", "menu", "--by", "coordinator"]);
+      const r = sh("commands/cli.ts", ["hotfix", "menu", "--by", "coordinator"]);
       expect(r.status, r.stderr).toBe(0);
       // An agent's hotfix with no --item files its urgent item, recorded (RISA-2156).
       const { item, ...rest } = record("hotfix-menu");
@@ -1104,17 +1110,17 @@ describe("sessions start through the wrapper", () => {
       expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
       expect(text).not.toContain("PR or local?");
       // A rerun with no --by keeps the starter; --by sets it again.
-      expect(sh("cli.ts", ["hotfix", "menu"]).status).toBe(0);
+      expect(sh("commands/cli.ts", ["hotfix", "menu"]).status).toBe(0);
       expect(record("hotfix-menu")).toMatchObject({ by: "coordinator", item });
-      expect(sh("cli.ts", ["hotfix", "menu", "--by=user"]).status).toBe(0);
+      expect(sh("commands/cli.ts", ["hotfix", "menu", "--by=user"]).status).toBe(0);
       expect(record("hotfix-menu").by).toBe("user");
       expect(sh("prompt.sh", ["hotfix", "menu"]).stdout).toContain("PR or local?");
       // No --by and no record: no terminal here, so an agent started it.
       rmSync(join(sessions, "hotfix-menu.json"));
-      expect(sh("cli.ts", ["hotfix", "menu"]).status).toBe(0);
+      expect(sh("commands/cli.ts", ["hotfix", "menu"]).status).toBe(0);
       expect(record("hotfix-menu").by).toBe("agent");
       // An unknown starter is refused.
-      const bad = sh("cli.ts", ["hotfix", "menu", "--by", "someone"]);
+      const bad = sh("commands/cli.ts", ["hotfix", "menu", "--by", "someone"]);
       expect(bad.status).not.toBe(0);
       expect(bad.stderr).toContain("--by user, coordinator, tender, orchestrator or agent");
     } finally {
@@ -1129,7 +1135,7 @@ describe("sessions start through the wrapper", () => {
     chmodSync(fake, 0o755);
     mkdirSync(state, { recursive: true });
     try {
-      const r = run("cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
+      const r = run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
       expect(r.status).toBe(0);
       const args = readFileSync(join(state, "open-args"), "utf8").split("\n");
       expect(args.slice(0, 1)).toEqual(["--command"]);
@@ -1151,7 +1157,7 @@ describe("the inbox session", () => {
   const home = () => join(root, "home");
   const inboxDir = () => join(home(), ".risa/inbox");
   const inbox = (args = [], extra = {}) =>
-    run("cli.ts", ["inbox", ...args], { RISA_INBOX_DIR: inboxDir(), ...extra });
+    run("commands/cli.ts", ["inbox", ...args], { RISA_INBOX_DIR: inboxDir(), ...extra });
   beforeEach(() => rmSync(home(), { recursive: true, force: true }));
 
   it("starts in its own directory outside the repository, creating it, on Sonnet at low effort", () => {
@@ -1248,6 +1254,8 @@ describe("the inbox session", () => {
   });
 
   it("risa inbox --help lists it", () => {
-    expect(run("cli.ts", ["inbox", "--help"]).stdout).toMatch(/^ {4}inbox \[--model <m>\] +the inbox agent/m);
+    expect(run("commands/cli.ts", ["inbox", "--help"]).stdout).toMatch(
+      /^ {4}inbox \[--model <m>\] +the inbox agent/m,
+    );
   });
 });

@@ -64,7 +64,7 @@ beforeAll(() => {
 afterAll(() => removeTemp(tmp));
 
 const risa = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra, hold = false) =>
-  runGroup(process.execPath, [join(main, "loops/cli.ts"), ...args], {
+  runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), ...args], {
     cwd: main,
     env: { ...env, ...extra },
     encoding: "utf8",

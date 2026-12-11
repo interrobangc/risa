@@ -1,6 +1,6 @@
 // Lone urgent routing (urgent-hotfix.mjs, RISA-1659): loneUrgent on fixture facts; the pick's
 // hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
-// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (cli.ts) stubbed to send a hotfix
+// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (commands/cli.ts) stubbed to send a hotfix
 // to the stubbed opener, so no tab opens.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -172,7 +172,7 @@ describe("the pick", () => {
 });
 
 describe("through a tick", () => {
-  // The front door's hotfix (scripts("cli.ts"), as dispatch-fixture.mjs's pickup stub):
+  // The front door's hotfix (scripts("commands/cli.ts"), as dispatch-fixture.mjs's pickup stub):
   // recorded, then sent to the stubbed opener (STUB_OPEN_FAIL fails it).
   const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
 const { spawnSync } = process.getBuiltinModule("node:child_process");
@@ -180,7 +180,7 @@ const { dirname, join } = process.getBuiltinModule("node:path");
 const args = process.argv.slice(2);
 appendFileSync(process.env.STUB_STATE + "/prd.calls", args.join(" ") + "\\n");
 if (args[0] !== "hotfix") process.exit(0);
-const open = join(dirname(process.argv[1]), "sessions/open-session.sh");
+const open = join(dirname(process.argv[1]), "../sessions/open-session.sh");
 const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1], "--background"], { stdio: "inherit" });
 if (r.status !== 0) {
   console.error("hotfix: hotfix-" + args[1] + "'s session didn't open");
@@ -196,7 +196,7 @@ if (r.status !== 0) {
   const urgent = () => setRows([urgentRow()]);
 
   beforeAll(() => {
-    writeFileSync(scripts("cli.ts"), CLI_TS);
+    writeFileSync(scripts("commands/cli.ts"), CLI_TS);
     items = join(root, "items.json");
   });
 

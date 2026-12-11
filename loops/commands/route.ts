@@ -7,7 +7,7 @@
 // It also decides "is this line asking for help" (helpAsked), for this lookup and the
 // front door's help gate alike: a directly-run (front) command whose help comes from the
 // help text, asked for help, gets its record as a pass entry, so bin/risa sends the line
-// to the front door (prd.sh --route, then cli.ts), whose gate prints the help.
+// to the front door (prd.sh --route, then ./cli.ts), whose gate prints the help.
 //
 // Run as a command:
 //   node loops/commands/route.ts <word> [<argument>…]

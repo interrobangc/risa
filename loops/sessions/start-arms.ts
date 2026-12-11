@@ -212,7 +212,7 @@ const inbox: Command = (_word, args, h, start) => {
       if (env.RISA_SESSIONS_DIR) hop.RISA_SESSIONS_DIR = `${home}/.loops/.sessions`;
       process.chdir(home);
       // The front door's own Node, as prd.sh's start of it found one new enough.
-      return start(process.execPath, ["node", join(LOOPS_DIR, "cli.ts"), "inbox", ...args], hop);
+      return start(process.execPath, ["node", join(LOOPS_DIR, "commands/cli.ts"), "inbox", ...args], hop);
     }
   }
   delete env.RISA_INBOX_FROM;

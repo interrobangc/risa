@@ -204,7 +204,7 @@ describe("toolingStep with --ran (RISA-1369)", () => {
 
 // RISA-1515: after a Check field that is a command, the tooling step runs only the
 // tests the slice's diff reaches (diffTests), not the whole tooling suite. A handful of
-// test files, some starting commands by the front door (loops/cli.ts).
+// test files, some starting commands by the front door (loops/commands/cli.ts).
 const READER = `
     db reader [--rotate]      the read-only role
                               its URL, never the terminal`;
@@ -212,15 +212,15 @@ const READER = `
 const TESTS = [
   {
     file: "loops/prd-help.test.mjs",
-    text: `spawnSync(process.execPath, [FRONT, "help"]);\nconst FRONT = new URL("./cli.ts", import.meta.url).pathname;`,
+    text: `spawnSync(process.execPath, [FRONT, "help"]);\nconst FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;`,
   },
   {
     file: "loops/stack.test.mjs",
-    text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack", "up"]);`,
+    text: `spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "stack", "up"]);`,
   },
   {
     file: "loops/queue.test.mjs",
-    text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "queue", "t"]);`,
+    text: `spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "queue", "t"]);`,
   },
   { file: "loops/db-reader.test.mjs", text: `run(["db", "reader", "--dry-run"]);` },
   {
@@ -274,7 +274,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
-  it("selects every test starting a command by the front door for the route table or its lookup, a fixture spawning loops/cli.ts among them", () => {
+  it("selects every test starting a command by the front door for the route table or its lookup, a fixture spawning loops/commands/cli.ts among them", () => {
     const runs = ["loops/prd-help.test.mjs", "loops/queue.test.mjs", "loops/stack.test.mjs"];
     for (const f of ["loops/commands/routes.ts", "loops/commands/route.ts"]) {
       expect(diffTests([f], TESTS, { guards: GUARDS })).toEqual({ mode: "narrow", tests: runs });
@@ -457,7 +457,7 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
   });
 
   // ddd-command-router-1-2: the help text moves into a module (loops/commands/usage.ts), the
-  // setup into a front door (loops/cli.ts), and prd.sh loses its heredoc.
+  // setup into a front door (loops/commands/cli.ts), and prd.sh loses its heredoc.
   const USAGE = (extra = "", code = "") =>
     [
       "// usage.ts: the help text",
@@ -514,18 +514,18 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
-  it("selects every test starting a command for the help-text module changed outside its text, or loops/cli.ts", () => {
+  it("selects every test starting a command for the help-text module changed outside its text, or loops/commands/cli.ts", () => {
     const code = USAGE("", "\n  // one line a command");
     expect(usageChange(USAGE(), code, hunksOf(USAGE(), code))).toBeNull();
     expect(repoDiff({ "loops/commands/usage.ts": USAGE() }, { "loops/commands/usage.ts": code })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
-    expect(repoDiff({}, { "loops/cli.ts": "export {};\n" })).toEqual({
+    expect(repoDiff({}, { "loops/commands/cli.ts": "export {};\n" })).toEqual({
       mode: "narrow",
       tests: GUARDED,
     });
-    expect(scriptTests(["loops/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
+    expect(scriptTests(["loops/commands/cli.ts"], TESTS, GUARDS).tests).toEqual(RUNS);
     expect(scriptTests(["loops/commands/usage.ts"], TESTS, GUARDS, [], null).tests).toEqual(RUNS);
   });
 
@@ -584,7 +584,7 @@ describe("capScriptTests: a slice quick check's script tests under its cap (RISA
   const OTHER = [
     {
       file: "loops/stack.test.mjs",
-      text: `spawnSync(process.execPath, [join(main, "loops/cli.ts"), "stack"]);`,
+      text: `spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "stack"]);`,
     },
     { file: "loops/drain.test.mjs", text: `import { drain } from "./drain.mjs";` },
   ];

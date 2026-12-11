@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # risa: the tool's one command. It runs only what must run before Node starts, then
 # what loops/commands/launch.ts decides: the pinned release's command, a front command's
-# file from the route table (loops/commands/routes.ts), the front door (loops/cli.ts) or the
+# file from the route table (loops/commands/routes.ts), the front door (loops/commands/cli.ts) or the
 # orchestration command (loops/prd.sh). The repo it acts on is the one the current
 # directory is in, as the machine config lists it.
 set -euo pipefail

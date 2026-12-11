@@ -729,7 +729,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     const fixtures = "loops/test-support/test-backlog-files.test.mjs";
     const tracked = [isMain, fixtures];
     expect(guardTests(["loops/dispatch/tick.ts"], tracked)).toEqual([isMain, fixtures].sort());
-    expect(guardTests(["loops/cli.ts"], tracked)).toEqual([isMain, fixtures].sort());
+    expect(guardTests(["loops/commands/cli.ts"], tracked)).toEqual([isMain, fixtures].sort());
     expect(guardTests(["loops/x.mjs"], tracked)).toEqual([isMain, fixtures].sort());
     expect(guardTests(["loops/dispatch/x.test.mjs"], tracked)).not.toContain(isMain);
     expect(guardTests(["loops/a/b/c.ts"], tracked)).not.toContain(isMain);
@@ -852,8 +852,8 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       {
         file: "loops/serve-cwd.test.mjs",
         text:
-          'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n' +
-          'spawnSync(process.execPath, [join(main, "loops/cli.ts"), "serve"]);\n',
+          'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/commands/cli.ts")} "$@"`);\n' +
+          'spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "serve"]);\n',
       },
       { file: "loops/pin.test.mjs", text: 'writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\\n");\n' },
       { file: "loops/home.test.mjs", text: 'mkdirSync(join(home, "risa"));\n' },
@@ -893,16 +893,16 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
   const FRONT = [
     {
       file: "loops/status-front.test.mjs",
-      text: 'spawnSync(process.execPath, [join(LOOPS, "cli.ts"), "status"]);\n',
+      text: 'spawnSync(process.execPath, [join(LOOPS, "commands/cli.ts"), "status"]);\n',
     },
     {
       file: "loops/land-front.test.mjs",
-      text: 'spawnSync(process.execPath, [join(LOOPS, "cli.ts"), "land", "t"]);\n',
+      text: 'spawnSync(process.execPath, [join(LOOPS, "commands/cli.ts"), "land", "t"]);\n',
     },
     { file: "loops/status-bin.test.mjs", text: 'spawnSync(join(ROOT, "bin", "risa"), ["status"]);\n' },
     {
       file: "loops/serve-stub.test.mjs",
-      text: 'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/cli.ts")} "$@"`);\n',
+      text: 'writeFileSync(join(bin, "risa"), `exec node ${join(main, "loops/commands/cli.ts")} "$@"`);\n',
     },
     { file: "loops/route-table.test.mjs", text: 'import { routes } from "./commands/routes.ts";\n' },
   ];

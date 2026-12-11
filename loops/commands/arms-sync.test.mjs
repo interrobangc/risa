@@ -1,5 +1,5 @@
 // What sync does (ddd-command-router-1-3-2 slice 2, RISA-2096). Each case runs once through each
-// door, bin/risa and `node loops/cli.ts`, each in its own temp project built the same way (a git
+// door, bin/risa and `node loops/commands/cli.ts`, each in its own temp project built the same way (a git
 // repo with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch, and the trunk and branch histories the case's outcome needs, every commit on its own
 // fixed date); the two must give the same. Nothing sync runs is a stub: the bash library and the
@@ -9,7 +9,7 @@
 // did, as data: the exit code, where the worktree's branch went (its tip before, the trunk's tip,
 // or a new commit, its parents and subject), the worktree's status and the files it wrote (the
 // plan in the worktree and in the store, the changelog). No output is compared as text.
-// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ../cli.ts.
+// Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
 import {
   chmodSync,
   copyFileSync,
@@ -73,7 +73,7 @@ exec ${JSON.stringify(NODE)} "$@"
 function installTool(/** @type {string} */ dir) {
   copyLoops(dir, {
     roots: [
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/machine.mjs",
       "loops/config.mjs",
@@ -556,11 +556,11 @@ function cwdOf(/** @type {Project} */ f, /** @type {string | undefined} */ at) {
   return join(f.root, "outside");
 }
 
-/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/cli.ts): code, stdout, stderr. */
+/** Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/commands/cli.ts): code, stdout, stderr. */
 function runDoor(/** @type {Project} */ f, /** @type {Case} */ c, /** @type {string} */ door) {
   const tool = c.tool ? c.tool(f) : f.repo;
   const env = { ...baseEnv(f), ...(c.env ? c.env(f) : {}) };
-  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/cli.ts")];
+  const start = door === "risa" ? [join(tool, "bin/risa")] : [NODE, join(tool, "loops/commands/cli.ts")];
   return new Promise((resolve, reject) => {
     const child = spawnGroup(start[0], [...start.slice(1), ...c.args], {
       cwd: cwdOf(f, c.at),

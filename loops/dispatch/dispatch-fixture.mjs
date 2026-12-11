@@ -1,7 +1,7 @@
 // The throwaway repo the dispatcher's tests share (dispatch*.test.mjs): the
 // dispatcher and its modules copied in, and stubs for the rest: the worktree
 // command (commands/new.sh), the opener (sessions/open-session.sh), commands/rm.sh, tidy (commands/tidy-cli.mjs),
-// the pickup (cli.ts) and the backlog command (backlog.mjs, its registry rows a
+// the pickup (commands/cli.ts) and the backlog command (backlog.mjs, its registry rows a
 // JSON file), a stub claude (RISA_CLAUDE_BIN), osascript, a load file and a
 // clock file; `env` is the environment a tick runs in. A test file calls
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
@@ -106,9 +106,9 @@ else if (a === "unblock") {
 } else process.exit(2);
 `;
 
-// The pickup: the front door's `dev-sync <why>` (loops/cli.ts, which the dispatcher starts as
-// `node loops/cli.ts …`), recorded to prd.calls; STUB_PICKUP says how it ends. A dispatcher call
-// moved from prd.sh to the front door stubs here, the same way: scripts("cli.ts"), a Node file
+// The pickup: the front door's `dev-sync <why>` (loops/commands/cli.ts, which the dispatcher starts as
+// `node loops/commands/cli.ts …`), recorded to prd.calls; STUB_PICKUP says how it ends. A dispatcher call
+// moved from prd.sh to the front door stubs here, the same way: scripts("commands/cli.ts"), a Node file
 // (copyLoops wrote the real one first), its imports through process.getBuiltinModule.
 const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
 appendFileSync(process.env.STUB_STATE + "/prd.calls", process.argv.slice(2).join(" ") + "\\n");
@@ -255,7 +255,7 @@ export function useDispatchRepo() {
     writeFileSync(scripts("sessions/session.sh"), "#!/usr/bin/env bash\nexit 1\n");
     writeFileSync(scripts("commands/rm.sh"), RM_SH);
     writeFileSync(scripts("commands/tidy-cli.mjs"), TIDY);
-    writeFileSync(scripts("cli.ts"), CLI_TS);
+    writeFileSync(scripts("commands/cli.ts"), CLI_TS);
     writeFileSync(join(main, "backlog/backlog.mjs"), BACKLOG);
     copyBacklog(main, { cli: false });
     writeFileSync(join(main, ".gitignore"), ".loops/\n");

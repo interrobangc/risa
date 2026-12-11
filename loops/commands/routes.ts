@@ -5,7 +5,7 @@
 //   front  bin/risa starts the file directly, before prd.sh and its setup
 //   pass   prd.sh starts the file after its setup: runner, variable defaults (a folder
 //          under the project's .loops, set only when unset), words put first, --main
-//   ts     the front door (cli.ts) calls its function, in its own process: the file is the
+//   ts     the front door (./cli.ts) calls its function, in its own process: the file is the
 //          TypeScript module that holds it, and loops/commands/commands.ts maps the name to it
 // Written from bin/risa's chain and prd.sh's case as they stand; route.ts reads it, and
 // loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions

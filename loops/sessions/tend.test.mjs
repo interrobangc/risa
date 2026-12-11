@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const MIN = 60_000;
 
 describe("tend through the front door", () => {
-  const FRONT = new URL("../cli.ts", import.meta.url).pathname;
+  const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
   const root = tempDir("tend-test-");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];

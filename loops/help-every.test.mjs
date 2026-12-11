@@ -64,7 +64,7 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
       ...files.filter((f) => /\.(mjs|ts)$/.test(f)),
       "loops/landing/install.mjs",
       "loops/landing/pin.mjs",
-      "loops/cli.ts",
+      "loops/commands/cli.ts",
       "loops/commands/launch.ts",
     ],
     extra: [

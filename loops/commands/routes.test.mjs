@@ -267,7 +267,10 @@ describe("help, the first ts command", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
+      extra: ["shared/lib.sh"],
+    });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const sourced = join(root, "sourced");
@@ -278,7 +281,7 @@ describe("help, the first ts command", () => {
     return { repo, home, sourced };
   }
 
-  it("lists every route through bin/risa and loops/cli.ts by path, exit 0, sourcing no shell library", () => {
+  it("lists every route through bin/risa and loops/commands/cli.ts by path, exit 0, sourcing no shell library", () => {
     const f = fixture();
     const env = {
       ...Object.fromEntries(
@@ -296,7 +299,7 @@ describe("help, the first ts command", () => {
     const names = routes.map((r) => r.name);
     for (const [via, start] of [
       ["bin/risa", [join(f.repo, "bin/risa")]],
-      ["cli.ts", [process.execPath, join(f.repo, "loops/cli.ts")]],
+      ["cli.ts", [process.execPath, join(f.repo, "loops/commands/cli.ts")]],
     ])
       for (const args of [[], ["help"], ["-h"], ["--help"]]) {
         const r = runGroup(start[0], [...start.slice(1), ...args], {
@@ -329,7 +332,10 @@ describe("bin/risa's start (RISA-2585)", () => {
     const repo = join(root, "repo");
     mkdirSync(join(repo, "bin"), { recursive: true });
     expect(runGroup("git", ["init", "-q", "-b", trunk, repo], { limit: 60 }).status).toBe(0);
-    copyLoops(repo, { roots: ["loops/cli.ts", "loops/commands/launch.ts"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"],
+      extra: ["shared/lib.sh"],
+    });
     copyFileSync(join(ROOT, "bin/risa"), join(repo, "bin/risa"));
     copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
     const stub = (/** @type {string} */ rel) =>
