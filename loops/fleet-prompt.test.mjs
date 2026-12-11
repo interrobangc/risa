@@ -186,7 +186,7 @@ const expectRule = (/** @type {string} */ out) => {
     "`--source fable --hard <id>`",
     "--skeptic <id>` as any question",
     "take `--waits` and are always the user's",
-    `goes to that project's backlog session by \`${cmd} message\``,
+    `goes to that project's backlog session by \`${cmd} message <project> --to backlog\``,
     "as the peers line says (each project keeps its own standing on its home machine; a message waits while one reopens)",
   ])
     expect(out).toContain(c);
