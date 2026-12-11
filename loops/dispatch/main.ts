@@ -335,7 +335,7 @@ import { endHook, loadHome, nowOf, refreshHome, run, setOnEnd } from "./run.ts";
 import { worktreesOf } from "./facts.ts";
 import { realWatcher, stopWatcher } from "./watcher.ts";
 import { tick } from "./tick.ts";
-import { keepIntent, signalIntent } from "./watchdog.ts";
+import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 
 // ---- the command line ------------------------------------------------------------
 
@@ -739,13 +739,17 @@ async function main() {
     const req = readState(p.state).stopRequest;
     const by = req?.pid === process.pid ? req!.by : "";
     // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
-    // tick recovers it (RISA-3416); a deliberate stop keeps none.
+    // tick recovers it (RISA-3416); a deliberate stop keeps none and drops one an earlier
+    // stray signal left, so the watchdog doesn't reopen what was stopped on purpose.
     const intent = o.once ? null : signalIntent(sig, by, nowOf());
-    if (intent)
+    if (!o.once)
       try {
-        keepIntent(p.main, intent);
+        if (intent) keepIntent(p.main, intent);
+        else dropIntent(p.main);
       } catch (e) {
-        console.error(`${toolCmd.prd}: couldn't keep the dispatcher's intent to reopen: ${firstLine(e)}`);
+        console.error(
+          `${toolCmd.prd}: couldn't ${intent ? "keep" : "drop"} the dispatcher's intent to reopen: ${firstLine(e)}`,
+        );
       }
     markEnd(by ? `${sig} by ${by}` : sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}` });
     process.exit(0);

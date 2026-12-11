@@ -59,7 +59,7 @@
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
 import { toolCmd } from "../config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
@@ -217,6 +217,14 @@ export function signalIntent(sig: string, by: string, now: number) {
 /** Keep the dispatcher's intent to reopen (recover's own file), atomically. */
 export function keepIntent(main: string, intent: { at: string; why: string }, env = process.env) {
   writeState(pathsOf(main, env).intent, intent);
+}
+
+/**
+ * Drop a kept intent to reopen: a deliberate stop outranks an earlier stray signal's intent,
+ * so a dispatcher started by hand after one and then stopped on purpose stays stopped.
+ */
+export function dropIntent(main: string, env = process.env) {
+  rmSync(pathsOf(main, env).intent, { force: true });
 }
 
 /** The state after a tick. CODE is recover's exit (null when it didn't run). Pure. */
