@@ -733,25 +733,28 @@ describe("message --console to a session (console-direct)", () => {
     expect(existsSync(join(s.main, ".loops", ".messages-to"))).toBe(false);
   });
 
-  it("refuses a name with no record here when there is no inbox store", () => {
+  it("queues a name with no record here for the hub when there is no inbox store", () => {
     const s = studio();
     const lone = join(s.dir, "lone");
     mkdirSync(lone, { recursive: true });
     const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     writeFileSync(join(lone, "risa.json"), JSON.stringify({ ...fixture, name: "lone" }));
     writeFileSync(join(s.dir, "machine-lone.json"), JSON.stringify({ repos: [{ path: lone }] }));
+    const env = {
+      ...s.env,
+      RISA_CONFIG: join(lone, "risa.json"),
+      RISA_MACHINE_CONFIG: join(s.dir, "machine-lone.json"),
+      RISA_INBOX_STORE: join(s.dir, "lone-clones"),
+    };
     const r = spawnSync(process.execPath, [CLI, "message", "--console", "--main", lone], {
       input: signed("prd-zeta"),
       encoding: "utf8",
-      env: {
-        ...s.env,
-        RISA_CONFIG: join(lone, "risa.json"),
-        RISA_MACHINE_CONFIG: join(s.dir, "machine-lone.json"),
-        RISA_INBOX_STORE: join(s.dir, "lone-clones"),
-      },
+      env,
     });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("no inbox store");
+    expect(r.status).toBe(0);
+    expect(entries({ dir: outboxDir(env) }).filter((e) => e.to === "lone")).toMatchObject([
+      { session: "prd-zeta", via: "console", sig: expect.any(String) },
+    ]);
   });
 
   describe("a send's own git calls (RISA-2598)", () => {
