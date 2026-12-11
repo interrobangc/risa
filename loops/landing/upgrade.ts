@@ -25,6 +25,7 @@
 // back itself (dispatch/base.ts followsLink); tenders and coordinators started on the new
 // release stay on it until they next cycle. Then `risa report "risa upgrade v<x> failed at
 // <step>" --evidence <its output>`. A failed peer message is reported, never rolled back.
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, configIn, isVersion, loadConfig } from "../config.mjs";
@@ -34,7 +35,6 @@ import { hookEnv } from "./install-hooks.ts";
 import { BUSY_EXIT, reinstallAutostart } from "./install.mjs";
 import { binLink, linkedVersion, relinkTo, releasesDir } from "./link-check.mjs";
 import { installBusy } from "./machine-busy.mjs";
-import { spawnRun } from "./pin-write.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -275,10 +275,73 @@ export async function upgrade({
   return 0;
 }
 
-/** pin-write's runner, its result as a step's. */
-const stepRun: UpgradeRun = (cmd, args, opts) => {
-  const r = spawnRun(cmd, args, opts);
-  return { ok: r.status === 0, code: r.status, out: `${r.stdout}${r.stderr}` };
+/**
+ * The step's result from what its child did: TEXT (stdout and stderr as they came), its exit
+ * CODE, the SIGNAL that killed it, the ERROR its spawn failed with. A spawn error or a signal
+ * goes into `out` after the text, never in place of it. Pure.
+ */
+export function stepResult({
+  text,
+  code,
+  signal,
+  error,
+}: {
+  text: string;
+  code: number | null;
+  signal: string | null;
+  error: string | null;
+}): StepRun {
+  const why = [error && `spawn failed: ${error}`, signal && `killed by ${signal}`].filter(Boolean);
+  const out = why.length ? [text.trimEnd(), ...why].filter(Boolean).join("\n") : text;
+  return { ok: !error && !signal && code === 0, code, out };
+}
+
+// The runner's middle process: spawns the command, streams its stdout and stderr to its own
+// (the terminal's) as they come while keeping the text, and writes what happened to fd 3.
+const STREAM = `
+const { spawn } = require("node:child_process");
+const { writeSync } = require("node:fs");
+const [cmd, ...args] = JSON.parse(process.argv[1]);
+let text = "";
+let sent = false;
+const done = (r) => {
+  if (sent) return;
+  sent = true;
+  writeSync(3, JSON.stringify({ text, ...r }));
+};
+const child = spawn(cmd, args, { stdio: ["inherit", "pipe", "pipe"] });
+for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+  from.setEncoding("utf8");
+  from.on("data", (s) => { text += s; to.write(s); });
+}
+child.on("error", (e) => done({ code: null, signal: null, error: e.message }));
+child.on("close", (code, signal) => done({ code, signal, error: null }));
+`;
+
+/**
+ * Upgrade's runner (RISA-3367): the command's output streams to the terminal as it comes and
+ * is kept for the step's `out`, with no cap that can kill it; a failed spawn (not found, a
+ * signal) says why in `out` beside whatever stderr said.
+ */
+export const upgradeRun: UpgradeRun = (cmd, args, { cwd, env }) => {
+  const r = spawnSync(process.execPath, ["-e", STREAM, JSON.stringify([cmd, ...args])], {
+    cwd,
+    env: env as NodeJS.ProcessEnv | undefined,
+    stdio: ["inherit", "inherit", "inherit", "pipe"],
+    encoding: "utf8",
+    maxBuffer: Infinity,
+  });
+  try {
+    return stepResult(JSON.parse(String(r.output?.[3] ?? "")));
+  } catch {
+    // The middle process itself failed: its own spawn error, signal or exit says why.
+    return stepResult({
+      text: "",
+      code: r.status,
+      signal: r.signal,
+      error: r.error ? r.error.message : r.status === 0 ? null : `${cmd} runner exited ${r.status}`,
+    });
+  }
 };
 
 if (isMain(import.meta.url)) {
@@ -292,7 +355,7 @@ if (isMain(import.meta.url)) {
       cwd: checkoutRoot(process.cwd()) ?? process.cwd(),
       version: args[0] ?? "",
       env: process.env,
-      run: stepRun,
+      run: upgradeRun,
     }),
   );
 }
