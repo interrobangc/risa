@@ -6,6 +6,7 @@
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
 // copies the queue file when the quarantine commit arrives.
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,6 +149,18 @@ const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
 const until = (cond) => `for _ in $(seq 1 1200); do ${cond} && break; sleep 0.05; done`;
 
+const inDev = (ref, at = "dev") =>
+  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", ref, at]).status === 0;
+/** A local branch (plan/ or hotfix/) with FILES. */
+const localBranch = (name, files) => {
+  git("checkout", "-qb", name);
+  commit(files, `work on ${name}`);
+  git("checkout", "-q", "dev");
+};
+const plan = () => localBranch("plan/throwaway-p", { "plans/throwaway-p-plan.md": "# Plan: p\n" });
+const landPlan = (extra = {}, ...args) =>
+  land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
+
 /** prd/throwaway-x, its worktree at .loops/throwaway-x, pushed (its PR's head). */
 const prdBranch = () => {
   git("checkout", "-qb", "prd/throwaway-x");
@@ -241,6 +254,22 @@ wait`,
     expect(out(r)).not.toContain("landing queue");
     expect(readFileSync(queueFile, "utf8")).toBe(held);
     expect(drops()).toHaveLength(1);
+  });
+});
+
+describe("landing/land.sh's local landing resume in the landing queue", () => {
+  it("--resume of a landing cut off after its merge makes no queue call, while another entry is the head", () => {
+    plan();
+    const cut = landPlan({ RISA_LAND_KILL_AT: "push" });
+    expect(cut.status).not.toBe(0);
+    expect(inDev("plan/throwaway-p")).toBe(true);
+    emptyQueue();
+    joinAs("prd/throwaway-other");
+    const held = readFileSync(queueFile, "utf8");
+    const r = land(["--resume", "plan/throwaway-p"]);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain("finish");
+    expect(readFileSync(queueFile, "utf8")).toBe(held);
   });
 });
 
