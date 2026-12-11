@@ -1,5 +1,5 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
-// dispatcher's stall session files `for: tender` while a tender is live (ask.mjs through
+// dispatcher's stall session files `for: tender` while a tender is live (ask.ts through
 // the front door, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
 // (asks.mjs) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
@@ -16,14 +16,14 @@ import {
   listAsks,
   relayPlan,
   tenderLive,
-} from "./asks.mjs";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+} from "../asks.mjs";
+import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
+const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
