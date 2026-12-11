@@ -735,7 +735,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/tender-prompt.test.mjs",
     "loops/tender-session.test.mjs",
     "loops/commands/tidy-cli.test.mjs",
-    "loops/ts-hook.test.mjs",
+    "loops/commands/ts-hook.test.mjs",
   ],
   "fixed-timeout": [
     "backlog/backlog-frozen.test.mjs",

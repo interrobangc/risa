@@ -77,7 +77,6 @@
         "loops/here.ts",
         "loops/route.ts",
         "loops/routes.ts",
-        "loops/ts-hook.mjs",
         "loops/usage.ts"
       ]
     },

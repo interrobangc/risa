@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const own = pathToFileURL(fileURLToPath(new URL("..", import.meta.url))).href;
+const own = pathToFileURL(fileURLToPath(new URL("../..", import.meta.url))).href;
 
 /**
  * Whether this hook strips the module at `url`: a .ts file inside the package at `root`

@@ -1,5 +1,5 @@
 // The hub child's start (RISA-2854): under node_modules Node strips no types, so hubCall's
-// child preloads loops/ts-hook.mjs itself when the environment lacks it. The project
+// child preloads loops/commands/ts-hook.mjs itself when the environment lacks it. The project
 // (bakery) is fictional.
 import { cpSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,7 +11,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { hubOpsArgs } from "./hub.mjs";
 
-const HOOK = fileURLToPath(new URL("../ts-hook.mjs", import.meta.url));
+const HOOK = fileURLToPath(new URL("../commands/ts-hook.mjs", import.meta.url));
 const OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));
 const INSTALLED = "/srv/bakery/node_modules/risa/loops/store/hub.mjs";
 
@@ -27,7 +27,10 @@ describe("hubCall from a node_modules copy", () => {
   it("answers a cost op with no hook in the environment", async () => {
     const tmp = realpathSync(testTempDir("risa-hub-hook-"));
     const copy = join(tmp, "node_modules", "risa");
-    copyLoops(copy, { roots: ["loops/store/hub.mjs", "loops/store/hub-ops.mjs"], extra: ["ts-hook.mjs"] });
+    copyLoops(copy, {
+      roots: ["loops/store/hub.mjs", "loops/store/hub-ops.mjs"],
+      extra: ["commands/ts-hook.mjs"],
+    });
     // hub-db reads the copy's migrations.
     cpSync(fileURLToPath(new URL("../../db", import.meta.url)), join(copy, "db"), { recursive: true });
     for (const pkg of ["postgres", "@electric-sql/pglite"]) {

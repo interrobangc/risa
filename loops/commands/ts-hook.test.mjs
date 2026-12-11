@@ -1,4 +1,4 @@
-// loops/ts-hook.mjs and bin/risa's preload of it (RISA-2303): Risa run from a
+// loops/commands/ts-hook.mjs and bin/risa's preload of it (RISA-2303): Risa run from a
 // node_modules install, as a project pinning it as a git dependency runs it.
 import {
   chmodSync,
@@ -13,9 +13,9 @@ import {
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ROOT } from "./test-support/test-backlog-files.mjs";
-import { copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { ownsUrl, strip } from "./ts-hook.mjs";
 
 /** A project with Risa installed under node_modules/risa: bin/risa, package.json and what `risa doc` reads. */
@@ -95,7 +95,7 @@ describe("ts-hook", () => {
       `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$*" "\${NODE_OPTIONS:-}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
     );
     chmodSync(join(shim, "node"), 0o755);
-    const hook = realpathSync(join(pkg, "loops", "ts-hook.mjs"));
+    const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
@@ -123,7 +123,7 @@ describe("ts-hook", () => {
       `#!/usr/bin/env bash\nprintf '%s|%s\\n' "$*" "\${NODE_OPTIONS:-}" >>${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
     );
     chmodSync(join(shim, "node"), 0o755);
-    const hook = realpathSync(join(pkg, "loops", "ts-hook.mjs"));
+    const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
       const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
@@ -148,7 +148,7 @@ describe("ts-hook", () => {
     writeFileSync(join(other, "x.ts"), "export const x: number = 1;\n");
     const r = runGroup(
       process.execPath,
-      ["--import", join(pkg, "loops", "ts-hook.mjs"), join(other, "x.ts")],
+      ["--import", join(pkg, "loops", "commands", "ts-hook.mjs"), join(other, "x.ts")],
       {
         cwd: project,
         env: env(),
