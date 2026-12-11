@@ -18,12 +18,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { commandUsage } from "./usage.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { commandUsage } from "../usage.ts";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ARGS = ["alpha", "--beta"];
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 /** The help text's names for the sample config. */
@@ -225,7 +225,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
 describe("the front door's route lookup", () => {
   it("exits 1 starting nothing when the table can't be read", () => {
     const f = fixture();
-    chmodSync(join(f.repo, "loops", "routes.ts"), 0o000);
+    chmodSync(join(f.repo, "loops", "commands", "routes.ts"), 0o000);
     const r = front(f, ["doc", "planner"]);
     expect(r.status).toBe(1);
     expect(ran(r.out)).toEqual([]);

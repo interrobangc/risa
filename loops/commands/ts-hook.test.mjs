@@ -45,7 +45,7 @@ const env = () => {
 describe("ts-hook", () => {
   it("owns only a .ts file inside its own package", () => {
     const root = "file:///p/node_modules/risa/";
-    expect(ownsUrl(`${root}loops/route.ts`, root)).toBe(true);
+    expect(ownsUrl(`${root}loops/commands/route.ts`, root)).toBe(true);
     expect(ownsUrl(`${root}loops/dispatch/base.ts`, root)).toBe(true);
     expect(ownsUrl(`${root}loops/doc.mjs`, root)).toBe(false);
     expect(ownsUrl("file:///p/node_modules/other/x.ts", root)).toBe(false);
@@ -65,7 +65,7 @@ describe("ts-hook", () => {
 
   it("Node alone refuses Risa's .ts under node_modules (the fault the hook answers)", () => {
     const { project, pkg } = installed();
-    const r = runGroup(process.execPath, [join(pkg, "loops", "route.ts"), "doc"], {
+    const r = runGroup(process.execPath, [join(pkg, "loops", "commands", "route.ts"), "doc"], {
       cwd: project,
       env: env(),
       encoding: "utf8",

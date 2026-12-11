@@ -10,7 +10,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { routes } from "./routes.ts";
+import { routes } from "./commands/routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";

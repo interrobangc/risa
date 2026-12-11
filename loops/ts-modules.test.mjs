@@ -30,32 +30,32 @@ describe("moduleFiles and mapProblems", () => {
   it("count a .ts module, leave out a .test.ts and both declaration spellings, and name an unmapped .ts", () => {
     const repo = repoWith({
       "loops/a.mjs": "",
-      "loops/route.ts": "",
+      "loops/entry.ts": "",
       "loops/route.test.ts": "",
       "loops/shim.d.ts": "",
       "loops/shim.d.mts": "",
     });
     const files = moduleFiles(repo);
-    expect(files).toEqual(["loops/a.mjs", "loops/route.ts"]);
+    expect(files).toEqual(["loops/a.mjs", "loops/entry.ts"]);
     expect(mapProblems(mapOf({ a: ["loops/a.mjs"] }), files, { folders: [] }).unmapped).toEqual([
-      "loops/route.ts",
+      "loops/entry.ts",
     ]);
   });
 });
 
 describe("crossImports", () => {
   it("reports an edge into a .ts module and one out of it", () => {
-    const map = mapOf({ a: ["loops/a.mjs"], commands: ["loops/route.ts"], b: ["loops/b.mjs"] });
+    const map = mapOf({ a: ["loops/a.mjs"], commands: ["loops/entry.ts"], b: ["loops/b.mjs"] });
     const repo = repoWith({
       [MAP_PATH]: JSON.stringify(map),
-      "loops/a.mjs": 'import { route } from "./route.ts";',
-      "loops/route.ts": 'import type { B } from "./b.mjs";\nexport const route: string = "x";',
+      "loops/a.mjs": 'import { route } from "./entry.ts";',
+      "loops/entry.ts": 'import type { B } from "./b.mjs";\nexport const route: string = "x";',
       "loops/b.mjs": "export const b = 1;",
     });
     const r = crossImports(map, repo);
     expect(r.edges.map((e) => `${e.from} -> ${e.to}`)).toEqual([
-      "loops/a.mjs -> loops/route.ts",
-      "loops/route.ts -> loops/b.mjs",
+      "loops/a.mjs -> loops/entry.ts",
+      "loops/entry.ts -> loops/b.mjs",
     ]);
     expect(r.unmapped).toEqual([]);
   });
@@ -64,13 +64,13 @@ describe("crossImports", () => {
 describe("reachable", () => {
   it("follows a .mjs root into the .ts it imports and on to what that imports", () => {
     const repo = repoWith({
-      "loops/root.mjs": 'import { route } from "./route.ts";',
-      "loops/route.ts": 'import { table } from "./table.ts";\nimport type { X } from "./x.mjs";',
+      "loops/root.mjs": 'import { route } from "./entry.ts";',
+      "loops/entry.ts": 'import { table } from "./table.ts";\nimport type { X } from "./x.mjs";',
       "loops/table.ts": "export const table: string[] = [];",
       "loops/x.mjs": "",
     });
     const found = [...reachable(["loops/root.mjs"], repo)].map((f) => relative(repo, f)).sort();
-    expect(found).toEqual(["loops/root.mjs", "loops/route.ts", "loops/table.ts", "loops/x.mjs"]);
+    expect(found).toEqual(["loops/root.mjs", "loops/entry.ts", "loops/table.ts", "loops/x.mjs"]);
   });
 });
 

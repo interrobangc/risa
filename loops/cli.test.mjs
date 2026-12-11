@@ -3,13 +3,13 @@
 // (copyLoops), every pass entry's file and the notice board stubs that print their
 // path, arguments and RISA_* variables, and (with STUB_LOG set) log their process id, the
 // blocking flag of descriptors 0 to 2 and the exit status of `yes | head -1`. Every pass
-// entry must start as its route (loops/routes.ts) says, replacing
+// entry must start as its route (loops/commands/routes.ts) says, replacing
 // the front door's process.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { recordOf, unknownLine } from "./route.ts";
-import { routes } from "./routes.ts";
+import { recordOf, unknownLine } from "./commands/route.ts";
+import { routes } from "./commands/routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { startLines } from "./test-support/start-lines.ts";

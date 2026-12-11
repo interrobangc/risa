@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { routes } from "./routes.ts";
+import { routes } from "./commands/routes.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 

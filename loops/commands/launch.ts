@@ -18,8 +18,8 @@ import { accessSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { lookup, recordOf } from "../route.ts";
-import type { Route } from "../routes.ts";
+import { lookup, recordOf } from "./route.ts";
+import type { Route } from "./routes.ts";
 
 /** The pin's answer: none to follow, or another release and whether its bin/risa runs. */
 export type Pin = { kind: "none" } | { kind: "run"; root: string; executable: boolean };

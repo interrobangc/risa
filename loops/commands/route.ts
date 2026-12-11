@@ -10,11 +10,11 @@
 // to the front door (prd.sh --route, then cli.ts), whose gate prints the help.
 //
 // Run as a command:
-//   node loops/route.ts <word> [<argument>…]
+//   node loops/commands/route.ts <word> [<argument>…]
 //                                prints the word's record (lookup), exit 0; an unknown word
 //                                prints one line on stderr naming the nearest command,
 //                                exit 3; no word: usage, exit 2
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { routes } from "./routes.ts";
 import type { Default, Route } from "./routes.ts";
 
@@ -211,7 +211,7 @@ export function unknownLine(word: string, table: Route[] = routes): string {
 if (isMain(import.meta.url)) {
   const [word, ...rest] = process.argv.slice(2);
   if (word === undefined) {
-    process.stderr.write("usage: node loops/route.ts <word> [<argument>…]\n");
+    process.stderr.write("usage: node loops/commands/route.ts <word> [<argument>…]\n");
     process.exit(2);
   }
   const route = lookup(word, rest);

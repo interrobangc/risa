@@ -1,8 +1,8 @@
 // cli.ts: the front door every `risa` command passes through (ddd-command-router-1-2), the
 // setup prd.sh's first lines did, in TypeScript. Its steps, in prd.sh's order: the command
-// word and its route (route.ts: by `--route <record>` when bin/risa hands one in, else
+// word and its route (commands/route.ts: by `--route <record>` when bin/risa hands one in, else
 // looked up here); the help gate (`risa help` and a line asking for a `lines` entry's help,
-// route.ts's helpAsked: the short list or the command's lines of usage.ts, with the
+// commands/route.ts's helpAsked: the short list or the command's lines of usage.ts, with the
 // configured names when the config loads and Risa's defaults when it doesn't, so help
 // never needs a working config); a front entry refused (one handed in as a pass record
 // too: it is printed help for or refused, never started); where it runs (commands/here.ts: a config
@@ -27,7 +27,7 @@
 // can't run, as bash gives. It writes no state.
 //
 // Run as a file:  node loops/cli.ts [--route <record>] [<command> [<argument>…]]
-import type { Route } from "./routes.ts";
+import type { Route } from "./commands/routes.ts";
 import type { Env, Here } from "./commands/here.ts";
 
 // An old Node runs nothing: no process.execve, or a major version under 24.
@@ -69,7 +69,7 @@ process.on("SIGPIPE", () => {});
 
 const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
-const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./route.ts");
+const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./commands/route.ts");
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./commands/here.ts");
 /** The help text (usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
 const helpText = () => import("./usage.ts");
@@ -191,7 +191,7 @@ if (route.name === "help" || helpAsked(route, rest)) {
   process.exit(0);
 }
 // 3. A front command runs through bin/risa, before this file and its setup; one handed in
-// with another kind (route.ts's record for a help line) is refused all the same.
+// with another kind (commands/route.ts's record for a help line) is refused all the same.
 if (route.kind === "front" || findRoute(word)?.kind === "front")
   fail(`risa: ${word} runs through bin/risa (risa ${word})`, 1);
 

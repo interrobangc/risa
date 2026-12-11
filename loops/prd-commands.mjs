@@ -14,8 +14,8 @@ import { basename, join } from "node:path";
  * change to one selects every test starting a command by the front door.
  */
 export const ROUTE_FILES = [
-  "loops/routes.ts",
-  "loops/route.ts",
+  "loops/commands/routes.ts",
+  "loops/commands/route.ts",
   // what bin/risa runs (ddd-shell-tools-6b)
   "loops/commands/launch.ts",
   // the front door, the facts it reads and the map of converted commands (ddd-command-router-1-2)
@@ -179,7 +179,7 @@ function repoChange(root, base, file, read) {
 }
 
 /** The route table: the file each command runs (ddd-command-router-1). */
-export const ROUTES_TS = "loops/routes.ts";
+export const ROUTES_TS = "loops/commands/routes.ts";
 
 /**
  * The command files the route table's text names (its front, node, script and ts
