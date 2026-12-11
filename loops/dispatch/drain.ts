@@ -72,7 +72,8 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   let machine;
   try {
     machine = loadMachineConfig({ env });
-  } catch {
+  } catch (e) {
+    console.error(`drain: loading the machine config failed: ${(e as Error).message}`);
     return own;
   }
   const accounts = accountsOf(machine);
@@ -80,7 +81,10 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   let mod: typeof AccountModule;
   try {
     mod = requireHere("./account.mjs");
-  } catch {
+  } catch (e) {
+    // fallback: a copy of loops/ without account.mjs has no accounts
+    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
+      console.error(`drain: loading account.mjs failed: ${(e as Error).message}`);
     return own;
   }
   const file = mod.accountStatePath(env);
@@ -106,7 +110,10 @@ export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
   try {
     const mod: typeof AccountModule = requireHere("./account.mjs");
     return mod.readAccountState(mod.accountStatePath(env))?.at ?? null;
-  } catch {
+  } catch (e) {
+    // fallback: a copy of loops/ without account.mjs has no state
+    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
+      console.error(`drain: reading the account state failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -157,8 +164,9 @@ export function autoSwapOf(
       try {
         const choice = claudeChoiceFor({ main: p.main, role, session: own ? r.name : undefined, env });
         follows = !choice || choice.from.startsWith("the current account");
-      } catch {
-        /* unreadable: the current account's, as swapOf takes it */
+      } catch (e) {
+        // the current account's, as swapOf takes it
+        console.error(`drain: reading ${r.name}'s account choice failed: ${(e as Error).message}`);
       }
       byRole.set(key, follows);
     }
@@ -210,8 +218,9 @@ export function swapOf(
   let table: Map<number, { ppid: number; args: string }> | null = null;
   try {
     table = g.processes();
-  } catch {
-    /* nothing ended below */
+  } catch (e) {
+    // nothing ended below
+    console.error(`drain: reading the process list failed: ${(e as Error).message}`);
   }
   const journalPids = new Set(
     listLandings(p.landing)
@@ -240,8 +249,9 @@ export function swapOf(
       try {
         const choice = claudeChoiceFor({ main: p.main, role, session: own ? s.name : undefined, env });
         if (choice) key = accountKey(choice.dir, env);
-      } catch {
-        /* unreadable: the current account */
+      } catch (e) {
+        // the current account
+        console.error(`drain: reading ${s.name}'s account choice failed: ${(e as Error).message}`);
       }
       byRole.set(by, key);
     }
@@ -365,8 +375,9 @@ export function drainStep(
     let table: Map<number, { ppid: number; args: string }> | null = null;
     try {
       table = g.processes();
-    } catch {
-      /* held below */
+    } catch (e) {
+      // held below
+      out(`drain: reading the process list failed: ${(e as Error).message}`);
     }
     const sessions = g.records.map((r) => ({
       name: r.name,

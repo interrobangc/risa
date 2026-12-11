@@ -152,15 +152,18 @@ export function endSuperseded(
   let table: ProcessTable = new Map();
   try {
     table = processes();
-  } catch {
-    /* ps refused: the record alone */
+  } catch (e) {
+    // the record alone
+    console.error(`warning: facts: reading the process list failed: ${(e as Error).message}`);
   }
   const heartbeats = readHeartbeats(heartbeatDirOf(p.sessions), (s) => s === session);
   let main = p.main;
   try {
     main = realpathSync(p.main);
-  } catch {
-    /* gone: its path as given */
+  } catch (e) {
+    // fallback: gone, its path as given
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`warning: facts: resolving ${p.main} failed: ${(e as Error).message}`);
   }
   const { end, busy } = supersededOf(session, {
     record,
@@ -278,8 +281,8 @@ export function doneTopicsFor(
   let archived: { topic: string }[] = [];
   try {
     archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
-  } catch {
-    /* no archive to read */
+  } catch (e) {
+    console.error(`warning: facts: reading the backlog archive failed: ${(e as Error).message}`);
   }
   return doneTopicsOf(rows, archived);
 }
@@ -311,7 +314,8 @@ export function urgentItemsOf(
   let items: { id: string; status: string; prd?: string }[];
   try {
     items = JSON.parse(listed.out);
-  } catch {
+  } catch (e) {
+    console.error(`warning: facts: reading the urgent items failed: ${(e as Error).message}`);
     return undefined;
   }
   return items
@@ -373,8 +377,10 @@ export function gather(
     if (record.rotating && rotatingAt === null)
       try {
         rotatingAt = statSync(join(p.sessions, `${name}.json`)).mtimeMs;
-      } catch {
-        /* gone */
+      } catch (e) {
+        // fallback: the record went since its read
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          console.error(`warning: facts: stat of ${name}'s record failed: ${(e as Error).message}`);
       }
     // A headless session the daemon moved to a new pid reads live (RISA-3340); a failed
     // ps or daemon read is unknown, never a death.
@@ -520,11 +526,13 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
     let normalize: ((id: string) => string) | undefined;
     try {
       normalize = backlogIds(loadConfig({ env }).config).normalize;
-    } catch {
+    } catch (e) {
+      console.error(`warning: facts: loading the config failed: ${(e as Error).message}`);
       normalize = undefined;
     }
     return waitedItems(waits, normalize);
   } catch {
+    // fallback: no waits read; the job tick reports a broken jobs folder
     return {};
   }
 }
@@ -537,7 +545,10 @@ function startingUnrecorded(sessions: string, recorded: Set<string>) {
   let files: string[];
   try {
     files = readdirSync(sessions);
-  } catch {
+  } catch (e) {
+    // fallback: no sessions folder yet, no start claims
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`warning: facts: listing the start claims failed: ${(e as Error).message}`);
     return [];
   }
   return files

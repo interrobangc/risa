@@ -116,7 +116,7 @@ const cmdMet: Reader = (cond, { signal, cwd }) =>
       try {
         if (child.pid) process.kill(-child.pid, "SIGKILL");
       } catch {
-        // the group is gone
+        // fallback: the group is gone
       }
       resolve(null);
     };
@@ -268,7 +268,10 @@ export async function poll(
 const projectOf = (main: string, env: Record<string, string | undefined>) => {
   try {
     return storeNameOf(loadConfig({ env }).config);
-  } catch {
+  } catch (e) {
+    console.error(
+      `job-watch.ts: couldn't load the config for the project name: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return basename(main);
   }
 };
@@ -282,7 +285,12 @@ const backlogLive = (main: string) => {
   try {
     const mod: typeof import("../sessions/coordinator-live.mjs") = require("../sessions/coordinator-live.mjs");
     return mod.backlogLiveIn(join(main, ".loops", ".sessions"));
-  } catch {
+  } catch (e) {
+    // fallback: a copy of the job modules without coordinator-live.mjs has no backlog session
+    if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
+      console.error(
+        `job-watch.ts: couldn't tell whether the backlog session is live: ${e instanceof Error ? e.message : String(e)}`,
+      );
     return false;
   }
 };
@@ -354,8 +362,12 @@ export function tell(
     let log = "";
     try {
       log = readFileSync(logPath(dir, id), "utf8");
-    } catch {
-      // no log: no result line
+    } catch (e) {
+      // fallback: no log: no result line
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(
+          `job-watch.ts: couldn't read the log of ${id}: ${e instanceof Error ? e.message : String(e)}`,
+        );
     }
     result = resultOf(log) ?? "(no result line)";
   }
@@ -433,6 +445,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(SELF);
   } catch {
+    // fallback: no real file at argv[1]: this module was imported, not run
     return false;
   }
 };

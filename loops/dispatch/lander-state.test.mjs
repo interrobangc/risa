@@ -3,7 +3,7 @@
 // commands. All fictional: a bakery project, topic `crust`.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EXCEPTIONS } from "./lander-exceptions.ts";
 import { newWave } from "./lander-plan.ts";
 import { commands, digest, digestJson, endings, fromUserLines } from "./lander-state.ts";
@@ -274,6 +274,24 @@ describe("risa lander state", () => {
     const at = r.lines.indexOf(FROM_USER[0]);
     expect(at).toBeGreaterThan(0);
     expect(r.lines[at + 1]).toBe(FROM_USER[1]);
+  });
+
+  it("an unreadable asks read: the ask shows open and one line on stderr says why (RISA-2817)", async () => {
+    const f = fixture();
+    mkdirSync(f.deps.env.RISA_ASKS_DIR);
+    writeFileSync(join(f.deps.env.RISA_ASKS_DIR, "a41.json"), "{ not json");
+    writeWave(fullWave(), f.hub);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await f.state(["crust"]);
+      expect(r.code).toBe(0);
+      expect(r.lines.join("\n")).toContain("ask a41: open, no answer yet");
+      expect(
+        err.mock.calls.map(String).filter((l) => l.startsWith("lander-state: the asks read failed: ")),
+      ).toHaveLength(1);
+    } finally {
+      err.mockRestore();
+    }
   });
 
   it("finds the plan under the project config's paths.plans, from .risa/config.json", async () => {

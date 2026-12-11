@@ -75,13 +75,14 @@ export async function stopPid(
   try {
     process.kill(pid, "SIGTERM");
   } catch {
+    // fallback: the TERM found no process, or one that isn't ours: pidAlive answers
     return !pidAlive(pid);
   }
   if (await gone(grace)) return true;
   try {
     process.kill(pid, "SIGKILL");
   } catch {
-    /* gone in between */
+    // fallback: gone in between
   }
   return gone(5000);
 }

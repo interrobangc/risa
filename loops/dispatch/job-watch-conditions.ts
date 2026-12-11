@@ -171,7 +171,7 @@ export const runner = (
       try {
         if (child.pid) process.kill(-child.pid, "SIGKILL");
       } catch {
-        // the group is gone
+        // fallback: the group is gone
       }
       resolve({ code: null, out });
     };

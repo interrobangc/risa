@@ -93,8 +93,9 @@ export function contextStep(
     let table = null;
     try {
       table = g.processes();
-    } catch {
-      /* held below */
+    } catch (e) {
+      // held below
+      out(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
     for (const s of sessions) if (s.live && (!table || commandUnder(s.pid, table))) running.add(s.name);
   }
@@ -268,7 +269,10 @@ export function contextStep(
 const readJson = (file: string) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    // fallback: no file reads as none
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 };
@@ -279,7 +283,10 @@ function watchMarks(file: string) {
   let text;
   try {
     text = readFileSync(file, "utf8");
-  } catch {
+  } catch (e) {
+    // fallback: no marks file yet
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`steps: ${file} unreadable: ${e instanceof Error ? e.message : String(e)}`);
     return out;
   }
   for (const line of text.split("\n"))
@@ -288,7 +295,7 @@ function watchMarks(file: string) {
       if (m && m.slice !== undefined && typeof m.at === "string")
         out.push({ slice: String(m.slice), at: m.at });
     } catch {
-      /* not a mark */
+      // fallback: a bad line is skipped (a half-written append)
     }
   return out;
 }
@@ -391,8 +398,9 @@ export function stuckStep(
     let table = null;
     try {
       table = g.processes();
-    } catch {
-      /* held below */
+    } catch (e) {
+      // held below
+      out(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
     for (const s of watched) if (!table || busyUnder(s.pid, table)) running.add(s.name);
   }
@@ -402,8 +410,9 @@ export function stuckStep(
   if (watched.length)
     try {
       jobs = liveJobs(readJobRecords(jobsDirOf(env, p.main)), runnerAlive);
-    } catch {
-      /* no jobs folder: no jobs */
+    } catch (e) {
+      // a missing jobs folder reads empty without throwing
+      out(`steps: reading the jobs failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   const watch: Record<string, { state: any; marks: { slice: string; at: string }[]; live: string[] }> = {};
   const kinds = branchKinds();
@@ -592,7 +601,8 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
   try {
     if (env.RISA_PROCESS_FILE) return readFileSync(env.RISA_PROCESS_FILE, "utf8").split("\n").filter(Boolean);
     return [...processes().values()].map((r) => r.args);
-  } catch {
+  } catch (e) {
+    console.error(`steps: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -683,8 +693,12 @@ function tellCoordinator(
     out(`  its coordinator message failed: ${tellFailed}`);
     try {
       markRequest(p.requests, r.id, { tellFailed });
-    } catch {
-      // The request is gone; only its note is lost.
+    } catch (err) {
+      // fallback: the request is gone; only its note is lost
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+        out(
+          `steps: noting request ${r.id}'s failed message failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
     }
     return false;
   }
@@ -766,8 +780,12 @@ export function watchStep(
       out(`  its notice failed: ${noticeFailed}`);
       try {
         settleRequest(p.requests, d.request.id, { state: "failed", why: d.why, noticeFailed, now });
-      } catch {
-        // The request is settled already; only its note is lost.
+      } catch (err) {
+        // fallback: the request is gone; only its note is lost
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+          out(
+            `steps: settling request ${d.request.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
       }
     }
   }
@@ -924,8 +942,12 @@ export function requestStep(
         noticeFailed,
         now,
       });
-    } catch {
-      // The request is settled already; only its note is lost.
+    } catch (err) {
+      // fallback: the request is gone; only its note is lost
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+        out(
+          `steps: settling request ${d.request.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
     }
   }
   return true;

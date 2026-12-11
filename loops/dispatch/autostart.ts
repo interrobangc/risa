@@ -200,7 +200,7 @@ export function which(name: string, path: string): string | null {
       accessSync(p, constants.X_OK);
       return p;
     } catch {
-      /* not here */
+      // fallback: not here, the next folder
     }
   }
   return null;
@@ -303,7 +303,10 @@ function unknownKeyTail(file: string | null): string | null {
     } finally {
       closeSync(fd);
     }
-  } catch {
+  } catch (e) {
+    // fallback: no log yet
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`autostart: reading ${file} failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -325,12 +328,16 @@ export function otherRelease({
   try {
     w = where(env);
   } catch {
+    // fallback: no autostart host here (under a test, none named)
     return null;
   }
   let text;
   try {
     text = readFileSync(w.file, "utf8");
-  } catch {
+  } catch (e) {
+    // fallback: none installed
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`autostart: reading ${w.file} failed: ${(e as Error).message}`);
     return null;
   }
   if (runsRelease(w.kind, text, tool)) return null;
@@ -408,7 +415,10 @@ const readObject = (p: string) => {
   try {
     const v = JSON.parse(readFileSync(p, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
+  } catch (e) {
+    // fallback: no such file
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`autostart: reading ${p} failed: ${(e as Error).message}`);
     return null;
   }
 };
@@ -467,8 +477,8 @@ async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promi
       console.log(
         "  a spend limit is configured: the watchdog won't recover while limited, but only turning extra usage off in the account fully guarantees no extra spend",
       );
-  } catch {
-    /* no reading */
+  } catch (e) {
+    console.error(`autostart: reading the spend limit failed: ${(e as Error).message}`);
   }
   return ok;
 }

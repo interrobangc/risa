@@ -4,7 +4,7 @@
 // dispatch-fixture.mjs's throwaway repo, with a stand-in ps and lander.ts. All fictional.
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   T0,
   answer,
@@ -176,5 +176,19 @@ describe("the lander's work (landerWork, read by the lander tick and the dispatc
     landerStep(pathsOf(main, e), "normal", { dryRun: false, env: e, out: (l) => out.push(l) });
     expect(out.filter((l) => l.includes("couldn't be read"))).toHaveLength(1);
     expect(calls("lander")).toEqual(["tick --drain normal"]);
+  });
+});
+
+describe("a dispatcher read that fails", () => {
+  it("a refused process list ends nothing as before, and leaves a facts line (RISA-2817)", async () => {
+    const { endSuperseded } = await import(scripts("dispatch/facts.ts"));
+    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refused = () => {
+      throw new Error("ps refused");
+    };
+    expect(endSuperseded(pathsOf(main, env), env, "prd-crust", () => {}, refused)).toBe(true);
+    expect(said.mock.calls).toEqual([["warning: facts: reading the process list failed: ps refused"]]);
+    said.mockRestore();
   });
 });
