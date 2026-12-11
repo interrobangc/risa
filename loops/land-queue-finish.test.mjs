@@ -6,7 +6,6 @@
 // B-1 is prd/throwaway-x's done item. The stub gh answers for PR #7 (prd/throwaway-x), a
 // merge pushing the branch to origin's dev and logging it; origin's post-receive hook
 // copies the queue file when the quarantine commit arrives.
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,8 +48,7 @@ esac
 `;
 
 // The stubbed CI, wrapped: with GATE_HOLD set, every CI call waits for that file.
-const WRAP = `import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+const WRAP = `import { existsSync } from "node:fs";
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 for (let i = 0; process.env.GATE_HOLD && !existsSync(process.env.GATE_HOLD) && i < 600; i++) pause(100);
 const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...process.argv.slice(2)], { stdio: "inherit" });
@@ -149,8 +147,14 @@ const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
 const until = (cond) => `for _ in $(seq 1 1200); do ${cond} && break; sleep 0.05; done`;
 
-const inDev = (ref, at = "dev") =>
-  spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", ref, at]).status === 0;
+const inDev = (ref, at = "dev") => {
+  try {
+    git("merge-base", "--is-ancestor", ref, at);
+    return true;
+  } catch {
+    return false;
+  }
+};
 /** A local branch (plan/ or hotfix/) with FILES. */
 const localBranch = (name, files) => {
   git("checkout", "-qb", name);
