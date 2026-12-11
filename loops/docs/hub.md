@@ -9,8 +9,8 @@ One Postgres the machines share for state git carries badly. No hub and no marke
 - **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. Run from under `node_modules` without the type-stripping hook in `NODE_OPTIONS`, the child preloads `loops/commands/ts-hook.mjs` (`hubOpsArgs`, RISA-2854): `hub-ops.mjs` imports `.ts` modules.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
-- **Messages** (`outbox.mjs`): every send, same machine or not, goes to `~/.risa/outbox/<id>.json` (at most `MAX_QUEUED` per project) and drains (unsent: dropped at 7 days); no local filing; the hub keeps a taken row 90 days. `risa message --thread <id>` (`messages.thread`) prints a reply chain from the hub, oldest first; a mailbox id resolves to its hub id.
-- **The watcher** listens on `messages` and `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
+- **Messages** (`outbox.mjs`): every send goes to `~/.risa/outbox/<id>.json` (≤ `MAX_QUEUED` a project), drained (unsent: dropped at 7 days); the hub keeps a taken row 90 days; `risa message --thread <id>` prints its reply chain.
+- **The watcher** listens on `messages`, `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
 ## Standing it up
 
@@ -84,7 +84,7 @@ A moved project's backlog is hub rows, no history; else git.
 - **`risa backlog to-hub`**, once a project, after `risa db migrate`: copies, compares byte for byte, switches; the files stay, frozen. Refused, exit 1: no hub, down, old; backlog not in the store (`to-store`) or not normal (`doctor`); not an installed release; a digest old or none. `not checked: <machine>`: an older release there reads the frozen copy unnoticed.
 - **Frozen:** a changed copy is told once; `doctor` names `N store commits (shas…)`; apply, `to-hub --refreeze`.
 - **The queue:** down, `add`, `note`, `set`, `done`, `claim`, `release` print `queued f<n>` (not `q<n>`); a refusal goes to the backlog session. Others fail in a line. No hub: no queue.
-- `path`: `the hub (<project>)`. A topic mark missed in an outage: `risa rm`. Backup: nightly dump till RISA-1831; no drill step.
+- `path`: `the hub (<project>)`. A topic mark missed in an outage: `risa rm`.
 
 ## Dumps and the drill
 
