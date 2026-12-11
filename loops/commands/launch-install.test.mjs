@@ -3,17 +3,19 @@
 // into one temp releases folder twice at once, or failing its clone beside a release another
 // run made. The source is a temp repo tagged v9.9.9 holding the modules the machine check
 // runs; HOME is a temp folder. Nothing reaches the network or the real ~/.risa.
-import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { decide, installMissing } from "./launch.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const INSTALL = join(HERE, "loops", "landing", "install.mjs");
+
+/** ARGS run, its stdout. @param {string[]} args */
+const sh = (...args) => String(runGroup(args[0], args.slice(1), { encoding: "utf8", limit: 30 }).stdout);
 
 const missing = {
   kind: /** @type {const} */ ("missing"),
@@ -70,24 +72,16 @@ describe("the entry on a failed install", () => {
     );
     const env = { ...process.env, HOME: home, GIT_CEILING_DIRECTORIES: home };
     for (const k of Object.keys(env)) if (k.startsWith("RISA_")) delete env[k];
-    let out = "",
-      code = 0;
-    try {
-      out = execFileSync("node", [join(release, "loops/commands/launch.ts"), "status"], {
-        cwd: project,
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (e) {
-      const err = /** @type {{ status: number, stdout: string, stderr: string }} */ (e);
-      code = err.status;
-      out = err.stdout;
-      expect(err.stderr.trim().split("\n").at(-1)).toBe(
-        "risa: this project pins v0.1.0 (risaVersion) but it isn't installed: risa install 0.1.0",
-      );
-    }
-    expect({ code, out }).toEqual({ code: 2, out: "" });
+    const r = runGroup("node", [join(release, "loops/commands/launch.ts"), "status"], {
+      cwd: project,
+      env,
+      encoding: "utf8",
+      limit: 30,
+    });
+    expect(String(r.stderr).trim().split("\n").at(-1)).toBe(
+      "risa: this project pins v0.1.0 (risaVersion) but it isn't installed: risa install 0.1.0",
+    );
+    expect({ code: r.status, out: String(r.stdout) }).toEqual({ code: 2, out: "" });
   });
 });
 
@@ -95,7 +89,7 @@ describe("install's clone into a temporary folder", () => {
   let root = "",
     src = "",
     fakeBin = "";
-  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const realGit = sh("sh", "-c", "command -v git").trim();
 
   beforeAll(() => {
     root = tempDir("risa-launch-install-");
@@ -103,8 +97,8 @@ describe("install's clone into a temporary folder", () => {
     copyLoops(src, { roots: ["loops/machine.mjs"], shell: false });
     cpSync(join(HERE, "bin"), join(src, "bin"), { recursive: true });
     writeFileSync(join(src, "package.json"), JSON.stringify({ name: "risa", version: "9.9.9" }));
-    const g = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", src, ...a], { stdio: "pipe" });
-    execFileSync("git", ["init", "-q", "-b", "main", src]);
+    const g = (/** @type {string[]} */ ...a) => sh("git", "-C", src, ...a);
+    sh("git", "init", "-q", "-b", "main", src);
     g("config", "user.email", "t@example.com");
     g("config", "user.name", "T");
     g("config", "core.hooksPath", "/dev/null");
@@ -136,10 +130,11 @@ describe("install's clone into a temporary folder", () => {
     const env = { ...process.env, HOME: home, RISA_MACHINE_CONFIG: "", ...extra };
     for (const k of Object.keys(env)) if (k.startsWith("RISA_") && k !== "RISA_MACHINE_CONFIG") delete env[k];
     env.PATH = `${fakeBin}:${process.env.PATH}`;
-    const child = spawn("node", [INSTALL, "install", "9.9.9", "--from", `file://${src}`, "--no-link"], {
+    const child = spawnGroup("node", [INSTALL, "install", "9.9.9", "--from", `file://${src}`, "--no-link"], {
       cwd: home,
       env,
       stdio: "ignore",
+      limit: 60,
     });
     return new Promise((done) => child.on("close", (code) => done(code)));
   };
@@ -151,12 +146,12 @@ describe("install's clone into a temporary folder", () => {
     const folder = join(releases, "v9.9.9");
     expect(codes).toEqual([0, 0]);
     expect(readdirSync(releases)).toEqual(["v9.9.9"]);
-    expect(execFileSync("git", ["-C", folder, "rev-parse", "HEAD"], { encoding: "utf8" })).toBe(
-      execFileSync("git", ["-C", src, "rev-parse", "v9.9.9^{commit}"], { encoding: "utf8" }),
+    expect(sh("git", "-C", folder, "rev-parse", "HEAD")).toBe(
+      sh("git", "-C", src, "rev-parse", "v9.9.9^{commit}"),
     );
-    expect(execFileSync("git", ["-C", folder, "status", "--porcelain"], { encoding: "utf8" })).toBe("");
+    expect(sh("git", "-C", folder, "status", "--porcelain")).toBe("");
     expect(existsSync(join(folder, "bin", "risa"))).toBe(true);
-  }, 60_000);
+  });
 
   it("a failed clone leaves the release folder another run made untouched", async () => {
     const home = testTempDir("risa-launch-install-home-");
@@ -165,5 +160,5 @@ describe("install's clone into a temporary folder", () => {
     expect(await install(home, { FAKE_MAKE: folder })).toBe(2);
     expect(readFileSync(join(folder, "mark"), "utf8")).toBe("theirs\n");
     expect(readdirSync(releases)).toEqual(["v9.9.9"]);
-  }, 60_000);
+  });
 });
