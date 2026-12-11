@@ -64,6 +64,8 @@
 //                                (`notice: true`) with `push` as a headless asker's question
 //                                is ("go-between" while one is live, else "dispatcher"), so
 //                                the user is told after.
+//                                A ship that ends tagged tells the coordinator itself
+//                                (ship-end-notice.ts shipEndNotice, RISA-3394).
 //                                The CI wait (RISA-1499, ship-ci-wait.ts): a hook phase
 //                                failing with ciVerdict's "CI is still running on <sha>" or
 //                                "no CI run on <sha>" waits for that commit's run (at most
@@ -88,7 +90,7 @@ import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks.mjs";
-import { backlogIds, isVersion, loadConfigOrExit, toolCmd } from "../config.mjs";
+import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config.mjs";
 import { startHook } from "../hooks.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";
@@ -719,6 +721,8 @@ export async function runShip(
       text: reportText(rec, project),
       ...(push ? { push, notice: true } : {}),
     });
+    const { shipEndNotice } = await import("./ship-end-notice.ts");
+    shipEndNotice(version, { main: mainCheckout(), project: storeNameOf(config), say, warn });
     say(`ship ${version}: shipped (report ${ask.id})`);
     for (const step of stepsOf(rec)) say(step);
     return 0;
