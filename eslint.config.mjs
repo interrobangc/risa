@@ -1,7 +1,7 @@
 import js from "@eslint/js";
 import globals from "globals";
 import { createRequire, stripTypeScriptTypes } from "node:module";
-import { plugin as silentCatch } from "./loops/lint-silent-catch.ts";
+import { plugin as silentCatch } from "./loops/checks/lint-silent-catch.ts";
 import silentCatches from "./loops/silent-catches.json" with { type: "json" };
 import { KNOWN_EXCEPTIONS, plugin as risa } from "./loops/lint-rules.mjs";
 

@@ -6,7 +6,7 @@
 //   node loops/rule-checks.ts --project   (`risa rules`)
 //     The current directory's configured project (RISA-2328): both checks (no exceptions
 //     list), the line limit (checks.lineLimit, against branches.trunk) and the swallowed-catch
-//     rule through the project's own ESLint (rule-lint.ts), each skipped when checks.off names it,
+//     rule through the project's own ESLint (checks/rule-lint.ts), each skipped when checks.off names it,
 //     a skip said on its own line. Exit 1 on a failure, 2 on a config problem or a git one.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -14,7 +14,7 @@ import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "./config.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { checkRepo } from "./line-limit.mjs";
-import { projectLint, type LintOptions } from "./rule-lint.ts";
+import { projectLint, type LintOptions } from "./checks/rule-lint.ts";
 
 export type Failure = {
   check: "runtime-deps" | "tests-beside" | "line-limit" | "silent-catch";

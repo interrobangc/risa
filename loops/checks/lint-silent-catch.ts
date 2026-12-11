@@ -1,4 +1,4 @@
-// lint-silent-catch.ts: the ESLint rule risa/silent-catch (rule 7, fail loudly; RISA-2753).
+// checks/lint-silent-catch.ts: the ESLint rule risa/silent-catch (rule 7, fail loudly; RISA-2753).
 // A catch is silent by shape: empty, or holding only `return`, a return or an assignment
 // of a plain default, `continue` or `break`. One with a `// fallback: <reason>` comment
 // inside it is deliberate. The rule's one option is the exceptions list (path from the
