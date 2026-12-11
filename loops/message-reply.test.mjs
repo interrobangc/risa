@@ -13,7 +13,7 @@ import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { reply, send, sentList } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
-import { entries, put } from "./outbox.mjs";
+import { entries, outboxDir, put } from "./outbox.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
@@ -278,8 +278,11 @@ describe("a named session's send and its reply", () => {
       ...mail,
       from: { project: "sample", machine: "alpha", session: "prd-two" },
     });
-    reply({ ...p.opts, env, id: b.id, box: "own", text: "yes", session: "backlog" });
-    expect(synced(p.calls)).toMatchObject([
+    // The CLI run: the fixture's hub URL is dead, so the reply queues in the outbox.
+    const r = p.cli(["--reply", b.id, "--box", "own", "yes"], { RISA_SESSION_NAME: "backlog" });
+    expect(r.stderr).toMatch(/wait in its outbox until it's back\n$/);
+    expect(r.status).toBe(0);
+    expect(entries({ dir: outboxDir(env) })).toMatchObject([
       { to: "sample", session: "prd-two", inReplyTo: b.id, text: "yes" },
     ]);
     expect(doneAt(backlogMailbox(p.main), b.id)).toEqual(expect.any(String));

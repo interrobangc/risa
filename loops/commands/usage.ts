@@ -403,9 +403,9 @@ export function usage(n: Names): string {
                               too): to its sender's address, linked to it; marked done once the reply is sent or
                               queued (a failed drain is said, and the same reply again sends the queued one, never
                               a second); an id in both the project mailbox and this session's own folder needs
-                              --box (a console message's reply goes to the console, once the messages cutover has run)
+                              --box (a console message's reply goes to the console)
     message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
-                              outbox's, queued); needs the messages cutover
+                              outbox's, queued)
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it; it reads as the user's only when
