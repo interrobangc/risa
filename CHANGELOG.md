@@ -4,6 +4,27 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Hot-file exclusions:** add-only shared lists (tsconfig.json, ci/test-times.json, the lint and silent-catch lists and the context pairs) are never hot, and a project adds its own with the `hot.never` config key. `prd list --json` and `prd set hot=` apply the project's `hot.never` too. A project sets `hot.never` to list any further files that should never count as hot. (RISA-3325)
+- **`risa land` without CI:** `risa land` needs no `--force` or skeptic when the project has no CI workflow. A project with no CI workflow stops passing `--force`. (RISA-3192)
+- **`risa land` retries:** `risa land` retries a transient GitHub failure at the PR merge. A project does nothing. (RISA-2103, RISA-1821)
+- **`rm` and `serve --stop`:** both stop a worktree's recorded dev server. A project does nothing. (RISA-3335)
+- **Headless status after a daemon restart:** a headless session read after a daemon restart reads as live while the daemon's row names a running pid. A failed read is unknown, not dead. This applies to `status`, `message --to`, `messages --wait` and headless resume. A project does nothing. (RISA-3329)
+- **`messages --wait` after a daemon restart:** a live headless slice's `messages --wait` asks the daemon for its pid once the record's pid is gone, instead of stopping as if the session had ended. A record marked ended still stops with `WAIT_ENDED_EXIT`. A project does nothing. (RISA-3321)
+- **`messages --wait` stamps:** a wait begun before its session's record exists keys its shown stamps on that record once it is read, so it wakes on mail another reader stamped. A project does nothing. (RISA-3185)
+- **Hand-off reads:** a hand-off a `--wait` raised reads as handoff until `--handoff` reads it, so a redo's hand-off isn't swallowed. A project does nothing. (RISA-3316)
+- **Self-ended orchestrators:** `risa end` from a session's own record marks it selfEnded, and the dispatcher neither reopens nor counts a self-ended standing orchestrator until its waiting ids, hot-file holders or waited items change. The snapshot is the end's recorded waiting ids and is keyed to that end, so a reopened orchestrator's next self-end takes its own. A project does nothing. (RISA-3188, RISA-3174, RISA-3324)
+- **Unreadable selfEndItems:** an unreadable selfEndItems now warns instead of being silently caught. A project does nothing. (RISA-3324)
+- **Dispatch hold messages:** dispatch names the hot file and topic holding a planned topic back, behind any other block, through one hot-file check. A project does nothing. (RISA-3138)
+
+### Other changes
+
+- **Command scripts move into `loops/commands/`:** the arms checkout code, the inventory and workers views, tidy, recover, down, stack, gc, reclaim, ls, status-extra, new, browser and rm move into `loops/commands/`, with a script path guard. The dispatcher starts tidy in the project's pinned release through `releaseCommand`, using `commands/<name>` or else the flat one an older release holds. (RISA-2670)
+- **Slice brief ids:** a slice brief reads its id from the heading, the User stories line or the Status Item column. (RISA-2090, RISA-2219, RISA-2313, RISA-2835, RISA-2892, RISA-3030, RISA-3202, RISA-3256)
+- **Code skeptic round 2:** a fix tip past a go takes the code skeptic's round 2. (RISA-3145)
+- **Card Later line:** a card's Later line naming a wrapped dashed row files into it, and the topic's own items are no look-alikes. (RISA-3154)
+
 ## v0.20.1
 
 ### Changes a project may need to act on
