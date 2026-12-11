@@ -8,7 +8,7 @@ import { drainSettings, planOf } from "./drain-core.mjs";
 import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
 import { CONFIG_DIR_VAR, accountKey } from "../host.mjs";
 import { runningRelease } from "../landing/pin.mjs";
-import { isLive, processOf, readRecords, writeRecord } from "../sessions/sessions.mjs";
+import { readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { mergeReadings, readReadings, readUsage, staleMsOf } from "../usage.mjs";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
@@ -230,11 +230,7 @@ function accountFactsOf(
   ];
   for (const dir of sessionDirs)
     for (const { name, record } of readRecords(dir))
-      if (
-        record?.managed === true &&
-        record.kind === "prd" &&
-        isLive(record, processOf(record.pid ?? 0), now)
-      ) {
+      if (record?.managed === true && record.kind === "prd" && recordLive(record, { now })) {
         const own = typeof record.account === "string" ? record.account : null;
         lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
         if (own && dir === p.sessions) lanes.push({ name, account: own });

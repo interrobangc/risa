@@ -29,8 +29,8 @@ import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
 import {
   cwdOf,
-  isLive,
   isSessionName,
+  liveState,
   pendingPid,
   processOf,
   processTable,
@@ -145,7 +145,8 @@ export function endSuperseded(
   processes: () => ProcessTable = processTable,
 ) {
   const record = readRecord(p.sessions, session);
-  const live = !!record && isLive(record, processOf(record.pid ?? 0));
+  // Ending one needs it known live: an unknown liveness ends nothing (RISA-3340).
+  const live = !!record && liveState(record).state === "live";
   let table: ProcessTable = new Map();
   try {
     table = processes();
@@ -371,10 +372,20 @@ export function gather(
       } catch {
         /* gone */
       }
-    const live = isLive(record, processOf(record.pid ?? 0));
+    // A headless session the daemon moved to a new pid reads live (RISA-3340); a failed
+    // ps or daemon read is unknown, never a death.
+    const probed = liveState(record);
+    const live = probed.state === "live";
     // A session.sh still starting it (its start claim, RISA-1961): live to the pick and the
     // keep-alive, so neither opens a second one while its wrapper is slow to reach claude.
-    return { name, record, live, starting: !live && pendingPid(p.sessions, name) !== null, rotatingAt };
+    return {
+      name,
+      record,
+      live,
+      unknown: probed.state === "unknown",
+      starting: !live && pendingPid(p.sessions, name) !== null,
+      rotatingAt,
+    };
   });
   // ps refused (a sandbox): no record's liveness is known, and the pick reads none as a death (RISA-1193).
   const psFailed = processOf(process.pid) === null;
@@ -426,7 +437,7 @@ export function gather(
           ...(selfEndedOf(r.record)
             ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
             : {}),
-          ...(psFailed ? { unknown: true } : {}),
+          ...(psFailed || r.unknown ? { unknown: true } : {}),
         })),
         // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
         ...startingUnrecorded(p.sessions, new Set(records.map((r) => r.name))).map((name) => ({
