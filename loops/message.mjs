@@ -146,18 +146,17 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { MARKER_FILE, backendIn, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
+import { defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
   MessageError,
+  MAX_QUEUED,
   REPORT_MIN,
   RISA_SENDER,
-  appendQueue,
   backlogMailbox,
   createMessage,
   listMessages,
-  mailboxDir,
   isShownTo,
   markDelivered,
   markDone,
@@ -167,11 +166,9 @@ import {
   leftToTender,
   ownMailbox,
   readConsoleKey,
-  renderQueue,
   reportWindowEnd,
   sessionMailbox,
   speakerOf,
-  storeFileFor,
 } from "./messages.mjs";
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
@@ -307,28 +304,22 @@ const hasBacklog = (/** @type {string} */ main) =>
 
 /**
  * The store's part of a send's facts, from one view of it (inbox-store.mjs view: three git
- * calls, the fetch first when FETCH): the homes, the store's project names (null: no store)
- * and whether its `messages` are on the hub (the marker, live-backend.mjs backendIn).
+ * calls, the fetch first when FETCH): the homes and the store's project names (null: no store).
  * @param {ReturnType<typeof storeFor> | null} store @param {boolean} fetch
  */
 function storeFacts(store, fetch) {
-  if (!store) return { homes: {}, storeProjects: null, messagesOnHub: false, fetched: fetch };
-  const { texts, files } = store.view([HOMES_FILE, MARKER_FILE], { fetch });
+  if (!store) return { homes: {}, storeProjects: null, fetched: fetch };
+  const { texts, files } = store.view([HOMES_FILE], { fetch });
   const homes = homesOf(texts[HOMES_FILE]);
   const names = [...new Set([...files.map(stem), ...Object.keys(homes).filter((n) => n !== INBOX_HOME)])];
-  return {
-    homes,
-    storeProjects: names,
-    messagesOnHub: backendIn(texts[MARKER_FILE], "messages") === "hub",
-    fetched: fetch,
-  };
+  return { homes, storeProjects: names, fetched: fetch };
 }
 
 /**
  * The facts a send routes on, and the store (null: none). FETCH false reads the store's last
  * fetched copy (no network); `fetched` says which, and `refetched` gives the facts again from
- * a fetch. A send reads the last copy first and fetches only when its message doesn't go to
- * the hub by it (sendFacts; RISA-2598: the fetch was half a send's time).
+ * a fetch. A send reads the last copy first and fetches only when that copy refuses its
+ * project (sendFacts; RISA-2598: the fetch was half a send's time).
  * @param {string} main @param {Record<string, string | undefined>} env
  * @param {{ fetch?: boolean }} [opts]
  */
@@ -360,15 +351,6 @@ export function gather(main, env, { fetch = true } = {}) {
 
 /** FACTS again, their store part from a fetch (gather's). @param {ReturnType<typeof gather>} facts */
 const refetched = (facts) => (facts.fetched ? facts : { ...facts, ...storeFacts(facts.store, true) });
-
-/**
- * A hub-only act's facts: the last fetched copy when its marker has `messages` on the hub
- * (a cutover never goes back), else from a fetch. @param {string} main @param {Record<string, string | undefined>} env
- */
-const hubFacts = (main, env) => {
-  const facts = gather(main, env, { fetch: false });
-  return facts.messagesOnHub ? facts : refetched(facts);
-};
 
 /** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
 const NOT_SESSIONS = new Set(["console", "risa"]);
@@ -528,18 +510,6 @@ function liveElsewhere(name, project, facts, opts) {
 }
 
 /**
- * The local mailbox a send to TO in the project whose main checkout is MAIN files in:
- * `backlog` the backlog session's own folder, `coordinator` the project mailbox (OWN: this
- * project's, so RISA_MESSAGES_DIR counts), any other name its own (sessionMailbox).
- * @param {string} main @param {string} to @param {boolean} own @param {Record<string, string | undefined>} env
- */
-function addressedBox(main, to, own, env) {
-  if (to === "backlog") return backlogMailbox(main);
-  if (to === "coordinator") return own ? ownMailbox(main, env) : mailboxDir(main);
-  return sessionMailbox(main, to, env);
-}
-
-/**
  * Whether a send to the own project goes to the backlog session's own folder: the main
  * backlog session is live and the sender is the live coordinator (RISA_SESSION_NAME
  * `coordinator`, its record live) or belongs to the backlog session (backlogOwned), all
@@ -578,63 +548,20 @@ function backlogOwned(sessions, env) {
 }
 
 /**
- * Whether PROJECT, routed ROUTE, reads its mail from the hub, and why that can't be told
- * (`unread`: its inbox store couldn't be read; null when it could). Its own config answers
- * whenever there is a checkout of it here (this project's, a local route's, or a store-routed
- * peer's, RISA-2441): an `inbox` whose store has `messages` on the hub; with none (the
- * machine's fallback store is not its) it never reads the hub. With no checkout here, a store
- * route reads the store the send goes through (FACTS.store). An `inbox` in another store than
- * FACTS.store is read from its clone, fetched when FACTS were (RISA-2442: one fetch a send, and
- * none while the last copies already send it to the hub, RISA-2598); unreadable, it isn't the hub.
- * @param {string} project @param {Route} route
- * @param {ReturnType<typeof gather>} facts @param {Record<string, string | undefined>} env
- * `repo`: the recipient's own inbox store when it is another than FACTS.store (the one its
- * queue file is read from: RISA-3039).
- * @returns {{ hub: boolean, unread: string | null, repo?: string }}
- */
-function readsHub(project, route, facts, env) {
-  const no = { hub: false, unread: null };
-  if (route.kind === "refused") return no;
-  const main =
-    project === facts.self
-      ? null
-      : route.kind === "local"
-        ? route.main
-        : (facts.peers.find((p) => p.name === project)?.main ?? null);
-  if (project !== facts.self && !main) return { hub: facts.messagesOnHub, unread: null };
-  const config = main
-    ? loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config
-    : facts.config;
-  const inbox = inboxStore(config);
-  if (!inbox) return no;
-  if (inbox.repo === facts.store?.repo) return { hub: facts.messagesOnHub, unread: null };
-  try {
-    const marker = storeFor(inbox.repo, { env }).read(MARKER_FILE, { fetch: facts.fetched, strict: true });
-    return { hub: backendIn(marker, "messages") === "hub", unread: null, repo: inbox.repo };
-  } catch (e) {
-    if (!(e instanceof StoreError)) throw e;
-    return { hub: false, unread: `${project}'s inbox store can't be read (${e.message})`, repo: inbox.repo };
-  }
-}
-
-/**
  * Sends TEXT to PROJECT; returns the one line saying where it went. Throws a
  * MessageError when refused. PROJECT may be this project's or a machine-config peer's config
  * name: it is sent as that project's store name (RISA-1815, RISA-2429; storeNameFor). TO (`--to`; checkTo) addresses a session in it, kept as the
- * record's `session`: locally filed by addressedBox, by the store or the outbox carried
- * for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
- * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. With `messages` on the hub
- * every send whose recipient reads the hub (readsHub: per recipient, by its own config's
- * `inbox` when it has a checkout here; one whose inbox store can't be read is said on LOG) is a signed envelope through the outbox (loops/outbox.mjs) instead of a
- * mailbox file or the store's queue file: put, then drained; the hub down, it stays queued
- * there. Any other is filed as before. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
+ * record's `session` for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
+ * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. Every send is a
+ * signed envelope through the outbox (loops/outbox.mjs): put, then drained; the hub down, it
+ * stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
  *   to?: string | null, inReplyTo?: string | null, resolve?: boolean,
  *   env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number,
  *   queued?: () => void }} args
- *   QUEUED is called once a hub-bound message is in the outbox (reply's, RISA-2455).
+ *   QUEUED is called once the message is in the outbox (reply's, RISA-2455).
  * @returns {string}
  */
 export function send(args) {
@@ -643,11 +570,10 @@ export function send(args) {
 
 /**
  * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
- * `mailbox` (filed on this machine) or `store` (the inbox store's queue file), and HOME, the
- * recipient's home machine (this one for a mailbox; null with none yet), and QUEUED, true
- * when an outbox send waits there for a hub that can't serve (RISA-2879).
+ * HOME, the recipient's home machine (null with none yet), and QUEUED, true when it waits in
+ * the outbox for a hub that can't serve (RISA-2879).
  * @param {Parameters<typeof send>[0]} args
- * @returns {{ line: string, route: "outbox" | "mailbox" | "store", home: string | null, queued: boolean }}
+ * @returns {{ line: string, route: "outbox", home: string | null, queued: boolean }}
  */
 export function sendResult({
   main,
@@ -662,12 +588,8 @@ export function sendResult({
 }) {
   if (resolve && to?.startsWith(ORCHESTRATOR)) to = `prd-${to.slice(ORCHESTRATOR.length)}`;
   if (to != null) checkTo(to);
-  const { facts, project, route, hubBound, unread, repo } = sendFacts(main, named, env);
+  const { facts, project, route } = sendFacts(main, named, env);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
-  // A store route to a recipient whose own store can't be read: neither the hub nor its queue
-  // file can be told, and the sender's store is one it never reads (RISA-3039).
-  if (unread && route.kind === "store") throw new MessageError(`not sent: ${unread}`);
-  if (unread) (hubOpts.log ?? defaultLog)(`${unread}: sent without the hub`);
   const from = { project: facts.self, machine: facts.machine, session };
   if (resolve && to != null && route.kind === "local") {
     try {
@@ -692,99 +614,40 @@ export function sendResult({
       );
     }
   }
-  // On the hub every send whose recipient reads the hub is a signed envelope through the
-  // outbox (readsHub). Else today's filing: a local route its mailbox, a store route the
-  // store's queue file. The pickup files it by its `session` (a coordinator's or a
-  // backlog-owned sender's note to its own project: `backlog`, as toBacklog files it).
-  if (hubBound) {
-    const now = hubOpts.now ?? Date.now();
-    const addressed =
-      to ?? (project === facts.self && !isReport(text) && toBacklog(main, env) ? "backlog" : null);
-    const message = {
-      id: newStoreId(facts.machine, now),
-      from,
-      to: project,
-      text,
-      sentAt: new Date(now).toISOString(),
-      ...(addressed != null ? { session: addressed } : {}),
-      ...(inReplyTo ? { inReplyTo } : {}),
-    };
-    const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
-    const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
-    return { line, route: "outbox", home, queued };
-  }
-  if (route.kind === "local" && to != null) {
-    const dir = addressedBox(route.main, to, project === facts.self, env);
-    const m = createMessage(dir, { from, to: project, text, session: to, inReplyTo });
-    return {
-      line: `sent ${m.id} to ${project} --to ${to} (this machine)`,
-      route: "mailbox",
-      home: facts.machine,
-      queued: false,
-    };
-  }
-  if (route.kind === "local") {
-    // Its own: the mailbox every reader of its own reads (RISA_MESSAGES_DIR included), or
-    // from the live coordinator, a backlog-owned job or a backlog task session the backlog
-    // session's own folder while that is live (a report never: it stays in the project
-    // mailbox, the tender's and the coordinator's).
-    const dir =
-      project !== facts.self
-        ? mailboxDir(route.main)
-        : !isReport(text) && toBacklog(route.main, env)
-          ? backlogMailbox(route.main)
-          : ownMailbox(route.main, env);
-    const m = createMessage(dir, { from, to: project, text, inReplyTo });
-    return {
-      line: `sent ${m.id} to ${project} (this machine)`,
-      route: "mailbox",
-      home: facts.machine,
-      queued: false,
-    };
-  }
-  const file = storeFileFor(project);
+  // Every send is a signed envelope through the outbox. The pickup files it by its `session`
+  // (a coordinator's or a backlog-owned sender's note to its own project: `backlog`).
   const now = hubOpts.now ?? Date.now();
+  const addressed =
+    to ?? (project === facts.self && !isReport(text) && toBacklog(main, env) ? "backlog" : null);
   const message = {
     id: newStoreId(facts.machine, now),
     from,
     to: project,
     text,
     sentAt: new Date(now).toISOString(),
-    ...(to != null ? { session: to } : {}),
+    ...(addressed != null ? { session: addressed } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
   };
-  // Its own inbox store's queue file when that is another store (RISA-3039): the one its
-  // pickup reads, never the sender's.
-  const store = repo ? storeFor(repo, { env }) : /** @type {NonNullable<typeof facts.store>} */ (facts.store);
-  store.write(file, (t) => appendQueue(t, message, file), `message: ${facts.self} to ${project}`);
-  const where = repo ? `${project}'s inbox store` : "the inbox store";
-  const home = route.home ?? null;
-  return {
-    line: `sent to ${project} through ${where} (home: ${home ?? "no home yet"})`,
-    route: "store",
-    home,
-    queued: false,
-  };
+  const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
+  const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
+  return { line, route: "outbox", home, queued };
 }
 
 /**
- * A send's facts to the project NAMED (its config name read as its store name), its route
- * and whether it goes to the hub (readsHub). From the store's last fetched copy when that
- * sends it to the hub, where the homes only name the home in the line printed: the hub
- * carries it by project and session, whichever machine picks it up. Else (a mailbox file,
- * the store's queue, a refusal, no copy yet, a cutover the copy predates) from a fetch, as
- * every send was before (RISA-2598).
+ * A send's facts to the project NAMED (its config name read as its store name) and its route,
+ * from the store's last fetched copy: the homes only name the home in the line printed, and
+ * the hub carries it by project and session, whichever machine picks it up. A route the copy
+ * refuses (a project it doesn't know yet, or no copy yet) is judged again from a fetch
+ * (RISA-2598).
  * @param {string} main @param {string} named @param {Record<string, string | undefined>} env
  */
 function sendFacts(main, named, env) {
   const decide = (/** @type {ReturnType<typeof gather>} */ facts) => {
     const project = storeNameFor(named, facts);
-    const route = routeFor(project, facts);
-    const { hub, unread, repo = null } = readsHub(project, route, facts, env);
-    return { facts, project, route, hubBound: hub, unread, repo };
+    return { facts, project, route: routeFor(project, facts) };
   };
   const cached = decide(gather(main, env, { fetch: false }));
-  return cached.hubBound ? cached : decide(refetched(cached.facts));
+  return cached.route.kind === "refused" ? decide(refetched(cached.facts)) : cached;
 }
 
 /**
@@ -923,10 +786,9 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
 }
 
 /**
- * A send with `messages` on the hub: MESSAGE signed by this machine's key (envelope.mjs;
- * the key published first, once), into the outbox (refused past MAX_QUEUED entries there
- * for its project, or a bad text), then the outbox drained: its LINE, and QUEUED when the
- * hub couldn't serve and it waits in the outbox.
+ * A send: MESSAGE checked (checkSend), signed by this machine's key (envelope.mjs; the key
+ * published first, once), into the outbox, then the outbox drained: its LINE, and QUEUED when
+ * the hub couldn't serve and it waits in the outbox.
  * @param {{ id: string, from: { project: string, machine: string, session?: string | null }, to: string,
  *   text: string, sentAt: string } & Record<string, any>} message
  * @param {string | null} home
@@ -935,14 +797,43 @@ export function queueSigned(records, { outbox, stateDir, now = Date.now(), env =
  */
 function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
   const dir = outbox ?? outboxDir(opts.env);
-  const queued = entries({ dir }).filter((e) => e.to === message.to);
-  // appendQueue's checks (the text, the shape, MAX_QUEUED) over the outbox's queue.
-  appendQueue(renderQueue(queued), message, `the outbox for ${message.to}`);
+  checkSend(message, entries({ dir }).filter((e) => e.to === message.to).length);
   const key = machineKey(opts.env);
   publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   put(signEnvelope(message, key.privateKey), { dir });
   onQueued?.();
   return drainLine(message.to, home, { dir, ...opts });
+}
+
+const isText = (/** @type {unknown} */ v) => typeof v === "string";
+
+/**
+ * Refuses (a MessageError) MESSAGE for the outbox when its text is empty or over MAX_TEXT, it
+ * lacks a message's shape, or QUEUED (the outbox's entries for its project) is MAX_QUEUED already.
+ * @param {any} message @param {number} queued
+ */
+function checkSend(message, queued) {
+  const text = message?.text;
+  if (!isText(text) || !text.trim()) throw new MessageError("a message needs its text");
+  if (text.length > MAX_TEXT)
+    throw new MessageError(`a message is at most ${MAX_TEXT} characters (this one has ${text.length})`);
+  const from = message.from;
+  const shaped =
+    isText(message.id) &&
+    !!message.id &&
+    !!from &&
+    typeof from === "object" &&
+    isText(from.project) &&
+    isText(from.machine) &&
+    (from.session == null || isText(from.session)) &&
+    (message.session == null || isText(message.session)) &&
+    isText(message.to) &&
+    isText(message.sentAt);
+  if (!shaped) throw new MessageError("not a message: it needs id, from, to, text and sentAt");
+  if (queued >= MAX_QUEUED)
+    throw new MessageError(
+      `the outbox for ${message.to} already holds ${queued} messages (at most ${MAX_QUEUED}); the hub hasn't taken them`,
+    );
 }
 
 /**
@@ -956,7 +847,7 @@ function drainLine(to, home, opts) {
   const r = /** @type {import("./outbox.mjs").DrainResult} */ (drain(opts));
   const where = `(home: ${home ?? "no home yet"})`;
   return r.sent
-    ? { line: `sent to ${to} through the inbox store ${where}`, queued: false }
+    ? { line: `sent to ${to} over the hub ${where}`, queued: false }
     : {
         line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does ${where}`,
         queued: true,
@@ -966,10 +857,6 @@ function drainLine(to, home, opts) {
 // ---- replies and the sender's view (direct-messaging slice 8) ---------------------------
 
 export { RISA_SENDER };
-
-/** What a hub-only act says before `risa db cutover messages` has run. @param {string} what */
-const beforeCutover = (what) =>
-  `${what} needs messages on the hub, and the messages cutover hasn't run (\`${toolCmd.prd} db cutover messages\`, on the user's word)`;
 
 /**
  * The message ID in the caller's mailbox (readerOf's, done ones too) and, where it differs,
@@ -1022,7 +909,7 @@ const BOXES = ["project", "own"];
  * session as the address when that is a session's name, else the project's mailbox) by
  * send, `inReplyTo` the sender's id for it (its store id, else its mailbox id). A console
  * message: a signed row to project `console` with `session` its sender's, `inReplyTo` the
- * console's id, through the outbox; refused before the messages cutover. A notice from
+ * console's id, through the outbox. A notice from
  * Risa (`from.session` RISA_SENDER) is refused. The original is marked done only after the
  * send returns (queued in the outbox counts: it is sent when the hub answers); a refused
  * send throws and leaves it undone. Once the reply is in the outbox the original is done,
@@ -1080,9 +967,7 @@ export function reply({ main, id, text, box = null, session = null, env = proces
  */
 function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
   if (m.via === "console") {
-    const facts = hubFacts(main, env);
-    if (!facts.messagesOnHub)
-      throw new MessageError(`not sent: ${beforeCutover("a reply to a console message")}`);
+    const facts = gather(main, env, { fetch: false });
     const now = hubOpts.now ?? Date.now();
     const answer = {
       id: newStoreId(facts.machine, now),
@@ -1135,8 +1020,7 @@ export function unpickedNote(project, facts, main, live = watcherLive) {
  * The caller's sent messages (this project's, from SESSION only when given), oldest first:
  * the hub's rows (messages.sent) by their state, then the outbox's entries the hub doesn't
  * hold, queued. A hub row still queued for a project whose watcher isn't running here carries
- * its `note` (unpickedNote). With the hub down: the outbox's alone, `hubDown` true. Refused (a
- * MessageError) before the messages cutover.
+ * its `note` (unpickedNote). With the hub down: the outbox's alone, `hubDown` true.
  * @param {{ main: string, session?: string | null, env?: Record<string, string | undefined>,
  *   hub?: (op: string, args?: any) => any, log?: (line: string) => void, outbox?: string,
  *   stateDir?: string, now?: number }} args
@@ -1152,8 +1036,7 @@ export function sentList({
   stateDir,
   now,
 }) {
-  const facts = hubFacts(main, env);
-  if (!facts.messagesOnHub) throw new MessageError(beforeCutover("--sent"));
+  const facts = gather(main, env, { fetch: false });
   const dir = outbox ?? outboxDir(env);
   const call = hub ?? defaultHub(env);
   const r = viaHub(() => call("messages.sent", { project: facts.self, ...(session ? { session } : {}) }), {
@@ -1315,7 +1198,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   );
   /** @type {ReturnType<typeof gather> | null} */
   let facts = null;
-  const factsNow = () => (facts ??= hubFacts(main, env));
+  const factsNow = () => (facts ??= gather(main, env, { fetch: false }));
   const claimed = (/** @type {string} */ topic) => {
     const f = factsNow();
     return claimedElsewhere(topic, f.self, f, { env, hub: hubOpts.hub, log: hubOpts.log, now });
@@ -1339,11 +1222,9 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
       return `${fileConsole(ownMailbox(main, env), raw, self)} for coordinator`;
     return `${fileConsole(sessionMailbox(main, signed.to, env), raw, { ...self, session: signed.to })} for ${signed.to}`;
   }
+  // Its session runs on another machine, or nowhere yet: a hub send, filed by whichever
+  // machine's pickup runs it.
   const f = factsNow();
-  if (!f.store)
-    throw new MessageError(
-      `not filed: ${signed.to} has no session on this machine and there is no inbox store to queue it in: a project needs an \`inbox\` key (\`${toolCmd.backlog} inbox to-repo <git url>\`)`,
-    );
   const home = f.homes[f.self]?.machine ?? null;
   const message = {
     id: newStoreId(f.machine, now),
@@ -1356,10 +1237,7 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     console: signed,
   };
   const queued = `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it`;
-  if (f.messagesOnHub) return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
-  const file = storeFileFor(f.self);
-  f.store.write(file, (t) => appendQueue(t, message, file), `message: console to ${f.self} for ${signed.to}`);
-  return `${queued}: sent to ${f.self} through the inbox store (home: ${home ?? "no home yet"})`;
+  return `${queued}: ${sendViaHub(message, home, { ...hubOpts, now, env }).line}`;
 }
 
 /**

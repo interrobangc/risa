@@ -395,9 +395,9 @@ export function usage(n: Names): string {
                               also an ask report for the user); the same report within 24 hours is sent once
 
   Messages (to another project's backlog session, by name, wherever its home is)
-    message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): to its mailbox on
-                              this machine (its main checkout's .loops/.messages), or through the inbox store for
-                              its home machine; prints where it went; a project nothing knows (nor this one) is
+    message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): signed over the hub
+                              to whichever machine picks it up (queued in this machine's outbox while the hub
+                              is down); prints where it went; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
                               --to addresses backlog, coordinator or a session by name (console and risa refused);
                               orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing
@@ -406,9 +406,9 @@ export function usage(n: Names): string {
                               too): to its sender's address, linked to it; marked done once the reply is sent or
                               queued (a failed drain is said, and the same reply again sends the queued one, never
                               a second); an id in both the project mailbox and this session's own folder needs
-                              --box (a console message's reply goes to the console, once the messages cutover has run)
+                              --box (a console message's reply goes to the console)
     message --sent [--json]   this session's sent messages: queued, delivered, read or dropped (the hub down: the
-                              outbox's, queued); needs the messages cutover
+                              outbox's, queued)
     message --console         file one signed console message ({ id, to, text, sentAt, sig } on stdin) for the
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it; it reads as the user's only when

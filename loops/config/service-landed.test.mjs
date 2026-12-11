@@ -19,7 +19,7 @@ import { landedDir, readLanded, request, wait } from "./service-landed.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./service-landed.ts", import.meta.url).pathname;
-const NOTICE = new URL("../notice.mjs", import.meta.url).pathname;
+const NOTICE = new URL("../asks/notice.ts", import.meta.url).pathname;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;

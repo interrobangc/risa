@@ -1,4 +1,4 @@
-// pnpm prd ask | asks | answer (ask.mjs, run straight: the front door, commands/cli.ts, only where
+// pnpm prd ask | asks | answer (ask.ts, run straight: the front door, commands/cli.ts, only where
 // a case says so) against a throwaway RISA_ASKS_DIR. osascript is a stub that records its
 // arguments (never a real notification), and RISA_ASK_NOTIFY names stub hooks.
 import { spawn, spawnSync } from "node:child_process";
@@ -15,18 +15,18 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
-import { ON_HUB } from "./asks-store.mjs";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
-import { loadConfig } from "./config.mjs";
-import { MIGRATIONS_DIR, connect, migrate } from "./store/hub-db.mjs";
-import { CONTEXT_SESSION } from "./dispatch/dispatch-context.ts";
-import { DISPATCH_SESSION, KEEP_SESSION } from "./dispatch/dispatch-pick.mjs";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { recordVerdict } from "./skeptics.mjs";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { entries as queueEntries, put as queuePut } from "../asks-queue.mjs";
+import { ON_HUB } from "../asks-store.mjs";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "../asks.mjs";
+import { loadConfig } from "../config.mjs";
+import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.mjs";
+import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
+import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
+import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { recordVerdict } from "../skeptics.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -35,11 +35,11 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 /** S seconds, scaled for the load, as a script's seconds argument. */
 const secs = (s) => String(Math.round(scaledWait(s * 1000) / 1000));
 
-const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
-// ask.mjs itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
+const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
+// ask.ts itself: the front door (bash, then commands/cli.ts) adds two process starts a call and
 // only sets the folders these tests set, so only the route's own cases go through it.
-const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
-const BACKLOG = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
+const BACKLOG = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
 /** The notification names the project, capitalized. */
 const PROJECT = loadConfig().config.name.replace(/^./, (c) => c.toUpperCase());
 
@@ -79,7 +79,7 @@ beforeEach(() => {
     delete env[k];
   // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
   env.RISA_SESSIONS_DIR = mkdtempSync(join(root, "sessions-"));
-  // The hook's limit: ask.mjs's default 10 s, scaled, so a hook that only runs slowly isn't cut off.
+  // The hook's limit: ask.ts's default 10 s, scaled, so a hook that only runs slowly isn't cut off.
   env.RISA_ASK_NOTIFY_TIMEOUT = secs(10);
 });
 afterEach(() => {

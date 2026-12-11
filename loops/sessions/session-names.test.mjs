@@ -3,7 +3,7 @@
 // tab title), against a throwaway repo with the scripts copied in and a stub
 // claude (RISA_CLAUDE_BIN); the keep-alive's and session requests' matchers
 // still find each kind on the new process args; and a pushed question leads with
-// the asking session's label (ask.mjs).
+// the asking session's label (asks/ask.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -23,7 +23,7 @@ import { label, personaFor, poolOf, shortLabel } from "../flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
 import { backlogRemoteOf } from "./session-requests.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.mjs";
-import { skepticAgents } from "../skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { recordVerdict } from "../skeptics.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -425,7 +425,7 @@ describe("a pushed question carries the asking session's label", () => {
     const r = spawnSync(
       "node",
       [
-        join(HERE, "..", "ask.mjs"),
+        join(HERE, "..", "asks/ask.ts"),
         "ask",
         "--topic",
         "demo",
@@ -503,7 +503,7 @@ describe("a pushed question carries the asking session's label", () => {
   it("no label for the dispatcher's own asks", () => {
     const r = spawnSync(
       "node",
-      [join(HERE, "..", "ask.mjs"), "ask", "--topic", "demo", "--question", Q, "--session", "dispatch"],
+      [join(HERE, "..", "asks/ask.ts"), "ask", "--topic", "demo", "--question", Q, "--session", "dispatch"],
       {
         encoding: "utf8",
         env: {

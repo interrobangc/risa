@@ -4,7 +4,6 @@
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listMessages } from "../loops/messages.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup } from "../loops/test-support/test-temp.mjs";
 import { put, refused } from "./backlog-queue.mjs";
@@ -22,6 +21,7 @@ import {
   notesOf,
   setClock,
   side,
+  toldOnHub,
   together,
   useQueueFixture,
 } from "./test-backlog-queue-fixture.mjs";
@@ -301,7 +301,7 @@ describe("draining", () => {
       expect(r.status, r.err).toBe(0);
       expect(r.err).toMatch(/^backlog: filed 2 queued \(f2 as B-4, f3\)$/m);
       expect(refused(side.queue).map((e) => e.n)).toEqual([1]);
-      const told = listMessages(side.box);
+      const told = toldOnHub();
       expect(told).toHaveLength(1);
       expect(told[0].text).toMatch(
         /^backlog: queued while the hub was down, then refused: f1 set B-2 prd=gone \(.+\)$/,
@@ -310,14 +310,14 @@ describe("draining", () => {
       expect(notesOf("B-1")).toContain("after the refused one");
       const doc = await backlog(["doctor"]);
       expect(doc.out).toMatch(/^f1 .*set B-2 prd=gone/m);
-      expect(listMessages(side.box)).toHaveLength(1);
+      expect(toldOnHub()).toHaveLength(1);
       setClock(T0 + 8 * DAY);
       expect((await backlog(["doctor"])).out).not.toMatch(/^f1 /m);
       expect(entryFiles()).toEqual([]);
       // With the hub up the same set fails as today and tells nobody.
       const now = await backlog(["set", "B-2", "prd=gone"]);
       expect(now.status).toBe(1);
-      expect(listMessages(side.box)).toHaveLength(1);
+      expect(toldOnHub()).toHaveLength(1);
       expect(entryFiles()).toEqual([]);
     },
     scaledWait(180_000),
@@ -334,16 +334,16 @@ describe("a refused entry whose command ran it elsewhere", () => {
       expect(r.status, r.err).toBe(0);
       expect(refused(side.queue).map((e) => [e.n, e.told])).toEqual([[1, false]]);
       // Its command still runs: the outcome is its to report, nobody told yet.
-      expect(listMessages(side.box)).toEqual([]);
+      expect(toldOnHub()).toEqual([]);
       const ended = new Promise((done) => owner.on("exit", done));
       owner.stopGroup();
       await ended;
       expect((await backlog(["list"])).status).toBe(0);
-      const told = listMessages(side.box);
+      const told = toldOnHub();
       expect(told).toHaveLength(1);
       expect(told[0].text).toMatch(/refused: f1 set B-2 prd=gone \(/);
       expect((await backlog(["doctor"])).out).toMatch(/^f1 .*set B-2 prd=gone/m);
-      expect(listMessages(side.box)).toHaveLength(1);
+      expect(toldOnHub()).toHaveLength(1);
     },
     scaledWait(120_000),
   );
@@ -372,7 +372,7 @@ describe("a refused entry whose command ran it elsewhere", () => {
       for (const r of notes)
         expect({ status: r.status, out: r.out }).toEqual({ status: 0, out: "noted B-1" });
       expect(entryFiles()).toEqual([]);
-      expect(listMessages(side.box)).toEqual([]);
+      expect(toldOnHub()).toEqual([]);
     },
     scaledWait(120_000),
   );

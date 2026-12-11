@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
-// checker and the brief are skeptics.mjs).
+// checker and the brief are ../skeptics.mjs).
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
@@ -47,9 +47,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
-import { DocError, roleDoc } from "./doc.mjs";
-import { runningTopics } from "./card-gate.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "../config.mjs";
+import { DocError, roleDoc } from "../doc.mjs";
+import { runningTopics } from "../card-gate.mjs";
 import {
   DESIGN_RETIRED,
   SkepticError,
@@ -66,17 +66,18 @@ import {
   planChecklist,
   readRules,
   recordVerdict,
-} from "./skeptics.mjs";
+} from "../skeptics.mjs";
+import type { Finding } from "../skeptics.mjs";
 
-const fail = (msg) => {
+const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);
   process.exit(1);
-};
+}) as (msg: string) => never;
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** Run the backlog command where this runs; its stdout, or null (with orNull) on a failure. */
-const backlog = (args, { orNull = false } = {}) => {
+const backlog = (args: string[], { orNull = false } = {}) => {
   const r = spawnSync(process.execPath, [BACKLOG, ...args], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -90,15 +91,37 @@ const backlog = (args, { orNull = false } = {}) => {
  * A topic's plan or PRD text as `plans show` prints it (its home: the store, else the main
  * checkout at REF, HEAD by default), or null.
  */
-const planOf = (topic, kind, ref) =>
+const planOf = (topic: string, kind: string, ref?: string) =>
   backlog(["plans", "show", topic, kind, ...(ref ? ["--ref", ref] : [])], { orNull: true });
 
 const dirOf = () =>
   process.env.RISA_SKEPTIC_DIR || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
 
-function parse(argv, valued, flags = []) {
-  const opts = { offer: [] };
-  const rest = [];
+type Valued =
+  | "kind"
+  | "verdict"
+  | "why"
+  | "option"
+  | "question"
+  | "tip"
+  | "action"
+  | "slice"
+  | "trigger"
+  | "topic"
+  | "session"
+  | "here-topic"
+  | "here-session"
+  | "round"
+  | "pass"
+  | "findings"
+  | "evidence"
+  | "earlier";
+type Flag = "defaults" | "waits" | "json" | "parts";
+type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
+
+function parse(argv: string[], valued: string[], flags: string[] = []) {
+  const opts: Opts = { offer: [] };
+  const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const name = a.startsWith("--") ? a.slice(2) : null;
@@ -106,15 +129,15 @@ function parse(argv, valued, flags = []) {
       const v = argv[++i];
       if (v == null) fail(`--${name} needs a value`);
       if (name === "offer") opts.offer.push(v);
-      else opts[name] = v;
-    } else if (name && flags.includes(name)) opts[name] = true;
+      else (opts as Record<string, unknown>)[name] = v;
+    } else if (name && flags.includes(name)) (opts as Record<string, unknown>)[name] = true;
     else if (name) fail(`unknown option ${a}`);
     else rest.push(a);
   }
   return { opts, rest };
 }
 
-function record(argv) {
+function record(argv: string[]) {
   const { opts, rest } = parse(
     argv,
     [
@@ -158,9 +181,9 @@ function record(argv) {
   // The slices the code brief listed, each with its model: a blocker names one (RISA-2117).
   const listed = findings && topic && opts.tip ? briefSlices(topic, opts.tip).shown : [];
   const r = recordVerdict(dirOf(), {
-    kind: opts.kind,
-    verdict: opts.verdict,
-    why: opts.why,
+    kind: opts.kind as string,
+    verdict: opts.verdict as string,
+    why: opts.why as string,
     topic:
       opts.topic || opts["here-topic"] || fail("skeptic record needs --topic <topic> outside a worktree"),
     session: opts.session || process.env.RISA_SESSION || opts["here-session"] || null,
@@ -180,16 +203,16 @@ function record(argv) {
   });
   console.log(r.id);
   if (r.kind === "code" && r.verdict === "blockers")
-    for (const line of blockerLines(r.findings, listed, r.topic)) console.log(line);
+    for (const line of blockerLines(r.findings as Finding[], listed, r.topic)) console.log(line);
 }
 
-/** The skeptic's answer file, or a failure naming it. @param {string} file */
-const readAnswer = (file) => {
+/** The skeptic's answer file, or a failure naming it. */
+const readAnswer = (file: string) => {
   if (!existsSync(file)) fail(`--findings ${file}: no such file; nothing recorded`);
   return readFileSync(file, "utf8");
 };
 
-function list(argv) {
+function list(argv: string[]) {
   const { opts, rest } = parse(argv, ["topic"], ["json"]);
   if (rest.length) fail(`skeptic: unexpected ${rest.join(" ")}`);
   const records = listRecords(dirOf(), { topic: opts.topic });
@@ -197,7 +220,7 @@ function list(argv) {
 }
 
 /** The design review is retired: every topic may start by it (`risa start` still calls this). */
-function gate(argv) {
+function gate(argv: string[]) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
 }
@@ -206,7 +229,7 @@ function gate(argv) {
  * TOPIC's PRD in the worktree this runs in (a repo topic's PRD is only there and on its
  * plan branch, card-gate), or null when it has none there.
  */
-const prdHere = (topic, config) => {
+const prdHere = (topic: string, config: Record<string, any>) => {
   const file = join(checkoutRoot(process.cwd()) ?? process.cwd(), config.paths.plans, `${topic}-prd.md`);
   return existsSync(file) ? readFileSync(file, "utf8") : null;
 };
@@ -215,35 +238,34 @@ const prdHere = (topic, config) => {
 const repoHere = () => checkoutRoot(process.cwd()) ?? process.cwd();
 
 /** Git in REPO: its stdout, or null on a failure. */
-const gitOut = (repo, ...args) => {
+const gitOut = (repo: string, ...args: string[]) => {
   const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 };
 
 /** The trunk's ref in REPO: the local branch, else its origin copy, else undefined. */
-const trunkRef = (repo, trunk) =>
+const trunkRef = (repo: string, trunk: string) =>
   [trunk, `origin/${trunk}`].find((ref) => gitOut(repo, "rev-parse", "--verify", "-q", ref) != null);
 
 /**
  * The merges' subjects in base..tip, which pick the slices a code brief inlines (RISA-2808);
  * null when git can't read them, and the brief says so.
  */
-const mergeSubjectsOf = (repo, base, tip) => {
+const mergeSubjectsOf = (repo: string, base: string | null | undefined, tip: string) => {
   const merges = base == null ? null : gitOut(repo, "log", "--merges", "--format=%s", `${base}..${tip}`);
   return merges == null ? null : merges.split("\n").filter(Boolean);
 };
 
-const REDO = join(import.meta.dirname, "sessions/slice-redo.ts");
+const REDO = join(import.meta.dirname, "../sessions/slice-redo.ts");
 
 /**
- * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child: this graph imports no .ts),
+ * TOPIC's slice rerun model (slice-redo.ts's `model` CLI, a child),
  * read from REPO's main checkout: opus once rerun, else null. A failure fails the command.
- * @returns {(n: number) => string | null}
  */
-const rerunOf = (repo, topic) => {
+const rerunOf = (repo: string, topic: string): ((n: number) => string | null) => {
   const main = (gitOut(repo, "worktree", "list", "--porcelain") ?? "").match(/^worktree (.+)$/m)?.[1];
   if (!main) fail(`can't find the main checkout of ${repo} for ${topic}'s rerun log`);
-  return (n) => {
+  return (n: number) => {
     const r = spawnSync(process.execPath, [REDO, "model", main, topic, String(n)], { encoding: "utf8" });
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.status !== 0)
@@ -256,16 +278,15 @@ const rerunOf = (repo, topic) => {
  * Where TOPIC's code brief at TIP starts, which its diff and its merge list both read: the
  * latest go's tip past a go (`from`, codeBriefBase, RISA-3089), else the trunk's ref (`base`).
  * Record's slice check reads the same start, so a blocker names a slice the brief showed (RISA-3136).
- * @param {string} repo @param {string} topic @param {string} tip @param {string} trunk
  */
-const codeBriefStart = (repo, topic, tip, trunk) => {
+const codeBriefStart = (repo: string, topic: string, tip: string, trunk: string) => {
   const base = trunkRef(repo, trunk);
   const from = codeBriefBase(dirOf(), topic, tip, repo, base);
   return { base, from, start: from ?? base };
 };
 
 /** The slices TOPIC's code brief at TIP lists, each with its model (codeSlices). */
-const briefSlices = (topic, tip) => {
+const briefSlices = (topic: string, tip: string) => {
   const repo = repoHere();
   const { start } = codeBriefStart(repo, topic, tip, loadConfig().config.branches.trunk);
   const plan = planOf(topic, "plan", tip);
@@ -280,13 +301,13 @@ const briefSlices = (topic, tip) => {
  * A code brief's own part: the round checked against the tip's, a third round-2 refused,
  * and the diff's --stat from the trunk (the local trunk branch, else its origin copy).
  */
-function codePart(opts, config) {
+function codePart(opts: Opts, config: Record<string, any>) {
   if (!opts.topic) fail("a code brief names its topic: --topic <t>");
   if (!/^[0-9a-f]{40}$/.test(opts.tip ?? ""))
     fail("a code brief needs the full tip: --tip $(git rev-parse HEAD)");
   if (!/^[1-9][0-9]*$/.test(opts.round ?? "")) fail("a code brief names its round: --round 1, 2 or 3");
   const repo = repoHere();
-  const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip, repo, opts.round);
+  const refused = codeRoundRefusal(dirOf(), opts.topic, opts.tip!, repo, opts.round);
   if (refused) fail(refused.message);
   if (opts.round === "2") {
     const third = codeBriefRefusal(dirOf(), opts.topic);
@@ -294,20 +315,28 @@ function codePart(opts, config) {
   }
   const trunk = config.branches.trunk;
   // A tip past a go reviews only the code since that go (RISA-3089).
-  const { from, start } = codeBriefStart(repo, opts.topic, opts.tip, trunk);
+  const { from, start } = codeBriefStart(repo, opts.topic, opts.tip!, trunk);
   const diffStat = start == null ? null : gitOut(repo, "diff", "--stat", `${start}...${opts.tip}`);
   if (diffStat == null)
-    fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip.slice(0, 7)} in ${repo}`);
+    fail(`can't read git diff --stat ${from ?? trunk}...${opts.tip!.slice(0, 7)} in ${repo}`);
   // Its merge list starts there too: slices merged before the go already have it (RISA-3099).
-  const mergeSubjects = mergeSubjectsOf(repo, start, opts.tip);
+  const mergeSubjects = mergeSubjectsOf(repo, start, opts.tip!);
   // The running topics' hot files, for the slice rules' code checks (RISA-2117).
   const hot = runningTopics(repo, opts.topic);
   const rerun = rerunOf(repo, opts.topic);
-  return { tip: opts.tip, round: Number(opts.round), diffStat, from, mergeSubjects, hot, rerun };
+  return {
+    tip: opts.tip as string,
+    round: Number(opts.round) as 1 | 2 | 3,
+    diffStat,
+    from,
+    mergeSubjects,
+    hot,
+    rerun,
+  };
 }
 
 /** The merged commandments (`risa doc principles`), or a one-line note naming what was missing. */
-function commandments(config, root) {
+function commandments(config: Record<string, any>, root: string) {
   try {
     const text = roleDoc("principles", { config, root });
     if (text.trim()) return text;
@@ -318,7 +347,7 @@ function commandments(config, root) {
   }
 }
 
-function brief(argv) {
+function brief(argv: string[]) {
   const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "tip", "round"], ["parts"]);
   if (rest.length !== 1)
     fail(
@@ -356,7 +385,7 @@ function brief(argv) {
         ? { topic: opts.topic, text: null }
         : undefined;
   const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
-  const parts = briefParts(rest[0], {
+  const parts = briefParts(rest[0] as Parameters<typeof briefParts>[0], {
     evidence,
     rules: readRules(root, config),
     plan,
@@ -376,7 +405,7 @@ function brief(argv) {
 }
 
 /** The plan skeptic's checklist, as its brief has it: no evidence (RISA-1661). */
-function checklist(argv) {
+function checklist(argv: string[]) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1 || rest[0] !== "plan") fail(`usage: ${toolCmd.prd} skeptic checklist plan`);
   const { config, root } = loadConfig();

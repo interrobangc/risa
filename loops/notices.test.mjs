@@ -302,7 +302,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     if (!existsSync(slice)) git(main, "worktree", "add", "-q", "-b", "slice/x/1", slice, "prd/x");
     createNotice(board, { text: "landed y: sync at your next wave boundary", session: "prd-y", topic: "y" });
     const gate = (cwd) =>
-      spawnSync(process.execPath, [join(main, "loops/notice.mjs"), "gate", "--self", "prd-x"], {
+      spawnSync(process.execPath, [join(main, "loops/asks/notice.ts"), "gate", "--self", "prd-x"], {
         cwd,
         encoding: "utf8",
         env: { ...process.env, RISA_NOTICES_DIR: board, RISA_HUB_URL: "" },

@@ -240,7 +240,7 @@ if (route.notices && !(word === "check" && rest.includes("--times"))) {
       self = "";
     }
     if (node)
-      spawnSync(node, [join(LOOPS_DIR, "notice.mjs"), "gate", "--self", self], {
+      spawnSync(node, [join(LOOPS_DIR, "asks", "notice.ts"), "gate", "--self", self], {
         cwd: h.dir,
         env: defined({ ...env, RISA_NOTICES_DIR: process.env.RISA_NOTICES_DIR || `${h.loops}/.notices` }),
         stdio: ["ignore", 2, "ignore"],

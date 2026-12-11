@@ -16,7 +16,7 @@
 //                                     dispatch/dispatch-tick.ts stopPid), only while its lock still
 //                                     names PID and its tick is still past the stale limit
 //   tend --watch                      poll every RISA_TEND_POLL seconds (30), on the hub also
-//                                     woken by the asks channel (asks-listen.mjs), and exit 0 printing
+//                                     woken by the asks channel (asks/asks-listen.ts), and exit 0 printing
 //                                     the keys of items new since it started (a stall that
 //                                     appeared, a nudged stall whose wait has passed, a dead
 //                                     dispatcher, a report, a new ingest count); never on a timer.
@@ -79,7 +79,7 @@
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks.mjs";
-import { asksWaiter } from "../asks-listen.mjs";
+import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config.mjs";

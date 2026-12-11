@@ -26,7 +26,7 @@
 //   after a fresh unload; only one that fails again posts "<name> not restarted on
 //   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
 //
-// Notices go through notice.mjs (`notice --for 360`, no session) into
+// Notices go through asks/notice.ts (`notice --for 360`, no session) into
 // RISA_NOTICES_DIR, which request hands the waiter (its own, else
 // <main>/.loops/.notices). Nothing here ever fails a landing: request reports a
 // problem and returns.
@@ -48,7 +48,7 @@ import { stateOf } from "./service-state.ts";
 import { LoadError, NEED_SECS, restart } from "./service.ts";
 
 const SELF = fileURLToPath(import.meta.url);
-const NOTICE = fileURLToPath(new URL("../notice.mjs", import.meta.url));
+const NOTICE = fileURLToPath(new URL("../asks/notice.ts", import.meta.url));
 
 /** Seconds the waiter waits for more landings. */
 export const DEBOUNCE_S = 60;
@@ -118,7 +118,7 @@ const noticesDir = (main: string, env: NodeJS.ProcessEnv) =>
   env.RISA_NOTICES_DIR || join(main, ".loops", ".notices");
 
 /**
- * The default notify: one notice through notice.mjs, with no session.
+ * The default notify: one notice through asks/notice.ts, with no session.
  */
 const noticeTo = (main: string, env: NodeJS.ProcessEnv) => (text: string) => {
   const { RISA_SESSION: _, ...rest } = env;
