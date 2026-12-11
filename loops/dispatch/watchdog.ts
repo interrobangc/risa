@@ -64,6 +64,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { probeAllowed, readDrain } from "./drain-core.mjs";
 import type { Drain } from "./drain-core.mjs";
 import type { Notice } from "../cost/usage-notice.ts";
+import type { SessionRecord } from "../sessions/sessions.mjs";
 import { STALE_S, isStuck, minutesOf, staleLimitS, stopPid, tickAgeS } from "./dispatch-tick.ts";
 
 const MIN_MS = 60_000;
@@ -377,7 +378,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   const { collectFacts } = await import("../commands/inventory-facts.mjs");
   const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const inv = collectFacts({ main, env, now });
-  const lock = inv.locks.find((l) => l.kind === "dispatch");
+  const lock = inv.locks!.find((l) => l.kind === "dispatch");
   const ds = readObject(p.dispatchState);
   return {
     now,
@@ -386,14 +387,14 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
     downRecord: inv.downRecord ?? (inv.downRecordError ? {} : null),
     dispatcher: {
       lock: lock ? (lock.alive ? "live" : "stale") : "none",
-      pid: inv.dispatcher.pid,
+      pid: inv.dispatcher!.pid as number | null,
       paused: ds?.paused ?? null,
       tickAge: tickAgeS(ds, now),
       staleS: staleLimitS(env),
     },
     intent: inv.dispatchIntent !== null,
-    recover: { running: inv.recover.running, pid: inv.recover.pid },
-    sessions: readRecords(p.sessions).map(({ name, record }) => ({
+    recover: { running: inv.recover!.running, pid: inv.recover!.pid as number | null },
+    sessions: readRecords(p.sessions).map(({ name, record }: { name: string; record: SessionRecord }) => ({
       name,
       kind: record.kind,
       managed: record.managed === true,

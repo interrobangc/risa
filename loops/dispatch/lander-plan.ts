@@ -157,11 +157,15 @@ function liveWakes(wave: Wave, facts: Facts) {
     .filter((id: any) => id && agentLive(facts, id) && !wave.stopped.includes(id));
 }
 
+/** A job's standing; `rec` is set unless none started, the rest once ended. */
+type Stand = { status: string; rec?: any; exit?: number; cause?: any; why?: any; head?: any };
+type Gate = { start?: true; steps?: Step[]; ended?: Stand };
+
 /**
  * Where the job for KEY stands: none started, live, ended (exit), lost, or ended in 75 (given
  * again, not lost).
  */
-function jobStand(wave: Wave, facts: Facts, key: string) {
+function jobStand(wave: Wave, facts: Facts, key: string): Stand {
   const rec = wave.jobs[key];
   if (!rec) return { status: "none" };
   const f = jobOf(facts, rec.id);
@@ -182,7 +186,7 @@ function jobStand(wave: Wave, facts: Facts, key: string) {
  * runs, the step given again (lost once; exit 75 where 75 means "couldn't get the lock"), or
  * `unrecognised` (lost twice; a hand-back's: `force-back`). Else { ended } for the caller.
  */
-function jobGate(wave: Wave, facts: Facts, key: string, step: Step, { own75 = false } = {}) {
+function jobGate(wave: Wave, facts: Facts, key: string, step: Step, { own75 = false } = {}): Gate {
   const s = jobStand(wave, facts, key);
   if (s.status === "none") return { start: true };
   if (s.status === "live") return { steps: [] };
@@ -352,7 +356,7 @@ function slicePath(wave: Wave, slice: any, facts: Facts): { steps?: Step[]; read
     const g = jobGate(wave, facts, key, step);
     if (g.start) return { steps: [step] };
     if (g.steps) return { steps: g.steps };
-    const { exit, rec } = g.ended;
+    const { exit, rec } = g.ended!;
     // The head the check ran on, not the newest hand-off's: a pass on the raise passes that head.
     const ran = rec.head ?? head;
     if (exit === 0) return { steps: [{ ...step, head: ran, record: true, ended: { exit } }] };
@@ -429,9 +433,10 @@ function landingSteps(wave: Wave, facts: Facts) {
     const g = jobGate(wave, facts, "pr", step);
     if (g.start) return [{ ...step, key: "pr" }];
     if (g.steps) return g.steps;
-    return g.ended.exit === 0
+    const ended = g.ended!;
+    return ended.exit === 0
       ? [{ ...step, key: "pr", record: true, ended: { exit: 0 } }]
-      : [raise("unrecognised", null, `risa pr ended with exit ${g.ended.exit}`, { jobKey: "pr" })];
+      : [raise("unrecognised", null, `risa pr ended with exit ${ended.exit}`, { jobKey: "pr" })];
   }
   if (L.pushCheck && !L.landed) return pushSteps(wave, facts);
   if (!facts.markdownOnly && !L.noReview && !L.codex) {
@@ -439,7 +444,8 @@ function landingSteps(wave: Wave, facts: Facts) {
     const g = jobGate(wave, facts, "codex", step, { own75: true });
     if (g.start) return [{ ...step, key: "codex" }];
     if (g.steps) return g.steps;
-    const exit = g.ended.exit;
+    const ended = g.ended!;
+    const exit = ended.exit;
     if (exit === 0) return [{ ...step, key: "codex", record: true, ended: { exit } }];
     // The head Codex reviewed: a pass stands only on it (RISA-2234, dispatch/lander-wake.ts resolveCmd).
     if (exit === 1)
@@ -447,8 +453,8 @@ function landingSteps(wave: Wave, facts: Facts) {
         raise(
           "review-finding",
           null,
-          { why: g.ended.why },
-          { jobKey: "codex", head: g.ended.head ?? facts.topicHead?.origin ?? null },
+          { why: ended.why },
+          { jobKey: "codex", head: ended.head ?? facts.topicHead?.origin ?? null },
         ),
       ];
     if (exit === 4) return [{ ...step, key: "codex", record: true, ended: { exit } }];
@@ -477,11 +483,11 @@ function landingSteps(wave: Wave, facts: Facts) {
     const g = jobGate(wave, facts, "land", step, { own75: true });
     if (g.start) return [{ ...step, key: "land" }];
     if (g.steps) return g.steps;
-    const { exit, cause, why } = g.ended;
+    const { exit, cause, why } = g.ended!;
     if (exit === 0) return [{ ...step, key: "land", record: true, ended: { exit } }];
     const tries = exit === 75 ? L.busyRuns + 1 : L.refusals + 1;
     const refusal = { cause, exit, why };
-    return landRefusal({ cause, exit, tries }) === "again"
+    return landRefusal({ cause, exit: exit!, tries }) === "again"
       ? [{ ...step, key: "land", again: true, refusal }]
       : [raise("land-refused", null, refusal, { jobKey: "land" })];
   }
@@ -533,10 +539,11 @@ function afterLand(wave: Wave, facts: Facts, more = {}) {
   const g = jobGate(wave, facts, "after-land", step);
   if (g.start) return [{ ...step, key: "after-land" }];
   if (g.steps) return g.steps;
-  return g.ended.exit === 0
+  const ended = g.ended!;
+  return ended.exit === 0
     ? [{ ...step, key: "after-land", record: true, ended: { exit: 0 } }]
     : [
-        raise("unrecognised", null, `the work after the landing ended with exit ${g.ended.exit}`, {
+        raise("unrecognised", null, `the work after the landing ended with exit ${ended.exit}`, {
           jobKey: "after-land",
         }),
       ];
@@ -585,9 +592,10 @@ function backSteps(wave: Wave, facts: Facts) {
   const g = jobGate(wave, facts, "hand-back", step);
   if (g.start) return [{ ...step, key: "hand-back" }];
   if (g.steps) return g.steps;
-  return g.ended.exit === 0
+  const ended = g.ended!;
+  return ended.exit === 0
     ? [{ ...step, key: "hand-back", record: true, ended: { exit: 0 } }]
-    : [{ kind: "force-back", key: "hand-back", slice: null, exit: g.ended.exit }];
+    : [{ kind: "force-back", key: "hand-back", slice: null, exit: ended.exit }];
 }
 
 // ---- the steps --------------------------------------------------------------------
@@ -710,8 +718,8 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
   let said: string = r.job ? `job ${r.job}` : "done";
   const line: Record<string, any> = {};
   const startJob = () => {
-    const prev = w.jobs[step.key] ?? {};
-    w.jobs[step.key] = {
+    const prev = w.jobs[step.key!] ?? {};
+    w.jobs[step.key!] = {
       id: r.job,
       lost: (prev.lost ?? 0) + (step.lost ? 1 : 0),
       ...(step.head ? { head: step.head } : {}),
@@ -722,7 +730,7 @@ export function applyResult(wave: Wave, step: Step, result: any = {}, now: numbe
   switch (step.kind) {
     case "check":
       if (step.ended) {
-        delete w.jobs[step.key];
+        delete w.jobs[step.key!];
         slice.passed.check = step.head;
         said = "passed";
       } else startJob();

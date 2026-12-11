@@ -482,19 +482,20 @@ export function projectMain(env: NodeJS.ProcessEnv = process.env, cwd = process.
 }
 
 async function main() {
-  let o;
+  let o: ReturnType<typeof parse>;
   try {
     o = parse(process.argv.slice(2));
   } catch (e) {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : e}`);
     process.exit(2);
+    return;
   }
   if (o.help) {
     const text = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
     console.log(
       text
         .slice(1, 19)
-        .map((l) => l.replace(/^\/\/ ?/, ""))
+        .map((l: string) => l.replace(/^\/\/ ?/, ""))
         .join("\n"),
     );
     return;
@@ -680,6 +681,7 @@ async function main() {
         `${toolCmd.prd}: the new dispatcher didn't take its lock within ${limit / 1000}s (its tab opened)`,
       );
       process.exit(1);
+      return;
     }
     log([`restart: pid ${was ?? "none"} -> ${now.pid}, code ${now.hash ?? "unknown"}`], nowOf());
     console.log(
@@ -734,7 +736,7 @@ async function main() {
   const stop = (sig: string) => {
     if (ended) return;
     const req = readState(p.state).stopRequest;
-    const by = req?.pid === process.pid ? req.by : "";
+    const by = req?.pid === process.pid ? req!.by : "";
     markEnd(by ? `${sig} by ${by}` : sig, { line: `stopped (${sig})${by ? ` by ${by}` : ""}` });
     process.exit(0);
   };
@@ -746,9 +748,9 @@ async function main() {
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
   process.on("SIGHUP", () => stop("SIGHUP"));
-  process.on("uncaughtException", (e) => crash("uncaught exception", e));
-  process.on("unhandledRejection", (e) => crash("unhandled rejection", e));
-  process.on("exit", (code) => {
+  process.on("uncaughtException", (e: unknown) => crash("uncaught exception", e));
+  process.on("unhandledRejection", (e: unknown) => crash("unhandled rejection", e));
+  process.on("exit", (code: number) => {
     if (!o.once) markEnd(`exit ${code}`);
     releaseLock(p.lock);
   });
@@ -788,7 +790,7 @@ async function main() {
     );
   }
   let last = "";
-  let check: ReturnType<typeof staleness> | null = null;
+  let check = null as ReturnType<typeof staleness> | null;
   // The undelivered message ids the last tick saw: one it didn't wakes the sleep, so a message is seen at once.
   let seen: string[] = [];
   const end = await runLoop({
@@ -814,7 +816,7 @@ async function main() {
       // The home gate as the config is now (a stat; read again only when it changed).
       const home = await refreshHome();
       const now = nowOf();
-      const quiet = [];
+      const quiet: string[] = [];
       const t = tick(p, {
         say: (l) => quiet.push(l),
         every: o.every,
@@ -842,7 +844,9 @@ async function main() {
     console.log(
       `${stamp(nowOf())} re-exec: new code ${end.to} in ${dirname(dirname(script))} (was ${end.from})`,
     );
-    const own = process.argv.slice(2).filter((a, i, all) => a !== "--reexec" && all[i - 1] !== "--reexec");
+    const own = process.argv
+      .slice(2)
+      .filter((a: string, i: number, all: string[]) => a !== "--reexec" && all[i - 1] !== "--reexec");
     const args = [...process.execArgv, script, ...own, "--reexec", end.from ?? "-"];
     const env = process.env;
     // The re-exec's line is above; the new code's start clears the mark.

@@ -201,7 +201,7 @@ function landerLogged(deps: any) {
   } catch {
     return false;
   }
-  return text.split("\n").some((l) => {
+  return text.split("\n").some((l: string) => {
     try {
       return JSON.parse(l)?.kind === "lander";
     } catch {
@@ -326,7 +326,7 @@ async function start(argv: string[], deps: any) {
     return 1;
   }
   deps.log(
-    `lander start: ${topic} wave ${n} runs by code (slices ${record.slices.map((s) => s.n).join(", ")})`,
+    `lander start: ${topic} wave ${n} runs by code (slices ${record.slices.map((s: { n: number }) => s.n).join(", ")})`,
   );
   if (!landerLogged(deps)) {
     const r = deps.run([

@@ -183,7 +183,7 @@ export const runner = (
     child.stdout?.on("data", take);
     child.stderr?.on("data", take);
     child.on("error", () => resolve({ code: null, out }));
-    child.on("close", (code) => {
+    child.on("close", (code: number | null) => {
       signal.removeEventListener("abort", kill);
       resolve({ code, out });
     });

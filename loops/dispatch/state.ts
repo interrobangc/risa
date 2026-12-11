@@ -370,7 +370,7 @@ export function takeLock(
     const owner = takeGuard(guard, pid);
     if (!owner) {
       // Another taker is mid-takeover: wait for it, or clear a crashed one's guard.
-      for (const name of (guardNames(guard) ?? []).filter((n) => n.startsWith(GUARD_OWNER))) {
+      for (const name of (guardNames(guard) ?? []).filter((n: string) => n.startsWith(GUARD_OWNER))) {
         if (!guardOld(join(guard, name), guard)) continue;
         onGuardStale?.();
         dropGuard(guard, name);

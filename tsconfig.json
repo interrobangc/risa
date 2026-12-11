@@ -40,6 +40,7 @@
     "commands",
     "config",
     "cost",
+    "dispatch",
     "fleet",
     "landing",
     "prompts",
