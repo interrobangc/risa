@@ -79,13 +79,15 @@
     "store -> landing": 3,
     "store -> prompts": 1,
     "store -> test-support": 4,
-    "test-support -> asks": 1,
+    "test-support -> asks": 3,
     "test-support -> checks": 2,
     "test-support -> commands": 1,
     "test-support -> config": 6,
-    "test-support -> dispatch": 1,
+    "test-support -> dispatch": 6,
+    "test-support -> fleet": 2,
+    "test-support -> landing": 3,
     "test-support -> prompts": 1,
-    "test-support -> sessions": 2,
+    "test-support -> sessions": 4,
     "test-support -> store": 1
   }
 }
