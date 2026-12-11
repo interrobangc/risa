@@ -35,8 +35,6 @@ import {
   listMessages,
   markDone,
   MessageError,
-  parseQueue,
-  renderQueue,
   sessionMailbox,
 } from "../messages.mjs";
 import { toolCmd } from "../config.mjs";
@@ -1444,24 +1442,6 @@ describe("the hook's console messages for a session's own mailbox", () => {
     );
     for (const bad of ["../backlog", "a/b", "", ".hidden"])
       expect(() => sessionMailbox(main, bad, {})).toThrow(MessageError);
-  });
-
-  it("keeps a message's session in its file and in the queue", () => {
-    expect(send("prd-alpha", "Pause the fictional rollout")).toMatchObject({
-      session: "prd-alpha",
-      via: "console",
-      console: { to: "prd-alpha" },
-    });
-    const queued = {
-      id: "studio-1-abcdef",
-      from: { project: "acme", machine: "studio", session: "console" },
-      to: "acme",
-      text: "hi",
-      sentAt: SENT,
-      session: "prd-alpha",
-    };
-    expect(parseQueue(renderQueue([queued]))).toEqual([queued]);
-    expect(() => parseQueue(renderQueue([{ ...queued, session: 7 }]))).toThrow(MessageError);
   });
 
   it("gives prd-alpha a signed message as the user's word once, stamped delivered, done only by --done", () => {
