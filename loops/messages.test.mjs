@@ -1,4 +1,4 @@
-// Messages: the store queue's codec (pure) and the local mailbox against
+// Messages: the local mailbox against
 // throwaway directories. Nothing reads or writes the real .loops.
 import { spawn } from "node:child_process";
 import {
@@ -17,10 +17,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CLAIM_STALE_MS,
-  MAX_QUEUED,
   MAX_TEXT,
   MessageError,
-  appendQueue,
   createMessage,
   isShownTo,
   listMessages,
@@ -30,12 +28,8 @@ import {
   markShown,
   newStoreId,
   ownMailbox,
-  parseQueue,
-  removeFromQueue,
-  renderQueue,
   readConsoleKey,
   staleUndone,
-  storeFileFor,
   UNDONE_MIN,
   undoneMinOf,
   verifyConsole,
@@ -48,15 +42,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
-const FILE = storeFileFor("sample");
 
-const msg = (id, text = "the fixture api moved to v2") => ({
-  id,
-  from: { project: "fixture", machine: "laptop", session: "backlog" },
-  to: "sample",
-  text,
-  sentAt: new Date(NOW).toISOString(),
-});
 const local = (text = "hello", extra = {}) => ({
   from: { project: "fixture", machine: "laptop", session: "backlog" },
   to: "sample",
@@ -72,48 +58,11 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const fresh = () => mkdtempSync(join(root, "box-"));
 
-describe("the store queue", () => {
-  it("names the store file and makes distinct store ids carrying the machine", () => {
-    expect(FILE).toBe("sample.messages.json");
+describe("store ids", () => {
+  it("makes distinct store ids carrying the machine", () => {
     const a = newStoreId("laptop", NOW);
     expect(a).toMatch(new RegExp(`^laptop-${NOW}-[a-z0-9]{6}$`));
     expect(newStoreId("laptop", NOW)).not.toBe(a);
-  });
-
-  it("round-trips, and reads null or empty as no messages", () => {
-    const list = [msg("a"), msg("b", "second")];
-    expect(parseQueue(renderQueue(list), FILE)).toEqual(list);
-    expect(parseQueue(null, FILE)).toEqual([]);
-    expect(parseQueue("", FILE)).toEqual([]);
-    expect(parseQueue(renderQueue([]), FILE)).toEqual([]);
-  });
-
-  it("throws naming the file for a non-list, a list holding a non-message and bad JSON", () => {
-    expect(() => parseQueue('{"id":"a"}', FILE)).toThrow(MessageError);
-    expect(() => parseQueue('{"id":"a"}', FILE)).toThrow(/sample\.messages\.json/);
-    expect(() => parseQueue(JSON.stringify([msg("a"), { id: "b" }]), FILE)).toThrow(
-      /sample\.messages\.json: entry 2 is not a message/,
-    );
-    expect(() => parseQueue(JSON.stringify([msg("a"), "text"]), FILE)).toThrow(MessageError);
-    expect(() => parseQueue("[", FILE)).toThrow(/sample\.messages\.json is not JSON/);
-  });
-
-  it("appends, refusing the 201st entry and a text over 2000 characters", () => {
-    let text = null;
-    for (let i = 0; i < MAX_QUEUED; i++) text = appendQueue(text, msg(`id${i}`), FILE);
-    expect(parseQueue(text, FILE)).toHaveLength(MAX_QUEUED);
-    expect(() => appendQueue(text, msg("one-more"), FILE)).toThrow(/at most 200/);
-    expect(() => appendQueue(null, msg("long", "x".repeat(MAX_TEXT + 1)), FILE)).toThrow(/2000 characters/);
-    expect(parseQueue(appendQueue(null, msg("ok", "x".repeat(MAX_TEXT)), FILE), FILE)[0].text).toHaveLength(
-      MAX_TEXT,
-    );
-    expect(() => appendQueue(null, { id: "x", text: "no sender" }, FILE)).toThrow(MessageError);
-  });
-
-  it("removes only the named ids", () => {
-    const text = renderQueue([msg("a"), msg("b"), msg("c")]);
-    expect(parseQueue(removeFromQueue(text, ["a", "c", "zz"], FILE), FILE).map((m) => m.id)).toEqual(["b"]);
-    expect(parseQueue(removeFromQueue(text, [], FILE), FILE)).toHaveLength(3);
   });
 });
 

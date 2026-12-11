@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Every send goes through the hub:** `risa message` no longer files a same-machine send straight into a mailbox or queues one in the inbox store's git queue; each is a signed envelope through the outbox, its line now `sent to <project> over the hub (home: …)` (was `through the inbox store`). A console reply and `--sent` no longer refuse before a messages cutover. A project with no inbox store keeps sending, but its own pickup never reads the hub, so it receives nothing. A project does nothing. (RISA-2397)
+- **New command `risa message --thread <id>`:** prints the whole conversation holding a mailbox id or a hub id, from the hub, oldest first (time, sender's project and session, recipient, reply-to, text), naming a first message no longer on the hub; the hub down exits non-zero. A project does nothing. (RISA-2398)
 
 ## v0.20.4
 
