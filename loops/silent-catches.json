@@ -178,7 +178,7 @@
   "loops/sessions/tend-waiting.ts": 1,
   "loops/sessions/tend.ts": 6,
   "loops/sessions/watch.ts": 13,
-  "loops/setup.mjs": 2,
+  "loops/config/setup.ts": 2,
   "loops/shared/is-main.mjs": 1,
   "loops/shared/run-group.mjs": 1,
   "loops/signal.mjs": 2,
