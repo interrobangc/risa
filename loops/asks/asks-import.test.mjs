@@ -10,21 +10,21 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { storeFor as inboxStoreFor } from "../backlog/inbox-store.mjs";
-import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.mjs";
-import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
-import { createAsk, getAsk, listAsks } from "./asks.mjs";
-import { toolCmd } from "./config.mjs";
-import { HOMES_FILE } from "./home.mjs";
-import { HubDown, HubOld } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
+import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
+import { IMPORTING, ON_HUB, readMarker } from "../asks-store.mjs";
+import { createAsk, getAsk, listAsks } from "../asks.mjs";
+import { toolCmd } from "../config.mjs";
+import { HOMES_FILE } from "../home.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const LOOPS = dirname(fileURLToPath(import.meta.url));
-const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;
-const STORE_MODULE = new URL("./asks-store.mjs", import.meta.url).href;
+const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ASKS_MODULE = new URL("../asks.mjs", import.meta.url).href;
+const STORE_MODULE = new URL("../asks-store.mjs", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;

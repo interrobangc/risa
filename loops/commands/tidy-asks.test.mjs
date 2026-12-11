@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { moveAsks } from "../asks-import.mjs";
+import { moveAsks } from "../asks/asks-import.ts";
 import { IMPORTING, ON_HUB, updateMarker } from "../asks-store.mjs";
 import { createAsk } from "../asks.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";

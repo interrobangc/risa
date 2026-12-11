@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "./asks-queue.mjs";
 import { ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
-import { waitAsk } from "./asks-listen.mjs";
+import { waitAsk } from "./asks/asks-listen.ts";
 import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "./asks.mjs";
 import { HubDown, connect, migrate } from "./store/hub-db.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";

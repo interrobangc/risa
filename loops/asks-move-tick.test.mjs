@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks, strayAsks } from "./asks-import.mjs";
+import { moveAsks, strayAsks } from "./asks/asks-import.ts";
 import { ON_HUB, readMarker } from "./asks-store.mjs";
 import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
 import { openAsksOf } from "./sessions/bye.ts";

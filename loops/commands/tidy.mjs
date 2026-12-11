@@ -30,7 +30,7 @@
 //         - a session's temp folder under ~/.risa/tmp (RISA_TMP_ROOT) whose name no
 //           live or rotating session on the machine holds and whose tree's newest
 //           mtime is over a day old (loose files and symlinks stay);
-//         - a moved asks folder's sent ask files (asks-import.mjs clearableAsks:
+//         - a moved asks folder's sent ask files (asks/asks-import.ts clearableAsks:
 //           marked moved over a day ago, no stray waiting), one finding for the
 //           folder; `--yes` deletes those the hub holds (clearSentAsks), never
 //           archive/, the outage queue or the mark;

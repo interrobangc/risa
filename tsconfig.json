@@ -67,7 +67,6 @@
     "ci/release-gate.mjs",
     "loops/account.mjs",
     "loops/ask.mjs",
-    "loops/asks-listen.mjs",
     "loops/asks.mjs",
     "loops/check-budget.mjs",
     "loops/check-plan.mjs",
