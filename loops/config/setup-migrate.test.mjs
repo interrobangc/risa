@@ -1,4 +1,4 @@
-// risa config migrate (loops/config/setup.ts) on a source git doesn't track: a git-ignored rule
+// risa config migrate (./setup.ts) on a source git doesn't track: a git-ignored rule
 // file, or an untracked one git status hides (status.showUntrackedFiles=no). Migrate
 // refuses before it moves or stages anything, and runs as before once the file is
 // tracked. Throwaway repos in the OS temp dir; the machine config is a temp file.
