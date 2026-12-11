@@ -209,8 +209,8 @@ describe("cutover refuses, changing nothing", () => {
   it("for an unknown kind", async () => {
     const r = await refused({ kind: "asks" });
     expect(r.code).toBe(2);
-    expect(r.err).toMatch(/no kind "asks" \(claims, messages, digests, machines, answers\)/);
-    expect(Object.keys(KINDS)).toEqual(["claims", "messages", "digests", "machines", "answers"]);
+    expect(r.err).toMatch(/no kind "asks" \(claims, digests, machines, answers\)/);
+    expect(Object.keys(KINDS)).toEqual(["claims", "digests", "machines", "answers"]);
   });
 });
 
