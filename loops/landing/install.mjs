@@ -502,21 +502,10 @@ export async function install(argv, tool, opts = {}) {
  * @param {string} version @param {Record<string, string | undefined>} env @param {number} [timeoutMs]
  */
 async function runProjectSteps(version, env, timeoutMs) {
-  const { machineRepos } = await import("./link-check.mjs");
-  const { ConfigError, configIn, loadConfig } = await import("../config.mjs");
+  const { machineRepos, repoConfigs } = await import("./link-check.mjs");
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import("./install-hooks.ts");
   const repos = [...new Set(machineRepos(env))];
-  /** @type {Record<string, import("./install-hooks.ts").LoadedConfig | null>} */
-  const configs = {};
-  for (const repo of repos) {
-    try {
-      const path = configIn(repo);
-      configs[repo] = path ? loadConfig({ path, env }) : null;
-    } catch (e) {
-      if (!(e instanceof ConfigError)) throw e;
-      configs[repo] = { error: e.message.replace(/\n/g, "; ") };
-    }
-  }
+  const configs = repoConfigs(repos, env);
   const lines = runInstallSteps(installSteps({ repos, configs }), {
     env: hookEnv(env, { RISA_INSTALL_VERSION: version }),
     ...(timeoutMs ? { timeoutMs } : {}),
