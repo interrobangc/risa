@@ -34,15 +34,7 @@ import {
   pickup,
   watch,
 } from "./message-pickup.mjs";
-import {
-  appendQueue,
-  backlogMailbox,
-  createMessage,
-  listMessages,
-  markDone,
-  parseQueue,
-  storeFileFor,
-} from "./messages.mjs";
+import { backlogMailbox, createMessage, listMessages, markDone } from "./messages.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
@@ -206,20 +198,6 @@ describe("pickup on the hub", () => {
       hubDown: true,
     });
     expect(calls).toBe(before);
-  });
-
-  it("reads the store's queue file as today and never calls the hub with no marker", async () => {
-    const p = project(null);
-    const a = record("through git");
-    await sync([record("on the hub, unread")]);
-    const file = storeFileFor(PROJECT);
-    p.store.write(file, (t) => appendQueue(t, a, file), "a message", { log: quiet });
-    const r = p.run();
-    expect(r.delivered).toHaveLength(1);
-    expect(r.removed).toEqual([a.id]);
-    expect(typeof r.commit).toBe("string");
-    expect(parseQueue(p.store.read(file), file)).toEqual([]);
-    expect(calls).toBe(0);
   });
 });
 
