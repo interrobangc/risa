@@ -1,13 +1,14 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
 // (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md, docs/*.md,
-// AGENTS.md and README.md (RISA-1935). Each
+// AGENTS.md, README.md and the code-built briefs (test-support/brief-renders.ts's briefRenders)
+// (RISA-1935). Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
 // span as a `risa` command in the eleven trimmed prompts (backlog, coordinator, orchestrator,
-// tender, plan, slice, hotfix, recover, tidy, task, researcher), and in AGENTS.md's and README.md's
-// backtick spans and fenced lines, is in what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
+// tender, plan, slice, hotfix, recover, tidy, task, researcher), and in AGENTS.md's, README.md's
+// and the brief renders' backtick spans and fenced lines, is in what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
 // help-every.test.mjs: a temp project, temp HOME and machine config, no hub; help from the
 // text runs with every lines entry's file a stub that logs its start, own help runs its real
 // file.
@@ -18,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { renderPrompts } from "./prompts/prompt-render.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { briefRenders, SKIPPED_BRIEFS } from "./test-support/brief-renders.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
@@ -50,7 +52,22 @@ const SKIP = /** @type {Record<string, string>} */ ({});
 const EXCEPTIONS = /** @type {Record<string, string>} */ ({
   "dispatch --cap":
     "dispatch keeps its own help, which lacks --cap; the coordinator prompt keeps it (RISA-2286)",
+  ...pairsLacking(
+    "the fleet prompt lines name it; fleet's pair help prints the overview's fleet lines, which lack the pair (fleet help has it, RISA-3385)",
+    ["fleet prefer --scope", "fleet budget --why", "fleet budget --source"],
+    ["fleet rank --lanes", "fleet rank --why", "fleet rank --source"],
+  ),
+  ...pairsLacking(
+    "the lander's wake and review prompts name it; the lander's pair help prints its overview line, which lacks the pair (RISA-3385)",
+    ["lander resolve --by", "lander resolve --reason", "lander resolve --ask"],
+    ["lander review --head", "lander review --verdict", "lander review --why"],
+  ),
 });
+
+/** Each of LISTS' `<line> <flag>` entries with WHY. */
+function pairsLacking(/** @type {string} */ why, /** @type {string[][]} */ ...lists) {
+  return Object.fromEntries(lists.flat().map((e) => [e, why]));
+}
 
 /** Every prompt case rendered for the sample config, each under its `===== <args> (exit n)` line. */
 const RENDERED = renderPrompts(SAMPLE_CONFIG);
@@ -63,6 +80,25 @@ const DOCS = ["loops/docs", "docs"].flatMap((d) =>
 );
 /** AGENTS.md and README.md, read whole. */
 const ROOT_DOCS = ["AGENTS.md", "README.md"].map((f) => readFileSync(join(HERE, f), "utf8"));
+/** Each code-built brief's render, by builder (and variant). */
+const RENDERS = briefRenders();
+/** The builders the PRD names (prompt-tool-drift-2): each rendered or skipped with a reason. */
+const BUILDERS = [
+  "skepticBrief",
+  "skepticAgents",
+  "briefPrompt",
+  "promptLines",
+  "wakePrompt",
+  "reviewPrompt",
+  "pinBumpBrief",
+  "headlessPrompt",
+  "carryOnPrompt",
+  "agentPrompt",
+  "helperPrompt",
+  "shipBrief",
+  "draftPrompt",
+  "codeBlockerBrief",
+];
 /** The task and researcher prompts, rendered with a sample brief as role-prompts.test.mjs renders them. */
 const BRIEFED = (() => {
   const dir = tempDir("help-named-brief-");
@@ -229,23 +265,23 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
   }
 };
 
-/** The eleven prompts' backtick spans and AGENTS.md's and README.md's spans and fenced lines. */
+/** The eleven prompts' backtick spans, and AGENTS.md's, README.md's and the renders' spans and fenced lines. */
 const SPANS = [
   ...(ELEVEN.match(/`[^`\n]+`/g) ?? []).map((s) => s.slice(1, -1)),
-  ...ROOT_DOCS.flatMap(rootSpans),
+  ...[...ROOT_DOCS, ...Object.values(RENDERS)].flatMap(rootSpans),
 ];
-const { words, lines } = named([RENDERED, BRIEFED, ...DOCS, ...ROOT_DOCS]);
+const { words, lines } = named([RENDERED, BRIEFED, ...DOCS, ...ROOT_DOCS, ...Object.values(RENDERS)]);
 const FLAGS = flags(SPANS);
 
 /** WORDS no route, spelling, install or prose skip answers. */
 const unknownWords = (/** @type {Set<string>} */ ws) =>
   [...ws].filter((w) => !ROUTE_OF.has(w) && w !== "install" && !(w in SKIP));
 
-/** Each `<line> <flag>` of FOUND its line's printed help lacks, exceptions aside. */
-function missingFlags(/** @type {Map<string, Set<string>>} */ found) {
+/** Each `<line> <flag>` of FOUND its line's printed help (HELP, by help line) lacks, exceptions aside. */
+function missingFlags(/** @type {Map<string, Set<string>>} */ found, help = printed) {
   const missing = [];
   for (const [line, set] of found) {
-    const out = printed.get(line);
+    const out = help.get(line);
     expect(out, `${line} --help ran`).toBeTypeOf("string");
     for (const flag of set) {
       const at = new RegExp(`(?<![\\w-])${flag}(?![\\w-])`);
@@ -302,16 +338,27 @@ describe("every command the prompts and docs name answers --help", () => {
     expect(failed).toEqual([]);
   }, 180_000);
 
-  it("each flag the eleven prompts, AGENTS.md and README.md write beside a command is in its --help, or a named exception", () => {
+  it("each flag the eleven prompts, AGENTS.md, README.md and the brief renders write beside a command is in its --help, or a named exception", () => {
     expect(missingFlags(FLAGS)).toEqual([]);
     const seen = [...FLAGS].flatMap(([line, set]) => [...set].map((flag) => `${line} ${flag}`));
     expect(Object.keys(EXCEPTIONS).filter((e) => !seen.includes(e))).toEqual([]);
   });
 
-  it("an unknown command or flag in AGENTS.md's or README.md's text is flagged", () => {
+  it("an unknown command or flag in a doc's or a brief render's text is flagged", () => {
+    // Its own help output (RISA-3383): the flags it reads come from this text alone.
+    const help = new Map([["config check", "usage: risa config check [--json]\n"]]);
     const text =
       "Run `risa frobnicate now`, then:\n\n```sh\nrisa config check --no-such-flag  # --fine\n```\n";
-    expect(unknownWords(named([text]).words)).toEqual(["frobnicate"]);
-    expect(missingFlags(flags(rootSpans(text)))).toEqual(["config check --no-such-flag"]);
+    const render = `${RENDERS.helperPrompt}\n${text}`;
+    for (const t of [text, render]) {
+      expect(unknownWords(named([t]).words)).toEqual(["frobnicate"]);
+      expect(missingFlags(flags(rootSpans(t)), help)).toEqual(["config check --no-such-flag"]);
+    }
+  });
+
+  it("every builder the PRD names is rendered or skipped with a reason", () => {
+    const rendered = new Set(Object.keys(RENDERS).map((k) => k.split(" ")[0]));
+    expect(BUILDERS.filter((b) => !rendered.has(b) && !SKIPPED_BRIEFS[b])).toEqual([]);
+    expect(Object.keys(SKIPPED_BRIEFS).filter((b) => rendered.has(b))).toEqual([]);
   });
 });
