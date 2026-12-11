@@ -5,12 +5,12 @@
 // server: only Risa's own record can stop it.
 // Tests ./rm.sh, ../shared/lib.sh (serve_stack) through the front door.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -90,7 +90,54 @@ const served = async (/** @type {string} */ name) => {
   return { pid: Number(readFileSync(env.SERVE_PID, "utf8")), port, stopGroup: r.stopGroup };
 };
 
+/** Whether something accepts connections on PORT at 127.0.0.1. */
+const accepts = (/** @type {number} */ port) =>
+  new Promise((resolve) => {
+    const c = connect(port, "127.0.0.1", () => {
+      c.end();
+      resolve(true);
+    }).on("error", () => resolve(false));
+  });
+
+/** A node listener on a free port, its cwd CWD, started outside serve: its pid and port. */
+const listener = async (/** @type {string} */ cwd) => {
+  const port = await freePort();
+  const child = spawnGroup(
+    process.execPath,
+    ["-e", `require("net").createServer().listen(${port}, "127.0.0.1")`],
+    {
+      cwd,
+      stdio: "ignore",
+    },
+  );
+  for (let i = 0; i < 100 && !(await accepts(port)); i++) await new Promise((r) => setTimeout(r, 100));
+  return { pid: /** @type {number} */ (child.pid), port };
+};
+
 describe("a served worktree's removal", () => {
+  it("rm stops a listener in the worktree that no serve record names, and leaves one outside it", async () => {
+    runGroup("git", [
+      "-C",
+      main,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "part/t/t-3",
+      join(main, ".loops", "t-3"),
+      "topic/t",
+    ]);
+    const inside = await listener(join(main, ".loops", "t-3"));
+    const outside = await listener(tmp);
+    expect((await accepts(inside.port)) && (await accepts(outside.port))).toBe(true);
+    const r = risa(["rm", "t-3"], { SERVE_PORT: String(inside.port) });
+    expect(r.status, r.stderr).toBe(0);
+    // Its pid lingers as this process's unreaped child: the port says it stopped.
+    expect(await accepts(inside.port)).toBe(false);
+    expect(r.stdout).toContain(`pid ${inside.pid}, port ${inside.port}`);
+    expect(alive(outside.pid) && (await accepts(outside.port))).toBe(true);
+  });
+
   it("rm stops the dev server serve recorded, and the removal succeeds", async () => {
     const s = await served("t-1");
     try {
