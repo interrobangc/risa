@@ -20,7 +20,8 @@
 //                compared resolved; else that folder's path
 //       record   a session record in any repo's .loops/.sessions whose pid is the
 //                process's and that is live by isLive (so a reused pid isn't it);
-//                the latest started on a tie. Gives project (the repo's), name,
+//                the latest started on a tie; else a headless record the daemon moved
+//                to the process (sessions.mjs liveState's pid, RISA-3355). Gives project (the repo's), name,
 //                kind, topic, dir and risa: true; none: all null, risa: false
 //       state    the record's own heartbeat (pid equal to the process's) by
 //                sessions/activity.ts's rule: working or waiting on the user is `busy`,
@@ -41,7 +42,9 @@ import {
   ancestorClaude,
   claudeName,
   cwdOf,
+  isHeadless,
   isLive,
+  liveState,
   processOf,
   processTable,
   readRecords,
@@ -181,13 +184,27 @@ export function scanSessions({
         records(sessions).map(({ name, record }) => ({ project, sessions, name, record })),
       )
     : [];
+  // The pid a headless record's session runs under now, read once a pass: the daemon
+  // restarts its sessions under new pids (RISA-3355), so the record may name a gone one.
+  const probe = (pid: number, at: number) => {
+    const p = proc(pid, at);
+    return p ? { state: "running" as const, proc: p } : { state: "gone" as const };
+  };
+  const moved = new Map<(typeof all)[number], number | null>();
+  const movedPid = (r: (typeof all)[number]) => {
+    if (!moved.has(r)) {
+      const s = isHeadless(r.record) ? liveState(r.record, { now, probe }) : null;
+      moved.set(r, s?.state === "live" ? s.pid : null);
+    }
+    return moved.get(r);
+  };
   return pids.map((pid) => {
     const p = proc(pid, now);
     const started = (r: { record: SessionRecord }) => Date.parse(r.record.started ?? "") || 0;
+    const latest = (rs: typeof all) => rs.sort((a, b) => started(b) - started(a))[0] ?? null;
     const match =
-      all
-        .filter((r) => Number(r.record?.pid) === pid && isLive(r.record, p, now))
-        .sort((a, b) => started(b) - started(a))[0] ?? null;
+      latest(all.filter((r) => Number(r.record?.pid) === pid && isLive(r.record, p, now))) ??
+      latest(all.filter((r) => Number(r.record?.pid) !== pid && movedPid(r) === pid));
     const beat = match
       ? (heartbeats(
           heartbeatDirOf(match.sessions),
