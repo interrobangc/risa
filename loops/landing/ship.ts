@@ -457,11 +457,18 @@ async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (asks.mjs goBetweenLive over the asks folder's sessions), else "dispatcher".
+ * while one is live (asks.mjs goBetweenLive over the asks folder's sessions, each read by
+ * sessions.mjs recordLive), else "dispatcher". LIVE (recordLive's probe and daemon) is for tests.
  */
-async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> {
+export async function headlessPush(
+  asks: string,
+  live: Pick<
+    NonNullable<Parameters<typeof import("../sessions/sessions.mjs").recordLive>[1]>,
+    "probe" | "daemon"
+  > = {},
+): Promise<"go-between" | "dispatcher"> {
   const { factsPaths, goBetweenLive } = await import("../asks.mjs");
-  const { isLive, processOf, readRecords } = await import("../sessions/sessions.mjs");
+  const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const now = Date.now();
   let sessions = [];
   try {
@@ -469,7 +476,7 @@ async function headlessPush(asks: string): Promise<"go-between" | "dispatcher"> 
       ({ name, record }: { name: string; record: any }) => ({
         name,
         kind: record.kind,
-        live: isLive(record, record.ended || !record.pid ? null : processOf(record.pid, now), now),
+        live: recordLive(record, { ...live, now }),
       }),
     );
   } catch {
