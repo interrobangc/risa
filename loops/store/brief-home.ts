@@ -265,7 +265,7 @@ async function cli(argv: string[]): Promise<number> {
     try {
       process.kill(-pgid, "SIGKILL");
     } catch {
-      // The group is gone already.
+      // fallback: the group is gone already.
     }
   };
   let timedOut = false;
