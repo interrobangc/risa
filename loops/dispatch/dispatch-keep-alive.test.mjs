@@ -220,7 +220,7 @@ describe("the keep-alive tick", () => {
 
   it("a dismissed question is asked again, never read as an open", () => {
     const id = toQuestion();
-    execFileSync("node", [scripts("ask.mjs"), "asks", "--done", id], {
+    execFileSync("node", [scripts("asks/ask.ts"), "asks", "--done", id], {
       env: { ...env, RISA_ASKS_DIR: asks },
       encoding: "utf8",
     });

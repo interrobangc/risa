@@ -478,7 +478,7 @@ const readyToAsk = (pid) =>
     nudgeDeliveredAt: iso(T0 - 900),
   });
 const answer = (id, text) =>
-  execFileSync("node", [scripts("ask.mjs"), "answer", id, text], {
+  execFileSync("node", [scripts("asks/ask.ts"), "answer", id, text], {
     env: { ...env, RISA_ASKS_DIR: asksDir },
     encoding: "utf8",
   });

@@ -103,7 +103,7 @@
 //                                     One line either way. No coordinator live: exit 1, nothing
 //                                     changed, naming `asks --to-user <id>`
 //   asks --watch                      wait (polling every RISA_ASK_POLL seconds; on the hub,
-//                                     woken by the asks channel, asks-listen.mjs) and exit 0
+//                                     woken by the asks channel, asks/asks-listen.ts) and exit 0
 //                                     printing the ids of awaiting, unrelayed questions filed since
 //                                     it started (one held for the tender or the coordinator counts
 //                                     once it no longer is), or whose relay turned overdue; never
@@ -151,14 +151,14 @@
 // RISA_ASK_NOTIFY_TIMEOUT seconds (default 10); either one failing is only
 // a warning. `--wait` polls every RISA_ASK_POLL seconds (default 2); with the folder on the
 // hub it wakes on the asks channel instead, checking at least every SAFETY_SEC (60) seconds
-// (asks-listen.mjs, which holds both loops).
+// (asks/asks-listen.ts, which holds both loops).
 //
 // RISA_CLOCK_FILE (tests, and the dispatcher's own under test): a file
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
 import { readFileSync } from "node:fs";
-import { isHeadless } from "./sessions/headless.mjs";
+import { isHeadless } from "../sessions/headless.mjs";
 import {
   ARCHIVE_DAYS,
   AskError,
@@ -208,15 +208,17 @@ import {
   tidyAsks,
   tidyFacts,
   validateAsk,
-} from "./asks.mjs";
-import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
-import { prdRows, secondCard } from "./card-gate.mjs";
-import { loadConfig, toolCmd } from "./config.mjs";
-import { waitAsk, watchAsks } from "./asks-listen.mjs";
-import { COORDINATOR, coordinatorLiveIn } from "./sessions/coordinator-live.mjs";
-import { notify, runBounded } from "./host.mjs";
-import { machineFlavor } from "./sessions/captain.mjs";
-import { sessionLabel } from "./sessions/session-names.mjs";
+} from "../asks.mjs";
+import type { AskFacts, SessionFact } from "../asks.mjs";
+import type { MoveResult } from "./asks-import.ts";
+import { entries as queueEntries, hubOut } from "../asks-queue.mjs";
+import { prdRows, secondCard } from "../card-gate.mjs";
+import { loadConfig, toolCmd } from "../config.mjs";
+import { waitAsk, watchAsks } from "./asks-listen.ts";
+import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
+import { notify, runBounded } from "../host.mjs";
+import { machineFlavor } from "../sessions/captain.mjs";
+import { sessionLabel } from "../sessions/session-names.mjs";
 import {
   defaultDir,
   processLookup,
@@ -225,18 +227,18 @@ import {
   readRecord,
   readRecords,
   recordLive,
-} from "./sessions/sessions.mjs";
-import { lastPrompt } from "./sessions/heartbeat.mjs";
-import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
+} from "../sessions/sessions.mjs";
+import { lastPrompt } from "../sessions/heartbeat.mjs";
+import { SkepticError, questionHash, useRecord } from "../skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */
 const QUEUED_LINE =
   "Queued on this machine: the hub isn't answering. It is filed when the hub is back; the user can't see it until then.";
 
-const fail = (msg, code = 1) => {
+const fail: (msg: string, code?: number) => never = ((msg: string, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);
   process.exit(code);
-};
+}) as (msg: string, code?: number) => never;
 
 /** Now, ms: RISA_CLOCK_FILE's epoch seconds when set (as dispatch.mjs reads it), else the real clock. */
 const nowOf = () => {
@@ -251,10 +253,13 @@ const nowOf = () => {
 const dirOf = () =>
   process.env.RISA_ASKS_DIR || fail(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
 
+/** The parsed options: a valued one its text, a flag `true`; --option every value. */
+type Options = { option: string[]; [name: string]: any };
+
 // Each option takes one value; --option repeats.
-function parse(argv, valued, flags = []) {
-  const opts = { option: [] };
-  const rest = [];
+function parse(argv: string[], valued: string[], flags: string[] = []) {
+  const opts: Options = { option: [] };
+  const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const name = a.startsWith("--") ? a.slice(2) : null;
@@ -275,9 +280,9 @@ function parse(argv, valued, flags = []) {
   return { opts, rest };
 }
 
-async function tell(ask) {
+async function tell(ask: { id: string; kind: string; topic: string; text: string }) {
   const name = loadConfig().config.name;
-  const project = name.replace(/^./, (c) => c.toUpperCase());
+  const project = name.replace(/^./, (c: string) => c.toUpperCase());
   // One limit for both (RISA-1171): a test scales it, so a loaded run's stub isn't cut off.
   const limit = Number(process.env.RISA_ASK_NOTIFY_TIMEOUT) || 10;
   const shown = await notify(`${project} ${ask.kind}: ${ask.topic}`, shorten(ask.text, 200), limit);
@@ -293,8 +298,8 @@ async function tell(ask) {
   }
 }
 
-/** A session's kind from its name, as session.sh reads it. @type {[RegExp, string][]} */
-const KIND_OF_NAME = [
+/** A session's kind from its name, as session.sh reads it. */
+const KIND_OF_NAME: [RegExp, string][] = [
   [/^prd-/, "prd"],
   [/^plan-/, "plan"],
   [/^hotfix-/, "hotfix"],
@@ -308,11 +313,10 @@ const KIND_OF_NAME = [
  * name (RISA_SESSION_NAME) and record, under the machine's flavor; "" under none,
  * without a session, or for the dispatcher's own asks.
  */
-function pushLabel(/** @type {string | null} */ session) {
+function pushLabel(session: string | null) {
   const name = process.env.RISA_SESSION_NAME;
   if (!name || DISPATCHER_SESSIONS.includes(session ?? "") || DISPATCHER_SESSIONS.includes(name)) return "";
-  /** @type {{ kind?: string, remote?: string, by?: string, role?: string } | null} */
-  let record = null;
+  let record: { kind?: string; remote?: string; by?: string; role?: string } | null = null;
   try {
     record = readRecord(defaultDir(), name);
   } catch {
@@ -328,7 +332,7 @@ function pushLabel(/** @type {string | null} */ session) {
 }
 
 /** Whether the asking session is headless: the record of NAME (RISA_SESSION_NAME, else SESSION) in DIR's sessions folder. */
-function askerHeadless(/** @type {string} */ dir, /** @type {string | null} */ session) {
+function askerHeadless(dir: string, session: string | null) {
   const name = process.env.RISA_SESSION_NAME || session;
   if (!name) return false;
   try {
@@ -340,13 +344,13 @@ function askerHeadless(/** @type {string} */ dir, /** @type {string | null} */ s
 }
 
 /** A minutes knob from the environment (fractions allowed), else FALLBACK. */
-const minutesOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
+const minutesOf = (key: string, fallback: number) => {
   const v = process.env[key];
   const n = Number(v);
   return v != null && v !== "" && Number.isFinite(n) && n >= 0 ? n : fallback;
 };
 /** The refusal for TOPIC's card still in this machine's queue (neither filed nor refused), else null. */
-function queuedCard(/** @type {string} */ dir, /** @type {string} */ topic) {
+function queuedCard(dir: string, topic: string) {
   const held = queueEntries(dir).find(
     (x) => !x.hubId && x.refused == null && x.doc?.card === true && x.doc?.topic === topic,
   );
@@ -356,7 +360,7 @@ function queuedCard(/** @type {string} */ dir, /** @type {string} */ topic) {
 }
 
 /** A days knob from the environment (fractions allowed), else FALLBACK; anything but a number at least 0 is refused. */
-const daysOf = (/** @type {string} */ key, /** @type {number} */ fallback) => {
+const daysOf = (key: string, fallback: number) => {
   const v = process.env[key];
   if (v == null || v === "") return fallback;
   const n = Number(v);
@@ -369,7 +373,7 @@ const tenderMinutes = () => minutesOf("RISA_TENDER_MIN", TENDER_MIN);
 /** RISA_COORDINATOR_MIN: the minutes a question the tender handed on is held for a live coordinator. */
 const coordinatorMinutes = () => minutesOf("RISA_COORDINATOR_MIN", COORDINATOR_MIN);
 
-async function ask(argv) {
+async function ask(argv: string[]) {
   const { opts, rest } = parse(
     argv,
     [
@@ -394,7 +398,7 @@ async function ask(argv) {
   if (opts.wait != null) return wait(dir, opts.wait, opts.timeout);
   if ((opts.question == null) === (opts.report == null))
     fail("ask needs one of --question <text> or --report <text>");
-  const kind = opts.question != null ? "question" : "report";
+  const kind: "question" | "report" = opts.question != null ? "question" : "report";
   const waitMin = waitMinutes();
   if (opts["no-wait"] && !opts.card) fail("--no-wait goes with --card: only a card is filed unwaited");
   if (opts.card) {
@@ -434,7 +438,7 @@ async function ask(argv) {
     unwaited: Boolean(opts["no-wait"]),
   };
   // Everything that can refuse the question comes first: using the record spends it.
-  const { chose } = validateAsk(input);
+  const { chose } = validateAsk(input as Parameters<typeof validateAsk>[0]);
   if (input.card) {
     // One card per topic: a reopened planner plans to its answered card (card-gate.mjs).
     const rows = () => {
@@ -454,8 +458,8 @@ async function ask(argv) {
         // A hub out of reach: createAsk queues the card here (asks-store.mjs). Only HubDown
         // queues: a too-old hub (HubOld) would fail createAsk after the skeptic record is
         // spent, so it fails here, the record unspent (RISA-2268).
-        if (/** @type {any} */ (e)?.name !== "HubDown") {
-          if (hubOut(e)) fail(`${/** @type {Error} */ (e).message}; nothing was filed`);
+        if ((e as any)?.name !== "HubDown") {
+          if (hubOut(e)) fail(`${(e as Error).message}; nothing was filed`);
           throw e;
         }
       }
@@ -504,14 +508,14 @@ async function ask(argv) {
   if (record.queued) {
     console.log(QUEUED_LINE);
     if (opts.decided)
-      console.log(`Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it.`);
+      console.log(`Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it.`);
     else if (kind === "question")
       console.log(`Then wait in the background: ${toolCmd.prd} ask --wait ${record.id}`);
     return;
   }
   if (opts.decided) {
     console.log(
-      `Decided by the skeptic: "${record.answer}" (${skeptic.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
+      `Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
     );
     return;
   }
@@ -531,7 +535,11 @@ async function ask(argv) {
  * it, or null for a dispatcher's question. Only an explicit --session exempts,
  * so an inherited RISA_SESSION can't.
  */
-function spendVerdict(opts, input, chose) {
+function spendVerdict(
+  opts: Options,
+  input: { topic: string; text: string; options: string[] },
+  chose: string | null,
+) {
   if (opts.skeptic == null) {
     if (DISPATCHER_SESSIONS.includes(opts.session)) return null;
     fail(
@@ -557,13 +565,19 @@ function spendVerdict(opts, input, chose) {
         askerClass: opts.defaults ? "defaults" : "waits",
         question: input.text,
       };
-  const { id, kind, verdict, why, trigger } = useRecord(dir, opts.skeptic, wanted);
+  const { id, kind, verdict, why, trigger } = useRecord(dir, opts.skeptic, wanted) as {
+    id: string;
+    kind?: string;
+    verdict: string;
+    why: string;
+    trigger?: string;
+  };
   // A hard record (Fable's call) keeps its kind and trigger, so the listing names it.
   return kind === "hard" ? { id, kind, trigger, verdict, why } : { id, verdict, why };
 }
 
-/** `ask --wait`: asks-listen.mjs waitAsk with this command's own helpers. */
-async function wait(dir, id, timeout) {
+/** `ask --wait`: asks/asks-listen.ts waitAsk with this command's own helpers. */
+async function wait(dir: string, id: string, timeout: string | undefined) {
   process.exitCode = await waitAsk(dir, id, {
     timeout,
     fail,
@@ -579,25 +593,22 @@ async function wait(dir, id, timeout) {
 /**
  * The session records of DIR's sessions folder (factsPaths), each with its liveness; none
  * when the folder can't be read.
- * @param {string} dir @returns {import("./asks.mjs").SessionFact[]}
  */
-function gatherSessions(dir) {
+function gatherSessions(dir: string): SessionFact[] {
   const now = Date.now();
   try {
-    const records = readRecords(factsPaths(dir).sessionsDir);
-    const probed = (/** @type {any} */ r) => !r.ended && r.pid;
+    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir);
+    const probed = (r: any) => !r.ended && r.pid;
     // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
     const pids = new Set(
       records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
     );
     const procOf = processLookup([...pids], now);
     // The one ps answers the records' pids; a moved headless session's daemon pid is probed alone (RISA-3355).
-    const probe = (/** @type {number} */ pid, /** @type {number} */ at) => {
+    const probe = (pid: number, at: number) => {
       if (!pids.has(Number(pid))) return processProbe(pid, at);
       const proc = procOf(pid);
-      return proc
-        ? { state: /** @type {const} */ ("running"), proc }
-        : { state: /** @type {const} */ ("gone") };
+      return proc ? { state: "running" as const, proc } : { state: "gone" as const };
     };
     return records.map(({ name, record }) => ({
       name,
@@ -617,9 +628,8 @@ function gatherSessions(dir) {
  * records with their liveness, the process table and the main checkout's registry rows.
  * Each is optional: a missing folder, backlog file or ps gives none. The registry module
  * loads lazily, so filing an ask needs no backlog/ beside loops/ (a fixture copying loops/ only).
- * @param {string} dir @returns {Promise<import("./asks.mjs").AskFacts>}
  */
-async function gatherFacts(dir) {
+async function gatherFacts(dir: string): Promise<AskFacts> {
   const { main } = factsPaths(dir);
   const sessions = gatherSessions(dir);
   let table = new Map();
@@ -629,8 +639,7 @@ async function gatherFacts(dir) {
     } catch {
       // No ps: no waits seen.
     }
-  /** @type {{ topic: string, after?: string[] }[]} */
-  let rows = [];
+  let rows: { topic: string; after?: string[] }[] = [];
   try {
     rows = await openRows(main);
   } catch {
@@ -644,13 +653,11 @@ async function gatherFacts(dir) {
  * topics (`openRowsOf`; the archive read with the backlog, one hub call: backlogTexts), read through the
  * backlog's home (the inbox store's copy with `inbox.planning`, else the main checkout's
  * file); none for a missing backlog or an old-format one. Both modules load lazily (see
- * gatherFacts).
- * @param {string} main the project's main checkout
- * @returns {Promise<{ topic: string, after?: string[] }[]>}
+ * gatherFacts). MAIN is the project's main checkout.
  */
-async function openRows(main) {
-  const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../backlog/registry.mjs");
-  const { backlogTextsOrNoArchive } = await import("../backlog/backlog-home.mjs");
+async function openRows(main: string): Promise<{ topic: string; after?: string[] }[]> {
+  const { archivedRowsOf, openRowsOf, parseRegistry } = await import("../../backlog/registry.mjs");
+  const { backlogTextsOrNoArchive } = await import("../../backlog/backlog-home.mjs");
   const { config } = loadConfig();
   // Both texts in one read: on the hub one call, not two (RISA-2985: the console's relay poll
   // spent three hub-ops processes a run). An unreadable archive: no topic read as archived (a
@@ -658,8 +665,7 @@ async function openRows(main) {
   const { backlog: text, archive: a } = backlogTextsOrNoArchive(config, main);
   const reg = text === null ? null : parseRegistry(text);
   if (reg?.format !== "new") return [];
-  /** @type {string[]} */
-  let archived = [];
+  let archived: string[] = [];
   try {
     archived = a === null ? [] : archivedRowsOf(a).map((r) => r.topic);
   } catch {
@@ -668,7 +674,7 @@ async function openRows(main) {
   return openRowsOf(reg.rows, archived);
 }
 
-async function asks(argv) {
+async function asks(argv: string[]) {
   const { opts, rest } = parse(
     argv,
     ["done", "relayed", "to-user", "to-coordinator", "show", "topic"],
@@ -719,7 +725,7 @@ async function asks(argv) {
   if (opts.done != null && opts.done.includes(",")) {
     const ids = opts.done
       .split(",")
-      .map((x) => x.trim())
+      .map((x: string) => x.trim())
       .filter(Boolean);
     console.log(dismissAsks(dir, ids, { now: nowOf() }).lines.join("\n"));
     return;
@@ -758,7 +764,7 @@ async function asks(argv) {
       archiveDays: daysOf("RISA_ASK_ARCHIVE_DAYS", ARCHIVE_DAYS),
       relayMin: minutesOf("RISA_ASK_RELAY_MIN", RELAY_MIN),
     });
-    const ids = (/** @type {any[]} */ l) => l.map((a) => a.id);
+    const ids = (l: any[]) => l.map((a) => a.id);
     if (opts.json)
       console.log(JSON.stringify({ expired: ids(expired), archived: ids(archived), marked }, null, 2));
     else if (!expired.length && !archived.length && !marked.length) console.log("Nothing to tidy.");
@@ -811,9 +817,8 @@ async function asks(argv) {
  * past (asks.mjs movedPastWhy, the tidy's own judgment over its facts, writing nothing) and
  * say how many; --full shows the rest grouped (formatReview) and records their ids for
  * `asks --done --shown`, --show prints the one ask in full.
- * @param {string} dir @param {string | undefined} id
  */
-async function review(dir, id) {
+async function review(dir: string, id: string | undefined) {
   const now = nowOf();
   const all = listAsks(dir, { all: true });
   const past = {
@@ -844,11 +849,10 @@ async function review(dir, id) {
 }
 
 /**
- * `asks --watch`: asks-listen.mjs watchAsks with this command's own helpers (exit 0 once it
+ * `asks --watch`: asks/asks-listen.ts watchAsks with this command's own helpers (exit 0 once it
  * prints).
- * @param {string} dir
  */
-async function watch(dir) {
+async function watch(dir: string) {
   process.exitCode = await watchAsks(dir, {
     print: console.log,
     sessions: gatherSessions,
@@ -864,9 +868,8 @@ async function watch(dir) {
  * message opening "The tender: " in the project's own mailbox, from the project and machine
  * names `message`'s send uses. One line either way; with none live, exit 1 naming
  * `asks --to-user`, nothing changed.
- * @param {string} dir @param {string} id
  */
-async function toCoordinator(dir, id) {
+async function toCoordinator(dir: string, id: string) {
   const { sessionsDir, main } = factsPaths(dir);
   if (!coordinatorLiveIn(sessionsDir))
     fail(
@@ -886,9 +889,9 @@ async function toCoordinator(dir, id) {
   const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
   // Loaded here alone: peers.mjs and home.mjs read the inbox store's module (backlog/), which
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
-  const { storeNameOf } = await import("./peers.mjs");
-  const { machineName } = await import("./home.mjs");
-  const { MAX_TEXT, createMessage, ownMailbox } = await import("./messages.mjs");
+  const { storeNameOf } = await import("../peers.mjs");
+  const { machineName } = await import("../home.mjs");
+  const { MAX_TEXT, createMessage, ownMailbox } = await import("../messages.mjs");
   const project = storeNameOf(loadConfig().config);
   createMessage(ownMailbox(main), {
     from: { project, machine: machineName(), session: "tender" },
@@ -903,12 +906,13 @@ async function toCoordinator(dir, id) {
  * The hand-over message: opens "The tender: ", names the ask, its session and question,
  * its options, both ways out and when it reaches the user by itself (UNTIL); the question
  * is cut so the whole fits MAX (messages.mjs MAX_TEXT).
- * @param {any} a @param {string} until @param {number} max
  */
-function handOverText(a, until, max) {
-  const text = (/** @type {string} */ question) =>
+function handOverText(a: any, until: string, max: number) {
+  const text = (question: string) =>
     `The tender: I hand you ${a.id} (${a.topic}${a.session ? `, from ${a.session}` : ""}): ${question}` +
-    (a.options.length ? ` Options: ${a.options.map((o, i) => `${i + 1}. ${o}`).join("; ")}.` : "") +
+    (a.options.length
+      ? ` Options: ${a.options.map((o: string, i: number) => `${i + 1}. ${o}`).join("; ")}.`
+      : "") +
     ` Answer it with ${toolCmd.prd} answer ${a.id} "<option>" --settled, or pass it to the user with ${toolCmd.prd} asks --to-user ${a.id}.` +
     ` Left alone, it reaches the user by itself at ${clock(until)}.`;
   const room = max - text("").length;
@@ -918,7 +922,7 @@ function handOverText(a, until, max) {
 }
 
 /** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */
-function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ session) {
+function askerLabel(dir: string, session: string | null) {
   if (!session || DISPATCHER_SESSIONS.includes(session)) return "";
   let record = null;
   try {
@@ -943,12 +947,13 @@ function askerLabel(/** @type {string} */ dir, /** @type {string | null} */ sess
 
 /**
  * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
- * (asks-import.mjs moveAsks); one line, then one per thing to restart. Refused: exit 1.
- * @param {string} dir
+ * (asks/asks-import.ts moveAsks); one line, then one per thing to restart. Refused: exit 1.
  */
-async function move(dir) {
-  const { moveAsks } = await import("./asks-import.mjs");
-  const r = moveAsks(dir, { env: process.env });
+async function move(dir: string) {
+  const { moveAsks } = await import("./asks-import.ts");
+  const r = moveAsks(dir, { env: process.env }) as Extract<MoveResult, { moved: boolean }> & {
+    refused?: string;
+  };
   if ("refused" in r) {
     console.log(`asks: not moved: ${r.refused}`);
     process.exit(1);
@@ -962,15 +967,14 @@ async function move(dir) {
 }
 
 /** The caller's role from its session name: "coordinator", "backlog", else null (unknown). */
-const callerRole = (/** @type {string | undefined} */ name) =>
+const callerRole = (name: string | undefined) =>
   name === COORDINATOR ? "coordinator" : name && /^backlog(-|$)/.test(name) ? "backlog" : null;
 
 /**
  * `answer <id> <option…> [--settled]`: --settled is a triager's settle (asks.mjs answerAsk's
  * `settled`), refused on a question marked as needing the user.
- * @param {string[]} argv
  */
-function answer(argv) {
+function answer(argv: string[]) {
   const settled = argv.includes("--settled");
   const [id, ...words] = argv.filter((w) => w !== "--settled");
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
@@ -990,7 +994,7 @@ try {
 } catch (e) {
   if (e instanceof AskError || e instanceof SkepticError) fail(e.message);
   // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
-  if (hubOut(e)) fail(`${e.message}${cmd === "asks" ? queuedHere() : ""}`);
+  if (hubOut(e)) fail(`${(e as Error).message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;
 }
 

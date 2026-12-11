@@ -1,5 +1,5 @@
 // The card gate (card-gate): what a plan's finish asks of a topic's card. Plain JavaScript,
-// so landing/plan-finish.ts, which landing/land.sh starts with Node, reaches it without a .ts file; card.ts,
+// so landing/plan-finish.ts, which landing/land.sh starts with Node, reaches it without a .ts file; asks/card.ts,
 // which owns the card, re-exports it.
 //
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
@@ -8,14 +8,14 @@
 //   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails.
 //   - hotTopics(rows, own), runningTopics(repo, own): the running topics' hot files, from those
 //     rows: check-plan's rule on a draft naming one, and the code review's slice rules
-//     (skeptic.mjs). Here, not in check-plan.mjs, so skeptic.mjs reaches them with no ci/ and
-//     no .ts module in its graph (RISA-2870).
+//     (asks/skeptic.ts). Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/
+//     module in its graph (RISA-2870).
 //   - secondCard(dir, topic, { rows }): why `ask --card --topic TOPIC` files no second card, or
 //     null: the topic's card still waiting or answered with a go refuses it, unless the row
 //     (ROWS, read only then) is flagged `replan`; no card yet or a non-go answer (a _Steer_'s
 //     redraft) allows it.
 //   - asksDir(env, cwd): the asks folder every asks reader uses: RISA_ASKS_DIR first (as
-//     ask.mjs reads it), else the main checkout's `.loops/.asks` (the first entry of
+//     asks/ask.ts reads it), else the main checkout's `.loops/.asks` (the first entry of
 //     `git worktree list`, as landing/plan-finish.ts finds its skeptic folder).
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager,
 //     its answer not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the

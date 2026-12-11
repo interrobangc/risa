@@ -936,7 +936,7 @@ describe("asks --relay counts the reports; the tidy retires landed waves' report
 });
 
 describe("asks as the report-review tool (RISA-1703)", () => {
-  const ASK_MJS = new URL("./ask.mjs", import.meta.url).pathname;
+  const ASK_MJS = new URL("./asks/ask.ts", import.meta.url).pathname;
   const HOUR = 3_600_000;
   /** `asks <args>` run directly against the temp asks dir, with an empty sessions folder. */
   const asksCli = (/** @type {string[]} */ ...args) => asksCliWith({}, ...args);

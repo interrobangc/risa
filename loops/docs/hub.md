@@ -33,8 +33,8 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, pu
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
 - **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
-- **The move** (`asks-import.mjs`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; a day after the move tidy deletes the sent ones the hub holds, naming any written after its send; `archive/` stays. Rerun: sends strays. Restart the older-release waits and watchdog it names.
-- **The dispatcher** moves nothing. Once, with a report: `asks: still in files; run risa asks --move in this checkout`; per stray file, a line naming it. Hub down: the outage tick.
+- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; a day after the move tidy deletes the sent ones the hub holds, naming any written after its send; `archive/` stays. Rerun: sends strays. Restart the older-release waits and watchdog it names.
+- **The dispatcher** moves nothing; a pin's ask runs from either path (`releaseAsk`). Once, reporting: `asks: still in files; run risa asks --move in this checkout`; per stray file, a line naming it. Hub down: the outage tick.
 - **Waits** wake on `asks` notifications (60 s check), reconnecting if it's down; on files they poll. No drill step till RISA-1540.
 
 ## The cutover

@@ -59,7 +59,7 @@
 # claude is always given --permission-mode (RISA-1391): the args' own, else the
 # machine config's sessions.permissionMode (machine.mjs permission-mode, default
 # auto); --headless --resume adds none (its saved options keep the mode). And it is
-# given --agents, Risa's skeptic agents (skeptic-agents.ts, RISA-2324), after the
+# given --agents, Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), after the
 # prompt unless the args carry their own, once the real claude's --version passed the
 # minimum (a stand-in, RISA_CLAUDE_BIN, skips that, the trace saying so);
 # --headless --resume adds none: its saved options keep the launch's (claude 2.1.340).
@@ -321,7 +321,7 @@ if ! $resume; then
   fi
 fi
 
-# Risa's skeptic agents (skeptic-agents.ts, RISA-2324), defined at each launch: first the
+# Risa's skeptic agents (asks/skeptic-agents.ts, RISA-2324), defined at each launch: first the
 # real claude's version against the minimum their definitions need, a claude too old (or
 # one whose version can't be read) stopping the start; a stand-in (RISA_CLAUDE_BIN: tests, a
 # wrapper) skips that, the trace saying so. Then the definitions as JSON, given as
@@ -330,7 +330,7 @@ fi
 # any flag on that resume starts a copy without them (headless.mjs).
 # Node is told the .ts module's kind is no news: a copied loops/ (a test's fixture) may sit
 # under a package.json naming no type, and the warning would reach the session's stderr.
-agents_json="" skeptic_agents=(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/skeptic-agents.ts")
+agents_json="" skeptic_agents=(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/asks/skeptic-agents.ts")
 if ! $resume; then
   if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
     start_line "claude-version skipped: RISA_CLAUDE_BIN ($claude_bin) is a stand-in"

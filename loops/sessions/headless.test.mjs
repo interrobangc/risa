@@ -21,7 +21,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { parseBg, recordFields, rowFor, settingsFor } from "./headless.mjs";
 import { sessionPidFor } from "./heartbeat.mjs";
 import { isLive, processOf, writeRecord } from "./sessions.mjs";
-import { skepticAgents } from "../skeptic-agents.ts";
+import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";

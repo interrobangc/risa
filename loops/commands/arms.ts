@@ -78,29 +78,29 @@ function workOff(who: string, h: Here, env: Env): number | null {
   return sw.on ? null : refuse(workOffLine(who, sw), 3);
 }
 
-/** ask, asks, answer: ask.mjs with the word; `ask` adds the worktree's session and topic. */
+/** ask, asks, answer: asks/ask.ts with the word; `ask` adds the worktree's session and topic. */
 const ask: Command = (word, args, h, start) => {
   const env = handedOn(h);
   env.RISA_ASKS_DIR = folder(env, "RISA_ASKS_DIR", ".asks", h);
   env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = word === "ask" ? hereArgs(h) : [];
-  return startNode(start, "ask.mjs", [word, ...args, ...here], env);
+  return startNode(start, "asks/ask.ts", [word, ...args, ...here], env);
 };
 
-/** skeptic: skeptic.mjs; `skeptic record` adds the worktree's session and topic. */
+/** skeptic: asks/skeptic.ts; `skeptic record` adds the worktree's session and topic. */
 const skeptic: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   env[SKEPTIC_DIR_VAR] = skepticDir(h.main, env);
   const here = args[0] === "record" ? hereArgs(h) : [];
-  return startNode(start, "skeptic.mjs", [...args, ...here], env);
+  return startNode(start, "asks/skeptic.ts", [...args, ...here], env);
 };
 
-/** notice (notices): notice.mjs with the word; `notice` adds the worktree's session and topic. */
+/** notice (notices): asks/notice.ts with the word; `notice` adds the worktree's session and topic. */
 const notice: Command = (word, args, h, start) => {
   const env = handedOn(h);
   env.RISA_NOTICES_DIR = folder(env, "RISA_NOTICES_DIR", ".notices", h);
   const here = word === "notice" ? hereArgs(h) : [];
-  return startNode(start, "notice.mjs", [word, ...args, ...here], env);
+  return startNode(start, "asks/notice.ts", [word, ...args, ...here], env);
 };
 
 /** A command taking a topic first (watch, status-trim, anchors): its program's start. */
@@ -215,7 +215,7 @@ const startTopic: Command = (_word, args, h, start) => {
   // A design topic starts only on a design review's go for its current plan.
   const node = onPath("node", env);
   const gate = node
-    ? spawnSync(node, [join(LOOPS_DIR, "skeptic.mjs"), "gate", name], {
+    ? spawnSync(node, [join(LOOPS_DIR, "asks", "skeptic.ts"), "gate", name], {
         env: { ...env, [SKEPTIC_DIR_VAR]: skepticDir(h.main, env) },
         stdio: ["inherit", "pipe", "inherit"],
         encoding: "utf8",
