@@ -1,12 +1,13 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
-// (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md and docs/*.md. Each
+// (prompts/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md, docs/*.md,
+// AGENTS.md and README.md (RISA-1935). Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair, `--help` after it and at the line's end (`<cmd> [<sub>] x1 --help`), exits 0 with
 // usage on stdout and starts nothing. The flags: each `--flag` written in the same backtick
 // span as a `risa` command in the eleven trimmed prompts (backlog, coordinator, orchestrator,
-// tender, plan, slice, hotfix, recover, tidy, task, researcher) is in
-// what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
+// tender, plan, slice, hotfix, recover, tidy, task, researcher), and in AGENTS.md's and README.md's
+// backtick spans and fenced lines, is in what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
 // help-every.test.mjs: a temp project, temp HOME and machine config, no hub; help from the
 // text runs with every lines entry's file a stub that logs its start, own help runs its real
 // file.
@@ -60,6 +61,8 @@ const DOCS = ["loops/docs", "docs"].flatMap((d) =>
     .filter((f) => f.endsWith(".md"))
     .map((f) => readFileSync(join(HERE, d, f), "utf8")),
 );
+/** AGENTS.md and README.md, read whole. */
+const ROOT_DOCS = ["AGENTS.md", "README.md"].map((f) => readFileSync(join(HERE, f), "utf8"));
 /** The task and researcher prompts, rendered with a sample brief as role-prompts.test.mjs renders them. */
 const BRIEFED = (() => {
   const dir = tempDir("help-named-brief-");
@@ -98,12 +101,21 @@ function named(/** @type {string[]} */ texts) {
   return { words, lines };
 }
 
-/** Each `--flag` in the eleven prompts' backtick spans, keyed by the help line of the `risa` command before it. */
-function flags() {
+/** TEXT's backtick spans (a span may wrap a line) and its fenced lines, each one line, a `#` comment cut. */
+function rootSpans(/** @type {string} */ text) {
+  const fenced = [...text.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)].flatMap((m) =>
+    m[1].split("\n").map((l) => l.replace(/\s+#.*$/, "")),
+  );
+  const prose = text.replace(/^```[^\n]*\n[\s\S]*?^```/gm, "");
+  return [...fenced, ...(prose.match(/`[^`]+`/g) ?? []).map((s) => s.slice(1, -1).replaceAll("\n", " "))];
+}
+
+/** Each `--flag` in SPANS, keyed by the help line of the `risa` command before it. */
+function flags(/** @type {string[]} */ spans) {
   /** @type {Map<string, Set<string>>} */
   const found = new Map();
-  for (const span of ELEVEN.match(/`[^`\n]+`/g) ?? [])
-    for (const seg of span.slice(1, -1).split(/(?=\brisa )/)) {
+  for (const span of spans)
+    for (const seg of span.split(/(?=\brisa )/)) {
       const m = /^risa ([a-z][a-z0-9-]*)(?: ([a-z][a-z0-9-]*))?/.exec(seg);
       if (!m) continue;
       const key = m[2] ? `${m[1]} ${m[2]}` : m[1];
@@ -217,8 +229,31 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
   }
 };
 
-const { words, lines } = named([RENDERED, BRIEFED, ...DOCS]);
-const FLAGS = flags();
+/** The eleven prompts' backtick spans and AGENTS.md's and README.md's spans and fenced lines. */
+const SPANS = [
+  ...(ELEVEN.match(/`[^`\n]+`/g) ?? []).map((s) => s.slice(1, -1)),
+  ...ROOT_DOCS.flatMap(rootSpans),
+];
+const { words, lines } = named([RENDERED, BRIEFED, ...DOCS, ...ROOT_DOCS]);
+const FLAGS = flags(SPANS);
+
+/** WORDS no route, spelling, install or prose skip answers. */
+const unknownWords = (/** @type {Set<string>} */ ws) =>
+  [...ws].filter((w) => !ROUTE_OF.has(w) && w !== "install" && !(w in SKIP));
+
+/** Each `<line> <flag>` of FOUND its line's printed help lacks, exceptions aside. */
+function missingFlags(/** @type {Map<string, Set<string>>} */ found) {
+  const missing = [];
+  for (const [line, set] of found) {
+    const out = printed.get(line);
+    expect(out, `${line} --help ran`).toBeTypeOf("string");
+    for (const flag of set) {
+      const at = new RegExp(`(?<![\\w-])${flag}(?![\\w-])`);
+      if (!at.test(out) && !(`${line} ${flag}` in EXCEPTIONS)) missing.push(`${line} ${flag}`);
+    }
+  }
+  return missing;
+}
 /** Help lines a route answers, split by where help comes from (`install`: bin/risa's own). */
 const known = [...lines].filter((l) => ROUTE_OF.has(l.split(" ")[0]) || l.split(" ")[0] === "install");
 const fromText = known.filter((l) => ROUTE_OF.get(l.split(" ")[0])?.help === "lines");
@@ -238,8 +273,7 @@ const printed = new Map();
 
 describe("every command the prompts and docs name answers --help", () => {
   it("each named word is a route word, a spelling, install or a prose skip", () => {
-    const unknown = [...words].filter((w) => !ROUTE_OF.has(w) && w !== "install" && !(w in SKIP));
-    expect(unknown).toEqual([]);
+    expect(unknownWords(words)).toEqual([]);
     expect(Object.keys(SKIP).filter((w) => !words.has(w))).toEqual([]);
     expect(FLAGS.size).toBeGreaterThan(0);
   });
@@ -268,18 +302,16 @@ describe("every command the prompts and docs name answers --help", () => {
     expect(failed).toEqual([]);
   }, 180_000);
 
-  it("each flag the eleven prompts write beside a command is in its --help, or a named exception", () => {
-    const missing = [];
-    for (const [line, set] of FLAGS) {
-      const out = printed.get(line);
-      expect(out, `${line} --help ran`).toBeTypeOf("string");
-      for (const flag of set) {
-        const at = new RegExp(`(?<![\\w-])${flag}(?![\\w-])`);
-        if (!at.test(out) && !(`${line} ${flag}` in EXCEPTIONS)) missing.push(`${line} ${flag}`);
-      }
-    }
-    expect(missing).toEqual([]);
+  it("each flag the eleven prompts, AGENTS.md and README.md write beside a command is in its --help, or a named exception", () => {
+    expect(missingFlags(FLAGS)).toEqual([]);
     const seen = [...FLAGS].flatMap(([line, set]) => [...set].map((flag) => `${line} ${flag}`));
     expect(Object.keys(EXCEPTIONS).filter((e) => !seen.includes(e))).toEqual([]);
+  });
+
+  it("an unknown command or flag in AGENTS.md's or README.md's text is flagged", () => {
+    const text =
+      "Run `risa frobnicate now`, then:\n\n```sh\nrisa config check --no-such-flag  # --fine\n```\n";
+    expect(unknownWords(named([text]).words)).toEqual(["frobnicate"]);
+    expect(missingFlags(flags(rootSpans(text)))).toEqual(["config check --no-such-flag"]);
   });
 });
