@@ -17,6 +17,9 @@ import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+/** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
+const unnoticed = (/** @type {string} */ stderr) =>
+  stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",
@@ -70,7 +73,7 @@ function fleet() {
       encoding: "utf8",
       env,
     });
-    expect(r.stderr).not.toContain("not sent");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     return r.stdout;
   };

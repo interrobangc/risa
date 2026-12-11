@@ -20,6 +20,9 @@ import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+/** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
+const unnoticed = (/** @type {string} */ stderr) =>
+  stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",
   GIT_AUTHOR_EMAIL: "fleet@example.invalid",
@@ -109,14 +112,14 @@ describe("a hotfix session's message and its reply", () => {
   it("names the hotfix by its worktree, so the coordinator's reply and its wait meet in its folder", () => {
     const p = project();
     const sent = p.cli(p.worktree, ["message", "sample", "the fictional fix is in"]);
-    expect(sent.stderr).not.toContain("not sent");
+    expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
     const [e] = p.sent();
     expect(e.from.session).toBe("hotfix-x");
     const m = /** @type {any} */ (p.pickedUp(e));
 
     const r = p.cli(p.main, ["message", "--reply", m.id, "land it"], { RISA_SESSION_NAME: "coordinator" });
-    expect(r.stderr).not.toContain("not sent");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     const [, answer, ...more] = p.sent();
     expect(more).toEqual([]);
@@ -137,7 +140,7 @@ describe("a hotfix session's message and its reply", () => {
     const sent = p.cli(p.main, ["message", "sample", "landed; worktree removed"], {
       RISA_SESSION_PID: String(process.pid),
     });
-    expect(sent.stderr).not.toContain("not sent");
+    expect(unnoticed(sent.stderr)).toBe("");
     expect(sent.status).toBe(0);
     const [e] = p.sent();
     expect(e.from.session).toBe("hotfix-x");
@@ -146,7 +149,7 @@ describe("a hotfix session's message and its reply", () => {
     const r = p.cli(p.main, ["message", "--reply", m.id, "go ahead and bye"], {
       RISA_SESSION_NAME: "coordinator",
     });
-    expect(r.stderr).not.toContain("not sent");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(p.sent().slice(1)).toMatchObject([
       { to: "sample", session: "hotfix-x", inReplyTo: e.id, text: "go ahead and bye" },
