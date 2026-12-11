@@ -17,7 +17,9 @@
 //                         hold the queue file's lock), leaving the entry: exit 143
 //   place --id N          exit 0 head, 1 waiting, 2 gone
 //   commit --id N         exit 0, or 1 refused
-//   leave --id N          exit 0
+//   leave --id N          exit 0; a hub that fails to connect is tried again a few times,
+//                         about two minutes (landing/hub-retry.ts), then its line names
+//                         the entry and the command that removes it once the hub answers
 //   note <text…>          one coordinator note for the project (notes.add)
 //   list                  one line an entry: place, branch, kind, machine (session), hot and by
 //                         whom, minutes waiting or holding; none:
@@ -31,11 +33,13 @@
 // doesn't load: exit 2.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ConfigError, loadConfig } from "../config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../peers.mjs";
 import { HOT_BY, KINDS } from "./land-queue.ts";
+import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import {
   QueueDown,
   QueueRefused,
@@ -87,6 +91,14 @@ function readKeep(file: string, branch: string) {
   }
 }
 
+/** The CLI's own path, for the command a stuck leave names. */
+const SELF = fileURLToPath(import.meta.url);
+
+/** The line for a leave the hub never answered: the entry, and the command that removes it. */
+export const leaveLine = (id: number, project: string) =>
+  `land: entry ${id} is still in ${project}'s landing queue (its lease drops it); once the hub answers, ` +
+  `\`node ${SELF} leave --id ${id} --project ${project}\` removes it`;
+
 /** The local time of ISO, as HH:MM. */
 const clock = (iso: string) => {
   const d = new Date(iso);
@@ -104,6 +116,7 @@ export async function main(
     config?: Record<string, any>;
     store?: any;
     live?: boolean;
+    retry?: RetryOpts;
   } = {},
 ): Promise<number> {
   const { env = process.env } = io;
@@ -225,7 +238,14 @@ export async function main(
       if (!r.ok) err(`land: ${r.refused}`);
       return r.ok ? 0 : 1;
     }
-    await leave({ ...base, id });
+    const retried = withRetry(call, { what: "land: the landing queue's hub", log: err, ...io.retry });
+    try {
+      await leave({ ...base, call: retried, id });
+    } catch (e) {
+      if (!(e instanceof QueueDown)) throw e;
+      err(`${e.message}\n${leaveLine(id, project)}`);
+      return DOWN_EXIT;
+    }
     return 0;
   } catch (e) {
     if (e instanceof QueueDown) {
