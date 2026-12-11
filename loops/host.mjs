@@ -76,7 +76,8 @@
 // folder's projects and its .claude.json; trustFolder its one writer, and never to a file
 // that isn't there); RISA_LAUNCH_AGENTS_DIR (~/Library/LaunchAgents) and
 // RISA_LAUNCHCTL (launchctl), both required under Vitest, so no test
-// reaches the real folder or launchd; RISA_HOST_AUTOSTART (launchd or systemd;
+// reaches the real folder or launchd; RISA_LAUNCHD_SETTLE_MS (tests: in place of
+// LAUNCHD_SETTLE_MS, so a busy bootstrap's window ends at once); RISA_HOST_AUTOSTART (launchd or systemd;
 // default by the platform: darwin launchd, linux systemd; required under Vitest);
 // RISA_SYSTEMD_USER_DIR (default $XDG_CONFIG_HOME/systemd/user, else
 // ~/.config/systemd/user) and RISA_SYSTEMCTL (systemctl), both required under Vitest;
@@ -446,6 +447,8 @@ export function launchd(env = process.env) {
   const call = (/** @type {string[]} */ args) =>
     spawnSync(bin, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const loaded = (/** @type {string} */ label) => call(["print", `${domain}/${label}`]).status === 0;
+  const asked = Number(env.RISA_LAUNCHD_SETTLE_MS);
+  const settle = env.RISA_LAUNCHD_SETTLE_MS && asked >= 0 ? asked : LAUNCHD_SETTLE_MS;
   return {
     dir,
     domain,
@@ -459,7 +462,7 @@ export function launchd(env = process.env) {
      */
     load: (/** @type {string} */ file) => {
       if (!existsSync(file)) return { ok: false, out: `launchctl bootstrap failed: no such file: ${file}` };
-      const until = Date.now() + LAUNCHD_SETTLE_MS;
+      const until = Date.now() + settle;
       let r = call(["bootstrap", domain, file]);
       while (r.status !== 0 && bootstrapBusy(r) && Date.now() < until) {
         pause(LAUNCHD_POLL_MS);
@@ -471,7 +474,7 @@ export function launchd(env = process.env) {
     /** Unload LABEL's job and wait until launchd has let it go (nothing loaded is no error). */
     unload: (/** @type {string} */ label) => {
       call(["bootout", `${domain}/${label}`]);
-      const until = Date.now() + LAUNCHD_SETTLE_MS;
+      const until = Date.now() + settle;
       while (loaded(label) && Date.now() < until) pause(LAUNCHD_POLL_MS);
     },
   };

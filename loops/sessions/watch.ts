@@ -60,6 +60,10 @@
 // pid gone without it) reads stopped, never unknown (RISA-3016); handed off with a message
 // unread in its mailbox it is action restart naming `<tool> slice <topic> <n> --restart` (its
 // mailbox is read once it restarts), once per message (a `restarted` mark after it: none).
+// A headless record is live to the watch only while Claude Code's daemon has its row
+// (sessionLive, RISA-3453): its pid alone, running on after the session ended (a husk
+// kept by a child it left, a `messages --wait`), read it live, that child its `running`.
+// Gone, it runs nothing of its own: such a child is never its command.
 //
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
@@ -129,7 +133,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
-import { readRecords, recordLive } from "./sessions.mjs";
+import { daemonPid, isHeadless, readRecords, recordLive } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -342,9 +346,13 @@ export function watchFacts({
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
       lastActivityAt: f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
+      // A headless slice whose session is gone runs nothing of its own: a child that outlived
+      // it (a `messages --wait`) is left over, never its command (RISA-3453).
       running: [
         ...(job ? [`job ${job.id}`] : []),
-        ...f.running.map((r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?"),
+        ...(f.headless && !f.headless.live ? [] : f.running).map(
+          (r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?",
+        ),
       ],
       wait,
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),
@@ -907,6 +915,33 @@ export function checkedHeadOf(dir: string) {
 }
 
 /**
+ * Whether RECORD's session runs now, for the watch (RISA-3453): recordLive, except that a
+ * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
+ * too, is not live, its pid running or not: a session the daemon dropped can leave its
+ * process running under a child that outlived it. A failed daemon read goes by recordLive.
+ * DAEMON and LIVE stand in for daemonPid and recordLive (tests).
+ */
+export function sessionLive(
+  record: Record<string, any> | null | undefined,
+  {
+    now = Date.now(),
+    daemon = daemonPid,
+    live = recordLive,
+  }: {
+    now?: number;
+    daemon?: (record: any, opts?: { since?: number }) => { state: string };
+    live?: (record: any, opts?: { now?: number }) => boolean;
+  } = {},
+) {
+  if (!record?.pid) return false;
+  if (isHeadless(record) && record.bgId && !record.ended) {
+    const since = Date.now();
+    if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
+  }
+  return live(record, { now });
+}
+
+/**
  * One reading: gather, decide, write the state. Never throws on a failed write.
  */
 export function reading({
@@ -929,7 +964,7 @@ export function reading({
   const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
     name,
     record,
-    live: Boolean(record.pid && recordLive(record, { now })),
+    live: sessionLive(record, { now }),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
   const facts = workerFacts({

@@ -21,7 +21,10 @@
 //   before each restart it reads landed.json again and stops when a newer request
 //   holds it, so two waiters never overlap. After the restart it polls health every
 //   2 s for up to 30 s and posts "restarted <name> on <sha7>" or "<name> restarted on
-//   <sha7> but isn't healthy".
+//   <sha7> but isn't healthy". A restart that fails at the host's load (launchd's
+//   bootstrap refused past its window, RISA-3299) is tried once more after the others,
+//   after a fresh unload; only one that fails again posts "<name> not restarted on
+//   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
 //
 // Notices go through asks/notice.ts (`notice --for 360`, no session) into
 // RISA_NOTICES_DIR, which request hands the waiter (its own, else
@@ -42,7 +45,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
-import { NEED_SECS, restart } from "./service.ts";
+import { LoadError, NEED_SECS, restart } from "./service.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 const NOTICE = fileURLToPath(new URL("../asks/notice.ts", import.meta.url));
@@ -250,6 +253,8 @@ function preflight(
   return { ok: true };
 }
 
+const whyOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
@@ -287,6 +292,21 @@ export async function wait({
   const sha7 = String(readLanded(home)?.sha ?? "").slice(0, 7);
   const { services } = optedIn(home, env);
   const h = host ?? (services.length ? serviceHost(env) : null);
+  const failed: Service[] = [];
+  /** A restarted SVC: its health polled, then its notice. */
+  const started = async (svc: Service) => {
+    restarted.push(svc.name);
+    let healthy = !svc.health;
+    for (let i = 0; !healthy && i < HEALTH_WAIT_S / HEALTH_EVERY_S; i++) {
+      await sleep(HEALTH_EVERY_S * 1000);
+      healthy = stateOf(svc, { host: h, env }).healthy === true;
+    }
+    const text = healthy
+      ? `restarted ${svc.name} on ${sha7}`
+      : `${svc.name} restarted on ${sha7} but isn't healthy`;
+    say(text);
+    post(text);
+  };
   for (const svc of services) {
     const before = stateOf(svc, { host: h, env });
     if (before.up && before.current === true) {
@@ -308,22 +328,38 @@ export async function wait({
     try {
       restart(svc, { env, host: h });
     } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      say(`${svc.name}: restart failed: ${why}`);
+      const why = whyOf(e);
+      if (e instanceof LoadError) {
+        say(`${svc.name}: restart failed: ${why}; tried again after the others`);
+        failed.push(svc);
+      } else {
+        say(`${svc.name}: restart failed: ${why}`);
+        post(`${svc.name} not restarted on ${sha7}: ${why}`);
+      }
+      continue;
+    }
+    await started(svc);
+  }
+  // RISA-3299: a restart the host refused at its load (launchd's bootstrap error 5
+  // past its window; the old unit is already unloaded) gets one more try once the
+  // others are done, after a fresh unload; only one still down then is posted. A
+  // failure before the load (a need, the unit's write) was posted above, and its
+  // old process keeps running.
+  for (const svc of failed) {
+    if (!mine()) {
+      say(`${id}: a newer landing came before ${svc.name}'s second try; it restarts`);
+      return { restarted, stopped: true };
+    }
+    h.unload(svc.label);
+    try {
+      restart(svc, { env, host: h });
+    } catch (e) {
+      const why = whyOf(e);
+      say(`${svc.name}: restart failed again: ${why}`);
       post(`${svc.name} not restarted on ${sha7}: ${why}`);
       continue;
     }
-    restarted.push(svc.name);
-    let healthy = !svc.health;
-    for (let i = 0; !healthy && i < HEALTH_WAIT_S / HEALTH_EVERY_S; i++) {
-      await sleep(HEALTH_EVERY_S * 1000);
-      healthy = stateOf(svc, { host: h, env }).healthy === true;
-    }
-    const text = healthy
-      ? `restarted ${svc.name} on ${sha7}`
-      : `${svc.name} restarted on ${sha7} but isn't healthy`;
-    say(text);
-    post(text);
+    await started(svc);
   }
   return { restarted, stopped: false };
 }

@@ -22,7 +22,7 @@
 //   restart(svc, opts)            run each `needs` (10 s each; the first failure
 //       throws, naming it, and writes nothing), write the unit (.tmp, then rename),
 //       unload it if loaded, clear the start history (`starts`, `backoffUntil`) from
-//       its state file, load it. Returns { file }.
+//       its state file, load it (a failed load throws LoadError). Returns { file }.
 //   stop(svc, opts)               unload it.
 //   remove(svc, opts)             unload it, delete its unit file (the login plist
 //       and the services folder's, or the systemd unit; a missing one is fine), then
@@ -254,8 +254,13 @@ type Opts = {
   host?: ReturnType<typeof serviceHost>;
 };
 
+/** A restart that reached the host's load and failed there: the old unit is already unloaded. */
+export class LoadError extends Error {}
+
 /**
  * Start SVC on the current code, or restart it: its needs first, then its unit.
+ * A failed load throws LoadError; any earlier failure (a need, the unit's write)
+ * throws a plain Error and leaves the running unit alone.
  */
 export function restart(
   svc: Service,
@@ -276,7 +281,7 @@ export function restart(
   const other = h.fileOf(svc.label, !atLogin);
   if (other !== file) rmSync(other, { force: true });
   const r = h.load(svc.label, atLogin);
-  if (!r.ok) throw new Error(`service ${svc.name}: ${r.out}`);
+  if (!r.ok) throw new LoadError(`service ${svc.name}: ${r.out}`);
   return { file };
 }
 
