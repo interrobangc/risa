@@ -11,11 +11,12 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { NOTE_MAX } from "../store/hub-ops.mjs";
 import { EDITS, capMs, noteText, order, sweep } from "./land-queue.ts";
+import type { QueueEntry } from "./land-queue.ts";
 
 /** The file: ids from SEQ, the entries, the notes. */
 type QueueFile = {
   seq: number;
-  entries: any[];
+  entries: QueueEntry[];
   notes: { id: number; project: string; text: string; at: string }[];
 };
 
@@ -102,7 +103,7 @@ export function fileCall(file: string): (op: string, args?: any) => any {
       });
     }
     if (op !== "landing.edit") throw new Error(`no hub operation ${JSON.stringify(op)} in the queue file`);
-    const fn = Object.hasOwn(EDITS, args?.edit) ? EDITS[args.edit] : null;
+    const fn = Object.hasOwn(EDITS, args?.edit) ? EDITS[args.edit as keyof typeof EDITS] : null;
     if (!fn)
       throw new Error(`landing.edit: no edit ${JSON.stringify(args?.edit)} (join, renew, commit, leave)`);
     const project = projectOf(op, args);

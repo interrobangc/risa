@@ -316,7 +316,7 @@ export function tagStep(
     );
     const fixes = kept.map((f) => ({ ...f, at: at.get(f.id) ?? now }));
     const messages = git(["log", "--format=%B%x00", `${lastTag}..${ref}`, "--"]).split("\0");
-    const breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));
+    const breaking = breakingSince(messages.map((m: string) => m.replace(/^\n+/, "")));
     const due = proposalDue({ fixes, lastTag, breaking, open: false, notYet: prior?.notYet ?? null, now });
     if (!due) return;
     const sessions =

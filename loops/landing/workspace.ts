@@ -397,7 +397,7 @@ function hookLines(dir: string) {
     try {
       hooks = JSON.parse(text)?.hooks;
     } catch {
-      lines.push(`.claude/${n} is not JSON; its text:`, ...text.split("\n").map((l) => `  ${l}`));
+      lines.push(`.claude/${n} is not JSON; its text:`, ...text.split("\n").map((l: string) => `  ${l}`));
       continue;
     }
     if (hooks === undefined) continue;

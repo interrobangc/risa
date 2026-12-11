@@ -81,15 +81,7 @@ import {
   tailOf,
   workItemsLeft,
 } from "./landed.mjs";
-import {
-  claudeName,
-  cwdOf,
-  isLive,
-  liveIn,
-  processOf,
-  processTable,
-  readRecords,
-} from "../sessions/sessions.mjs";
+import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.mjs";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -409,6 +401,7 @@ export function gatherFinish(
     claude?: string;
     rows?: { topic: string; flags: string[] }[] | null;
     items?: (topic: string) => { id: string; status: string }[] | null;
+    live?: Parameters<typeof recordLive>[1];
   },
 ): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
@@ -482,16 +475,17 @@ export function gatherFinish(
     }
 
   const sessionsDir = env.RISA_SESSIONS_DIR || join(loops, ".sessions");
-  const recorded = readRecords(sessionsDir).filter(
+  const records: { name: string; record: Record<string, any> }[] = readRecords(sessionsDir);
+  const recorded = records.filter(
     ({ name, record }) =>
       name === `prd-${topic}` || (!!dir && !!record?.dir && real(String(record.dir)) === dir),
   );
-  const live = recorded.filter(({ record }) => isLive(record, processOf(record?.pid ?? 0, now), now));
+  const live = recorded.filter(({ record }) => recordLive(record as any, { ...opts.live, now }));
   const heartbeatDir = heartbeatDirOf(sessionsDir);
   const sessions = live.map(({ name, record }) => ({
     name,
     pid: Number(record?.pid),
-    heartbeats: readHeartbeats(heartbeatDir, (s, pid) => s === name && pid === record?.pid),
+    heartbeats: readHeartbeats(heartbeatDir, (s: string, pid: number) => s === name && pid === record?.pid),
   }));
   const pids = new Set(sessions.map((s) => s.pid));
   const unrecorded = dir
@@ -655,14 +649,15 @@ async function main() {
     console.error(usage);
     process.exit(2);
   }
+  const named = topic!; // the guard above exits without one
   const mainDir =
     process.env.RISA_MAIN ||
     (tryGit(HERE, ["worktree", "list", "--porcelain"]) ?? "").split("\n")[0].replace(/^worktree /, "");
-  const facts = gatherFinish(topic, { main: mainDir, reported: readReported(mainDir) });
+  const facts = gatherFinish(named, { main: mainDir, reported: readReported(mainDir) });
   const d = finishDecision(facts);
   if (dry || !d || !["act", "report"].includes(d.kind)) {
     if (json) console.log(JSON.stringify({ decision: d }, null, 2));
-    else console.log(formatDecision(d, topic).join("\n"));
+    else console.log(formatDecision(d, named).join("\n"));
     return;
   }
   // A finish by hand is a rescue (landing/land-retry.ts): the third in 7 days reports itself.
@@ -674,10 +669,10 @@ async function main() {
     } catch {
       // a signal never fails its caller
     }
-  const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? topic });
+  const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? named });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
-  else console.log(did.report ?? formatDecision(d, topic).join("\n"));
+  else console.log(did.report ?? formatDecision(d, named).join("\n"));
   if (!did.ok) process.exit(1);
 }
 

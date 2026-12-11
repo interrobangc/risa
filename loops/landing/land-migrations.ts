@@ -101,7 +101,7 @@ function main(argv: string[]) {
   if (!dir) {
     const file = configIn(repo);
     dir =
-      (file && loadConfigOrExit("land-migrations", { path: file }).config.paths?.migrations) ||
+      (file && loadConfigOrExit("land-migrations", { path: file })!.config.paths?.migrations) ||
       DEFAULT_MIGRATIONS;
   }
   const out = checkBranch({ repo, base, branch, dir });
