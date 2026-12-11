@@ -90,7 +90,7 @@
     "loops/backlog-lock.test.mjs": 13.4,
     "loops/blocked-close.test.mjs": 2,
     "loops/branch-prefixes.test.mjs": 4.1,
-    "loops/callers.test.mjs": 0.2,
+    "loops/commands/callers.test.mjs": 0.2,
     "loops/card-gate.test.mjs": 0.6,
     "loops/card-switches.test.mjs": 0,
     "loops/card.test.mjs": 0.5,
