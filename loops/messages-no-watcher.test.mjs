@@ -1,11 +1,10 @@
 // A message waiting for a project whose pickup watcher isn't running (its dispatcher is
 // stopped: a drain): `risa messages` runs one pickup pass itself (message-pickup.mjs
-// pickupPass), and `message --sent` names the stopped watcher (RISA-2567). A temp bare repo
-// stands in for the inbox store, a fake call (op, args) for the hub. The project (sample) and
-// machines (alpha, beta) are fictional.
+// pickupPass, from the hub: its only route), and `message --sent` names the stopped watcher
+// (RISA-2567). A temp bare repo stands in for the inbox store (its homes file), a fake call
+// (op, args) for the hub. The project (sample) and machines (alpha, beta) are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
@@ -14,14 +13,11 @@ import { HOMES_FILE } from "./home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { sentList } from "./message.mjs";
 import { pickupPass, watchLockOf } from "./message-pickup.mjs";
-import { appendQueue, listMessages, mailboxDir, parseQueue, storeFileFor } from "./messages.mjs";
+import { listMessages, mailboxDir } from "./messages.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
-const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
-const FILE = storeFileFor("sample");
-
-/** Project sample on machine alpha, its home; messages on the hub when HUB is true. */
-function project(hub = false) {
+/** Project sample on machine alpha, its home, its store's marker listing messages. */
+function project() {
   const dir = testTempDir("messages-no-watcher-");
   const remote = join(dir, "store.git");
   runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -58,15 +54,11 @@ function project(hub = false) {
   store.write(HOMES_FILE, () => `${JSON.stringify({ sample: { machine: "alpha" } })}\n`, "homes", {
     log: quiet,
   });
-  if (hub) store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
-  const queue = (/** @type {string} */ id, /** @type {string} */ text) =>
-    store.write(FILE, (t) => appendQueue(t, row(id, text), FILE), "queue", { log: quiet });
-  const queued = () => parseQueue(storeFor(remote, { env }).read(FILE), FILE).map((m) => m.id);
-  const cli = (/** @type {string[]} */ args) =>
-    runGroup(process.execPath, [CLI, ...args, "--main", main], { encoding: "utf8", env });
+  // --sent reads the marker until every send goes through the hub.
+  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
   /** A live watcher: the lock names this (live) test process. */
   const watcherUp = () => writeFileSync(watchLockOf(main), `${process.pid}\n`);
-  return { dir, main, env, queue, queued, cli, watcherUp, stateDir: join(dir, "state") };
+  return { dir, main, env, watcherUp, stateDir: join(dir, "state") };
 }
 
 const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
@@ -78,27 +70,8 @@ const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
 });
 
 describe("risa messages with no pickup watcher", () => {
-  it("picks up the store's queued message itself, once; beside a live watcher it reads as before", () => {
-    const p = project();
-    p.queue("beta-1-aaaaaa", "the fictional wave is landed");
-    p.watcherUp();
-    const before = p.cli(["messages"]);
-    expect(before.status).toBe(0);
-    expect(before.stdout).not.toContain("the fictional wave is landed");
-    expect(p.queued()).toEqual(["beta-1-aaaaaa"]);
-
-    writeFileSync(watchLockOf(p.main), "999999999\n");
-    const first = p.cli(["messages"]);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toContain("the fictional wave is landed");
-    expect(p.queued()).toEqual([]);
-    const second = p.cli(["messages"]);
-    expect(second.status).toBe(0);
-    expect(listMessages(mailboxDir(p.main)).map((m) => m.storeId)).toEqual(["beta-1-aaaaaa"]);
-  });
-
   it("on the hub: files the row and stamps it taken once; a hub that can't serve says so", async () => {
-    const p = project(true);
+    const p = project();
     const rows = [row("beta-1-bbbbbb", "is the fictional wave landed?")];
     /** @type {string[][]} */
     const taken = [];
@@ -145,7 +118,7 @@ describe("risa messages with no pickup watcher", () => {
 
 describe("message --sent for a project with no pickup watcher", () => {
   it("notes the stopped watcher on a row still queued, and not beside a live one", () => {
-    const p = project(true);
+    const p = project();
     const sent = (/** @type {string} */ id, /** @type {string} */ state) => ({
       record: { ...row(id, id), from: { project: "sample", machine: "alpha", session: null } },
       seq: 1,

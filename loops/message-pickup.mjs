@@ -1,48 +1,34 @@
-// The message pickup: the home machine moves a project's queued messages from the
-// inbox store (`<project>.messages.json`, the project's store name: its inbox file's
-// stem) into its local mailbox (messages.mjs), and only then removes them from the
-// store, so none is lost or delivered twice: a mailbox file keeps its message's store
-// id, and a create with an id already there writes nothing (a crash after the copy
-// delivers it once and the next pickup still removes it). All git goes through
-// backlog/inbox-store.mjs.
+// The message pickup: a machine moves a project's messages from the hub (fleet-state-2,
+// RISA-1329; direct-messaging-2: the hub is their only route, RISA-2397) into its local
+// mailboxes (messages.mjs). It reads the project's untaken rows (`messages.untaken`; the
+// project's store name: its inbox file's stem), creates a mailbox file for each, then stamps
+// the ids it copied (`messages.taken`), so none is lost or delivered twice: a mailbox file
+// keeps its row's id (`storeId`), and a create with an id already there writes nothing (a
+// crash after the copy delivers it once and the next pickup still stamps it). A hub that
+// can't serve (viaHub, the claims' degraded mode) picks up nothing. No git queue is read,
+// written or committed.
 //
-// The watcher (`watch`, this module's CLI) runs the pickup apart from the
-// dispatcher's tick: every WATCH_SEC it asks the store for its branch's head (no
-// fetch) and picks up when the head differs from the one its last successful pickup
-// read (and once at its start). An unreachable store or a failed pickup doubles the
-// wait up to BACKOFF_MAX_SEC, with one line when it first fails and one when it is
-// back. The decisions are pure (watchStep, pickedStep); the CLI gathers and acts.
+// The watcher (`watch`, this module's CLI) runs the pickup apart from the dispatcher's tick:
+// it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and, as
+// hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a notification
+// names its project, each time the listen is (re)established, and every PICKUP_SEC. It
+// listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
+// each new listen, on a notification naming its store (`store.moved`, sent by any machine's
+// store write: backlog/inbox-store.mjs storeIdOf), and every HEAD_SEC unless the marker lists
+// all of QUIET_KINDS (fleet-state-2-2, RISA-1344): then nothing it reads from the store needs
+// a timed fetch. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC.
 //
-// With `messages` on the hub (fleet-state-2, RISA-1329; the store's marker, read by
-// loops/store/live-backend.mjs liveBackend), the pickup reads the project's untaken rows
-// (`messages.untaken`) instead of the queue file, creates the mailbox files the same way,
-// then stamps the ids it copied (`messages.taken`); a hub that can't serve (viaHub, the
-// claims' degraded mode) picks up nothing. The watcher reads the marker on each loop: on
-// the hub it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and,
-// as hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a
-// notification names its project, each time the listen is (re)established, and every
-// PICKUP_SEC. It listens on `store` too, and fetches the store (keeping the marker fresh) at
-// its start, on each new listen, on a notification naming its store (`store.moved`, sent by
-// any machine's store write: backlog/inbox-store.mjs storeIdOf), and every HEAD_SEC unless
-// the marker lists all of QUIET_KINDS (fleet-state-2-2, RISA-1344): then nothing it reads
-// from the store needs a timed fetch. A connect that fails waits longer each time, up to
-// BACKOFF_MAX_SEC. A marker that changes moves it to the other mode, closing or opening the
-// connection.
-//
-// A session-addressed entry (console-direct: `session` names a record other than
-// `backlog`) goes to that session's own mailbox (messages.mjs sessionMailbox), and only
-// when this machine's records hold that session live; otherwise it stays: left in the
-// queue file, or untaken on the hub, for whichever machine runs the session. The home drops
-// one sent more than SESSION_KEEP_MS ago, with one line: removed from the queue file, or
-// stamped taken on the hub, with no copy. A `backlog` entry is always the home's, filed in the
-// backlog session's own folder by sessionMailbox on either route (RISA-2695: the store route
-// filed it in the project mailbox, the live coordinator's). Every copy keeps `via`, `console`
-// and `session`.
-// The decision for each entry, copy, leave or drop, is pure (entryStep); with `home` false
-// (a machine that isn't the project's home) only a live session's entries are copied and
+// A session-addressed row (console-direct: `session` names a record other than `backlog`)
+// goes to that session's own mailbox (messages.mjs sessionMailbox), and only when this
+// machine's records hold that session live; otherwise it stays untaken for whichever machine
+// runs the session. The home drops one sent more than SESSION_KEEP_MS ago, with one line,
+// with no copy. A `backlog` row is always the home's, filed in the backlog session's own
+// folder by sessionMailbox (RISA-2695). Every copy keeps `via`, `console` and `session`.
+// The decision for each row, copy, leave or drop, is pure (entryStep); with `home` false
+// (a machine that isn't the project's home) only a live session's rows are copied and
 // none is dropped.
 //
-// On the hub (direct-messaging) each row is checked first: an imported one (the cutover's copy
+// Each row is checked first: an imported one (the cutover's copy
 // from git) is taken unsigned; any other must verify (loops/envelope.mjs verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
@@ -50,9 +36,8 @@
 // with its reason (`messages.drop`) and a line, filed nowhere. A row with no key dated ahead of
 // this machine's clock counts its wait from this machine's first sight of it, kept in the
 // cache folder (FIRST_SEEN; RISA-2477: RISA-2454 dropped it at once). A row's `session`
-// addresses it:
-// `backlog` and `coordinator` are always the home's, filed by sessionMailbox; any other name as
-// above. The filed message keeps `hubId`, `from`, `inReplyTo` and `verified`. After each pickup
+// addresses it: `backlog` and `coordinator` are always the home's, filed by sessionMailbox; any
+// other name as above. The filed message keeps `hubId`, `from`, `inReplyTo` and `verified`. After each pickup
 // the done marks of hub-borne mail in this checkout's mailboxes not yet sent (unsentReads) go up
 // as `messages.read`, each then stamped `readSent`.
 //
@@ -106,15 +91,7 @@ import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "./home.mjs";
 import { connect as connectHub } from "./store/hub-db.mjs";
 import { isMain } from "./shared/is-main.mjs";
-import {
-  MARKER_FILE,
-  cacheDir,
-  defaultHub,
-  hubEnv,
-  liveBackend,
-  parseMarker,
-  viaHub,
-} from "./store/live-backend.mjs";
+import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR } from "./machine.mjs";
 import {
   MessageError,
@@ -122,19 +99,16 @@ import {
   dropNotice,
   markReadSent,
   ownMailbox,
-  parseQueue,
-  removeFromQueue,
   sessionMailbox,
-  storeFileFor,
   unsentReads,
 } from "./messages.mjs";
 import { queueSigned } from "./message.mjs";
 import { OUTBOX, drain } from "./outbox.mjs";
 import { readRecords, recordLive } from "./sessions/sessions.mjs";
 
-/** Seconds between polls of the store's head. */
+/** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
 export const WATCH_SEC = 2;
-/** The longest wait after failures, in seconds. */
+/** The longest wait after failed connects, in seconds. */
 export const BACKOFF_MAX_SEC = 60;
 /** On the hub: seconds between pickups with no notification. */
 export const PICKUP_SEC = 60;
@@ -164,29 +138,20 @@ export function watchSec(env = process.env) {
 export const storeName = (config) => (inboxStore(config)?.file ?? `${config.name}.md`).replace(/\.md$/, "");
 
 /**
- * One pickup: reads the project's queue (with a fetch), creates a mailbox file for
- * each entry entryStep copies (by its store id: one already there writes nothing), then
- * one store write removing exactly the ids it copied (those already in the mailbox
- * included) and those it dropped. A dry run reads and prints, writing neither side. A
- * StoreError propagates; an unreadable queue throws a MessageError. An entry the mailbox
- * refuses (no text, too long) is reported and left in the store.
- *
- * LIVE is the names of the sessions live on this machine (default: liveSessions, read only
- * when an entry names a session), NOW the time in ms, HOME whether this is the project's
- * home (entryStep).
- *
- * With `messages` on the hub (the store's marker) it reads the hub instead (pickupFromHub):
- * HUB is the hub call (default: hubCall with this machine's hub URL), STATEDIR viaHub's
- * state folder (default ~/.risa). A hub call that returns a promise makes the result one.
- * @param {{ main: string, store: ReturnType<typeof storeFor>, project: string, dryRun?: boolean,
+ * One pickup of PROJECT's mail from the hub (pickupFromHub, its only route): no store is read
+ * or written. A dry run reads and prints, writing neither side. LIVE is the names of the
+ * sessions live on this machine (default: liveSessions, read only when a row names a session),
+ * NOW the time in ms, HOME whether this is the project's home (entryStep). HUB is the hub call
+ * (default: hubCall with this machine's hub URL), STATEDIR viaHub's state folder (default
+ * ~/.risa). A hub call that returns a promise makes the result one.
+ * @param {{ main: string, project: string, dryRun?: boolean,
  *   out?: (line: string) => void, env?: Record<string, string | undefined>,
  *   hub?: (op: string, args?: any) => any, stateDir?: string, live?: Set<string>, now?: number,
  *   home?: boolean }} opts
- * @returns {PickupResult}
+ * @returns {PickupResult | Promise<PickupResult>}
  */
 export function pickup({
   main,
-  store,
   project,
   dryRun = false,
   out = (l) => console.log(l),
@@ -197,32 +162,12 @@ export function pickup({
   now,
   home = true,
 }) {
-  if (liveBackend(store, "messages") === "hub")
-    return /** @type {any} */ (
-      pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home })
-    );
-  const file = storeFileFor(project);
-  const queue = parseQueue(store.read(file), file);
-  const r = sortEntries(queue, { main, env, live, now, home, dryRun, out, left: "left in the store" });
-  const gone = [...r.copied, ...r.dropped];
-  const result = { delivered: r.delivered, already: r.already, removed: [], dropped: [], commit: null };
-  if (dryRun || !gone.length) return result;
-  const what = r.dropped.length
-    ? `picked up ${r.copied.length}, dropped ${r.dropped.length}`
-    : `picked up ${r.copied.length}`;
-  const commit = store.write(
-    file,
-    (text) => removeFromQueue(text, gone, file),
-    `messages: ${project}'s ${home ? "home" : "machine"} ${what}`,
-    { log: out },
-  );
-  return { ...result, removed: gone, dropped: r.dropped, commit };
+  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, live, now, home });
 }
 
 /**
- * `removed`: the ids taken out of the queue (or stamped taken), copied or dropped;
- * `dropped`: those of them dropped uncopied; `hubDown`: on the hub, it couldn't serve, so
- * nothing was picked up.
+ * `removed`: the ids stamped taken, copied; `dropped`: those the hub dropped uncopied;
+ * `hubDown`: the hub couldn't serve, so nothing was picked up; `commit`: always null.
  * @typedef {{ delivered: object[], already: string[], removed: string[], dropped: string[],
  *   commit: string | null, hubDown?: boolean }} PickupResult
  */
@@ -245,18 +190,16 @@ export function liveSessions(main, now = Date.now()) {
 }
 
 /**
- * Acts on entryStep's decisions for ENTRIES (the queue's, or the hub's rows): creates the
- * mailbox file of each one copied (one with a `session` by sessionMailbox, `backlog` in its
- * own folder, on either route; else the project's), keeping `via`, `console` and `session`;
- * names each dropped one in a line. LEFT says where a refused one stays. VERIFIED (hub rows
- * only) maps each row's id to whether its signature checked: given, each row keeps `hubId`,
- * `inReplyTo` and `verified`.
+ * Acts on entryStep's decisions for ENTRIES (the hub's rows, checked): creates the mailbox file
+ * of each one copied (one with a `session` by sessionMailbox, `backlog` in its own folder; else
+ * the project's), keeping `via`, `console` and `session`, and `hubId`, `inReplyTo` and
+ * `verified` (VERIFIED maps each row's id to whether its signature checked); names each dropped
+ * one in a line. A row the mailbox refuses is named and stays untaken.
  * @param {any[]} entries
  * @param {{ main: string, env: Record<string, string | undefined>, live?: Set<string>, now?: number,
- *   home: boolean, dryRun: boolean, out: (line: string) => void, left: string,
- *   verified?: Map<string, boolean> }} opts
+ *   home: boolean, dryRun: boolean, out: (line: string) => void, verified: Map<string, boolean> }} opts
  */
-function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun, out, left, verified }) {
+function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun, out, verified }) {
   const here = live ?? (entries.some(forSession) ? liveSessions(main, now) : new Set());
   const steps = entryStep(entries, { live: here, now, home });
   /** @type {object[]} */
@@ -284,8 +227,8 @@ function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun,
     }
     let record;
     try {
-      // Every session-addressed entry, `backlog` included, by sessionMailbox: the store route
-      // as the hub's and the local send's (RISA-2695; ownMailbox is the coordinator's).
+      // Every session-addressed row, `backlog` included, by sessionMailbox (RISA-2695;
+      // ownMailbox is the coordinator's).
       const dir = m.session ? sessionMailbox(main, m.session, env) : ownMailbox(main, env);
       record = createMessage(dir, {
         from: m.from,
@@ -296,13 +239,13 @@ function sortEntries(entries, { main, env, live, now = Date.now(), home, dryRun,
         via: m.via,
         console: m.console,
         session: m.session,
-        ...(verified
-          ? { hubId: m.id, inReplyTo: m.inReplyTo ?? null, verified: verified.get(m.id) === true }
-          : {}),
+        hubId: m.id,
+        inReplyTo: m.inReplyTo ?? null,
+        verified: verified.get(m.id) === true,
       });
     } catch (e) {
       if (!(e instanceof MessageError)) throw e;
-      out(`pickup: ${m.id} from ${who} ${left}: ${e.message}`);
+      out(`pickup: ${m.id} from ${who} left untaken on the hub: ${e.message}`);
       return;
     }
     copied.push(m.id);
@@ -426,8 +369,8 @@ function mailboxesOf(main, env) {
 /**
  * The pickup on the hub: PROJECT's untaken rows (messages.untaken) checked (checkRows, the
  * senders' keys fetched once by keys.get), each one dropped with its reason by messages.drop
- * (filed nowhere) and each one waiting for its key left untaken; the rest into the mailboxes as
- * the queue's entries are (an id the mailbox holds is not created again; a refused one, or one
+ * (filed nowhere) and each one waiting for its key left untaken; the rest into the mailboxes by
+ * sortEntries (an id the mailbox holds is not created again; a refused one, or one
  * entryStep leaves, stays untaken; one entryStep drops is dropped by messages.drop too, with
  * its reason; each drop's notice queued first, queueNotices), then one messages.taken with the
  * ids copied; then the notices drained (drainNotices), then the read marks (pushReads). Every call goes through viaHub: a hub
@@ -491,7 +434,6 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
         home,
         dryRun,
         out,
-        left: "left untaken on the hub",
         verified,
       });
       const result = { ...none, delivered: s.delivered, already: s.already };
@@ -641,73 +583,11 @@ export function pushReads({ main, env, via, now = Date.now() }) {
   });
 }
 
-// ---- the watcher's decisions (pure) -------------------------------------------
-
-/** @typedef {{ seen?: string, failures?: number, nextAt?: number }} WatchState */
-
-/** The wait after N failures in a row, in ms: EVERY, doubled per failure past the first, up to the cap. */
-const waitMs = (failures, every) =>
-  1000 * Math.min(every * 2 ** Math.max(0, failures - 1), Math.max(every, BACKOFF_MAX_SEC));
+// ---- the pickup's decisions (pure) --------------------------------------------
 
 /**
- * One poll: HEAD is the store's head (null: unreachable), NOW the time in ms, EVERY
- * the poll interval in seconds. Not due yet (NOW before nextAt): nothing. A null head
- * waits longer (a line on the first failure); a head the last successful pickup read
- * picks up nothing (a line when it is back after failures); any other (and at the
- * start, `seen` unset) picks up, then pickedStep moves the state.
- * @param {WatchState} state @param {{ head: string | null, now: number, every: number }} facts
- * @returns {{ pickup: boolean, state: WatchState, line: string | null }}
- */
-export function watchStep(state, { head, now, every }) {
-  const failures = state.failures ?? 0;
-  if (state.nextAt !== undefined && now < state.nextAt) return { pickup: false, state, line: null };
-  if (head === null) {
-    const n = failures + 1;
-    return {
-      pickup: false,
-      state: { ...state, failures: n, nextAt: now + waitMs(n, every) },
-      line:
-        n === 1
-          ? `the inbox store can't be reached; retrying, waiting longer each time (up to ${BACKOFF_MAX_SEC}s)`
-          : null,
-    };
-  }
-  if (state.seen !== undefined && head === state.seen)
-    return {
-      pickup: false,
-      state: { ...state, failures: 0, nextAt: now + every * 1000 },
-      line: failures ? "the inbox store is back" : null,
-    };
-  return { pickup: true, state, line: null };
-}
-
-/**
- * After a pickup watchStep asked for: OK moves `seen` to HEAD (the head read before
- * it, so a send landing mid-pickup is caught by the next poll) and resets the wait
- * (a line when it recovers); a failure keeps `seen`, so the next due poll picks up
- * again even with the head unchanged, and doubles the wait (a line on the first).
- * @param {WatchState} state @param {{ head: string, ok: boolean, now: number, every: number }} facts
- * @returns {{ state: WatchState, line: string | null }}
- */
-export function pickedStep(state, { head, ok, now, every }) {
-  const failures = state.failures ?? 0;
-  if (ok)
-    return {
-      state: { ...state, seen: head, failures: 0, nextAt: now + every * 1000 },
-      line: failures ? "the inbox store is back: picked up" : null,
-    };
-  const n = failures + 1;
-  return {
-    state: { ...state, failures: n, nextAt: now + waitMs(n, every) },
-    line:
-      n === 1 ? `the pickup failed; retrying, waiting longer each time (up to ${BACKOFF_MAX_SEC}s)` : null,
-  };
-}
-
-/**
- * The pickup's decision for each of ENTRIES (queued entries or hub rows), in order: "copy"
- * (into its mailbox), "leave" (in the queue, untaken) or "drop" (out of the queue, stamped
- * taken, uncopied). An entry for a session (forSession) is copied when LIVE (this machine's
+ * The pickup's decision for each of ENTRIES (the hub's rows), in order: "copy" (into its
+ * mailbox, then stamped taken), "leave" (untaken) or "drop" (dropped on the hub, uncopied). An entry for a session (forSession) is copied when LIVE (this machine's
  * live session names) holds its session; else the home drops it once sent more than
  * SESSION_KEEP_MS before NOW, and leaves it before that. Any other entry (no session, or
  * `backlog` or `coordinator`: always present) is the home's: it copies it, any other machine
@@ -737,6 +617,10 @@ export function awayTake(entries, { live, now }) {
 // ---- the watcher on the hub (pure) ----------------------------------------------
 
 /** @typedef {{ lastPickup?: number, lastHead?: number, failures?: number, retryAt?: number }} HubWatchState */
+
+/** The wait after N failures in a row, in ms: EVERY, doubled per failure past the first, up to the cap. */
+const waitMs = (/** @type {number} */ failures, /** @type {number} */ every) =>
+  1000 * Math.min(every * 2 ** Math.max(0, failures - 1), Math.max(every, BACKOFF_MAX_SEC));
 
 /**
  * One step of the watcher on the hub. NOTIFIED: the payloads (project names) notified since
@@ -932,7 +816,7 @@ export async function pickupPass({
   try {
     const store = storeFor(where.repo, { env: penv });
     const home = homeOf(store, project) === machineName(/** @type {NodeJS.ProcessEnv} */ (penv));
-    const r = await pickup({ main, store, project, out: err, env: penv, hub, stateDir, home });
+    const r = await pickup({ main, project, out: err, env: penv, hub, stateDir, home });
     if (r.hubDown)
       err(
         `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
@@ -940,7 +824,7 @@ export async function pickupPass({
     return r;
   } catch (e) {
     err(
-      `messages: the pickup pass for ${project} failed (${e instanceof Error ? e.message : String(e)}): its queued messages wait in the store`,
+      `messages: the pickup pass for ${project} failed (${e instanceof Error ? e.message : String(e)}): its queued messages wait on the hub`,
     );
     return null;
   } finally {
@@ -1086,10 +970,6 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
     }
   };
 
-  /** @type {"git" | "hub" | null} */
-  let mode = null;
-  /** @type {WatchState} */
-  let state = {};
   /** @type {HubWatchState} */
   let hubState = {};
   try {
@@ -1099,80 +979,46 @@ export async function watch({ main, env = process.env, connect = connectHub, hub
         return;
       }
       const kinds = markerKinds(store);
-      const backend = kinds.includes("messages") ? "hub" : "git";
-      if (backend !== mode) {
-        if (mode !== null) log(`${project}'s messages are on ${backend === "hub" ? "the hub" : "git"} now`);
-        if (backend === "git") {
-          await close();
-          state = {};
-        } else hubState = {};
-        mode = backend;
-      }
-      if (mode === "hub") {
-        const quiet = QUIET_KINDS.every((k) => kinds.includes(k));
-        const facts = {
-          notified: notified.splice(0),
-          listening,
-          now: Date.now(),
-          project,
-          every,
-          moved,
-          quiet,
-        };
-        moved = false;
-        if (listening === "new") listening = "up";
-        const step = hubWatchStep(hubState, facts);
-        hubState = step.state;
-        if (step.line) log(why ? `${step.line}: ${why}` : step.line);
-        if (step.head) {
-          try {
-            store.read(MARKER_FILE);
-          } catch {
-            /* an unreachable store: the marker stays as last fetched */
-          }
-        }
-        if (step.pickup) {
-          try {
-            await pickup({ main, store, project, out: log, env, hub: call, home });
-          } catch (e) {
-            log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
-          }
-          if (home)
-            try {
-              await drain({ hub: call, log, env: procEnv });
-            } catch (e) {
-              log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
-            }
-        }
-        if (step.connect && !listener) {
-          await open();
-          if (listener) continue;
-        }
-        if (!notified.length && !moved && listening !== "new") await rest(Math.min(step.wait, every * 1000));
-        continue;
-      }
-      const now = Date.now();
-      if (state.nextAt !== undefined && now < state.nextAt) {
-        await rest(Math.min(state.nextAt - now, every * 1000));
-        continue;
-      }
-      const head = store.head();
-      const step = watchStep(state, { head, now: Date.now(), every });
-      state = step.state;
-      if (step.line) log(step.line);
-      if (step.pickup && head !== null) {
-        let ok = true;
-        let failed = "";
+      const quiet = QUIET_KINDS.every((k) => kinds.includes(k));
+      const facts = {
+        notified: notified.splice(0),
+        listening,
+        now: Date.now(),
+        project,
+        every,
+        moved,
+        quiet,
+      };
+      moved = false;
+      if (listening === "new") listening = "up";
+      const step = hubWatchStep(hubState, facts);
+      hubState = step.state;
+      if (step.line) log(why ? `${step.line}: ${why}` : step.line);
+      if (step.head) {
         try {
-          pickup({ main, store, project, out: log, env, home });
-        } catch (e) {
-          ok = false;
-          failed = e instanceof Error ? e.message : String(e);
+          store.read(MARKER_FILE);
+        } catch {
+          /* an unreachable store: the marker stays as last fetched */
         }
-        const picked = pickedStep(state, { head, ok, now: Date.now(), every });
-        state = picked.state;
-        if (picked.line) log(failed ? `${picked.line}: ${failed}` : picked.line);
       }
+      if (step.pickup) {
+        try {
+          await pickup({ main, project, out: log, env, hub: call, home });
+        } catch (e) {
+          log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        if (home)
+          try {
+            await drain({ hub: call, log, env: procEnv });
+          } catch (e) {
+            log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
+          }
+      }
+      if (step.connect && !listener) {
+        await open();
+        if (listener) continue;
+      }
+      if (!notified.length && !moved && listening !== "new") await rest(Math.min(step.wait, every * 1000));
     }
   } finally {
     await close();
