@@ -202,7 +202,7 @@ process.stdout.write(execFileSync(${JSON.stringify(join(f.repo, "bin", "risa"))}
     const logNode = (/** @type {string} */ name) =>
       `import { appendFileSync } from "node:fs";\nappendFileSync(process.env.STUB_LOG, ${JSON.stringify(name)} + " " + process.argv.slice(2).join(" ") + "\\n");\n`;
     const f = fixture({
-      "loops/notice.mjs": logNode("notice"),
+      "loops/asks/notice.ts": logNode("notice"),
       "loops/doc.mjs": logNode("doc"),
       "loops/landing/ready.sh": `#!/usr/bin/env bash\nprintf 'ready %s\\n' "$*" >>"$STUB_LOG"\n`,
     });

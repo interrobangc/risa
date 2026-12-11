@@ -177,8 +177,8 @@ extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=$
 # The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
 usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../usage.mjs" status 2>/dev/null || true)
 [[ -z $usage ]] || printf '\n%s\n' "$usage"
-# The live notices' count (notice.mjs status): nothing when there are none.
-notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../notice.mjs" status 2>/dev/null || true)
+# The live notices' count (asks/notice.ts status): nothing when there are none.
+notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../asks/notice.ts" status 2>/dev/null || true)
 [[ -z $notices ]] || printf '\n%s\n' "${notices%$'\n'}"
 
 # Each live branch's latest whole-tier CI verdict (ci.mjs status; cached, and short when GitHub is away).

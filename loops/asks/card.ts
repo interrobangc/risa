@@ -22,18 +22,18 @@
 //                             before the card mark
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 // It writes nothing to any ask. An answered card's "Later, if you want it" parts are filed
-// as items in its held follow-on row once it is attached (asks/card-later.ts, RISA-2333), one
+// as items in its held follow-on row once it is attached (card-later.ts, RISA-2333), one
 // line each; a part it couldn't file exits 1 naming it (the card stays attached; run it
 // again once fixed: what is filed already is left).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { queueDir, unfiled } from "../backlog/backlog-queue.mjs";
+import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
-import { awaitsAnswer } from "./asks.mjs";
-import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "./card-gate.mjs";
-import { checkoutRoot, loadConfig, toolCmd } from "./config.mjs";
+import { awaitsAnswer } from "../asks.mjs";
+import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "../card-gate.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "../config.mjs";
 import {
   HEADING,
   NO_CARD_WAIT,
@@ -42,9 +42,9 @@ import {
   readCard,
   sectionOf,
   withCard,
-} from "./card-section.mjs";
-import { fileLater, laterOf } from "./asks/card-later.ts";
-import { isMain } from "./shared/is-main.mjs";
+} from "../card-section.mjs";
+import { fileLater, laterOf } from "./card-later.ts";
+import { isMain } from "../shared/is-main.mjs";
 
 // The section's text is card-section.mjs's: plain JavaScript, so a script Node starts under
 // node_modules (the skeptic's brief) reaches it without a .ts file.
@@ -55,7 +55,7 @@ export { asksDir, isGo, stampCard, verifyCard };
 export const findCard = (dir: string, topic: string, opts: { id?: string | null } = {}): Ask | null =>
   findAsk(dir, topic, opts);
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /**
  * The argv of each unfiled entry in the backlog's filing queue, in the main checkout (the

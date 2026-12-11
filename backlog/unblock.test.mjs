@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "./inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { DIGEST_V } from "../loops/fleet-digest.mjs";
-import { listMessages } from "../loops/messages.mjs";
+import { entries, outboxDir } from "../loops/outbox.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import * as fmt from "./format.mjs";
 import { crossProject, unblockPlan, waitState } from "./unblock.mjs";
@@ -202,6 +202,10 @@ describe("backlog unblock", () => {
       RISA_INBOX_STORE: join(root, "clones"),
       RISA_MESSAGES_DIR: box,
       RISA_MACHINE_NAME: "mac-a",
+      // A temp HOME for the outbox; nothing listens on port 1, so a send queues there.
+      HOME: join(root, "home"),
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_MACHINE_KEY: join(root, "mac-a.key"),
       RISA_MACHINE_CONFIG: machine,
     };
     const store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "writer-clones") } });
@@ -269,11 +273,12 @@ describe("backlog unblock", () => {
   it("flips the met items to triaged in one commit, clears waits, notes them, and --tell tells once", () => {
     const before = commits();
     const r = ok("unblock", "--tell");
-    expect(r.stderr).toBe("");
+    // The hub is dead: the one tell queues in the outbox, said once on stderr.
+    expect(r.stderr).toMatch(/^fleet: the hub can't serve the messages .*\n$/);
     expect(r.stdout.trim().split("\n")).toEqual([
       "B-3 unblocked: RC-11 landed",
       "B-4 unblocked: RC-7 finished in its project",
-      expect.stringMatching(/^sent m1 to fixture \(this machine\)$/),
+      expect.stringMatching(/^queued to fixture in this machine's outbox: /),
     ]);
     expect(commits()).toBe(before + 1);
     expect(git("log", "-1", "--format=%s")).toBe("chore(backlog): unblock B-3, B-4");
@@ -283,7 +288,7 @@ describe("backlog unblock", () => {
     expect(item("B-4")?.notes).toMatch(/: unblocked: RC-7 finished in its project$/);
     expect(item("B-5")).toMatchObject({ status: "blocked", waits: "RC-12" });
     expect(item("B-6")).toMatchObject({ status: "blocked", waits: "B-5" });
-    const messages = listMessages(box);
+    const messages = entries({ dir: outboxDir(env) });
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ to: "fixture", from: { project: "fixture", session: "backlog" } });
     expect(messages[0].text).toContain("B-3 (RC-11 landed)");
@@ -296,6 +301,6 @@ describe("backlog unblock", () => {
     const r = ok("unblock", "--tell");
     expect(r.stdout.trim()).toBe("nothing to unblock (2 still blocked)");
     expect(commits()).toBe(before);
-    expect(listMessages(box)).toHaveLength(1);
+    expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
   });
 });

@@ -6,19 +6,19 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { drain, entries, put } from "./asks-queue.mjs";
-import { ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
-import { waitAsk } from "./asks-listen.mjs";
-import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "./asks.mjs";
-import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { recordVerdict } from "./skeptics.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { drain, entries, put } from "../asks-queue.mjs";
+import { ON_HUB, drainQueue, storeFor } from "../asks-store.mjs";
+import { waitAsk } from "./asks-listen.ts";
+import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "../asks.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { recordVerdict } from "../skeptics.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-const ASK = new URL("./ask.mjs", import.meta.url).pathname;
-const WATCH = new URL("./sessions/watch.ts", import.meta.url).pathname;
+const ASK = new URL("./ask.ts", import.meta.url).pathname;
+const WATCH = new URL("../sessions/watch.ts", import.meta.url).pathname;
 const MIN = 60_000;
 // Each hub call is a child (the PGlite one opens the folder: about a second, more under load).
 const CASE_MS = 180_000;

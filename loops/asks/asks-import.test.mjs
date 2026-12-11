@@ -10,21 +10,21 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { storeFor as inboxStoreFor } from "../backlog/inbox-store.mjs";
-import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.mjs";
-import { IMPORTING, ON_HUB, readMarker } from "./asks-store.mjs";
-import { createAsk, getAsk, listAsks } from "./asks.mjs";
-import { toolCmd } from "./config.mjs";
-import { HOMES_FILE } from "./home.mjs";
-import { HubDown, HubOld } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { storeFor as inboxStoreFor } from "../../backlog/inbox-store.mjs";
+import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
+import { IMPORTING, ON_HUB, readMarker } from "../asks-store.mjs";
+import { createAsk, getAsk, listAsks } from "../asks.mjs";
+import { toolCmd } from "../config.mjs";
+import { HOMES_FILE } from "../home.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const LOOPS = dirname(fileURLToPath(import.meta.url));
-const ASKS_MODULE = new URL("./asks.mjs", import.meta.url).href;
-const STORE_MODULE = new URL("./asks-store.mjs", import.meta.url).href;
+const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ASKS_MODULE = new URL("../asks.mjs", import.meta.url).href;
+const STORE_MODULE = new URL("../asks-store.mjs", import.meta.url).href;
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
@@ -567,11 +567,14 @@ describe("what still runs an older release", () => {
         [900001, { ppid: process.pid, args: `node ${join(other, "ask.mjs")} ask --wait a2` }],
         [900002, { ppid: process.pid, args: `node ${join(LOOPS, "ask.mjs")} ask --wait a1` }],
         [900003, { ppid: 1, args: `node ${join(other, "tend.mjs")} --watch` }],
+        [900004, { ppid: process.pid, args: `node ${join(other, "asks", "ask.ts")} ask --wait a3` }],
+        [900005, { ppid: process.pid, args: `node ${join(LOOPS, "asks", "ask.ts")} ask --wait a4` }],
       ]);
       const got = moveAsks(dir, { table, jobRelease: noJob });
       expect(got).toMatchObject({ moved: true, imported: 2 });
       expect(/** @type {any} */ (got).restart).toEqual([
         expect.objectContaining({ pid: 900001, ask: "a2", what: "ask --wait a2" }),
+        expect.objectContaining({ pid: 900004, ask: "a3", what: "ask --wait a3" }),
       ]);
       const job = restartList(dir, {
         env: process.env,

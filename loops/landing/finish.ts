@@ -587,7 +587,16 @@ export function applyFinish(
   } else return { ok, ended, report: null, filed: false };
   const r = spawnSync(
     process.execPath,
-    [join(HERE, "ask.mjs"), "ask", "--topic", d.topic, "--session", "finish", "--report", text.join("\n")],
+    [
+      join(HERE, "asks", "ask.ts"),
+      "ask",
+      "--topic",
+      d.topic,
+      "--session",
+      "finish",
+      "--report",
+      text.join("\n"),
+    ],
     {
       cwd: main,
       encoding: "utf8",

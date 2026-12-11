@@ -200,7 +200,7 @@ export const worktree = (name, branch) => {
     git(main, "worktree", "add", "-q", "-b", branch, join(loops, name), "dev");
 };
 export const answer = (id, text) =>
-  execFileSync("node", [scripts("ask.mjs"), "answer", id, text], {
+  execFileSync("node", [scripts("asks/ask.ts"), "answer", id, text], {
     env: { ...env, RISA_ASKS_DIR: asks },
     encoding: "utf8",
   });

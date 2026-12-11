@@ -9,7 +9,7 @@ One Postgres the machines share for state git carries badly. No hub and no marke
 - **The bridge:** sync callers use `hub.mjs` `hubCall(op, args)` into `hub-ops.mjs` `OPS`; `HubDown`, `HubOld` come back by name, a timeout as `HubDown`. Run from under `node_modules` without the type-stripping hook in `NODE_OPTIONS`, the child preloads `loops/commands/ts-hook.mjs` (`hubOpsArgs`, RISA-2854): `hub-ops.mjs` imports `.ts` modules.
 - **The URL:** `RISA_HUB_URL` (set but empty: no hub), else the machine's `hub.url`.
 - **Records** (`hub-records.mjs`): digests and machine records are latest-wins `records` rows; answers are numbered `answers` rows. `risa fleet digest drop <project>`, `fleet machines drop <machine>` delete one row; `nothing dropped:` when the kind isn't on the hub, the hub can't serve it, no row, or it's inside its stale limit (45, 60 min). Hub-only kinds (`store/hub-kinds.ts`) skip the marker. Costs: `cost/hub-cost.ts`.
-- **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days).
+- **Messages** (`outbox.mjs`): a send goes to `~/.risa/outbox/<id>.json` and drains (unsent: dropped at 7 days); the hub keeps a taken row 90 days.
 - **The watcher** listens on `messages` and `store`: drains the outbox (on a notification, every 60 s), fetches the store on `store.moved`.
 
 ## Standing it up
@@ -33,8 +33,8 @@ One per machine (`fleet/state-tender.ts`, from the watchdog) scans every 5 s, pu
 One queue per project: `asks` rows by project and filing machine. No hub or not moved: files.
 
 - **The store** (`asks-store.mjs`): `.on-hub` in the folder: on the hub.
-- **The move** (`asks-import.mjs`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; a day after the move tidy deletes the sent ones the hub holds, naming any written after its send; `archive/` stays. Rerun: sends strays. Restart the older-release waits and watchdog it names.
-- **The dispatcher** moves nothing. Once, with a report: `asks: still in files; run risa asks --move in this checkout`; per stray file, a line naming it. Hub down: the outage tick.
+- **The move** (`asks/asks-import.ts`), by hand: `risa asks --move` once per checkout, after `risa db migrate`, home first, its sessions on the release. Refused, exit 1: no hub, hub down or old, home not moved, claims unreadable. Away, a clashing id is renumbered (old refused a day). Files stay, unread; a day after the move tidy deletes the sent ones the hub holds, naming any written after its send; `archive/` stays. Rerun: sends strays. Restart the older-release waits and watchdog it names.
+- **The dispatcher** moves nothing; a pin's ask runs from either path (`releaseAsk`). Once, reporting: `asks: still in files; run risa asks --move in this checkout`; per stray file, a line naming it. Hub down: the outage tick.
 - **Waits** wake on `asks` notifications (60 s check), reconnecting if it's down; on files they poll. No drill step till RISA-1540.
 
 ## The cutover
@@ -42,7 +42,7 @@ One queue per project: `asks` rows by project and filing machine. No hub or not 
 `fleet-live.json` in the inbox store (`{ v: 1, kinds: [...] }`): a kind it lists lives on the hub (`liveBackend`), else git.
 
 - **`risa db cutover claims [--dry-run]`**, dispatchers stopped: refused while one runs here, the hub is down or behind, or a project pins below 0.6.0; imports `fleet-claims.json`, lists `claims`. `--back` exports, unlists; refused while a later kind is listed.
-- **`messages [--back]`**: the same, from `FIRST_MESSAGES_RELEASE`, outboxes empty; `--back` writes untaken rows back.
+- **Messages** are hub only: `cutover messages` is refused; `risa db clear messages` removes the leftover `*.messages.json`.
 - **The landing check:** with `claims` listed, `risa land` of a `prd/` branch refuses while another machine's running claim holds it or the hub's down; `--force --by-user` skips it.
 - **The re-claim:** each tick re-claims the dispatcher's topics: stop a lane before `risa fleet claims drop`.
 - **`digests`, `machines`, `answers`**: one-way; need `claims` listed, every project on `FIRST_RECORDS_RELEASE`. Each imports the store's files (kept until `risa db clear`).

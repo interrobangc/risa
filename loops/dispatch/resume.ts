@@ -194,7 +194,16 @@ function fileReport(
 ) {
   const r = run(
     "node",
-    [join(HERE, "ask.mjs"), "ask", "--topic", "dispatch", "--report", text, "--session", DRAIN_SESSION],
+    [
+      join(HERE, "asks", "ask.ts"),
+      "ask",
+      "--topic",
+      "dispatch",
+      "--report",
+      text,
+      "--session",
+      DRAIN_SESSION,
+    ],
     { cwd: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } },
   );
   if (!r.ok) out(`resume: filing the report failed: ${(r.err || r.out).split("\n").pop()}`);
@@ -568,7 +577,16 @@ export function landIdleStep(
   const report = (topic: string, text: string) =>
     run(
       "node",
-      [join(HERE, "ask.mjs"), "ask", "--topic", topic, "--report", text, "--session", LAND_IDLE_SESSION],
+      [
+        join(HERE, "asks", "ask.ts"),
+        "ask",
+        "--topic",
+        topic,
+        "--report",
+        text,
+        "--session",
+        LAND_IDLE_SESSION,
+      ],
       {
         cwd: p.main,
         env: { ...env, RISA_ASKS_DIR: p.asks },

@@ -158,7 +158,7 @@ beforeAll(() => {
     roots: [
       "loops/prompts/slice-brief.ts",
       "loops/landing/cross.ts",
-      "loops/skeptic.mjs",
+      "loops/asks/skeptic.ts",
       "loops/dispatch/slice-budget.ts",
     ],
     extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
@@ -170,7 +170,7 @@ beforeAll(() => {
   machineBefore = process.env.RISA_MACHINE_CONFIG;
   process.env.RISA_MACHINE_CONFIG = machine;
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
-  // The planner handbook, for the plan prompt's checklist (skeptic.mjs checklist plan).
+  // The planner handbook, for the plan prompt's checklist (asks/skeptic.ts checklist plan).
   cpSync(join(HERE, "docs"), join(main, "loops/docs"), { recursive: true });
   writeFileSync(join(main, "plans/T-plan.md"), PLAN);
   writeFileSync(join(main, "plans/T-prd.md"), "# PRD: T\n");
@@ -273,6 +273,10 @@ describe("orchestrator", () => {
     expect(inOrder(resume, "resume", "attended")).toBe(true);
     expect(resume).not.toContain("run-through");
     expect(resume).not.toContain("ask-first");
+  });
+
+  it("reruns a stepped-up hand-off with its own reason (RISA-2852)", () => {
+    expect(rendered(["orchestrator", "T"]).out).toContain("--redo stepped-up");
   });
 
   it("--resume --auto in either order renders the same prompt", () => {
@@ -396,6 +400,95 @@ describe("slice", () => {
     const r = prompt("slice", "T", "1", "--resume");
     expect(r.code).toBe(1);
     expect(r.err).toContain("--resume");
+  });
+
+  // A Sonnet slice (RISA-2851, RISA-2852): S-1 was cut after slice 9 merged, committed, merged
+  // into prd/S, and slice 8 merged after it; its rerun is recorded in a watch dir of its own.
+  describe("a Sonnet slice", () => {
+    let watch, before;
+    const commit = (/** @type {string} */ msg) =>
+      git(
+        main,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--no-verify",
+        "--allow-empty",
+        "-m",
+        msg,
+      );
+    const merge = (/** @type {string} */ branch) =>
+      git(
+        main,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "merge",
+        "-q",
+        "--no-ff",
+        "--no-verify",
+        "-m",
+        `merge ${branch}`,
+        branch,
+      );
+    const mergedSlice = (/** @type {number} */ n) => {
+      git(main, "checkout", "-q", "-b", `slice/S/${n}`, "prd/S");
+      commit(`feat: slice ${n}`);
+      git(main, "checkout", "-q", "prd/S");
+      merge(`slice/S/${n}`);
+    };
+    const rerun = { RISA_WATCH_DIR: "" };
+
+    beforeAll(() => {
+      writeFileSync(
+        join(main, "plans/S-plan.md"),
+        "# Plan: S\n\n## Slice 1: Mechanical\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n\nRename.\n",
+      );
+      git(main, "checkout", "-q", "-b", "prd/S", "dev");
+      mergedSlice(9);
+      before = git(main, "rev-parse", "HEAD");
+      mergedSlice(1);
+      git(main, "tag", "sonnet-attempt/S/1", "slice/S/1");
+      mergedSlice(8);
+      git(main, "checkout", "-q", "dev");
+      watch = join(root, "watch-s");
+      mkdirSync(join(watch, "S"), { recursive: true });
+      writeFileSync(join(watch, "S/redo.jsonl"), `${JSON.stringify({ slice: 1, why: "stepped-up" })}\n`);
+      rerun.RISA_WATCH_DIR = watch;
+    });
+
+    it("not yet rerun, is told how to step up; an Opus slice and a rerun are not", () => {
+      const fresh = rendered(["slice", "S", "1"], { RISA_WATCH_DIR: join(root, "watch-none") });
+      expect(fresh.sections).toContain("step-up");
+      expect(fresh.sections).not.toContain("rerun");
+      expect(fresh.out).toContain('step-up "<why>"');
+      expect(rendered(["slice", "T", "1"]).sections).not.toContain("step-up");
+      expect(rendered(["slice", "S", "1"], rerun).sections).not.toContain("step-up");
+    });
+
+    it("rerun, reviews the attempt from the base its merge into prd/<topic> had, plain and continuing", () => {
+      for (const flags of [[], ["--continue"]]) {
+        const { out, sections } = rendered(["slice", "S", "1", ...flags], rerun);
+        expect(inOrder(sections, "rerun", "brief")).toBe(true);
+        expect(out).toContain(`git log --oneline ${before}..sonnet-attempt/S/1`);
+      }
+    });
+
+    it("rerun and continuing, drops the lines that trust the commits; a plain --continue keeps them", () => {
+      const trust = ["don't redo committed work", "don't rebuild"];
+      const cont = rendered(["slice", "S", "1", "--continue"], rerun).out;
+      const plain = rendered(["slice", "S", "1", "--continue"], {
+        RISA_WATCH_DIR: join(root, "watch-none"),
+      }).out;
+      for (const line of trust) {
+        expect(cont).not.toContain(line);
+        expect(plain).toContain(line);
+      }
+    });
   });
 });
 

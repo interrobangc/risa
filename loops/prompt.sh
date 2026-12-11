@@ -32,7 +32,7 @@
 #     lanes kept moving on `tend`'s list, every act reported; it never talks to the user
 #   prompt.sh coordinator              the coordinator, in the main checkout: the mailbox, reports,
 #     self-healing, releases and row moves, every act reported; it never talks to the user
-#   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (skeptic.mjs; hard: Fable)
+#   prompt.sh skeptic ask|land|plan|stall|hard --evidence <file>   the brief for a fresh skeptic (asks/skeptic.ts; hard: Fable)
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
@@ -59,7 +59,7 @@
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
 #   prompts/plan.sh          plan, with --auto and B-n ids
 #   prompts/slice.sh         slice, with --continue
-#   skeptic.mjs              skeptic (its brief)
+#   asks/skeptic.ts          skeptic (its brief)
 # The parts are sourced, not run: they share this shell's arguments and
 # variables, and a part that exits ends the script.
 # The flavor line (flavor.mjs's `line`, RISA-914) ends each prompt the user talks
@@ -118,7 +118,7 @@ case $kind in
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
-  skeptic) exec node "$(dirname "$0")/skeptic.mjs" brief "${@:2}" ;;
+  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" ;;
 esac
 topic=${2:?topic}
 items=${*:3}

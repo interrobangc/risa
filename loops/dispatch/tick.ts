@@ -53,7 +53,7 @@ import { orchestratorModel } from "./lander-model.ts";
 import { heldText } from "../../backlog/registry.mjs";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
-import { releaseCommand, releaseScript } from "../sessions/release-script.ts";
+import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../usage.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
 import {
@@ -1047,7 +1047,7 @@ export function tick(
         "--waits",
       ];
       for (const o of d.options ?? []) args.push("--option", o);
-      const r = run("node", [join(bin, "ask.mjs"), ...args], {
+      const r = run("node", [releaseAsk(bin), ...args], {
         cwd: p.main,
         env: { ...env, RISA_ASKS_DIR: p.asks },
       });
@@ -1396,7 +1396,7 @@ export function tick(
         "--waits",
       ];
       for (const o of choice.options ?? []) args.push("--option", o);
-      const r = run("node", [join(bin, "ask.mjs"), ...args], {
+      const r = run("node", [releaseAsk(bin), ...args], {
         cwd: p.main,
         env: { ...env, RISA_ASKS_DIR: p.asks },
       });
