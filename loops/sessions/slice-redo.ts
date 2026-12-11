@@ -1,9 +1,9 @@
-// A topic's rerun log (RISA-2117): a Sonnet slice that failed its check twice, or got a
-// code-review blocker, reruns once on Opus from a fresh start, and each rerun is one JSON
+// A topic's rerun log (RISA-2117): a Sonnet slice that failed its check twice, got a
+// code-review blocker or stepped up itself (slice-step-up.ts) reruns once on Opus, and each rerun is one JSON
 // line of <main>/.loops/.watch/<topic>/redo.jsonl (RISA_WATCH_DIR for the folder), so the
 // redo rate can be counted. A line:
 //   { slice, from: "sonnet", to: "opus", why, tokens, at }
-// `why` is check-failed-twice or code-blocker; `tokens` the Sonnet attempt's weighted
+// `why` is check-failed-twice, code-blocker or stepped-up; `tokens` the Sonnet attempt's weighted
 // tokens: weightedTokens (cost/token-price.ts) summed over the topic's transcript rows the
 // cost reader assigns to `slice <n>` (cost/cost.ts transcriptRows, subagent transcripts
 // included), Sonnet-model rows only.
@@ -19,8 +19,9 @@
 //       rows) stand in for transcriptRows (tests).
 //   redoModel(main, topic, n, env)      "opus" once recorded, else null
 //   redoCount(main, topic, env)         the number of reruns
-//   redoBriefPath(main, topic, n, env)  a code-blocker rerun's brief, beside the log
-//       (brief-<n>.md): written by slice-session.ts redo, read by its fresh start
+//   redoBriefPath(main, topic, n, env)  a rerun's brief, beside the log (brief-<n>.md):
+//       written by slice-session.ts redo (a code blocker) or slice-step-up.ts, read by
+//       the rerun's start
 //   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.mjs, loaded only
 //       here): the topic's latest code review with blockers since its last landing
 //       (skeptics.mjs codeRecordsSince, in its skepticDir), its
@@ -38,7 +39,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 
 /** The reasons a rerun is recorded for. */
-export const REDO_WHYS = ["check-failed-twice", "code-blocker"] as const;
+export const REDO_WHYS = ["check-failed-twice", "code-blocker", "stepped-up"] as const;
 export type RedoWhy = (typeof REDO_WHYS)[number];
 
 export type Redo = { slice: number; from: string; to: string; why: string; tokens: number; at: string };
@@ -112,7 +113,7 @@ export const redoModel = (main: string, topic: string, n: number | string, env: 
 export const redoCount = (main: string, topic: string, env: Env = process.env) =>
   readRedos(main, topic, env).length;
 
-/** A code-blocker rerun's brief file: brief-<n>.md beside the topic's rerun log. */
+/** A rerun's brief file (a code blocker's or a step-up's): brief-<n>.md beside the topic's rerun log. */
 export const redoBriefPath = (main: string, topic: string, n: number | string, env: Env = process.env) =>
   join(dirname(redoPath(main, topic, env)), `brief-${Number(n)}.md`);
 
@@ -146,7 +147,7 @@ export async function codeBlockerBrief(
   const text = [
     `## The code review's blockers (${review.id})`,
     "",
-    `This slice reruns on opus because code review ${review.id} found blockers in its first attempt, whose merges are reverted. Build the slice so these are fixed: don't reapply the reverted work as it was.${review.why ? ` The review's why: ${review.why}` : ""}`,
+    `This slice reruns on opus because code review ${review.id} found blockers in the Sonnet attempt, still on this branch. Fix each.${review.why ? ` The review's why: ${review.why}` : ""}`,
     "",
     ...mine.map((f) => `- ${f.level} \`${f.where}\`: ${f.what}`),
     "",
