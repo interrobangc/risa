@@ -364,8 +364,9 @@ function planFile(deps: any, topic: string) {
   try {
     const { config } = loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env });
     plans = config.paths?.plans ?? plans;
-  } catch {
-    /* the default */
+  } catch (e) {
+    // the default; stderr, as stdout carries the state (--json)
+    console.error(`lander-state: the config failed to load: ${(e as Error).message}`);
   }
   return join(deps.topicDir(topic), plans, `${topic}-plan.md`);
 }
@@ -387,8 +388,8 @@ function checkDigests(wave: any, deps: any) {
         formatCmd: "",
         logPath: log,
       });
-    } catch {
-      /* none kept */
+    } catch (e) {
+      console.error(`lander-state: slice ${ex.slice}'s check log unreadable: ${(e as Error).message}`);
     }
   }
   return out;
@@ -406,8 +407,9 @@ async function askAnswers(wave: any, facts: any, deps: any) {
       const a = getAsk(dir, e.ask);
       if (a) out[e.ask] = { open: !(a.answeredAt || a.doneAt), answer: a.answer ?? null };
     }
-  } catch {
-    /* unread: shown as open */
+  } catch (e) {
+    // unread: shown as open
+    console.error(`lander-state: the asks read failed: ${(e as Error).message}`);
   }
   return out;
 }
