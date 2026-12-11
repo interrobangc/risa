@@ -127,9 +127,9 @@ else
 fi
 # How a commit subject ends: the slice's backlog ids from its Build label, else the
 # topic's open item whose notes name the slice, else its one open item (the main
-# checkout's backlog, a side's slice included), else the open items to choose from
-# by the Build; never an id the slice's text only mentions (slice-brief.ts --commit,
-# RISA-2002, RISA-2644, RISA-3256).
+# checkout's backlog, a side's slice included), else, of several, the one whose title
+# its heading or Build shares most words with; never an id the slice's text only mentions (slice-brief.ts --commit,
+# RISA-2002, RISA-2644, RISA-3256, RISA-2090).
 # Either step failing still writes the brief, without items, but says why on
 # stderr (RISA-2776) and in the brief (RISA-3256).
 topic_items_err=$(mktemp "${TMPDIR:-/tmp}/slice-items.XXXXXX")
