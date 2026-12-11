@@ -45,6 +45,7 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
+import type { PickSession } from "./dispatch-pick.mjs";
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 
@@ -273,7 +274,7 @@ export function doneTopicsFor(
   rows: { topic: string; flags?: string[]; state?: string }[],
   env: NodeJS.ProcessEnv,
 ) {
-  let archived = [];
+  let archived: { topic: string }[] = [];
   try {
     archived = archivedRowsOf(archiveText(loadConfig({ env }).config, main, { fetch: false, env }) ?? "");
   } catch {
@@ -362,7 +363,9 @@ export function gather(
       );
     rows = JSON.parse(listed.out);
   }
-  const records = readRecords(p.sessions).map(({ name, record }) => {
+  // readRecords drops the unreadable (null) ones.
+  const found = readRecords(p.sessions) as { name: string; record: Record<string, any> }[];
+  const records = found.map(({ name, record }) => {
     // When it went rotating: the record's own time if it has one, else the file's mtime (the
     // last write is rotate-into.sh's marking), so an old marking reads as old, never as just now.
     let rotatingAt = record.rotating ? ((record as { rotatingAt?: string }).rotatingAt ?? null) : null;
@@ -447,7 +450,7 @@ export function gather(
           rotating: false,
           rotatingAt: null,
         })),
-      ],
+      ] as PickSession[],
       asks: asks ? listAsks(p.asks) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},
@@ -528,7 +531,7 @@ function waitedOf(main: string, env: NodeJS.ProcessEnv) {
  * RECORDED: a first session.sh still on its way to claude (RISA-1961).
  */
 function startingUnrecorded(sessions: string, recorded: Set<string>) {
-  let files;
+  let files: string[];
   try {
     files = readdirSync(sessions);
   } catch {
