@@ -45,9 +45,9 @@
 # reaches (RISA-1515: check-tooling.mjs --diff; one it can't place, all). A Check
 # field of prose, neither files nor a command whose first word runs, counts as
 # none, with a line (hotfix check-hook-127). A Check file the unit step's Vitest
-# would run no test of (no project includes it; unlisted below) fails the check
-# before the static step, naming it (RISA-3402). No such field or no testFile: the
-# hook, as above. The full check stays at the wave's
+# would run no test of (no project includes it, or it holds none; testless below)
+# fails the check before the static step, naming it (RISA-3402, RISA-3471). No such
+# field or no testFile: the hook, as above. The full check stays at the wave's
 # gate. With commands.affectedTests set too (RISA-1404), a Check field of files
 # runs, as its `unit` step, affectedTests with the Check files and the changed
 # files (and the tests naming changed scripts, below) appended, each once: a
@@ -410,41 +410,62 @@ unit_tier() {
     for (const f of Object.keys(files)) if (!/\.browser\./.test(f) && existsSync(f)) console.log(f);
   ')
 }
-# unlisted NAME FILE…: the Check files commands.NAME (testFile or affectedTests)
-# would run no test of, one per line (RISA-3402): a project whose Vitest passes
-# with no test files (passWithNoTests) passes a Check file no Vitest project
-# includes, the named test never run. Its `vitest run` (its project filters
-# kept) or `vitest related` asked as `vitest list --filesOnly FILE…` from the
-# checkout's top; a file is listed when a listed path holds it, as Vitest's own
-# filter matches. A command that runs neither, or a list that fails, lists none:
-# the run decides as before.
-unlisted() {
-  local cmd listed f
+# testless NAME FILE…: the Check files commands.NAME (testFile or affectedTests)
+# would run no test of, one per line as `unlisted FILE` (no Vitest project includes
+# it, RISA-3402) or `empty FILE` (one does, and it holds no test, RISA-3471): a
+# project whose Vitest passes with no tests (passWithNoTests, which `vitest related`
+# turns on itself) passes both, the named test never run. Its `vitest run` (its
+# project filters kept) or `vitest related` is asked as `vitest list FILE…` from the
+# checkout's top: a file with a listed test is settled. The list leaves out skipped
+# tests and prints nothing past one bad file, so the rest, if any, go to one run that
+# collects them and runs none (-t '(?!)' matches no name), whose JSON report counts
+# skipped tests too. A file that fails to collect, a command that runs neither, or a
+# run that writes no report names none: the unit step decides as before.
+testless() {
+  local cmd listed f report rest=()
   cmd=$(config_get "commands.$1" 2>/dev/null) || return 0
   shift
-  if [[ $cmd == *"vitest run"* ]]; then
-    cmd=${cmd/vitest run/vitest list --filesOnly}
-  elif [[ $cmd == *"vitest related"* ]]; then
-    cmd="${cmd%%vitest related*}vitest list --filesOnly"
-  else
+  if [[ $cmd == *"vitest related"* ]]; then
+    cmd="${cmd%%vitest related*}vitest run"
+  elif [[ $cmd != *"vitest run"* ]]; then
     return 0
   fi
-  listed=$(cd "$top" && eval "$cmd" '"$@"' 2>/dev/null) || return 0
-  listed=$(sed -E 's/^\[[^]]*\] //' <<< "$listed")
-  for f in "$@"; do
-    grep -qF -- "$f" <<< "$listed" || echo "$f"
+  listed=$(cd "$top" && eval "${cmd/vitest run/vitest list}" '"$@"' 2>/dev/null) || true
+  listed=$(sed -E 's/^\[[^]]*\] //; s/ > .*//' <<< "$listed")
+  for f; do
+    grep -qxF -- "$f" <<< "$listed" || rest+=("$f")
   done
+  ((${#rest[@]})) || return 0
+  report=$(mktemp "${TMPDIR:-/tmp}/risa-testless.XXXXXX") || return 0
+  # Given twice, the flag is an error.
+  [[ $cmd == *--passWithNoTests* ]] || cmd=${cmd/vitest run/vitest run --passWithNoTests}
+  (cd "$top" && eval "$cmd" '--reporter=json --outputFile.json="$report" -t "(?!)" "${rest[@]}"') > /dev/null 2>&1 || true
+  [[ ! -s $report ]] || (cd "$top" && node -e '
+    const [report, ...files] = process.argv.slice(1);
+    const results = JSON.parse(require("node:fs").readFileSync(report, "utf8")).testResults;
+    for (const f of files) {
+      const exact = results.filter((r) => r.name === require("node:path").resolve(f));
+      const held = exact.length ? exact : results.filter((r) => r.name.includes(f));
+      if (!held.length) console.log(`unlisted ${f}`);
+      else if (held.every((r) => r.status !== "failed" && !r.assertionResults.length)) console.log(`empty ${f}`);
+    }
+  ' "$report" "${rest[@]}" 2>/dev/null) || true
+  rm -f "$report"
 }
 # no_test_run NAME FILE…: fail the check (exit 1) when commands.NAME would run no
-# test of a Check file (unlisted), naming each in a line and in the state's `failed`.
+# test of a Check file (testless), naming each in a line and in the state's `failed`.
 no_test_run() {
-  local missing f
-  missing=$(unlisted "$@")
+  local missing why f
+  missing=$(testless "$@")
   [[ -n $missing ]] || return 0
-  while IFS= read -r f; do
-    echo "The slice's Check field names $f, which no Vitest project includes, so its tests would never run: fix the path or the projects' include, then check again (RISA-3402)." >&2
+  while read -r why f; do
+    if [[ $why == empty ]]; then
+      echo "The slice's Check field names $f, which holds no test, so the check would pass with nothing of it run: restore its tests or fix the field, then check again (RISA-3471)." >&2
+    else
+      echo "The slice's Check field names $f, which no Vitest project includes, so its tests would never run: fix the path or the projects' include, then check again (RISA-3402)." >&2
+    fi
   done <<< "$missing"
-  [[ -z ${RISA_CHECK_STATE:-} ]] || printf '%s\n' "$missing" >> "$RISA_CHECK_STATE/failed"
+  [[ -z ${RISA_CHECK_STATE:-} ]] || printf '%s\n' "$missing" | cut -d' ' -f2- >> "$RISA_CHECK_STATE/failed"
   exit 1
 }
 # related_tests FILE…: the test files commands.affectedTests would run, when it
