@@ -162,6 +162,7 @@ export function readMarker(topic: string, opts: DirOpts = {}) {
   try {
     return JSON.parse(readFileSync(markerFile(topic, opts), "utf8"));
   } catch {
+    // fallback: no marker (written by rename, so never half read)
     return null;
   }
 }
@@ -198,7 +199,7 @@ export function clearMarker(topic: string, opts: DirOpts = {}) {
   try {
     unlinkSync(markerFile(topic, opts));
   } catch {
-    /* gone */
+    // fallback: gone already
   }
 }
 
@@ -213,7 +214,10 @@ export function processStart(pid: number): number | null {
     });
     const t = Date.parse(out.trim());
     return Number.isFinite(t) ? t : null;
-  } catch {
+  } catch (e) {
+    // fallback: ps exits 1 for a pid that is gone
+    if ((e as { status?: number }).status !== 1)
+      console.error(`lander-store: ps for pid ${pid} failed: ${(e as Error).message}`);
     return null;
   }
 }
@@ -247,7 +251,7 @@ export function withLock<T>(
         try {
           unlinkSync(file);
         } catch {
-          /* another took it first */
+          // fallback: another took it first
         }
         continue;
       }
