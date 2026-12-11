@@ -1,13 +1,13 @@
-// typecheck.mjs: the TypeScript checker over the JS as it stands (RISA-1901). tsconfig.json
+// checks/typecheck.ts: the TypeScript checker over the JS as it stands (RISA-1901). tsconfig.json
 // checks the modules of loops/, backlog/, ci/ and release/ (checkJs, loose: strict off)
 // against a stand-in for Node's types (types/node-shim.d.ts); its root key checkJsSkip
 // lists, by repo-relative path, the files that don't pass yet. A file with an error
 // fails the check unless it is on the list; a listed file that passes (or is gone) is
 // a warning to remove it: the list only shrinks, each context's conversion taking its
 // files off.
-//   node loops/typecheck.mjs                  the check: exit 1 on any failing file
-//   node loops/typecheck.mjs --failing        every file with an error, sorted, list or not
-//   node loops/typecheck.mjs --tsc <path>     another tsc (a test runs this checkout's
+//   node loops/checks/typecheck.ts                  the check: exit 1 on any failing file
+//   node loops/checks/typecheck.ts --failing        every file with an error, sorted, list or not
+//   node loops/checks/typecheck.ts --tsc <path>     another tsc (a test runs this checkout's
 //                                              on a temp folder with no node_modules)
 // The strict pass (RISA-1908): the contexts on tsconfig.json's strictContexts key also
 // type-check their .ts files under --strict --noImplicitAny, a second tsc run; a context
@@ -16,8 +16,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MAP_PATH, contextOf, loadMap } from "./context-map.mjs";
-import { isMain } from "./shared/is-main.mjs";
+import { MAP_PATH, contextOf, loadMap } from "../context-map.mjs";
+import type { ContextMap } from "../context-map.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** One tsc error line: `path(line,col): error TSnnnn: message`. */
 const ERROR = /^(.+?)\(\d+,\d+\): error TS\d+:/;
@@ -25,14 +26,11 @@ const ERROR = /^(.+?)\(\d+,\d+\): error TS\d+:/;
 /**
  * tsc's output (--pretty false) grouped by file: each error line under its path, an
  * indented continuation line kept with the error it follows. Other lines are dropped.
- * @param {string} output
- * @returns {Map<string, string[]>} path -> its error lines, in tsc's order
+ * Returns path -> its error lines, in tsc's order.
  */
-export function parseErrors(output) {
-  /** @type {Map<string, string[]>} */
-  const errors = new Map();
-  /** @type {string[] | null} */
-  let last = null;
+export function parseErrors(output: string): Map<string, string[]> {
+  const errors = new Map<string, string[]>();
+  let last: string[] | null = null;
   for (const line of output.split(/\r?\n/)) {
     const m = ERROR.exec(line);
     if (m) {
@@ -50,12 +48,13 @@ export function parseErrors(output) {
 /**
  * The check's verdict: `failing`, the files with errors that checkJsSkip doesn't list;
  * `stale`, the listed files with no error or that no longer exist. Both sorted.
- * @param {Map<string, string[]>} errors parseErrors' result
- * @param {string[]} skip checkJsSkip
- * @param {(path: string) => boolean} exists
- * @returns {{ failing: string[], stale: string[] }}
+ * ERRORS is parseErrors' result, SKIP is checkJsSkip.
  */
-export function judge(errors, skip, exists) {
+export function judge(
+  errors: Map<string, string[]>,
+  skip: string[],
+  exists: (path: string) => boolean,
+): { failing: string[]; stale: string[] } {
   const listed = new Set(skip);
   const failing = [...errors.keys()].filter((p) => !listed.has(p)).sort();
   const stale = [...listed].filter((p) => !errors.has(p) || !exists(p)).sort();
@@ -66,18 +65,19 @@ export function judge(errors, skip, exists) {
  * The strict pass's verdict. `failing`: the .ts files in a listed context with a strict
  * error; `unmarked`: contexts not listed with no strict error in any of their .ts files
  * (add them to strictContexts); `unknown`: listed names the map doesn't define. Sorted.
- * @param {Map<string, string[]>} errors parseErrors' result of the strict run
- * @param {string[]} strict strictContexts
- * @param {(path: string) => string | undefined} contextOfFile
- * @param {string[]} contexts every context name in the map
- * @returns {{ failing: string[], unmarked: string[], unknown: string[] }}
+ * ERRORS is parseErrors' result of the strict run, STRICT is strictContexts, CONTEXTS
+ * every context name in the map.
  */
-export function judgeStrict(errors, strict, contextOfFile, contexts) {
+export function judgeStrict(
+  errors: Map<string, string[]>,
+  strict: string[],
+  contextOfFile: (path: string) => string | undefined,
+  contexts: string[],
+): { failing: string[]; unmarked: string[]; unknown: string[] } {
   const listed = new Set(strict);
   const known = new Set(contexts);
-  const failedContexts = new Set();
-  /** @type {string[]} */
-  const failing = [];
+  const failedContexts = new Set<string>();
+  const failing: string[] = [];
   for (const path of errors.keys()) {
     if (!path.endsWith(".ts")) continue;
     const c = contextOfFile(path);
@@ -92,18 +92,14 @@ export function judgeStrict(errors, strict, contextOfFile, contexts) {
 
 /**
  * The strict run in ROOT: its failing lines (empty when it passes).
- * @param {string} root
- * @param {string} tsc
- * @param {string[]} strict strictContexts
- * @returns {string[]}
+ * STRICT is strictContexts.
  */
-function strictPass(root, tsc, strict) {
-  /** @type {import("./context-map.mjs").ContextMap} */
-  let map;
+function strictPass(root: string, tsc: string, strict: string[]): string[] {
+  let map: ContextMap;
   try {
     map = loadMap(root);
   } catch (e) {
-    return [`typecheck: ${/** @type {Error} */ (e).message}`];
+    return [`typecheck: ${(e as Error).message}`];
   }
   const r = spawnSync(tsc, ["-p", "tsconfig.json", "--pretty", "false", "--strict", "--noImplicitAny"], {
     cwd: root,
@@ -131,25 +127,24 @@ function strictPass(root, tsc, strict) {
 
 /**
  * The command in ROOT: its lines and exit code.
- * @param {string} root
- * @param {{ tsc?: string, failingOnly?: boolean }} [opts]
- * @returns {{ lines: string[], code: number }}
  */
 export function typecheck(
-  root,
-  { tsc = join(root, "node_modules", ".bin", "tsc"), failingOnly = false } = {},
-) {
+  root: string,
+  {
+    tsc = join(root, "node_modules", ".bin", "tsc"),
+    failingOnly = false,
+  }: { tsc?: string; failingOnly?: boolean } = {},
+): { lines: string[]; code: number } {
   if (!existsSync(tsc)) return { lines: ["typecheck: tsc is not installed: run pnpm install"], code: 1 };
-  let skip;
-  /** @type {string[] | undefined} */
-  let strict;
+  let skip: string[];
+  let strict: string[] | undefined;
   try {
     const config = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8"));
     skip = Array.isArray(config.checkJsSkip) ? config.checkJsSkip.map(String) : [];
     if (config.strictContexts !== undefined)
       strict = Array.isArray(config.strictContexts) ? config.strictContexts.map(String) : [];
   } catch (e) {
-    return { lines: [`typecheck: can't read tsconfig.json: ${/** @type {Error} */ (e).message}`], code: 1 };
+    return { lines: [`typecheck: can't read tsconfig.json: ${(e as Error).message}`], code: 1 };
   }
   const r = spawnSync(tsc, ["-p", "tsconfig.json", "--pretty", "false"], {
     cwd: root,
@@ -188,7 +183,7 @@ if (isMain(import.meta.url)) {
   const at = args.indexOf("--tsc");
   const tsc = at >= 0 ? args[at + 1] : undefined;
   if (at >= 0 && !tsc) {
-    console.error("usage: typecheck.mjs [--failing] [--tsc <path>]");
+    console.error("usage: typecheck.ts [--failing] [--tsc <path>]");
     process.exit(2);
   }
   const { lines, code } = typecheck(process.cwd(), { tsc, failingOnly: args.includes("--failing") });

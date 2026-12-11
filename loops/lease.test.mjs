@@ -1,4 +1,4 @@
-// lease.sh and lease.mjs against a throwaway lease root (RISA_LEASE_ROOT),
+// lease.sh and checks/lease.ts against a throwaway lease root (RISA_LEASE_ROOT),
 // so these never take one of the machine's real leases.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { LEASE_SH, takeLease } from "./lease.mjs";
+import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
 const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 // check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).

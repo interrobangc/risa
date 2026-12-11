@@ -1,6 +1,6 @@
 import { RuleTester } from "eslint";
 import { describe, it } from "vitest";
-import { plugin } from "./lint-rules.mjs";
+import { plugin } from "./lint-rules.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;

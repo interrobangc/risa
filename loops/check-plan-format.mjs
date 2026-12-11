@@ -3,8 +3,8 @@
 //
 // Why: a worktree's store plan copies (`plans/<topic>-plan.md`, `-prd.md`,
 // `-history.md`; backlog/plan-copy.mjs) are untracked and listed in the common git dir's
-// `info/exclude`, which Prettier never reads (format-check.mjs says why it can't be handed
-// one). Risa's own format step lists git's files instead (format-check.mjs, RISA-1246),
+// `info/exclude`, which Prettier never reads (checks/format-check.ts says why it can't be handed
+// one). Risa's own format step lists git's files instead (checks/format-check.ts, RISA-1246),
 // but a project whose check runs `prettier --check .` (Caretook) failed a hand-off on a
 // copy it doesn't own, once its _Status_ table held a SHA wider than its column.
 //

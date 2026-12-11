@@ -158,7 +158,7 @@ describe("ship and check on an empty ## Unreleased", () => {
     expect(said).toMatch(/^changelog=drafted \(\d+ lines\)$/m);
     // No loops/ in the fixture: both scripts skipped with a line.
     expect(said).toContain("changelog=check skipped: loops/docs-budget.mjs\n");
-    expect(said).toContain("changelog=check skipped: loops/docs-headings.mjs\n");
+    expect(said).toContain("changelog=check skipped: loops/checks/docs-headings.ts\n");
   });
 
   it("keeps a filled ## Unreleased, never drafting", async () => {

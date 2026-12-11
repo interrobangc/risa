@@ -1,4 +1,4 @@
-// lint-rules.mjs: Risa's local ESLint plugin, three rules over test files
+// checks/lint-rules.ts: Risa's local ESLint plugin, three rules over test files
 // (eslint.config.mjs turns them on for *.test.mjs).
 //   risa/run-group: a test starts child processes through runGroup or
 //     spawnGroup (loops/test-support/test-temp.mjs), so nothing outlives a killed test; an
@@ -29,8 +29,7 @@ const COPY_CALLS = new Set(["copyFileSync", "cpSync", "cp"]);
 const FIXTURE_FOLDER = /^(loops|backlog)\//;
 const FIXTURE_SEGMENT = /(^|\/)(loops|backlog)(\/|$)/;
 
-/** @param {unknown} value */
-const isFixturePath = (value) =>
+const isFixturePath = (value: unknown) =>
   typeof value === "string" &&
   (value === "loops" || value === "backlog" || value.startsWith("loops/") || value.startsWith("backlog/"));
 
@@ -40,18 +39,15 @@ const isFixturePath = (value) =>
  * expressions by any fixed piece holding a loops or backlog segment). An
  * identifier counts by what `bound` returns for it: the array entries a for-of
  * walks it through, or a const's initialiser.
- * @param {any} node
- * @param {(id: any) => any[]} bound
- * @returns {boolean}
  */
-const holdsFixturePath = (node, bound) => {
+const holdsFixturePath = (node: any, bound: (id: any) => any[]): boolean => {
   if (!node || typeof node.type !== "string") return false;
   if (node.type === "Literal") return isFixturePath(node.value);
   if (node.type === "TemplateLiteral" && node.expressions.length === 0)
     return isFixturePath(node.quasis[0]?.value.cooked);
   if (
     node.type === "TemplateLiteral" &&
-    node.quasis.some((/** @type {any} */ q) => FIXTURE_SEGMENT.test(q.value.cooked ?? ""))
+    node.quasis.some((q: any) => FIXTURE_SEGMENT.test(q.value.cooked ?? ""))
   )
     return true;
   if (node.type === "Identifier") return bound(node).some((entry) => holdsFixturePath(entry, () => []));
@@ -67,10 +63,8 @@ const holdsFixturePath = (node, bound) => {
 
 /**
  * The variable an identifier names, from the scope it is read in outward.
- * @param {any} scope
- * @param {string} name
  */
-const findVariable = (scope, name) => {
+const findVariable = (scope: any, name: string): any => {
   for (let s = scope; s; s = s.upper) {
     const found = s.set.get(name);
     if (found) return found;
@@ -80,11 +74,8 @@ const findVariable = (scope, name) => {
 
 /**
  * The entries of an array literal, or of the const array an identifier names.
- * @param {any} scope
- * @param {any} node
- * @returns {any[]}
  */
-const arrayEntries = (scope, node) => {
+const arrayEntries = (scope: any, node: any): any[] => {
   if (node?.type === "ArrayExpression") return node.elements;
   if (node?.type !== "Identifier") return [];
   const def = findVariable(scope, node.name)?.defs[0];
@@ -94,18 +85,14 @@ const arrayEntries = (scope, node) => {
 
 /**
  * A const's initialiser, the one level a path held in a const is read through.
- * @param {any} scope
- * @param {any} id
- * @returns {any[]}
  */
-const constInit = (scope, id) => {
+const constInit = (scope: any, id: any): any[] => {
   const def = findVariable(scope, id.name)?.defs[0];
   if (def?.type !== "Variable" || def.parent.kind !== "const" || def.node.id.type !== "Identifier") return [];
   return def.node.init ? [def.node.init] : [];
 };
 
-/** @param {any} node */
-const isImportMeta = (node, /** @type {string} */ prop) =>
+const isImportMeta = (node: any, prop: string) =>
   node?.type === "MemberExpression" &&
   node.object.type === "MetaProperty" &&
   node.object.meta.name === "import" &&
@@ -116,11 +103,9 @@ const isImportMeta = (node, /** @type {string} */ prop) =>
  * Whether an expression is the folder its module sits in: import.meta.dirname,
  * new URL(".", import.meta.url).pathname, or import.meta.url (through
  * fileURLToPath) under exactly one dirname.
- * @param {any} node
- * @param {number} ups the dirname calls already around it
- * @returns {boolean}
+ * `ups` is the dirname calls already around it.
  */
-const isOwnFolder = (node, ups = 0) => {
+const isOwnFolder = (node: any, ups = 0): boolean => {
   if (isImportMeta(node, "dirname")) return ups === 0;
   if (isImportMeta(node, "url")) return ups === 1;
   if (
@@ -143,9 +128,8 @@ const isOwnFolder = (node, ups = 0) => {
 /**
  * Whether a literal or template literal leaves the code the helpers copy: it
  * climbs out with "..", or enters a sample or fixture project (test data).
- * @param {any} node
  */
-const leavesCode = (node) => {
+const leavesCode = (node: any) => {
   const text =
     node?.type === "Literal"
       ? node.value
@@ -158,10 +142,8 @@ const leavesCode = (node) => {
 /**
  * Whether an identifier is a HERE imported from a module in the same folder
  * (dispatch-fixture.mjs's), read as that folder.
- * @param {any} scope
- * @param {any} id
  */
-const isImportedHere = (scope, id) => {
+const isImportedHere = (scope: any, id: any) => {
   const def = findVariable(scope, id.name)?.defs[0];
   return (
     def?.type === "ImportBinding" &&
@@ -175,13 +157,9 @@ const isImportedHere = (scope, id) => {
  * Whether an argument is a path in the test's own folder: the folder itself
  * (directly, through a const or a HERE imported from beside it), or a
  * join/resolve from it that stays in its code.
- * @param {any} node
- * @param {any} scope
- * @returns {boolean}
  */
-const inOwnFolder = (node, scope) => {
-  /** @param {any} n */
-  const folder = (n) =>
+const inOwnFolder = (node: any, scope: any): boolean => {
+  const folder = (n: any) =>
     isOwnFolder(n) ||
     (n?.type === "Identifier" &&
       (isImportedHere(scope, n) || constInit(scope, n).some((init) => isOwnFolder(init))));
@@ -196,27 +174,22 @@ const inOwnFolder = (node, scope) => {
 /**
  * The entries a for-of binding walks: `for (const d of ["loops", …])` or of a
  * const array; nothing for any other binding.
- * @param {any} scope
- * @param {any} id
- * @returns {any[]}
  */
-const forOfEntries = (scope, id) => {
+const forOfEntries = (scope: any, id: any): any[] => {
   const def = findVariable(scope, id.name)?.defs[0];
   const loop = def?.type === "Variable" ? def.parent.parent : undefined;
   if (loop?.type !== "ForOfStatement" || loop.left !== def.parent) return [];
   return arrayEntries(scope, loop.right);
 };
 
-/** @param {any} callee */
-const calleeName = (callee) =>
+const calleeName = (callee: any): string | undefined =>
   callee.type === "Identifier"
     ? callee.name
     : callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier"
       ? callee.property.name
       : undefined;
 
-/** @param {any} node */
-const isChildProcessSource = (node) => node?.type === "Literal" && CHILD_PROCESS.has(node.value);
+const isChildProcessSource = (node: any) => node?.type === "Literal" && CHILD_PROCESS.has(node.value);
 
 const runGroup = {
   meta: {
@@ -227,21 +200,16 @@ const runGroup = {
     },
     schema: [],
   },
-  /** @param {any} context */
-  create(context) {
-    /** @param {any} node */
-    const report = (node) => context.report({ node, messageId: "runGroup" });
+  create(context: any) {
+    const report = (node: any) => context.report({ node, messageId: "runGroup" });
     return {
-      /** @param {any} node */
-      ImportDeclaration(node) {
+      ImportDeclaration(node: any) {
         if (isChildProcessSource(node.source)) report(node);
       },
-      /** @param {any} node */
-      ImportExpression(node) {
+      ImportExpression(node: any) {
         if (isChildProcessSource(node.source)) report(node);
       },
-      /** @param {any} node */
-      CallExpression(node) {
+      CallExpression(node: any) {
         if (
           node.callee.type === "Identifier" &&
           node.callee.name === "require" &&
@@ -262,23 +230,20 @@ const fixtureCopy = {
     },
     schema: [],
   },
-  /** @param {any} context */
-  create(context) {
+  create(context: any) {
     return {
-      /** @param {any} node */
-      CallExpression(node) {
+      CallExpression(node: any) {
         const name = calleeName(node.callee);
         if (!name || !COPY_CALLS.has(name)) return;
         const scope = context.sourceCode.getScope(node);
-        /** @param {any} id */
-        const bound = (id) => [...forOfEntries(scope, id), ...constInit(scope, id)];
+        const bound = (id: any) => [...forOfEntries(scope, id), ...constInit(scope, id)];
         const args = node.arguments;
         const inFixtureFolder = FIXTURE_FOLDER.test(
           relative(context.cwd, context.filename).split(sep).join("/"),
         );
         if (
-          args.some((/** @type {any} */ arg) => holdsFixturePath(arg, bound)) ||
-          (inFixtureFolder && args.some((/** @type {any} */ arg) => inOwnFolder(arg, scope)))
+          args.some((arg: any) => holdsFixturePath(arg, bound)) ||
+          (inFixtureFolder && args.some((arg: any) => inOwnFolder(arg, scope)))
         )
           context.report({ node, messageId: "fixtureCopy" });
       },
@@ -294,10 +259,8 @@ const CONFIG_LIMITS = new Set(["testTimeout", "hookTimeout"]);
  * Whether an expression is a fixed number: a numeric literal, or arithmetic
  * over fixed numbers only (`2 * 60_000`). Anything naming a value (BASE, a
  * scaledWait call) is not.
- * @param {any} node
- * @returns {boolean}
  */
-const isFixedNumber = (node) => {
+const isFixedNumber = (node: any): boolean => {
   if (node?.type === "Literal") return typeof node.value === "number";
   if (node?.type === "UnaryExpression") return isFixedNumber(node.argument);
   if (node?.type === "BinaryExpression") return isFixedNumber(node.left) && isFixedNumber(node.right);
@@ -307,10 +270,8 @@ const isFixedNumber = (node) => {
 /**
  * The identifier a test call is rooted at: `it` for it(…), it.skip(…),
  * it.each(table)(…) and it.concurrent.each(table)(…).
- * @param {any} callee
- * @returns {string | undefined}
  */
-const rootName = (callee) => {
+const rootName = (callee: any): string | undefined => {
   let node = callee;
   while (node?.type === "MemberExpression" || node?.type === "CallExpression")
     node = node.type === "MemberExpression" ? node.object : node.callee;
@@ -319,14 +280,11 @@ const rootName = (callee) => {
 
 /**
  * An object literal's non-computed properties named in NAMES.
- * @param {any} node
- * @param {Set<string>} names
- * @returns {any[]}
  */
-const namedProps = (node, names) =>
+const namedProps = (node: any, names: Set<string>): any[] =>
   node?.type === "ObjectExpression"
     ? node.properties.filter(
-        (/** @type {any} */ p) =>
+        (p: any) =>
           p.type === "Property" &&
           !p.computed &&
           names.has(p.key.type === "Identifier" ? p.key.name : p.key.value),
@@ -343,16 +301,13 @@ const fixedTimeout = {
     },
     schema: [],
   },
-  /** @param {any} context */
-  create(context) {
-    /** @param {any} node */
-    const check = (node) => {
+  create(context: any) {
+    const check = (node: any) => {
       if (isFixedNumber(node)) context.report({ node, messageId: "fixedTimeout" });
     };
     const TIMEOUT = new Set(["timeout"]);
     return {
-      /** @param {any} node */
-      CallExpression(node) {
+      CallExpression(node: any) {
         const args = node.arguments;
         const callee = node.callee;
         if (
@@ -378,7 +333,7 @@ const fixedTimeout = {
         check(args[2]);
         const scope = context.sourceCode.getScope(node);
         // An options object, as a literal or a const one level up (`const SLOW = { timeout: … }`).
-        const options = args.flatMap((/** @type {any} */ arg) =>
+        const options = args.flatMap((arg: any) =>
           arg.type === "Identifier" ? constInit(scope, arg) : [arg],
         );
         for (const arg of options) for (const p of namedProps(arg, TIMEOUT)) check(p.value);
@@ -391,8 +346,7 @@ export const plugin = {
   rules: { "run-group": runGroup, "fixture-copy": fixtureCopy, "fixed-timeout": fixedTimeout },
 };
 
-/** @type {Record<"run-group" | "fixture-copy" | "fixed-timeout", string[]>} */
-export const KNOWN_EXCEPTIONS = {
+export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-timeout", string[]> = {
   "run-group": [
     "backlog/backlog-home.test.mjs",
     "backlog/backlog-move.test.mjs",
@@ -431,7 +385,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/account-headroom.test.mjs",
     "loops/account-links.test.mjs",
     "loops/account.test.mjs",
-    "loops/anchors.test.mjs",
+    "loops/checks/anchors.test.mjs",
     "loops/commands/arms-logic.test.mjs",
     "loops/commands/arms-starts.test.mjs",
     "loops/ask-coordinator.test.mjs",
@@ -498,7 +452,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/dispatch/ready.test.mjs",
     "loops/dispatch/watchdog.test.mjs",
     "loops/doc.test.mjs",
-    "loops/docs-headings.test.mjs",
+    "loops/checks/docs-headings.test.mjs",
     "loops/dispatch/drain-core.test.mjs",
     "loops/escapes.test.mjs",
     "loops/exports.test.mjs",
@@ -523,7 +477,7 @@ export const KNOWN_EXCEPTIONS = {
     "loops/fleet-records.test.mjs",
     "loops/fleet-reopen.test.mjs",
     "loops/fleet.test.mjs",
-    "loops/format-check.test.mjs",
+    "loops/checks/format-check.test.mjs",
     "loops/headless-open.test.mjs",
     "loops/headless-push.test.mjs",
     "loops/headless-side.test.mjs",
