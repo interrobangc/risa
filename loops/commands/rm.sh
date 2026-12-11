@@ -10,7 +10,8 @@
 # in the parent as well; an unmerged one stays. Refuses uncommitted changes, and a
 # PRD worktree whose slices still have worktrees, unless --force. Just before the
 # worktree goes (or when it is already gone) its dev server is stopped from serve's
-# record (RISA-3335: serve_stack's --stop; with no worktree, the record's pids), its
+# record (RISA-3335: serve_stack's --stop; with no worktree, the record's pids), then
+# any TCP listener whose cwd is in the worktree (lsof; skipped without it), its
 # service copies are released
 # (config/service-release.ts: units removed, ports freed, a line each; never fails), and its
 # waits are stopped (job watch --stop-for its prd-/plan- session, --stop-from a slice's
@@ -454,6 +455,9 @@ if [[ -f $(serve_record "$name") ]]; then
     serve_stop_recorded "$name" || true
   fi
 fi
+# Then any listener on a TCP port whose cwd is in the worktree, a dev server no record
+# names (started some other way, RISA-3335): stopped the same way, each pid and port named.
+[[ -z $real_dir ]] || stop_worktree_listeners "$name" "$real_dir"
 # Its stack, its data and its env files (the stack hook; nothing without a stack).
 # A repo with no stack hooks has neither to do (RISA-973). With no worktree
 # (RISA-1205), the rm that removed it took these, and its slot, already.
