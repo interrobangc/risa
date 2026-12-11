@@ -1,8 +1,7 @@
 // `risa db cutover` (fleet-state, RISA-1325; messages: fleet-state-2, RISA-1329; digests,
 // machines, answers: fleet-state-2-2, RISA-1344): moves one kind of fleet state between git
 // (the inbox store's files) and the hub, and back. KINDS holds each kind: `claims` (the
-// store's claims file), `messages` (every project's `<project>.messages.json` queue),
-// `digests` (every `<project>.status.json`), `machines` (every `<machine>.machine.json`) and
+// store's claims file), `digests` (every `<project>.status.json`), `machines` (every `<machine>.machine.json`) and
 // `answers` (every `<project>.answers.json`), each with the first release that reads it on
 // the hub. The last three are one-way (no `export`: `--back` refuses, naming the kind) and
 // need `claims` on the hub first (`needs`): a forward run refuses while the marker lacks
@@ -21,21 +20,24 @@
 //   through RECORDS: { hub, env, log }), while the hub
 //   doesn't answer (HUB: a function connecting to it) or has pending migrations. Then it
 //   imports the kind's git files into the hub (claims.import: every claim a new fence;
-//   messages.sync: every queued record, those the hub lacks; records.import: every digest
+//   records.import: every digest
 //   or machine record; answers.import: every answers file, its n and seq kept) and adds the kind to the
 //   marker (live-backend.mjs) in one store write, which also checks the git files are
 //   still what was imported (else: a dispatcher or sender wrote one; stop it and rerun;
 //   the marker isn't written, so git stays live). The git files are left as they are.
 // - Back (--back): refuses while a dispatcher runs here or the hub can't serve; exports the
-//   hub's rows into the git files (claims: the claims file; messages: each project's
-//   untaken records, replacing its queue) and drops the kind from the marker, in one store
-//   write.
+//   hub's rows into the git files (claims: the claims file) and drops the kind from the
+//   marker, in one store write.
 // - Already where asked (forward with the kind listed, back without): says so, changes
 //   nothing. --dry-run checks as the real run does, prints the plan and changes neither side.
 //
+// `messages` is no cutover kind any more (direct-messaging-2, RISA-2397): messages travel on
+// the hub only, so `cutover messages` (and its --back) is an unknown kind.
+//
 // clear({ store, kind, dryRun, hub, … }) (`risa db clear <kind>`, fleet-state-3-5): removes a
-// kind the marker lists from the store's files (KINDS[kind].files) in one commit, after the
-// checks its own comment names; the exit code as cutover's.
+// kind the marker lists from the store's files (CLEAR_KINDS[kind].files: KINDS and the
+// leftover `*.messages.json` queues) in one commit, after the checks its own comment names;
+// the exit code as cutover's.
 //
 // Each run names the other machines with a live record (fleet-machine.mjs machinesNow):
 // their dispatchers must be stopped first. The hub is reached directly (connect, OPS): this
@@ -53,13 +55,11 @@ import { ANSWERS_SUFFIX } from "../fleet.mjs";
 import { HubDown, HubOld, LOWEST_SCHEMA, migrationFiles, redact, schemaOf, versionBelow } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker, thisMachine } from "./live-backend.mjs";
-import { parseQueue, renderQueue, storeFileFor } from "../messages.mjs";
 
 /**
  * The first release that reads messages on the hub (the outbox, pickup from the hub, signed
- * rows verified at pickup): the word `unreleased` until `risa ship` stamps the version it
- * ships into it (a cutover refuses while it isn't a version), so no cutover runs before a
- * release signs messages (the user, a1648; RISA-2537).
+ * rows verified at pickup): `risa db clear messages` refuses while a project pins below it
+ * (the messages cutover itself is gone with the git queue, direct-messaging-2; RISA-2537).
  */
 export const FIRST_MESSAGES_RELEASE = "0.16.0";
 
@@ -179,38 +179,6 @@ export const KINDS = {
       return { n: exported.claims.length, files: { [CLAIMS_FILE]: renderClaims(exported as Claims) } };
     },
   },
-  messages: {
-    firstRelease: FIRST_MESSAGES_RELEASE,
-    reads: "messages on the hub",
-    noun: "message",
-    files: (store: any) => queueFiles(store),
-    read(store: any) {
-      const texts: Record<string, string | null> = {};
-      const records = [];
-      for (const file of queueFiles(store)) {
-        const text = store.read(file, { fetch: false });
-        texts[file] = text ?? null;
-        records.push(...parseQueue(text, file));
-      }
-      return { n: records.length, texts, value: records };
-    },
-    import: (db: any, records: any[]) => OPS["messages.sync"](db, { entries: records, imported: true }),
-    imported: async () => "",
-    shown: (texts: Record<string, string | null>) => filesShown("queue files", texts),
-    async export(db: any, store: any) {
-      const projects = new Set(queueFiles(store).map((f) => f.slice(0, -QUEUE_SUFFIX.length)));
-      for (const r of await db.query("select distinct to_project from messages where taken_at is null"))
-        projects.add(r.to_project);
-      const files: Record<string, string> = {};
-      let n = 0;
-      for (const project of [...projects].sort()) {
-        const { records } = await OPS["messages.untaken"](db, { project });
-        files[storeFileFor(project)] = renderQueue(records);
-        n += records.length;
-      }
-      return { n, files };
-    },
-  },
   digests: {
     firstRelease: FIRST_RECORDS_RELEASE,
     reads: "digests on the hub",
@@ -305,15 +273,31 @@ function recordsSide(
   return { n: rows.length, texts, value: rows };
 }
 
-const QUEUE_SUFFIX = storeFileFor("");
-
 /** Each records kind's files, from the last fetched copy: what its `read` reads and `files` lists. */
 const digestFiles = (store: any) => filesOf(store, STATUS_SUFFIX);
 const machineFiles = (store: any) => filesOf(store, MACHINE_SUFFIX);
 const answersFiles = (store: any) => filesOf(store, ANSWERS_SUFFIX);
 
-/** The store's queue files, from the last fetched copy. */
-const queueFiles = (store: any): string[] => filesOf(store, QUEUE_SUFFIX);
+/**
+ * The suffix of the git queue's files (`<project>.messages.json`) a messages cutover left in
+ * the store: a literal, the queue's codec being gone (direct-messaging-2, RISA-2397).
+ */
+const QUEUE_SUFFIX = ".messages.json";
+
+/**
+ * The kinds `risa db clear` removes the files of: every cutover kind, and `messages`, whose
+ * cutover is gone with the git queue (direct-messaging-2, RISA-2397) while its leftover
+ * queue files (by their name) may still sit in a store.
+ */
+export const CLEAR_KINDS = {
+  ...KINDS,
+  messages: {
+    firstRelease: FIRST_MESSAGES_RELEASE,
+    reads: "messages on the hub",
+    noun: "message",
+    files: (store: any): string[] => filesOf(store, QUEUE_SUFFIX),
+  },
+};
 
 /**
  * Run one cutover; the exit code.
@@ -524,7 +508,7 @@ export async function cutover({
 
 /**
  * Each kind's one read of its rows on the hub for `clear`: it answers, or throws HubDown or
- * HubOld (messages: the schema read the cutover's --back makes).
+ * HubOld (messages: the hub's schema read).
  */
 const HUB_READS: Record<string, (db: any) => Promise<unknown>> = {
   claims: (db) => OPS["claims.list"](db),
@@ -539,7 +523,7 @@ const HUB_READS: Record<string, (db: any) => Promise<unknown>> = {
 
 /**
  * `risa db clear <kind>` (fleet-state-3-5, RISA-1407): removes a moved kind's files (what
- * its cutover imported, `KINDS[kind].files`) from the store in one commit; they stay in its
+ * its cutover imported, `CLEAR_KINDS[kind].files`) from the store in one commit; they stay in its
  * history. Refuses, removing nothing, unless each holds, read fresh in this order: the
  * store's remote answers (`store.head()`; then a fetch), its marker lists KIND, the hub
  * answers a read of KIND's rows (HUB: a function connecting to it), and no project's digest
@@ -582,11 +566,11 @@ export async function clear({
     err(`db clear ${kind}: refused, nothing cleared: ${why}`);
     return 1;
   };
-  if (!Object.hasOwn(KINDS, kind)) {
-    err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(KINDS).join(", ")})`);
+  if (!Object.hasOwn(CLEAR_KINDS, kind)) {
+    err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(CLEAR_KINDS).join(", ")})`);
     return 2;
   }
-  const table: Record<string, any> = KINDS;
+  const table: Record<string, any> = CLEAR_KINDS;
   const K = table[kind];
 
   if (store.head() === null) return refuse("the store can't be reached (its remote doesn't answer)");

@@ -1,30 +1,18 @@
 // The report command (report.mjs): reportMessage, reportTarget and isDuplicate, pure,
 // over made-up facts; then the CLI from a temp main checkout with fictional peers in a
-// temp machine config whose projects share an inbox store with `messages` on the hub and no
-// hub reachable, each test's own run log, outbox and asks folder: a report is the signed
-// envelope in the outbox. Nothing reads ~/.risa or the real .loops.
+// temp machine config (no inbox store), each test's own run log, mailbox and asks
+// folder. Nothing reads ~/.risa or the real .loops.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAsks } from "./asks.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./home.mjs";
-import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
-import { entries, outboxDir } from "./outbox.mjs";
+import { listMessages, mailboxDir } from "./messages.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
-// Nothing listens on port 1: every send queues in the outbox.
-const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-const IDENTITY = {
-  GIT_AUTHOR_NAME: "Fleet Test",
-  GIT_AUTHOR_EMAIL: "fleet@example.invalid",
-  GIT_COMMITTER_NAME: "Fleet Test",
-  GIT_COMMITTER_EMAIL: "fleet@example.invalid",
-};
 const fixture = () => JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
 
 describe("reportMessage", () => {
@@ -117,23 +105,17 @@ describe("the CLI", () => {
   /** @type {string} */ let toolsmith;
   /** @type {string} */ let lonely;
   /** @type {string} */ let machineFile;
-  /** @type {string} */ let remote;
   /** @type {Record<string, string | undefined>} */ let env;
   let n = 0;
 
   /** A project's main checkout at root/NAME: the fixture's config, renamed, with a backlog session record when BACKLOG. */
-  const project = (/** @type {string} */ name, { backlog = true, self = false, inbox = true } = {}) => {
+  const project = (/** @type {string} */ name, { backlog = true, self = false } = {}) => {
     const dir = join(root, name);
     mkdirSync(join(dir, ".git"), { recursive: true });
     const base = fixture();
     writeFileSync(
       join(dir, "risa.json"),
-      JSON.stringify({
-        ...base,
-        name,
-        ...(inbox ? { inbox: { repo: remote } } : {}),
-        tool: { ...base.tool, ...(self ? { self: true } : {}) },
-      }),
+      JSON.stringify({ ...base, name, tool: { ...base.tool, ...(self ? { self: true } : {}) } }),
     );
     if (backlog) {
       mkdirSync(join(dir, ".loops", ".sessions"), { recursive: true });
@@ -150,28 +132,15 @@ describe("the CLI", () => {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
-  /** The signed envelopes in this test's outbox, to PROJECT. */
-  const sent = (project = "sample") =>
-    entries({ dir: outboxDir(/** @type {any} */ (env)) }).filter((e) => e.to === project);
-  const own = () => sent("sample");
+  const own = () => listMessages(/** @type {string} */ (env.RISA_MESSAGES_DIR));
   const reports = () =>
     readRunLog(/** @type {string} */ (env.RISA_RUN_LOG)).filter((e) => e.kind === "report");
 
   beforeAll(() => {
     root = realpathSync(tempDir("report-test-"));
-    remote = join(root, "store.git");
-    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
-    const store = storeFor(remote, {
-      env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "store-clone") },
-    });
-    const home = { machine: "mac-a", since: "2026-11-28T10:00:00Z" };
-    store.write(HOMES_FILE, () => `${JSON.stringify({ sample: home, toolsmith: home })}\n`, "homes", {
-      log: () => {},
-    });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
     sample = project("sample");
     toolsmith = project("toolsmith", { self: true });
-    lonely = project("lonely", { backlog: false, inbox: false });
+    lonely = project("lonely", { backlog: false });
     machineFile = join(root, "machine.json");
     writeFileSync(
       machineFile,
@@ -182,10 +151,7 @@ describe("the CLI", () => {
     const t = join(root, `t${++n}`);
     env = {
       ...process.env,
-      ...IDENTITY,
       HOME: join(t, "home"),
-      RISA_HUB_URL: DEAD,
-      RISA_MACHINE_KEY: join(t, "mac-a.key"),
       RISA_MACHINE_CONFIG: machineFile,
       RISA_MACHINE_NAME: "mac-a",
       RISA_INBOX_STORE: join(t, "clones"),
@@ -198,7 +164,7 @@ describe("the CLI", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("queues one signed message to the own backlog and logs one report run-log entry", () => {
+  it("delivers one message to the own backlog's mailbox and one report run-log entry", () => {
     const r = run(sample, [
       "land hangs on the lease",
       "--evidence",
@@ -206,9 +172,9 @@ describe("the CLI", () => {
       "--workaround",
       "killed it",
     ]);
-    expect(r.stderr).not.toContain("not sent");
+    expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("queued to sample");
+    expect(r.stdout).toContain("sent m1 to sample");
     const list = own();
     expect(list).toHaveLength(1);
     expect(list[0].text).toBe(
@@ -249,16 +215,16 @@ describe("the CLI", () => {
 
   it("--risa goes to the tool.self repo's backlog, and to its own from that repo", () => {
     const r = run(sample, ["the dispatcher drops a tick", "--risa"]);
-    expect(r.stderr).not.toContain("not sent");
+    expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    const [m] = sent("toolsmith");
+    const [m] = listMessages(mailboxDir(toolsmith));
     expect(m.text).toContain("What: the dispatcher drops a tick");
     expect(m.from.project).toBe("sample");
     expect(own()).toHaveLength(0);
     expect(reports()[0].target).toBe("toolsmith");
     const self = run(toolsmith, ["the check lease leaks", "--risa"]);
     expect(self.status).toBe(0);
-    expect(sent("toolsmith").map((e) => e.from.project)).toContain("toolsmith");
+    expect(own()).toHaveLength(1);
   });
 
   it("--upstream also files one ask report under the topic upstream", () => {
@@ -276,10 +242,7 @@ describe("the CLI", () => {
   });
 
   it("names an unreachable target, exits non-zero and logs nothing", () => {
-    // A machine whose only project has no inbox store: the other projects' store is not its.
-    const alone = join(root, "alone.json");
-    writeFileSync(alone, JSON.stringify({ repos: [{ path: lonely }] }));
-    const r = run(lonely, ["the stack never comes up"], { RISA_MACHINE_CONFIG: alone });
+    const r = run(lonely, ["the stack never comes up"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("lonely can't be reached");
     expect(reports()).toHaveLength(0);
