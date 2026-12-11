@@ -293,7 +293,7 @@ describe("the front door's steps before a start", () => {
     }
     const doc = run(f, ["doc", "--help"]);
     expect(doc.status, doc.err).toBe(0);
-    expect(doc.out).toMatch(/^file loops\/doc\.mjs\narg --help\n/);
+    expect(doc.out).toMatch(/^file loops\/prompts\/doc\.mjs\narg --help\n/);
   });
 
   it("a shell whose folder is gone: a command not marked gone refuses, one marked gone runs", () => {

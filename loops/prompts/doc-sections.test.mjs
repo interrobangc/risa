@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { sectionOf } from "./doc.mjs";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 
-const docs = new URL("../docs", import.meta.url);
+const docs = new URL("../docs/", import.meta.url);
 
 it("pins every generic doc", () => {
   const files = readdirSync(docs)
@@ -44,7 +44,7 @@ const refsIn = (/** @type {URL} */ dir) =>
 
 const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
-  ...refsIn(new URL("../../docs", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
+  ...refsIn(new URL("../../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
   ...refsIn(new URL("./", import.meta.url)).map((r) => ({ ...r, from: `loops/prompts/${r.from}` })),
 ];
 
@@ -128,7 +128,7 @@ const wholeIn = (
 
 const wholes = [
   ...wholeIn(docs, "loops/docs/", () => true),
-  ...wholeIn(new URL("../../docs", import.meta.url), "docs/", (f) => generic.has(f)),
+  ...wholeIn(new URL("../../docs/", import.meta.url), "docs/", (f) => generic.has(f)),
   ...wholeIn(new URL("./", import.meta.url), "loops/prompts/", () => true),
 ];
 
