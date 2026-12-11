@@ -143,6 +143,9 @@ export function mainCheckout(from?: string) {
     .replace(/^worktree /, "");
 }
 
+/** What the hash reads of a folder entry. */
+type Entry = { name: string; isDirectory(): boolean };
+
 /** The folders whose code files' hash says which dispatcher runs. */
 const CODE_DIRS = ["loops", "backlog"];
 
@@ -171,20 +174,20 @@ export function codeHash(root: string) {
     for (const d of CODE_DIRS) {
       const entries = readdirSync(join(root, d), { withFileTypes: true });
       const names = entries
-        .filter((e) => !e.isDirectory() && isCodeFile(e.name))
-        .map((e) => e.name)
+        .filter((e: Entry) => !e.isDirectory() && isCodeFile(e.name))
+        .map((e: Entry) => e.name)
         .sort();
       for (const f of names) add(`${d}/${f}`);
       const folders = entries
-        .filter((e) => e.isDirectory() && e.name !== "node_modules")
-        .map((e) => e.name)
+        .filter((e: Entry) => e.isDirectory() && e.name !== "node_modules")
+        .map((e: Entry) => e.name)
         .sort();
       for (const sub of folders) {
         const inner = readdirSync(join(root, d, sub), { withFileTypes: true })
-          .filter((e) => !e.isDirectory() && isCodeFile(e.name))
-          .map((e) => e.name)
+          .filter((e: Entry) => !e.isDirectory() && isCodeFile(e.name))
+          .map((e: Entry) => e.name)
           .sort();
-        if (sub !== "shared" && !inner.some((f) => f.endsWith(".ts"))) continue;
+        if (sub !== "shared" && !inner.some((f: string) => f.endsWith(".ts"))) continue;
         for (const f of inner) add(`${d}/${sub}/${f}`);
       }
     }
