@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { linkedVersion, relinkTo } from "./link-check.mjs";
-import { upgrade } from "./upgrade.ts";
+import { BUSY_RETRY_MS, BUSY_WAIT_MS, upgrade } from "./upgrade.ts";
 
 const BRANCH = "hotfix/risa-pin-1.2.3";
 
@@ -173,7 +173,7 @@ describe("upgrade rollback", () => {
       busy: Array.from({ length: 100 }, () => "a check runs: slot 1"),
     });
     expect(code).toBe(1);
-    expect(sleeps).toHaveLength(30);
+    expect(sleeps).toHaveLength(BUSY_WAIT_MS / BUSY_RETRY_MS);
     expect(linkedVersion(m.link)).toBe("1.2.3");
     expect(autostarts).toEqual([]);
   });

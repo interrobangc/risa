@@ -492,11 +492,10 @@ export async function install(argv, tool, opts = {}) {
   // holding only the two (install-deps.test.mjs) must still load.
   const { binLink, relink } = await import("./link-check.mjs");
   const link = noLink ? null : binLink(env);
-  const { machineBusy } = await import("./machine-busy.mjs");
-  const busyOff = env.RISA_BUSY_CHECK === "off";
+  const { installBusy } = await import("./machine-busy.mjs");
   const linked = link
     ? relink(link, folder, env, {
-        before: () => (opts.busy ? opts.busy(env) : busyOff ? null : machineBusy({ env })),
+        before: () => (opts.busy ? opts.busy(env) : installBusy(env)),
       })
     : null;
   console.log(`link=${linked ? linked.line : `ln -sf ${folder}/bin/risa ~/.local/bin/risa`}`);
