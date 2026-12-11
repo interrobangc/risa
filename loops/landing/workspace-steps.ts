@@ -235,7 +235,7 @@ function nearestExisting(path: string) {
 }
 
 /** The repo paths a services file names, or [] (none, unreadable). */
-function servicesRepoPaths(file: string | null) {
+function servicesRepoPaths(file: string | null): string[] {
   if (!file) return [];
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
@@ -666,8 +666,8 @@ export function worktreePaths(dir: string, env: Env = process.env) {
   if (r.status !== 0) return [];
   const paths = r.out
     .split("\n")
-    .filter((l) => l.startsWith("worktree "))
-    .map((l) => l.slice("worktree ".length));
+    .filter((l: string) => l.startsWith("worktree "))
+    .map((l: string) => l.slice("worktree ".length));
   return paths.slice(1);
 }
 
@@ -819,7 +819,7 @@ function renameRunLogTranscripts(file: string, map: (name: string) => string | n
     return 0;
   }
   let any = false;
-  const lines = text.split("\n").map((line) => {
+  const lines = text.split("\n").map((line: string) => {
     if (!line.includes('"session-claude"')) return line;
     let event;
     try {
