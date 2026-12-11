@@ -121,11 +121,11 @@ const cmdMet: Reader = (cond, { signal, cwd }) =>
       resolve(null);
     };
     signal.addEventListener("abort", kill, { once: true });
-    child.stdout?.on("data", (d) => {
+    child.stdout?.on("data", (d: Uint8Array) => {
       out = (out + d).slice(-65_536);
     });
     child.on("error", () => resolve(null));
-    child.on("close", (code) => {
+    child.on("close", (code: number | null) => {
       signal.removeEventListener("abort", kill);
       if (code !== 0) return resolve(null);
       const last = out

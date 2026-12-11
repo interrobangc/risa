@@ -404,7 +404,7 @@ export function watcherStep(
   const live = lockHolder(lockFile);
   if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
   /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
-  let inbox;
+  let inbox: ReturnType<typeof inboxKey> | undefined;
   const awayMode = holds === false;
   if (holds !== null)
     try {
