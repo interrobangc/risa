@@ -107,7 +107,7 @@
   "loops/fleet/state-scan.ts": 2,
   "loops/fleet/state-tender.ts": 9,
   "loops/format-check.mjs": 1,
-  "loops/here.ts": 6,
+  "loops/commands/here.ts": 6,
   "loops/home.mjs": 1,
   "loops/host.mjs": 10,
   "loops/importer-tests.mjs": 1,

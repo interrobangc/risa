@@ -192,7 +192,7 @@ describe("landing/land.sh's --force and --no-review", () => {
         );
       });
 
-      // A hotfix's review is recorded in its worktree, under hotfix-<name> (here.ts topicOf).
+      // A hotfix's review is recorded in its worktree, under hotfix-<name> (commands/here.ts topicOf).
       it("a hotfix lands on a code go recorded under its worktree's topic", () => {
         git("checkout", "-qb", "hotfix/throwaway-y");
         commit({ "loops/fix.sh": "fix" }, "fix it");

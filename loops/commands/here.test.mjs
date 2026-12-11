@@ -5,9 +5,9 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 /** git in a process group of its own (runGroup); throws on a non-zero exit, as execFileSync did. */
 const gitRun = (/** @type {string[]} */ a) => {
@@ -60,7 +60,7 @@ function both(dir, { extra = {}, facts = FACTS, tool = join(main, "loops"), gone
     `p() { [[ -z $1 ]] || echo "$1"; }; source ${lib} >/dev/null; ` +
       facts.map((f) => (facts.length > 1 ? `echo "== ${f}"; ` : "") + bashFact(f)).join("; "),
   );
-  const ts = run(`exec node ${JSON.stringify(join(tool, "here.ts"))} ${facts.join(" ")}`);
+  const ts = run(`exec node ${JSON.stringify(join(tool, "commands/here.ts"))} ${facts.join(" ")}`);
   return [bash, ts];
 }
 
@@ -102,7 +102,7 @@ beforeAll(() => {
     ["commit.gpgsign", "false"],
   ])
     git(main, "config", k, v);
-  copyLoops(main, { roots: ["loops/here.ts"], extra: ["shared/lib.sh"] });
+  copyLoops(main, { roots: ["loops/commands/here.ts"], extra: ["shared/lib.sh"] });
   writeFileSync(join(main, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", "-A");
@@ -120,7 +120,7 @@ beforeAll(() => {
   writeFileSync(join(worktree("badcfg", "plan/badcfg"), "risa.json"), "{ not json\n");
   // An installed copy: loops/ under the temp home's .risa/releases/<version>.
   release = join(home, ".risa/releases/v9.9.9");
-  copyLoops(release, { roots: ["loops/here.ts"], extra: ["shared/lib.sh"] });
+  copyLoops(release, { roots: ["loops/commands/here.ts"], extra: ["shared/lib.sh"] });
   writeFileSync(join(release, "risa.json"), readFileSync(FIXTURE_CONFIG, "utf8"));
   return () => removeTemp(root);
 });

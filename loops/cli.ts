@@ -5,7 +5,7 @@
 // route.ts's helpAsked: the short list or the command's lines of usage.ts, with the
 // configured names when the config loads and Risa's defaults when it doesn't, so help
 // never needs a working config); a front entry refused (one handed in as a pass record
-// too: it is printed help for or refused, never started); where it runs (here.ts: a config
+// too: it is printed help for or refused, never started); where it runs (commands/here.ts: a config
 // or machine config that doesn't load ends it with lib.sh's line and code); a shell whose
 // folder is gone; the flag check of plan, start, slice and hotfix; the notice board; the
 // start.
@@ -28,7 +28,7 @@
 //
 // Run as a file:  node loops/cli.ts [--route <record>] [<command> [<argument>…]]
 import type { Route } from "./routes.ts";
-import type { Env, Here } from "./here.ts";
+import type { Env, Here } from "./commands/here.ts";
 
 // An old Node runs nothing: no process.execve, or a major version under 24.
 if (typeof process.execve !== "function" || Number(String(process.versions.node).split(".")[0]) < 24)
@@ -70,7 +70,7 @@ process.on("SIGPIPE", () => {});
 const { spawnSync } = await import("node:child_process");
 const { join } = await import("node:path");
 const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await import("./route.ts");
-const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
+const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./commands/here.ts");
 /** The help text (usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
 const helpText = () => import("./usage.ts");
 const { onPath } = await import("./host.mjs");

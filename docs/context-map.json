@@ -74,7 +74,6 @@
         "loops/cli.ts",
         "loops/commands.ts",
         "loops/commands/launch.ts",
-        "loops/here.ts",
         "loops/route.ts",
         "loops/routes.ts",
         "loops/usage.ts"

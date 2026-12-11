@@ -24,8 +24,8 @@ import {
 import { constants } from "node:os";
 import { basename, join } from "node:path";
 import type { Command, Start } from "../commands.ts";
-import { LOOPS_DIR, hereName } from "../here.ts";
-import type { Env, Here } from "../here.ts";
+import { LOOPS_DIR, hereName } from "./here.ts";
+import type { Env, Here } from "./here.ts";
 import { CI_LIST_KEYS, getValue } from "../config.mjs";
 import { onPath } from "../host.mjs";
 import { configText, folder, handedOn, isFile, put, refuse, startNode, useNode } from "./arms-base.ts";
