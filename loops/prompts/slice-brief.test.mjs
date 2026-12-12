@@ -142,6 +142,12 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
     expect(commitItems(labelled, 1, ids)).toEqual(["RISA-900"]);
   });
 
+  it("reads a worded range or pair on the label line, up to its sentence's end (RISA-2835)", () => {
+    const plan = `# P\n\n## Status\n\nCommit ids per slice: 1 and 3 RISA-900; 4 to 6 RISA-901. RISA-902 is the closing step's.\n\n## Slice 1: A\n\nText.\n`;
+    const got = [1, 2, 3, 4, 5, 6, 7].map((k) => commitItems(plan, k, ids).join("+"));
+    expect(got).toEqual(["RISA-900", "", "RISA-900", "RISA-901", "RISA-901", "RISA-901", ""]);
+  });
+
   it("never reads a commit id from a Status table that isn't the id list (RISA-2394)", () => {
     const body = `## Slice 1: A\n\nNothing here.\n\n## Slice 2: B\n\nNothing here.\n`;
     const state = `| Slice | State |\n| --- | --- |\n| 1 | merged (see RISA-777) |\n| 2 | merged (see RISA-778) |\n\n`;
@@ -195,6 +201,34 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
       ],
     ])("reads %s", (_, section, ids, want) => {
       expect(commitItems(`# P\n\n${section}\n`, 7, ids, ["RISA-1", "RISA-2"])).toEqual(want);
+    });
+
+    it.each([
+      ["User stories 1 and 2 (B-1046)", ["RISA-1046"]],
+      ["User story 5 (B-1399)", ["RISA-1399"]],
+      ["**User stories 1 and 2** (B-1046)", ["RISA-1046"]],
+      ["- User stories 1, 3 to 5 (RISA-2754), see (RISA-9)", ["RISA-2754"]],
+      ["**User story:** US 5 (RISA-2754)", ["RISA-2754"]],
+      // Prose that starts with the words names none.
+      ["User stories that cite RISA-9 (RISA-10) stay out.", []],
+      ["User stories 1 and 2 build on the old one (RISA-9).", []],
+      ["User story 5 (the export) follows (RISA-9).", []],
+    ])("reads a User stories line's lead: %s (RISA-2835)", (line, want) => {
+      // The other open items' titles share the section's words: never a guess among them.
+      const topic = [
+        { id: "RISA-1373", title: "the report export keeps its columns" },
+        { id: "RISA-1374", title: "the report export" },
+      ];
+      const section = `## Slice 7: the report export keeps its columns\n\n${line}\n\n**Build:** see RISA-9.`;
+      const items = commitItems(
+        `# P\n\n${section}\n`,
+        7,
+        former,
+        topic.map((i) => i.id),
+      );
+      expect(items).toEqual(want);
+      if (want.length)
+        expect(commitTail(7, items, topic, "", section)).toBe(`, ending \`(slice 7, ${want[0]})\``);
     });
 
     it("reads the Status table row's Item column, its (+n) numbers under the id's prefix", () => {
