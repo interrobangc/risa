@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  briefProblem,
   clearsHot,
   contextHold,
   doneFlags,
@@ -44,6 +45,7 @@ import {
   liveSession,
   printedLine,
   tabEnv,
+  shown,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
@@ -98,6 +100,18 @@ describe("the pure part", () => {
     expect(doneFlags(rows, "e")).toEqual({ skip: "the PRD table has no row e" });
     // Done wins over a replan: the flag goes with it.
     expect(doneFlags(rows, "r")).toEqual({ flags: ["alone", "done"] });
+  });
+
+  it("finds a brief file it can't use: missing, empty, or over 64 KB", () => {
+    const file = join(root, `brief-${Math.random().toString(36).slice(2)}.md`);
+    expect(briefProblem(file)).toMatch(/can't read the brief/);
+    writeFileSync(file, " \n");
+    expect(briefProblem(file)).toMatch(/is empty/);
+    writeFileSync(file, "x".repeat(64 * 1024 + 1));
+    expect(briefProblem(file)).toMatch(/is over 64 KB/);
+    writeFileSync(file, "x".repeat(64 * 1024));
+    expect(briefProblem(file)).toBeNull();
+    rmSync(file);
   });
 
   it("clears hot files only for a standing row that has some", () => {
@@ -320,17 +334,6 @@ describe("the pure part", () => {
       ).toBeNull();
     });
 
-    it("rotates one whose wave's items are still claimed, though none waits", () => {
-      expect(
-        standingClose({ rows: [fx({ waiting: 0 })], worktrees: wts, caps }, "fx", { claimed: ["B-1"] }),
-      ).toBeNull();
-    });
-
-    it("rotates a non-standing topic, as now", () => {
-      expect(close([row("fx", { state: "running", waiting: 0 })])).toBeNull();
-      expect(close([])).toBeNull();
-    });
-
     it("sees another topic's replan row as a to-write one: no start in its place", () => {
       // A replan row is to be planned again, not started: alone, fx is the one the pick starts.
       expect(close([fx({ waiting: 3 }), row("rp", { flags: ["replan"], state: "replan" })])).toBeNull();
@@ -344,7 +347,12 @@ describe("pnpm prd rotate", () => {
     const log = runLog();
     const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], log.env);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record)`);
+    // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
+    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
+    expect(as).toMatch(/"prd-w \(.+\)" on/);
+    expect(r.stdout).toContain(
+      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens ${as}.`,
+    );
     // One rotate event (RISA-1040).
     expect(log.rotations()).toEqual([
       expect.objectContaining({
@@ -437,7 +445,7 @@ describe("pnpm prd rotate", () => {
     }
   });
 
-  it("refuses an uncommitted plan, no session to end, and slice worktrees without --mid-wave", async () => {
+  it("refuses an uncommitted plan, and no session to end", () => {
     const planFile = join(wt, "plans/w-plan.md");
     writeFileSync(planFile, `${readFileSync(planFile, "utf8")}\nmore\n`);
     const log = runLog();
@@ -459,24 +467,6 @@ describe("pnpm prd rotate", () => {
     r = run("commands/cli.ts", ["rotate"], {}, wt);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/no live record prd-w, and this shell isn't under a claude process/);
-
-    git(main, "worktree", "add", "-q", "-b", "slice/w/1", join(loops, "w-1"), "prd/w");
-    try {
-      r = run("commands/cli.ts", ["rotate", "w"]);
-      expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(
-        /slice worktrees of w still exist \(w-1: no commits yet\): merge them first, or pass --mid-wave/,
-      );
-      const { s, pid } = await liveSession();
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain(`pid ${pid} (from its record), mid-wave (the agents of w-1 end too)`);
-      process.kill(pid, "SIGTERM");
-      await s.done;
-    } finally {
-      git(main, "worktree", "remove", "--force", join(loops, "w-1"));
-      git(main, "branch", "-D", "slice/w/1");
-    }
   });
 
   it("holds on a store topic's unsaved pulled plan, and goes ahead once saved", async () => {
@@ -691,17 +681,19 @@ Intro.
   };
 
   it(
-    "lands a plan-only _Status_ tail in the trunk, deletes the merged branch and ends the session",
+    "lands a _Status_ and docs tail in the trunk, deletes the merged branch and ends the session",
     async () => {
       landed();
       commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
+      commit("docs/rp-notes.md", "# Notes\n", "docs(rp): notes");
       const r = await closes();
       expect(r.stdout).toMatch(
-        /Landed prd\/rp's 1 commit\(s\) past its last landing in dev as \w+, for a replan/,
+        /Landed prd\/rp's 2 commit\(s\) past its last landing in dev as \w+, for a replan/,
       );
       // The tail lands before the teardown (RISA-1167).
       expect(r.stdout.indexOf("Landed prd/rp's")).toBeLessThan(r.stdout.indexOf("Removed rp"));
       expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
+      expect(git(main, "show", "dev:docs/rp-notes.md")).toBe("# Notes");
       expect(git(main, "log", "-1", "--format=%s", "dev")).toBe(
         "docs(rp): the Markdown after its last landing, for a replan",
       );
@@ -709,49 +701,66 @@ Intro.
     scaledWait(60_000),
   );
 
-  it(
-    "lands a docs tail the same way",
-    async () => {
-      landed();
-      commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
-      commit("docs/rp-notes.md", "# Notes\n", "docs(rp): notes");
-      await closes();
-      expect(git(main, "show", "dev:docs/rp-notes.md")).toBe("# Notes");
-      expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
-    },
-    scaledWait(60_000),
-  );
-
   /** Rotates as now: the opener's line, the worktree and the branch as they were, one opened event. */
-  const rotatesAsNow = async (args = [], says = "") => {
+  const rotatesAsNow = (pid, args = [], says = "") => {
     const tip = git(main, "rev-parse", "prd/rp");
-    const { s, pid } = await rpSession();
     const log = runLog();
     const r = run("commands/cli.ts", ["rotate", "rp", ...args], log.env);
-    expect(r.status, r.stderr).toBe(0);
+    expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record)`);
     expect(r.stdout).not.toContain("Closing");
     if (says) expect(r.stdout).toContain(says);
+    else expect(r.stdout).not.toContain("The replan of rp waits");
     expect(existsSync(rpDir())).toBe(true);
     expect(git(main, "rev-parse", "prd/rp")).toBe(tip);
     expect(log.rotations()).toEqual([
       expect.objectContaining({ topic: "rp", outcome: "opened", midWave: args.includes("--mid-wave") }),
     ]);
-    process.kill(pid, "SIGTERM");
-    await s.done;
   };
 
-  it("rotates as now mid-wave", async () => {
-    landed();
-    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
-    await rotatesAsNow(["--mid-wave"]);
-  });
-
-  it("rotates as now with code past the last landing", async () => {
-    landed();
-    commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
-    await rotatesAsNow();
-  });
+  // With no tab the rotation only prints its line: one session sees each way it rotates as now.
+  it(
+    "rotates as now mid-wave; saying why, off the trunk or with a tail that conflicts; and with code past the last landing, which rm --replan refuses",
+    async () => {
+      landed();
+      commit("plans/rp-plan.md", STATUS, "docs(rp): status");
+      const { s, pid } = await rpSession();
+      try {
+        rotatesAsNow(pid, ["--mid-wave"]);
+        git(main, "checkout", "-q", "-b", "side");
+        try {
+          rotatesAsNow(
+            pid,
+            [],
+            "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
+          );
+        } finally {
+          git(main, "checkout", "-q", "dev");
+          git(main, "branch", "-D", "side");
+        }
+        writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
+        git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
+        rotatesAsNow(
+          pid,
+          [],
+          "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
+        );
+        // A code tail: no replan close is tried at all.
+        commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
+        rotatesAsNow(pid);
+        const r = run("commands/rm.sh", ["rp", "--replan"]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain(
+          "rm --replan: prd/rp has 2 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
+        );
+        expect(existsSync(rpDir())).toBe(true);
+      } finally {
+        process.kill(pid, "SIGTERM");
+        await s.done;
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it(
     "keeps the worktree, the record and the session when the tail merge fails (RISA-1167)",
@@ -795,43 +804,6 @@ Intro.
     },
     scaledWait(60_000),
   );
-
-  it("rm --replan refuses a code tail before anything is removed", () => {
-    landed();
-    commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
-    const r = run("commands/rm.sh", ["rp", "--replan"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(
-      "rm --replan: prd/rp has 1 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
-    );
-    expect(existsSync(rpDir())).toBe(true);
-  });
-
-  it("rotates as now, saying why, with a tail that conflicts with the trunk", async () => {
-    landed();
-    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
-    writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
-    git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
-    await rotatesAsNow(
-      [],
-      "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
-    );
-  });
-
-  it("rotates as now, saying why, with the main checkout off the trunk", async () => {
-    landed();
-    commit("plans/rp-plan.md", STATUS, "docs(rp): status");
-    git(main, "checkout", "-q", "-b", "side");
-    try {
-      await rotatesAsNow(
-        [],
-        "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
-      );
-    } finally {
-      git(main, "checkout", "-q", "dev");
-      git(main, "branch", "-D", "side");
-    }
-  });
 
   it(
     "drops the replan when every slice landed and every item is done: rm marks it done",

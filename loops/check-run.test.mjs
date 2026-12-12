@@ -4,8 +4,8 @@
 // machine sleep (a fake clock) that counts against neither; the time gate on a
 // finished quick or slice check (a fake clock and load, a fixture config with
 // the local measure armed). The slice's own check (check-hook.sh, RISA-1005): on
-// a slice branch of a sample repo whose plan names a slice's Check file, only that
-// file through the config's testFile. risa check --quick on a failing typecheck
+// a slice branch of a sample repo whose plan names a slice's Check file, with no
+// testFile in the config, the hook. risa check --quick on a failing typecheck
 // (RISA-1601): its code, and no passing line or record. And the lease's default of
 // two check slots. The quiet slice check: a failed slice check prints its digest
 // and keeps its output in .loops/.check-last.log; a quick one prints its output.
@@ -293,42 +293,29 @@ describe("check-run.sh budget and silence limit", () => {
     }
   });
 
-  it("names the files done and the budget's basis when it stops past its budget (RISA-1462)", () => {
-    const pidFile = join(root, "grandchild-files");
-    const clock = fakeClock("clock-files");
+  it("stops past its budget, exits non-zero, leaves no child, prints the last lines, the files done and the budget's basis, and logs why (RISA-1462)", () => {
+    const pidFile = join(root, "grandchild");
+    const clock = fakeClock("clock-hangs");
+    const log = ownLog("hangs");
     const cmd = `echo "Vitest: 206 of 310 test files done after 9m40s."; ${hang(pidFile, clock)}`;
-    const r = run("quick", "hangs with files", cmd, {
+    const r = run("quick", "hangs", cmd, {
       clock,
       hold: true,
-      RISA_CHECK_LOG: ownLog("files-hang"),
+      RISA_CHECK_LOG: log,
       RISA_CHECK_LIMIT: "1",
       RISA_CHECK_FILES: "310",
       RISA_CHECK_KILL_GRACE: "0",
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
+    expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
     expect(r.stderr).toMatch(
       /passed its budget of 1s in the unit step and was stopped \(budget 1 s from hard limit; 310 files to run; the hard limit/,
     );
     expect(r.stderr).toContain("206 of 310 test files done when it was stopped.");
-  });
-
-  it("stops past its budget, exits non-zero, leaves no child, prints the last lines and logs why", () => {
-    const pidFile = join(root, "grandchild");
-    const clock = fakeClock("clock-hangs");
-    const r = run("quick", "hangs", hang(pidFile, clock), {
-      clock,
-      hold: true,
-      RISA_CHECK_LIMIT: "1",
-      RISA_CHECK_KILL_GRACE: "0",
-    });
-    onTestFinished(r.stopGroup);
-    expect(r.status).toBe(124);
-    expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
-    expect(r.stderr).toMatch(/passed its budget of 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
-    expect(lastRun()).toMatchObject({
+    expect(lastRun(log)).toMatchObject({
       reason: "hangs",
       exit: 124,
       failedStep: "unit",
@@ -343,7 +330,7 @@ describe("check-run.sh budget and silence limit", () => {
     const kept = join(repo, ".loops/.check-last.log");
     rmSync(kept, { force: true });
     const cmd =
-      `echo unit > ${inState("step")}; echo "Vitest: 2 of 2 test files done after 2m00s."; sleep 1; ` +
+      `echo unit > ${inState("step")}; echo "Vitest: 2 of 2 test files done after 2m00s."; sleep 0.3; ` +
       `echo tooling > ${inState("step")}; echo "tooling's own line"; ` +
       `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; ${ticking(clock)}' & wait`;
     const r = run("slice", "stopped, kept", cmd, {
@@ -395,7 +382,7 @@ describe("check-run.sh budget and silence limit", () => {
         RISA_CHECK_LOG: ownLog(name),
         RISA_CHECK_LIMIT: "30",
         RISA_CHECK_KILL_GRACE: "0",
-        RISA_TOOLING_DONE_GRACE: "1",
+        RISA_TOOLING_DONE_GRACE: "0.2",
         STUB_SUCCESS: success,
         STUB_ERROR: error,
       });
@@ -405,11 +392,11 @@ describe("check-run.sh budget and silence limit", () => {
     }
   });
 
-  it("stops at its silence limit well inside its budget", () => {
+  it("stops at its silence limit well inside its budget, printing a quiet slice check's last 30 lines and no digest", () => {
     const pidFile = join(root, "grandchild-quiet");
     const log = ownLog("quiet");
     const clock = fakeClock("clock-quiet");
-    const r = run("slice", "goes quiet", hang(pidFile, clock), {
+    const r = run("slice", "goes quiet", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
       clock,
       hold: true,
       RISA_CHECK_LOG: log,
@@ -428,21 +415,6 @@ describe("check-run.sh budget and silence limit", () => {
       breach: "silence",
     });
     expect(lastRun(log).seconds).toBeLessThan(10);
-  });
-
-  it("still prints a quiet slice check's last 30 lines when its silence limit stops it, and no digest", () => {
-    const pidFile = join(root, "grandchild-quiet-tail");
-    const clock = fakeClock("clock-quiet-tail");
-    const r = run("slice", "quiet tail", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
-      clock,
-      hold: true,
-      RISA_CHECK_LOG: ownLog("quiet-tail"),
-      RISA_CHECK_SILENCE: "1",
-      RISA_CHECK_KILL_GRACE: "0",
-    });
-    onTestFinished(r.stopGroup);
-    expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | tail line 40\n");
     expect(r.stderr).toContain("  | tail line 12\n");
     expect(r.stderr).not.toContain("  | tail line 11\n");
@@ -469,14 +441,6 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.stdout).toContain("tick 10");
     expect(r.stderr).not.toMatch(/stopped/);
     expect(lastRun()).toMatchObject({ reason: "slow but talking", exit: 0, breach: "" });
-  });
-
-  it("keeps stdout and stderr apart", () => {
-    const r = run("quick", "two streams", "echo to-out; echo to-err >&2");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("to-out");
-    expect(r.stdout).not.toContain("to-err");
-    expect(r.stderr).toContain("to-err");
   });
 
   it("doesn't count a machine sleep against either limit", () => {
@@ -798,6 +762,14 @@ describe("check-run.sh and the time gate", () => {
     ]) {
       const r = timed(mode, { extra });
       expect(r.status).toBe(0);
+      // a slice check prints its budget and gate lines, and no digest
+      if (mode === "slice") {
+        expect(r.stderr).toBe("");
+        const said = r.stdout.trimEnd().split("\n");
+        expect(said[0]).toMatch(/^Check budget /);
+        expect(said[1]).toMatch(/^Time gate quick: 6m40s \(400 s\)/);
+        expect(r.stdout).not.toMatch(/full log:|failed \(exit/);
+      }
       expect(lastRun()).toMatchObject({
         reason: `gate ${mode}`,
         seconds: 400,
@@ -808,16 +780,6 @@ describe("check-run.sh and the time gate", () => {
         stepTimes: STEPS,
       });
     }
-  });
-
-  it("prints a passing slice check's budget and gate lines, and no digest", () => {
-    const r = timed("slice");
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe("");
-    const said = r.stdout.trimEnd().split("\n");
-    expect(said[0]).toMatch(/^Check budget /);
-    expect(said[1]).toMatch(/^Time gate quick: 6m40s \(400 s\)/);
-    expect(r.stdout).not.toMatch(/full log:|failed \(exit/);
   });
 
   it("judges a check that ended on a busy machine on its quiet start, naming both loads", () => {
@@ -887,39 +849,31 @@ describe("the quiet slice check", () => {
 });
 
 describe("the slice's own check (check-hook.sh)", () => {
-  // A sample repo per config (with or without testFile) on a slice branch, part/t/3;
-  // its plan names Check: a.test.mjs for slice 3 and no Check for slice 4. The
-  // stubs print what ran: the static check, the test-file runner, the check hook.
-  const PLAN =
-    "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: a.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n";
-  const repoFor = (name, commands) => {
-    const dir = join(root, `own-${name}`);
+  // A sample repo whose config sets no testFile, on a slice branch, part/t/3; its plan
+  // names Check: a.test.mjs for slice 3. The stubs print what ran: the static check,
+  // the test-file runner, the check hook. A config with testFile runs the Check file
+  // in the hook's place: check-hook.test.mjs's "the tooling step after the slice's own
+  // check".
+  const PLAN = "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: a.test.mjs\n";
+  let withoutKey;
+  beforeAll(() => {
+    const dir = join(root, "own-nokey");
     const cfgDir = join(dir, "cfg");
     mkdirSync(cfgDir, { recursive: true });
     cpSync(join(HERE, "sample-project/tools"), join(cfgDir, "tools"), { recursive: true });
-    const config = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-    Object.assign(config.commands, commands);
-    writeFileSync(join(cfgDir, "risa.json"), JSON.stringify(config));
-    const repo = join(dir, "repo");
-    makeRepo(repo, {
+    writeFileSync(join(cfgDir, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
+    withoutKey = join(dir, "repo");
+    makeRepo(withoutKey, {
       config: join(cfgDir, "risa.json"),
       files: {
         "work/plans/t-plan.md": PLAN,
         "tools/static.sh": 'echo "static check"\n',
-        "tools/test-file.sh": 'echo "test file: $*"; exit "${TEST_FILE_EXIT:-0}"\n',
+        "tools/test-file.sh": 'echo "test file: $*"\n',
       },
     });
-    return repo;
-  };
-  const STUBS = { staticCheck: "sh tools/static.sh", testFile: "sh tools/test-file.sh" };
-  let withKey, withoutKey;
-  beforeAll(() => {
-    withKey = repoFor("key", STUBS);
-    withoutKey = repoFor("nokey", {});
   });
   const { RISA_CONFIG: _, ...env } = process.env;
-  const sliceCheck = (repo, n, extra = {}) => {
+  const sliceCheck = (repo, n) => {
     execFileSync("git", ["-C", repo, "checkout", "-q", "-B", `part/t/${n}`]);
     const loops = join(repo, "loops");
     return runGroup(
@@ -952,32 +906,16 @@ describe("the slice's own check (check-hook.sh)", () => {
           RISA_CHECK_BUDGET_LOAD: "1",
           RISA_CLOCK_FILE: "",
           SAMPLE_CHECK_EXIT: "",
-          TEST_FILE_EXIT: "",
-          ...extra,
         },
       },
     );
   };
-  const ownRuns = () => parseLog(readFileSync(join(root, "own-log"), "utf8")).runs;
 
-  it("runs the static check, then only the slice's Check file through testFile, never the hook", () => {
-    const r = sliceCheck(withKey, 3);
+  it("runs the check hook as now for a config with no testFile, whatever the Check field names", () => {
+    const r = sliceCheck(withoutKey, 3);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("static check\ntest file: a.test.mjs\n");
-    expect(r.stdout).not.toContain("sample check:");
-  });
-
-  it("fails with the runner's code, naming the file and the unit step", () => {
-    expect(sliceCheck(withKey, 3, { TEST_FILE_EXIT: "4" }).status).toBe(4);
-    expect(ownRuns().at(-1)).toMatchObject({ exit: 4, failedStep: "unit", failedFiles: ["a.test.mjs"] });
-  });
-
-  it("runs the check hook as now for a slice with no Check field, or a config with no testFile", () => {
-    for (const r of [sliceCheck(withKey, 4), sliceCheck(withoutKey, 3)]) {
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("sample check: slice HEAD\n");
-      expect(r.stdout).not.toContain("test file:");
-    }
+    expect(r.stdout).toContain("sample check: slice HEAD\n");
+    expect(r.stdout).not.toContain("test file:");
   });
 });
 

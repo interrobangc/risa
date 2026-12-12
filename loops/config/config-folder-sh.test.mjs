@@ -65,7 +65,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   // With no machine config, the backlog step after the removal (the repo's own copy of
   // the tool: makeRepo's loops/, and backlog/ beside it) takes RISA_CONFIG as commands/rm.sh
   // left it: the hot files clear only when it names the main checkout's config.
-  it("commands/rm.sh re-points a config inside the worktree it removes to the main checkout's", () => {
+  it("commands/rm.sh re-points a pinned config inside the worktree it removes to the main checkout's", () => {
     const repo = mkdtempSync(join(tmp, "rm-"));
     makeRepo(repo, { folder, files: files("First") });
     cpSync(join(HERE, "../backlog"), join(repo, "backlog"), {
@@ -89,7 +89,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
         ...who,
         RISA_MACHINE_CONFIG: "",
         RISA_CONFIG: own,
-        RISA_CONFIG_FOUND: own,
+        RISA_CONFIG_FOUND: "", // pinned, since `find_repo` (shared/lib.sh) re-points a found one by itself
         RISA_RUN_LOG: join(tmp, "run-log.jsonl"),
       },
     });

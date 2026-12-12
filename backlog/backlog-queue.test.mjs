@@ -272,16 +272,15 @@ describe("draining", () => {
       writeFileSync(lock, `${holder.pid}\n`);
       const old = new Date(Date.now() - 120_000);
       utimesSync(lock, old, old);
-      for (const [i, w] of ["first", "second"].entries())
-        expect((await backlog(["note", "B-1", w])).out).toBe(
-          `queued f${i + 1}: note B-1 ${w} (another filing is running; filed with the next)`,
-        );
+      // One command waits its full lock wait: the order of filing is the hub-down case's.
+      expect((await backlog(["note", "B-1", "first"])).out).toBe(
+        "queued f1: note B-1 first (another filing is running; filed with the next)",
+      );
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
       holder.stopGroup();
       await ended;
-      expect((await backlog(["list"])).err).toBe("backlog: filed 2 queued (f1, f2)");
-      expect(notesOf("B-1")).toMatch(/first[\s\S]*second/);
+      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
       expect(notesOf("B-1").match(/first/g)).toHaveLength(1);
     },
     scaledWait(120_000),

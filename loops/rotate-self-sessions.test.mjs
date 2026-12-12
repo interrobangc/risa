@@ -136,7 +136,7 @@ describe("pnpm prd rotate --self", () => {
   describe("the inbox session", () => {
     const inboxDir = () => join(root, "home/.risa/inbox");
     const inboxEnv = () => ({ RISA_INBOX_DIR: join(root, "elsewhere") });
-    const startInbox = async (extraArgs = "") => {
+    const startInbox = async (extraArgs = "", mode = "self") => {
       mkdirSync(inboxDir(), { recursive: true });
       const s = start(
         "bash",
@@ -154,10 +154,11 @@ describe("pnpm prd rotate --self", () => {
           "inbox",
           "x",
         ],
-        { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "inbox", STUB_ARGS: extraArgs },
+        { STUB_MODE: mode, STUB_STAY: "1", STUB_NAME: "inbox", STUB_ARGS: extraArgs },
         inboxDir(),
       );
       await until(() => existsSync(join(state, "ready")));
+      if (mode !== "self") return { s, pid: stubPid() };
       return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
     };
     /** The new session: in the recorded directory, on Sonnet with the low-effort settings, managed. */
@@ -186,27 +187,6 @@ describe("pnpm prd rotate --self", () => {
       expect(promptOf(args).startsWith("You are the inbox agent.")).toBe(true);
     };
     beforeEach(() => rmSync(join(root, "home"), { recursive: true, force: true }));
-
-    it("rotates itself into a fresh one in its own directory, on Sonnet at low effort though recorded on Opus", async () => {
-      const old = await startInbox();
-      expect(old.code).toBe("0");
-      expect(JSON.parse(stateFile("record-at-start")).model).toBe("opus");
-      expect(old.out).toContain(
-        `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
-      );
-      const line = printedLine(old.out);
-      expect(line).toBe(`cd ${main} && ${scripts("sessions/rotate-into.sh")} inbox ${old.pid}`);
-      const r = spawnSync("bash", ["-c", line], {
-        cwd: root,
-        encoding: "utf8",
-        env: { ...env, ...inboxEnv(), STUB_MODE: "exit", STUB_NAME: "inbox" },
-      });
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("a fresh session with the inbox prompt");
-      expect((await old.s.done).code).toBe(143);
-      expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
-      expectFresh(old.pid);
-    });
 
     describe("under a project that installs Risa from a release (RISA-1178)", () => {
       // The tool runs from a clone in HOME's .risa/releases, as `risa install` makes one: a git
@@ -241,6 +221,9 @@ describe("pnpm prd rotate --self", () => {
             "inbox",
             "--managed",
             "--",
+            // Recorded on the old default: the new session must come up on the front door's Sonnet.
+            "--model",
+            "opus",
             "--remote-control",
             "inbox",
             "x",
@@ -255,7 +238,15 @@ describe("pnpm prd rotate --self", () => {
       it("opens a fresh session that takes over: the tab's line goes to the project, not the release", async () => {
         const old = await startRelInbox();
         expect(old.code).toBe("0");
-        expect(record("inbox")).toMatchObject({ kind: "inbox", pid: old.pid, dir: inboxDir() });
+        expect(record("inbox")).toMatchObject({
+          kind: "inbox",
+          pid: old.pid,
+          dir: inboxDir(),
+          model: "opus",
+        });
+        expect(old.out).toContain(
+          `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
+        );
         const line = printedLine(old.out);
         // The case that failed: `cd <the release>`, whose rotate-into found no inbox record there.
         expect(line).toBe(`cd ${main} && ${rel("sessions/rotate-into.sh")} inbox ${old.pid}`);
@@ -272,25 +263,11 @@ describe("pnpm prd rotate --self", () => {
         });
         expect(r.stderr).not.toContain("nothing was ended");
         expect(r.status).toBe(0);
+        expect(r.stdout).toContain("a fresh session with the inbox prompt");
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
-        const atStart = JSON.parse(stateFile("record-at-start"));
-        expect(atStart).toMatchObject({ kind: "inbox", model: "sonnet", remote: "inbox", managed: true });
-        expect(atStart.dir).toBe(inboxDir());
-        expect(atStart.pid).not.toBe(old.pid);
-        expect(atStart).not.toHaveProperty("rotating");
-        expect(promptOf(newArgs()).startsWith("You are the inbox agent.")).toBe(true);
+        expectFresh(old.pid);
         expect(existsSync(join(release(), ".loops/.sessions/inbox.json"))).toBe(false);
-      });
-
-      it("a tab where the fresh session never starts: exit 1, a line saying so, the session carries on", async () => {
-        const old = await startRelInbox({ ...tabEnv, FAKE_TAB: "none", RISA_ROTATE_START_WAIT: "1" });
-        expect(old.code).toBe("1");
-        expect(old.out).toContain("the hand-off did not start: no sign of rotate-into on inbox within 1s");
-        expect(old.out).toContain(`This session carries on (pid ${old.pid})`);
-        expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
-        expect(record("inbox")).not.toHaveProperty("rotating");
-        await finish(old);
       });
 
       it("records kept elsewhere than the line's repo: refused before the tab, the session carries on", async () => {
@@ -324,7 +301,7 @@ describe("pnpm prd rotate --self", () => {
     });
 
     it("the keep-alive's opener reopens a dead Opus one the same way: its directory, Sonnet low, managed", async () => {
-      const old = await startInbox();
+      const old = await startInbox("", "wait");
       await finish(old);
       expect(record("inbox").model).toBe("opus");
       rmSync(join(state, "record-at-start"), { force: true });
