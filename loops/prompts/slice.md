@@ -3,7 +3,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 - Your worktree is {{worktree}}, on branch {{slice_branch}} (from {{prd_branch}}). {{> cd-there}} {{> worktree}}{{#side}}
 - **This slice is in {{repo}}, a subproject:** run every Risa command there as `{{prd}}`, this topic's own Risa (plain `risa` runs the subproject's pinned release).{{/side}}{{#redo-brief}}
 - **Read {{redo_brief}} first, before anything else:** this slice reruns on opus, and that file says why (a code review's blockers, or the reason it stepped up). Build the slice so each is answered.{{/redo-brief}}
-- {{agents_doc}} (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. {{#brief}}Your slice's section and what it needs from {{plans_dir}}/{{topic}}-plan.md{{#has-prd}} and {{plans_dir}}/{{topic}}-prd.md{{/has-prd}}{{^has-prd}}{{> no-prd}}{{/has-prd}} are at the end of this prompt: work from them, and open {{#has-prd}}the whole plan or PRD{{/has-prd}}{{^has-prd}}the whole plan{{/has-prd}} only for a question they leave. Then read the docs its Reads field names.{{/brief}}{{^brief}}Then read {{#has-prd}}{{> prd-read}}{{/has-prd}}slice {{n}} in {{plans_dir}}/{{topic}}-plan.md{{^has-prd}}{{> no-prd}}{{/has-prd}}, then the docs its Reads field names.{{/brief}} A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means `{{prd}} doc <role>`. {{agents_doc}}'s _Area index_ finds any other rule you need.
+- {{agents_doc}} (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. {{#brief}}Your slice's section and what it needs from {{> plan-and-prd}}{{^has-prd}}{{> no-prd}}{{/has-prd}} are at the end of this prompt: work from them, and open {{#has-prd}}the whole plan or PRD{{/has-prd}}{{^has-prd}}the whole plan{{/has-prd}} only for a question they leave. Then read the docs its Reads field names.{{/brief}}{{^brief}}Then read {{#has-prd}}{{> prd-read}}{{/has-prd}}slice {{n}} in {{plans_dir}}/{{topic}}-plan.md{{^has-prd}}{{> no-prd}}{{/has-prd}}, then the docs its Reads field names.{{/brief}} A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means `{{prd}} doc <role>`. {{agents_doc}}'s _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 {{fields}}
 {{#fields-warning}}
@@ -59,7 +59,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 {{/continue}}
 {{#brief}}
 
-Slice {{n}}, from {{plans_dir}}/{{topic}}-plan.md{{#has-prd}} and {{plans_dir}}/{{topic}}-prd.md{{/has-prd}}:
+Slice {{n}}, from {{> plan-and-prd}}:
 
 {{brief}}
 {{/brief}}

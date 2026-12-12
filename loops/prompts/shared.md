@@ -177,6 +177,12 @@ the {{role}} role's additions file
  (there's no {{plans_dir}}/{{topic}}-prd.md: the plan is the whole spec)
 {{/fragment}}
 
+## The slice's plan and PRD
+
+{{fragment plan-and-prd}}
+{{plans_dir}}/{{topic}}-plan.md{{#has-prd}} and {{plans_dir}}/{{topic}}-prd.md{{/has-prd}}
+{{/fragment}}
+
 ## A fixes topic
 
 {{fragment fixes-topic}}
