@@ -15,9 +15,9 @@ import {
   landWith,
   GH_CI,
   usePreparedLandRepo,
-} from "./test-support/land-fixture.mjs";
-import { codeGo } from "./landing/land-skeptic.ts";
-import { FIX_FIRST, recordVerdict } from "./asks/skeptics.mjs";
+} from "../test-support/land-fixture.mjs";
+import { codeGo } from "./land-skeptic.ts";
+import { FIX_FIRST, recordVerdict } from "../asks/skeptics.mjs";
 
 // Every case's start, made once per file: the stub runs and the branch with its own change.
 usePreparedLandRepo(() => {
@@ -257,7 +257,7 @@ describe("land's code-review gate on a topic wave", () => {
     writeFileSync(
       join(root, "gh-ci-blocks.mjs"),
       `import { existsSync, writeFileSync } from "node:fs";
-import { recordVerdict } from ${JSON.stringify(new URL("./asks/skeptics.mjs", import.meta.url).pathname)};
+import { recordVerdict } from ${JSON.stringify(new URL("../asks/skeptics.mjs", import.meta.url).pathname)};
 const mark = ${JSON.stringify(join(root, "blocked-once"))};
 if (!existsSync(mark)) {
   writeFileSync(mark, "");
