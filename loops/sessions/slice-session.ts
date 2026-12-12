@@ -97,6 +97,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
 import { accountKey } from "../config/host.mjs";
@@ -138,14 +139,10 @@ export function headlessPrompt({
   brief?: string | null;
   n: number | string;
 }) {
-  const addendum = [
-    "## Running headless",
-    "",
-    "- You run as your own headless Claude Code session, not as a subagent: no one sees your turns as they happen.",
-    `- Open your final hand-off with the line \`${handoffMarker(n)}\`, alone on the first line, then the hand-off as your handbook says.`,
-    '- Your orchestrator reads that hand-off from a file and messages you with `risa message <project> --to <your session>` (SendMessage only as the faster path within one account). Keep one `risa messages --wait` running in the background (`run_in_background`) and start it again after each message; answer one with `risa message --reply <id> "<text>"`, as you would a subagent\'s.',
-    "- Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.",
-  ].join("\n");
+  const addendum = fragmentText("headless", codeRead("lines"), {
+    values: new Map([["marker", handoffMarker(n)]]),
+    on: new Set(),
+  });
   const parts = [];
   if (brief && brief.trim()) parts.push(brief.trim());
   parts.push(prompt.trim());

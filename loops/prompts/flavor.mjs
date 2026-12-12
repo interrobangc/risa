@@ -19,6 +19,7 @@
 // other role's steps past the names other live sessions on the machine wear.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { codeRead, fragmentText } from "./prompt-text.ts";
 
 /** The roles a pack names. */
 export const ROLES = Object.freeze([
@@ -463,13 +464,14 @@ export const flavorLine = (role, persona, flavor = DEFAULT_FLAVOR) => packLine(p
  */
 export function packLine(pack, role, persona) {
   if (!persona || !Object.hasOwn(pack.roles, role)) return "";
-  const log = pack.log ? `write narration of your own work as an entry in your ${pack.log}, and ` : "";
-  return (
-    `- You are ${label(persona)}: let a light touch of their manner color your replies to the user, ` +
-    `at most one per reply; ${log}address the user as ${pack.address} only when speaking to them directly ` +
-    "(an answer to their message, a question to them). The flavor never goes inside questions, options " +
-    "or commands, nor in commits, files or anything an agent reads. Substance, rules and brevity are unchanged."
-  );
+  return fragmentText("persona", codeRead("lines"), {
+    values: new Map([
+      ["who", label(persona)],
+      ["log", pack.log ?? ""],
+      ["address", pack.address],
+    ]),
+    on: new Set(pack.log ? ["log"] : []),
+  });
 }
 
 const isMain = () => {
