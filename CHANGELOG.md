@@ -4,6 +4,20 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.10
+
+### Changes a project may need to act on
+
+- **The flavor CLI moves:** a project that runs it starts `prompts/flavor-line.ts`. The persona line moves there too and the skeptics' brief builders move to `asks/skeptic-briefs.ts`, so `flavor.mjs` and `asks/skeptics.mjs`, which projects reach from `node_modules`, import no `.ts` again (RISA-3590)
+
+### Other changes
+
+- **More prompts and briefs in Markdown:** the words of the lander's wake, exception and review briefs, the helper's and job agent's prompts, the changelog draft's prompt, the ship, pin-bump and fleet briefs and the carry-on message move to Markdown. `backlog unblock` now reads `fleetOf` from `peers.mjs`, so no `node_modules` start reaches `prompt-text.ts` (RISA-3573)
+- **Review briefs and shared lines in Markdown:** the code-review brief, the skeptics' briefs, the persona line, the commit-subject end and the no-tab lines move to Markdown (RISA-3545)
+- **Asks code under `loops/asks/`:** report, the asks store, asks, the messages modules, the small asks modules, notices and skeptics move there, and the watcher starts the moved pickup from `loops/` (RISA-3486)
+- **Narrower ask-format holder scan:** it reads only files in `loops/prompts` (RISA-3590)
+- **Type hook for `.ts` starts:** the docs now say that a `.ts` start under `node_modules` preloads the type hook (RISA-3573)
+
 ## v0.20.9
 
 ### Changes a project may need to act on
