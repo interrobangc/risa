@@ -3,10 +3,9 @@
 // command runs: RUN plays a fictional pg_dump and report script and records each call.
 // With RISA_TEST_PG_URL set and the Postgres tools found, one test dumps and restores a
 // scratch database for real.
-import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { dbMain } from "./db-cli.ts";
 import {
   DUMPS_DIR,
@@ -26,9 +25,10 @@ import {
 } from "./db-dump.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import { findPgTools, pgEnv, socketEnv, urlParts } from "./pg-tools.mjs";
 import { run as tenderRun } from "../fleet/state-tender.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const TOOLS = "/opt/fictional-pg/bin";
@@ -474,41 +474,31 @@ const PG = SERVER ? findPgTools() : null;
 
 describe.skipIf(!SERVER || !PG)("dump and restore on a real Postgres", () => {
   it("a migrated scratch database is dumped and pg_restore loads it into a second; both dropped", async () => {
-    const base = `risa_dump_${randomBytes(5).toString("hex")}`;
-    const names = [base, `${base}_restore`];
-    const urlOf = (/** @type {string} */ n) => {
-      const u = new URL(SERVER);
-      u.pathname = `/${n}`;
-      return u.toString();
-    };
-    const admin = await connect(SERVER);
+    const hub = await freshHub(testTempDir("db-dump-pg-hub-"), SERVER);
+    onTestFinished(hub.drop);
+    const second = await freshHub(testTempDir("db-dump-pg-back-"), SERVER, { migrate: false });
+    onTestFinished(second.drop);
+    const dir = testTempDir("db-dump-pg-");
+    const got = dump({ url: hub.url, dir, tools: PG });
+    expect(got.line).toMatch(/^dumped/);
+    const r = realRun(
+      join(/** @type {string} */ (PG), "pg_restore"),
+      [
+        "--no-owner",
+        "--no-password",
+        "-d",
+        new URL(second.url).pathname.slice(1),
+        /** @type {string} */ (got.file),
+      ],
+      { env: { ...socketEnv(process.env), ...pgEnv({ ...urlParts(second.url) }) } },
+    );
+    expect(r.status, r.err).toBe(0);
+    const back = await connect(second.url);
     try {
-      for (const n of names) await admin.query(`create database ${n}`);
-      const db = await connect(urlOf(base));
-      try {
-        await migrate(db);
-      } finally {
-        await db.end();
-      }
-      const dir = testTempDir("db-dump-pg-");
-      const got = dump({ url: urlOf(base), dir, tools: PG });
-      expect(got.line).toMatch(/^dumped/);
-      const r = realRun(
-        join(/** @type {string} */ (PG), "pg_restore"),
-        ["--no-owner", "--no-password", "-d", names[1], /** @type {string} */ (got.file)],
-        { env: { ...socketEnv(process.env), ...pgEnv({ ...urlParts(urlOf(names[1])) }) } },
-      );
-      expect(r.status, r.err).toBe(0);
-      const back = await connect(urlOf(names[1]));
-      try {
-        const rows = await back.query("select count(*)::int as n from schema_migrations");
-        expect(Number(rows[0].n)).toBeGreaterThan(0);
-      } finally {
-        await back.end();
-      }
+      const rows = await back.query("select count(*)::int as n from schema_migrations");
+      expect(Number(rows[0].n)).toBeGreaterThan(0);
     } finally {
-      for (const n of names) await admin.query(`drop database if exists ${n} with (force)`);
-      await admin.end();
+      await back.end();
     }
   });
 });

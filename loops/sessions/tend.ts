@@ -101,6 +101,7 @@ import {
   REPORT_MIN,
   leftToTender,
   listMessages,
+  mayHold,
   ownMailbox,
   staleUndone,
   undoneMinOf,
@@ -412,6 +413,9 @@ function reportMinOf(env = process.env) {
   return Number.isFinite(n) && n >= 0 ? n : REPORT_MIN;
 }
 
+/** The last mailbox failure `gather` said: a `--watch` reads it every poll. */
+let mailTold: string | null = null;
+
 /**
  * The facts and the tender's liveness, gathered from the files; `fetch` fetches the inbox
  * store before counting its lines.
@@ -453,7 +457,8 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let undone: { id: string; sentAt: string }[] = [];
   try {
     const reportMin = reportMinOf(env);
-    const mailbox = listMessages(ownMailbox(p.main, env), { now });
+    const own = ownMailbox(p.main, env);
+    const mailbox = mayHold(own, now) ? listMessages(own, { now }) : [];
     const tenders = (m: any) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
     reports = mailbox.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
     if (coordinator)
@@ -462,8 +467,12 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
         now,
         undoneMinOf(env),
       ).map((m) => ({ id: m.id, sentAt: m.sentAt }));
-  } catch {
-    // an unreadable mailbox: no reports
+    mailTold = null;
+  } catch (e) {
+    // An unreadable mailbox, or one on a hub that can't serve: no reports, said once per failure.
+    const told = `tend: the mailbox can't be read, so its reports are left out: ${(e as Error).message}`;
+    if (told !== mailTold) console.error(told);
+    mailTold = told;
   }
   const facts: TendFacts = {
     stuck: ds.stuck?.sessions ?? {},

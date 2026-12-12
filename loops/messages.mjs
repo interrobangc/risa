@@ -49,6 +49,14 @@
 // Any message left undone past UNDONE_MIN minutes (staleUndone, RISA_UNDONE_MIN) while a
 // coordinator is live is one the coordinator isn't reading: the tender nudges it once
 // per message (sessions/tend.ts).
+//
+// A moved checkout (direct-messaging-3): its project mailbox holds the marker ON_HUB, and
+// its mailboxes are the hub's (store/hub-mailbox.ts mailbox.*), each still named by its
+// folder path (movedBox). listMessages, markDelivered, markShown and markDone go there with
+// the records, returns and refusals of the files; a hub that can't serve is HubDown, never an
+// empty list. createMessage is refused there. The note NOTE beside the marker says who has
+// mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
+// timer its hub call (mayHold), never an answer about a message.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
@@ -61,8 +69,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
+import { HubDown } from "./store/hub-db.mjs";
+import { hubCall } from "./store/hub.mjs";
+import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "./store/live-backend.mjs";
 
 /** The longest text a message may carry, and the most the outbox may hold. */
 export const MAX_TEXT = 2000;
@@ -177,6 +188,152 @@ export function backlogMailbox(main) {
   return join(main, ".loops", ".messages-to", "backlog");
 }
 
+// ---- a moved checkout's mailboxes: the hub's (direct-messaging-3) ----
+
+/** The marker file in a moved checkout's project mailbox: `{ v: 1, project, machine, at }`. */
+export const ON_HUB = ".on-hub";
+
+/**
+ * The hub mailbox the folder DIR names, or null for a checkout not moved: the folder holding
+ * the marker is box "" (the project's), `<loops>/.messages-to/<name>` is box NAME, its marker
+ * the one in `<loops>/.messages`. ROOT is the marker's folder. A marker that can't be read is
+ * thrown, never taken for a checkout on files.
+ * @param {string} dir @returns {{ project: string, machine: string, box: string, root: string } | null}
+ */
+export function movedBox(dir) {
+  const to = dirname(dir);
+  const own = basename(to) === ".messages-to";
+  const root = own ? join(dirname(to), ".messages") : dir;
+  const file = join(root, ON_HUB);
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  const bad = `${file} must hold { "v": 1, "project", "machine" }`;
+  let marker;
+  try {
+    marker = JSON.parse(text);
+  } catch (e) {
+    throw new Error(bad, { cause: e });
+  }
+  if (marker?.v !== 1 || !marker.project || !marker.machine) throw new Error(bad);
+  return { project: marker.project, machine: marker.machine, box: own ? basename(dir) : "", root };
+}
+
+/**
+ * How a call on a moved mailbox reaches the hub: HUB in place of the machine's own, a time
+ * limit for the call, and the folder of the shared hub state (live-backend.mjs cacheDir).
+ * @typedef {{ hub?: (op: string, args?: any, opts?: { timeoutMs: number }) => any, timeoutMs?: number, stateDir?: string }} HubOpts
+ */
+
+/**
+ * Operation OP on the hub mailbox AT; HubDown when the hub can't serve. Through viaHub, or
+ * with TIMEOUTMS straight to the hub in that limit: no call in a quiet period viaHub
+ * recorded, and none recorded, as claims and sends share that state and one slow hook must
+ * not stop them.
+ * @param {{ project: string, machine: string, box: string }} at @param {string} op @param {object} args
+ * @param {HubOpts} [opts]
+ */
+function onMailbox({ project, machine, box }, op, args, { hub, timeoutMs, stateDir } = {}) {
+  const full = { project, machine, box, ...args };
+  /** @type {any} */
+  let failure = null;
+  const call = () => {
+    try {
+      if (timeoutMs == null) return (hub ?? defaultHub())(op, full);
+      return hub ? hub(op, full, { timeoutMs }) : hubCall(op, full, { env: hubEnv(process.env), timeoutMs });
+    } catch (e) {
+      if (unserved(e)) failure = e;
+      throw e;
+    }
+  };
+  if (timeoutMs == null) {
+    const r = viaHub(call, { kind: "messages", dir: stateDir });
+    if (!r.down) return r.result;
+  } else if (!inQuietPeriod({ dir: stateDir })) {
+    try {
+      return call();
+    } catch (e) {
+      if (!failure) throw e;
+    }
+  }
+  if (failure?.name === "HubDown") throw failure;
+  throw new HubDown(failure?.message ?? "the hub didn't answer a moment ago: not asked again yet", {
+    cause: failure,
+  });
+}
+
+/** The number of a message id as a hub row keeps it (an int), else null. @param {unknown} id */
+const numOf = (id) => {
+  const n = Number(/^m([1-9]\d*)$/.exec(String(id ?? ""))?.[1]);
+  return n <= 0x7fffffff ? n : null;
+};
+
+/** stampListed on the hub mailbox AT: its WHO rule (null: not yet shown at all) is the operation's. */
+function stampOnHub(at, listed, who, now, opts) {
+  const gens = new Map(
+    listed.map((x) => (typeof x === "string" ? [numOf(x), null] : [numOf(x?.id), stampGen(x)])),
+  );
+  gens.delete(null);
+  if (!gens.size) return [];
+  const entries = [...gens].map(([num, gen]) => ({ num, gen }));
+  return onMailbox(at, "mailbox.shown", { entries, who, now: new Date(now).toISOString() }, opts);
+}
+
+// ---- the note: who has mail, in a moved checkout ----
+
+/** The note's file, beside the marker: `{ v: 1, at, boxes: { [box]: { open, last, unshown } } }`. */
+export const NOTE = ".waiting.json";
+/** How old a note may be and still be believed: past it, no pickup runs. */
+export const NOTE_STALE_MS = 90_000;
+
+/**
+ * The note of the moved checkout whose mailbox folder DIR is, or null: not moved, none
+ * written yet, or not a note. `at` is its time (ISO); per box, the open messages' count, the
+ * last number given and the numbers never shown (mailbox.summary).
+ * @param {string} dir
+ * @returns {{ v: 1, at: string, boxes: Record<string, { open: number, last: number, unshown: number[] }> } | null}
+ */
+export function readNote(dir) {
+  const at = movedBox(dir);
+  if (!at) return null;
+  try {
+    const note = JSON.parse(readFileSync(join(at.root, NOTE), "utf8"));
+    return note?.v === 1 && note.boxes && typeof note.boxes === "object" ? note : null;
+  } catch (e) {
+    // fallback: no note is no hint, and its reader asks the hub
+    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+/**
+ * Write the note in ROOT (the marker's folder), whole by rename, from SUMMARY
+ * (mailbox.summary's answer). The pickup's alone.
+ * @param {string} root @param {Record<string, { open: number, last: number, unshown: number[] }>} summary
+ * @param {number} [now]
+ */
+export function writeNote(root, summary, now = Date.now()) {
+  writeWhole(root, NOTE, { v: 1, at: new Date(now).toISOString(), boxes: summary });
+}
+
+/**
+ * Whether the mailbox DIR may hold an open message: false only in a moved checkout whose note
+ * is fresh and names none open there. For a reader on a timer, before it lists.
+ * @param {string} dir @param {number} [now]
+ */
+export function mayHold(dir, now = Date.now()) {
+  const at = movedBox(dir);
+  const note = at && readNote(dir);
+  if (!note || !(Math.abs(now - Date.parse(note.at)) < NOTE_STALE_MS)) return true;
+  return (note.boxes[at.box]?.open ?? 0) > 0;
+}
+
+// ---- the files ----
+
 const tmpName = (dir) => join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 const gone = (file) => {
   try {
@@ -223,12 +380,15 @@ function readAll(dir, now) {
   return kept;
 }
 
-/** Replace a message's file whole (a temp file renamed over it). */
-function rewrite(dir, record) {
+/** Replace a message's file whole. */
+const rewrite = (dir, record) => writeWhole(dir, `${record.id}.json`, record);
+
+/** Write VALUE as DIR's file NAME whole (a temp file renamed over it). */
+function writeWhole(dir, name, value) {
   const tmp = tmpName(dir);
-  writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
   try {
-    renameSync(tmp, join(dir, `${record.id}.json`));
+    renameSync(tmp, join(dir, name));
   } catch (e) {
     gone(tmp);
     throw e;
@@ -259,6 +419,7 @@ function writeTmp(dir, tmp, body) {
  * nothing) when a message with its storeId, or its console id, is already there.
  * `via`, `console`, `session`, `inReplyTo`, `hubId` and `verified` are kept when given (a
  * console message, one for a session, a reply, a hub row's and whether its signature checked).
+ * A moved mailbox (movedBox) is refused: its mail is delivered through the hub.
  * @param {string} dir
  * @param {{ from: { project: string, machine: string, session?: string | null }, to: string, text: string, sentAt?: string, storeId?: string | null, via?: string, console?: { id: string, to: string, sentAt: string, sig: string }, session?: string | null, inReplyTo?: string | null, hubId?: string | number | null, verified?: boolean, now?: number }} message
  */
@@ -267,6 +428,8 @@ export function createMessage(
   { from, to, text, sentAt, storeId = null, via, console: signed, session, inReplyTo, hubId, verified, now },
 ) {
   checkText(text);
+  if (movedBox(dir))
+    throw new MessageError(`${dir} is on the hub: a message is put there with deliverLocal, never as a file`);
   const at = now ?? Date.now();
   mkdirSync(dir, { recursive: true });
   const present = readAll(dir, at);
@@ -309,9 +472,18 @@ export function createMessage(
 /**
  * The undone messages, oldest first; deletes the files done over 5 days ago. With `done`,
  * the done ones still kept too (a wake's look across both backlog folders: job-watch.ts tell).
- * @param {string} dir @param {{ now?: number, done?: boolean }} [opts]
+ * @param {string} dir @param {{ now?: number, done?: boolean }} [opts] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
-export function listMessages(dir, { now, done = false } = {}) {
+export function listMessages(dir, { now, done = false } = {}, hubOpts) {
+  const moved = movedBox(dir);
+  if (moved)
+    return onMailbox(
+      moved,
+      "mailbox.list",
+      { done, now: new Date(now ?? Date.now()).toISOString() },
+      hubOpts,
+    );
   return readAll(dir, now ?? Date.now())
     .filter((m) => done || !m.doneAt)
     .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
@@ -401,9 +573,12 @@ function stampListed(dir, listed, now, skip, change) {
  * Stamp `deliveredAt` on the named messages not yet delivered; returns those it stamped
  * (a claim per stamp: of two readers crossing, one stamps; stampListed). An entry may be
  * the record as its caller listed it: one stamped since is left.
- * @param {string} dir @param {(string | any)[]} ids @param {number} [now]
+ * @param {string} dir @param {(string | any)[]} ids @param {number} [now] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
-export function markDelivered(dir, ids, now = Date.now()) {
+export function markDelivered(dir, ids, now = Date.now(), hubOpts) {
+  const moved = movedBox(dir);
+  if (moved) return stampOnHub(moved, ids, null, now, hubOpts);
   return stampListed(
     dir,
     ids,
@@ -456,10 +631,13 @@ export const isShownTo = (m, who) =>
  * since, so two readers crossing never both print it; one delivered before the list (an older
  * session's) is still stamped (RISA-1942). WHO null: markDelivered's rule.
  * @param {string} dir @param {(string | any)[]} ids @param {{ session: string, started: string } | null} who
- * @param {number} [now]
+ * @param {number} [now] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
-export function markShown(dir, ids, who, now = Date.now()) {
-  if (!who) return markDelivered(dir, ids, now);
+export function markShown(dir, ids, who, now = Date.now(), hubOpts) {
+  if (!who) return markDelivered(dir, ids, now, hubOpts);
+  const moved = movedBox(dir);
+  if (moved) return stampOnHub(moved, ids, who, now, hubOpts);
   return stampListed(
     dir,
     ids,
@@ -573,8 +751,19 @@ export const staleUndone = (messages, now = Date.now(), min = UNDONE_MIN) =>
     )
     .sort((a, b) => Date.parse(a.sentAt) - Date.parse(b.sentAt) || idOf(a) - idOf(b));
 
-/** Mark an undone message done; returns it. @param {string} dir @param {string} id @param {number} [now] */
-export function markDone(dir, id, now = Date.now()) {
+/**
+ * Mark an undone message done; returns it, or refuses (a MessageError) an id with none.
+ * @param {string} dir @param {string} id @param {number} [now] @param {HubOpts} [hubOpts]
+ */
+export function markDone(dir, id, now = Date.now(), hubOpts) {
+  const moved = movedBox(dir);
+  if (moved) {
+    const num = numOf(id);
+    const at = new Date(now).toISOString();
+    const r = num === null ? null : onMailbox(moved, "mailbox.done", { num, now: at }, hubOpts);
+    if (!r?.record) throw new MessageError(`no undone message ${id}`);
+    return r.record;
+  }
   const m = /^m\d+$/.test(String(id ?? "")) ? readAll(dir, now).find((x) => x.id === id && !x.doneAt) : null;
   if (!m) throw new MessageError(`no undone message ${id}`);
   const record = { ...m, doneAt: new Date(now).toISOString() };
