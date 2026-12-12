@@ -4,7 +4,7 @@ For a slice agent (a loop) in `.loops/<topic>-<n>` on `slice/<topic>/<n>`, run b
 
 ## Hand-off
 
-Your final message opens with `Hand-off: slice <n>`, alone on its first line (only that line makes it your hand-off), then:
+Your final message: `Hand-off: slice <n>` alone on its first line, then:
 
 - what was built, by area, each shared-file edit called out;
 - each acceptance criterion, met or not, with evidence;
