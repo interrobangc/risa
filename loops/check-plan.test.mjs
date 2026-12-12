@@ -733,6 +733,19 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ).toEqual([]);
   });
 
+  it("the path-reading guards pick ts-modules, rule-checks and silent-catches (RISA-2131)", () => {
+    const tsModules = "loops/ts-modules.test.mjs";
+    const ruleChecks = "loops/checks/rule-checks.test.mjs";
+    const silent = "loops/silent-catches.test.mjs";
+    const tracked = [tsModules, ruleChecks, silent];
+    expect(guardTests(["loops/landing/install.mjs"], tracked)).toContain(tsModules);
+    expect(guardTests(["backlog/backlog.mjs"], tracked)).toContain(tsModules);
+    expect(guardTests(["loops/dispatch/facts.test.mjs"], tracked)).toEqual([ruleChecks]);
+    expect(guardTests(["loops/silent-catches.json"], tracked)).toEqual([silent]);
+    expect(guardTests(["loops/watch.ts", "loops/sessions/watch.ts"], tracked)).toContain(silent);
+    expect(guardTests(["ci/sub/x.sh", "README.md"], tracked)).toEqual([]);
+  });
+
   it("the by-name guards read a .ts file and a file one folder down (slice 1)", () => {
     const isMain = "loops/shared/is-main-guards.test.mjs";
     const fixtures = "loops/test-support/test-backlog-files.test.mjs";

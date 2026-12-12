@@ -1089,6 +1089,13 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "src/w4.test.mjs",
     "src/wide.test.mjs",
   ];
+  // Guard tests (check-plan.mjs GUARD_TESTS) that slice 3's new loops/ module selects:
+  // three of them, past the bound of 2 (RISA-2131).
+  const GUARDS = [
+    "loops/checks/rule-checks.test.mjs",
+    "loops/silent-catches.test.mjs",
+    "loops/ts-modules.test.mjs",
+  ];
   let dir, base;
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
   beforeAll(() => {
@@ -1116,6 +1123,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
         "src/w4.test.mjs": 'import { wide } from "./wmid.mjs";\n',
         "src/n1.test.mjs": 'import { narrow } from "./narrow.mjs";\n',
         "src/n2.test.mjs": 'import { narrow } from "./nmid.mjs";\n',
+        ...Object.fromEntries(GUARDS.map((g) => [g, "// a guard\n"])),
       },
     });
     const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
@@ -1139,6 +1147,10 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     mkdirSync(join(dir, "src/lib"));
     git("mv", "src/solo.mjs", "src/lib/solo.mjs");
     git("commit", "-qm", "a move");
+    git("checkout", "-q", "-B", "part/t/3", "part/t/1");
+    writeFileSync(join(dir, "loops/fixture-guarded.ts"), "export const guarded = 1;\n");
+    git("add", "-A");
+    git("commit", "-qm", "a module the guards read");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -1171,6 +1183,12 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
       expect(left(r.out)).toEqual(PAST);
       expect(on(branch, ["--files", "slice", base, "0"]).count).toBe(4);
     }
+  });
+
+  it("keeps the guard tests a change selects though `named` passes the bound (RISA-2131)", () => {
+    const r = on("part/t/3", ["slice", base, "0"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.affected).toEqual(expect.arrayContaining(GUARDS));
   });
 
   it("selects the full set with the bound off, when the moved files' new paths can't be read", () => {
