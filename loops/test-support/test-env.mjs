@@ -44,6 +44,36 @@ export const SESSION_VARS = [
   // The session's Claude account folder: a test that needs one sets its own (RISA-1076).
   "CLAUDE_CONFIG_DIR",
 ];
+/**
+ * Git's repository variables, set by `git bisect run` or a git hook: with any of them, every
+ * fixture's git runs against the caller's repository, not its own temp repo (RISA-3564).
+ */
+export const GIT_REPO_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+  "GIT_PREFIX",
+];
+
+/**
+ * A job's variables (dispatch/job.mjs, set by the job runner for a check run as a job): a
+ * test's CLI child would read the caller's job store (RISA-3572).
+ */
+export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
+
+/**
+ * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS and
+ * JOB_VARS. The global setup (test-global-setup.mjs) runs it before anything spawns.
+ * @param {Record<string, string | undefined>} env
+ */
+export function dropCallerRepoVars(env) {
+  for (const name of [...GIT_REPO_VARS, ...JOB_VARS]) delete env[name];
+}
+
 /** A session's state variables, by prefix: the usage watch's and Claude Code's own. */
 export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
 
@@ -60,17 +90,22 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * session's state variables. With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
- * (RISA-2184). A test that wants its own store sets its own. Everything else passes through.
+ * (RISA-2184). A test that wants its own store sets its own. No git repository variable
+ * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
+ * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.mjs
+ * cacheDir (the outbox, the hub outage state and its marks) is under it, never the machine's
+ * ~/.risa; without it, an inherited value is dropped. Everything else passes through.
  *
  * @param {Record<string, string | undefined>} env
- * @param {{ inboxStore?: string }} [options]
+ * @param {{ inboxStore?: string, home?: string }} [options]
  */
-export function hermeticEnv(env, { inboxStore } = {}) {
+export function hermeticEnv(env, { inboxStore, home } = {}) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
-    if (name === "RISA_INBOX_STORE") continue;
+    if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name)) continue;
+    if (name === "RISA_INBOX_STORE" || name === "RISA_TEST_HOME") continue;
     out[name] = value;
   }
   out.RISA_CONFIG = env.RISA_TEST_CONFIG || FIXTURE_CONFIG;
@@ -81,5 +116,6 @@ export function hermeticEnv(env, { inboxStore } = {}) {
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
+  if (home) out.RISA_TEST_HOME = home;
   return out;
 }
