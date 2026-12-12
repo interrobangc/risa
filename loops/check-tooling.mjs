@@ -26,8 +26,9 @@
 // changed module's importers (one hop, importer-tests.mjs), a changed script's tests
 // (check-plan.mjs's runsScript), the
 // guard tests listing a changed file's folder (a prompt's Markdown: those alone); other Markdown none; a root config or lint-rule file
-// (CONFIG_FILES, RISA-2396) its readers and the cheapest by ci/test-times.json, CONFIG_CAP in
-// all, naming the count left to the wave's CI run (and marking the check capped,
+// (CONFIG_FILES, RISA-2396) its readers (CONFIG_CAP at most, whatever else the diff picks,
+// RISA-3121), then the cheapest by ci/test-times.json up to CONFIG_CAP in all, naming the
+// readers and the count left to the wave's CI run (and marking the check capped,
 // RISA_CHECK_CAPPED). A change it can't place (a module no test imports, a
 // script no test runs, any other file) or a diff it can't read runs them all, as before.
 // With --diff-files FILE too, the diff is FILE's files, one a line: a slice's own
@@ -100,8 +101,8 @@ const dataTests = (f, tests, modules) => [
  * The root config and lint-rule files (RISA-2396): the check's static step reads them (the
  * type check, the lint), and few tests do, but each reached the whole tooling suite (536
  * files, a slice check past its budget). A change to one runs its readers (configTests) and
- * the cheapest of the rest by ci/test-times.json, CONFIG_CAP in all; the wave's CI run runs
- * the rest. package.json and vitest.config.mjs, which decide how every test runs, are not here.
+ * the cheapest of the rest by ci/test-times.json, CONFIG_CAP in all (the readers kept past it,
+ * RISA-3121); the wave's CI run runs the rest. package.json and vitest.config.mjs, which decide how every test runs, are not here.
  */
 export const CONFIG_FILES = ["tsconfig.json", "eslint.config.mjs", "loops/checks/lint-rules.ts"];
 /** The most tooling test files a config change alone selects (RISA-2396). */
@@ -145,14 +146,15 @@ const configTests = (f, tests, modules) => [
  * move's old path and the files that only follow it (not a test) place nothing, so a
  * move reaches only the moved file's own tests and its importers'. A config file
  * (CONFIG_FILES, RISA-2396): its readers (configTests; its own test, as
- * loops/checks/lint-rules.test.mjs, first) and then the cheapest tests by `seconds`
+ * loops/checks/lint-rules.test.mjs, first), `cap` of them at most, whatever the other
+ * changes picked (RISA-3121), and then the cheapest tests by `seconds`
  * (ci/test-times.json's files; untimed ones last) until `cap` files are picked, the
- * other changes' tests and the guard tests counted in it; `left` names the tests it
- * leaves to the wave's CI run.
+ * other changes' tests, the guard tests and the readers counted in it; `left` names the
+ * tests it leaves to the wave's CI run, `unread` the readers among them.
  * @param {string[]} changed files changed against the base, deleted ones too
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @param {{ usage?: import("./prd-commands.mjs").PrdChange | null, help?: string[], guards?: { test: string, reads: RegExp }[], modules?: { file: string, text: string }[], moves?: import("./importer-tests.mjs").Moves | null, seconds?: Record<string, number>, cap?: number }} [opts]
- * @returns {{ mode: "narrow", tests: string[], left?: string[] } | { mode: "full", unplaced: string[] }}
+ * @returns {{ mode: "narrow", tests: string[], left?: string[], unread?: string[] } | { mode: "full", unplaced: string[] }}
  */
 export function diffTests(
   changed,
@@ -215,7 +217,8 @@ export function diffTests(
   const readers = [...new Set(configs.flatMap((f) => configTests(f, tests, modules)))].filter(
     (t) => !picked.has(t),
   );
-  for (const t of boundTests(configs, readers, room(), seconds).kept) picked.add(t);
+  const { kept, skipped } = boundTests(configs, readers, cap, seconds);
+  for (const t of kept) picked.add(t);
   const cost = (/** @type {string} */ t) => seconds[t] ?? Infinity;
   const rest = [...have]
     .filter((t) => !picked.has(t))
@@ -225,7 +228,20 @@ export function diffTests(
     mode: "narrow",
     tests: [...picked].sort(),
     left: [...have].filter((t) => !picked.has(t)).sort(),
+    unread: skipped,
   };
+}
+
+/**
+ * The line saying what a capped config change's run leaves to the wave's CI run (RISA-2396):
+ * the readers it leaves out by name (RISA-3121), then the count of the rest.
+ * @param {string[]} left every test left out
+ * @param {string[]} [unread] the readers among them
+ * @returns {string}
+ */
+export function cappedLine(left, unread = []) {
+  const named = unread.length ? `${unread.length} file(s) reading it (${unread.join(" ")}) and ` : "";
+  return `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves ${named}${left.length - unread.length} other(s) to the wave's CI run`;
 }
 
 /**
@@ -610,9 +626,7 @@ if (isMain(import.meta.url)) {
       if (picked?.mode === "narrow" && picked.left?.length) {
         // A capped run (RISA-2396): land's tier-none tooling gate won't take its pass for the tests.
         if (process.env.RISA_CHECK_CAPPED) writeFileSync(process.env.RISA_CHECK_CAPPED, "");
-        console.log(
-          `tooling: the slice changes a root config or lint-rule file (${CONFIG_FILES.join(", ")}), which the static step's type check and lint read: past the files reading it, the step fills its cap of ${CONFIG_CAP} test files with the cheapest by ${TABLE_FILE} and leaves the other ${picked.left.length} to the wave's CI run`,
-        );
+        console.log(cappedLine(picked.left, picked.unread));
       }
     }
     if (picked?.mode === "narrow") files.push(...picked.tests);

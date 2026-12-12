@@ -543,6 +543,16 @@ describe("check-run.sh budget and silence limit", () => {
     expect(lastRun()).toMatchObject({ reason: "waited for a lease", exit: 0, breach: "", seconds: 2 });
   });
 
+  // Two takes queued at once beat in turns: each counts once (RISA-3122).
+  it("counts each of two takes beating in turns once", () => {
+    const cmd = ["1 check 5", "2 browser 3", "1 check 10", "2 browser 6"]
+      .map((beat) => `echo "${beat}" > ${inState("lease-wait")}; sleep 0.1`)
+      .join("; ");
+    const r = run("slice", "two takes", cmd, { RISA_CHECK_SILENCE: "100" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/Waited 0m16s for a check, browser lease/);
+  });
+
   it("still stops a step past its budget after a lease wait", () => {
     const clock = fakeClock("clock-lease-hung");
     const cmd = waitedThen(clock, ticking(clock));

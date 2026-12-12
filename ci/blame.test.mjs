@@ -575,6 +575,65 @@ describe("blame says what it waits for (RISA-1365)", () => {
     await run(other);
     expect(other.calls.some((c) => c.startsWith("git push"))).toBe(true);
   });
+
+  /** A world whose repo has a finished narrowed run 7 (the gate's) with this verdict, on REF. */
+  const narrowedRan = (
+    /** @type {any} */ devVerdict,
+    ref = `ci/unit/dev-narrowed-${NARROWED.slice(0, 8)}`,
+  ) => {
+    const w = world({ branchVerdict: verdict({ tests: [test1, test2] }), dev: devVerdict });
+    const gh = w.io.gh;
+    w.io.gh = (/** @type {string[]} */ args) => {
+      const got = gh(args);
+      if (args[1] !== "list" || args.includes("--commit") || args.includes("--branch")) return got;
+      const gate = {
+        databaseId: 7,
+        headSha: NARROWED,
+        headBranch: ref,
+        workflowName: "CI",
+        status: "completed",
+        conclusion: "failure",
+        createdAt: "2026-11-22T09:30:00Z",
+      };
+      return { ok: true, out: JSON.stringify([...JSON.parse(got.out), gate]) };
+    };
+    return w;
+  };
+  const failsUnit = () => onDev({ kind: "file", tests: [test1] });
+
+  it("reads the narrowed run the gate just ran on the trunk's tip instead of pushing another (RISA-3358)", async () => {
+    const w = narrowedRan(failsUnit());
+    expect(await run(w)).toBe(2);
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+    expect(w.lines[1]).toBe(
+      `  dev ${DEV.slice(0, 8)} already has a narrowed file unit verdict (run 7): no run`,
+    );
+    expect(w.lines.some((l) => l.startsWith("  dev's:") && l.includes(UNIT))).toBe(true);
+    expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT2))).toBe(true);
+  });
+
+  it("still runs when the narrowed run was for an older trunk tip, ran other files, or another tier", async () => {
+    for (const w of [
+      narrowedRan(onDev({ kind: "file", tests: [test1], target: "c".repeat(40) })),
+      narrowedRan(onDev({ kind: "green" }, [UNIT])),
+      narrowedRan(failsUnit(), `ci/integration/dev-narrowed-${NARROWED.slice(0, 8)}`),
+    ]) {
+      await run(w);
+      expect(w.calls.some((c) => c.startsWith("git push"))).toBe(true);
+    }
+  });
+
+  it("the gate's own split reads it too, so a rerun onto the same trunk tip pushes nothing", async () => {
+    const w = narrowedRan(failsUnit());
+    const branchVerdict = verdict({ tests: [test1, test2] });
+    const gate = () =>
+      splitAgainstDev({ branch: "slice/t/5", verdict: branchVerdict, run: null, waitMin: 1 }, w.io);
+    for (const round of [await gate(), await gate()]) {
+      expect(round).toMatchObject({ devSha: DEV, code: 2 });
+      expect(/** @type {any} */ (round).split.dev.map((/** @type {any} */ f) => f.file)).toEqual([UNIT]);
+    }
+    expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
+  });
 });
 
 describe("blame names the failures before it compares (RISA-1438)", () => {
