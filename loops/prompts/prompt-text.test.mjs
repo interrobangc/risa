@@ -152,6 +152,38 @@ describe("from a prompt's script", () => {
   });
 });
 
+describe("a faulty shared rule makes prompt.sh exit 1, though bash drops a $(…)'s exit code", () => {
+  /** @type {string} */ let root;
+  beforeAll(() => {
+    root = tempDir("prompt-fault-");
+    makeRepo(root);
+  });
+  afterAll(() => removeTemp(root));
+
+  // Each stands in for a kind's script, run by the real prompt.sh with its exit trap.
+  it.each([
+    ["in a heredoc", "cat <<END\n$(fragment cake)\nEND\nexit 0\n"],
+    [
+      "in a row loop whose later row succeeds",
+      'rows=$(for r in cake temp-files; do fragment $r || true; done)\necho "$rows"\nexit 0\n',
+    ],
+    ["in a fill", 'fill rows "$(fragment cake)"\nexit 0\n'],
+    // The exit path prints rules of its own (the live waits), after the prompt's exit 0.
+    ["on the exit path", 'watch_session=s\nwatches_line() { echo "$(fragment cake)"; }\nexit 0\n'],
+  ])("%s", (_, script) => {
+    writeFileSync(join(root, "loops/prompts/tidy.sh"), script);
+    const r = runGroup("bash", [join(root, "loops/prompt.sh"), "tidy"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
+    });
+    expect({ code: r.status, err: String(r.stderr) }).toEqual({
+      code: 1,
+      err: "prompt: loops/prompts/shared.md:1: no shared rule is called cake\n",
+    });
+  });
+});
+
 describe("the real prompts", () => {
   const dir = import.meta.dirname;
   const read = (/** @type {string} */ path) => readFileSync(join(dir, path), "utf8");
