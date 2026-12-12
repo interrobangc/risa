@@ -38,13 +38,16 @@ import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
-/** dispatch/dispatch-pause.ts's line, spelled out: what the shell scripts start reaches no .ts. */
-const HUB_RESUMED = "resumed (the hub's pause is lifted)";
+/**
+ * The dispatcher's log line for a pause the hub no longer holds (dispatch/dispatch-pause.ts writes
+ * it). Here, not there: what the shell scripts start reaches no .ts.
+ */
+export const HUB_RESUMED = "resumed (the hub's pause is lifted)";
 
 /**
  * The time (ms) of the last resume in the dispatcher log at LOG: `<stamp> resumed` (written on
  * `dispatch --resume`), or the line of a tick that found the hub's pause lifted
- * (dispatch/dispatch-pause.ts HUB_RESUMED), first in its entry or indented under it, at the
+ * (HUB_RESUMED), first in its entry or indented under it, at the
  * entry's stamp; null with none or no log. Reads only.
  * @param {string} log
  */
