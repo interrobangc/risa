@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.9
+
 ### Changes a project may need to act on
 
 - **Failed prompts stop cleanly:** A faulty shared rule no longer hangs the prompt command, a prompt missing a shared rule never reaches stdout, and a shared rule that fails inside a substitution makes the command exit 1. A project does nothing. (RISA-2659)
