@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.7
+
 ### Changes a project may need to act on
 
 - **`rm` and `end` record a dropped session:** `rm` and `end` now record `ended` on a slice whose session the daemon already dropped. A project does nothing. (RISA-3500)
