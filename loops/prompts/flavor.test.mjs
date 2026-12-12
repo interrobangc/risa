@@ -1,4 +1,4 @@
-// The flavor packs (flavor.mjs): the pools, the stable persona, the admiral draw,
+// The flavor packs (flavor.mjs, the line and CLI flavor-line.ts): the pools, the stable persona, the admiral draw,
 // the label and prompt line, the machine config's key, and the CLI.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -10,11 +10,9 @@ import {
   PACKS,
   ROLES,
   drawAdmiral,
-  flavorLine,
   flavorOf,
   label,
   namesOf,
-  packLine,
   personaFor,
   personaOfLabel,
   poolOf,
@@ -22,6 +20,7 @@ import {
   shortLabel,
   shortRank,
 } from "./flavor.mjs";
+import { flavorLine, packLine } from "./flavor-line.ts";
 import { machineProblems } from "../config/machine.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -362,7 +361,7 @@ describe("the CLI", () => {
       writeFileSync(file, machine);
       env = { ...env, RISA_MACHINE_CONFIG: file };
     }
-    return spawnSync("node", [join(HERE, "flavor.mjs"), ...args], { encoding: "utf8", env });
+    return spawnSync("node", [join(HERE, "flavor-line.ts"), ...args], { encoding: "utf8", env });
   };
 
   it("prints a persona, a label and a line for a role and session name", () => {

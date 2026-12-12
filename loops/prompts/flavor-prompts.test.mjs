@@ -1,5 +1,5 @@
 // The flavor line at the end of the prompts the user talks to (prompt.sh's exit
-// path, flavor.mjs's `line`; RISA-914, RISA-1688): backlog (its drawn admiral),
+// path, flavor-line.ts's `line`; RISA-914, RISA-1688): backlog (its drawn admiral),
 // inbox, and a hotfix the user started, each for its session's name; none for
 // orchestrator, plan, recover, an agent-started hotfix, slice and tidy, under the
 // `none` flavor, or on a failed render. On a throwaway sample
@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { flavorLine, personaFor } from "./flavor.mjs";
+import { flavorLine } from "./flavor-line.ts";
+import { personaFor } from "./flavor.mjs";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

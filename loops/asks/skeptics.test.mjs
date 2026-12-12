@@ -11,7 +11,6 @@ import {
   SkepticError,
   TRIGGERS,
   VERDICTS,
-  briefParts,
   checkFable,
   checkRecord,
   codeBriefBase,
@@ -26,6 +25,7 @@ import {
   skepticDir,
   useRecord,
 } from "./skeptics.mjs";
+import { briefParts } from "./skeptic-briefs.ts";
 import { codeGo } from "../landing/land-skeptic.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 

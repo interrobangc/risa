@@ -130,7 +130,7 @@
   "loops/prd-commands.mjs": 1,
   "loops/project-check.mjs": 1,
   "loops/prompts/doc.mjs": 1,
-  "loops/prompts/flavor.mjs": 1,
+  "loops/prompts/flavor-line.ts": 1,
   "loops/prompts/slice-brief.ts": 1,
   "loops/sessions/activity.ts": 1,
   "loops/sessions/bye.ts": 3,
