@@ -646,6 +646,27 @@ describe("the git floor", () => {
     expect(ok.stderr).toBe("");
   });
 
+  it("the door at loops/machine.mjs exits and prints as the module does, on a good config and a broken one", () => {
+    const good = join(tempDir("risa-door-"), "machine.json");
+    writeFileSync(good, JSON.stringify({ repos: [] }));
+    const broken = join(tempDir("risa-door-"), "machine.json");
+    writeFileSync(broken, "{");
+    for (const [config, status] of /** @type {const} */ ([
+      [good, 0],
+      [broken, 2],
+    ])) {
+      const [door, module] = ["machine.mjs", "config/machine.mjs"].map((script) => {
+        const r = spawnSync(process.execPath, [join(HERE, script), "check"], {
+          encoding: "utf8",
+          env: { ...process.env, RISA_MACHINE_CONFIG: config },
+        });
+        return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+      });
+      expect(module.status).toBe(status);
+      expect(door).toEqual(module);
+    }
+  });
+
   it("the test run's global setup throws the one line on an old git and returns on 2.28", () => {
     expect(() => checkGit(stubGit("2.24.3"))).toThrow(new Error(OLD));
     expect(checkGit(stubGit("2.28.0"))).toBeUndefined();
