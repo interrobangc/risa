@@ -34,7 +34,7 @@ describe("the plist", () => {
     });
     expect(text).toMatch(new RegExp(String.raw`<key>Label</key>\s*<string>${escaped(LABEL)}</string>`));
     expect(text).toMatch(
-      /<array>\s*<string>\/opt\/risa\/bin\/risa<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>\s*<\/array>/,
+      /<array>\s*<string>\/opt\/risa\/bin\/risa<\/string>\s*<string>watchdog<\/string>\s*<\/array>/,
     );
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
@@ -66,7 +66,7 @@ describe("the systemd units", () => {
       "Type=oneshot",
       "WorkingDirectory=/home/someone/my repo",
       "Environment=PATH=/n/bin:/t/bin:/usr/bin",
-      'ExecStart="/opt/risa tool/bin/risa" --no-pin watchdog',
+      'ExecStart="/opt/risa tool/bin/risa" watchdog',
       "KillMode=process",
       "StandardOutput=append:/home/someone/my repo/.loops/.watchdog.log",
       "StandardError=append:/home/someone/my repo/.loops/.watchdog.log",
@@ -326,7 +326,7 @@ esac`,
     expect(unitPathOf(text)).toBe(
       `${join(root, "node24")}:${tools}:${tmuxDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
     );
-    expect(text).toContain(`ExecStart="${join(HERE, "..", "bin", "risa")}" --no-pin watchdog`);
+    expect(text).toContain(`ExecStart="${join(HERE, "..", "bin", "risa")}" watchdog`);
     expect(readFileSync(timer(), "utf8")).toContain("OnUnitActiveSec=300s");
     expect(systemctlCalls()).toEqual([
       `--user is-active ${LABEL}.timer`,
@@ -495,6 +495,38 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     expect(otherRelease({ env })).toBeNull();
     writeFileSync(file, risaPlist("/old/risa-v0.5.0"));
     expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/bin/risa", log: null });
+  });
+
+  it("a pin-following job (RISA-1785) runs this release's whatever release its launcher sits in, until that launcher is gone", () => {
+    const launcher = join(root, "v0.5.0", "bin", "risa");
+    mkdirSync(join(root, "v0.5.0", "bin"), { recursive: true });
+    writeFileSync(launcher, "");
+    const gone = join(root, "v0.4.0", "loops");
+    for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
+      const job = (/** @type {string} */ tool) =>
+        kind === "launchd"
+          ? plist({ main: "/m", path: "/p", tool })
+          : units({ main: "/m", path: "/p", tool }).service;
+      expect(jobToolOf(kind, job(join(root, "v0.5.0", "loops")))).toBe(launcher);
+      expect(runsRelease(kind, job(join(root, "v0.5.0", "loops")))).toBe(true);
+      expect(runsRelease(kind, job(gone))).toBe(false);
+      // The old forms of another release are still another release's.
+      expect(runsRelease(kind, (kind === "launchd" ? risaPlist : risaService)(join(root, "v0.5.0")))).toBe(
+        false,
+      );
+    }
+    const dir = join(root, "pin-agents");
+    mkdirSync(dir, { recursive: true });
+    const env = launchdEnv(dir);
+    const file = join(dir, `${LABEL}.plist`);
+    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(root, "v0.5.0", "loops") }));
+    expect(otherRelease({ env })).toBeNull();
+    writeFileSync(file, plist({ main: "/m", path: "/p", tool: gone }));
+    const r = otherRelease({ env });
+    expect(r).toMatchObject({ file, runs: join(root, "v0.4.0", "bin", "risa"), gone: true });
+    expect(otherReleaseLine(/** @type {any} */ (r), "risa")).toContain(
+      `launcher ${join(root, "v0.4.0", "bin", "risa")} is gone`,
+    );
   });
 
   it("jobMainOf reads the job's project dir back from the plist and the service (RISA-1463)", () => {

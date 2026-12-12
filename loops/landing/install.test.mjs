@@ -22,7 +22,8 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { installPlan, tagCommit } from "./install.mjs";
+import { installPlan, reinstallAutostart, tagCommit } from "./install.mjs";
+import { LABEL, plist } from "../dispatch/autostart.ts";
 import { relink } from "./link-check.mjs";
 import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
@@ -634,5 +635,44 @@ describe("a new release cycles a managed tender and coordinator on an older prom
       now: now + 5_000,
     });
     expect(after.map((d) => d.action)).toEqual(["open"]);
+  });
+});
+
+describe("a relink's autostart job (RISA-1785)", () => {
+  it("reports a pin-following job current and reinstalls nothing; reinstalls an old --no-pin job on another release", async () => {
+    const dir = tempDir("install-autostart-");
+    try {
+      const agents = join(dir, "agents");
+      mkdirSync(agents);
+      mkdirSync(join(dir, "v0.5.0", "bin"), { recursive: true });
+      writeFileSync(join(dir, "v0.5.0", "bin", "risa"), "");
+      const env = {
+        VITEST: "true",
+        RISA_HOST_AUTOSTART: "launchd",
+        RISA_LAUNCH_AGENTS_DIR: agents,
+        RISA_LAUNCHCTL: join(dir, "no-launchctl"),
+      };
+      const main = join(dir, "main");
+      const file = join(agents, `${LABEL}.plist`);
+      /** @type {string[][]} */
+      const runs = [];
+      const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+        runs.push(args);
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      // Installed from v0.5.0, relinked to this checkout's release: it follows the pin.
+      const job = plist({ main, path: "/usr/bin", tool: join(dir, "v0.5.0", "loops") });
+      writeFileSync(file, job);
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=current ${main}`);
+      expect(runs).toEqual([]);
+      writeFileSync(
+        file,
+        job.replace("<string>watchdog</string>", "<string>--no-pin</string>\n    <string>watchdog</string>"),
+      );
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=reinstalled ${main}`);
+      expect(runs).toEqual([[join(HERE, "loops", "dispatch", "autostart.ts"), "install", "--main", main]]);
+    } finally {
+      removeTemp(dir);
+    }
   });
 });

@@ -276,6 +276,24 @@ describe("wait", () => {
   });
 });
 
+describe("wait, after a landing that moved the pin (RISA-3551)", () => {
+  it("writes a unit whose runner is the main checkout's pinned release's service-run.sh", async () => {
+    const pinned = join(root, "home", ".risa", "releases", "v9.8.7");
+    mkdirSync(join(pinned, "loops"), { recursive: true });
+    writeFileSync(join(pinned, "loops", "service-run.sh"), "");
+    config.risaVersion = "9.8.7";
+    declare({});
+    const t = recorder();
+    const host = fakeHost();
+    const req = request({ main, sha: head(), env, ...t });
+    const r = await wait({ main, id: /** @type {string} */ (req?.id), env, ...t, host });
+    expect(r.restarted).toEqual(["web"]);
+    expect(readFileSync(host.fileOf(label), "utf8")).toContain(
+      `<string>${join(pinned, "loops", "service-run.sh")}</string>`,
+    );
+  });
+});
+
 describe("wait, on launchd refusing a bootstrap (RISA-3299)", () => {
   /**
    * Three loaded services under a stub launchctl whose bootstrap of worker-a fails with
