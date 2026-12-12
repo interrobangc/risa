@@ -22,7 +22,7 @@
 // unreadable directory, a broken file), they print nothing and exit 0, so they
 // can't change the exit code of the command they decorate.
 import { execFileSync } from "node:child_process";
-import { branchKinds, toolCmd } from "../config.mjs";
+import { branchKinds, toolCmd } from "../config/config.mjs";
 import { gateLine, line as outageLine } from "../store/hub-outage.ts";
 import { isMain } from "../shared/is-main.mjs";
 import {

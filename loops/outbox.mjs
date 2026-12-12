@@ -29,7 +29,7 @@
 // and the mailbox's storeId. Imports no package.
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config/config.mjs";
 import { cacheDir, defaultHub, defaultLog, viaHub } from "./store/live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./config/machine.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";

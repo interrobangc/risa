@@ -32,7 +32,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { ConfigError, configIn, loadConfig } from "../config.mjs";
+import { ConfigError, configIn, loadConfig } from "../config/config.mjs";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 
 /** The variable naming the link (tests point it elsewhere; empty: no link). */

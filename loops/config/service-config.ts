@@ -30,7 +30,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { CONFIG_NAME, sharedNames } from "../config.mjs";
+import { CONFIG_NAME, sharedNames } from "./config.mjs";
 
 export const SERVICES_DIR = ".risa";
 export const SERVICES_NAME = "services.json";

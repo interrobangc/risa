@@ -25,7 +25,7 @@ import type { HubOpts } from "./dispatch-pause.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../config/host.mjs";
 import { markStalled, readReadings, readUsage, staleMsOf } from "../cost/usage.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
 import { endSession, headlessNames, run } from "./run.ts";

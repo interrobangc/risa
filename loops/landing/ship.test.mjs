@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { groupAlive } from "../shared/run-group.mjs";
 import { nextPhases, PHASES, reportText, takeLock } from "./ship.ts";
 import { tempDir } from "../test-support/test-temp.mjs";

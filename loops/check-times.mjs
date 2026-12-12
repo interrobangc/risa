@@ -14,7 +14,7 @@
 // nothing) and the step times (`<step>:<seconds>`, comma-separated, in order).
 // Older lines have nine to seventeen, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
-import { branchKinds } from "./config.mjs";
+import { branchKinds } from "./config/config.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
 /** @typedef {{ start: string, worktree: string, branch: string, mode: string, reason: string, seconds: number,

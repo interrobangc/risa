@@ -18,7 +18,7 @@ backlog_config() {
     listed=$(node "$1/loops/config/machine.mjs" repo --cwd "$PWD") || rc=$?
     case $rc in
       0)
-        found=$(node "$1/loops/config.mjs" where "$(sed -n 1p <<< "$listed")") || rc=$?
+        found=$(node "$1/loops/config/config.mjs" where "$(sed -n 1p <<< "$listed")") || rc=$?
         # 2: both forms (config.mjs printed the line); 1: none.
         ((rc != 1)) || echo "risa: no project config in $(sed -n 1p <<< "$listed")" >&2
         ((rc == 0)) || return 2

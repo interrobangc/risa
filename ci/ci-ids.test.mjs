@@ -10,7 +10,7 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureTierData } from "../loops/test-support/config-fixture.mjs";
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds } from "../loops/config/config.mjs";
 import { parseQuarantine } from "./ci-lists.mjs";
 
 const here = dirname(new URL(import.meta.url).pathname);

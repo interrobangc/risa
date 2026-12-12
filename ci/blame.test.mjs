@@ -27,7 +27,7 @@ import { EXIT, blame, ciStatus, fileFlakes, main, requestRun } from "./ci.mjs";
 import { applyFindings, findingKey, keyMark, pruneQuarantine } from "./filing.mjs";
 import { tierData, tiersFrom } from "./tier-data.mjs";
 import { MAX_MESSAGE, buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
-import { backlogIds, sharedNames } from "../loops/config.mjs";
+import { backlogIds, sharedNames } from "../loops/config/config.mjs";
 
 const SHA = "a".repeat(40);
 const DEV = "d".repeat(40);

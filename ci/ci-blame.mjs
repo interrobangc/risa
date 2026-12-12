@@ -20,7 +20,7 @@ import {
   verdictFailures,
 } from "./blame.mjs";
 import { keepsVerdict } from "../loops/check-plan.mjs";
-import { backlogIds, branchKinds } from "../loops/config.mjs";
+import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";

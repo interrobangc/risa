@@ -56,7 +56,7 @@
     {
       "name": "config",
       "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks, the host layer and services.",
-      "modules": ["loops/backlog-config.sh", "loops/config.mjs", "loops/machine.mjs", "loops/service-run.sh"]
+      "modules": ["loops/backlog-config.sh", "loops/machine.mjs", "loops/service-run.sh"]
     },
     {
       "name": "cost",

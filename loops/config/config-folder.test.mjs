@@ -7,12 +7,12 @@ import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
-import { projectProblems } from "./project-check.mjs";
-import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { readRules } from "./skeptics.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { projectProblems } from "../project-check.mjs";
+import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { readRules } from "../skeptics.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const tmp = realpathSync(tempDir("config-folder-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 

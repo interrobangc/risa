@@ -37,7 +37,7 @@
 // backlog Remote Control name), or just opened and not up yet. With the repo's
 // work switch off (machine.mjs, the dispatcher's facts.work) a pending request
 // is refused, saying so, and nothing opens.
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import {
   copyFileSync,
   linkSync,
@@ -341,7 +341,7 @@ export function fileRequest(
  */
 async function configPlanReader(): Promise<PlanReader> {
   try {
-    const { loadConfig } = await import("../config.mjs");
+    const { loadConfig } = await import("../config/config.mjs");
     const { planText } = await import("../../backlog/plan-home.mjs");
     const { config } = loadConfig();
     const main = process.env.RISA_MAIN || process.cwd();

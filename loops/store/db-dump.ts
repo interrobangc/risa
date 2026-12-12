@@ -41,7 +41,7 @@ import {
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { machineName } from "../fleet/home.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MACHINE_DIR, configFor, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";

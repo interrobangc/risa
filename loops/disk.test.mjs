@@ -97,7 +97,7 @@ beforeAll(() => {
   copyLoops(main, {
     roots: [
       "loops/prompts/slice-fields.mjs",
-      "loops/config.mjs",
+      "loops/config/config.mjs",
       "loops/shared/is-main.mjs",
       "loops/sessions/slice-redo.ts",
     ],

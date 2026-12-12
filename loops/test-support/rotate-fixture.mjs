@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { namesOf } from "../prompts/flavor.mjs";
 import { fixtureTierData, stubHookConfig } from "./config-fixture.mjs";
 import { displayName } from "../sessions/session-names.mjs";

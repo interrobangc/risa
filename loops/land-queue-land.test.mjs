@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config/config.mjs";
 import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./fleet/peers.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";

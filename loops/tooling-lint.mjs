@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TierDataError } from "../ci/tier-data.mjs";
 import { CheckPlanRulesError, planToolingLint } from "./check-plan.mjs";
-import { branchKinds, loadConfigOrExit } from "./config.mjs";
+import { branchKinds, loadConfigOrExit } from "./config/config.mjs";
 
 const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
 const lines = (r) => (r.status === 0 ? r.stdout.split("\n").filter(Boolean) : []);

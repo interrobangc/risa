@@ -38,7 +38,7 @@
 //   node usage.mjs stop-failure   (stdin) on a rate_limit, mark this session stalled
 //   node usage.mjs [--json]       usage: the merged reading
 //   node usage.mjs status         the line status prints
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";

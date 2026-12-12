@@ -42,7 +42,7 @@ import {
   tidyAsks,
   withAskLock,
 } from "./asks.mjs";
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "./config/config.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ASKS = new URL("./asks.mjs", import.meta.url).href;

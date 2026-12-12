@@ -28,7 +28,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { parseEtime } from "../sessions/sessions.mjs";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";
 
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();

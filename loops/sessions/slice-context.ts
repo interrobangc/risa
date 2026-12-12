@@ -22,7 +22,7 @@ import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { claudeInput } from "../config/host.mjs";
 import { isHeadless } from "./headless.mjs";
 import { readRecord } from "./sessions.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 
 // hookDecision's loop limits (context.mjs LOOP_SOFT, LOOP_HARD), for the reminder's words.
 const SOFT = 175_000;

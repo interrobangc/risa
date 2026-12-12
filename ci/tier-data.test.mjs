@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { CONFIG_NAME, configPath, loadConfig } from "../loops/config.mjs";
+import { CONFIG_NAME, configPath, loadConfig } from "../loops/config/config.mjs";
 import * as timeGate from "../loops/time-gate.mjs";
 import * as tierDataModule from "./tier-data.mjs";
 import { TierDataError, measureForMode, tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";

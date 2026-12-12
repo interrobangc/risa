@@ -15,7 +15,7 @@
 // Withdrawing a
 // notice deletes its file. Nothing blocks on a notice: the claim and the leases
 // do the blocking.
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "./config/config.mjs";
 import {
   linkSync,
   mkdirSync,

@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { mainCheckout, stepUpHandoff } from "./slice-failures.ts";
 import { redoBriefPath, redoModel } from "./slice-redo.ts";
 import { modelOf } from "./slice-session.ts";

@@ -37,11 +37,11 @@ import {
   neverHot,
   toolCommands,
 } from "./config.mjs";
-import { hotCollision } from "./dispatch/dispatch-pick.mjs";
-import { projectProblems } from "./project-check.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { hotCollision } from "../dispatch/dispatch-pick.mjs";
+import { projectProblems } from "../project-check.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(HERE, "..");
 /** The fixture project: today's names, every path it names its own. */
 const FIXTURE_PROJECT = join(HERE, "fixture-project", CONFIG_NAME);
@@ -64,7 +64,10 @@ const changed = (change) => {
 };
 const env = (extra = {}) => ({ ...process.env, RISA_CONFIG: FILE, ...extra });
 const cli = (args, extra) =>
-  spawnSync(process.execPath, [join(HERE, "config.mjs"), ...args], { encoding: "utf8", env: env(extra) });
+  spawnSync(process.execPath, [join(HERE, "config/config.mjs"), ...args], {
+    encoding: "utf8",
+    env: env(extra),
+  });
 const bash = (script, extra) =>
   spawnSync("bash", ["-c", `source "${join(HERE, "shared/lib.sh")}" && ${script}`], {
     cwd: ROOT,
@@ -107,7 +110,7 @@ describe("the loader", () => {
         [
           "--input-type=module",
           "-e",
-          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.mjs"))});
            loadConfig(${path ? `{ path: ${JSON.stringify(path)} }` : ""});`,
         ],
         { encoding: "utf8", env: env({ RISA_CONFIG: config }) },
@@ -142,7 +145,7 @@ describe("the loader", () => {
         [
           "--input-type=module",
           "-e",
-          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config.mjs"))});
+          `const { loadConfig } = await import(${JSON.stringify(join(HERE, "config/config.mjs"))});
            for (let i = 0; i < ${times}; i++) loadConfig({ path: ${JSON.stringify(path)} });`,
         ],
         { cwd: worktree, encoding: "utf8", env: env({ RISA_CONFIG: join(worktree, CONFIG_NAME) }) },
@@ -465,7 +468,7 @@ describe("the folder form (.risa/config.json)", () => {
     return dir;
   };
   const where = (args, cwd) =>
-    spawnSync(process.execPath, [join(HERE, "config.mjs"), "where", ...args], {
+    spawnSync(process.execPath, [join(HERE, "config/config.mjs"), "where", ...args], {
       cwd,
       encoding: "utf8",
       env: env(),

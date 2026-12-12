@@ -19,7 +19,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import {
   STALE_LOCK_MS,
   backfillNamed,

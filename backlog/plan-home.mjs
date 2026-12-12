@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { storeFor } from "./inbox-store.mjs";
 
 /** A topic's plan files, in the order writePlans names them. */

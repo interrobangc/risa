@@ -92,7 +92,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
 import { accountKey } from "../config/host.mjs";
-import { branchKinds, toolCommands } from "../config.mjs";
+import { branchKinds, toolCommands } from "../config/config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
 import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
@@ -249,7 +249,7 @@ const lastLine = (out: string) =>
 
 /** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
 function plansFolder(dir: string) {
-  const got = spawnSync("node", [join(HERE, "..", "config.mjs"), "get", "paths.plans"], {
+  const got = spawnSync("node", [join(HERE, "..", "config", "config.mjs"), "get", "paths.plans"], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

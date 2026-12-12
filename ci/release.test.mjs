@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds } from "../loops/config/config.mjs";
 import { applyFindings } from "./filing.mjs";
 import { MAX_ZONE_FILINGS, ciFailureTopic, zoneFindings, zoneOverflowItem } from "./release.mjs";
 

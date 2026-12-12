@@ -81,7 +81,7 @@ import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";

@@ -46,7 +46,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, loadConfig } from "../config.mjs";
+import { branchKinds, loadConfig } from "../config/config.mjs";
 import { dumpsDir, dumpsOf, isHubHost, realRun, stampOf } from "./db-dump.ts";
 import type { Run, RunResult } from "./db-dump.ts";
 import type { Machine } from "../config/machine.mjs";

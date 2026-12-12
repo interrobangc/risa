@@ -45,7 +45,7 @@
 // Env: RISA_LAND_IDLE_MIN (10): the window.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { rotationGate } from "../dispatch/dispatch-context.ts";
 import type { RotationGates } from "../dispatch/dispatch-context.ts";
 import { openQuestions } from "../dispatch/dispatch-pick.mjs";

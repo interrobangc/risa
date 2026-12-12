@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SECTION } from "../../backlog/registry.mjs";
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import { costPerItem, formatItems, itemTopics, landedByDay, topicKinds, weighted } from "./cost-items.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

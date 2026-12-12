@@ -474,7 +474,7 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
         const { loadConfig } = await import(configMod);
         const { planHome } = await import(homeMod);
         console.log(planHome(loadConfig().config, topic));
-      ' "$topic" "$loops_lib_dir/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
+      ' "$topic" "$loops_lib_dir/config/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
     ) || home=""
     [[ $home != store ]] || plan_detached=1
   fi

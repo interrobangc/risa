@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "../config.mjs";
+import { ConfigError, loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { orchestratorModel } from "./lander-model.ts";
 import { MachineConfigError, landerModelOf, loadMachineConfig } from "../config/machine.mjs";

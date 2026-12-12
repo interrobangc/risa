@@ -11,7 +11,7 @@
 // from the config when a caller passes none), never read at import.
 import { dirname } from "node:path";
 
-import { backlogIds, branchKinds } from "../loops/config.mjs";
+import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { kindOf } from "./ci-io.mjs";
 import { findingKey, keyMark } from "./filing.mjs";
 import { isQuarantined } from "./ci-lists.mjs";

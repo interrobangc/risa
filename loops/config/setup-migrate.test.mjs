@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 

@@ -36,7 +36,7 @@ import { join } from "node:path";
 import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
-import { liveHot, toolCmd } from "./config.mjs";
+import { liveHot, toolCmd } from "./config/config.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
 

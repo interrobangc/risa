@@ -24,7 +24,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME } from "../config.mjs";
+import { CONFIG_NAME } from "../config/config.mjs";
 
 /** The config the throwaway repos use: the fixture project's, never the checkout's. */
 export const FIXTURE_CONFIG = fileURLToPath(new URL(`../fixture-project/${CONFIG_NAME}`, import.meta.url));

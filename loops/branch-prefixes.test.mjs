@@ -93,7 +93,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("the sample repo has the scripts, not their tests", () => {
     expect(existsSync(join(main, "loops/shared/lib.sh"))).toBe(true);
-    expect(existsSync(join(main, "loops/config.test.mjs"))).toBe(false);
+    expect(existsSync(join(main, "loops/config/config.test.mjs"))).toBe(false);
   });
 
   it("pr takes the PRD and hotfix kinds and refuses a draft by their prefixes", () => {

@@ -14,13 +14,13 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkPlanFor } from "./check-plan.mjs";
+import { checkPlanFor } from "../check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES, loadConfig } from "./config.mjs";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { tierData } from "../ci/tier-data.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
+import { tierData } from "../../ci/tier-data.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SAMPLE_TOOLS = join(HERE, "sample-project", "tools");
 const tmp = realpathSync(tempDir("config-rules-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -89,7 +89,7 @@ describe("the folder form's rule files by name", () => {
     const { main, file } = repo("all");
     const before = readFileSync(file, "utf8");
     expect(loadConfig({ path: file }).config.paths).toMatchObject(DEFAULTS);
-    const dump = run(main, process.execPath, ["loops/config.mjs", "dump"]);
+    const dump = run(main, process.execPath, ["loops/config/config.mjs", "dump"]);
     expect(dump.status, dump.stderr).toBe(0);
     for (const [key, rel] of Object.entries(DEFAULTS))
       expect(dump.stdout).toContain(`\npaths.${key}=${rel}\n`);
@@ -119,7 +119,7 @@ describe("the folder form's rule files by name", () => {
     const { main, file } = repo("old", { folder: false });
     const { paths } = loadConfig({ path: file }).config;
     for (const key of KEYS) expect(paths).not.toHaveProperty(key);
-    const dump = run(main, process.execPath, ["loops/config.mjs", "dump"]);
+    const dump = run(main, process.execPath, ["loops/config/config.mjs", "dump"]);
     expect(dump.status, dump.stderr).toBe(0);
     for (const key of KEYS) expect(dump.stdout).not.toContain(`paths.${key}=`);
   });

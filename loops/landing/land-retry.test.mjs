@@ -196,7 +196,7 @@ const FINISH_LOOPS = {
     "landing/run-log.mjs",
     "config/host.mjs",
     "config/machine.mjs",
-    "config.mjs",
+    "config/config.mjs",
   ].map((f) => `loops/${f}`),
   extra: [
     "commands/rm.sh",

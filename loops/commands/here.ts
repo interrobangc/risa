@@ -23,7 +23,7 @@ import {
   getValue,
   loadConfig,
   ownConfigElsewhere,
-} from "../config.mjs";
+} from "../config/config.mjs";
 import { nvmNode, onPath } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.mjs";

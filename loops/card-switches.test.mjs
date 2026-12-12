@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as reg from "../backlog/registry.mjs";
-import { CONFIG_NAME, configProblems } from "./config.mjs";
+import { CONFIG_NAME, configProblems } from "./config/config.mjs";
 
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixture-project", CONFIG_NAME);
 const changed = (change) => {

@@ -30,7 +30,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { parseLog } from "../check-times.mjs";
 import { redoModel } from "./slice-redo.ts";
 

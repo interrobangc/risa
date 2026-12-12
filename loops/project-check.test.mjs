@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config/config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
 import { readRules } from "./skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";

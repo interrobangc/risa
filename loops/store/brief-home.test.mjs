@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH, StoreError, storeFor } from "../../backlog/inbox-store.mjs";
 import { MAX_AGE_MS, briefKey, dropBrief, getBrief, putBrief } from "./brief-home.ts";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

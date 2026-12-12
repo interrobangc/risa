@@ -40,7 +40,7 @@
 // A branch gives the topic when none is passed (slice/<t>/<n>, prd/<t>, …).
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** A rotate event's outcomes; the ones that leave the session as it was are not a rotation (RISA-1168). */

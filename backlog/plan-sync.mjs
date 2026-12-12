@@ -43,7 +43,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { checkoutRoot, ConfigError, loadConfig } from "../loops/config.mjs";
+import { checkoutRoot, ConfigError, loadConfig } from "../loops/config/config.mjs";
 import { exclude, pull, save, status } from "./plan-copy.mjs";
 import { PLAN_KINDS, planHome } from "./plan-home.mjs";
 

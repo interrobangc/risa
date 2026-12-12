@@ -34,7 +34,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import { configFor } from "../config/machine.mjs";
 import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.ts";
 import { lastLanding } from "./landed.mjs";

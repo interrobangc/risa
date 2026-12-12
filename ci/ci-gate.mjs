@@ -2,7 +2,7 @@
 // gate: the verdict that still vouches for the tip, a run requested when there is
 // none, blame when it's needed, then the decision (the pure rules are gate.mjs).
 // The trunk is the config's branches.trunk, read once per command.
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import { writeFileSync } from "node:fs";
 
 import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";

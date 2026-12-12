@@ -29,7 +29,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { checkoutRoot, configIn, isVersion, loadConfig } from "../config.mjs";
+import { checkoutRoot, configIn, isVersion, loadConfig } from "../config/config.mjs";
 import { peersOf } from "../fleet/peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hookEnv, runInstallSteps, STEP_TIMEOUT_MS, type StepSpawn, stepSpawn } from "./install-hooks.ts";

@@ -122,7 +122,7 @@ beforeAll(() => {
     // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
     roots: [
       "loops/prompts/slice-fields.mjs",
-      "loops/config.mjs",
+      "loops/config/config.mjs",
       "loops/config/host.mjs",
       "ci/tier-data.mjs",
     ],

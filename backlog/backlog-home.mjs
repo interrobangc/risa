@@ -15,7 +15,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { inboxStore, planningStore, storeNameOf } from "../loops/config.mjs";
+import { inboxStore, planningStore, storeNameOf } from "../loops/config/config.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { hubEnv } from "../loops/store/live-backend.mjs";
 import { HUB_VAR } from "../loops/config/machine.mjs";

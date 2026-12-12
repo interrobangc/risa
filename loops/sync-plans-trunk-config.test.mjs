@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { aside } from "../backlog/plan-sync.mjs";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config/config.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {

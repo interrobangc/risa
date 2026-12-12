@@ -54,7 +54,7 @@ import {
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, loadConfig } from "../config.mjs";
+import { configIn, loadConfig } from "../config/config.mjs";
 import { dumpsDir, isHubHost, nightlyDue, nightlyState, startNightly, writeState } from "../store/db-dump.ts";
 import { connect as connectHub, redact, schemaOf } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";

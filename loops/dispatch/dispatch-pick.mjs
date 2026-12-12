@@ -112,7 +112,7 @@
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
 import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
-import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config.mjs";
+import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.mjs";
 import { WORK_VAR } from "../config/machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";

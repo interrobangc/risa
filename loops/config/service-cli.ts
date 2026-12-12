@@ -53,7 +53,7 @@
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "../config.mjs";
+import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, sharedNames } from "./config.mjs";
 import { serviceHost } from "./host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "./machine.mjs";

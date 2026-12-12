@@ -25,7 +25,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, loadConfig, toolCommands } from "../config.mjs";
+import { ConfigError, loadConfig, toolCommands } from "../config/config.mjs";
 
 /** The core's generic role docs. */
 export const GENERIC_DIR = fileURLToPath(new URL("../docs", import.meta.url));

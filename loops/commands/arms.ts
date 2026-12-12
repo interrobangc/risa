@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import type { Command, Start } from "./commands.ts";
 import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { configPath, getValue, loadConfig } from "../config.mjs";
+import { configPath, getValue, loadConfig } from "../config/config.mjs";
 import { docBudgetArgs } from "../config/hooks.mjs";
 import { onPath } from "../config/host.mjs";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../card-section.mjs";
@@ -334,7 +334,13 @@ function backlogEnv(h: Here, env: Env): Env | null {
   const listed = nodeChild("config/machine.mjs", ["repo", "--cwd", h.main], h.main, env, "ignore");
   if (listed.status === 1) return out;
   if (listed.status !== 0) return null;
-  const where = nodeChild("config.mjs", ["where", listed.out.split("\n")[0] ?? ""], h.main, env, "ignore");
+  const where = nodeChild(
+    "config/config.mjs",
+    ["where", listed.out.split("\n")[0] ?? ""],
+    h.main,
+    env,
+    "ignore",
+  );
   if (where.status !== 0) return null;
   out.RISA_CONFIG = where.out;
   delete out.RISA_CONFIG_FOUND;

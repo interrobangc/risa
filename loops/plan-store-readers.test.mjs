@@ -8,7 +8,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileS
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writePlans } from "../backlog/plan-home.mjs";
-import { CONFIG_NAME, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { run } from "./landing/cross-gate.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 

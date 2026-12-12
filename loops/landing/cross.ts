@@ -35,7 +35,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import {
   MACHINE_NAME,
   MachineConfigError,

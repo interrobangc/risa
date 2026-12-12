@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import {
   FIXTURE_CONFIG,
   fixtureTierData,
@@ -141,7 +141,7 @@ echo "$?" > "$STUB_STATE/code"
     roots: [
       "commands/cli.ts",
       "prompts/slice-fields.mjs",
-      "config.mjs",
+      "config/config.mjs",
       "landing/run-log.mjs",
       "shared/is-main.mjs",
       "sessions/sessions.mjs",

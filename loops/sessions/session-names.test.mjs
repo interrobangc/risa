@@ -17,7 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.mjs";
 import { label, personaFor, poolOf, shortLabel } from "../prompts/flavor.mjs";
 import { hasRemoteControl, remoteNamesOf } from "../dispatch/keep-alive.mjs";
@@ -77,7 +77,7 @@ beforeAll(() => {
       "sessions/captain.mjs",
       "config/host.mjs",
       "config/machine.mjs",
-      "config.mjs",
+      "config/config.mjs",
     ].map((f) => `loops/${f}`),
     extra: ["shared/lib.sh", "sessions/session.sh"],
   });

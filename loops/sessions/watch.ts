@@ -142,7 +142,7 @@ import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
-import { branchKinds, toolCmd } from "../config.mjs";
+import { branchKinds, toolCmd } from "../config/config.mjs";
 
 export const MARKS = ["nudged", "replied", "restarted", "left", "asked"];
 export const STATES = ["ok", "slow", "quiet", "no-progress", "stopped", "unknown", "handoff-missing"];

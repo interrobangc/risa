@@ -36,7 +36,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ConfigError, configIn, loadConfig } from "../config.mjs";
+import { ConfigError, configIn, loadConfig } from "../config/config.mjs";
 import { landingUnder } from "../dispatch/drain-core.mjs";
 import { canOpenTabs } from "../config/host.mjs";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";

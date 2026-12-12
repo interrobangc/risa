@@ -26,7 +26,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config/config.mjs";
 import { initFiles } from "./config/setup.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
@@ -117,10 +117,10 @@ function makeLedger() {
 /** The config check and the project-data check, on the repo's own config. */
 function checkConfig() {
   const at = { RISA_CONFIG: join(repo, CONFIG_DIR) };
-  expect(ok("node", [join(LOOPS, "config.mjs"), "where", repo], repo).trim()).toBe(
+  expect(ok("node", [join(LOOPS, "config/config.mjs"), "where", repo], repo).trim()).toBe(
     join(repo, CONFIG_DIR, CONFIG_FILE),
   );
-  ok("node", [join(LOOPS, "config.mjs"), "check"], repo, at);
+  ok("node", [join(LOOPS, "config/config.mjs"), "check"], repo, at);
   expect(ok("node", [join(LOOPS, "project-check.mjs")], repo, at)).toContain("project-check: ok");
 }
 

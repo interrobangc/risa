@@ -9,7 +9,7 @@
 import * as fmt from "./format.mjs";
 import * as edits from "./inbox-edit.mjs";
 import { LookAlikeStop } from "./inbox-edit.mjs";
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 
 /**
  * @typedef {{ id: string, status: string, prd: string, title: string, notes?: string, archived?: boolean }} PoolItem

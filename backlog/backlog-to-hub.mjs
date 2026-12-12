@@ -31,7 +31,7 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { planningStore, storeNameOf } from "../loops/config.mjs";
+import { planningStore, storeNameOf } from "../loops/config/config.mjs";
 import { digestsNow } from "../loops/fleet/fleet-budget.mjs";
 import { MACHINE_SUFFIX } from "../loops/fleet/fleet-machine.mjs";
 import { versionBelow } from "../loops/store/hub-db.mjs";

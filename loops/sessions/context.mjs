@@ -105,7 +105,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { age, tenderLive } from "../asks.mjs";
 import {
   REPORT_MIN,
@@ -1366,7 +1366,7 @@ export function storeTopic(topic, env = process.env) {
         code,
         // The topic first: a module path there would run config.mjs's own command (isMain).
         topic,
-        join(here, "..", "config.mjs"),
+        join(here, "..", "config", "config.mjs"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },

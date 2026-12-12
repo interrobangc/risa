@@ -100,7 +100,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
-import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "./fleet/home.mjs";
 import { connect as connectHub } from "./store/hub-db.mjs";

@@ -22,7 +22,7 @@
 // Both always exit 0, as a signal never fails its caller. The run log is RISA_RUN_LOG,
 // else the main checkout's .loops/.run-log.jsonl.
 import { join } from "node:path";
-import { checkoutRoot } from "../config.mjs";
+import { checkoutRoot } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "../config/machine.mjs";
 import { readRunLog } from "../report.mjs";

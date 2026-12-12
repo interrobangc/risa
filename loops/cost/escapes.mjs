@@ -33,7 +33,7 @@
 //     then the totals, a by-kind line, then how many common files were set aside (naming up to five).
 import { execFileSync } from "node:child_process";
 
-import { backlogIds, loadConfig } from "../config.mjs";
+import { backlogIds, loadConfig } from "../config/config.mjs";
 
 const DAY = 86_400_000;
 /** An ISO time or a YYYY-MM-DD day → its UTC day. @param {string} t */

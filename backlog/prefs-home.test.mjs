@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { BRANCH, StoreError, storeFor } from "./inbox-store.mjs";
 import { prefsHome, prefsPath, prefsText, writePrefs } from "./prefs-home.mjs";

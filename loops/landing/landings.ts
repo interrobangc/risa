@@ -28,7 +28,7 @@ import {
   writeLanding,
 } from "../../backlog/landing-home.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
-import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config.mjs";
+import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config/config.mjs";
 import { MachineConfigError, configFor, mainOf } from "../config/machine.mjs";
 
 const USAGE =
