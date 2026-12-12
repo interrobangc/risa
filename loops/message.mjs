@@ -139,6 +139,14 @@
 // A message for a mailbox of this machine (a console message, one kept for an ended slice)
 // goes by deliverLocal: a file, or in a checkout whose mailboxes are on the hub (messages.mjs
 // movedBox) a signed row through the outbox, as any send.
+//
+// In such a checkout (direct-messaging-3) `messages --wait` watches the marker's folder, where
+// the pickup writes its note of who has mail (messages.mjs readNote), makes no mailbox folder,
+// and asks the hub for a mailbox only when there may be something new (mailCursor): at its
+// start, when the note names mail there it hasn't dealt with, or when a report
+// is no longer the tender's. It never lists the project's while another session is its reader.
+// With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
+// `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
@@ -152,7 +160,7 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
+import { defaultHub, defaultLog, hubEnv, unserved, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
@@ -176,6 +184,7 @@ import {
   leftToTender,
   ownMailbox,
   readConsoleKey,
+  readNote,
   reportWindowEnd,
   sessionMailbox,
   speakerOf,
@@ -941,7 +950,8 @@ const BOXES = ["project", "own"];
  * console's id, through the outbox. A notice from
  * Risa (`from.session` RISA_SENDER) is refused. The original is marked done only after the
  * send returns (queued in the outbox counts: it is sent when the hub answers); a refused
- * send throws and leaves it undone. Once the reply is in the outbox the original is done,
+ * send throws and leaves it undone. A mailbox on the hub that goes down after the send leaves
+ * it undone too, and the error says the reply went. Once the reply is in the outbox the original is done,
  * and a drain failing after that throws, saying so; the same reply again drains the queued
  * one rather than sending a second (RISA-2455). BOX (`project` or `own`) names the folder
  * findForReply reads (RISA-2457). SESSION is the replier's, as send's.
@@ -953,10 +963,17 @@ export function reply({ main, id, text, box = null, session = null, env = proces
   const { dir, message: m } = findForReply(main, id, env, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
+  let marked = false;
   const done = () => {
+    if (marked) return;
     if (!listMessages(dir, { done: true }).find((x) => x.id === m.id)?.doneAt)
       markDone(dir, m.id, hubOpts.now);
+    marked = true;
   };
+  const notMarked = (/** @type {string} */ went) =>
+    new MessageError(
+      `${went}, but the hub is down and ${id} isn't marked done: don't reply again, run \`${toolCmd.prd} messages --done ${id}\` once it is back`,
+    );
   // Once the reply is in the outbox it is durable: the original is done then, and a drain
   // that fails past that point is said, naming the queued reply a retry sends (RISA-2455).
   let queuedReply = false;
@@ -979,11 +996,17 @@ export function reply({ main, id, text, box = null, session = null, env = proces
     } else line = sendReply(main, id, m, text, session, linked, { ...hubOpts, outbox, env, queued });
   } catch (e) {
     if (!queuedReply) throw e;
+    if (!marked && unserved(e)) throw notMarked(`the reply to ${id} is queued in this machine's outbox`);
     throw new MessageError(
       `the reply to ${id} is queued in this machine's outbox and ${id} is done, but the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}; the reply is sent at the next drain, or by this same reply again`,
     );
   }
-  done();
+  try {
+    done();
+  } catch (e) {
+    if (!unserved(e)) throw e;
+    throw notMarked(line);
+  }
   return `${line}; ${id} done`;
 }
 
@@ -1030,7 +1053,8 @@ function sendReply(main, id, m, text, session, linked, { env, ...hubOpts }) {
 /**
  * @typedef {{ id: string, to: string, session: string | null, inReplyTo: string | null,
  *   text: string, sentAt: string, state: "queued" | "delivered" | "read" | "dropped",
- *   dropReason: string | null, note: string | null }} SentRow
+ *   dropReason: string | null, note: string | null, shownAt: string | null }} SentRow
+ *   `shownAt`: when a session was first shown it (a mailbox on the hub only), else null
  */
 
 /**
@@ -1074,8 +1098,8 @@ export function sentList({
     now: now ?? Date.now(),
     kind: "messages",
   });
-  /** @type {(record: any, state: SentRow["state"], dropReason?: string | null) => SentRow} */
-  const row = (record, state, dropReason = null, note = null) => ({
+  /** @type {(record: any, state: SentRow["state"], dropReason?: string | null, note?: string | null, shownAt?: string | null) => SentRow} */
+  const row = (record, state, dropReason = null, note = null, shownAt = null) => ({
     id: record.id,
     to: record.to,
     session: record.session ?? null,
@@ -1085,6 +1109,7 @@ export function sentList({
     state,
     dropReason,
     note,
+    shownAt,
   });
   const held = r.down
     ? []
@@ -1094,6 +1119,7 @@ export function sentList({
           h.state,
           h.dropReason ?? null,
           h.state === "queued" ? unpickedNote(h.record.to, facts, main) : null,
+          h.shownAt ?? null,
         ),
       );
   const onHub = new Set(held.map((h) => h.id));
@@ -1108,7 +1134,7 @@ export function sentList({
 export function formatSent(rows, hubDown, now = Date.now()) {
   const lines = rows.map(
     (s) =>
-      `${s.id}  to ${s.to}${s.session ? `/${s.session}` : ""}  ${s.state}${s.dropReason ? ` (${s.dropReason})` : ""}${s.note ? ` (${s.note})` : ""}  ${age(s.sentAt, now)} ago${s.inReplyTo ? `  (reply to ${s.inReplyTo})` : ""}  ${s.text}`,
+      `${s.id}  to ${s.to}${s.session ? `/${s.session}` : ""}  ${s.state}${s.dropReason ? ` (${s.dropReason})` : ""}${s.note ? ` (${s.note})` : ""}${s.shownAt ? `, shown ${age(s.shownAt, now)} ago` : ""}  ${age(s.sentAt, now)} ago${s.inReplyTo ? `  (reply to ${s.inReplyTo})` : ""}  ${s.text}`,
   );
   if (!lines.length) lines.push("no sent messages");
   if (hubDown) lines.push("the hub is down: only this machine's outbox is listed (queued)");
@@ -1634,6 +1660,57 @@ export function waitedSessionLive(main, env, who, deps = {}) {
 }
 
 /**
+ * What a wait has dealt with in the mailbox DIR, so that in a moved checkout (messages.mjs
+ * movedBox) it asks the hub only when there may be mail to take. `due()` is what the note says
+ * now, to record once the mailbox is listed and nothing in it is left to take (`dealt`), or
+ * null: nothing new, neither a number past the last nor one never shown that it didn't name
+ * then (mail moved in from a file keeps its old, lower number). It is read before the list:
+ * what the note has is on the hub already, and mail filed after it is in the next. A mailbox of
+ * files, and one with no note to go by, is due always. `again()` forgets it: the next pass lists.
+ * @param {string} dir
+ */
+function mailCursor(dir) {
+  /** @typedef {{ last: number, unshown: number[] }} Noted */
+  /** @type {Noted | null} */
+  let seen = null;
+  return {
+    /** @returns {Noted | null} */
+    due() {
+      const at = movedBox(dir);
+      const note = at && readNote(dir);
+      if (!at || !note) return { last: Infinity, unshown: [] };
+      const { last, unshown } = note.boxes[at.box] ?? { last: 0, unshown: [] };
+      const had = seen;
+      if (had && last <= had.last && unshown.every((n) => had.unshown.includes(n))) return null;
+      return { last, unshown };
+    },
+    dealt(/** @type {Noted} */ noted) {
+      seen = Number.isFinite(noted.last) ? noted : null;
+    },
+    again() {
+      seen = null;
+    },
+  };
+}
+
+/**
+ * Stamps WAITING by STAMP and returns those to print. UNSURE (ids) holds those of a stamp the
+ * hub went down in, which may have been made though its answer was lost: one that SEEN then
+ * finds stamped is printed all the same, since no wait would print it later. So after such an
+ * outage two waits of one session may both print it, rather than neither.
+ * @param {any[]} waiting @param {Set<string>} unsure @param {(m: any) => boolean} seen
+ * @param {(fresh: any[]) => any[]} stamp
+ */
+function stampToPrint(waiting, unsure, seen, stamp) {
+  const lost = waiting.filter(seen);
+  const fresh = waiting.filter((m) => !seen(m));
+  for (const m of fresh) unsure.add(m.id);
+  const stamped = fresh.length ? stamp(fresh) : [];
+  unsure.clear();
+  return [...lost, ...stamped];
+}
+
+/**
  * Blocks until DIR holds an undone message not yet shown to WHO (isShownTo; WHO null: an
  * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
@@ -1644,6 +1721,11 @@ export function waitedSessionLive(main, env, who, deps = {}) {
  * backlog session's own folder (backlogMailbox), is read first on each pass and watched
  * too: its undelivered messages are printed whatever READS says, and stamped
  * delivered and done.
+ *
+ * In a moved checkout (messages.mjs movedBox) it watches the marker's folder in place of the
+ * mailboxes', making none, and lists a mailbox only when due (mailCursor), or once a report it
+ * left to the tender no longer is; never DIR while READS says false. With the hub down it goes
+ * on, saying so on stderr once until the hub answers.
  * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
@@ -1690,16 +1772,22 @@ export async function waitForMessages(
     ownWatcher = null;
   };
   try {
-    mkdirSync(dir, { recursive: true });
+    /** The folder to watch for the mailbox D: its own, or where a moved checkout's note is. */
+    const folderOf = (/** @type {string} */ d) => {
+      const root = movedBox(d)?.root;
+      if (!root) mkdirSync(d, { recursive: true });
+      return root ?? d;
+    };
+    const folder = folderOf(dir);
+    const ownFolder = own && folderOf(own);
     // A change during a read wakes the wait after it: the event comes on a later turn.
-    watcher = watch(dir, () => wake?.());
+    watcher = watch(folder, () => wake?.());
     watcher.on("error", () => {
       unwatch();
       wake?.();
     });
-    if (own) {
-      mkdirSync(own, { recursive: true });
-      ownWatcher = watch(own, () => wake?.());
+    if (ownFolder && ownFolder !== folder) {
+      ownWatcher = watch(ownFolder, () => wake?.());
       ownWatcher.on("error", () => {
         unwatch();
         wake?.();
@@ -1709,6 +1797,72 @@ export async function waitForMessages(
     unwatch();
   }
   let passAt = Date.now() + PICKUP_SEC * 1000;
+  const mail = mailCursor(dir);
+  const ownMail = own ? mailCursor(own) : null;
+  /** Ids a stamp on the hub may have taken without saying so, per mailbox (stampToPrint). */
+  const unsure = new Set();
+  const ownUnsure = new Set();
+  /** The reports left to the tender at the last list. @type {any[]} */
+  let held = [];
+  /** @type {string | null} */
+  let keyed = null;
+  let saidDown = false;
+  /** Takes what is here: "taken" once it printed any, "again" to look again at once, else null. */
+  const take = () => {
+    const ownDue = ownMail?.due() ?? null;
+    if (own && ownMail && ownDue !== null) {
+      if (takeOwn(own, Date.now(), ownUnsure)) return "taken";
+      ownMail.dealt(ownDue);
+      saidDown = false;
+    }
+    const me = who ?? live?.who?.() ?? null;
+    // Another key sees other mail: what was dealt with without it is looked at again.
+    if ((me?.started ?? null) !== keyed) mail.again();
+    keyed = me?.started ?? null;
+    if (movedBox(dir) && reads && !reads()) {
+      mail.again();
+      held = [];
+      return null;
+    }
+    const now = Date.now();
+    // Listed for a report the tender's no longer, too: its window ended, or its reader is gone.
+    const due = mail.due();
+    if (due === null && !heldReports(held, main, env, now).shown.length) return null;
+    const listed = heldReports(
+      listMessages(dir, { now }).filter(
+        (m) => (!isShownTo(m, me) || unsure.has(m.id)) && !sentBySelf(m, self),
+      ),
+      main,
+      env,
+      now,
+    );
+    saidDown = false;
+    const waiting = listed.shown;
+    held = listed.held;
+    if (waiting.length) {
+      // Left behind for another reader: not dealt with.
+      if (reads && !reads()) {
+        mail.again();
+        return null;
+      }
+      // Stamped first: a message another reader took meanwhile is not printed twice.
+      // The records as listed: one another reader stamped since is left (RISA-2424).
+      const stamped = stampToPrint(
+        waiting,
+        unsure,
+        (m) => isShownTo(m, me),
+        (fresh) => markShown(dir, fresh, me),
+      );
+      if (stamped.length) {
+        console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
+        return "taken";
+      }
+      mail.again();
+      return "again";
+    }
+    if (due !== null) mail.dealt(due);
+    return null;
+  };
   try {
     for (;;) {
       if (pass && Date.now() >= passAt) {
@@ -1717,30 +1871,26 @@ export async function waitForMessages(
       }
       if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
-      if (own && takeOwn(own)) return "taken";
-      const me = who ?? live?.who?.() ?? null;
-      const now = Date.now();
-      const { shown: waiting, held } = heldReports(
-        listMessages(dir, { now }).filter((m) => !isShownTo(m, me) && !sentBySelf(m, self)),
-        main,
-        env,
-        now,
-      );
-      if (waiting.length && (!reads || reads())) {
-        // Stamped first: a message another reader took meanwhile is not printed twice.
-        // The records as listed: one another reader stamped since is left (RISA-2424).
-        const stamped = markShown(dir, waiting, me);
-        if (stamped.length) {
-          console.log(formatMessages(stamped, Date.now(), readConsoleKey()));
-          return "taken";
-        }
-        continue;
+      let took = null;
+      try {
+        took = take();
+      } catch (e) {
+        if (!unserved(e)) throw e;
+        mail.again();
+        held = [];
+        if (!saidDown)
+          console.error(
+            `messages: the hub is down, and this project's mail can't be read until it is back: this wait goes on (${/** @type {Error} */ (e).message})`,
+          );
+        saidDown = true;
       }
+      if (took === "taken") return "taken";
+      if (took === "again") continue;
       let poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
       // A held report: wake at the earliest window's end (a few ms past, so it is over).
       if (held.length) {
         const end = Math.min(...held.map((m) => reportWindowEnd(m, min)));
-        poll = Math.min(poll, Math.max(0, end - now) + 5);
+        poll = Math.min(poll, Math.max(0, end - Date.now()) + 5);
       }
       if (pass) poll = Math.min(poll, Math.max(0, passAt - Date.now()));
       await new Promise((resolve) => {
@@ -1775,23 +1925,31 @@ export function orphanTest(ppid = () => process.ppid) {
 /**
  * Prints the backlog session's own folder's undelivered messages and stamps each delivered
  * and done (another reader may have taken one: only those this call stamped are printed);
- * returns whether it printed any. @param {string} own @param {number} [now]
+ * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries.
+ * @param {string} own @param {number} [now] @param {Set<string>} [unsure]
  */
-export function takeOwn(own, now = Date.now()) {
-  const waiting = listMessages(own, { now }).filter((m) => !m.deliveredAt);
+export function takeOwn(own, now = Date.now(), unsure = new Set()) {
+  const waiting = listMessages(own, { now }).filter((m) => !m.deliveredAt || unsure.has(m.id));
   if (!waiting.length) return false;
-  const stamped = markDelivered(
-    own,
-    waiting.map((m) => m.id),
-    now,
+  const stamped = stampToPrint(
+    waiting,
+    unsure,
+    (m) => !!m.deliveredAt,
+    (fresh) =>
+      markDelivered(
+        own,
+        fresh.map((m) => m.id),
+        now,
+      ),
   );
   if (!stamped.length) return false;
   console.log(formatMessages(stamped, now, readConsoleKey()));
   for (const m of stamped) {
     try {
       markDone(own, m.id, now);
-    } catch {
-      /* another reader finished it */
+    } catch (e) {
+      // Else another reader finished it.
+      if (unserved(e)) console.error(`messages: ${m.id} isn't marked done: the hub went down`);
     }
   }
   return true;
@@ -1828,7 +1986,8 @@ async function messages(argv, main) {
     const reads = own
       ? () => !coordinatorLiveIn(sessions)
       : (readerTest(main, process.env) ?? namelessTest(name));
-    if (own && takeOwn(own)) return;
+    // On the hub the wait's own first pass reads it, riding out a hub that is down.
+    if (own && !movedBox(own) && takeOwn(own)) return;
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
     // Keyed on the name: a caller with no record, or none with `started`, too (RISA-2788).
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
@@ -2001,6 +2160,11 @@ if (isMain(import.meta.url)) {
       e instanceof ConfigError
     )
       fail(/** @type {Error} */ (e).message.replace(/\n/g, "; "));
+    // A mailbox on the hub (messages.mjs movedBox): the one thing here that throws it.
+    if (unserved(e))
+      fail(
+        `the hub is down: mail can't be read while it is (${/** @type {Error} */ (e).message.replace(/\n/g, "; ")})`,
+      );
     throw e;
   }
 }

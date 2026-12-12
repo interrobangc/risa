@@ -60,7 +60,8 @@ import {
   waitMessage,
   declare,
 } from "./job-watch-rules.mjs";
-import { backlogMailbox, createMessage, listMessages, mailboxDir, sessionMailbox } from "../messages.mjs";
+import { deliverLocal } from "../message.mjs";
+import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../messages.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -313,11 +314,13 @@ const roleBox = (main: string, session: string) =>
  * Whether a `backlog` wake from a backlog-owned wait is already in either of the pair's
  * folders (the backlog session's own and the project mailbox), done ones too (RISA-2210):
  * a try that wrote into one, then crashed before the stamp, finds it whichever folder the
- * backlog session's liveness picks now. Every other tell has one folder: false.
+ * backlog session's liveness picks now. Every other tell has one folder: false. So does a
+ * moved checkout (movedBox): the row's id is the wait's own, so a second try writes nothing.
  */
 const toldElsewhere = (main: string, session: string, owner: unknown, storeId: string, now: number) =>
   session === "backlog" &&
   owner === "backlog" &&
+  !movedBox(mailboxDir(main)) &&
   [backlogMailbox(main), roleBox(main, session)].some((box) =>
     listMessages(box, { now, done: true }).some((m: any) => m.storeId === storeId),
   );
@@ -379,21 +382,25 @@ export function tell(
   const storeId = `wait:${id}:${tellKey}`;
   const message = toldElsewhere(main, session, record.owner, storeId, now())
     ? null
-    : createMessage(tellBox(main, session, record.owner), {
-        from: {
-          project: project ?? projectOf(main, env),
-          machine: machine ?? machineName(env),
-          session: "wait",
+    : deliverLocal(
+        tellBox(main, session, record.owner),
+        {
+          from: {
+            project: project ?? projectOf(main, env),
+            machine: machine ?? machineName(env),
+            session: "wait",
+          },
+          to: session,
+          text,
+          storeId,
+          via: "wait",
+          now: now(),
         },
-        to: session,
-        text,
-        storeId,
-        via: "wait",
-        now: now(),
-      });
+        { env },
+      );
   const after = readRecord(dir, id) ?? record;
   writeRecord(dir, { ...after, watch: { ...after.watch, tellKey, toldAt: new Date(now()).toISOString() } });
-  return message;
+  return message && { to: session, ...message };
 }
 
 // ---- CLI ---------------------------------------------------------------------
