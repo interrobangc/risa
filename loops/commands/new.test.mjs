@@ -4,7 +4,8 @@
 // before. prd.sh's <command> --help prints that command's usage and its commands/new.sh
 // wrappers refuse an unknown flag, making nothing (RISA-1086). A new slice of a topic
 // flagged replan in the registry is refused, taking no slot; an unflagged topic, no
-// registry, or a resumed slice branch starts as before (RISA-998). A slice whose plan
+// registry, or a resumed slice branch starts as before (RISA-998); a replan check that
+// crashes refuses too, making nothing (RISA-3565). A slice whose plan
 // names another project (`Repo: side`) is made in that side, from a Risa (tool.self)
 // home only: the side's topic worktree and marker, then its slice worktree; an
 // unlisted side, one with work off, a home that isn't Risa's own, or the side's PRD
@@ -325,6 +326,24 @@ Intro.
       expect(heads()).toBe(before.heads);
       expect(loopsDirs()).toEqual(before.dirs);
       expect(leases()).toEqual(before.leases);
+    });
+
+    it("refuses a new slice when the replan check crashes, making nothing (RISA-3565)", () => {
+      putRegistry("—");
+      const rotateTs = join(main, "loops/sessions/rotate.ts");
+      const saved = readFileSync(rotateTs, "utf8");
+      writeFileSync(rotateTs, 'throw new Error("rotate broke");\n');
+      try {
+        const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
+        const r = newSlice("r", 1);
+        expect(r.status, r.out).toBe(1);
+        expect(r.out).toContain("refused: can't tell whether r is flagged replan");
+        expect(heads()).toBe(before.heads);
+        expect(loopsDirs()).toEqual(before.dirs);
+        expect(leases()).toEqual(before.leases);
+      } finally {
+        writeFileSync(rotateTs, saved);
+      }
     });
 
     it("resumes an existing slice branch of a flagged topic, as before", () => {
