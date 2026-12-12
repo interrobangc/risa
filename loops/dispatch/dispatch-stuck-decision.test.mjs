@@ -7,6 +7,7 @@ import {
   STUCK_PLAN_OPTIONS,
   STUCK_SESSION,
   busyUnder,
+  liveBackground,
   onlyWaits,
   stuckAnswer,
   stuckClock,
@@ -58,6 +59,37 @@ describe("the stuck decision", () => {
     expect(asks({ heartbeats: [waiting("pnpm prd ask --wait a7")] })).toHaveLength(1);
     expect(asks({ heartbeats: [waiting("pnpm test")] })).toEqual([]);
     expect(onlyWaits("pnpm prd watch x --json")).toBe(false);
+  });
+
+  it("reads a wait in every spelling, and a background command by its live process (RISA-2643)", () => {
+    for (const w of [
+      "risa watch x --wait",
+      "risa messages --wait",
+      "risa ask --wait a3",
+      "node /r/loops/commands/cli.ts watch x --wait",
+    ])
+      expect(onlyWaits(w)).toBe(true);
+    expect(onlyWaits("risa watch x --json")).toBe(false);
+    expect(onlyWaits("risa slice x 3")).toBe(false);
+    const loop = `for n in 1 2 3; do risa slice x "$n"; done`;
+    const beats = [own({ background: { t1: { command: loop, at: ago(40), taskId: "b1" } } })];
+    // Claude Code's shell re-quotes it under a wrapper shell under the session.
+    const table = new Map([
+      [
+        200,
+        {
+          ppid: 100,
+          args: `/bin/zsh -c source /s/snap.sh && eval 'for n in 1 2 3; do risa slice x \\"$n\\"; done' < /dev/null`,
+        },
+      ],
+      [201, { ppid: 200, args: "node /r/bin/risa slice x 2" }],
+    ]);
+    expect(liveBackground(beats, 100, table)).toBe(true);
+    // Its process gone: no; another pid's beat: no.
+    expect(
+      liveBackground(beats, 100, new Map([[201, { ppid: 100, args: "node /r/bin/risa slice x 2" }]])),
+    ).toBe(false);
+    expect(liveBackground([{ ...beats[0], pid: 99 }], 100, table)).toBe(false);
   });
 
   it("asks about one whose slice agent is hung: an old unfinished call is no recent heartbeat", () => {
