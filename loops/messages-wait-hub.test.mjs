@@ -4,7 +4,6 @@
 // made to fail by the mock below; the test acts on a wait's Nth pass, from its `live` check.
 // The race of two waits, and the commands, are children. Projects, machines and sessions are
 // fictional.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +16,7 @@ import { HUB_STATE, cacheDir } from "./store/live-backend.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const wire = vi.hoisted(() => ({
   /** The mailbox operations called, `<op> <box>`. @type {string[]} */ calls: [],
@@ -235,7 +234,7 @@ function cliEnv(/** @type {string} */ name) {
   const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   const config = join(main, "risa.json");
   const repo = join(main, "store.git");
-  spawnSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
   writeFileSync(config, JSON.stringify({ ...fixture, name: project, inbox: { repo } }));
   writeFileSync(join(main, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
   return {
@@ -254,7 +253,7 @@ function cliEnv(/** @type {string} */ name) {
   };
 }
 const run = (/** @type {any} */ env, /** @type {string[]} */ ...args) =>
-  spawnSync(process.execPath, [CLI, ...args, "--main", main], { env, encoding: "utf8", timeout: 60_000 });
+  runGroup(process.execPath, [CLI, ...args, "--main", main], { env, encoding: "utf8", limit: 60 });
 
 describe("the commands in a moved checkout", () => {
   it("two waits of one session, woken together, print a message once between them", async () => {
