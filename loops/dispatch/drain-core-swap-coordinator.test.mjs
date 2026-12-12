@@ -1,6 +1,6 @@
 // The account swap on a dispatcher-kept coordinator or tender (RISA-2574): drain-core.mjs
 // swapActions ends one left on the old account past the grace without holding the tick, its
-// end is no keep-alive quick death, and a keep-alive open refuses on a pause or an account
+// end is no keep-alive quick death, and a keep-alive open refuses on an account
 // state that changed after the tick read its facts. Pure calls only; every name is made up.
 import { describe, expect, it } from "vitest";
 import { SWAP_GRACE_MIN, swapActions } from "./drain-core.mjs";
@@ -65,13 +65,10 @@ describe("the account swap on a kept coordinator", () => {
 });
 
 describe("keepOpenStale", () => {
-  const tick = { paused: false, accountAt: iso(NOW - 60 * MIN) };
-  it("refuses an open when the pause or the account state changed after the tick's read", () => {
+  const tick = { accountAt: iso(NOW - 60 * MIN) };
+  it("refuses an open when the account state changed after the tick's read", () => {
     expect(keepOpenStale(tick, { ...tick })).toBeNull();
-    expect(keepOpenStale(tick, { ...tick, paused: true })).not.toBeNull();
     expect(keepOpenStale(tick, { ...tick, accountAt: iso(NOW) })).not.toBeNull();
-    expect(
-      keepOpenStale({ paused: false, accountAt: null }, { paused: false, accountAt: iso(NOW) }),
-    ).not.toBeNull();
+    expect(keepOpenStale({ accountAt: null }, { accountAt: iso(NOW) })).not.toBeNull();
   });
 });

@@ -25,7 +25,7 @@
     "config -> cost": 1,
     "config -> dispatch": 2,
     "config -> fleet": 2,
-    "config -> landing": 1,
+    "config -> landing": 2,
     "config -> prompts": 1,
     "config -> sessions": 1,
     "cost -> asks": 2,

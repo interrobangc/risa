@@ -869,7 +869,7 @@ describe("status --short (RISA-1322)", () => {
     ).toBe("sessions live: 0\nDISPATCHER: running (pid 7), code current\n");
   });
 
-  it("prints the watchdog line with autostart install when the job runs another release's (RISA-1436)", () => {
+  it("prints the watchdog line with autostart install when the job's launcher is gone (RISA-1436, RISA-1785)", () => {
     const dir = join(root, "short-watchdog");
     mkdirSync(dir, { recursive: true });
     const env = {
@@ -887,9 +887,7 @@ describe("status --short (RISA-1322)", () => {
     expect(SHORT_PARTS.watchdog(env)).toBe(""); // this release's
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
     const line = SHORT_PARTS.watchdog(env);
-    expect(line).toMatch(
-      /^watchdog: .*another release's watchdog \(\/old\/risa\/bin\/risa\).* autostart install\n$/,
-    );
+    expect(line).toMatch(/^watchdog: .*launcher \/old\/risa\/bin\/risa is gone.* autostart install\n$/);
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });
 

@@ -36,7 +36,9 @@
 // recorded, rotating within the grace, opened by hand (a claude process under a
 // backlog Remote Control name), or just opened and not up yet. With the repo's
 // work switch off (machine.mjs, the dispatcher's facts.work) a pending request
-// is refused, saying so, and nothing opens.
+// is refused, saying so, and nothing opens. A pause doesn't hold one: a request
+// is a session asked for by name, not topic work (RISA-2547); the usage limit
+// and another machine's home still do (the tick's own gates).
 import { toolCmd } from "../config/config.mjs";
 import {
   copyFileSync,
@@ -488,7 +490,6 @@ export function requestDecision({
   sessions = [],
   processes = null,
   starting = [],
-  paused = false,
   max = DEFAULT_MAX_BACKLOG_SESSIONS,
   now,
   claude = CLAUDE,
@@ -498,7 +499,6 @@ export function requestDecision({
   sessions?: RequestSession[];
   processes?: string[] | null;
   starting?: string[];
-  paused?: boolean;
   max?: number;
   now: number;
   claude?: string;
@@ -511,7 +511,6 @@ export function requestDecision({
   if (!pending.length) return { action: "none", why: "no pending request" };
   const workOff = workOffWhy(work);
   if (workOff) return { action: "refuse", request: pending[0], why: workOff };
-  if (paused) return { action: "none", why: "the dispatcher is paused" };
   if (processes === null) return { action: "none", why: "the process list can't be read" };
   const request = pending[0];
   // A request opened moments ago holds its name until its session is up.

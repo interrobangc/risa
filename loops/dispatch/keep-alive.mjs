@@ -163,7 +163,7 @@ export function clearKeepStops(/** @type {KeepState | undefined} */ keep) {
 /**
  * One decision per kept kind.
  * @param {{ kinds?: string[], sessions?: KeepSession[], processes?: string[] | null, keep?: KeepState,
- *   paused?: boolean, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string>,
+ *   held?: string | null, off?: boolean, now: number, work?: { on: boolean, why: string } | null, claude?: string, unready?: Record<string, string>,
  *   project?: string | null }} facts PROJECT: the config's `name`, so another project's qualified session isn't this one's
  * @returns {KeepDecision[]}
  */
@@ -172,7 +172,7 @@ export function keepAliveDecision({
   sessions = [],
   processes = null,
   keep = {},
-  paused = false,
+  held = null,
   off = false,
   now,
   claude = CLAUDE,
@@ -190,7 +190,7 @@ export function keepAliveDecision({
     });
     if (off) return none("RISA_KEEP_SESSIONS is off");
     if (workOff) return none(workOff);
-    if (paused) return none("the dispatcher is paused");
+    if (held) return none(held);
     const e = keep[kind] ?? {};
     if (e.stopped) return none("stopped until the dispatcher next starts");
 
@@ -251,21 +251,17 @@ export function keepAliveDecision({
 }
 
 /**
- * @typedef {{ paused: boolean, accountAt: string | number | null | undefined }} KeepOpenFacts
- *   paused: the dispatcher state's pause; accountAt: the account state file's `at` (account.mjs)
+ * @typedef {{ accountAt: string | number | null | undefined }} KeepOpenFacts
+ *   accountAt: the account state file's `at` (account.mjs)
  */
 
 /**
- * Why a keep-alive open the tick decided must not run, or null: the pause or the account state
- * changed after the tick read its facts (TICK), as read again just before the open (NOW). A
- * session opened then could open paused, or on the account a swap just left (RISA-2574). Pure.
+ * Why a keep-alive open the tick decided must not run, or null: the account state changed after
+ * the tick read its facts (TICK), as read again just before the open (NOW). A session opened then
+ * could open on the account a swap just left (RISA-2574). A pause doesn't stop it (RISA-2867). Pure.
  * @param {KeepOpenFacts} tick @param {KeepOpenFacts} now
  */
 export function keepOpenStale(tick, now) {
-  if (Boolean(now.paused) !== Boolean(tick.paused))
-    return now.paused
-      ? "the dispatcher was paused after this tick read its facts"
-      : "the pause changed after this tick read its facts";
   if (String(now.accountAt ?? "") !== String(tick.accountAt ?? ""))
     return "the account state changed after this tick read its facts (a swap): a later tick opens it on the current account";
   return null;

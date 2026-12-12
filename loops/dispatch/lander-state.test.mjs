@@ -310,15 +310,11 @@ describe("risa lander state", () => {
     expect(r.lines).toContain(FROM_USER[0].replace("Keep the rye", "Keep the spelt"));
   });
 
-  it("says the wave is not being stepped with the dispatcher stopped, paused, dead or stuck", async () => {
+  it("says the wave is not being stepped with the dispatcher stopped, dead or stuck; not paused", async () => {
     const dead = /** @type {number} */ (runGroup("true", []).pid);
     const now = T0 + 60_000;
     const cases = [
       { o: { dispatch: { lastTickAt: now, stopped: { pid: process.pid, why: "by hand" } } }, why: /stopped/ },
-      {
-        o: { dispatch: { lastTickAt: now, paused: { why: "the baker's break" } } },
-        why: /the baker's break/,
-      },
       { o: { lockPid: dead }, why: /dead pid/ },
       { o: { lockPid: null }, why: /no dispatcher/ },
       { o: { dispatch: { lastTickAt: now - 3_600_000 } }, why: /not ticking/ },
@@ -331,6 +327,12 @@ describe("risa lander state", () => {
       expect(r.lines[0]).toMatch(/not being stepped/);
       expect(r.lines[0]).toMatch(c.why);
     }
+    // A paused dispatcher still steps the wave (RISA-2305).
+    const f = fixture({ dispatch: { lastTickAt: now, paused: { why: "the baker's break" } } });
+    writeWave(fullWave(), f.hub);
+    const r = await f.state(["crust"]);
+    expect(r.code).toBe(0);
+    expect(r.lines.some((/** @type {string} */ l) => /not being stepped/.test(l))).toBe(false);
   });
 
   it("under another machine's name: names it first, prints the record's slices, runs no git or job", async () => {
