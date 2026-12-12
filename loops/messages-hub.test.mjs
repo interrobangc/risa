@@ -19,6 +19,8 @@ import {
   markDone,
   markShown,
   mayHold,
+  NOTE,
+  readNote,
   sessionMailbox,
   writeNote,
 } from "./messages.mjs";
@@ -162,6 +164,20 @@ describe("the note", () => {
     mkdirSync(files, { recursive: true });
     writeNote(files, {}, T0);
     expect(mayHold(files, T0 + 1)).toBe(true);
+  });
+
+  it("that can't be used is no hint, said once until it reads well again (RISA-3516)", () => {
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    for (const text of ["{ half", JSON.stringify({ v: 2, boxes: {} })]) {
+      writeFileSync(join(box, NOTE), text);
+      expect(readNote(box)).toBeNull();
+      expect(readNote(box)).toBeNull();
+      expect(said).toHaveBeenCalledTimes(1);
+      writeNote(box, {}, T0);
+      expect(readNote(box)).not.toBeNull();
+      said.mockClear();
+    }
+    vi.restoreAllMocks();
   });
 
   it("gives the dispatcher its undelivered ids, with no hub call", () => {
