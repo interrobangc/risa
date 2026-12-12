@@ -4,18 +4,20 @@
 //
 //   endNoticeStoreId(version)   pure: the message's store id, one per version
 //                               (`ship-end-v<x>`): a resumed or rerun ship posts once (the
-//                               mailbox dedups a store id against its done messages too)
+//                               mailbox dedups a store id against its done messages too; in
+//                               a moved checkout a repeat says it told and adds no row)
 //   endNoticeText(version)      pure: `ship-v<x-y-z>: v<x> tagged`, the words the coordinator
 //                               read from v0.20.1's ship task
 //   shipEndNotice(version, o)   with a v<version> tag and a coordinator live
 //                               (coordinator-live.mjs coordinatorLiveIn), one message to the
-//                               project's own mailbox (messages.mjs createMessage, as
+//                               project's own mailbox (message.mjs deliverLocal, as
 //                               tag-proposal.ts posts); none live: nothing posted, a line said;
 //                               a failed post said aloud (stderr), never thrown: the ship has
 //                               shipped. Git, liveness, the writer and the output injected.
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
-import { createMessage, ownMailbox } from "../messages.mjs";
+import { deliverLocal } from "../message.mjs";
+import { ownMailbox } from "../messages.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
 import { shipRequestName } from "./tag-proposal.ts";
@@ -73,11 +75,11 @@ export function shipEndNotice(
       post ??
       ((m: EndNotice) => {
         const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-        return createMessage(ownMailbox(main, env), {
-          from: { project, machine, session: "ship" },
-          to: project,
-          ...m,
-        });
+        return deliverLocal(
+          ownMailbox(main, env),
+          { from: { project, machine, session: "ship" }, to: project, ...m },
+          { env },
+        );
       });
     const m = write({ storeId: endNoticeStoreId(version), text: endNoticeText(version) });
     if (!m) {
