@@ -143,7 +143,7 @@
 // In such a checkout (direct-messaging-3) `messages --wait` watches the marker's folder, where
 // the pickup writes its note of who has mail (messages.mjs readNote), makes no mailbox folder,
 // and asks the hub for a mailbox only when there may be something new (mailCursor): at its
-// start, when the note's last number there is past the one it has dealt with, or when a report
+// start, when the note names mail there it hasn't dealt with, or when a report
 // is no longer the tender's. It never lists the project's while another session is its reader.
 // With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
 // `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
@@ -1661,29 +1661,34 @@ export function waitedSessionLive(main, env, who, deps = {}) {
 
 /**
  * What a wait has dealt with in the mailbox DIR, so that in a moved checkout (messages.mjs
- * movedBox) it asks the hub only when there may be mail to take. `due()` is the number to
- * record once the mailbox is listed and nothing in it is left to take (`dealt`), or null:
- * nothing new. It is read before the list: a number the note has is on the hub already, and
- * one filed after the note is in the next. A mailbox of files, and one with no note to go by,
- * is due always. `again()` forgets it: the next pass lists.
+ * movedBox) it asks the hub only when there may be mail to take. `due()` is what the note says
+ * now, to record once the mailbox is listed and nothing in it is left to take (`dealt`), or
+ * null: nothing new, neither a number past the last nor one never shown that it didn't name
+ * then (mail moved in from a file keeps its old, lower number). It is read before the list:
+ * what the note has is on the hub already, and mail filed after it is in the next. A mailbox of
+ * files, and one with no note to go by, is due always. `again()` forgets it: the next pass lists.
  * @param {string} dir
  */
 function mailCursor(dir) {
-  /** @type {number | null} */
-  let last = null;
+  /** @typedef {{ last: number, unshown: number[] }} Noted */
+  /** @type {Noted | null} */
+  let seen = null;
   return {
+    /** @returns {Noted | null} */
     due() {
       const at = movedBox(dir);
       const note = at && readNote(dir);
-      if (!at || !note) return Infinity;
-      const noted = note.boxes[at.box]?.last ?? 0;
-      return last === null || noted > last ? noted : null;
+      if (!at || !note) return { last: Infinity, unshown: [] };
+      const { last, unshown } = note.boxes[at.box] ?? { last: 0, unshown: [] };
+      const had = seen;
+      if (had && last <= had.last && unshown.every((n) => had.unshown.includes(n))) return null;
+      return { last, unshown };
     },
-    dealt(/** @type {number} */ noted) {
-      last = Number.isFinite(noted) ? noted : null;
+    dealt(/** @type {Noted} */ noted) {
+      seen = Number.isFinite(noted.last) ? noted : null;
     },
     again() {
-      last = null;
+      seen = null;
     },
   };
 }
