@@ -204,3 +204,13 @@ When `{{prd}} prompt slice {{topic}} <n> --continue` says it waits for a slice s
 {{fragment start-resumed}}
 Start by reconciling _Status_ with git (above), then summarise it and the backlog items for "{{topic}}", and carry on: respawn the in-flight slices, merge what's handed off, then start the next ready wave.
 {{/fragment}}
+
+## A peer
+
+{{fragment peer}}
+**{{peer_name}}** ({{#peer-home}}home: {{peer_home}}{{/peer-home}}{{#peer-no-home}}no home yet{{/peer-no-home}}{{#peer-here}}home: this machine{{/peer-here}}{{#peer-checkout}}, main checkout `{{peer_main}}`{{/peer-checkout}}{{^peer-checkout}}, no checkout here{{/peer-checkout}})
+{{/fragment}}
+
+{{fragment peer-fall}}
+for {{peer_name}}, `{{peer_backlog}} inbox add <type> <text>` in `{{peer_main}}`
+{{/fragment}}
