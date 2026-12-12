@@ -24,6 +24,7 @@
 // session requests are deleted a day after they settle, so the retry reads only the mark.
 //
 //   mark: { project, version, from, machine, request, at, refusedAt? }
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { compareVersions } from "./link-check.mjs";
 import { newestRelease, safeReleases } from "./releases.ts";
 import type { Release } from "./releases.ts";
@@ -125,24 +126,7 @@ export const newestSafe = (project: string, releases: Release[]) =>
  * The brief of the session that moves the pin from PIN to NEWEST.
  */
 export function pinBumpBrief(newest: string, pin: string) {
-  const [to, from] = [bare(newest), bare(pin)];
-  return [
-    `# Move the Risa pin to ${to}`,
-    "",
-    `Risa v${to} is out, and this project pins \`risaVersion\` ${from}. Your dispatcher filed`,
-    "this session to move the pin:",
-    "",
-    `1. \`risa install ${to}\`.`,
-    `2. Read the v${to} section (and those between v${from} and it) of the install's`,
-    `   changelog, \`~/.risa/releases/v${to}/CHANGELOG.md\`: a breaking change (\`!\`,`,
-    "   `BREAKING CHANGE:`) names what this project must change with it.",
-    `3. With no change the project must make by hand, run \`risa upgrade ${to}\`: it installs,`,
-    "   moves the pin (`risaVersion`), runs the project's `hooks.postUpgrade`, commits, lands and",
-    "   tells the peers. Then go to step 6.",
-    `4. Otherwise set \`risaVersion\` to \`${to}\` in the project config, with the change step 2 named,`,
-    "   and run the project's checks.",
-    "5. Commit and land as the project's rules say.",
-    `6. Report what you did (\`risa report\`), or what stopped you; then end.`,
-    "",
-  ].join("\n");
+  const values = new Map(Object.entries({ to: bare(newest), from: bare(pin) }));
+  const text = fragmentText("pin-bump", codeRead("landing"), { values, on: new Set() });
+  return `${text}\n`;
 }
