@@ -99,6 +99,7 @@ function accountHome() {
   try {
     return userInfo().homedir || null;
   } catch {
+    // fallback: an account the password database doesn't name has no home to protect
     return null;
   }
 }

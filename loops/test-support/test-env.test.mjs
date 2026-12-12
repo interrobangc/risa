@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
@@ -11,7 +10,7 @@ import { outboxDir, put } from "../asks/outbox.mjs";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
 import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 import { gitInit } from "./git-init.mjs";
-import { tempDir } from "./test-temp.mjs";
+import { runGroup, tempDir } from "./test-temp.mjs";
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -132,11 +131,11 @@ describe("hermeticEnv", () => {
       for (const dir of [other, fixture]) gitInit(["-q", "-b", "main", dir]);
       const env = hermeticEnv({ ...process.env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other });
       const git = (/** @type {string[]} */ ...args) =>
-        spawnSync("git", args, { cwd: fixture, env, encoding: "utf8" });
+        runGroup("git", args, { cwd: fixture, env, encoding: "utf8" });
       expect(git("config", "garden.bed", "cedar").status).toBe(0);
       expect(git("commit", "-q", "--allow-empty", "-m", "fixture").status).toBe(0);
       const inOther = (/** @type {string[]} */ ...args) =>
-        spawnSync("git", ["-C", other, ...args], { env: hermeticEnv(process.env), encoding: "utf8" });
+        runGroup("git", ["-C", other, ...args], { env: hermeticEnv(process.env), encoding: "utf8" });
       expect(inOther("config", "--get", "garden.bed").status).not.toBe(0);
       expect(inOther("rev-parse", "--verify", "-q", "HEAD").status).not.toBe(0);
     } finally {
