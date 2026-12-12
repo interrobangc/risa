@@ -101,9 +101,6 @@ const PLANNER = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
 console.log(env.STUB_PLANNER ?? "fable");
 `);
 
-/** The tool folder a case runs (its tool, else the repo's own). */
-const toolOf = (/** @type {Case} */ c, /** @type {Project} */ f) => (c.tool ? c.tool(f) : f.repo);
-
 /** The stubs over TOOL's loops/, with home.mjs, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
   copyLoops(tool, { roots: ["loops/home.mjs", "loops/commands/commands.ts"], extra: [] });
@@ -120,18 +117,25 @@ function stubTool(/** @type {string} */ tool) {
   put("sessions/planner-model.ts", PLANNER);
 }
 
+/** C's own setup, then the stubs in TOOL. */
+const stubAfter =
+  (/** @type {Case} */ c, /** @type {(f: Project) => string} */ tool) => (/** @type {Project} */ f) => {
+    c.setup?.(f);
+    stubTool(tool(f));
+  };
+
 /** The cases run through both doors, one a command: the open with no terminal, a relative --dir. */
 const BOTH = ["--open headless", "--dir and --managed"];
 
-/** C with the stubs put in its tool after its own setup, through the front door alone unless in BOTH. */
+/**
+ * C with the stubs in its tool, through the front door alone unless in BOTH: in the project its
+ * cases copy, or, for a tool elsewhere, put there after the case's own setup.
+ */
 const stubbed = (/** @type {PlanCase} */ c) =>
   /** @type {PlanCase} */ ({
     ...c,
     frontOnly: !BOTH.includes(c.name),
-    setup: (f) => {
-      c.setup?.(f);
-      stubTool(toolOf(c, f));
-    },
+    ...(c.tool ? { setup: stubAfter(c, c.tool) } : { base: stubTool }),
   });
 
 /** A machine config at ROOT/machine.json: REPOS (functions of the project) as its repos, SESSIONS. */

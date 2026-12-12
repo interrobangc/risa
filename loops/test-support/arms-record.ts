@@ -1,7 +1,7 @@
 // arms-record.ts: the harness of the records of serve, dev-sync (commands/arms-checkout.test.mjs) and
 // check (commands/arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
 // bin/risa and the front door (`node loops/commands/cli.ts`), or, when it says so (frontOnly), through
-// the front door alone, each in a fresh temp project of its own
+// the front door alone, each in a fresh temp project of its own, a copy of one built once per config
 // (dev-sync moves the trunk, check writes its record): a git repo with the sample config (with a
 // serve and a migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch with a commit of its own, and a slice's worktree .loops/t-1 on its branch with one more.
@@ -26,15 +26,15 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, testTempDir } from "./test-temp.mjs";
+import { runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 export const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -202,6 +202,8 @@ export interface Case {
   config?: (c: any) => void;
   /** the project has a bare origin (dev-sync) */
   origin?: boolean;
+  /** more set-up, the same for every case naming this function: done once, in the project the cases copy */
+  base?: (repo: string) => void;
   /** more set-up after the project is made */
   setup?: (f: Project) => void;
   /** the tool folder (default: the repo's own) */
@@ -221,26 +223,25 @@ const GIT_CONFIG = [
   ["user.name", "Test"],
   ["commit.gpgsign", "false"],
   ["core.hooksPath", "/dev/null"],
+  // A copied checkout's files keep their times, not their inodes: without these two it reads as changed.
+  ["core.checkStat", "minimal"],
+  ["core.trustctime", "false"],
 ];
 
 /**
- * A case's temp project: ROOT/repo (main on the trunk with the tool, the config, the hooks'
+ * The project a case copies: ROOT/repo (main on the trunk with the tool, the config, the hooks'
  * scripts), .loops/t on topic/t (one commit, t.txt), .loops/t-1 on part/t/1 (one more, s.txt),
  * ROOT/home (nvm with a v23.1.0), ROOT/outside (no repo), ROOT/tmp; with ORIGIN, ROOT/origin.git
  * (bare, the repo's origin, holding the trunk) and ROOT/other (a clone of it).
  */
-function project(opts: { config?: (c: any) => void; origin?: boolean } = {}): Project {
-  const root = realpathSync(testTempDir("arms-record-"));
+function buildProject(config: any, origin: boolean): string {
+  const root = realpathSync(tempDir("arms-record-base-"));
   const repo = join(root, "repo");
   const home = join(root, "home");
   for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
   gitRun(null, ["init", "-q", "-b", TRUNK, repo]);
   for (const [k, v] of GIT_CONFIG) git(repo, "config", k, v);
   installTool(repo);
-  const config = structuredClone(SAMPLE);
-  config.hooks.serve = "bash tools/serve.sh";
-  config.hooks.migrationsBehind = "bash tools/migrations.sh";
-  opts.config?.(config);
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
   mkdirSync(join(repo, "tools"));
   writeFileSync(join(repo, "tools/serve.sh"), SERVE_HOOK, { mode: 0o755 });
@@ -263,15 +264,73 @@ function project(opts: { config?: (c: any) => void; origin?: boolean } = {}): Pr
   const bin = join(home, "nvm/versions/node/v23.1.0/bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
-  const other = join(root, "other");
-  if (opts.origin) {
+  if (origin) {
+    const other = join(root, "other");
     gitRun(null, ["init", "-q", "--bare", "-b", TRUNK, join(root, "origin.git")]);
     git(repo, "remote", "add", "origin", join(root, "origin.git"));
     git(repo, "push", "-q", "origin", TRUNK);
     gitRun(null, ["clone", "-q", "-b", TRUNK, join(root, "origin.git"), other]);
     for (const [k, v] of GIT_CONFIG) git(other, "config", k, v);
   }
-  return { root, repo, home, tool: repo, wt, slice, other };
+  return root;
+}
+
+/** The files of a project naming its own folder: the worktrees' links, the remotes' URLs. */
+const PATH_FILES = [
+  "repo/.loops/t/.git",
+  "repo/.loops/t-1/.git",
+  "repo/.git/worktrees/t/gitdir",
+  "repo/.git/worktrees/t-1/gitdir",
+  "repo/.git/config",
+  "other/.git/config",
+];
+
+/** The projects built so far, by base, then config and origin: their git commands run once a file, not once a run. */
+const built = new Map<Case["base"], Map<string, string>>();
+
+/** The project C copies, built on first use. */
+function baseFor(c: Case): string {
+  const config = structuredClone(SAMPLE);
+  config.hooks.serve = "bash tools/serve.sh";
+  config.hooks.migrationsBehind = "bash tools/migrations.sh";
+  c.config?.(config);
+  const key = JSON.stringify([config, !!c.origin]);
+  const same = built.get(c.base) ?? new Map<string, string>();
+  built.set(c.base, same);
+  const there = same.get(key);
+  if (there) return there;
+  const root = buildProject(config, !!c.origin);
+  c.base?.(join(root, "repo"));
+  same.set(key, root);
+  return root;
+}
+
+/** C's own temp project: a copy of the one built for its config, origin and base. */
+async function project(c: Case): Promise<Project> {
+  const from = baseFor(c);
+  const root = realpathSync(testTempDir("arms-record-"));
+  // cp in a process of its own, so the pool's other runs go on meanwhile.
+  const cp = spawnGroup("cp", ["-Rp", `${from}/.`, root], { stdio: "ignore", limit: 60 });
+  const code = await new Promise((resolve, reject) => {
+    cp.on("error", reject);
+    cp.on("close", resolve);
+  });
+  cp.stopGroup();
+  if (code !== 0) throw new Error(`cp of the project: exit ${code}`);
+  for (const rel of PATH_FILES) {
+    const file = join(root, rel);
+    if (existsSync(file)) writeFileSync(file, readFileSync(file, "utf8").replaceAll(from, root));
+  }
+  const repo = join(root, "repo");
+  return {
+    root,
+    repo,
+    home: join(root, "home"),
+    tool: repo,
+    wt: join(repo, ".loops/t"),
+    slice: join(repo, ".loops/t-1"),
+    other: join(root, "other"),
+  };
 }
 
 /** A setup writing an .nvmrc naming V in the main checkout. */
@@ -393,26 +452,24 @@ function runDoor(f: Project, c: Case, door: string): Promise<Run> {
   });
 }
 
-/** SHA at REF in the checkout or bare repo DIR, or nothing. */
-function shaAt(dir: string, ref: string): string {
-  try {
-    return git(dir, "rev-parse", "--verify", "-q", ref);
-  } catch {
-    return "";
-  }
+/** The branches of the checkout or bare repo DIR and their commits; none when it isn't there. */
+function branchesOf(dir: string): Map<string, string> {
+  if (!existsSync(dir)) return new Map();
+  const lines = git(dir, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").split("\n");
+  return new Map(lines.filter(Boolean).map((l) => l.split(" ") as [string, string]));
 }
 
 /** The commits the set-up left at the four places a block names, in that order (a commit two hold: the first). */
 function shaNames(f: Project): Map<string, string> {
-  const origin = join(f.root, "origin.git");
+  const repo = branchesOf(f.repo);
+  const origin = branchesOf(join(f.root, "origin.git"));
   const names = new Map<string, string>();
-  for (const [dir, ref, name] of [
-    [f.repo, `refs/heads/${TRUNK}`, "trunk"],
-    [origin, `refs/heads/${TRUNK}`, "origin"],
-    [f.repo, `refs/heads/${PRD}t`, "topic"],
-    [f.repo, `refs/heads/${SLICE}t/1`, "slice"],
-  ]) {
-    const sha = existsSync(dir) ? shaAt(dir, ref) : "";
+  for (const [sha, name] of [
+    [repo.get(TRUNK), "trunk"],
+    [origin.get(TRUNK), "origin"],
+    [repo.get(`${PRD}t`), "topic"],
+    [repo.get(`${SLICE}t/1`), "slice"],
+  ] as const) {
     if (sha && !names.has(sha)) names.set(sha, name);
   }
   return names;
@@ -427,17 +484,23 @@ function shasOf(f: Project): string[] {
   return [...all];
 }
 
+/** A run's commits: the set-up's names, and every commit there once the run ended. */
+interface Shas {
+  names: Map<string, string>;
+  all: string[];
+}
+
 /**
  * TEXT with temp paths, commits (NAMES', else c1, c2, … by first appearance), epoch seconds,
  * mktemp's suffix and the running Node's version as markers.
  */
-function normal(f: Project, names: Map<string, string>, text: string): string {
+function normal(f: Project, { names, all: shas }: Shas, text: string): string {
   let t = text.replaceAll(f.root, "<root>").replaceAll(process.version, "<node>");
   const seen = (s: string) => {
     const at = [t.indexOf(s), t.indexOf(s.slice(0, 7))].filter((i) => i >= 0);
     return at.length ? Math.min(...at) : -1;
   };
-  const others = shasOf(f)
+  const others = shas
     .filter((s) => !names.has(s))
     .map((s) => [s, seen(s)] as const)
     .filter(([, i]) => i >= 0)
@@ -512,9 +575,9 @@ export interface Seen {
 }
 
 /** R's parts in F as SEEN, each through normal() and the case's marks. */
-function seenOf(f: Project, names: Map<string, string>, c: Case, r: Run, after: string): Seen {
+function seenOf(f: Project, shas: Shas, c: Case, r: Run, after: string): Seen {
   const mark = (s: string) => {
-    let t = normal(f, names, s);
+    let t = normal(f, shas, s);
     for (const [from, to] of c.marks?.() ?? [])
       t = t.replace(new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "g"), to);
     return t;
@@ -534,14 +597,7 @@ function seenOf(f: Project, names: Map<string, string>, c: Case, r: Run, after: 
 }
 
 /** C's block from one door's run R in F: its header, stdout, stderr, the log, then C's after. */
-function blockOf(
-  f: Project,
-  names: Map<string, string>,
-  group: string,
-  c: Case,
-  r: Run,
-  after: string,
-): string {
+function blockOf(f: Project, shas: Shas, group: string, c: Case, r: Run, after: string): string {
   const parts = [
     `===== ${group}: ${c.name}\nrisa ${c.args.map(quote).join(" ")}  ·  in ${c.at ?? "main"}  ·  exit ${r.code}\n`,
   ];
@@ -552,7 +608,7 @@ function blockOf(
   // The case's marks after the harness's, so a pid never meets a number normal() reads (RISA-2849).
   let text = normal(
     f,
-    names,
+    shas,
     parts.map((p) => (p.endsWith("\n") ? p : `${p}\n(no newline at end)\n`)).join(""),
   );
   for (const [from, to] of c.marks?.() ?? [])
@@ -562,15 +618,16 @@ function blockOf(
 
 /** C through DOOR in a fresh project of its own: the block, and the run as data. */
 async function caseRun(group: string, c: Case, door: string): Promise<{ block: string; seen: Seen }> {
-  const f = project({ config: c.config, origin: c.origin });
+  const f = await project(c);
   try {
     c.setup?.(f);
     const names = shaNames(f);
     const r = await runDoor(f, c, door);
     const after = c.after ? c.after(f) : "";
-    return { block: blockOf(f, names, group, c, r, after), seen: seenOf(f, names, c, r, after) };
+    const shas = { names, all: shasOf(f) };
+    return { block: blockOf(f, shas, group, c, r, after), seen: seenOf(f, shas, c, r, after) };
   } finally {
-    rmSync(f.root, { recursive: true, force: true });
+    await rm(f.root, { recursive: true, force: true });
   }
 }
 

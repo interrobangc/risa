@@ -473,8 +473,8 @@ const harnessCase = (/** @type {HotfixCase} */ c) =>
     args: c.args,
     at: c.at,
     tty: c.tty,
+    base: stubTool,
     setup: (f) => {
-      stubTool(f.repo);
       if (c.installed) {
         installed.setup(f);
         stubTool(installed.tool(f));
