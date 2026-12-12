@@ -58,7 +58,8 @@
 // through the hub (message.mjs deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
 // timer its hub call (mayHold), never an answer about a message. The session hook keeps a cursor
-// beside it, `.seen/<session>.json` (mailDue, dealtWith), and asks the hub only for mail past it.
+// beside it, `.seen/<session>.json` (mailDue, dealtWith), and asks the hub only for mail past it;
+// the pickup removes one not written for SEEN_KEEP_MS (sweepSeen).
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   existsSync,
@@ -247,6 +248,17 @@ export function writeMarker(root, { project, machine, at, floors = false }) {
  * @typedef {{ hub?: (op: string, args?: any, opts?: { timeoutMs: number }) => any, timeoutMs?: number, stateDir?: string }} HubOpts
  */
 
+/** The errors of hub calls on a mailbox that failed with the hub serving (hubFailed). @type {WeakSet<Error>} */
+const failedCalls = new WeakSet();
+
+/**
+ * Whether E is a failed hub call on a moved mailbox: the hub couldn't serve (HubDown), or the
+ * call failed some other way (a dropped connection, a query's error); never a MessageError,
+ * a refusal, nor a fault of this process.
+ * @param {unknown} e
+ */
+export const hubFailed = (e) => unserved(e) || (e instanceof Error && failedCalls.has(e));
+
 /**
  * Operation OP on the hub mailbox AT; HubDown when the hub can't serve. Through viaHub, or
  * with TIMEOUTMS straight to the hub in that limit: no call in a quiet period viaHub
@@ -265,6 +277,7 @@ function onMailbox({ project, machine, box }, op, args, { hub, timeoutMs, stateD
       return hub ? hub(op, full, { timeoutMs }) : hubCall(op, full, { env: hubEnv(process.env), timeoutMs });
     } catch (e) {
       if (unserved(e)) failure = e;
+      else if (e instanceof Error) failedCalls.add(e);
       throw e;
     }
   };
@@ -419,8 +432,14 @@ export function mayHold(dir, now = Date.now()) {
 /** The cursors' folder, beside the marker: one `<session>.json` each. */
 const SEEN = ".seen";
 
+/** How long a cursor file no one writes is kept (sweepSeen). */
+export const SEEN_KEEP_MS = 14 * 24 * 60 * 60_000;
+
 /** How often a hook may start a pickup for a checkout whose note is missing or stale. */
 export const PASS_EVERY_MS = 60_000;
+
+/** How often the hooks of a checkout say that the hub is down. */
+export const SAY_DOWN_EVERY_MS = 60_000;
 
 /**
  * A session's cursor: the session's start and, per box, the last number dealt with, when that
@@ -440,6 +459,27 @@ function readSeen(root, who) {
     // fallback: with no usable cursor its mail is due, and dealing with it writes a new one
     if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
     throw e;
+  }
+}
+
+/**
+ * Remove the cursor files beside the marker in ROOT not written for SEEN_KEEP_MS: nothing else
+ * ends one, and a session that still lives then only lists its mail once more.
+ * @param {string} root @param {number} [now]
+ */
+export function sweepSeen(root, now = Date.now()) {
+  const dir = join(root, SEEN);
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return;
+    throw e;
+  }
+  for (const name of names) {
+    const file = join(dir, name);
+    const at = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (at !== undefined && now - at > SEEN_KEEP_MS) gone(file);
   }
 }
 
@@ -517,6 +557,27 @@ export function lookLater(dir, who, now = Date.now()) {
 }
 
 /**
+ * Whether the caller is the one to do, in a moved checkout, what its hooks do at most once every
+ * EVERYMS between them all: the claim file NAME beside the marker in ROOT, by its time.
+ */
+const dueOnce = (
+  /** @type {string} */ root,
+  /** @type {string} */ name,
+  /** @type {number} */ now,
+  /** @type {number} */ everyMs,
+) => takeClaim(root, join(root, name), now, everyMs);
+
+/**
+ * Whether the caller is to say that the hub is down, for the mailbox DIR: no other hook of its moved
+ * checkout was told so in the last SAY_DOWN_EVERY_MS (the claim file `.said-down`).
+ * @param {string} dir @param {number} [now]
+ */
+export function sayDownDue(dir, now = Date.now()) {
+  const at = movedBox(dir);
+  return !at || dueOnce(at.root, ".said-down", now, SAY_DOWN_EVERY_MS);
+}
+
+/**
  * Whether the caller is to start a pickup for the moved checkout whose project mailbox is DIR:
  * its note is missing or stale (no watcher keeps it), and no other caller was told so in the last
  * PASS_EVERY_MS (the claim file `.pass`'s time).
@@ -526,7 +587,7 @@ export function passDue(dir, now = Date.now()) {
   const at = movedBox(dir);
   if (!at) return false;
   const note = readNote(dir);
-  return !(note && isFresh(note, now)) && takeClaim(at.root, join(at.root, ".pass"), now, PASS_EVERY_MS);
+  return !(note && isFresh(note, now)) && dueOnce(at.root, ".pass", now, PASS_EVERY_MS);
 }
 
 // ---- the files ----

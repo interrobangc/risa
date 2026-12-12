@@ -128,6 +128,7 @@ import {
   passDue,
   readConsoleKey,
   reportWindowEnd,
+  sayDownDue,
   sessionMailbox,
   speakerOf,
 } from "../messages.mjs";
@@ -767,8 +768,8 @@ export function sizeNote(
 // call within hubLimit's time. The cursor moves (dealtWith) only once nothing listed waits for
 // this session any more; a hub that can't serve gives no mail and moves nothing. A done mark that
 // didn't reach the hub is tried again ASK_AGAIN_MS later, whatever the note says by then (a shown
-// message is no longer in it). A failure here is one stderr line (say), never the call's. A missing or
-// stale note starts one pickup in the background (startPass); its mail shows at a later call.
+// message is no longer in it). A failure here is one stderr line (sayOf: a hub that is down, once a
+// minute for the checkout), never the call's. A missing or stale note starts one pickup in the background (startPass); its mail shows at a later call.
 
 /** How many waiting messages one call adds. */
 export const MESSAGES_PER_CALL = 3;
@@ -1045,6 +1046,26 @@ const say = (/** @type {string} */ what, /** @type {unknown} */ e) =>
     `context: ${what}: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}\n`,
   );
 
+/**
+ * say, for a failure over the mailbox DIR: a hub that is down at most once a minute for the whole
+ * checkout (messages.mjs sayDownDue, RISA-3540), not at each tool call of each of its sessions.
+ */
+function sayOf(
+  /** @type {string} */ dir,
+  /** @type {number} */ now,
+  /** @type {string} */ what,
+  /** @type {unknown} */ e,
+) {
+  if (/** @type {any} */ (e)?.name === "HubDown") {
+    try {
+      if (!sayDownDue(dir, now)) return;
+    } catch {
+      // fallback: with no claim to go by, it is said
+    }
+  }
+  say(what, e);
+}
+
 /** Mark M of DIR done; false: the mark failed, which is said, so it isn't yet. */
 function finish(
   /** @type {string} */ dir,
@@ -1057,7 +1078,7 @@ function finish(
   } catch (e) {
     // A MessageError: another reader finished it.
     if (e instanceof MessageError) return true;
-    say(`${m.id} of ${dir} wasn't marked done`, e);
+    sayOf(dir, now, `${m.id} of ${dir} wasn't marked done`, e);
     return false;
   }
   return true;
@@ -1079,7 +1100,8 @@ function recording(/** @type {string} */ dir, /** @type {() => void} */ write) {
  * (ms) to look again for any left to another; `retry` records instead that a done mark failed, to
  * look again in ASK_AGAIN_MS (or at once, with MORE waiting). A folder of files records nothing. In a moved
  * checkout the hub is asked only with mail due, and only when READS holds. With DONE (the
- * backlog's folder) one shown to WHO whose done mark didn't reach the hub is marked again.
+ * backlog's folder) one already shown, to whichever start or wait, whose done mark didn't reach the
+ * hub is marked again (RISA-3539).
  * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} now @param {HubLimit} limit
  * @param {{ unseen: (m: any) => boolean, reads?: () => boolean, done?: boolean }} rule
  * @returns {{ waiting: any[], settle: (again?: number | null) => void, retry: (more: boolean) => void } | null}
@@ -1099,7 +1121,7 @@ function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = fals
   }
   const last = Math.max(noted, ...listed.map((m) => Number(String(m.id).slice(1))));
   const waiting = listed.filter((m) => isMail(m) && unseen(m));
-  const left = moved && done && who ? listed.filter((m) => isShownTo(m, who)) : [];
+  const left = moved && done ? listed.filter((m) => m.deliveredAt) : [];
   const finished = left.every((m) => finish(dir, m, now, limit));
   const record = (/** @type {{ last: number, again: number | null }} */ upTo) => {
     if (moved) recording(dir, () => dealtWith(dir, who, upTo, now));
@@ -1177,7 +1199,7 @@ function waitingMessages(
     };
   } catch (e) {
     // fallback: no mail at this call; what can't be read stays for a later one
-    say("the project's mail wasn't read", e);
+    sayOf(mailboxDir(main), now, "the project's mail wasn't read", e);
     return null;
   }
 }
@@ -1190,9 +1212,9 @@ function backlogFolderMessages(
   /** @type {{ session: string, started: string } | null} */ who,
   /** @type {HubLimit} */ limit,
 ) {
+  // The sessions folder is <main>/.loops/.sessions.
+  const main = dirname(dirname(sessions));
   try {
-    // The sessions folder is <main>/.loops/.sessions.
-    const main = dirname(dirname(sessions));
     const dir = backlogMailbox(main);
     const mail = mailFor(dir, who, now, limit, { unseen: (m) => !m.deliveredAt, done: true });
     if (!mail) return null;
@@ -1209,7 +1231,7 @@ function backlogFolderMessages(
     };
   } catch (e) {
     // fallback: no mail at this call; what can't be read stays for a later one
-    say("the backlog's own mail wasn't read", e);
+    sayOf(mailboxDir(main), now, "the backlog's own mail wasn't read", e);
     return null;
   }
 }
@@ -1226,9 +1248,10 @@ function ownSessionMessages(
 ) {
   // The project's mailbox has its own readers (above).
   if (name === "backlog") return null;
+  // The sessions folder is <main>/.loops/.sessions.
+  const main = dirname(dirname(sessions));
   try {
-    // The sessions folder is <main>/.loops/.sessions.
-    const dir = sessionMailbox(dirname(dirname(sessions)), name, env);
+    const dir = sessionMailbox(main, name, env);
     const mail = mailFor(dir, who, now, limit, {
       unseen: (m) => !m.deliveredAt,
       // The session's own wait takes them (RISA-2493): one reader.
@@ -1241,13 +1264,13 @@ function ownSessionMessages(
       list: waiting.slice(0, MESSAGES_PER_CALL),
       more: waiting.length - MESSAGES_PER_CALL,
       key: readConsoleKey(env),
-      isWait: localWaitOf(dirname(dirname(sessions)), env),
+      isWait: localWaitOf(main, env),
       settle,
       session: true,
     };
   } catch (e) {
     // fallback: no mail at this call; what can't be read stays for a later one
-    say(`${name}'s own mail wasn't read`, e);
+    sayOf(mailboxDir(main), now, `${name}'s own mail wasn't read`, e);
     return null;
   }
 }
@@ -1313,7 +1336,7 @@ function stampMail(
     return { list: mail.list.filter((m) => stamped.has(m.id)), sure: true };
   } catch (e) {
     if (!movedBox(mail.dir)) throw e;
-    say(`whether the mail shown from ${mail.dir} was stamped shown isn't known`, e);
+    sayOf(mail.dir, now, `whether the mail shown from ${mail.dir} was stamped shown isn't known`, e);
     return { list: mail.list, sure: false };
   }
 }

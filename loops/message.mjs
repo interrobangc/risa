@@ -175,6 +175,7 @@ import {
   RISA_SENDER,
   backlogMailbox,
   createMessage,
+  hubFailed,
   listMessages,
   localRecord,
   movedBox,
@@ -1575,7 +1576,7 @@ function mailCursor(dir) {
 
 /**
  * Stamps WAITING by STAMP and returns those to print. UNSURE (ids) holds those of a stamp the
- * hub went down in, which may have been made though its answer was lost: one that SEEN then
+ * hub failed in, which may have been made though its answer was lost: one that SEEN then
  * finds stamped is printed all the same, since no wait would print it later. So after such an
  * outage two waits of one session may both print it, rather than neither.
  * @param {any[]} waiting @param {Set<string>} unsure @param {(m: any) => boolean} seen
@@ -1604,8 +1605,9 @@ function stampToPrint(waiting, unsure, seen, stamp) {
  *
  * In a moved checkout (messages.mjs movedBox) it watches the marker's folder in place of the
  * mailboxes', making none, and lists a mailbox only when due (mailCursor), or once a report it
- * left to the tender no longer is; never DIR while READS says false. With the hub down it goes
- * on, saying so on stderr once until the hub answers.
+ * left to the tender no longer is; never DIR while READS says false. When a hub call fails,
+ * the hub down or any other way (hubFailed), it goes on, saying so on stderr once until the
+ * hub answers.
  * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
@@ -1686,14 +1688,17 @@ export async function waitForMessages(
   let held = [];
   /** @type {string | null} */
   let keyed = null;
-  let saidDown = false;
+  /** A failed hub call was said, and no pass that asked the hub has gone through whole since. */
+  let saidFailed = false;
+  /** Whether this pass has listed a mailbox. @type {boolean} */
+  let asked;
   /** Takes what is here: "taken" once it printed any, "again" to look again at once, else null. */
   const take = () => {
     const ownDue = ownMail?.due() ?? null;
     if (own && ownMail && ownDue !== null) {
       if (takeOwn(own, Date.now(), ownUnsure)) return "taken";
       ownMail.dealt(ownDue);
-      saidDown = false;
+      asked = true;
     }
     const me = who ?? live?.who?.() ?? null;
     // Another key sees other mail: what was dealt with without it is looked at again.
@@ -1716,7 +1721,7 @@ export async function waitForMessages(
       env,
       now,
     );
-    saidDown = false;
+    asked = true;
     const waiting = listed.shown;
     held = listed.held;
     if (waiting.length) {
@@ -1752,17 +1757,19 @@ export async function waitForMessages(
       if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
       let took = null;
+      asked = false;
       try {
         took = take();
+        if (asked) saidFailed = false;
       } catch (e) {
-        if (!unserved(e)) throw e;
+        if (!hubFailed(e)) throw e;
         mail.again();
         held = [];
-        if (!saidDown)
+        if (!saidFailed)
           console.error(
-            `messages: the hub is down, and this project's mail can't be read until it is back: this wait goes on (${/** @type {Error} */ (e).message})`,
+            `messages: ${unserved(e) ? "the hub is down" : "a call to the hub failed"}, and this project's mail can't be read until it ${unserved(e) ? "is back" : "answers"}: this wait goes on (${lineOf(e)})`,
           );
-        saidDown = true;
+        saidFailed = true;
       }
       if (took === "taken") return "taken";
       if (took === "again") continue;
@@ -1802,14 +1809,21 @@ export function orphanTest(ppid = () => process.ppid) {
   return () => ppid() !== first;
 }
 
+/** E's message on one line. @param {unknown} e */
+const lineOf = (e) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+
 /**
  * Prints the backlog session's own folder's undelivered messages and stamps each delivered
  * and done (another reader may have taken one: only those this call stamped are printed);
- * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries.
+ * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
+ * message in it is printed even when done by now, as the session's hook marks done what it
+ * finds stamped (context.mjs mailFor), printed or not.
  * @param {string} own @param {number} [now] @param {Set<string>} [unsure]
  */
 export function takeOwn(own, now = Date.now(), unsure = new Set()) {
-  const waiting = listMessages(own, { now }).filter((m) => !m.deliveredAt || unsure.has(m.id));
+  const waiting = listMessages(own, { now, done: unsure.size > 0 }).filter(
+    (m) => unsure.has(m.id) || !(m.deliveredAt || m.doneAt),
+  );
   if (!waiting.length) return false;
   const stamped = stampToPrint(
     waiting,
@@ -1828,8 +1842,8 @@ export function takeOwn(own, now = Date.now(), unsure = new Set()) {
     try {
       markDone(own, m.id, now);
     } catch (e) {
-      // Else another reader finished it.
-      if (unserved(e)) console.error(`messages: ${m.id} isn't marked done: the hub went down`);
+      // A MessageError: another reader finished it.
+      if (!(e instanceof MessageError)) console.error(`messages: ${m.id} isn't marked done: ${lineOf(e)}`);
     }
   }
   return true;

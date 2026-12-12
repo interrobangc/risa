@@ -256,6 +256,35 @@ describe("the hook in a moved checkout", () => {
     expect(await open("backlog")).toEqual([]);
   });
 
+  it("marks done at a later start of the backlog a message shown before, to a start or to its wait", async () => {
+    record("backlog", "backlog");
+    await file("backlog", "one", "two");
+    markDelivered(sessionMailbox(main, "backlog", {}), ["m1"]);
+    failing("mailbox.done", new Error("the fictional connection dropped"));
+    expect(told("backlog")).toEqual(["m2"]);
+    expect((await open("backlog")).map((m) => m.id)).toEqual(["m1", "m2"]);
+    vi.mocked(hubCall).mockImplementation(realCall);
+    const later = { pid: process.pid, kind: "backlog", started: new Date(Date.parse(STARTED) + 1) };
+    writeFileSync(join(main, ".loops", ".sessions", "backlog.json"), JSON.stringify(later));
+    expect(told("backlog")).toEqual([]);
+    expect(await open("backlog")).toEqual([]);
+  });
+
+  it("says a hub that is down once a minute for the checkout's sessions together", async () => {
+    record("prd-tarts", "prd");
+    record("prd-buns", "prd");
+    await file("prd-tarts", "one");
+    await file("prd-buns", "one");
+    const said = stderr();
+    failing("mailbox.list", new HubDown("the fictional hub is away"));
+    const now = Date.now();
+    for (const name of ["prd-tarts", "prd-buns"]) expect(told(name, now)).toEqual([]);
+    expect(said()).toEqual([expect.stringMatching(/^context: .*the fictional hub is away\n$/)]);
+    await note(now + 2 * MIN);
+    expect(told("prd-buns", now + 2 * MIN)).toEqual([]);
+    expect(said()).toHaveLength(1);
+  });
+
   it("reads a wait's wake-up as an ended wait, sent after the move or moved from a file", async () => {
     record("prd-tarts", "prd");
     mkdirSync(join(main, ".loops", ".jobs"));
