@@ -8,13 +8,13 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAsks } from "./asks.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./fleet/home.mjs";
-import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
-import { entries, outboxDir } from "./asks/outbox.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
 // Nothing listens on port 1: every send queues in the outbox.

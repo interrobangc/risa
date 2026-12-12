@@ -17,12 +17,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { moveAsks, strayAsks } from "./asks/asks-import.ts";
+import { moveAsks, strayAsks } from "./asks-import.ts";
 import { ON_HUB, readMarker } from "./asks-store.mjs";
 import { REPORT_DAYS, createAsk, dismissAsk, listAsks } from "./asks.mjs";
-import { openAsksOf } from "./sessions/bye.ts";
-import { toolCmd } from "./config/config.mjs";
-import { DISPATCH_SESSION, MAX_REOPENS, pick } from "./dispatch/dispatch-pick.mjs";
+import { openAsksOf } from "../sessions/bye.ts";
+import { toolCmd } from "../config/config.mjs";
+import { DISPATCH_SESSION, MAX_REOPENS, pick } from "../dispatch/dispatch-pick.mjs";
 import {
   T0,
   asks,
@@ -32,19 +32,19 @@ import {
   scripts,
   setClock,
   useDispatchRepo,
-} from "./dispatch/dispatch-fixture.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { outageFile } from "./store/hub-outage.ts";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+} from "../dispatch/dispatch-fixture.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { outageFile } from "../store/hub-outage.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
 // Each hub call is a child opening the PGlite folder (about a second, more under load).
 const CASE_MS = 240_000;
-const ASK_MJS = new URL("./asks/ask.ts", import.meta.url).pathname;
+const ASK_MJS = new URL("./ask.ts", import.meta.url).pathname;
 
 const root = realpathSync(tempDir("asks-move-tick-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -100,7 +100,7 @@ describe("the tick's notices and a down hub", () => {
   let cwd = "";
   let name = "";
   beforeEach(async () => {
-    (await import(scripts("asks-store.mjs"))).storeHooks.hub = call;
+    (await import(scripts("asks/asks-store.mjs"))).storeHooks.hub = call;
     saved = { ...process.env };
     Object.assign(process.env, env, caseEnv());
     // The fixture's copy has no hub child, so the tick's outage probe always fails: each case
@@ -112,7 +112,7 @@ describe("the tick's notices and a down hub", () => {
     writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
   });
   afterEach(async () => {
-    (await import(scripts("asks-store.mjs"))).storeHooks.hub = undefined;
+    (await import(scripts("asks/asks-store.mjs"))).storeHooks.hub = undefined;
     process.chdir(cwd);
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
@@ -247,7 +247,7 @@ describe("the tick's notices and a down hub", () => {
       async () => {
         markFixture();
         writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(state));
-        const store = await import(scripts("asks-store.mjs"));
+        const store = await import(scripts("asks/asks-store.mjs"));
         store.storeHooks.hub = (/** @type {string} */ op, /** @type {any} */ args) => {
           if (op === "asks.get") throw Object.assign(new Error("the hub went away"), { name: "HubDown" });
           return call(op, args);

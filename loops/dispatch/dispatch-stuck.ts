@@ -78,7 +78,7 @@
 // The state is `stuck` in the dispatcher's state: { lastTickAt, clockFrom,
 // sessions: { <name>: StuckEntry }, reported: [<key>…] }.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { awaitsAnswer, holdsTopic } from "../asks.mjs";
+import { awaitsAnswer, holdsTopic } from "../asks/asks.mjs";
 import { rotationGate, runsPrdCommand } from "./dispatch-context.ts";
 import { jobState } from "./job.mjs";
 import { live } from "./job-watch-rules.mjs";

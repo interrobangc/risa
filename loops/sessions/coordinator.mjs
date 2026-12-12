@@ -24,7 +24,7 @@
 // .loops/.sessions.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import { loadConfigOrExit, toolCmd } from "../config/config.mjs";
 import { HubDown, HubOld, redact } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";

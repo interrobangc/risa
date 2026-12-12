@@ -59,7 +59,7 @@ export const NIGHTLY_HOUR = 3;
 /** The wait between tries, in ms. */
 export const RETRY_MS = 3_600_000;
 /** The script `risa report` runs, beside this module: run under node, never looked up. */
-export const REPORT_SCRIPT = fileURLToPath(new URL("../report.mjs", import.meta.url));
+export const REPORT_SCRIPT = fileURLToPath(new URL("../asks/report.mjs", import.meta.url));
 /** The `risa db` command, whose `drill` the nightly run runs in a child. */
 export const DB_CLI_SCRIPT = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
 /** This module, for the tender's detached start. */

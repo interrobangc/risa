@@ -62,7 +62,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "nod
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { awaitsAnswer, fromHere, listAsks } from "../asks.mjs";
+import { awaitsAnswer, fromHere, listAsks } from "../asks/asks.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { listNotices } from "../asks/notices.mjs";
 import {

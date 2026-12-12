@@ -21,7 +21,7 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch/dispatch-fixture.mjs";
+} from "../dispatch/dispatch-fixture.mjs";
 
 const HELPER_SESSION = "dispatch-push";
 

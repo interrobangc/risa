@@ -42,7 +42,7 @@ import { toolCmd } from "../config/config.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import { updateRecord } from "../sessions/context.mjs";
 import { claudeAccount, claudeInput } from "../config/host.mjs";
 import { sessionPidFor } from "../sessions/heartbeat.mjs";

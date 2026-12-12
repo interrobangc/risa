@@ -3,7 +3,7 @@
 // the session requests, the untrusted inbox's report, and the job tick.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks.mjs";
+import { dismissAsk, getAsk, listAsks, markPushed, pushText, toldAt, toPush } from "../asks/asks.mjs";
 import { CAPTAIN_SESSION, machineFlavor, nextCaptain } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import { contextDirOf, limitsFor, sizeRecord, updateRecord } from "../sessions/context.mjs";

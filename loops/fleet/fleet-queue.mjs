@@ -46,7 +46,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import { ConfigError, branchKinds, configIn, loadConfig } from "../config/config.mjs";
 import { digestsNow } from "./fleet-budget.mjs";
 import { claimOf, claimsNow } from "./fleet-claims.mjs";

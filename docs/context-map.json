@@ -3,7 +3,7 @@
     {
       "name": "asks",
       "purpose": "Questions to the user and word between sessions: the asks queue and store, messages, notices, reports, signals and the skeptic.",
-      "modules": ["loops/asks-store.mjs", "loops/asks.mjs", "loops/report.mjs"]
+      "modules": []
     },
     {
       "name": "checks",

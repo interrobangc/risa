@@ -5,10 +5,10 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk, supersededLanding } from "./asks.mjs";
-import { retireReports } from "./dispatch/watchdog.ts";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { retireReports } from "../dispatch/watchdog.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const T = Date.parse("2026-03-10T12:00:00Z");
 const HOUR = 3_600_000;
 const CONFIG = { branches: { trunk: "main", prefixes: { prd: "prd/" } } };

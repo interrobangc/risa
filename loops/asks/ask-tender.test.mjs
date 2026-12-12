@@ -16,13 +16,13 @@ import {
   listAsks,
   relayPlan,
 } from "./asks.mjs";
-import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const ASK = new URL("./asks/ask.ts", import.meta.url).pathname;
+const ASK = new URL("./ask.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");

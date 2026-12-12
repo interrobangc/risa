@@ -2,7 +2,7 @@
 // automatic swap, the drain and the swap steps, and the pause until an item ships.
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import {
   LIMITED_ERROR,
   SWAP_ERROR,

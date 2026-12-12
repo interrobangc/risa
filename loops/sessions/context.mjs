@@ -106,7 +106,7 @@ import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
-import { age, tenderLive } from "../asks.mjs";
+import { age, tenderLive } from "../asks/asks.mjs";
 import {
   ASK_AGAIN_MS,
   MessageError,

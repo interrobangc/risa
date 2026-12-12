@@ -28,8 +28,8 @@ import {
   setRows,
   useDispatchRepo,
   worktree,
-} from "./dispatch/dispatch-fixture.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+} from "../dispatch/dispatch-fixture.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 useDispatchRepo();
 

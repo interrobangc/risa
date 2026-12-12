@@ -15,14 +15,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { clearSentAsks, clearableAsks, moveAsks } from "./asks/asks-import.ts";
+import { clearSentAsks, clearableAsks, moveAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker, storeHooks, updateMarker } from "./asks-store.mjs";
 import { createAsk } from "./asks.mjs";
-import { connect } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { connect } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;

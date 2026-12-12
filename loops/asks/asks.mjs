@@ -106,14 +106,14 @@
 // judged by this machine's session records: rankAsks (so relayPlan) and fallbackPushes treat
 // its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
 // so two dispatchers on one queue never push it twice. Everything else covers it alike.
-import { loadConfig, toolCmd } from "./config/config.mjs";
+import { loadConfig, toolCmd } from "../config/config.mjs";
 import { execFileSync } from "node:child_process";
-import { coordinatorLive } from "./sessions/coordinator-live.mjs";
+import { coordinatorLive } from "../sessions/coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
-import { headOf } from "./shared/is-main.mjs";
-import { thisMachine } from "./store/live-backend.mjs";
+import { headOf } from "../shared/is-main.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
 
@@ -922,9 +922,9 @@ export async function tidyFacts(main, { config = loadConfig().config } = {}) {
     return seen.get(sha);
   };
   try {
-    const reg = await import("../backlog/registry.mjs");
-    const { parse: parseBacklog } = await import("../backlog/format.mjs");
-    const { backlogText, archiveText } = await import("../backlog/backlog-home.mjs");
+    const reg = await import("../../backlog/registry.mjs");
+    const { parse: parseBacklog } = await import("../../backlog/format.mjs");
+    const { backlogText, archiveText } = await import("../../backlog/backlog-home.mjs");
     const text = backlogText(config, main, { fetch: false });
     const parsed = text === null ? null : reg.parseRegistry(text);
     const rows = parsed?.format === "new" ? parsed.rows : [];

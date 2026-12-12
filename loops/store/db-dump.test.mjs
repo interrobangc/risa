@@ -315,7 +315,7 @@ describe("the report", () => {
     const [r] = reported;
     expect(r.args[0]).toBe(REPORT_SCRIPT);
     expect(REPORT_SCRIPT.startsWith("/")).toBe(true);
-    expect(REPORT_SCRIPT.endsWith(join("loops", "report.mjs"))).toBe(true);
+    expect(REPORT_SCRIPT.endsWith(join("loops", "asks", "report.mjs"))).toBe(true);
     expect(r.args[1]).toContain("no space left");
     expect(r.args).toContain("--evidence");
     expect(r.args.slice(r.args.indexOf("--main"), r.args.indexOf("--main") + 2)).toEqual([
