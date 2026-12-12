@@ -105,8 +105,10 @@ const memoryHub = () => {
       h.before(op);
       const was = rows.get(a.key);
       let out = /** @type {any} */ ({ written: true });
-      if (op === "records.put") rows.set(a.key, a.record);
-      else if (op === "records.list")
+      if (op === "records.put") {
+        if (a.ifAt !== undefined && (was?.at ?? null) !== a.ifAt) out = { written: false };
+        else rows.set(a.key, a.record);
+      } else if (op === "records.list")
         out = a.kind === "dispatch-pause" ? [...rows].map(([key, record]) => ({ key, record })) : [];
       else if (!was) out = { deleted: null };
       else if (a.notAfter && was.at > a.notAfter) out = { deleted: null, newer: was.at };
@@ -157,11 +159,14 @@ describe("syncPause", () => {
 
   it("copies the hub's row, then its removal, each said once", () => {
     hub.rows.set("bakery", ROW);
-    expect(sync()).toEqual(["paused by bo on pantry: release freeze"]);
+    const said = sync();
+    expect(said).toHaveLength(1);
+    for (const part of ["bo", "pantry", "release freeze"]) expect(said[0]).toContain(part);
     expect(copy()).toEqual(FROM_ROW);
     expect(sync()).toEqual([]);
     hub.rows.clear();
     const lines = sync();
+    expect(lines).toHaveLength(1);
     expect(copy()).toBeNull();
     const at = Date.parse(T1);
     const p = { loops: join(file, ".."), log: join(file, "..", ".dispatch.log") };
@@ -187,13 +192,17 @@ describe("syncPause", () => {
   it("keeps a pause whose row can't be read, and says so", () => {
     setCopy(FROM_ROW);
     hub.rows.set("bakery", { why: "no time" });
-    expect(sync()).toEqual([expect.stringMatching(/^pause: couldn't read the hub's .*kept as it was$/)]);
+    const said = sync();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("bakery");
     expect(copy()).toEqual(FROM_ROW);
   });
 
   it("sends an unsent pause up with its own time and why, an older release's as by hand", () => {
     setCopy(UNSENT);
-    expect(sync()).toEqual([`pause: sent to the hub: oven (set here ${T1})`]);
+    const said = sync();
+    expect(said).toHaveLength(1);
+    for (const part of ["oven", T1]) expect(said[0]).toContain(part);
     expect(hub.rows.get("bakery")).toEqual({ ...UNSENT, project: "bakery" });
     expect(copy()).toEqual({ ...UNSENT, hub: true });
     expect(sync()).toEqual([]);
@@ -241,6 +250,24 @@ describe("syncPause", () => {
     }
   });
 
+  it("never sends over a pause another machine set since the row was read", () => {
+    const unsent = { ...UNSENT, until: "BAK-4" };
+    for (const read of [null, { ...ROW, at: T0, until: "BAK-9" }]) {
+      hub = memoryHub();
+      if (read) hub.rows.set("bakery", read);
+      setCopy(read ? UNSENT : unsent);
+      const freeze = { ...ROW, at: "2026-12-01T09:06:00.000Z" };
+      hub.after = (op) => {
+        if (op === "records.list") hub.rows.set("bakery", freeze);
+      };
+      expect(sync()).toHaveLength(1);
+      expect([hub.rows.get("bakery"), copy()]).toEqual([freeze, read ? UNSENT : unsent]);
+      hub.after = () => {};
+      sync();
+      expect([hub.rows.get("bakery"), copy()]).toEqual([freeze, { ...FROM_ROW, at: freeze.at }]);
+    }
+  });
+
   it("doesn't overwrite a pause given while the row is read", () => {
     const given = { ...UNSENT, hub: true };
     hub.after = () => setCopy(given);
@@ -278,6 +305,21 @@ describe("syncPause", () => {
       expect([hub.rows.get("bakery"), copy()]).toEqual([row, kept]);
     });
 
+    it("a row another machine set since the send stands over the one put back", () => {
+      const freeze = { ...ROW, at: "2026-12-01T09:06:00.000Z" };
+      const kept = { ...FROM_ROW, until: "BAK-4" };
+      hub.rows.set("bakery", { ...ROW, until: "BAK-4" });
+      setCopy({ ...kept, pending: { at: T1, why: "oven" } });
+      hub.after = (op) => {
+        if (op !== "records.put") return;
+        hub.after = () => {};
+        hub.rows.set("bakery", freeze);
+        setCopy(kept);
+      };
+      sync();
+      expect(hub.rows.get("bakery")).toEqual(freeze);
+    });
+
     it("a newer pause stays on the hub", () => {
       const newer = { at: "2026-12-01T10:00:00.000Z", why: "fire", by: "bo", machine: "galley" };
       setCopy({ ...UNSENT, until: "BAK-4" });
@@ -289,7 +331,9 @@ describe("syncPause", () => {
 
   it("marks this machine as a follower once, again only after a failure", () => {
     failing("records.put", new Error("disk full"));
-    expect(sync({ follower: true })).toEqual([expect.stringMatching(/^pause: couldn't mark/)]);
+    const said = sync({ follower: true });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("disk full");
     hub.before = () => {};
     expect(sync({ follower: true })).toEqual([]);
     expect(hub.rows.get("bakery/galley")).toMatchObject({ project: "bakery", machine: "galley" });

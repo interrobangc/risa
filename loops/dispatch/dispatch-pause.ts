@@ -2,7 +2,8 @@
 // reader and writer of the hub's `dispatch-pause` records.
 //
 //   readPause(project)                     the row keyed `project`, or null; a malformed row throws
-//   setPause(project, pause)               puts the row, its time `pause.at`
+//   setPause(project, pause, { ifAt })     puts the row, its time `pause.at`; given IFAT only over the
+//                                          row of that time (null: over none); whether it did
 //   liftPause(project, { notAfter })       deletes it: "lifted", "newer" (a later row kept), "none"
 //   markFollower(project, machine, at)     the mark `<project>/<machine>`: a dispatcher reads the pause
 //   followers(project)                     the machines with a mark
@@ -18,6 +19,7 @@
 import { loadConfig, storeNameOf } from "../config.mjs";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
+import { HUB_RESUMED } from "../sessions/coordinator.mjs";
 import { firstLine, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 
@@ -48,9 +50,17 @@ export function readPause(project: string, opts: HubOpts = {}): PauseRow | null 
   return rec;
 }
 
-/** Put the project's pause row, its time the pause's `at`. */
-export function setPause(project: string, pause: PauseRow, opts: HubOpts = {}) {
-  return putHubRecord({ kind: KIND, key: project, record: { ...pause, project }, at: pause.at, ...opts });
+/**
+ * Put the project's pause row, its time the pause's `at`; given IFAT only over the row of that time
+ * (null: over none). False when another row stands, or the one named is gone: nothing was written.
+ */
+export function setPause(
+  project: string,
+  pause: PauseRow,
+  opts: HubOpts & { ifAt?: string | null } = {},
+): boolean {
+  const record = { ...pause, project };
+  return putHubRecord({ kind: KIND, key: project, record, at: pause.at, ...opts }).written;
 }
 
 /** Delete the project's pause, only a pause no later than NOTAFTER when given. */
@@ -116,9 +126,6 @@ export function pauseText(
 
 type Copy = NonNullable<DispatchState["paused"]>;
 
-/** The log's line for a copy the hub cleared; `lastResume` (sessions/coordinator.mjs) reads it. */
-export const HUB_RESUMED = "resumed (the hub's pause is lifted)";
-
 /** ROW as a machine's copy of it. A field that isn't text is left out: no `until`, no end. */
 function copyOf(row: PauseRow): Copy {
   const text = (v: unknown) => typeof v === "string" && v !== "";
@@ -138,7 +145,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * Bring the machine's copy (`paused` in the file STATE) in line with PROJECT's row on the hub, and
  * return the lines to log. An unsent pause (a copy without `hub`, or the `pending` beside one) goes
  * up where `standing` picks it; else the copy becomes the row, or none. A hub that can't serve or
- * can't be read changes nothing. The copy is written only where it is still what was read: a command
+ * can't be read changes nothing, and neither does a row written since it was read. The copy is written only where it is still what was read: a command
  * given meanwhile wins, and a pause it dropped while this sent it is taken off the hub again. A copy
  * whose lift was begun here (`pauseLifting`, drain.ts holdStep) is left to holdStep once the row is
  * gone: it files the report. FOLLOWER: mark on the hub, once, that MACHINE's dispatcher reads it.
@@ -181,7 +188,10 @@ export function syncPause({
     const { at, why, until } = unsent;
     sent = { at, why, ...(until ? { until } : {}), by: unsent.by ?? BY_HAND, machine };
     try {
-      setPause(project, sent, hubOpts);
+      if (!setPause(project, sent, { ...hubOpts, ifAt: row?.at ?? null })) {
+        lines.push("pause: not sent to the hub, whose own changed meanwhile; tried again next tick");
+        return lines;
+      }
     } catch (e) {
       if (!isDown(e)) lines.push(`pause: couldn't send it to the hub (${firstLine(e)}); kept as it was`);
       return lines;
@@ -218,11 +228,12 @@ export function syncPause({
   function unsend(now: Copy | null): string[] {
     // It is the copy by now (the watchdog's run), or a newer unsent pause is: the next run decides.
     if (now && (!now.hub || now.pending || now.at === sent!.at)) return [];
+    const overSent = { ...hubOpts, ifAt: sent!.at }; // never over a row another machine wrote since
     try {
       if (now && now.at !== copy!.at)
-        setPause(project!, pauseOf(now), hubOpts); // a newer pause, sent by the command
+        setPause(project!, pauseOf(now), overSent); // a newer pause, sent by the command
       else if (now && row)
-        setPause(project!, row, hubOpts); // the hub's own, put back
+        setPause(project!, row, overSent); // the hub's own, put back
       else liftPause(project!, { notAfter: sent!.at }, hubOpts);
       return [];
     } catch (e) {
