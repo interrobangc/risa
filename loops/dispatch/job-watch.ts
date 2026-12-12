@@ -46,7 +46,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, loadConfig, storeNameOf } from "../config/config.mjs";
 import { machineName } from "../fleet/home.mjs";
-import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
+import { JobRefusal, exitOf, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
 import {
   RESULT_PREFIX,
   live,
@@ -54,7 +54,6 @@ import {
   resultOf,
   sameWatch,
   sessionOf,
-  tellText,
   told,
   untold,
   waitMessage,
@@ -62,6 +61,7 @@ import {
 } from "./job-watch-rules.mjs";
 import { deliverLocal } from "../message.mjs";
 import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../messages.mjs";
+import { headOf } from "../shared/is-main.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -70,6 +70,9 @@ const require = createRequire(import.meta.url);
 export const POLL_MS = 60_000;
 /** How long one check may run before it is ended and read as not met. */
 export const CHECK_LIMIT_MS = 5 * 60_000;
+/** The longest result and note a message carries. */
+const MAX_RESULT = 300;
+const MAX_NOTE = 1000;
 
 export {
   RESULT_PREFIX,
@@ -79,7 +82,6 @@ export {
   resultOf,
   sameWatch,
   sessionOf,
-  tellText,
   told,
   untold,
   waitMessage,
@@ -324,6 +326,20 @@ const toldElsewhere = (main: string, session: string, owner: unknown, storeId: s
   [backlogMailbox(main), roleBox(main, session)].some((box) =>
     listMessages(box, { now, done: true }).some((m: any) => m.storeId === storeId),
   );
+
+/** A text cut to MAX characters, never inside one. */
+const cut = (s: string, max: number) => (s.length > max ? `${headOf(s, max - 1)}…` : s);
+
+/** The message a tell writes for an ended record, or null for one that tells nothing. */
+function tellText(record: any, result: string): string | null {
+  const note = record.watch?.note ? ` ${cut(record.watch.note, MAX_NOTE)}` : "";
+  const label = record.label || "wait";
+  if (record.state === "done")
+    return `wait ${record.id} (${label}) ended: ${cut(result, MAX_RESULT)}.${note}`;
+  if (record.state === "failed")
+    return `wait ${record.id} (${label}) failed (exit ${exitOf(record)}): risa job show ${record.id}.${note}`;
+  return null;
+}
 
 /**
  * The tell: for an ended wait (done or failed; not stopped, stop-stamped, given up or
