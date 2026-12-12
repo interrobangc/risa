@@ -16,21 +16,21 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./fleet/home.mjs";
-import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
-import { entries, outboxDir } from "./asks/outbox.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { tell } from "./dispatch/job-watch.ts";
-import { newRecord, writeRecord } from "./dispatch/job.mjs";
-import { declare } from "./dispatch/job-watch-rules.mjs";
-import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./asks/messages.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { tell } from "../dispatch/job-watch.ts";
+import { newRecord, writeRecord } from "../dispatch/job.mjs";
+import { declare } from "../dispatch/job-watch-rules.mjs";
+import { backlogMailbox, createMessage, listMessages, mailboxDir } from "./messages.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CONTEXT = join(HERE, "sessions", "context.mjs");
-const CLI = join(HERE, "asks", "message.mjs");
-const MESSAGES = pathToFileURL(join(HERE, "asks", "messages.mjs")).href;
+const CONTEXT = join(HERE, "..", "sessions", "context.mjs");
+const CLI = join(HERE, "message.mjs");
+const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 // The backlog session's pid: past any pid the OS hands out, so it is never live. A test
 // that waits as the backlog session gives it a live one: an ended session's wait stops
 // (RISA-2744).
