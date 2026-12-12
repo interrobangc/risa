@@ -40,7 +40,7 @@ describe("loopsFiles", () => {
     const loops = join(ROOT, "loops");
     for (const f of files)
       for (const spec of relativeImports(join(loops, f))) {
-        const rel = relative(loops, join(loops, spec));
+        const rel = relative(loops, join(loops, dirname(f), spec));
         if (!rel.startsWith("..") && existsSync(join(loops, rel)))
           expect(files, `${f} imports ${rel}`).toContain(rel);
       }
