@@ -45,7 +45,7 @@ import { machineBusy } from "./machine-busy.mjs";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { listReleases, newestRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";
-import { signalReport } from "../signal.mjs";
+import { signalReport } from "../asks/signal.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

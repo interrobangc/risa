@@ -22,7 +22,7 @@ import {
   sliceWaves,
   workFiles,
 } from "./check-plan.mjs";
-import { hotTopics } from "./card-gate.mjs";
+import { hotTopics } from "./asks/card-gate.mjs";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";

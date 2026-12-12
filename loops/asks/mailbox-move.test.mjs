@@ -6,10 +6,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { tell } from "./dispatch/job-watch.ts";
+import { tell } from "../dispatch/job-watch.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
-import { pickup, watchLockOf } from "./message-pickup.mjs";
-import { consoleTo, send } from "./message.mjs";
+import { pickup, watchLockOf } from "../message-pickup.mjs";
+import { consoleTo, send } from "../message.mjs";
 import {
   ON_HUB,
   backlogMailbox,
@@ -22,15 +22,15 @@ import {
   markShown,
   readNote,
   sessionMailbox,
-} from "./messages.mjs";
-import { HubDown, HubOld } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+} from "../messages.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const LOOPS = dirname(fileURLToPath(import.meta.url));
+const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OWN = JSON.parse(readFileSync(join(LOOPS, "..", "package.json"), "utf8")).version;
 const OLD = "/fictional/releases/v0.1.0/loops";
 const ANNA = { session: "coordinator", started: "2026-12-01T08:00:00.000Z" };

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { AskError, answerAsk, createAsk, getAsk, markRelayed } from "./asks.mjs";
 import { storeFor } from "./asks-store.mjs";
-import { isGo } from "./card-gate.mjs";
+import { isGo } from "./asks/card-gate.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const ASK = new URL("./asks/ask.ts", import.meta.url).pathname;

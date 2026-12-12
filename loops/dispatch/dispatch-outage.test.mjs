@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSy
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks } from "../asks/asks-import.ts";
-import { entries, put } from "../asks-queue.mjs";
+import { entries, put } from "../asks/asks-queue.mjs";
 import {
   T0,
   asks,

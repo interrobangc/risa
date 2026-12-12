@@ -27,11 +27,11 @@ import {
   statusPart,
   withdrawNotice,
 } from "./notices.mjs";
-import { toolCmd } from "./config/config.mjs";
-import "./test-support/config-fixture.mjs";
-import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { toolCmd } from "../config/config.mjs";
+import "../test-support/config-fixture.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
 

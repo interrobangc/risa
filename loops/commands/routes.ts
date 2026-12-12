@@ -11,7 +11,7 @@
 // loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../card-section.mjs";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../asks/card-section.mjs";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";

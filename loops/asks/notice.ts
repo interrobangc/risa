@@ -33,7 +33,7 @@ import {
   sessionGateLines,
   statusPart,
   withdrawNotice,
-} from "../notices.mjs";
+} from "./notices.mjs";
 
 const fail = (msg: string, code = 1) => {
   console.error(`${toolCmd.prd}: ${msg}`);

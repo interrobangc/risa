@@ -15,7 +15,7 @@ import { loadConfig } from "./config/config.mjs";
 import { fileCall } from "./landing/land-queue-file.ts";
 import { storeNameOf } from "./fleet/peers.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { recordVerdict } from "./skeptics.mjs";
+import { recordVerdict } from "./asks/skeptics.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
   root,

@@ -4,11 +4,11 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { frontDoor } from "../commands/launch.ts";
-import { createNotice } from "../notices.mjs";
+import { createNotice } from "../asks/notices.mjs";
 import { REPORT_DAYS, createAsk, getAsk } from "../asks.mjs";
 import { moveNote } from "../asks/asks-import.ts";
 import { asksProjectOf, drainQueue } from "../asks-store.mjs";
-import { entries as queueEntries } from "../asks-queue.mjs";
+import { entries as queueEntries } from "../asks/asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.mjs";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";

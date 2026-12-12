@@ -92,7 +92,7 @@ import {
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
-import { runningTopics } from "./card-gate.mjs";
+import { runningTopics } from "./asks/card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */

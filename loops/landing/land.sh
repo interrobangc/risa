@@ -251,7 +251,7 @@ queue_leave() {
 ci_bin="$(cd "$(dirname "$0")/../.." && pwd)/ci/ci.mjs"
 # The skeptic records' folder, from its one source: card-section.mjs's skepticDir (RISA-3128).
 skeptic_dir=$(node --input-type=module -e 'const [, f, m] = process.argv; console.log((await import(f)).skepticDir(m))' \
-  "$land_here/../card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
+  "$land_here/../asks/card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
 while (($#)); do
   case $1 in
     -m) msg=${2:?-m "subject"}; shift 2 ;;

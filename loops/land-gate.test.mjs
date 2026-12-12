@@ -17,7 +17,7 @@ import {
   gateTip,
   prepareGateRepo,
 } from "./test-support/land-gate-fixture.mjs";
-import { recordVerdict } from "./skeptics.mjs";
+import { recordVerdict } from "./asks/skeptics.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 

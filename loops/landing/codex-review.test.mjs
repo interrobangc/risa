@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CI_LIST_KEYS } from "../config/config.mjs";
 import { MAP_PATH } from "../context-map.mjs";
 import { codeGo } from "./land-skeptic.ts";
-import { recordVerdict } from "../skeptics.mjs";
+import { recordVerdict } from "../asks/skeptics.mjs";
 import {
   CONTEXT_MAP,
   carried,

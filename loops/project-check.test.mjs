@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
-import { readRules } from "./skeptics.mjs";
+import { readRules } from "./asks/skeptics.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 

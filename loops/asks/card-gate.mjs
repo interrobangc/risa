@@ -33,12 +33,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "./asks.mjs";
-import { storeFor } from "./asks-store.mjs";
+import { AS_CARDED, awaitsAnswer, dismissAsk, getAsk, isLateCard, listAsks } from "../asks.mjs";
+import { storeFor } from "../asks-store.mjs";
 import { NO_CARD_WAIT, cardSection, oneLine, readCard, sectionOf } from "./card-section.mjs";
-import { liveHot, toolCmd } from "./config/config.mjs";
+import { liveHot, toolCmd } from "../config/config.mjs";
 
-const BACKLOG = join(import.meta.dirname, "../backlog/backlog.mjs");
+const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
