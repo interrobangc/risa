@@ -1872,3 +1872,63 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(w.out).not.toContain('"check":"before"');
   });
 });
+
+describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, () => {
+  // PATH shims log each start of ps, sysctl, date, sed and sleep (a waiter's
+  // polls); sysctl answers the cores itself, so Linux (no hw.ncpu) counts alike.
+  let shims, log;
+  beforeAll(() => {
+    shims = join(root, "shims");
+    log = join(root, "shims.log");
+    mkdirSync(shims, { recursive: true });
+    for (const c of ["ps", "date", "sed", "sleep"]) {
+      const real = execFileSync("bash", ["-c", `command -v ${c}`], { encoding: "utf8" }).trim();
+      writeFileSync(join(shims, c), `#!/bin/sh\necho "${c} $*" >> "$SHIM_LOG"\nexec ${real} "$@"\n`, {
+        mode: 0o755,
+      });
+    }
+    writeFileSync(
+      join(shims, "sysctl"),
+      `#!/bin/sh\necho "sysctl $*" >> "$SHIM_LOG"\n[ "$*" = "-n hw.ncpu" ] && echo 8\n`,
+      { mode: 0o755 },
+    );
+  });
+  const shimmed = (extra) => ({ ...extra, PATH: `${shims}:${process.env.PATH}`, SHIM_LOG: log });
+  const started = (cmd) => {
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
+    return lines.filter((l) => l.split(" ")[0] === cmd);
+  };
+
+  it("takes and releases a lease of an empty kind with at most one ps and no sysctl", () => {
+    const extra = { [ROOT_VAR]: join(root, "forks-take", "leases"), RISA_LEASE_LOAD: "0.5" };
+    rmSync(log, { force: true });
+    const pid = String(process.pid);
+    expect(cli(["take", "check", "--pid", pid], shimmed(extra)).status).toBe(0);
+    expect(existsSync(join(extra[ROOT_VAR], "check", "1"))).toBe(true);
+    expect(cli(["release", "check", "--pid", pid], shimmed(extra)).status).toBe(0);
+    expect(existsSync(join(extra[ROOT_VAR], "check", "1"))).toBe(false);
+    expect(started("ps").length).toBeLessThanOrEqual(1);
+    expect(started("sysctl")).toEqual([]);
+  });
+
+  it("reads the cores once over a waiter's polls", async () => {
+    // One shared slot and one load-free (the load leaves cores free), both held: a check waits.
+    const extra = {
+      [ROOT_VAR]: join(root, "forks-wait", "leases"),
+      RISA_CHECK_SLOTS: "1",
+      RISA_CHECK_SLOTS_MAX: "2",
+      RISA_CHECK_SHORT_SLOTS: "0",
+      RISA_LEASE_LOAD: "0.5",
+    };
+    const one = await hold("check", "one", { ...extra, RISA_LEASE_CORES: "8" });
+    const two = await hold("check", "two", { ...extra, RISA_LEASE_CORES: "8" });
+    expect([one.n, two.n]).toEqual([1, 2]);
+    rmSync(log, { force: true });
+    const r = cli(["take", "check", "--wait", "2", "--pid", String(process.pid)], shimmed(extra));
+    expect(r.status).toBe(75);
+    expect(started("sleep").length).toBeGreaterThanOrEqual(5);
+    expect(started("sysctl").filter((l) => l === "sysctl -n hw.ncpu")).toHaveLength(1);
+    for (const h of [one, two]) h.child.stdin.end();
+    await Promise.all([one.exit, two.exit]);
+  });
+});
