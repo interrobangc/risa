@@ -212,14 +212,14 @@ export function movedBox(dir) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
-  let marker = null;
+  const bad = `${file} must hold { "v": 1, "project", "machine" }`;
+  let marker;
   try {
     marker = JSON.parse(text);
-  } catch {
-    // refused below, with every other content that names no mailbox
+  } catch (e) {
+    throw new Error(bad, { cause: e });
   }
-  if (marker?.v !== 1 || !marker.project || !marker.machine)
-    throw new Error(`${file} must hold { "v": 1, "project", "machine" }`);
+  if (marker?.v !== 1 || !marker.project || !marker.machine) throw new Error(bad);
   return { project: marker.project, machine: marker.machine, box: own ? basename(dir) : "", root };
 }
 
