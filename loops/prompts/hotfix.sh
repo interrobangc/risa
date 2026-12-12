@@ -53,6 +53,8 @@ if config_get roles.hotfix.replacement >/dev/null 2>&1; then
 fi
 prefs_section
 [[ -z $fix ]] || section fix
+in_context=$(fragment in-context)
+cd_there=$(fragment cd-there)
 cat <<EOF
 You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, that lands straight in $trunk.
 
@@ -63,8 +65,8 @@ You are the hotfix agent for "$topic": one contained fix, outside the PRD flow, 
 - \`$prd_cmd review\`: a PR's review
 - Every command has \`--help\`.
 
-- Your worktree is $loops/hotfix-$topic, on branch $hotfix_prefix$topic (from $trunk), with no Docker stack. \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. Never change the main checkout ($main), other worktrees or other stacks.
-- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook ($(role_doc hotfix) prints it), then the area docs the fix touches ($agents_doc's _Area index_).${prefs_line}
+- Your worktree is $loops/hotfix-$topic, on branch $hotfix_prefix$topic (from $trunk), with no Docker stack. $cd_there Never change the main checkout ($main), other worktrees or other stacks.
+- $in_context; follow it. Read your handbook ($(role_doc hotfix) prints it), then the area docs the fix touches ($agents_doc's _Area index_).${prefs_line}
 $ask_line
 - Background agents are allowed, in this worktree only, on the cheapest model that can do the job ($(role_doc orchestrator Models)).
 - **Wait, never poll.** A command likely past about two minutes (a check, the landing, a CI wait) runs as a job: \`$prd_cmd job run\` with \`run_in_background\`, and \`$prd_cmd job wait <id>\` is its one wait from then on. Wait on everything else (a background agent) with its one background wait (\`run_in_background\`; start it again each time it exits, 75 included), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. A turn woken by nothing new ends at once.

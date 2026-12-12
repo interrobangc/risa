@@ -1,43 +1,6 @@
 [
   {
-    "sources": ["loops/prompts/hotfix.sh", "loops/prompts/slice.sh"],
-    "hash": "1ed799d462"
-  },
-  {
-    "sources": ["loops/prompts/researcher.sh", "loops/prompts/shared.md", "loops/prompts/task.sh"],
-    "hash": "3d2d51f184"
-  },
-  {
-    "sources": ["loops/prompts/backlog.sh", "loops/prompts/orchestrator.sh"],
-    "hash": "3ff693dd80"
-  },
-  {
-    "sources": ["loops/prompts/researcher.sh", "loops/prompts/task.sh"],
-    "hash": "447ae0655a"
-  },
-  {
-    "sources": ["loops/prompts/orchestrator.sh", "loops/prompts/plan.sh"],
-    "hash": "5d597ccae8"
-  },
-  {
-    "sources": [
-      "loops/prompts/backlog.sh",
-      "loops/prompts/hotfix.sh",
-      "loops/prompts/orchestrator.sh",
-      "loops/prompts/plan.sh"
-    ],
-    "hash": "7b13ac03e7"
-  },
-  {
     "sources": ["brief:skepticAgents", "brief:skepticBrief"],
     "hash": "877b395113"
-  },
-  {
-    "sources": ["loops/prompts/backlog.sh", "loops/prompts/coordinator.sh", "loops/prompts/tender.sh"],
-    "hash": "abc9f7cc37"
-  },
-  {
-    "sources": ["loops/prompts/coordinator.sh", "loops/prompts/tender.sh"],
-    "hash": "f2a89a4b35"
   }
 ]

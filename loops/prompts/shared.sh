@@ -175,6 +175,16 @@ sendmessage_fallback=$(fragment message-fallback)
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
 # the coordinator and a headless slice (sessions/slice-session.ts) word their own.
 mail_line=$(fragment mail)
+# The other rules several prompts share, printed by each script through fragment:
+#   bye-clean      what 'bye' does once clean (the researcher's, the task's, bye_line's)
+#   bye-report     the tender's and the coordinator's whole 'bye' line
+#   in-context     the agents doc is loaded already (backlog, hotfix, orchestrator, plan,
+#                  researcher, task)
+#   cd-there       work only in your worktree (hotfix, slice)
+#   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
+#   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
+#                  needs skeptic_rule and topic filled
+#   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
 # Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.

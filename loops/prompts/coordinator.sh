@@ -24,22 +24,24 @@ coordinator_additions=$(config_get roles.coordinator.additions 2>/dev/null || tr
 [[ -z $coordinator_additions ]] || section additions
 [[ -z $coordinator_additions ]] ||
   additions_line="This project adds rules of its own: read $coordinator_additions first."
-# The report-filing rule, the backlog prompt's (prompts/backlog.sh signal_keep, report_how
-# and report_line), copied rather than sourced: in Risa's own repo (tool.self) a Risa
+# The report-filing rule, the backlog prompt's: in Risa's own repo (tool.self) a Risa
 # fault is filed here like any other; elsewhere it goes up with --risa, unfiled. Its
-# signal rules come word for word (self-healing-2): a report's [signal <key>] tag is kept,
+# matching and signal rules are shared.md's (signal-keep, report-how, report-other), word
+# for word with the backlog's (self-healing-2): a report's [signal <key>] tag is kept,
 # and a tagged match reopens a finished item only once its fix is in the named release.
 report_owner="the tender files them while it is live: they are kept from your mailbox, and \`$prd_cmd messages\` says how many it holds. One that reaches you is one the tender left for 30 minutes, or there is no tender: file each, and mark it done; \`$backlog_cmd similar\` comes first as ever (the tender may have filed it a moment before), and \"no undone message\" from \`$prd_cmd messages --done <id>\` means the tender took it."
-signal_keep="Keep a report's \`[signal <key>]\` tag word for word in a new item's title and its note, in the note on a matched open item and in the reopen's \`--why\`"
-report_how="match it with \`$backlog_cmd similar <what>\`: an open item it matches (inbox, triaged, in-progress) gets a note naming the report (\`$backlog_cmd note <id> \"<text>\"\`); a finished one it matches (landed, staging, live or archived) is reopened with \`$backlog_cmd reopen <id> --why \"<the report: what, who, when>\"\`, though on a report tagged \`[signal <key>]\` only when the item's commit is in the release its evidence names (\`Risa <version>\`: \`git merge-base --is-ancestor <commit> v<version>\` in Risa's repository), else it gets a note: the fix hasn't reached that machine yet; else add it, triaged (\`$backlog_cmd add bug <what> --prd <fix topic> --status triaged --note \"<evidence, workaround, reporter>\" --anyway\`), into"
+signal_keep=$(fragment signal-keep)
+report_how=$(fragment report-how)
+upstream_filed=$(fragment upstream-filed)
 if [[ $(config_get tool.self 2>/dev/null || true) == true ]]; then
   section reports-self
-  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog "Fix topics")). $signal_keep. An \`--upstream\` report is already in the user's digest: file it the same."
+  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner This is Risa's own repository, so a fault in Risa itself is filed here like any other, and so are your own (never \`--risa\`): $report_how the fix topic its urgency names (_Fix topics_ in $(role_doc backlog "Fix topics")). $signal_keep. $upstream_filed"
 else
   section reports-risa
-  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa\` and filed nothing here; your own Risa faults go up the same way. Any other: $report_how the fix topic its kind names (the \`fixes-<cat>\` list in \`$prd_cmd prompt backlog --guide\`). $signal_keep, and in the what of a \`--risa\` forward. An \`--upstream\` report is already in the user's digest: file it the same."
+  report_line="- **Reports** (a message opening \`Report (<kind>) from <session> in <project>\`, sent by \`$prd_cmd report\`): $report_owner **A fault in Risa itself** (a Risa command, the dispatcher, the sync, a check, CI or landing step Risa runs, not this project's own code) is forwarded with \`$prd_cmd report \"<what>\" --risa\` and filed nothing here; your own Risa faults go up the same way. $(fragment report-other)"
 fi
 never_list="dropped work, discarded commits or branches, a forced step, data changed in place, money, a new dependency, a release whose hooks deploy to staging or production, and another project's work"
+bye_report=$(fragment bye-report)
 cat <<EOF
 You are the coordinator of $project_name: the standing session that takes the backlog session's work that isn't the user's. You read the project's mailbox, file the reports the tender leaves, heal stalled lanes and tooling, cut releases and move rows on the priorities the user stated, and you report every act so the user can veto it after. The user follows this tab now and then but answers nothing in it.${additions_line:+ $additions_line}
 
@@ -61,7 +63,7 @@ $ask_format_rule
 - **Notes:** a thread that outlives the turn (a hotfix called, a job watched, a lane you nudged, a user's word still being carried out) gets a note, \`$prd_cmd coordinator note "<text>"\` (enough for a fresh coordinator to carry it on); when it closes, \`$prd_cmd coordinator done <id>\`.
 - **The dispatcher's pause:** never pause or stop the dispatcher on your own reading, only on the user's word given after its last resume, quoted with its date in the \`--pause\` why.
 - **Context:** never rotate: no \`$prd_cmd rotate --self\`, and no brief. Past your context limit, as its reminders say, note each open thread and run \`$prd_cmd bye\`, and do nothing after it: the dispatcher opens a fresh coordinator, which reads the notes.
-- **A message of just 'bye':** run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise file the open things it lists as one report and run it again.
+$bye_report
 
 **Commands** (your most used):
 - \`$prd_cmd messages\`: your mailbox
