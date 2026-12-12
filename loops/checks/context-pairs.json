@@ -56,7 +56,7 @@
     "landing -> cost": 1,
     "landing -> dispatch": 11,
     "landing -> fleet": 6,
-    "landing -> prompts": 1,
+    "landing -> prompts": 3,
     "landing -> sessions": 13,
     "landing -> store": 24,
     "prompts -> config": 3,
