@@ -509,8 +509,9 @@ related_tests() {
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
-# past the bound, so a file within it keeps its whole reach and each test left out is
-# named. A selection within the bound starts no node (no file can pass it); a failing
+# past the bound, each test left out named. The bound counts a file's whole reach
+# (RISA-3381): its direct importers' tests first, then the cheapest of those reaching it
+# through other modules; a 3-line change to loops/fleet/fleet.mjs ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
 # importer-tests.mjs says so and runs the whole list.
 over_cap() {
   local importers f kept=() out skipped named_kept named_skipped drop
@@ -591,7 +592,7 @@ say_capped() {
     echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step runs ${#narrowed[@]} of them, all but those past the bound."
   fi
   ((${#bounded[@]})) || return 0
-  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests and the cheapest by ci/test-times.json run): ${bounded[*]}."
+  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run): ${bounded[*]}."
 }
 # and_list ITEM…: the items joined with commas, the last with "and".
 and_list() {
