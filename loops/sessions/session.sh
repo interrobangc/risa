@@ -2,7 +2,11 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume]] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume]] [--alone start|rotation] -- <claude args…>
+#
+# --alone (a slice's launcher, RISA-3511): exit 3, starting nothing, while the name has a live
+# session, another start or (but for the rotation's own start) a rotation under way, whenever
+# it began: asked once the start claim is held (sessions.mjs claim --alone).
 #
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
@@ -240,7 +244,7 @@ unset start_node
 
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>"
-kind="" topic="" role="" auto=false managed=false headless=false resume=false
+kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false
 case $name in
   prd-*) kind=prd topic=${name#prd-} ;;
   plan-*) kind=plan topic=${name#plan-} ;;
@@ -262,8 +266,9 @@ while (($#)); do
     --managed) managed=true ;;
     --headless) headless=true ;;
     --resume) resume=true ;;
+    --alone) alone=${2:?--alone start|rotation}; shift ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, then -- and claude's args)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, --alone, then -- and claude's args)" ;;
   esac
   shift
 done
@@ -291,9 +296,14 @@ claude_bin=${RISA_CLAUDE_BIN:-claude}
 # another live one holds the claim or has started its session since this one began, exits
 # here, before it reaches claude. The claim goes as the record is written (the child below,
 # or the headless record), else when this script exits.
-claim_out=$(node "$bin/sessions/sessions.mjs" claim "$name" $$ 2>&1) || {
+claim_out=$(node "$bin/sessions/sessions.mjs" claim "$name" $$ ${alone:+--alone "$alone"} 2>&1) || {
   rc=$?
   ((rc == 3)) || die "session.sh: couldn't claim $name's start: $claim_out"
+  if [[ -n $alone ]]; then
+    echo "session.sh: $claim_out" >&2
+    start_line "$claim_out: nothing started"
+    exit 3
+  fi
   die "session.sh: $name is already starting or started (pid $claim_out) since this start began; this second start exits"
 }
 release_claim() { [[ ! -e $RISA_SESSIONS_DIR/$name.pending ]] || node "$bin/sessions/sessions.mjs" release "$name" "$1" 2> /dev/null || true; }

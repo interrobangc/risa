@@ -504,7 +504,8 @@ if (isMain(import.meta.url)) {
       const r = claude(["stop", record.bgId], env);
       if (r.code !== 0 && isLive(record, processOf(record.pid ?? 0)))
         throw new Refusal(`couldn't stop ${name}: ${firstLine(r.out) || `claude stop exited ${r.code}`}`);
-      writeRecord(defaultDir(), name, { ended: new Date().toISOString() });
+      // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
+      writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
       console.log(`stopped ${name} (${record.bgId})`);
     } else if (cmd === "attach-line") {
       const record = headlessRecord(name);
