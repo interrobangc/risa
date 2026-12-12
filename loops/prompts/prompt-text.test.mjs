@@ -185,6 +185,54 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
   });
 });
 
+describe("the rules shared.sh holds under a name, from one call", () => {
+  /** @type {string} */ let root;
+  beforeAll(() => {
+    root = tempDir("prompt-sourced-");
+    makeRepo(root);
+  });
+  afterAll(() => removeTemp(root));
+
+  it("each gets its own rule; a fault in one prints nothing, names it and exits 1", () => {
+    const names = {
+      prefs_read: "prefs-read",
+      default_rule: "default",
+      skeptic_rule: "skeptic",
+      no_enter_worktree: "worktree",
+      sendmessage_fallback: "message-fallback",
+      mail_line: "mail",
+      tmp_rule: "temp-files",
+      override_rule: "override",
+      ask_format_rule: "ask-format",
+      prefs_line: "prefs-line",
+    };
+    const shared = join(root, "loops/prompts/shared.md");
+    // Each rule's words are its own name, one rule a line.
+    const rules = Object.values(names)
+      .map((n) => `{{fragment ${n}}}${n}{{/fragment}}\n`)
+      .join("");
+    writeFileSync(shared, rules);
+    const print = Object.keys(names).map((v) => `printf '%s|' "$${v}"`);
+    writeFileSync(join(root, "loops/prompts/tidy.sh"), `${print.join("\n")}\nexit 0\n`);
+    const run = () => {
+      const r = runGroup("bash", [join(root, "loops/prompt.sh"), "tidy"], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
+      });
+      return { code: r.status, out: String(r.stdout), err: String(r.stderr) };
+    };
+    const expected = Object.values(names).map((n) => (n === "prefs-line" ? `\n${n}` : n));
+    expect(run()).toEqual({ code: 0, err: "", out: `${expected.join("|")}|` });
+    writeFileSync(shared, rules.replace("}}override{{", "}}{{> cake}}{{"));
+    expect(run()).toEqual({
+      code: 1,
+      out: "",
+      err: "prompt: loops/prompts/shared.md:8: no shared rule is called cake\n",
+    });
+  });
+});
+
 describe("the real prompts", () => {
   const dir = import.meta.dirname;
   const read = (/** @type {string} */ path) => readFileSync(join(dir, path), "utf8");
