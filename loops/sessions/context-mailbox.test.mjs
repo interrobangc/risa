@@ -313,6 +313,9 @@ describe("the hook in a moved checkout", () => {
     expect(told("coordinator")).toEqual(["m1"]);
     vi.mocked(hubCall).mockImplementation(realCall);
     await file("", "two");
+    // Shown to another session meanwhile: only its number tells this one of it.
+    markDelivered(box, ["m2"]);
+    await note();
     expect(told("coordinator")).toEqual(["m2"]);
     // A file left from before the move keeps its number, under the box's highest.
     await OPS["mailbox.move"](db, { project, machine: "alpha", floors: { "": 9 }, entries: [] });
