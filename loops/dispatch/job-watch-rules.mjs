@@ -6,6 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "./job.mjs";
 import { parseAt } from "./job-tick.mjs";
+import { headOf } from "../shared/is-main.mjs";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */
 const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));
@@ -180,7 +181,7 @@ export const told = (records, session, stateOf = (r) => jobState(r, runnerAlive(
   records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && live(r, stateOf(r)));
 
 /** A text cut to MAX characters. @param {string} s @param {number} max */
-const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const cut = (s, max) => (s.length > max ? `${headOf(s, max - 1)}…` : s);
 
 /**
  * The message a tell writes for an ended record, or null for one that tells nothing.

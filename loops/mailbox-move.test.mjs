@@ -216,6 +216,21 @@ describe("risa messages --move", () => {
     expect(texts(box)).toEqual(["m2 fine"]);
   });
 
+  it("leaves a file Postgres refuses, naming it with the hub's error, and moves the others", async () => {
+    file(box, "one");
+    file(box, "half \ud83d…");
+    file(backlogMailbox(main), "two");
+    const r = await move();
+    const why = "the hub refused it: invalid input syntax for type json";
+    expect(r).toEqual({ moved: 2, left: [`m2 of the project's mailbox: ${why}`] });
+    expect(moveLines(r).code).toBe(1);
+    expect(files()).toEqual([
+      ".messages-to/backlog/m1.json.moved",
+      ".messages/m1.json.moved",
+      ".messages/m2.json",
+    ]);
+  });
+
   it("moves two files that share a store id as two messages", async () => {
     file(box, "for one", { storeId: "ship-end-v1" });
     file(backlogMailbox(main), "for the other", { storeId: "ship-end-v1" });

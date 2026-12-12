@@ -75,6 +75,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { raiseSeq, readSeq } from "./notices.mjs";
+import { headOf } from "./shared/is-main.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "./store/live-backend.mjs";
@@ -981,7 +982,7 @@ export function dropNotice(
     to: console ? "console" : message.from.project,
     ...(session ? { session } : {}),
     inReplyTo: console ? (message.console?.id ?? message.id) : message.id,
-    text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text,
+    text: text.length > MAX_TEXT ? `${headOf(text, MAX_TEXT - 1)}…` : text,
     sentAt: new Date(now).toISOString(),
   };
 }
