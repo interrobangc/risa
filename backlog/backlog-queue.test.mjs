@@ -264,7 +264,7 @@ describe("draining", () => {
   );
 
   it(
-    "a live drain holder is never taken over, however old its lock: the six queue behind it, filed later in order",
+    "a live drain holder is never taken over, however old its lock: a filing queues behind it and is filed once it ends",
     async () => {
       mkdirSync(side.queue, { recursive: true });
       const holder = spawnGroup("sleep", ["300"]);
