@@ -10,6 +10,8 @@
 //   {{> name}}                the shared rule of that name, with this prompt's values and sections.
 //   {{fragment name}}…{{/fragment}}   in shared.md only: where a shared rule starts and ends.
 //                             What stands between two rules there is for its readers, never printed.
+//                             A code-read/<name>.md holds its parts the same way: code builds its
+//                             text from them, loading the file with codeRead.
 //
 // A section or fragment mark alone on its line leaves no line behind. A {{> name}} alone on its
 // line becomes the rule's text; the rule's last newline is not part of it.
@@ -211,6 +213,9 @@ function source(name: string): Source {
     throw new PromptTextError(`${file}: can't be read (${e instanceof Error ? e.message : String(e)})`);
   }
 }
+
+/** loops/prompts/code-read/<name>.md beside this file: the parts of a text code builds. */
+export const codeRead = (name: string): Source => source(`code-read/${name}`);
 
 /**
  * TEXT to standard output, whole or a fault. Never process.stdout.write: into a file with no
