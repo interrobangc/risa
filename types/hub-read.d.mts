@@ -131,6 +131,23 @@ export interface ConsoleReplyRow {
   record: JsonRecord;
 }
 
+/** A console message filed in a mailbox (`fleet_read.console_sends`), with its shown and done times. */
+export interface ConsoleSendRow {
+  id: string;
+  seq: number;
+  project: string;
+  box: string;
+  num: number | null;
+  console_id: string | null;
+  console_to: string | null;
+  console_sent_at: string | null;
+  text: string | null;
+  sent_at: string;
+  shown_at: string | null;
+  done_at: string | null;
+  dropped_at: string | null;
+}
+
 /** A session's activity a machine's state tender published (`fleet_read.console_activity`, unexpired). */
 export interface ConsoleActivityRow {
   machine: string;
@@ -156,6 +173,7 @@ export interface HubReader {
   sessions(): Promise<SessionRow[]>;
   accounts(): Promise<AccountRow[]>;
   console_replies(): Promise<ConsoleReplyRow[]>;
+  console_sends(): Promise<ConsoleSendRow[]>;
   console_activity(): Promise<ConsoleActivityRow[]>;
   asks_needs_user(): Promise<AsksNeedsUserRow[]>;
 }

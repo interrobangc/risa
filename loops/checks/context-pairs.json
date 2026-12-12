@@ -6,7 +6,7 @@
     "asks -> landing": 2,
     "asks -> prompts": 3,
     "asks -> sessions": 12,
-    "asks -> store": 27,
+    "asks -> store": 30,
     "checks -> asks": 4,
     "checks -> config": 29,
     "checks -> cost": 1,
