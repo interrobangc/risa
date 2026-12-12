@@ -121,10 +121,11 @@ else
   else
     choice=$(node "$bin/sessions/open-session.ts" --main "$name" "$main") || exit 1
   fi
-  field() { node -e 'process.stdout.write(String(JSON.parse(process.argv[1])[process.argv[2]] ?? ""))' "$choice" "$1"; }
-  session=$(field session) mode=$(field mode) command=$(field command)
+  # One node start for all six, NUL-ended (a command may hold newlines): an absent one is "".
+  for field in session mode command title headless fallback; do
+    IFS= read -r -d '' "$field"
+  done < <(node -e 'const c = JSON.parse(process.argv[1]); for (const k of process.argv.slice(2)) process.stdout.write(`${c[k] ?? ""}\0`)' "$choice" session mode command title headless fallback)
   # The tab's title: the choice's (the main backlog session's captain), else the session's name.
-  title=$(field title)
   [[ $title != "$session" ]] || title=""
   # An attach starts no session: nothing new to wait for.
   [[ $mode == attach ]] || wait_for=$session
@@ -133,7 +134,7 @@ else
     attach) how="attaching to its headless session" ;;
     *) how="a fresh session with the resume prompt" ;;
   esac
-  if [[ $(field headless) == true ]]; then
+  if [[ $headless == true ]]; then
     # Headless: launched here (session.sh exits once the session is listed), no tab.
     rc=0
     out=$(bash -c "$command" 2>&1) || rc=$?
@@ -144,7 +145,7 @@ else
     fi
     failed=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
     failed=${failed:-exit $rc}
-    command=$(field fallback) how="a fresh session with the resume prompt"
+    command=$fallback how="a fresh session with the resume prompt"
     # session.sh's tab path doesn't clear the headless fields: without this the tab's
     # record would still read as headless (attached to, stopped through claude stop).
     node "$bin/sessions/sessions.mjs" set "$session" headless= sessionId= launchId= bgId= configDir= settingsFile= ||
