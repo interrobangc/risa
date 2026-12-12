@@ -206,10 +206,11 @@ fi
 [[ -z $side_line ]] || section side
 [[ -z $redo_brief_line ]] || section redo-brief
 [[ -z $test_file ]] || section test-file
+cd_there=$(fragment cd-there)
 cat <<EOF
 You are the agent for slice $n of the "$topic" PRD.
 
-- Your worktree is $wt, on branch $slice_branch (from $prd_branch). \`cd\` there in every shell and work only there; Read, Edit and Write use absolute paths inside it. $no_enter_worktree$side_line$redo_brief_line
+- Your worktree is $wt, on branch $slice_branch (from $prd_branch). $cd_there $no_enter_worktree$side_line$redo_brief_line
 - $agents_doc (the core) is already in your context (CLAUDE.md loads it); Read it only if it isn't. $read_line A Reads entry that names a role's doc (loop, planner, machinery, …), even by its file, means \`$prd_cmd doc <role>\`. $agents_doc's _Area index_ finds any other rule you need.
 - This slice's fields, from the plan:
 $fields

@@ -26,7 +26,10 @@ else
   stall_ask="run \`$prd_cmd asks --go-between\`: on \`live\`, $stall_file; on \`none\`, ask the user about \"slice <n>\" with AskUserQuestion, then mark \`asked\`"
 fi
 # An attended orchestrator's questions: filed while a go-between is live, else asked in this tab.
-attended_ask="**Asking, attended.** Before each question for the user (the landing mode, a stall, any other), run \`$prd_cmd asks --go-between\`. On \`none\`, ask in this tab with AskUserQuestion and send no PushNotification. On \`live\` (the backlog session relays every question to the user), use no AskUserQuestion: $skeptic_rule Each question the skeptic leaves to the user is its own \`$prd_cmd ask --topic $topic --question \"<text>\" --option \"<a>\" --option \"<b>\" --skeptic <id> --recommend <a> --defaults\` (or \`--waits\`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one. Then run \`$prd_cmd ask --wait <id>\` in the background, with no \`--timeout\`, and carry on with what doesn't depend on the answer; you're woken when it prints. $default_rule When the user answers in this session instead, record it with \`$prd_cmd answer <id> \"<reply>\"\`."
+fill skeptic_rule "$skeptic_rule"
+fill topic "$topic"
+ask_live=$(fragment ask-live)
+attended_ask="**Asking, attended.** Before each question for the user (the landing mode, a stall, any other), run \`$prd_cmd asks --go-between\`. On \`none\`, ask in this tab with AskUserQuestion and send no PushNotification. $ask_live Then run \`$prd_cmd ask --wait <id>\` in the background, with no \`--timeout\`, and carry on with what doesn't depend on the answer; you're woken when it prints. $default_rule When the user answers in this session instead, record it with \`$prd_cmd answer <id> \"<reply>\"\`."
 # A lander topic (fix-lander, PRD _The orchestrator's part_): lander_marker when this
 # machine holds the topic's marker (dispatch/lander-store.ts writeMarker's file; no hub, no node),
 # lander_topic when the row reads with the flag `lander` (empty when the read fails). The
@@ -60,15 +63,17 @@ topic_pr="- **Code lands through a GitHub PR into $trunk, for CI:** the code rev
 replan_bar="- **The replan bar:** when a slice, a review or CI shows the plan is off, amend its remaining slices in place or file follow-ups. Close for a replan only on one of three grounds: a card promise can't be met as planned; the plan's approach is wrong (the remaining slices can't be built in any amended form); or a call is the user's. A replan names which of the three it is."
 [[ -z $fix_line ]] || section fixes-topic
 prefs_section
+in_context=$(fragment in-context)
+job_wait_line=$(fragment job-wait-line)
 cat <<EOF
 You are the PRD orchestrator for "$topic".
 
 - Your integration worktree is $loops/$topic, on branch $prd_prefix$topic. Work only there; never in the main checkout ($main, the user's, on $trunk). $no_enter_worktree
-- $agents_doc is already in your context (CLAUDE.md loads it), so don't Read it again; follow it. Read your handbook ($(role_doc orchestrator) prints it). Then read ${prd_read}$plans_dir/$topic-plan.md${no_prd:-} (its _Status_ section is where the last orchestrator left off, including the landing mode the user chose).${prefs_line}
+- $in_context; follow it. Read your handbook ($(role_doc orchestrator) prints it). Then read ${prd_read}$plans_dir/$topic-plan.md${no_prd:-} (its _Status_ section is where the last orchestrator left off, including the landing mode the user chose).${prefs_line}
 ${store_plan_line}\
 - At every wave boundary, starting now: \`$backlog_cmd ingest\`, then \`$backlog_cmd list\`. Propose new items that belong to "$topic" (\`$backlog_cmd set ${backlog_id_prefix}<n> … prd=$topic status=triaged --note "<why>"\`); the user reviews. A small fix is \`prd=fixes-<cat>\` (never \`quick-fixes\`): $(fix_topics_rule)${fix_line} Claim items before you work them (\`$backlog_cmd claim\`).
 - Run a wave: \`$prd_cmd slice $topic <n>\` for each slice in it, and spawn one background agent per slice with the prompt from \`$prd_cmd prompt slice $topic <n>\`, on the model the handbook's _Models_ gives (note it in _Status_). When \`$prd_cmd slice\` prints \`started headless\`, that slice runs in a session of its own: spawn no agent for it.
-- **Wait, never poll.** A command likely past about two minutes (a check, the landing, a CI or review wait, a deploy watch) runs as a job: \`$prd_cmd job run --label <what> -- <command>\` with \`run_in_background\`, and \`$prd_cmd job wait <id>\` is its one wait from then on. A wait on a commit reaching the trunk, a CI result, a PR review or a time is declared, never hand-written: \`$prd_cmd job watch --tell orchestrator:$topic\`; it tells this topic's orchestrator, you or your successor, and the dispatcher reads it as a known wait. Then run the \`$prd_cmd job wait <id>\` line it prints in the background (\`run_in_background\`), so its end wakes you. Wait on everything else (the slice agents, the watch, an ask, another PRD's work) with its one background wait (\`run_in_background\`; start it again each time it exits, 75 included), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. A turn woken by nothing new restarts the wait that woke it, if it exited, and ends at once.
+- **Wait, never poll.** A command likely past about two minutes (a check, the landing, a CI or review wait, a deploy watch) runs as a job: \`$prd_cmd job run --label <what> -- <command>\` with \`run_in_background\`, and \`$prd_cmd job wait <id>\` is its one wait from then on. A wait on a commit reaching the trunk, a CI result, a PR review or a time is declared, never hand-written: \`$prd_cmd job watch --tell orchestrator:$topic\`; it tells this topic's orchestrator, you or your successor, and the dispatcher reads it as a known wait. $job_wait_line Wait on everything else (the slice agents, the watch, an ask, another PRD's work) with its one background wait (\`run_in_background\`; start it again each time it exits, 75 included), never by polling it with \`sleep\`, a loop of status calls or a repeated \`$prd_cmd status\`/\`gh run view\` turn. A turn woken by nothing new restarts the wait that woke it, if it exited, and ends at once.
 EOF
 if [[ -n $lander_marker && -z $lander_topic ]]; then
   section lander-hold
