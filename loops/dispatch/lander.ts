@@ -31,6 +31,7 @@ import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
 import { frontDoor } from "../commands/launch.ts";
 import { HubDown } from "../store/hub-db.mjs";
 import { isMain } from "../shared/is-main.mjs";
+import { mergeCaseClashes } from "./case-clash.ts";
 import { JOB_KINDS, LINES_KEPT, applyResult, nextSteps, openMerge } from "./lander-plan.ts";
 import {
   LockBusy,
@@ -485,6 +486,10 @@ export const HANDLERS: Record<string, (step: any, ctx: any) => any> = {
     if (stale) line({ step: "merge", slice: stale.slice, merge: stale.id, result: "interrupted" });
     const id = `m${wave.lines.length + 1}-${deps.now().toString(36)}`;
     record({ begun: id });
+    // Paths equal but for case merge cleanly and clobber one another on a case-insensitive
+    // file system (RISA-2364): refused as a conflict before the worktree is touched.
+    const clashes = mergeCaseClashes(git, "HEAD", step.head);
+    if (clashes.length) return { id, conflict: clashes.map((g) => g.join(" vs ")) };
     const r = git(["merge", "--no-ff", "-m", step.subject, step.head]);
     if (r.status !== 0) {
       const files = (out(git(["diff", "--name-only", "--diff-filter=U"])) ?? "").split("\n").filter(Boolean);

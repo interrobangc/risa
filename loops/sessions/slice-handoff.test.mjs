@@ -1,6 +1,6 @@
 // isFinal (slice-handoff.mjs): which text is a slice's final hand-off.
 import { describe, expect, it } from "vitest";
-import { isFinal } from "./slice-handoff.mjs";
+import { handoffSlice, isFinal } from "./slice-handoff.mjs";
 
 describe("isFinal", () => {
   it("takes its own hand-off line, case and trailing punctuation aside", () => {
@@ -25,5 +25,14 @@ describe("isFinal", () => {
     expect(isFinal(`${preamble}Hand-off: slice 8\n- built it`, 7)).toBe(false);
     expect(isFinal("a\nb\n\nc\nd\ne\nHand-off: slice 7", 7)).toBe(false);
     expect(isFinal("a\nb\n\nc\nd\nHand-off: slice 7", 7)).toBe(true);
+  });
+});
+
+describe("handoffSlice", () => {
+  it("reads the number of a hand-off line within five non-blank lines, else null (RISA-3186)", () => {
+    expect(handoffSlice("All done:\n\n**Hand-off: slice 302 (fix)**\n- built it")).toBe(302);
+    expect(handoffSlice("a\nb\nc\nd\ne\nHand-off: slice 7")).toBeNull();
+    expect(handoffSlice("Hand-off: slice 6.1")).toBeNull();
+    expect(handoffSlice("PROPOSAL, not the hand-off")).toBeNull();
   });
 });

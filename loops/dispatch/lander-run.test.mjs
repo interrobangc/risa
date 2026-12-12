@@ -312,6 +312,17 @@ describe("a slice's path to its merge", () => {
     expect(w.exceptions[0].evidence.files).toEqual(["dough.txt"]);
   }, 60_000);
 
+  it("a second slice clashing by case alone is refused as a conflict before the merge touches the worktree", async () => {
+    const f = fixture({ files: { 1: "oven/Heat.txt", 2: "oven/heat.txt" } });
+    await stepWave("crust", f.deps);
+    expect(f.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
+    expect(gitOut(f.topicDir, ["status", "--porcelain"])).toBe("");
+    expect(gitOut(f.topicDir, ["ls-tree", "-r", "--name-only", "HEAD", "oven"])).toBe("oven/Heat.txt");
+    const w = f.read();
+    expect(openCases(w)).toEqual(["conflict:2"]);
+    expect(w.exceptions[0].evidence.files).toEqual(["oven/Heat.txt vs oven/heat.txt"]);
+  }, 60_000);
+
   it("a step with no handler (wake) leaves the exception open and the record unchanged but for one line", async () => {
     const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, judgment: ["oven/"] });
     const raised = applyResult(

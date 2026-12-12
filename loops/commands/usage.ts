@@ -426,6 +426,8 @@ export function usage(n: Names): string {
                               refused with the reasons; --dry-run only counts the open messages
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
+    messages --stop [--orphans]   SIGTERM your session's own waits (--orphans: those no session holds), matched
+                              by their command line: never stop one by a pid from pgrep or ps
 
   Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
     research list [--no-fetch]   each note: topic, last-changed date, first heading

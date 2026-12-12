@@ -516,13 +516,20 @@ describe("pnpm prd watchdog (stub recover)", () => {
     const project = projectOf() ?? "";
     let hubEnv, opts;
     let dropHub = async () => {};
-    const setCopy = (paused) => writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    // The dispatcher's own sync marks galley a follower: the watchdog syncs only then (RISA-3533).
+    const setCopy = (paused) =>
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused, pauseFollower: "galley" }));
     const copy = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")).paused;
     beforeAll(async () => {
       const hub = await freshHub(join(root, "hub"));
       dropHub = hub.drop;
       // A home of its own: the hub's down state is kept there, and no tender is started.
-      hubEnv = { HOME: join(root, "home"), RISA_HUB_URL: hub.url, RISA_STATE_TENDER: "off" };
+      hubEnv = {
+        HOME: join(root, "home"),
+        RISA_HUB_URL: hub.url,
+        RISA_STATE_TENDER: "off",
+        RISA_MACHINE_NAME: "galley",
+      };
       opts = {
         hub: (op, args) => hubCall(op, args, { env: { ...process.env, ...hubEnv } }),
         log: () => {},
@@ -564,6 +571,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
 
     it("leaves one paused on the hub alone down, and marks no follower", () => {
       setPause(project, PAUSE, opts);
+      setCopy(null);
       const r = run([], hubEnv);
       expect(r.stdout).toContain("nothing: the dispatcher is paused (release freeze)");
       expect(recovers()).toEqual([]);

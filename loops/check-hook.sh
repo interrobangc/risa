@@ -123,7 +123,9 @@
 # files, the tests naming changed scripts and the tests importing a changed module
 # directly (each of the last two dropped too when it alone passes the cap,
 # RISA-1576, RISA-1689), says so
-# in one line with the counts, and leaves the rest to the wave's CI run. An affectedTests that isn't `vitest related` has no list: as above.
+# in one line with the counts, and leaves the rest to the wave's CI run. The guard
+# tests the changed files select (check-plan.mjs --guard-tests) always stay, past
+# the cap and the bound both, in the unit step and the tooling step (RISA-2131). An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
 # check will run, for prd.sh to hand check-run.sh (RISA_CHECK_FILES), whose budget
@@ -273,8 +275,10 @@ static_check() {
 # is a script no test names, `unnamed` those scripts. With `script_cap` set
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
+# The guard tests the changed files select (check-plan.mjs --guard-tests, GUARD_TESTS) go
+# into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 script_cap="" script_capped=0 moved_to="" bound_off=0 moves_err=/dev/null
+own_changed=0 guards=() script_cap="" script_capped=0 moved_to="" bound_off=0 moves_err=/dev/null
 # moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
 moves_why() {
   local why
@@ -322,7 +326,7 @@ changed_files() {
     fi
     [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
   fi
-  changed=() gone=() named=() script_mode="" unnamed=""
+  changed=() gone=() named=() guards=() script_mode="" unnamed=""
   while IFS= read -r f; do
     [[ -z $f ]] || changed+=("$f")
     [[ -z $f || -e $top/$f ]] || gone+=("$f")
@@ -336,6 +340,11 @@ changed_files() {
   { read -r script_mode; read -r script_tests; read -r unnamed; read -r script_capped; } <<< "$scripts"
   [[ ${script_capped:-} =~ ^[0-9]+$ ]] || script_capped=0
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
+  scripts=$(printf '%s\n' "${changed[@]}" | node "$here/check-plan.mjs" --guard-tests --repo "$top") || {
+    echo "The slice check can't tell which guard tests the slice's changes select." >&2
+    exit 2
+  }
+  [[ -z $scripts ]] || read -r -a guards <<< "$scripts"
   ((${#gone[@]})) || return 0
   importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
     echo "The slice check can't tell which tests import the modules the slice deleted." >&2
@@ -520,7 +529,8 @@ related_tests() {
 # past the bound, so a file within it keeps its whole reach and each test left out is
 # named. A selection within the bound starts no node (no file can pass it); a failing
 # importer-tests.mjs says so and runs the whole list; `bound_off` (no moved paths read)
-# sets the bound to the cap.
+# sets the bound to the cap. The guard tests (`guards`) always stay in `narrowed`, whatever
+# the cap or the bound drops from `named` (RISA-2131).
 over_cap() {
   local importers f kept=() out skipped named_kept named_skipped drop
   importer_count=0 importers_kept=0 named_count=0 bounded=()
@@ -555,6 +565,9 @@ over_cap() {
     # shellcheck disable=SC2046,SC2086 # changed_tests and affected_list: test paths, one a word
     while IFS= read -r f; do [[ -z $f ]] || narrowed+=("$f"); done <<< "$(dedup "$@" ${kept[@]+"${kept[@]}"} $(changed_tests) $(while IFS= read -r f; do [[ -z $f || $drop == *" $f "* ]] || echo "$f"; done <<< "$affected_list"))"
   fi
+  for f in ${guards[@]+"${guards[@]}"}; do
+    [[ " ${narrowed[*]-} " == *" $f "* ]] || narrowed+=("$f")
+  done
   for f in $skipped $named_skipped; do
     [[ " ${narrowed[*]} ${bounded[*]-} " == *" $f "* ]] || bounded+=("$f")
   done
@@ -562,10 +575,14 @@ over_cap() {
 }
 # narrow_own: past the cap, the tooling step's own files only those the unit step
 # kept (`narrowed`): a dropped test naming a changed script waits for CI there too.
+# The guard tests (`guards`) stay, added once if missing (RISA-2131).
 narrow_own() {
   local f keep=" ${narrowed[*]-} " out=()
   for f in ${own_files[@]+"${own_files[@]}"}; do
     [[ $keep != *" $f "* ]] || out+=("$f")
+  done
+  for f in ${guards[@]+"${guards[@]}"}; do
+    [[ " ${out[*]-} " == *" $f "* ]] || out+=("$f")
   done
   own_files=(${out[@]+"${out[@]}"})
 }

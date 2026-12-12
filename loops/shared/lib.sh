@@ -1348,6 +1348,22 @@ land_subject() {
   echo "$type($topic): land $1${ids:+ ($ids)}"
 }
 
+# fetch_trunk → fetch origin's trunk into the main checkout (dev_sync, push_trunk,
+# pr_seam, landing/land.sh). Another process fetching the same ref at that moment
+# fails it with git's "cannot lock ref": that tries again, 5 tries 0.5 s apart
+# (RISA-1586, RISA-1934); any other failure fails at once. git's stderr passes on.
+fetch_trunk() {
+  local err try
+  for try in 1 2 3 4 5; do
+    err=$(git -C "$main" fetch --quiet origin "$trunk" 2>&1 >/dev/null) && return 0
+    [[ $err == *"cannot lock ref"* ]] && ((try < 5)) || {
+      printf '%s\n' "$err" >&2
+      return 1
+    }
+    sleep 0.5
+  done
+}
+
 # pr_seam BRANCH → sets drift_ref, what a PR's branch must be synced with: dev,
 # or origin/dev under the live-test seam RISA_PR_THROWAWAY=1 (landing/pr.sh and
 # landing/land.sh: they then never push dev, and land stops before the merge). The seam
@@ -1356,7 +1372,7 @@ pr_seam() {
   drift_ref=$trunk
   [[ ${RISA_PR_THROWAWAY:-} == 1 ]] || return 0
   [[ $1 == *throwaway* ]] || die "RISA_PR_THROWAWAY=1 is for throwaway branches only (a name with \"throwaway\" in it)"
-  git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk"
+  fetch_trunk || die "couldn't fetch origin/$trunk"
   drift_ref=origin/$trunk
   echo "RISA_PR_THROWAWAY: $trunk is never pushed; $1 is measured against $drift_ref"
 }
@@ -1532,7 +1548,7 @@ _take_dead_typegen_lock() {
 # it runs dev-sync first; a conflict there stops the push.
 push_trunk() {
   local there
-  git -C "$main" fetch --quiet origin "$trunk" || die "couldn't fetch origin/$trunk"
+  fetch_trunk || die "couldn't fetch origin/$trunk"
   there=$(git -C "$main" rev-parse --verify --quiet "refs/remotes/origin/$trunk" || true)
   if [[ -n $there ]] && ! git -C "$main" merge-base --is-ancestor "$there" "refs/heads/$trunk"; then
     (dev_sync "a push of $trunk") || die "origin/$trunk has commits $trunk lacks and dev-sync stopped: nothing was pushed"
@@ -1608,7 +1624,7 @@ dev_sync() {
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
     [[ ! -e $gd/$f ]] || die "dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick ($f)"
   done
-  git -C "$main" fetch --quiet origin "$trunk" || die "dev-sync: couldn't fetch origin/$trunk"
+  fetch_trunk || die "dev-sync: couldn't fetch origin/$trunk"
   with_backlog_lock _dev_sync "${1:-a GitHub merge}"
 }
 _dev_sync() {

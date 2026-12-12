@@ -4,7 +4,7 @@ For a slice agent (a loop) in `.loops/<topic>-<n>` on `slice/<topic>/<n>`, run b
 
 ## Hand-off
 
-Your final message:
+Your final message: `Hand-off: slice <n>` alone on its first line, then:
 
 - what was built, by area, each shared-file edit called out;
 - each acceptance criterion, met or not, with evidence;
@@ -32,4 +32,4 @@ Each turn costs its whole context:
 - **Hand off**, then wait: CI may fail. Its read drops your stack.
 - **Bye** (just 'bye'): hand-off ready; then `{{prd}} bye`; send your orchestrator what it lists.
 - **A fix request is only:** one `--no-ff` merge of `prd/<topic>`, a new commit, its check, a new hand-off.
-- **Headless** (your prompt says so): open the final hand-off with `Hand-off: slice <n>`; past 300k, commit, then `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.
+- **Headless** (your prompt says so): past 300k, commit, then `{{prd}} rotate --self --brief <file>`, not an unfinished hand-off.

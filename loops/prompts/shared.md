@@ -5,7 +5,7 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 ## Your mail
 
 {{fragment mail}}
-- **Your mail:** from your start, keep one `{{prd}} messages --wait` running in the background (`run_in_background`), restarted after each message; answer one with `{{prd}} message --reply <id> "<text>"` (it marks it done), else run `{{prd}} messages --done <id>`.
+- **Your mail:** from your start, keep one `{{prd}} messages --wait` running in the background (`run_in_background`), restarted after each message; answer one with `{{prd}} message --reply <id> "<text>"` (it marks it done), else run `{{prd}} messages --done <id>`. Stop a stray wait with `{{prd}} messages --stop`, never a pid from `pgrep`/`ps` (role prompts match their words).
 {{/fragment}}
 
 ## Reports
@@ -127,6 +127,10 @@ the preferences{{#prefs-store}} (`{{backlog}} prefs show`){{/prefs-store}}{{#pre
 {{/fragment}}
 
 ## The preferences line
+
+{{fragment prefs-start}}
+- **Read the preferences before your first reply to the user:** their standing orders and how they want to be spoken to{{#prefs-store}} (`{{backlog}} prefs show` prints them){{/prefs-store}}{{^prefs-store}}{{#prefs-doc}} ({{prefs_doc}}){{/prefs-doc}}{{/prefs-store}}; they bind you.
+{{/fragment}}
 
 {{fragment prefs-line}}
 - Read {{> prefs-read}} for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it.

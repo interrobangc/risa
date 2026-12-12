@@ -143,6 +143,14 @@ prefs_section() {
   section "$prefs_source"
   switch prefs-line
 }
+# prefs_start_section → the sections of the backlog's and the coordinator's bullet that has
+# them read the preferences before their first reply (RISA-1957): prefs-start, and the
+# source's switch; none with no preferences doc configured.
+prefs_start_section() {
+  [[ -n $prefs_doc ]] || return 0
+  section prefs-start
+  switch "$prefs_source"
+}
 # Why the rules of shared.md exist, and who prints them. default and skeptic go into the
 # unattended prompts (run-through orchestrators, --auto planners): what silence means for
 # a question, and the skeptic it goes past first. The skeptic's topic is the prompt's own
