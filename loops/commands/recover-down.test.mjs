@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   RECOVER,
   recover,
@@ -24,8 +24,15 @@ import {
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 
+// One repo for the file: the dispatcher's cases start from everything down.
+useRecoverRepo();
+const allDown = () => {
+  put("running", "");
+  put("listen", "");
+  drop("testdb-up", "engine-down");
+};
+
 describe("down and recover", () => {
-  useRecoverRepo();
   const record = () => join(loops, ".down.json");
   // Everything recovery or down does to the machine, in order (not the read-only probes).
   // `marked` keeps the " (record)" mark: the record existed when the call was made.
@@ -43,12 +50,6 @@ describe("down and recover", () => {
     if (r.status !== 0) throw new Error(`down failed:\n${r.stdout}\n${r.stderr}`);
     return r.stdout;
   };
-  const allDown = () => {
-    put("running", "");
-    put("listen", "");
-    drop("testdb-up", "engine-down");
-  };
-
   it("down writes the record first, then stops servers, stacks and the test Postgres", () => {
     // Up: t (prd), t-1 (merged) and t-2 (active) stacks, t's and t-2's servers, the test Postgres.
     put("running", "sample-loop1\nsample-loop2\nsample-loop3\n");
@@ -151,7 +152,7 @@ describe("down and recover", () => {
   it("starts the stack engine (the stackEngine hook) when it isn't running, before anything else", () => {
     allDown();
     put("engine-down", "");
-    const out = okRecover([]);
+    const out = okRecover(["--no-agent"]);
     expect(out).toMatch(/Sample engine isn't running: starting it/);
     const lines = calls().split("\n");
     const started = lines.indexOf("stack engine start");
@@ -174,7 +175,7 @@ describe("down and recover", () => {
     allDown();
     const clock = join(state, "clock");
     put("clock", String(Date.UTC(2026, 10, 19, 12, 0, 0) / 1000)); // 12:00 UTC
-    const out = okRecover(["--at", "15:00"], { RISA_CLOCK_FILE: clock });
+    const out = okRecover(["--at", "15:00", "--no-agent"], { RISA_CLOCK_FILE: clock });
     expect(out).toMatch(/Waiting until 15:00 \(in 3h00m\)/);
     const lines = calls().split("\n");
     const slept = lines.filter((l) => l.startsWith("sleep ")).map((l) => Number(l.split(" ")[1]));
@@ -186,7 +187,7 @@ describe("down and recover", () => {
 
   // A wait of most of a day in 300 s steps is 258 fake sleeps, each a process or
   // two: about 3 s idle and past the 20 s test timeout under load (B-418). The
-  // step test above keeps 300 s; these take 6 h steps, so they stay a handful.
+  // step test above keeps 300 s; this one takes 6 h steps, so they stay a handful.
   const slept = () =>
     calls()
       .split("\n")
@@ -194,26 +195,17 @@ describe("down and recover", () => {
       .map((l) => Number(l.split(" ")[1]));
   const STEP = { RISA_RECOVER_STEP_SECS: String(6 * 3600) };
 
-  it("--at a time that has passed waits until tomorrow", () => {
-    const clock = join(state, "clock");
-    put("clock", String(Date.UTC(2026, 10, 19, 12, 0, 0) / 1000));
-    const out = okRecover(["--at=09:30"], { ...STEP, RISA_CLOCK_FILE: clock });
-    expect(out).toMatch(/Waiting until 09:30 \(in 21h30m\)/);
-    expect(Number(readFileSync(clock, "utf8"))).toBe(Date.UTC(2026, 10, 20, 9, 30, 0) / 1000);
-    expect(slept()).toEqual([21600, 21600, 21600, 12600]);
-  });
-
-  it("--at reads the time in the local time zone, not UTC", () => {
+  it("--at reads the time in the local time zone, not UTC, and waits until tomorrow when it has passed", () => {
     const clock = join(state, "clock");
     put("clock", String(Date.UTC(2026, 10, 19, 12, 0, 0) / 1000)); // 04:00 in Los Angeles (PST)
-    const out = okRecover(["--at", "03:30"], {
+    const out = okRecover(["--at=03:30", "--no-agent"], {
       ...STEP,
       TZ: "America/Los_Angeles",
       RISA_CLOCK_FILE: clock,
     });
     expect(out).toMatch(/Waiting until 03:30 \(in 23h30m\)/);
     expect(Number(readFileSync(clock, "utf8"))).toBe(Date.UTC(2026, 10, 20, 11, 30, 0) / 1000);
-    expect(slept().reduce((a, b) => a + b, 0)).toBe(23.5 * 3600);
+    expect(slept()).toEqual([21600, 21600, 21600, 19800]);
   });
 
   it("refuses a step that isn't a whole number of seconds", () => {
@@ -230,7 +222,7 @@ describe("down and recover", () => {
   it("--wait probes claude every 10 minutes until one answers, then recovers", () => {
     allDown();
     put("claude-fails", "2");
-    const out = okRecover(["--wait"]);
+    const out = okRecover(["--wait", "--no-agent"]);
     expect(out).toMatch(/a claude -p probe every 10m00s/);
     expect(out).toMatch(/probe 3: Claude answered/);
     const lines = calls()
@@ -248,7 +240,7 @@ describe("down and recover", () => {
 });
 
 describe("down and recover with the dispatcher", () => {
-  useRecoverRepo();
+  beforeAll(allDown);
   const record = () => join(loops, ".down.json");
   const lock = () => join(loops, ".dispatch.lock");
   const effects = () =>
