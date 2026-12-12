@@ -123,6 +123,7 @@ describe("removing a slice worktree ends its headless slice session", () => {
   const STOP_STUB = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STOP_CALLS"
 [[ $1 != stop ]] || exit "\${STOP_CODE:-0}"
+[[ $1 != agents ]] || printf '%s\\n' "\${AGENTS_ROWS:-}"
 `;
   /** A slice/w/<n> worktree with nothing past dev; its session record, when given, live or not. */
   const slice = (n, rec) => {
@@ -167,7 +168,7 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     expect(existsSync(join(loops, "w-5"))).toBe(false);
   });
 
-  it("removes the worktree with no record or a dead one, stopping nothing", () => {
+  it("removes the worktree with no record or one the daemon read fails on, stopping nothing", () => {
     slice(6);
     slice(7, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
     for (const n of [6, 7]) {
@@ -177,6 +178,14 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
       expect(existsSync(join(loops, `w-${n}`))).toBe(false);
     }
     expect(JSON.parse(readFileSync(join(sessions, "slice-w-7.json"), "utf8")).ended).toBeUndefined();
+  });
+
+  it("records the end of a dead one the daemon has no row for (RISA-3500)", () => {
+    slice(9, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
+    const r = rm(9, { AGENTS_ROWS: "[]" });
+    expect(r.status).toBe(0);
+    expect(r.stops).toEqual([]);
+    expect(JSON.parse(readFileSync(join(sessions, "slice-w-9.json"), "utf8")).ended).toBeTruthy();
   });
 
   it("removes the worktree when the stop fails, saying so in one line", () => {

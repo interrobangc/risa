@@ -1,13 +1,22 @@
 // A headless session after a Claude Code daemon restart (RISA-3329): its record names a pid
 // long gone while the daemon runs it under a new one. The shared reader (sessions.mjs
 // recordLive), which status and `message --to` use, asks the daemon's row before reading it dead.
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { liveSessions } from "../commands/status-extra.mjs";
-import { daemonPid, liveState, processOf, recordLive, writeRecord } from "./sessions.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import {
+  daemonPid,
+  liveState,
+  processOf,
+  processProbe,
+  readRecords,
+  recordLive,
+  writeRecord,
+} from "./sessions.mjs";
+import { sessionLive } from "./watch.ts";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A pid that has exited. */
 const gonePid = () => /** @type {number} */ (runGroup(process.execPath, ["-e", ""], { limit: 10 }).pid);
@@ -44,6 +53,88 @@ describe("a headless record whose pid the daemon replaced", () => {
     writeRecord(sessions, "slice-demo-2", noRow);
     writeRecord(sessions, "demo", plain);
     expect(liveSessions(sessions)).toBe(1);
+  });
+
+  // RISA-3500: each dead record asked for a fresh read of its own, so a pass took minutes.
+  describe("a pass over many dead records", () => {
+    const DEAD = 40;
+    /** DEAD dead records and a moved one, and a daemon whose nth call prints the nth of REPLIES (the last repeats). */
+    const passOver = (/** @type {object[][]} */ replies) => {
+      const dir = testTempDir("headless-pass-");
+      const claude = join(dir, "claude");
+      replies.forEach((rows, i) => writeFileSync(join(dir, `rows-${i + 1}`), JSON.stringify(rows)));
+      writeFileSync(
+        claude,
+        `#!/bin/sh\necho x >> "${dir}/calls"\nn=$(wc -l < "${dir}/calls" | tr -d ' ')\n` +
+          `[ -f "${dir}/rows-$n" ] || n=${replies.length}\ncat "${dir}/rows-$n"\n`,
+      );
+      chmodSync(claude, 0o755);
+      vi.stubEnv("RISA_CLAUDE_BIN", claude);
+      const configDir = join(dir, "config");
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configDir);
+      const started = iso(/** @type {{ startedMs: number }} */ (processOf(process.pid)).startedMs);
+      const base = { pid: gonePid(), started, kind: "slice", headless: "true", configDir };
+      const sessions = join(dir, ".loops", ".sessions");
+      for (let i = 0; i < DEAD; i++)
+        writeRecord(sessions, `slice-dead-${i}`, { ...base, bgId: `dead${i}x`, sessionId: `d-${i}` });
+      const moved = { ...base, bgId: "abcd1234", sessionId: "s-1" };
+      writeRecord(sessions, "slice-moved", moved);
+      const calls = () => readFileSync(join(dir, "calls"), "utf8").trim().split("\n").length;
+      return { sessions, moved, calls };
+    };
+    const row = (/** @type {number} */ pid) => ({
+      id: "abcd1234",
+      sessionId: "s-1",
+      kind: "background",
+      pid,
+    });
+    const liveNames = (/** @type {string} */ sessions, live = recordLive) =>
+      readRecords(sessions)
+        .filter(({ record }) => live(record))
+        .map(({ name }) => name);
+
+    it("makes one daemon read, and the next pass its own", () => {
+      const { sessions, calls } = passOver([[row(process.pid)]]);
+      expect(liveNames(sessions)).toEqual(["slice-moved"]);
+      expect(calls()).toBe(1);
+      expect(liveNames(sessions)).toEqual(["slice-moved"]);
+      expect(calls()).toBe(2);
+    });
+
+    it("makes one where every record's row names a gone pid", () => {
+      const gone = gonePid();
+      const rows = Array.from({ length: DEAD }, (_, i) => ({
+        id: `dead${i}x`,
+        kind: "background",
+        pid: gone,
+      }));
+      const { sessions, calls } = passOver([rows]);
+      expect(liveNames(sessions)).toEqual([]);
+      expect(calls()).toBe(1);
+    });
+
+    it("makes one through the watch's sessionLive", () => {
+      const { sessions, calls } = passOver([[row(process.pid)]]);
+      expect(liveNames(sessions, (r) => sessionLive(r))).toEqual(["slice-moved"]);
+      expect(calls()).toBe(1);
+    });
+
+    it("never reads dead from a read kept from before the pass, or one whose pid went since", () => {
+      // Kept just before the pass, without the session's row.
+      const before = passOver([[], [row(process.pid)]]);
+      daemonPid(before.moved);
+      expect(liveNames(before.sessions)).toEqual(["slice-moved"]);
+      expect(before.calls()).toBe(2);
+
+      // Moved again within the pass: the pid the pass's read found running is gone by its probe.
+      const child = spawnGroup("sleep", ["60"], { stdio: "ignore" });
+      const went = /** @type {number} */ (child.pid);
+      const { sessions, calls } = passOver([[row(went)], [row(process.pid)]]);
+      const probe = (/** @type {number} */ pid, /** @type {number} */ now) =>
+        pid === went ? /** @type {const} */ ({ state: "gone" }) : processProbe(pid, now);
+      expect(liveNames(sessions, (r) => recordLive(r, { probe }))).toEqual(["slice-moved"]);
+      expect(calls()).toBe(2);
+    });
   });
 
   it("reads a failed daemon read as unknown, not dead", () => {
