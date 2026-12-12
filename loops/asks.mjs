@@ -112,6 +112,7 @@ import { coordinatorLive } from "./sessions/coordinator-live.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError, ARCHIVE, LOCK_WAIT_MS, storeFor, withAskLock } from "./asks-store.mjs";
+import { headOf } from "./shared/is-main.mjs";
 import { thisMachine } from "./store/live-backend.mjs";
 
 export { AskError, ARCHIVE, LOCK_WAIT_MS, withAskLock };
@@ -1343,7 +1344,7 @@ export function span(ms) {
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
 export function shorten(text, max = 100) {
   const one = text.replace(/\s+/g, " ").trim();
-  return one.length <= max ? one : one.slice(0, max - 1).trimEnd() + "…";
+  return one.length <= max ? one : headOf(one, max - 1).trimEnd() + "…";
 }
 
 /** The local time of day of iso, "14:05". */

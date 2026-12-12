@@ -303,6 +303,24 @@ function sortEntries(
 const after = (v, f) =>
   typeof (/** @type {any} */ (v)?.then) === "function" ? Promise.resolve(v).then(f) : f(/** @type {T} */ (v));
 
+/**
+ * F's answer as { r }, or what it threw or rejected with as { e }; a promise when F gives one.
+ * @param {() => any} f @returns {any}
+ */
+const attempt = (f) => {
+  try {
+    const v = f();
+    return typeof v?.then === "function"
+      ? Promise.resolve(v).then(
+          (r) => ({ r }),
+          (e) => ({ e }),
+        )
+      : { r: v };
+  } catch (e) {
+    return { e };
+  }
+};
+
 /** Whether R is a message record the mailbox can take. @param {any} r */
 const isRecord = (r) =>
   typeof r?.id === "string" &&
@@ -461,8 +479,10 @@ const saidLeft = new Set();
  * console message's id (as localRecord's, so one told just before the move and tried again after it
  * is one row), else over its box, number and time. A crash before the renames repeats harmlessly.
  * Run only under the watcher's lock. MOVED names the files renamed, LEFT those that stay, each with
- * why: the hub holds its id under another project (RISA-3496), or it holds no message. DOWN: the
- * hub can't serve, nothing moved. VIA as keepNote's.
+ * why: the hub holds its id under another project (RISA-3496), it holds no message, or Postgres
+ * refuses its text (half an emoji, RISA-3546): that fails the one call, so then the floors go up
+ * alone and each file is sent by itself. A call that fails with no file in it is the hub's fault,
+ * and thrown. DOWN: the hub can't serve, the files not in MOVED untouched. VIA as keepNote's.
  * @param {{ main: string, via: (op: string, args: any) => any, out?: (line: string) => void }} opts
  * @returns {SweepResult | Promise<SweepResult>}
  * @typedef {{ moved: { box: string, id: string }[], left: { box: string, id: string, why: string }[],
@@ -500,14 +520,15 @@ export function sweepFiles({ main, via, out = () => {} }) {
   if (!files.length && at.floors) return { moved: [], left };
   const floors = Object.fromEntries(boxes.filter((b) => b.last > 0).map((b) => [b.box, b.last]));
   const { project, machine } = at;
-  const entries = files.map((f) => f.entry);
-  return after(via("mailbox.move", { project, machine, entries, ...(at.floors ? {} : { floors }) }), (r) => {
-    if (r.down) return { moved: [], left, down: true };
-    if (!at.floors) writeMarker(at.root, { ...at, floors: true });
+  /** FILES' messages sent, with UP the floors too. @param {typeof files} some @param {boolean} up */
+  const send = (some, up) =>
+    via("mailbox.move", { project, machine, entries: some.map((f) => f.entry), ...(up ? { floors } : {}) });
+  /** @type {SweepResult["moved"]} */
+  const moved = [];
+  /** SOME renamed, or left when the hub's answer to them (R) says so. @param {typeof files} some @param {any} r */
+  const settle = (some, r) => {
     const untaken = new Set(r.result.untaken);
-    /** @type {SweepResult["moved"]} */
-    const moved = [];
-    for (const { dir, entry } of files) {
+    for (const { dir, entry } of some) {
       const { id: hubId, box, record } = entry;
       if (untaken.has(hubId)) {
         const why = `the hub holds its id (${hubId}) under another project`;
@@ -517,9 +538,63 @@ export function sweepFiles({ main, via, out = () => {} }) {
       setAside(dir, record.id);
       moved.push({ box, id: record.id });
     }
+  };
+  const floorsUp = () => {
+    if (!at.floors) writeMarker(at.root, { ...at, floors: true });
+  };
+  const done = (/** @type {boolean} */ down) => {
     if (moved.length) out(`pickup: moved ${moved.length} open message files to the hub`);
-    return { moved, left };
-  });
+    return { moved, left, ...(down ? { down: /** @type {true} */ (true) } : {}) };
+  };
+  /** FILES one at a time, after the call with all of them failed, the hub serving. */
+  const oneByOne = () => {
+    let down = false;
+    /** @type {{ file: typeof files[number], error: string }[]} */
+    const refused = [];
+    return chain(
+      undefined,
+      ...files.map((file) => () => {
+        if (down) return undefined;
+        return after(
+          attempt(() => send([file], false)),
+          ({ r, e }) => {
+            if (e) refused.push({ file, error: e instanceof Error ? e.message : String(e) });
+            else if (r.down) down = true;
+            else settle([file], r);
+          },
+        );
+      }),
+      () => {
+        const alike =
+          files.length > 1 &&
+          refused.length === files.length &&
+          new Set(refused.map((x) => x.error)).size === 1;
+        const say = alike ? "the hub refused every file alike, maybe its own fault" : "the hub refused it";
+        for (const { file, error } of refused)
+          leave(file.dir, { box: file.entry.box, id: file.entry.record.id, why: `${say}: ${error}` });
+        return done(down);
+      },
+    );
+  };
+  return after(
+    attempt(() => send(files, !at.floors)),
+    ({ r, e }) => {
+      if (e && !files.length) throw e;
+      if (!e) {
+        if (r.down) return done(true);
+        floorsUp();
+        settle(files, r);
+        return done(false);
+      }
+      // The floors alone: up before any file's number is settled, and what fails here too is the
+      // hub's fault, thrown as it is, never a file's.
+      return after(send([], true), (f) => {
+        if (f.down) return done(true);
+        floorsUp();
+        return oneByOne();
+      });
+    },
+  );
 }
 
 /**

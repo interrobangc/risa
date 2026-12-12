@@ -3,6 +3,9 @@
 // run through a symlink (pnpm's node_modules/.bin and a project's node_modules
 // link to the real .pnpm path, which import.meta.url names), so this compares the
 // realpaths of both instead.
+//
+// headOf is here too: the one other helper small enough for every context's `.mjs` to load (a
+// new module would be `.ts`, which the mailbox modules can't import).
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -20,3 +23,10 @@ export function isMain(url, script = process.argv[1]) {
     return false;
   }
 }
+
+/**
+ * The first N characters of S, one fewer when the cut would fall inside a character of two code
+ * units (an emoji): half of one is text Postgres refuses (RISA-3546).
+ * @param {string} s @param {number} n
+ */
+export const headOf = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/, ""));
