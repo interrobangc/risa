@@ -16,8 +16,8 @@
 //       writes `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
-//   node job-agent.mjs prompt <jobs dir> <id>
-//       prints job ID's prompt with its addendum (agentPrompt): the tab's command line
+//   node job-agent-prompt.ts prompt <jobs dir> <id>
+//       (its own module) prints job ID's prompt with its addendum: the tab's command line
 //       reads it so, never carrying the prompt itself.
 //
 // The runner, for an agent job (superviseAgent): `open-session.sh --command <tabLine>
@@ -121,20 +121,6 @@ export const noTabLine = (where) =>
 /** The first line an agent job's final message opens with. @param {string} id */
 export const resultLine = (id) => `Job result: ${id}`;
 
-/**
- * The prompt the side session gets: PROMPT, then the addendum on how its result is read.
- * @param {string} prompt @param {string} id
- */
-export const agentPrompt = (prompt, id) =>
-  `${prompt.trimEnd()}
-
----
-You run as a side job (${id}) in a tab of your own: work on your own, and expect no answer to a question you ask here. Never call the EnterWorktree tool and never run a bare \`cd\` (either can hang this session, RISA-1830): when the work is in another folder (a worktree the prompt names), start every Bash command with \`cd <that folder> && \`, and give Read, Edit and Write absolute paths. When the work is done, open your final message with this line alone on the first line:
-
-${resultLine(id)}
-
-That message, all of it, is the job's result: put in it what the one who started the job needs.`;
-
 /** A result's second line that fails the job, saying why (the context watch's past its hard limit). @param {string} why */
 export const failedLine = (why) => `Job failed: ${why}`;
 
@@ -178,7 +164,8 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
  * The command line a side session's tab runs: from the job's cwd, session.sh with the
- * job's environment, the prompt read from the record (`job-agent.mjs prompt`). A tab
+ * job's environment, the prompt read from the record (`job-agent-prompt.ts prompt`, with
+ * ts-hook.mjs preloaded when LOOPS is under node_modules, as bin/risa does). A tab
  * starts from the terminal's environment, not the caller's, so the caller's
  * RISA_MACHINE_CONFIG goes along when it is set, an empty one too (machineConfig
  * undefined: unset, left out). The session goes by its label to the outside
@@ -195,7 +182,13 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
-  const prompt = `"$(node ${sq(join(loops, "dispatch", "job-agent.mjs"))} prompt ${sq(jobs)} ${sq(id)})"`;
+  // Node strips no types under node_modules, and this node starts before session.sh adds
+  // the hook to the tab's environment.
+  const hook = loops.includes("/node_modules/")
+    ? ` --import ${sq(join(loops, "commands", "ts-hook.mjs"))}`
+    : "";
+  const script = sq(join(loops, "dispatch", "job-agent-prompt.ts"));
+  const prompt = `"$(node${hook} ${script} prompt ${sq(jobs)} ${sq(id)})"`;
   return [
     `cd ${sq(cwd)} &&`,
     "env",
@@ -697,17 +690,6 @@ if (isMain()) {
     }
     process.exit(0);
   }
-  if (cmd === "prompt") {
-    const [, dir, id] = process.argv.slice(2);
-    const job = dir && id ? readRecord(dir, id) : null;
-    if (job?.kind !== "agent") {
-      console.error(`job-agent: no agent job ${id ?? ""} in ${dir ?? ""}`);
-      process.exit(1);
-    }
-    process.stdout.write(agentPrompt(String(job.prompt ?? ""), /** @type {string} */ (id)));
-    process.exitCode = 0;
-  } else {
-    console.error("usage: job-agent.mjs stop-hook | prompt <jobs dir> <id>");
-    process.exit(1);
-  }
+  console.error("usage: job-agent.mjs stop-hook");
+  process.exit(1);
 }

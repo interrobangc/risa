@@ -14,7 +14,7 @@ import { reviewPrompt } from "../dispatch/lander-review.ts";
 import { pinBumpBrief } from "../landing/pin-bump.ts";
 import { headlessPrompt } from "../sessions/slice-session.ts";
 import { carryOnPrompt } from "../sessions/open-session.ts";
-import { agentPrompt } from "../dispatch/job-agent.mjs";
+import { agentPrompt } from "../dispatch/job-agent-prompt.ts";
 import { helperPrompt } from "../dispatch/base.ts";
 import { shipBrief } from "../landing/tag-proposal.ts";
 import { draftPrompt } from "../../release/ship.ts";
