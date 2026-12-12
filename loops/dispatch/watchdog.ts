@@ -410,21 +410,31 @@ export async function tellUsageNotices(
 
 /**
  * Bring MAIN's copy of its project's pause in line with the hub's (dispatch-pause.ts syncPause), no
- * follower mark: the watchdog is no dispatcher. A resume found here goes to the dispatcher's log
+ * follower mark: the watchdog is no dispatcher. Nothing where the state names no follower on this
+ * machine: a pinned release's dispatcher that never reads the hub's pause, whose resume lifts only
+ * the copy, which this would bring back. OPTS inject the hub call. A resume found here goes to the dispatcher's log
  * too, since the dispatcher's own sync then finds nothing to say and a fresh coordinator reads the
  * last resume there (coordinator.mjs lastResume). Returns the lines to print.
  */
-export async function syncHubPause(main: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+export async function syncHubPause(
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: import("./dispatch-pause.ts").HubOpts = {},
+): Promise<string[]> {
   const { configPath, loadConfig, storeNameOf } = await import("../config/config.mjs");
   const { syncPause } = await import("./dispatch-pause.ts");
   const { thisMachine } = await import("../store/live-backend.mjs");
   const p = pathsOf(main, env);
+  const machine = thisMachine(env);
+  // Only where a dispatcher that reads the hub's pause runs here (RISA-3533): its own sync marks it.
+  if (readObject(p.dispatchState)?.pauseFollower !== machine) return [];
   const lines = syncPause({
     state: p.dispatchState,
     project: storeNameOf(loadConfig({ path: configPath(env, main), env }).config) ?? null,
-    machine: thisMachine(env),
+    machine,
     env,
     follower: false,
+    opts,
   });
   const { HUB_RESUMED } = await import("../sessions/coordinator.mjs");
   if (lines.includes(HUB_RESUMED)) {
