@@ -3,7 +3,7 @@
 # job is keeping the lanes moving and the clerk's work, kind and Remote Control name
 # `tender`, in the main checkout on sonnet (sessions/open-session.ts). Sourced by prompt.sh after
 # shared.sh; it exits.
-# Its rules live here, not in a role doc: it follows `tend`'s list (sessions/tend.ts: the
+# Its rules live in tender.md, not in a role doc: it follows `tend`'s list (sessions/tend.ts: the
 # steps nudge, answer, to-user, to-coordinator, restart, each marked with `tend --mark`,
 # and the clerk's file and ingest, unmarked), files a report for every act but the
 # clerk's and a hand-over, and edits no file (the backlog commands commit by themselves).

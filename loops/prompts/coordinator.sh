@@ -6,7 +6,7 @@
 # priorities), kind and record name
 # `coordinator`, Remote Control name `coordinator (<project>)`, in the main checkout on
 # Opus. Sourced by prompt.sh after shared.sh; it exits.
-# Its rules live here, not in a role doc (roles.coordinator.additions, when set, is read
+# Its rules live in coordinator.md, not in a role doc (roles.coordinator.additions, when set, is read
 # first). It never talks to the user (no flavor, no AskUserQuestion): it decides and
 # reports each act, and asks only for what the never list names, through the skeptic and
 # `ask`. It never rotates and writes no brief: past its context limit it notes each open

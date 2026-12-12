@@ -89,11 +89,11 @@ fill prd_prefix "$prd_prefix"
 fill slice_prefix "$slice_prefix"
 fill plan_prefix "$plan_prefix"
 fill hotfix_prefix "$hotfix_prefix"
-# role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
-# generic doc and the project's additions, or its replacement), or one section of it.
-# A prompt names a role's doc only this way, never by its path.
+# role_doc ROLE → the doc command that prints a role's doc (doc.mjs: the generic doc and
+# the project's additions, or its replacement), for a value. A prompt names a role's doc
+# only by this command, never by its path; the markdown writes it out.
 role_doc() {
-  if (($# > 1)); then echo "\`$prd_cmd doc $1 \"$2\"\`"; else echo "\`$prd_cmd doc $1\`"; fi
+  echo "\`$prd_cmd doc $1\`"
 }
 # role_file ROLE → the project's file for a role's doc, the one a session edits: its
 # replacement, else its additions.
@@ -122,7 +122,7 @@ in_main() {
   if [[ $c == "pnpm "* ]]; then echo "pnpm -s -C $main ${c#pnpm }"; else echo "cd $main && $c"; fi
 }
 
-# prefs_read → how a prompt names the preferences (the user's standing orders): the
+# prefs-read, the shared rule: how a prompt names the preferences (the user's standing orders): the
 # doc, or with inbox.planning on the command that prints them (the store may hold
 # them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
 # orchestrator use it; the planner and the backlog word theirs their own way.
