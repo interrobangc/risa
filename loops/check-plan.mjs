@@ -93,6 +93,7 @@ import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { runningTopics } from "./card-gate.mjs";
+import { isMarkdownDoc } from "./checks/doc-files.ts";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
@@ -479,19 +480,8 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 /**
- * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
- * from and tests read, where a mistyped mark stops every session of its kind from opening.
- * @param {string} file
- */
-export const isPromptText = (file) => /^loops\/prompts\/[^/]+\.md$/.test(file);
-/**
- * Whether a changed file is Markdown that is no code: any but a prompt's words (isPromptText).
- * @param {string} file
- */
-export const isMarkdownDoc = (file) => file.endsWith(".md") && !isPromptText(file);
-/**
- * Whether a changed file is documentation to the test gates: such Markdown (isMarkdownDoc),
- * or the context map.
+ * Whether a changed file is documentation to the test gates: Markdown but a prompt's
+ * words (checks/doc-files.ts), or the context map.
  * @param {string} file
  */
 export const isDocsFile = (file) => isMarkdownDoc(file) || file === CONTEXT_MAP;

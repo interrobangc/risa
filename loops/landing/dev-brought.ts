@@ -7,7 +7,7 @@
 // Markdown both sides changed isn't shared: no check reads it, and a conflict in it
 // stops the landing's merge anyway; `sharedMarkdown` names it, so the landing's
 // report can say the merge took it (RISA-1482). A prompt's words are code here, shared
-// as its script is (check-plan's isMarkdownDoc, RISA-3555). Nor is a CI list the branch only took from dev
+// as its script is (checks/doc-files.ts's isMarkdownDoc, RISA-3555). Nor is a CI list the branch only took from dev
 // (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
 // lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
 // branch edited itself still counts. What counts as risky is the check plan's
@@ -19,8 +19,9 @@
 // (`guards`, RISA-1997, check-plan's guardCrossings); a sync sends the merged tip through
 // CI, and ci gate carries no pre-sync verdict past it (RISA-3408).
 import { execFileSync } from "node:child_process";
-import { checkPlan, GUARD_TESTS, guardCrossings, isMarkdownDoc } from "../check-plan.mjs";
+import { checkPlan, GUARD_TESTS, guardCrossings } from "../check-plan.mjs";
 import type { CheckPlan } from "../check-plan.mjs";
+import { isMarkdownDoc } from "../checks/doc-files.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** backlog commits these onto dev; two branches sharing them means nothing. */
