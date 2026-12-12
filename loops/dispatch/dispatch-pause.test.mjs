@@ -1,0 +1,107 @@
+// The dispatch pause on the hub (loops/dispatch/dispatch-pause.ts) on one fresh hub for the file,
+// reached through hubCall's child; and the pure `standing` and `pauseText`.
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { HubDown } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import {
+  followers,
+  liftPause,
+  markFollower,
+  pauseText,
+  readPause,
+  setPause,
+  standing,
+} from "./dispatch-pause.ts";
+
+const T0 = "2026-12-01T09:00:00.000Z";
+const T1 = "2026-12-01T09:05:00.000Z";
+const T2 = "2026-12-01T09:10:00.000Z";
+
+const root = tempDir("dispatch-pause-");
+let url = "";
+let dropHub = async () => {};
+/** @type {any} */
+let opts;
+
+beforeAll(async () => {
+  ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
+  const env = { ...process.env, RISA_HUB_URL: url };
+  opts = {
+    hub: (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, args, { env }),
+    log: () => {},
+    dir: join(root, "cache"),
+  };
+}, scaledWait(BASE.hookTimeout));
+afterAll(() => dropHub());
+afterAll(() => removeTemp(root));
+
+describe("the pause row", () => {
+  it("reads back what was set, apart from other projects and follower marks", () => {
+    const pause = { at: T0, why: "release freeze", until: "RISA-9", by: "agent", machine: "galley" };
+    setPause("bakery", pause, opts);
+    markFollower("bakery", "galley", T0, opts);
+    markFollower("cellar", "pantry", T0, opts);
+    expect(readPause("bakery", opts)).toMatchObject(pause);
+    expect(readPause("cellar", opts)).toBeNull();
+    expect(readPause("bakery/galley", opts)).toMatchObject({ machine: "galley" });
+    expect(followers("bakery", opts)).toEqual(["galley"]);
+    expect(followers("cellar", opts)).toEqual(["pantry"]);
+  });
+
+  it("lifts, keeps a newer row, and says none for no row", () => {
+    setPause("larder", { at: T1, why: "x" }, opts);
+    expect(liftPause("larder", { notAfter: T0 }, opts)).toBe("newer");
+    expect(readPause("larder", opts)).toMatchObject({ at: T1 });
+    expect(liftPause("larder", { notAfter: T2 }, opts)).toBe("lifted");
+    expect(readPause("larder", opts)).toBeNull();
+    expect(liftPause("larder", {}, opts)).toBe("none");
+  });
+
+  it("throws on a row it can't read, never null", () => {
+    opts.hub("records.put", { kind: "dispatch-pause", key: "scullery", record: { why: "no time" }, at: T0 });
+    expect(() => readPause("scullery", opts)).toThrow(/scullery/);
+  });
+
+  it("throws HubDown from each call when the hub is down", () => {
+    const down = {
+      ...opts,
+      dir: join(root, "cache-down"),
+      hub: () => {
+        throw new HubDown("gone");
+      },
+    };
+    const calls = [
+      () => readPause("bakery", down),
+      () => setPause("bakery", { at: T0, why: "x" }, down),
+      () => liftPause("bakery", {}, down),
+      () => markFollower("bakery", "galley", T0, down),
+      () => followers("bakery", down),
+    ];
+    for (const call of calls) expect(call).toThrow(HubDown);
+  });
+});
+
+describe("standing and pauseText", () => {
+  const row = { at: T0, why: "a" };
+  const unsent = { at: T1, why: "b" };
+  it("the row stands over an unsent pause, but not one with until over one without", () => {
+    expect(standing(row, unsent)).toBe(row);
+    expect(standing({ ...row, until: "RISA-1" }, unsent)).toBe(unsent);
+    expect(standing({ ...row, until: "RISA-1" }, { ...unsent, until: "RISA-2" }).until).toBe("RISA-1");
+    expect(standing(null, unsent)).toBe(unsent);
+    expect(standing(row, null)).toBe(row);
+    expect(standing(null, null)).toBeNull();
+  });
+
+  it("describes a pause with and without who and where", () => {
+    expect(pauseText({ why: "" }, null)).toBe("paused: by hand");
+    expect(pauseText({ why: "freeze" }, "3 min")).toBe("paused, 3 min ago: freeze");
+    expect(pauseText({ why: "freeze", by: "bo", machine: "galley" }, "3 min")).toBe(
+      "paused, 3 min ago by bo on galley: freeze",
+    );
+  });
+});
