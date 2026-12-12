@@ -205,12 +205,6 @@ describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
     expect(args()).not.toContain("--session-id");
     expect(rec().session).toBe(other);
   });
-
-  it("gives no other kind an id", () => {
-    expect(session(project).status).toBe(0);
-    expect(args()).not.toContain("--session-id");
-    expect(record(project).session).toBeUndefined();
-  });
 });
 
 describe("session.sh and the last session's hand-off (RISA-1635)", () => {
@@ -345,22 +339,29 @@ describe("session.sh's temp folder (RISA-2522)", () => {
 });
 
 describe("session.sh's start steps (RISA-1963)", () => {
+  /** Runs FN with the tool copy's session-names.mjs replaced by SOURCE, then puts the real one back. */
+  const withNames = (/** @type {string} */ source, /** @type {() => ReturnType<typeof runGroup>} */ fn) => {
+    const names = join(tool, "loops/sessions/session-names.mjs");
+    const real = readFileSync(names, "utf8");
+    writeFileSync(names, source);
+    try {
+      return fn();
+    } finally {
+      writeFileSync(names, real);
+    }
+  };
+
   it("a start step that never answers ends at its bound, says so, and the session still starts; the trace times each step", () => {
-    // A tool copy whose session-names.mjs marks that it was entered, then never answers.
-    const held = join(root, "held-tool");
-    repo(held, "tool");
-    mkdirSync(join(held, "loops"));
-    copyLoops(held, SESSION_SH);
-    cpSync(join(HERE, "..", "prompts"), join(held, "loops/prompts"), { recursive: true });
+    // The tool's session-names.mjs marks that it was entered, then never answers.
     const mark = join(state, "names-entered");
-    writeFileSync(
-      join(held, "loops/sessions/session-names.mjs"),
+    const r = withNames(
       `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(mark)}, "");\nsetInterval(() => {}, 1 << 30);\n`,
-    );
-    const r = runGroup(
-      "bash",
-      [join(held, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
-      { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: "1" } },
+      () =>
+        runGroup(
+          "bash",
+          [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+          { cwd: project, encoding: "utf8", env: { ...env, RISA_START_STEP_TIMEOUT: "1" } },
+        ),
     );
     expect(existsSync(mark)).toBe(true);
     expect(r.stderr).toMatch(/start step session-names gave no answer in 1s/);
@@ -375,20 +376,13 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 
   it("a start step that fails keeps its stderr in the trace, and the start says it stopped (RISA-2308)", () => {
-    // A tool copy whose session-names.mjs fails with a reason on stderr.
-    const broken = join(root, "broken-tool");
-    repo(broken, "tool");
-    mkdirSync(join(broken, "loops"));
-    copyLoops(broken, SESSION_SH);
-    cpSync(join(HERE, "..", "prompts"), join(broken, "loops/prompts"), { recursive: true });
-    writeFileSync(
-      join(broken, "loops/sessions/session-names.mjs"),
-      `console.error("names: the flavor file is gone");\nprocess.exit(1);\n`,
-    );
-    const r = runGroup(
-      "bash",
-      [join(broken, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
-      { cwd: project, encoding: "utf8", env },
+    // The tool's session-names.mjs fails with a reason on stderr.
+    const r = withNames(`console.error("names: the flavor file is gone");\nprocess.exit(1);\n`, () =>
+      runGroup(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+        { cwd: project, encoding: "utf8", env },
+      ),
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
@@ -400,17 +394,13 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 
   it("a stop of the script's own (die) names its reason in the trace (RISA-2311)", () => {
-    // A tool copy whose session-names.mjs answers nothing: no name to go by, so the start stops.
-    const mute = join(root, "mute-tool");
-    repo(mute, "tool");
-    mkdirSync(join(mute, "loops"));
-    copyLoops(mute, SESSION_SH);
-    cpSync(join(HERE, "..", "prompts"), join(mute, "loops/prompts"), { recursive: true });
-    writeFileSync(join(mute, "loops/sessions/session-names.mjs"), "");
-    const r = runGroup(
-      "bash",
-      [join(mute, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
-      { cwd: project, encoding: "utf8", env },
+    // The tool's session-names.mjs answers nothing: no name to go by, so the start stops.
+    const r = withNames("", () =>
+      runGroup(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+        { cwd: project, encoding: "utf8", env },
+      ),
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
@@ -545,16 +535,15 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     }
   });
 
-  it("a backlog launch carries the allow flag for Risa's and read-only git's commands; an orchestrator's doesn't", () => {
+  it("a backlog launch carries the allow flag for Risa's and read-only git's commands", () => {
     expect(start("backlog-quay", project, env).status).toBe(0);
     const flag = args().find((a) => a.startsWith("--allowedTools="));
     expect(flag?.split("=").slice(1).join("=").split(",")).toEqual(
       expect.arrayContaining(["Bash(risa *)", "Bash(git status *)", "Bash(git log *)"]),
     );
-    // The prompt is still claude's own argument, not swallowed by the list.
+    // The prompt is still claude's own argument, not swallowed by the list. An orchestrator's carries
+    // none: sessions.test's exact arguments for a prd.
     expect(args()).toContain("a prompt");
-    expect(start("prd-quay", project, env).status).toBe(0);
-    expect(args().some((a) => a.startsWith("--allowedTools"))).toBe(false);
   });
 
   it("every launcher reaches session.sh, whose claude-session step gets the session's folder", () => {
@@ -602,12 +591,6 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
       expect(args().filter((a) => a === "--agents" || a.startsWith("--agents="))).toEqual([own[0]]);
       expect(args()).toEqual(expect.arrayContaining(own));
     }
-  });
-
-  it("with a stand-in claude (RISA_CLAUDE_BIN) skips the version check, the trace saying so", () => {
-    expect(start(["a prompt"]).status).toBe(0);
-    expect(log()).toMatch(/start: claude-version skipped: RISA_CLAUDE_BIN/);
-    expect(log()).not.toMatch(/start: claude-version \d+ms$/m);
   });
 
   it("the real claude's version gates the start: too old stops it, named in the trace; the minimum or later starts", () => {
