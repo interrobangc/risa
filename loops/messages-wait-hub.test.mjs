@@ -1,0 +1,335 @@
+// `risa messages` in a moved checkout (message.mjs, direct-messaging-3 slice 8): the project
+// mailbox holds `.on-hub`, so a wait goes by the note and asks the hub only for new mail. One
+// freshHub serves the file. The waits run in this process on a 20 ms poll, hubCall counted and
+// made to fail by the mock below; the test acts on a wait's Nth pass, from its `live` check.
+// The race of two waits, and the commands, are children. Projects, machines and sessions are
+// fictional.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatSent, reply, waitForMessages } from "./message.mjs";
+import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.mjs";
+import { entries, outboxDir } from "./outbox.mjs";
+import { HubDown } from "./store/hub-db.mjs";
+import { HUB_STATE, cacheDir } from "./store/live-backend.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { freshHub } from "./test-support/test-hub.ts";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { removeTemp, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+
+const wire = vi.hoisted(() => ({
+  /** The mailbox operations called, `<op> <box>`. @type {string[]} */ calls: [],
+  /** @type {boolean} */ down: false,
+  /** An operation whose answer is lost once it is done, once. @type {string | null} */ lose: null,
+}));
+vi.mock("./store/hub.mjs", async (original) => {
+  const real = /** @type {typeof import("./store/hub.mjs")} */ (await original());
+  /** @type {typeof real.hubCall} */
+  const hubCall = (op, args, opts) => {
+    wire.calls.push(`${op} ${args.box}`);
+    if (wire.down) throw new HubDown("the fictional hub doesn't answer");
+    const r = real.hubCall(op, args, opts);
+    if (wire.lose !== op) return r;
+    wire.lose = null;
+    throw new HubDown("the fictional hub went away");
+  };
+  return { ...real, hubCall, realCall: real.hubCall };
+});
+const { realCall } = /** @type {any} */ (await import("./store/hub.mjs"));
+
+const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
+// Nothing listens on port 1.
+const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+const CAN_T = /the hub is down.* mail can't be read/;
+const FROM = { project: "bakery", machine: "galley", session: "backlog" };
+const ANNA = { session: "coordinator", started: "2026-12-01T09:00:00.000Z" };
+const NEXT = { session: "coordinator", started: "2026-12-01T10:00:00.000Z" };
+const TARTS = { session: "prd-tarts", started: ANNA.started };
+
+/** @type {string} */ let root;
+/** @type {{ url: string, drop: () => Promise<void> }} */ let hub;
+/** @type {string} */ let project;
+/** @type {string} */ let main;
+/** @type {string} */ let box;
+/** @type {string[]} */ let printed;
+/** @type {string[]} */ let warned;
+let n = 0;
+
+beforeAll(async () => {
+  root = tempDir("messages-wait-hub-");
+  hub = await freshHub(join(root, "hub"));
+}, scaledWait(60_000));
+afterAll(async () => {
+  await hub?.drop();
+  removeTemp(root);
+});
+beforeEach(() => {
+  project = `pantry-${n++}`;
+  main = join(root, project);
+  box = mailboxDir(main);
+  mkdirSync(box, { recursive: true });
+  mkdirSync(join(main, ".loops", ".sessions"));
+  writeFileSync(join(box, ON_HUB), JSON.stringify({ v: 1, project, machine: "alpha", at: ANNA.started }));
+  writeNote(box, {});
+  vi.stubEnv("HOME", join(main, "home"));
+  vi.stubEnv("RISA_HUB_URL", hub.url);
+  Object.assign(wire, { calls: [], down: false, lose: null });
+  printed = [];
+  warned = [];
+  vi.spyOn(console, "log").mockImplementation((l) => void printed.push(String(l)));
+  vi.spyOn(console, "error").mockImplementation((l) => void warned.push(String(l)));
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+/** Files a message with TEXT in the mailbox NAME, as a pickup does, the note last. */
+function file(/** @type {string} */ name, /** @type {string} */ text, more = {}) {
+  const id = `${project}-${n++}`;
+  const sentAt = new Date().toISOString();
+  realCall("messages.sync", { entries: [{ id, from: FROM, to: project, text, sentAt, ...more }] });
+  realCall("mailbox.file", { project, machine: "alpha", entries: [{ id, box: name, verified: true }] });
+  note();
+}
+const note = () => writeNote(box, realCall("mailbox.summary", { project, machine: "alpha" }));
+const open = (/** @type {string} */ name) =>
+  realCall("mailbox.list", { project, machine: "alpha", box: name });
+
+/** The hub answers again, past the quiet period viaHub recorded. */
+const back = () => {
+  wire.down = false;
+  rmSync(join(cacheDir(), HUB_STATE), { force: true });
+};
+
+/**
+ * A wait on DIR; STEPS[n] runs before its nth pass (from 1).
+ * @param {string} dir @param {Record<number, () => void>} steps
+ * @param {{ who?: any, reads?: () => boolean, own?: string }} [opts]
+ */
+function wait(dir, steps, { who = ANNA, reads, own } = {}) {
+  let pass = 0;
+  const env = { RISA_MESSAGES_POLL_MS: "20", RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") };
+  return waitForMessages(dir, env, main, reads ?? null, own ?? null, who, null, who.session, () => {
+    steps[++pass]?.();
+    return true;
+  });
+}
+
+describe("messages --wait in a moved checkout", () => {
+  it("lists at its start, then only once the note has new mail: printed once, and no folder made", async () => {
+    const dir = sessionMailbox(main, "prd-tarts", {});
+    const how = await wait(
+      dir,
+      {
+        4: () => {
+          expect(wire.calls).toEqual(["mailbox.list prd-tarts"]);
+          file("", "for the project");
+          file("prd-tarts", "the tarts are in");
+        },
+      },
+      { who: TARTS },
+    );
+    expect(how).toBe("taken");
+    expect(printed).toEqual([expect.stringMatching(/^m1 {2}bakery.* the tarts are in$/)]);
+    expect(wire.calls.slice(1)).toEqual(["mailbox.list prd-tarts", "mailbox.shown prd-tarts"]);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("shows project mail to each of two sessions, and not again to one shown it", async () => {
+    file("", "flour is here");
+    for (const who of [ANNA, NEXT]) expect(await wait(box, {}, { who })).toBe("taken");
+    expect(printed).toHaveLength(2);
+    await wait(box, { 3: () => file("", "butter too") }, { who: NEXT });
+    expect(printed[2]).toMatch(/^m2 .*butter too$/);
+  });
+
+  it("rides out a hub that is down, saying so once, and prints the mail after", async () => {
+    file("", "late flour");
+    wire.down = true;
+    await wait(box, { 5: back });
+    expect(warned).toEqual([expect.stringMatching(CAN_T)]);
+    expect(printed).toEqual([expect.stringMatching(/late flour$/)]);
+  });
+
+  it("prints mail whose stamp the hub made though its answer was lost", async () => {
+    file("", "half shown");
+    wire.lose = "mailbox.shown";
+    await wait(box, { 3: back });
+    expect(printed).toEqual([expect.stringMatching(/half shown$/)]);
+    expect(open("")[0].shown).toBe(1);
+  });
+
+  it("never lists the project's while a coordinator reads it, and takes what it left once it ends", async () => {
+    let coordinator = true;
+    const own = backlogMailbox(main);
+    const who = { session: "backlog", started: ANNA.started };
+    const steps = {
+      2: () => file("", "for whoever reads"),
+      5: () => {
+        expect(wire.calls).toEqual(["mailbox.list backlog"]);
+        coordinator = false;
+      },
+    };
+    await wait(box, steps, { who, own, reads: () => !coordinator });
+    expect(printed).toEqual([expect.stringMatching(/for whoever reads$/)]);
+    expect(open("")[0].shownTo).toEqual([who]);
+  });
+
+  it("looks again at mail it left because another reader came between its list and its stamp", async () => {
+    file("", "left a moment");
+    const answers = [true, false];
+    await wait(box, {}, { reads: () => answers.shift() ?? true });
+    expect(printed).toEqual([expect.stringMatching(/left a moment$/)]);
+  });
+
+  it("leaves a report to the tender with no call in between, and takes it once the tender is gone", async () => {
+    const sessions = join(main, ".loops", ".sessions");
+    const started = new Date().toISOString();
+    for (const name of ["coordinator", "tender"])
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({ kind: name, pid: process.pid, started }),
+      );
+    file("", "Report (fault) from bakery: the oven hung");
+    await wait(box, {
+      5: () => {
+        expect(wire.calls).toEqual(["mailbox.list "]);
+        expect(printed).toEqual([]);
+        rmSync(join(sessions, "tender.json"));
+      },
+    });
+    expect(printed).toEqual([expect.stringMatching(/the oven hung$/)]);
+  });
+
+  it("lists again once its session's record names it: mail an earlier session was shown is new to it", async () => {
+    file("", "older mail");
+    realCall("mailbox.shown", {
+      project,
+      machine: "alpha",
+      box: "",
+      entries: [{ num: 1, gen: null }],
+      who: ANNA,
+    });
+    let pass = 0;
+    const live = Object.assign(() => ++pass > 0, { who: () => (pass > 3 ? NEXT : null) });
+    const env = { RISA_MESSAGES_POLL_MS: "20" };
+    await waitForMessages(box, env, main, null, null, null, null, null, live);
+    expect(printed).toEqual([expect.stringMatching(/older mail$/)]);
+  });
+
+  it("takes the backlog's own mail, shown and done", async () => {
+    const own = backlogMailbox(main);
+    const who = { session: "backlog", started: ANNA.started };
+    await wait(box, { 3: () => file("backlog", "a word to the backlog") }, { who, own });
+    expect(printed).toEqual([expect.stringMatching(/a word to the backlog$/)]);
+    expect(open("backlog")).toEqual([]);
+  });
+});
+
+/** The commands' env, as session NAME; the project's config with an inbox store. */
+function cliEnv(/** @type {string} */ name) {
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  const config = join(main, "risa.json");
+  const repo = join(main, "store.git");
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
+  writeFileSync(config, JSON.stringify({ ...fixture, name: project, inbox: { repo } }));
+  writeFileSync(join(main, "machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+  return {
+    PATH: process.env.PATH,
+    HOME: join(main, "home"),
+    RISA_CONFIG: config,
+    RISA_MACHINE_CONFIG: join(main, "machine.json"),
+    RISA_MACHINE_NAME: "alpha",
+    // One for the file: the hub keeps the first key a machine publishes.
+    RISA_MACHINE_KEY: join(root, "alpha.key"),
+    RISA_INBOX_STORE: join(main, "clones"),
+    RISA_CONSOLE_DIR: join(main, "console"),
+    RISA_MESSAGES_WATCH: "off",
+    RISA_HUB_URL: hub.url,
+    RISA_SESSION_NAME: name,
+  };
+}
+const run = (/** @type {any} */ env, /** @type {string[]} */ ...args) =>
+  spawnSync(process.execPath, [CLI, ...args, "--main", main], { env, encoding: "utf8", timeout: 60_000 });
+
+describe("the commands in a moved checkout", () => {
+  it("two waits of one session, woken together, print a message once between them", async () => {
+    const env = { ...cliEnv("prd-tarts"), RISA_MESSAGES_POLL_MS: "100" };
+    writeFileSync(
+      join(main, ".loops", ".sessions", "prd-tarts.json"),
+      JSON.stringify({ kind: "prd", pid: process.pid, started: new Date().toISOString() }),
+    );
+    const start = () => {
+      const child = spawnGroup(process.execPath, [CLI, "messages", "--wait", "--main", main], {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        limit: 60,
+      });
+      let out = "";
+      child.stdout?.on("data", (d) => void (out += d));
+      child.stderr?.on("data", (d) => void (out += d));
+      return new Promise((resolve) => child.on("close", () => resolve(out)));
+    };
+    const waits = [start(), start()];
+    file("prd-tarts", "first tray");
+    await Promise.race(waits);
+    // The other has had its turn at the first once it ends on the second.
+    file("prd-tarts", "second tray");
+    const out = (await Promise.all(waits)).join("");
+    expect(out.match(/first tray/g)).toHaveLength(1);
+    expect(out.match(/second tray/g)).toHaveLength(1);
+  });
+
+  it("list, mark done and answer an m<N>; with the hub down each exits 1 saying mail can't be read", () => {
+    const env = cliEnv("prd-tarts");
+    const signed = { id: "c-7", to: "prd-tarts", sentAt: ANNA.started, sig: "0".repeat(64) };
+    const from = { project, machine: "alpha", session: "console" };
+    file("prd-tarts", "a plain word");
+    file("prd-tarts", "a question", { via: "console", console: signed, from });
+    for (const args of [
+      ["messages"],
+      ["messages", "--held"],
+      ["messages", "--done", "m1"],
+      ["message", "--reply", "m2", "yes"],
+    ]) {
+      const r = run({ ...env, RISA_HUB_URL: DEAD, HOME: join(main, "elsewhere") }, ...args);
+      expect([args, r.status, r.stdout]).toEqual([args, 1, ""]);
+      expect(r.stderr.split("\n").filter((l) => CAN_T.test(l))).toHaveLength(1);
+      expect(r.stderr).not.toMatch(/\n +at /);
+    }
+    expect(run(env, "messages").stdout).toMatch(/^m1 .*a plain word\nm2 .*a question/s);
+    expect(run(env, "messages", "--done", "m1").stdout).toBe("m1 done\n");
+    expect(run(env, "message", "--reply", "m2", "yes").stdout).toMatch(/; m2 done\n$/);
+    expect(open("prd-tarts")).toEqual([]);
+    const sent = realCall("messages.sent", { project }).rows.map((/** @type {any} */ h) => h.record);
+    expect(sent.find((/** @type {any} */ m) => m.to === "console")).toMatchObject({
+      text: "yes",
+      inReplyTo: "c-7",
+    });
+  });
+
+  it("a reply whose message the hub goes down on before the done mark says the reply is queued", () => {
+    const env = cliEnv("prd-tarts");
+    const signed = { id: "c-8", to: "prd-tarts", sentAt: ANNA.started, sig: "0".repeat(64) };
+    const from = { project, machine: "alpha", session: "console" };
+    file("prd-tarts", "a question", { via: "console", console: signed, from });
+    wire.lose = "mailbox.done";
+    expect(() => reply({ main, id: "m1", text: "yes", session: "prd-tarts", env })).toThrow(
+      /is queued .* m1 isn't marked done/,
+    );
+    expect(entries({ dir: outboxDir(env) }).map((e) => e.text)).toEqual(["yes"]);
+  });
+
+  it("--sent says when a session was first shown a message", () => {
+    const now = Date.parse(ANNA.started);
+    const row = /** @type {any} */ ({ id: "h1", to: "bakery", text: "hi", sentAt: ANNA.started });
+    const line = (/** @type {string | null} */ shownAt) =>
+      formatSent([{ ...row, state: "delivered", shownAt }], false, now + 600_000);
+    expect(line(new Date(now + 300_000).toISOString())).toMatch(/delivered, shown 5 ?m/);
+    expect(line(null)).not.toMatch(/shown/);
+  });
+});
