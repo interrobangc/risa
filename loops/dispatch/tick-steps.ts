@@ -21,7 +21,14 @@ import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
 import { resumeActs, resumePrep } from "./resume.ts";
-import { WATCH_LOCK, inboxKey, recordWatchedInbox, watchedInbox, watcherAction } from "./watcher.ts";
+import {
+  WATCH_LOCK,
+  inboxKey,
+  recordWatchedInbox,
+  watchHolder,
+  watchedInbox,
+  watcherAction,
+} from "./watcher.ts";
 import { accountNameOf, laneAccountsTick, laneTick } from "./lanes.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest, homeModule } from "./run.ts";
@@ -405,7 +412,8 @@ export function watcherStep(
   },
 ) {
   const lockFile = join(p.loops, WATCH_LOCK);
-  const live = lockHolder(lockFile);
+  const holder = watchHolder(p);
+  const live = holder?.watcher ? holder.pid : null;
   if (!((home && holds !== null) || (holds === null && live && (watcher || dryRun)))) return;
   /** The inbox store as the config is now (inboxKey); undefined: the config didn't load. */
   let inbox: ReturnType<typeof inboxKey> | undefined;
@@ -439,10 +447,19 @@ export function watcherStep(
     recordWatchedInbox(p, inbox ?? null);
     return pid;
   };
+  /** Waits a little for the lock to be freed; whether it was. */
+  const freed = () => {
+    for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
+    return !lockHolder(lockFile);
+  };
   try {
     if (a !== "none" && dryRun)
       homeLines.push(
         `messages: would ${a} the watcher${a === "stop" ? "" : mode}${live ? ` (pid ${live})` : ""}`,
+      );
+    else if (a === "start" && watcher && holder && !freed())
+      homeLines.push(
+        `messages: no watcher started: pid ${holder.pid} holds its lock and isn't one (a reader's pickup pass, or a mailbox move); the next tick starts one`,
       );
     else if (a === "start" && watcher) {
       const pid = start();
@@ -455,8 +472,7 @@ export function watcherStep(
       watcher.kill(live);
       recordWatchedInbox(p, null);
       // The new one takes the lock only once the old one's exit frees it: wait a little.
-      for (const until = Date.now() + 2000; lockHolder(lockFile) && Date.now() < until;) pause(50);
-      if (lockHolder(lockFile))
+      if (!freed())
         homeLines.push(`messages: stopped the watcher (pid ${live}): ${moved}; the next tick starts one`);
       else {
         const pid = start();

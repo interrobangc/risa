@@ -1,6 +1,6 @@
 // The dispatcher's message watcher (moved from loops/dispatch.mjs): its lock and inbox
 // record, the decision, and the real watcher started and stopped.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HERE } from "./base.ts";
@@ -14,6 +14,20 @@ export const WATCH_LOCK = ".messages-watch.lock";
 
 /** Beside the lock: the inbox store (`{ repo, file }`) the live watcher was started on. */
 export const WATCH_INBOX = ".messages-watch.json";
+
+/**
+ * Who holds the watcher's lock: the live pid, and whether it runs the watcher. A reader's own
+ * pickup pass (message-pickup.mjs pickupPass, run by `risa messages` while no watcher is live)
+ * and a mailbox move hold it too, and neither is the dispatcher's to stop: it ended live
+ * sessions' waits with TERM (RISA-3506, RISA-2592). A holder ps can't read is taken for none.
+ */
+export function watchHolder(p: ReturnType<typeof pathsOf>): { pid: number; watcher: boolean } | null {
+  const pid = lockHolder(join(p.loops, WATCH_LOCK));
+  if (!pid) return null;
+  const r = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
+  if (r.error) console.error(`watcher.ts: ps can't say what pid ${pid} runs: ${r.error.message}`);
+  return { pid, watcher: /message-pickup\.mjs watch(\s|$)/.test(r.stdout ?? "") };
+}
 
 /**
  * What the dispatcher does with the message watcher: start one when this machine holds
@@ -100,8 +114,9 @@ export const realWatcher: Watcher = {
 
 /** Stops a live watcher (the loop's start and each re-exec's): the next tick starts one on the current code. */
 export function stopWatcher(p: ReturnType<typeof pathsOf>, kill = realWatcher.kill) {
-  const live = lockHolder(join(p.loops, WATCH_LOCK));
-  if (!live) return null;
+  const holder = watchHolder(p);
+  if (!holder?.watcher) return null;
+  const live = holder.pid;
   try {
     kill(live);
   } catch {

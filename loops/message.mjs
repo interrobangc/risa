@@ -143,6 +143,8 @@
 // goes by deliverLocal: a file, or in a checkout whose mailboxes are on the hub (messages.mjs
 // movedBox) a signed row through the outbox, as any send.
 //
+// A wait sent SIGTERM, SIGINT or SIGHUP says so in one stderr line and exits 143, 130 or 129
+// (endOnSignal, RISA-3506), leaving what it hasn't printed unread for the next wait.
 // In such a checkout (direct-messaging-3) `messages --wait` watches the marker's folder, where
 // the pickup writes its note of who has mail (messages.mjs readNote), makes no mailbox folder,
 // and asks the hub for a mailbox only when there may be something new (mailCursor): at its
@@ -151,7 +153,7 @@
 // With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
 // `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./shared/is-main.mjs";
@@ -1579,16 +1581,63 @@ function mailCursor(dir) {
  * hub failed in, which may have been made though its answer was lost: one that SEEN then
  * finds stamped is printed all the same, since no wait would print it later. So after such an
  * outage two waits of one session may both print it, rather than neither.
- * @param {any[]} waiting @param {Set<string>} unsure @param {(m: any) => boolean} seen
+ * The records are kept with their ids, for a wait ended by a signal meanwhile (lastWords).
+ * @param {any[]} waiting @param {Map<string, any>} unsure @param {(m: any) => boolean} seen
  * @param {(fresh: any[]) => any[]} stamp
  */
 function stampToPrint(waiting, unsure, seen, stamp) {
   const lost = waiting.filter(seen);
   const fresh = waiting.filter((m) => !seen(m));
-  for (const m of fresh) unsure.add(m.id);
+  for (const m of fresh) unsure.set(m.id, m);
   const stamped = fresh.length ? stamp(fresh) : [];
   unsure.clear();
   return [...lost, ...stamped];
+}
+
+/**
+ * @typedef {{ box: Map<string, any>, own: Map<string, any> }} Unsure the messages, by id, a
+ *   stamp on the hub may have taken without saying so (stampToPrint), per mailbox of a wait
+ */
+/** @returns {Unsure} */
+const noneUnsure = () => ({ box: new Map(), own: new Map() });
+
+/** The signals that end a wait, with their usual exit codes (RISA-3506). */
+const WAIT_SIGNALS = /** @type {const} */ ({ SIGTERM: 143, SIGINT: 130, SIGHUP: 129 });
+
+/**
+ * What a wait ended by SIGNAL says (RISA-3506): LINE, for stderr, and MAIL, for stdout, null
+ * with none: the UNSURES' messages, whose stamp a hub call cut short (the signal reaching its
+ * child too) may have made, so no later wait may print them. Any other is unstamped.
+ * @param {string} signal @param {string} session @param {Unsure} unsures @param {number} [now]
+ */
+export function lastWords(signal, session, unsures, now = Date.now()) {
+  const maybe = [...unsures.own.values(), ...unsures.box.values()];
+  return {
+    line: `messages: this wait was ended by ${signal} at ${new Date(now).toISOString()} (pid ${process.pid}, parent pid ${process.ppid}, session ${session || "none"}): start it again (${toolCmd.prd} messages --wait)`,
+    mail: maybe.length ? formatMessages(maybe, now, readConsoleKey()) : null,
+  };
+}
+
+/**
+ * From here on a signal of WAIT_SIGNALS ends this process with lastWords and its usual code,
+ * the line kept in SESSION's log beside its record too, when it has one. Node runs the handler
+ * between turns and a batch is stamped and printed in one, so none is cut between the two.
+ * @param {string} session @param {string} sessions its records' folder @param {Unsure} unsures
+ */
+function endOnSignal(session, sessions, unsures) {
+  for (const [signal, code] of Object.entries(WAIT_SIGNALS))
+    process.once(signal, () => {
+      const { line, mail } = lastWords(signal, session, unsures);
+      if (mail) console.log(mail);
+      console.error(line);
+      const log = join(sessions, `${session}.log`);
+      try {
+        if (session && existsSync(log)) appendFileSync(log, `${line}\n`);
+      } catch (e) {
+        console.error(`messages: that line isn't in ${log}: ${lineOf(e)}`);
+      }
+      process.exit(code);
+    });
 }
 
 /**
@@ -1625,6 +1674,8 @@ function stampToPrint(waiting, unsure, seen, stamp) {
  * @param {(() => boolean) | null} [orphaned] whether the wait's shell is gone (orphanTest),
  *   checked on each pass before any take: once it is, the wait returns "orphaned", taking
  *   nothing (RISA-3407)
+ * @param {Unsure} [unsures] what a stamp on the hub may have taken unsaid, shared with the
+ *   caller for a signal's exit (lastWords)
  * @returns {Promise<"taken" | "ended" | "orphaned">}
  */
 export async function waitForMessages(
@@ -1638,6 +1689,7 @@ export async function waitForMessages(
   self = null,
   live = null,
   orphaned = null,
+  unsures = noneUnsure(),
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1681,9 +1733,7 @@ export async function waitForMessages(
   let passAt = Date.now() + PICKUP_SEC * 1000;
   const mail = mailCursor(dir);
   const ownMail = own ? mailCursor(own) : null;
-  /** Ids a stamp on the hub may have taken without saying so, per mailbox (stampToPrint). */
-  const unsure = new Set();
-  const ownUnsure = new Set();
+  const { box: unsure, own: ownUnsure } = unsures;
   /** The reports left to the tender at the last list. @type {any[]} */
   let held = [];
   /** @type {string | null} */
@@ -1818,9 +1868,9 @@ const lineOf = (e) => (e instanceof Error ? e.message : String(e)).replace(/\s+/
  * returns whether it printed any. UNSURE is stampToPrint's, kept by a wait between its tries: a
  * message in it is printed even when done by now, as the session's hook marks done what it
  * finds stamped (context.mjs mailFor), printed or not.
- * @param {string} own @param {number} [now] @param {Set<string>} [unsure]
+ * @param {string} own @param {number} [now] @param {Map<string, any>} [unsure]
  */
-export function takeOwn(own, now = Date.now(), unsure = new Set()) {
+export function takeOwn(own, now = Date.now(), unsure = new Map()) {
   const waiting = listMessages(own, { now, done: unsure.size > 0 }).filter(
     (m) => unsure.has(m.id) || !(m.deliveredAt || m.doneAt),
   );
@@ -1878,6 +1928,8 @@ async function messages(argv, main) {
     console.log(`${m.id} done`);
     return;
   }
+  const unsures = noneUnsure();
+  if (opts.wait) endOnSignal(name || "", sessionsDirOf(main, process.env), unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   const pass = () => pickupPass({ main });
   await pass();
@@ -1905,6 +1957,7 @@ async function messages(argv, main) {
       name || null,
       live,
       orphanTest(),
+      unsures,
     );
     if (how === "orphaned") {
       console.error(

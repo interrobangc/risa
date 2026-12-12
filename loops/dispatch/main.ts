@@ -207,7 +207,8 @@
 // since the watcher reads its config once. --once,
 // --dry-run (it prints what it would do) and RISA_MESSAGES_WATCH=off start none. The
 // loop's start (and each re-exec's) stops a live one, so the next tick starts it on the
-// current code.
+// current code. A holder of that lock that isn't the watcher (a reader's own pickup pass)
+// is never signalled (watchHolder, RISA-3506): the start waits for it, or for the next tick.
 //
 // Files, in the main checkout's .loops: .dispatch.lock (the running
 // instance's pid; a lock whose pid is gone is taken over), .dispatch.json (the
