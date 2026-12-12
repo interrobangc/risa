@@ -7,6 +7,7 @@
 //     neither). Exit 1 on a failure, 2 when git fails.
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
+import { firstRef } from "./git-refs.ts";
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>
@@ -29,19 +30,6 @@ export function newMjsModules({ repo, base, head }: { repo: string; base: string
   const out = git(repo, ["diff", "--name-only", "-z", "-B", "-M", "--diff-filter=A", base, head]);
   return out.split("\0").filter(refused);
 }
-
-/** The first ref of REFS that names a commit in REPO, else null. */
-const firstRef = (repo: string, refs: string[]): string | null => {
-  for (const ref of refs) {
-    try {
-      git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-      return ref;
-    } catch {
-      // Not here; the next.
-    }
-  }
-  return null;
-};
 
 /** The check: HEAD against the trunk's merge-base in the current checkout. */
 const runCheck = (): number => {

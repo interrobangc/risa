@@ -8,7 +8,7 @@
     "asks -> sessions": 15,
     "asks -> store": 31,
     "checks -> asks": 4,
-    "checks -> config": 29,
+    "checks -> config": 30,
     "checks -> cost": 1,
     "checks -> dispatch": 2,
     "checks -> landing": 3,
