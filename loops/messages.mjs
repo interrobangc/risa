@@ -474,6 +474,22 @@ export function dealtWith(dir, who, { last, again = null }, now = Date.now()) {
   writeWhole(join(at.root, SEEN), `${who.session}.json`, { started: who.started, boxes });
 }
 
+/** How long after a hub call that failed a session asks again for what the note won't tell it of. */
+export const ASK_AGAIN_MS = 60_000;
+
+/**
+ * Put WHO's time to look again at the moved mailbox DIR off by ASK_AGAIN_MS, once it has come: for
+ * a list that failed, so a hub that can't answer isn't asked at every call for that alone. Mail
+ * past the last number dealt with stays due.
+ * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} [now]
+ */
+export function lookLater(dir, who, now = Date.now()) {
+  const at = movedBox(dir);
+  const seen = at && who && readSeen(at.root, who)?.boxes[at.box];
+  if (!seen || !seen.again || now < Date.parse(seen.again)) return;
+  dealtWith(dir, who, { last: seen.last, again: now + ASK_AGAIN_MS }, now);
+}
+
 /**
  * Whether the caller is to start a pickup for the moved checkout whose project mailbox is DIR:
  * its note is missing or stale (no watcher keeps it), and no other caller was told so in the last
