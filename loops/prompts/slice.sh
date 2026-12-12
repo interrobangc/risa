@@ -112,7 +112,10 @@ fi
 # The slice's section and what it needs from the plan and PRD; empty when the
 # plan has no such slice, and then the agent reads the files.
 prd_file=""
-[[ -n $prd_read ]] && prd_file=$here/$plans_dir/$topic-prd.md
+[[ ! -f $here/$plans_dir/$topic-prd.md ]] || {
+  prd_file=$here/$plans_dir/$topic-prd.md
+  switch prd-read
+}
 # Both slice-brief.ts calls read the ids with the config this prompt reads (config_at),
 # the project's whose plan it is, never the tool's own (RISA-3202).
 config_where || true
@@ -194,7 +197,6 @@ fill prd_branch "$prd_branch"
 fill fields "$fields"
 fill scope "$scope"
 fill commit_tail "$commit_tail"
-[[ -z $prd_read ]] || switch prd-read
 [[ -z $side_config ]] || section side
 [[ -z $redo_brief ]] || {
   section redo-brief
