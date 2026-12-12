@@ -43,7 +43,9 @@
 //              Notification sets it on the session's own record too, and the
 //              subagent's other events clear it there.
 //   background { <tool_use_id>: { command, at, taskId } }, the Bash calls run with
-//              run_in_background, added at the call's end (taskId: the task id its
+//              run_in_background, or whose end's response names a backgroundTaskId (a
+//              foreground call Claude Code moved to the background, RISA-2261),
+//              added at the call's end (taskId: the task id its
 //              response names, or null) and kept past a stop until the wake whose
 //              task notification names its tool-use id or task id
 //   subagents  { <tool_use_id>: { label, type, model, at, background, taskId } }, the
@@ -236,7 +238,13 @@ export function heartbeatEvent(input, loops) {
     transcript: rawAgent ? null : (c.transcript ?? null),
     // The user was there: a typed prompt, or a poll the session's own call put to them answered.
     prompted: type === "prompt" || (!rawAgent && c.event === "PostToolUse" && c.tool === "AskUserQuestion"),
-    background: inBackground(toolInput),
+    // A Bash end whose response names a backgroundTaskId ran in the background too: a
+    // foreground call Claude Code moved there past its timeout (RISA-2261).
+    background:
+      inBackground(toolInput) ||
+      (type === "end" &&
+        c.tool === "Bash" &&
+        !!str(/** @type {any} */ (input.tool_response)?.backgroundTaskId)),
     failed: c.event === "PostToolUseFailure",
     taskId: type === "end" ? taskIdOf(input.tool_response) : null,
     // An Agent call's end that says it launched async: background whatever its input said.
