@@ -94,6 +94,24 @@ import { signalReport } from "../asks/signal.mjs";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;
+/** How long one git call in the dispatcher's tick may run: origin's lookup must not hold the tick. */
+export const GIT_BOUND_MS = 10_000;
+
+/**
+ * The tick's git runner in CWD: killed past BOUNDMS (it throws, so a hung origin or credential
+ * helper reads as an unread origin), and never prompting for credentials.
+ */
+export const boundedGit =
+  (cwd: string, boundMs = GIT_BOUND_MS): Git =>
+  (args) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: boundMs,
+      killSignal: "SIGKILL",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
 /** A change to the dispatcher's state. */
 type StateFn = (s: Record<string, any>) => void;
 /** A backlog item as the proposal reads it. */
@@ -295,10 +313,7 @@ export function tagStep(
   const prior = g.state.tagProposal ?? null;
   if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
-    const git =
-      opts.git ??
-      ((args: string[]) =>
-        execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    const git = opts.git ?? boundedGit(p.main);
     const lastTag = newestTag(git, ref);
     if (!lastTag) return;
     const config = opts.config ?? loadConfig({ env }).config;
@@ -399,7 +414,7 @@ export function shipMessage(version: string, brief: string, answered: string | n
 /**
  * Whether a `v*` tag at or above VERSION is on origin (`release/ship` tags before it pushes, so
  * a local tag alone isn't a ship), or the local tags with no `origin` remote; "unknown" when
- * origin can't be read.
+ * origin can't be read, a timed-out lookup included.
  */
 function tagged(git: Git, version: string): boolean | "unknown" {
   let refs: string[];
@@ -474,10 +489,7 @@ export function answerStep(
     });
   const prior = g.state.tagProposal ?? null;
   if (!prior?.ask && !prior?.ship) return;
-  const git =
-    opts.git ??
-    ((args: string[]) =>
-      execFileSync("git", args, { cwd: p.main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  const git = opts.git ?? boundedGit(p.main);
   /** Keeps only the "Not yet" ids (and EXTRA) in the proposal's state. */
   const keep = (extra: Record<string, any>) =>
     update((s) => {

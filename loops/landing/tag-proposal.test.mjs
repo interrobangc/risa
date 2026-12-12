@@ -10,6 +10,7 @@ import { createMessage, listMessages, markDone } from "../asks/messages.mjs";
 import { createRequest, readRequests, settleRequest } from "../sessions/session-requests.ts";
 import {
   answerStep,
+  boundedGit,
   breakingSince,
   nextVersion,
   proposalDue,
@@ -348,6 +349,33 @@ describe("answerStep", () => {
     tick(r, T0 + 2 * HOUR);
     expect(r.g().state.tagProposal.ship).toEqual(ship);
     expect(r.lines).toHaveLength(1);
+  });
+
+  // RISA-1878: a hung origin (here a transport that sleeps past the bound) can't hold the tick.
+  it("an origin lookup past the bound reads as unknown and keeps the ship", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    const ship = r.g().state.tagProposal.ship;
+    r.git(T0, ["config", "protocol.ext.allow", "always"]);
+    r.git(T0, ["remote", "set-url", "origin", "ext::sh -c sleep% 3"]);
+    r.lines.length = 0;
+    const hung = boundedGit(r.p.main, 300);
+    let error = /** @type {any} */ (null);
+    const git = (/** @type {string[]} */ args) => {
+      try {
+        return hung(args);
+      } catch (e) {
+        error = e;
+        throw e;
+      }
+    };
+    const started = Date.now();
+    tick(r, T0 + 2 * HOUR, { git });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(error?.code).toBe("ETIMEDOUT");
+    expect(r.g().state.tagProposal.ship).toEqual(ship);
+    expect(r.lines).toEqual(["tag v0.1.1: origin's tags couldn't be read; the ship stays"]);
   });
 
   /** A mailbox seam over a real mailbox folder in R's temp dir; the posts it saw. */
