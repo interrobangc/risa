@@ -2,7 +2,6 @@
 // direct-messaging-3 slice 9), on one freshHub reached through hubCall's child. Each test has a
 // checkout, a project and a hub state folder (HOME) of its own. Projects, machines, releases and
 // sessions are fictional; a process table is given, never read.
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +28,7 @@ import { hubCall } from "./store/hub.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const OWN = JSON.parse(readFileSync(join(LOOPS, "..", "package.json"), "utf8")).version;
@@ -179,7 +178,7 @@ describe("risa messages --move", () => {
 
   it("leaves the sweep to a live watcher of this release, and says what is left when it doesn't come", async () => {
     file(box, "patience");
-    const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const holder = spawnGroup("sleep", ["600"], { stdio: "ignore" });
     try {
       writeFileSync(watchLockOf(main), `${holder.pid}\n`);
       const args = `node ${join(LOOPS, "message-pickup.mjs")} watch --main ${main}`;
@@ -196,7 +195,7 @@ describe("risa messages --move", () => {
       expect(texts(box)).toEqual(["m1 patience"]);
       expect(readFileSync(watchLockOf(main), "utf8")).toBe(`${holder.pid}\n`);
     } finally {
-      holder.kill("SIGKILL");
+      holder.stopGroup();
     }
   });
 
