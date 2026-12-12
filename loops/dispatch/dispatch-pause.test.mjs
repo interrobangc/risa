@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import {
   followers,
@@ -34,7 +35,7 @@ beforeAll(async () => {
     log: () => {},
     dir: join(root, "cache"),
   };
-}, 60_000);
+}, scaledWait(BASE.hookTimeout));
 afterAll(() => dropHub());
 afterAll(() => removeTemp(root));
 
