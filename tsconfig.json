@@ -68,7 +68,7 @@
     "loops/asks/notices.mjs",
     "loops/asks/skeptics.mjs",
     "loops/config/account.mjs",
-    "loops/asks.mjs",
+    "loops/asks/asks.mjs",
     "loops/check-budget.mjs",
     "loops/check-plan.mjs",
     "loops/check-times.mjs",

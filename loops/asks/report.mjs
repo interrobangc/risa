@@ -28,16 +28,16 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config/config.mjs";
-import { machineName } from "./fleet/home.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./config/machine.mjs";
-import { send } from "./asks/message.mjs";
-import { MessageError } from "./asks/messages.mjs";
-import { storeNameOf } from "./fleet/peers.mjs";
-import { appendEvent } from "./landing/run-log.mjs";
-import { StoreError } from "../backlog/inbox-store.mjs";
+import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "../config/config.mjs";
+import { machineName } from "../fleet/home.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "../config/machine.mjs";
+import { send } from "./message.mjs";
+import { MessageError } from "./messages.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
+import { appendEvent } from "../landing/run-log.mjs";
+import { StoreError } from "../../backlog/inbox-store.mjs";
 
 /** The report kinds; the first is the default. */
 export const KINDS = ["fault", "inefficiency"];
@@ -94,7 +94,7 @@ export const SIGNAL_TAG = /\[signal ([^\]\s]+)\]/;
 /** Risa's running version: its own package.json's, or null when that can't be read. */
 export function risaVersion() {
   try {
-    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
     return JSON.parse(readFileSync(file, "utf8")).version ?? null;
   } catch {
     return null;

@@ -40,7 +40,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import {
   CONFIG_NAME,
   ConfigError,

@@ -83,7 +83,7 @@ beforeEach(async () => {
   await useHub(call);
 });
 afterEach(async () => {
-  (await import(scripts("asks-store.mjs"))).storeHooks.hub = undefined;
+  (await import(scripts("asks/asks-store.mjs"))).storeHooks.hub = undefined;
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
@@ -91,7 +91,7 @@ afterEach(async () => {
 
 /** The copy's store calls FN, each call's op recorded. */
 async function useHub(/** @type {(op: string, args?: any) => any} */ fn) {
-  (await import(scripts("asks-store.mjs"))).storeHooks.hub = (
+  (await import(scripts("asks/asks-store.mjs"))).storeHooks.hub = (
     /** @type {string} */ op,
     /** @type {any} */ args,
   ) => {
@@ -128,7 +128,7 @@ function markFixture() {
 /** A question about TOPIC, queued in the fixture's folder (the hub down at its create). */
 async function queueQuestion(/** @type {string} */ topic, /** @type {string} */ text) {
   await useHub(dead);
-  const { createAsk } = await import(scripts("asks.mjs"));
+  const { createAsk } = await import(scripts("asks/asks.mjs"));
   const a = createAsk(asks, {
     kind: "question",
     topic,

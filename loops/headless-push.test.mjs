@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createAsk, toPush } from "./asks.mjs";
+import { createAsk, toPush } from "./asks/asks.mjs";
 import { recordVerdict } from "./asks/skeptics.mjs";
 import {
   T0,

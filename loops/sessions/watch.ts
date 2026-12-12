@@ -135,7 +135,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, write
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
-import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
+import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
 import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";

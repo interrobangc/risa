@@ -401,7 +401,7 @@ async function askAnswers(wave: any, facts: any, deps: any) {
   if (!want.length) return {};
   const out: Record<string, any> = {};
   try {
-    const { getAsk } = await import("../asks.mjs");
+    const { getAsk } = await import("../asks/asks.mjs");
     const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
     for (const e of want) {
       const a = getAsk(dir, e.ask);

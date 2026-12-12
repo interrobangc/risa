@@ -11,8 +11,16 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks.mjs";
-import { storeHooks } from "../asks-store.mjs";
+import {
+  AS_CARDED,
+  answerAsk,
+  archiveAsks,
+  createAsk,
+  getAsk,
+  isLateCard,
+  settleDue,
+} from "../asks/asks.mjs";
+import { storeHooks } from "../asks/asks-store.mjs";
 import { cardSection } from "../asks/card-section.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";

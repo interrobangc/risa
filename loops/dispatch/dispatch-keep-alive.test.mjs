@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAsk } from "../asks.mjs";
+import { createAsk } from "../asks/asks.mjs";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.mjs";
 import { KEEP_OPTIONS } from "./keep-alive.mjs";

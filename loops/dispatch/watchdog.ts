@@ -326,7 +326,7 @@ export async function retireReports(
   env: NodeJS.ProcessEnv = process.env,
   { config, now }: { config?: any; now?: number } = {},
 ) {
-  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks.mjs");
+  const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks/asks.mjs");
   const { configPath, loadConfig } = await import("../config/config.mjs");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
@@ -383,7 +383,7 @@ export async function tellUsageNotices(
   const readings = accountReadings(readReadings(p.usage), { now, staleMs: staleMsOf(env), nameOf });
   const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
   const due = noticeDue(readings, notice, told);
-  const { createAsk } = await import("../asks.mjs");
+  const { createAsk } = await import("../asks/asks.mjs");
   const file =
     opts.file ??
     ((n: Notice) =>

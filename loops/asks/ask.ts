@@ -208,8 +208,8 @@ import {
   tidyAsks,
   tidyFacts,
   validateAsk,
-} from "../asks.mjs";
-import type { AskFacts, SessionFact } from "../asks.mjs";
+} from "./asks.mjs";
+import type { AskFacts, SessionFact } from "./asks.mjs";
 import type { MoveResult } from "./asks-import.ts";
 import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
 import { prdRows, secondCard } from "./card-gate.mjs";

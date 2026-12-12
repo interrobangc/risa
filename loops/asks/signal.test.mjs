@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { readRunLog, reportHash } from "../report.mjs";
+import { readRunLog, reportHash } from "./report.mjs";
 import { foldLabel, rescueDue, signalKey, signalReport, signalTag } from "./signal.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

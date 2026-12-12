@@ -47,8 +47,8 @@ import {
   updateMarker,
   withAskLock,
   withSent,
-} from "../asks-store.mjs";
-import { factsPaths } from "../asks.mjs";
+} from "./asks-store.mjs";
+import { factsPaths } from "./asks.mjs";
 import { otherRelease } from "../dispatch/autostart.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.mjs";
 import { homeOf } from "../fleet/home.mjs";

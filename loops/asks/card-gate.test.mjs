@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { formatted } from "../../backlog/plan-copy.mjs";
-import { answerAsk, createAsk } from "../asks.mjs";
+import { answerAsk, createAsk } from "./asks.mjs";
 import { verifyCard } from "./card-gate.mjs";
 import { cardSection } from "./card-section.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";

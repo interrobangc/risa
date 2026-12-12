@@ -16,7 +16,7 @@
 // would be.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { readRunLog } from "../report.mjs";
+import { readRunLog } from "../asks/report.mjs";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 
 /** The lander events that make the measure due. */

@@ -25,7 +25,7 @@ import { lastLanding } from "../landing/landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
 import { fileMeasure, measureDue } from "./lander-measure.ts";
-import { readRunLog } from "../report.mjs";
+import { readRunLog } from "../asks/report.mjs";
 import { appendEvent, runLogPath } from "../landing/run-log.mjs";
 import { frontDoor } from "../commands/launch.ts";
 
