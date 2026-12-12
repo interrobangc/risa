@@ -348,6 +348,23 @@ describe("defaults", () => {
       const [q] = relayPlan(listAsks(dir), {}, T + 5 * MIN).questions;
       expect(q.pushLine).toContain(`at ${clock(new Date(T + 35 * MIN).toISOString())} unless answered`);
     });
+
+    it("relayPlan gives the deadline markRelayed then stores: moved on a first telling, kept once told, none for one that waits", () => {
+      const at = T + 5 * MIN;
+      const first = routed();
+      const told = routed();
+      markPushed(dir, told.id, T + 2 * MIN);
+      const waits = question({ now: T, push: "go-between" });
+      const plan = relayPlan(listAsks(dir), {}, at);
+      const planned = Object.fromEntries(plan.questions.map((q) => [q.id, q.defaultAt]));
+      expect(planned).toEqual({
+        [first.id]: new Date(T + 35 * MIN).toISOString(),
+        [told.id]: new Date(T + 32 * MIN).toISOString(),
+        [waits.id]: null,
+      });
+      for (const id of Object.keys(planned))
+        expect(markRelayed(dir, id, { now: at }).defaultAt).toBe(planned[id]);
+    });
   });
 
   it("a waiting ask never settles", () => {

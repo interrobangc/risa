@@ -18,7 +18,9 @@
 #         (optional: none leaves the log's two fields empty); optional too, in
 #         the state directory, `times` (`<seconds> <step>` lines, each step's
 #         seconds) and `slowest` (`<seconds> <file>` lines, its test steps'
-#         slowest files): the time gate names them; and `projects` (RISA-1273),
+#         slowest files): the time gate names them; `timed-out` (the failed
+#         files that only passed Vitest's time limit; none: check-run.sh reads
+#         them from the step's output, RISA-3217); and `projects` (RISA-1273),
 #         the Vitest projects whose tests it ran, all of them, and passed
 #         (names split on spaces or lines: Risa's own `pnpm check` runs its
 #         tooling tests, core:unit and tooling:unit)

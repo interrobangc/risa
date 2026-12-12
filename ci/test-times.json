@@ -561,6 +561,7 @@
     "loops/test-support/test-temp.test.mjs": 8.5,
     "loops/time-gate.test.mjs": 0.4,
     "loops/tooling-lint.test.mjs": 1.7,
+    "loops/tooling-run.test.mjs": 0.1,
     "loops/ts-modules.test.mjs": 0.2,
     "loops/types-link.test.mjs": 2.5,
     "loops/usage.test.mjs": 1.9,
