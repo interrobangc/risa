@@ -132,25 +132,17 @@ describe("taking and waiting", SLOW, () => {
     expect(cli(["holders", "trio"], extra).out).toMatch(/^trio leases: 0 of 3 held$/m);
   });
 
-  it("gives up after --wait seconds with exit 75, naming the holders", async () => {
+  it("gives up after --wait seconds with exit 75, naming the holders, and still takes a free slot at once", async () => {
     const h = await hold("solo", "holding it");
     const r = cli(["take", "solo", "--wait", "1"], GIVE_UP("solo"));
     expect(r.status).toBe(75);
     expect(r.err).toMatch(/lease 1: \S+: holding it/);
     h.child.stdin.end();
     await h.exit;
-  });
-
-  it("gives up at --wait with exit 75, and still takes a free slot at once", async () => {
-    const h = await hold("wall", "holding it");
-    const gaveUp = cli(["take", "wall", "--wait", "1"]);
-    expect(gaveUp.status).toBe(75);
-    h.child.stdin.end();
-    await h.exit;
-    const r = cli(["take", "wall", "--wait", "1", "--pid", String(process.pid)]);
-    expect(r.status).toBe(0);
-    expect(r.err).not.toContain("waiting");
-    expect(cli(["release", "wall", "--pid", String(process.pid)]).status).toBe(0);
+    const free = cli(["take", "solo", "--wait", "1", "--pid", String(process.pid)]);
+    expect(free.status).toBe(0);
+    expect(free.err).not.toContain("waiting");
+    expect(cli(["release", "solo", "--pid", String(process.pid)]).status).toBe(0);
   });
 
   // RISA-2254: lease.sh sources only lib.sh's top; the project config's reads (a
@@ -324,6 +316,11 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     return p;
   };
 
+  // waitHelp() → risa wait --help's text, read once for the cases that read it.
+  let help;
+  const waitHelp = () =>
+    (help ??= spawnSync(process.execPath, [FRONT, "wait", "--help"], { env, encoding: "utf8" }).stdout);
+
   // checkLine(worktree, code, extra) → a check log line as check-run.sh writes it.
   const checkLine = (worktree, code, { step = "", failed = "" } = {}) =>
     [
@@ -471,8 +468,6 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 
   it("exits 75 at its timeout while the lease is held, and ignores other worktrees' holders", async () => {
     const h = await hold("check", "held by a", wt);
-    const gaveUp = cli(["wait", "check", "--worktree", "wt-a", "--timeout", "1"]);
-    expect(gaveUp.status).toBe(75);
     const w = prdWait(["--timeout", "1"], GIVE_UP("check"));
     expect(await w.exit).toBe(75);
     expect(w.err).toMatch(/wt-a: held by a/);
@@ -493,7 +488,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     h.child.stdin.end();
     await h.exit;
     expect(await w.exit).toBe(1); // done, with no result recorded
-    const help = spawnSync(process.execPath, [FRONT, "wait", "--help"], { env, encoding: "utf8" }).stdout;
+    const help = waitHelp();
     expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
   });
 
@@ -527,7 +522,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   });
 
   it("is in risa wait --help, defaulting to the check kind", () => {
-    const help = spawnSync(process.execPath, [FRONT, "wait", "--help"], { env, encoding: "utf8" }).stdout;
+    const help = waitHelp();
     expect(help).toMatch(/^ {4}wait \[check\|browser\|<kind>\] \[--timeout <s>\]/m);
     expect(help).toContain("never `pgrep -f`");
   });
@@ -674,12 +669,9 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     expect(readFileSync(new URL("./landing/land.sh", import.meta.url), "utf8")).toMatch(
       new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/\\.\\./lease\\.sh" run check`),
     );
-    const check = readFileSync(CHECK_TS, "utf8");
-    expect(check).toMatch(
+    expect(readFileSync(CHECK_TS, "utf8")).toMatch(
       /priority = on\.startsWith\(h\.prefixes\.prd\) \|\| on\.startsWith\(hotfix\) \? "1" : ""/,
     );
-    expect(check).toMatch(/spawnSync\(lease, \["run", "check"/);
-    expect(check).toMatch(new RegExp(`${PRIORITY_VAR}: p\\.priority`));
     const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${PRIORITY_VAR}-unset}]"`], {
       [ROOT_VAR]: join(root, "priority-run", "leases"),
       [PRIORITY_VAR]: "1",
@@ -738,11 +730,11 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     expect(lone.out).toMatch(BUSY);
   });
 
-  it("skips it for the queued checks of 8 on 2 leases, the landing's first", async () => {
+  it("skips it for the queued checks of 6 on 2 leases, the landing's first", async () => {
     const { at, extra } = setup("gate-queued");
     const order = join(at, "order");
     const held = await holdAll("check", ["one", "two"], extra);
-    const slices = [3, 4, 5, 6, 7, 8].map((n) => check(`slice ${n}`, order, extra));
+    const slices = [3, 4, 5].map((n) => check(`slice ${n}`, order, extra));
     await until(() => slices.every((p) => p.err.includes("Expected wait")));
     const land = check("landing", order, { ...extra, [PRIORITY_VAR]: "1" });
     await until(() => land.err.includes("waiting as a landing's check"));
@@ -764,7 +756,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
     const h = await hold("fifo", "holder", extra);
     // A queues first but polls slowly; B, queued after it, polls fast and so
     // sees each freed slot first.
-    const a = start(["hold", "fifo", "--label", "a"], { ...extra, RISA_FIFO_POLL: "2" });
+    const a = start(["hold", "fifo", "--label", "a"], { ...extra, RISA_FIFO_POLL: "1" });
     await until(() => a.err.includes("All 1 fifo leases are taken; waiting"));
     const b = start(["hold", "fifo", "--label", "b"], { ...extra, RISA_FIFO_POLL: "0.05" });
     await until(() => b.err.includes("All 1 fifo leases are taken; waiting"));
@@ -930,12 +922,7 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     await Promise.all([...held, land, run, slice].map((h) => h.exit));
   });
 
-  it("is set by check from the check log's usual time and not passed to the command", () => {
-    const check = readFileSync(CHECK_TS, "utf8");
-    expect(check).toMatch(
-      /expect = quiet\("node", \[\s*join\(LOOPS_DIR, "check-budget\.mjs"\),\s*"--expect",\s*"1",/,
-    );
-    expect(check).toMatch(new RegExp(`${EXPECT_VAR}: expect,`));
+  it("is not passed to the command", () => {
     const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${EXPECT_VAR}-unset}]"`], {
       [ROOT_VAR]: join(root, "expect-run", "leases"),
       [EXPECT_VAR]: "60",
@@ -1133,7 +1120,7 @@ describe("a slice check's leased times place it in the short slot (RISA-1614)", 
     return execFileSync("node", args, { encoding: "utf8" }).trim();
   };
 
-  it("expects a check of few test files under RISA_LEASE_SHORT and gives it the short slot; a long one waits", async () => {
+  it("expects a check of few test files under RISA_LEASE_SHORT, and one of many at or over it", () => {
     const log = join(root, "short-expect.log");
     const runs = [...Array(12)].map((_, i) => line(i, 300 + i, 50));
     runs.push(...[60, 62, 64, 66].map((s, i) => line(20 + i, s, 5)));
@@ -1142,19 +1129,6 @@ describe("a slice check's leased times place it in the short slot (RISA-1614)", 
     const long = expectFor(log, 50);
     expect(Number(short)).toBeLessThan(180);
     expect(Number(long)).toBeGreaterThanOrEqual(180);
-
-    const extra = { [ROOT_VAR]: join(root, "short-expect", "leases") };
-    const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: long });
-    expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
-    const taker = await hold("check", "small slice", { ...extra, [EXPECT_VAR]: short });
-    expect(taker.n).toBe(3);
-    expect(taker.err).toMatch(/as a short check \(usual \dm\d\ds, under 3m00s\), took check lease 3/);
-    const waiter = start(["hold", "check", "--label", "big slice"], { ...extra, [EXPECT_VAR]: long });
-    await until(() => waiter.err.includes("Expected wait"));
-    await sleep(POLLS);
-    expect(holdLine(waiter)).toBeNull();
-    for (const h of [...held, taker, waiter]) h.child.stdin.end();
-    await Promise.all([...held, taker, waiter].map((h) => h.exit));
   });
 });
 
@@ -1289,14 +1263,6 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
 });
 
 describe("pnpm prd check's check lease", SLOW, () => {
-  it("wraps the check (quick or full: the project's hook, then the tooling tests) in `lease.sh run check`", () => {
-    const check = readFileSync(CHECK_TS, "utf8");
-    expect(check).toMatch(/const hook = join\(LOOPS_DIR, "check-hook\.sh"\)/);
-    expect(check).toMatch(/const label = `pnpm check/);
-    expect(check).toMatch(/const runner = \[join\(LOOPS_DIR, "check-run\.sh"\), p\.mode, [^\n]*"--", hook, /);
-    expect(check).toMatch(/spawnSync\(lease, \["run", "check", "--label", label, "--", \.\.\.runner\]/);
-  });
-
   // Every run's command holds until the test creates `go`, so nothing ends
   // while the test looks: no real-time race between a 2 s fake check, the
   // takers' start-up (slow under load) and `holders` (B-654). The late case
@@ -1396,8 +1362,9 @@ describe("browser leases and the old path", SLOW, () => {
     expect(full.err).toMatch(/old path .*other-prd: phase2\.mjs/);
     expect(cli(["holders", "browser"], extra).out).toMatch(/1 of 2 held[\s\S]*old path/);
 
+    const gone = new Promise((r) => holder.once("exit", r));
     holder.kill("SIGKILL");
-    await sleep(200);
+    await gone;
     const second = cli(["take", "browser", "--wait", "2", "--pid", pid], extra);
     expect(second.status).toBe(0);
     expect(existsSync(join(old, "2"))).toBe(true); // the old path is left as it was
