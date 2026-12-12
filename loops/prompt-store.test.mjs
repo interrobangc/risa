@@ -6,7 +6,7 @@
 // test's (RISA_INBOX_STORE), the config the throwaway repo's (RISA_CONFIG) and HOME
 // a temp folder, so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -160,6 +160,53 @@ describe("the preferences in a store project's prompts", () => {
     const plan = prompt("plan", "s");
     expect(plan).toContain(`Read ${doc} (`);
     expect(plan).toContain('`risa backlog prefs save -m "<subject>"`');
+  });
+
+  /** The sections ARGS' render chose, and its line telling the session to read the preferences. */
+  const start = (/** @type {string[]} */ ...args) => {
+    const file = join(root, "sections");
+    rmSync(file, { force: true });
+    env.RISA_PROMPT_SECTIONS = file;
+    const out = prompt(...args);
+    delete env.RISA_PROMPT_SECTIONS;
+    return {
+      sections: existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [],
+      line: out.split("\n").find((l) => l.startsWith("- **Read the preferences before")) ?? "",
+    };
+  };
+
+  it("have the backlog and coordinator read them at start, by the command or the doc", () => {
+    for (const kind of ["backlog", "coordinator"]) {
+      const { sections, line } = start(kind);
+      expect(sections, kind).toContain("prefs-start");
+      expect(line, kind).toContain("`risa backlog prefs show`");
+      expect(line, kind).not.toContain(doc);
+    }
+    configure(false);
+    for (const kind of ["backlog", "coordinator"]) {
+      const { sections, line } = start(kind);
+      expect(sections, kind).toContain("prefs-start");
+      expect(line, kind).toContain(doc);
+      expect(line, kind).not.toContain("prefs show");
+    }
+  });
+
+  it("have no other session, and no project without the doc, read them at start", () => {
+    for (const args of [
+      ["inbox"],
+      ["hotfix", "h"],
+      ["orchestrator", "s"],
+      ["plan", "s"],
+      ["slice", "s", "1"],
+      ["backlog", "--guide"],
+    ])
+      expect(start(...args).sections, args.join(" ")).not.toContain("prefs-start");
+    const file = join(main, "risa.json");
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    delete raw.paths.preferences;
+    writeFileSync(file, JSON.stringify(raw));
+    for (const kind of ["backlog", "coordinator"])
+      expect(start(kind).sections, kind).not.toContain("prefs-start");
   });
 
   it("name the path and no prefs command with the setting off", () => {
