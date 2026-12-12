@@ -4,14 +4,14 @@
 // has a project, checkout and hub state folder (HOME) of its own. Projects, machines and
 // sessions are fictional.
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
 import { HOMES_FILE } from "./home.mjs";
 import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
-import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "./messages.mjs";
+import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.mjs";
 import { put } from "./outbox.mjs";
 import { HubDown, connect } from "./store/hub-db.mjs";
 import { OPS } from "./store/hub-ops.mjs";
@@ -181,6 +181,22 @@ describe("the pickup of a moved checkout", () => {
     const now = Date.now();
     await take({ hub: down, now });
     expect(readNote(box)).toEqual({ v: 1, at: new Date(now).toISOString(), boxes });
+  });
+
+  it("removes the cursor no session has written for two weeks, and leaves a fresh one", async () => {
+    const seen = join(box, ".seen");
+    mkdirSync(seen);
+    const now = Date.now();
+    for (const [name, age] of Object.entries({
+      "prd-old": SEEN_KEEP_MS + 60_000,
+      "prd-tarts": SEEN_KEEP_MS - 60_000,
+    })) {
+      const file = join(seen, `${name}.json`);
+      writeFileSync(file, "{}");
+      utimesSync(file, new Date(now - age), new Date(now - age));
+    }
+    await take({ now });
+    expect(readdirSync(seen)).toEqual(["prd-tarts.json"]);
   });
 
   it("leaves rows untaken when the hub goes down before they are filed", async () => {

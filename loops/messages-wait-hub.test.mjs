@@ -22,6 +22,7 @@ const wire = vi.hoisted(() => ({
   /** The mailbox operations called, `<op> <box>`. @type {string[]} */ calls: [],
   /** @type {boolean} */ down: false,
   /** An operation whose answer is lost once it is done, once. @type {string | null} */ lose: null,
+  /** How often each operation is still to fail with a plain error. @type {Record<string, number>} */ fail: {},
 }));
 vi.mock("./store/hub.mjs", async (original) => {
   const real = /** @type {typeof import("./store/hub.mjs")} */ (await original());
@@ -29,6 +30,7 @@ vi.mock("./store/hub.mjs", async (original) => {
   const hubCall = (op, args, opts) => {
     wire.calls.push(`${op} ${args.box}`);
     if (wire.down) throw new HubDown("the fictional hub doesn't answer");
+    if (wire.fail[op]-- > 0) throw new Error("the fictional connection dropped");
     const r = real.hubCall(op, args, opts);
     if (wire.lose !== op) return r;
     wire.lose = null;
@@ -74,7 +76,7 @@ beforeEach(() => {
   writeNote(box, {});
   vi.stubEnv("HOME", join(main, "home"));
   vi.stubEnv("RISA_HUB_URL", hub.url);
-  Object.assign(wire, { calls: [], down: false, lose: null });
+  Object.assign(wire, { calls: [], down: false, lose: null, fail: {} });
   printed = [];
   warned = [];
   vi.spyOn(console, "log").mockImplementation((l) => void printed.push(String(l)));
@@ -167,6 +169,14 @@ describe("messages --wait in a moved checkout", () => {
     expect(printed).toEqual([expect.stringMatching(/late flour$/)]);
   });
 
+  it("rides out a hub call that fails with a plain error, its list's or its stamp's, saying so once", async () => {
+    file("", "late flour");
+    wire.fail = { "mailbox.list": 1, "mailbox.shown": 3 };
+    await wait(box, {});
+    expect(warned).toEqual([expect.stringMatching(/mail can't be read.*the fictional connection dropped/)]);
+    expect(printed).toEqual([expect.stringMatching(/late flour$/)]);
+  });
+
   it("prints mail whose stamp the hub made though its answer was lost", async () => {
     file("", "half shown");
     wire.lose = "mailbox.shown";
@@ -239,6 +249,26 @@ describe("messages --wait in a moved checkout", () => {
     await wait(box, { 3: () => file("backlog", "a word to the backlog") }, { who, own });
     expect(printed).toEqual([expect.stringMatching(/a word to the backlog$/)]);
     expect(open("backlog")).toEqual([]);
+    // Not another reader's: a done mark that failed is said.
+    file("backlog", "a second word");
+    wire.fail = { "mailbox.done": 1 };
+    await wait(box, {}, { who, own });
+    expect(warned).toEqual([expect.stringMatching(/^messages: m2 .*the fictional connection dropped$/)]);
+  });
+
+  it("prints the backlog's mail whose stamp's answer was lost, though its hook marked it done since", async () => {
+    const own = backlogMailbox(main);
+    const who = { session: "backlog", started: ANNA.started };
+    file("backlog", "half shown");
+    wire.lose = "mailbox.shown";
+    const steps = {
+      3: () => {
+        realCall("mailbox.done", { project, machine: "alpha", box: "backlog", num: 1 });
+        back();
+      },
+    };
+    await wait(box, steps, { who, own });
+    expect(printed).toEqual([expect.stringMatching(/half shown$/)]);
   });
 });
 
