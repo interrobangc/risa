@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
+import { firstRef } from "./git-refs.ts";
 
 const CODE = /\.(mjs|cjs|js|mts|cts|ts|tsx|sh)$/;
 
@@ -169,19 +170,6 @@ export function fileSplits({
   }
   return { filed, skipped };
 }
-
-/** The first ref of REFS that names a commit in REPO, else null. */
-const firstRef = (repo: string, refs: string[]) => {
-  for (const ref of refs) {
-    try {
-      git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-      return ref;
-    } catch {
-      // Not here; the next.
-    }
-  }
-  return null;
-};
 
 /** The options after the subcommand: --name value pairs. */
 const options = (argv: string[]) => {
