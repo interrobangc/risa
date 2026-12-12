@@ -1810,8 +1810,8 @@ export async function waitForMessages(
   let keyed = null;
   /** A failed hub call was said, and no pass that asked the hub has gone through whole since. */
   let saidFailed = false;
-  /** Whether this pass has listed a mailbox. */
-  let asked = false;
+  /** Whether this pass has listed a mailbox. @type {boolean} */
+  let asked;
   /** Takes what is here: "taken" once it printed any, "again" to look again at once, else null. */
   const take = () => {
     const ownDue = ownMail?.due() ?? null;
