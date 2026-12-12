@@ -224,6 +224,7 @@ export function memoryNotice(config, { env = process.env } = {}) {
       return `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
     return `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
   } catch {
+    // fallback: the prompt's line is advisory; any failure prints none
     return null;
   }
 }

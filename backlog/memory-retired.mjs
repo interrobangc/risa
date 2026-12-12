@@ -39,6 +39,7 @@ export function liveMarker(text) {
     const raw = JSON.parse(text);
     return raw && typeof raw === "object" && typeof raw.at === "string" ? raw : null;
   } catch {
+    // fallback: a broken marker reads as not retired
     return null;
   }
 }
@@ -56,6 +57,7 @@ export function memoryRetired(config, { env = process.env, fetch = false } = {})
     if (!at) return null;
     return liveMarker(storeFor(at.repo, { env }).read(at.file, { fetch }));
   } catch {
+    // fallback: any failure reads as not retired: a launch never fails on it
     return null;
   }
 }
@@ -69,6 +71,7 @@ function retiredAt(main) {
     const { config } = loadConfig({ path, env: process.env });
     return memoryRetired(config) !== null;
   } catch {
+    // fallback: no config or one that won't load: not retired
     return false;
   }
 }
@@ -77,6 +80,7 @@ const self = (() => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path to compare: not run as a command
     return false;
   }
 })();
