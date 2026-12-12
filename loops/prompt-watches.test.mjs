@@ -2,7 +2,6 @@
 // tell their session (prompt.sh's exit path, shared.sh watches_line), and the context
 // hook notes a local wait's message under its own line (context.mjs sessionNote,
 // messagesNote). On a throwaway sample repo, its jobs folder a temp one (RISA_JOBS_DIR).
-import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -12,7 +11,7 @@ import { writeRecord } from "./dispatch/job.mjs";
 import { tell, waitMessage } from "./dispatch/job-watch.ts";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("prompt-watches-"));
 afterAll(() => removeTemp(root));
@@ -41,7 +40,7 @@ const wait = (/** @type {string} */ id, /** @type {string} */ tellRole, extra = 
   });
 
 const prompt = (/** @type {string[]} */ args) =>
-  spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
+  runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: {
@@ -158,7 +157,7 @@ describe("a wait's message in the hook's note", () => {
     );
     const transcript = join(root, "t.jsonl");
     writeFileSync(transcript, "");
-    const r = spawnSync("node", [join(main, "loops/sessions/context.mjs"), "hook"], {
+    const r = runGroup("node", [join(main, "loops/sessions/context.mjs"), "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
       env: {
