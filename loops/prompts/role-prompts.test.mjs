@@ -82,9 +82,13 @@ describe("the ask format rule", () => {
 
   it("has its text only in shared.md", () => {
     const prompts = import.meta.dirname;
-    const holders = readdirSync(prompts).filter(
-      (f) => !f.endsWith(".test.mjs") && readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
-    );
+    // Files only: code-read/ holds the code-read Markdown, not a bash prompt.
+    const holders = readdirSync(prompts, { withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .filter(
+        (f) => !f.endsWith(".test.mjs") && readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
+      );
     expect(holders).toEqual(["shared.md"]);
   });
 });
