@@ -4,6 +4,28 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.9
+
+### Changes a project may need to act on
+
+- **Failed prompts stop cleanly:** A faulty shared rule no longer hangs the prompt command, a prompt missing a shared rule never reaches stdout, and a shared rule that fails inside a substitution makes the command exit 1. A project does nothing. (RISA-2659)
+- **No partial prompts on a full disk:** A prompt cut short by a full disk now prints nothing and exits 1. A project does nothing. (RISA-3563, RISA-3555, RISA-3559)
+- **Fragments mode removed:** The unused fragments mode is gone. A project does nothing. (RISA-3563)
+- **Shorter backlog prompt:** The backlog prompt now writes each repeated line once. A project does nothing. (RISA-2659)
+- **Signals during a wait:** The dispatcher never signals a reader's pickup pass, and a wait ended by a signal now says so and loses no mail. A project does nothing. (RISA-3506)
+- **Unread hand-offs in `risa watch`:** `risa watch` keeps showing a merged slice's unread new hand-off. A project does nothing. (RISA-3537)
+- **More forms read in slice briefs:** A slice brief now reads a User stories line with no colon and worded slice ranges. A project does nothing. (RISA-2835)
+
+### Other changes
+
+- **Prompts in Markdown:** The words of the prompts and the backlog guide move to Markdown, filled by a small tool. (RISA-2659)
+- **Shared rules written once:** Rules copied between prompts, and those `shared.sh` still worded, are now fragments of `shared.md`. Other repeated prompt rules and choices are also made once, with one check for a topic's PRD. (RISA-2659)
+- **Old shared prompt names removed:** The old shared prompt names are gone. (RISA-3563)
+- **Prompt words count as code:** A change to a prompt's words runs its tests, unlike other Markdown, and the landing's readers also treat those words as code. (RISA-2659, RISA-3563)
+- **Markdown code check moved:** The rule for which Markdown is code now stands in `package-diff.mjs`, which a project runs from `node_modules`. `landed.mjs` no longer loads the check plan, so a copy of it without `ci/` runs. (RISA-3563)
+- **Faster shared rules:** `shared.sh` now gets its named rules from one node call instead of one call each. (RISA-2659)
+- **Mailbox pickups after a checkout moves:** One mailbox file that Postgres refuses no longer stops a moved checkout's pickups. The job modules also stand alone again, with a wait's message cut in `job-watch.ts`. (RISA-3546)
+
 ## v0.20.8
 
 ### Changes a project may need to act on
