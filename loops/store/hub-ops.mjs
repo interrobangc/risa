@@ -66,10 +66,11 @@
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
-// - records.delete({ kind, key, notAfter? }): deletes the one row of KIND (digest, machine or
-//   dispatch-pause only; any other kind refused) and KEY, given NOTAFTER only where its at is no later (one
-//   statement, so a row rewritten since the caller's stale check stays); returns
-//   { deleted: <its at> | null }, and { deleted: null, newer: <its at> } for a row kept so.
+// - records.delete({ kind, key, notAfter?, ifAt? }): deletes the one row of KIND (digest, machine or
+//   dispatch-pause only; any other kind refused) and KEY, given NOTAFTER only where its at is no later,
+//   given IFAT only where its at is exactly that (one statement, so a row rewritten since the
+//   caller's stale check stays); returns { deleted: <its at> | null }, and
+//   { deleted: null, newer: <its at> } for a row NOTAFTER kept.
 //   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
@@ -690,10 +691,13 @@ async function deleteRecord(db, a) {
   const notAfter = a?.notAfter ?? null;
   if (notAfter !== null && Number.isNaN(Date.parse(notAfter)))
     throw new Error(`records.delete: no time: ${notAfter}`);
+  const ifAt = a?.ifAt ?? null;
+  if (ifAt !== null && Number.isNaN(Date.parse(ifAt))) throw new Error(`records.delete: no time: ${ifAt}`);
   const [r] = await db.query(
     `delete from records where kind = $1 and key = $2
-       and ($3::timestamptz is null or at <= $3::timestamptz) returning at`,
-    [kind, key, notAfter === null ? null : iso(notAfter)],
+       and ($3::timestamptz is null or at <= $3::timestamptz)
+       and ($4::timestamptz is null or at = $4::timestamptz) returning at`,
+    [kind, key, notAfter === null ? null : iso(notAfter), ifAt === null ? null : iso(ifAt)],
   );
   if (r) return { deleted: iso(r.at) };
   if (notAfter === null) return { deleted: null };

@@ -60,6 +60,15 @@ describe("the pause row", () => {
     expect(liftPause("larder", {}, opts)).toBe("none");
   });
 
+  it("given a pause's own time, lifts that one alone, never an older or a newer one (RISA-3530)", () => {
+    setPause("cellar", { at: T1, why: "x" }, opts);
+    expect(liftPause("cellar", { ifAt: T2 }, opts)).toBe("none");
+    expect(liftPause("cellar", { ifAt: T0 }, opts)).toBe("none");
+    expect(readPause("cellar", opts)).toMatchObject({ at: T1 });
+    expect(liftPause("cellar", { ifAt: T1 }, opts)).toBe("lifted");
+    expect(readPause("cellar", opts)).toBeNull();
+  });
+
   it("given the row that was read, writes over that one alone", () => {
     const put = (/** @type {string} */ at, /** @type {string | null} */ ifAt) =>
       setPause("pantry", { at, why: at }, { ...opts, ifAt });
