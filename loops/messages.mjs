@@ -59,8 +59,9 @@
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
 // timer its hub call (mayHold), never an answer about a message. The session hook keeps a cursor
 // beside it, `.seen/<session>.json` (mailDue, dealtWith), and asks the hub only for mail past it.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -192,7 +193,10 @@ export function backlogMailbox(main) {
 
 // ---- a moved checkout's mailboxes: the hub's (direct-messaging-3) ----
 
-/** The marker file in a moved checkout's project mailbox: `{ v: 1, project, machine, at }`. */
+/**
+ * The marker file in a moved checkout's project mailbox: `{ v: 1, project, machine, at, floors? }`,
+ * FLOORS once each mailbox's highest number is on the hub (message-pickup.mjs sweepFiles).
+ */
 export const ON_HUB = ".on-hub";
 
 /**
@@ -200,7 +204,8 @@ export const ON_HUB = ".on-hub";
  * the marker is box "" (the project's), `<loops>/.messages-to/<name>` is box NAME, its marker
  * the one in `<loops>/.messages`. ROOT is the marker's folder. A marker that can't be read is
  * thrown, never taken for a checkout on files.
- * @param {string} dir @returns {{ project: string, machine: string, box: string, root: string } | null}
+ * @param {string} dir
+ * @returns {{ project: string, machine: string, box: string, root: string, at?: string, floors: boolean } | null}
  */
 export function movedBox(dir) {
   const to = dirname(dir);
@@ -222,7 +227,18 @@ export function movedBox(dir) {
     throw new Error(bad, { cause: e });
   }
   if (marker?.v !== 1 || !marker.project || !marker.machine) throw new Error(bad);
-  return { project: marker.project, machine: marker.machine, box: own ? basename(dir) : "", root };
+  const { project, machine, at } = marker;
+  return { project, machine, box: own ? basename(dir) : "", root, at, floors: marker.floors === true };
+}
+
+/**
+ * Write the marker whole in ROOT, a checkout's project mailbox (mailboxDir): from then on its
+ * mailboxes are the hub's. The move's (mailbox-move.ts), and sweepFiles' once the floors are up.
+ * @param {string} root @param {{ project: string, machine: string, at?: string, floors?: boolean }} marker
+ */
+export function writeMarker(root, { project, machine, at, floors = false }) {
+  mkdirSync(root, { recursive: true });
+  writeWhole(root, ON_HUB, { v: 1, project, machine, at, ...(floors ? { floors } : {}) });
 }
 
 /**
@@ -285,14 +301,24 @@ function stampOnHub(at, listed, who, now, opts) {
   return onMailbox(at, "mailbox.shown", { entries, who, now: new Date(now).toISOString() }, opts);
 }
 
+/** The longest local id: an outbox file's name, and a drop notice's after it, fit in 255 bytes. */
+const LOCAL_ID_MAX = 200;
+
 /**
  * The hub id of a message for a mailbox of PROJECT on MACHINE, from its caller's own ID, so the
  * same message delivered again is the same row: it names an outbox file, so a character outside
- * `[A-Za-z0-9._-]` is `-`. With no id, a new store id.
+ * `[A-Za-z0-9._-]` is `-`. One changed so, or cut to LOCAL_ID_MAX, ends in a short hash of ID, so
+ * two ids never become one row (RISA-3526). With no id, a new store id.
  * @param {{ project: string, machine: string }} at @param {string | null} [id] @param {number} [now]
  */
-export const localId = ({ project, machine }, id, now = Date.now()) =>
-  id ? `${project}-${machine}-${id}`.replace(/[^A-Za-z0-9._-]/g, "-") : newStoreId(machine, now);
+export function localId({ project, machine }, id, now = Date.now()) {
+  if (!id) return newStoreId(machine, now);
+  const safe = (/** @type {string} */ s) => s.replace(/[^A-Za-z0-9._-]/g, "-");
+  const full = safe(`${project}-${machine}-${id}`);
+  if (safe(id) === id && full.length <= LOCAL_ID_MAX) return full;
+  const hash = createHash("sha256").update(id).digest("hex").slice(0, 12);
+  return `${full.slice(0, LOCAL_ID_MAX - hash.length - 1)}-${hash}`;
+}
 
 /**
  * The hub record, unsigned, of MESSAGE (createMessage's) for DIR, a mailbox of a moved checkout:
@@ -536,6 +562,40 @@ const readOne = (dir, n) => {
     throw e;
   }
 };
+
+/** What sweepFiles renames a message file it moved to: no reader takes the name for a message's. */
+const MOVED = ".moved";
+
+/**
+ * The message files of the mailbox folder DIR not marked done, for the move to the hub, pruning
+ * and changing nothing: LAST the highest number given there (done files' too), OPEN their records
+ * by number, BAD the names of those that hold no message record (half written, or a field missing).
+ * @param {string} dir @returns {{ last: number, open: any[], bad: string[] }}
+ */
+export function undoneFiles(dir) {
+  const nums = idNumbers(dir).sort((a, b) => a - b);
+  const open = [];
+  const bad = [];
+  for (const n of nums) {
+    const m = readOne(dir, n);
+    if (m?.doneAt) continue;
+    if (m?.from && [m.to, m.text].every((v) => isText(v) && v) && Date.parse(m.sentAt))
+      open.push({ ...m, id: `m${n}` });
+    else if (existsSync(join(dir, `m${n}.json`))) bad.push(`m${n}.json`);
+  }
+  return { last: Math.max(readSeq(dir), ...nums), open, bad };
+}
+
+/** Rename DIR's message file ID, now on the hub, to `<id>.json.moved`. @param {string} dir @param {string} id */
+export function setAside(dir, id) {
+  const file = join(dir, `${id}.json`);
+  try {
+    renameSync(file, file + MOVED);
+  } catch (e) {
+    // fallback: already renamed by another sweep
+    if (e.code !== "ENOENT") throw e;
+  }
+}
 
 const idOf = (m) => Number(String(m.id).slice(1));
 

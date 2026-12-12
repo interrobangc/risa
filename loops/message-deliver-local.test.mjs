@@ -13,12 +13,14 @@ import {
   backlogMailbox,
   consoleSig,
   listMessages,
+  localId,
   mailboxDir,
   sessionMailbox,
   verifyConsole,
 } from "./messages.mjs";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
 import { connect } from "./store/hub-db.mjs";
+import { OPS } from "./store/hub-ops.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -71,11 +73,11 @@ const record = (/** @type {string} */ name, /** @type {object} */ value) =>
   writeFileSync(join(main, ".loops", ".sessions", `${name}.json`), JSON.stringify(value));
 
 /** Put the mailboxes on the hub: the project mailbox's marker. */
-function move() {
+function move(machine = "alpha") {
   mkdirSync(mailboxDir(main), { recursive: true });
   writeFileSync(
     join(mailboxDir(main), ON_HUB),
-    JSON.stringify({ v: 1, project, machine: "alpha", at: "2026-12-01T08:00:00.000Z" }),
+    JSON.stringify({ v: 1, project, machine, at: "2026-12-01T08:00:00.000Z" }),
   );
 }
 
@@ -98,10 +100,10 @@ const toEnded = (opts = {}) =>
   });
 
 /** Put an outbox entry over 7 days old, from this project's prd-menu session; its id. */
-function putStale() {
-  const id = `alpha-1-${project}`;
+function putStale(machine = "alpha") {
+  const id = `${machine}-1-${project}`;
   const sentAt = new Date(Date.now() - KEEP_MS - 60_000).toISOString();
-  const from = { project, machine: "alpha", session: "prd-menu" };
+  const from = { project, machine, session: "prd-menu" };
   put({ id, from, to: "bakery", text: "the proofer is fixed", sentAt }, { dir: outboxDir(env) });
   return id;
 }
@@ -134,8 +136,19 @@ describe("a message for a mailbox of this machine, in a moved checkout", () => {
 
     const found = await rows();
     expect(found).toMatchObject([
-      { id: `${project}-alpha-c-coordinator`, to: project, keep: true, via: "console" },
-      { id: `${project}-alpha-c-backlog`, to: project, keep: true, via: "console", session: "backlog" },
+      {
+        id: localId({ project, machine: "alpha" }, "c/coordinator"),
+        to: project,
+        keep: true,
+        via: "console",
+      },
+      {
+        id: localId({ project, machine: "alpha" }, "c/backlog"),
+        to: project,
+        keep: true,
+        via: "console",
+        session: "backlog",
+      },
       {
         to: project,
         keep: true,
@@ -181,6 +194,30 @@ describe("a message for a mailbox of this machine, in a moved checkout", () => {
     expect(signedHere(sent[0])).toBe(true);
     expect(files()).toEqual([]);
   });
+});
+
+it("an expired entry's notice publishes this machine's key to a hub lacking it", async () => {
+  env.RISA_MACHINE_NAME = "beta";
+  env.RISA_MACHINE_KEY = join(main, "beta.key");
+  move("beta");
+  putStale("beta");
+  drainHere();
+  const db = await connect(hub.url);
+  try {
+    const keys = await OPS["keys.get"](db, { machines: ["beta"] });
+    expect(keys).toEqual({ keys: { beta: machineKey(env).publicKey } });
+  } finally {
+    await db.end();
+  }
+});
+
+it("a local id keeps ids apart that differ only in a replaced character, and fits a file name", () => {
+  const at = { project: "studio", machine: "alpha" };
+  expect(localId(at, "c-1")).toBe("studio-alpha-c-1");
+  expect(new Set(["c/1", "c:1", "c-1"].map((id) => localId(at, id))).size).toBe(3);
+  const [x, y] = ["x", "y"].map((end) => localId(at, `${"c".repeat(400)}${end}`));
+  expect(x).not.toBe(y);
+  expect(`${x}-dropped.json`.length).toBeLessThanOrEqual(255);
 });
 
 it("in a checkout not moved each is a file, and nothing is sent", async () => {

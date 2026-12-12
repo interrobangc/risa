@@ -507,6 +507,11 @@ describe("the read views", () => {
       machine: "galley",
       entries: [box("cs-done"), box("cs-session")],
     });
+    await OPS["mailbox.file"](db, {
+      project: "console",
+      machine: "galley",
+      entries: [{ id: "cs-console", box: "", verified: true }],
+    });
     await OPS["mailbox.shown"](db, {
       project: "pantry",
       machine: "galley",
