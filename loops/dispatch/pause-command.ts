@@ -6,7 +6,8 @@
 // The hub's row is written first, then the copy in the target's checkout on this machine
 // (`paused` in its .loops/.dispatch.json, which every reader reads). With the hub down a pause is
 // kept here only, unsent (beside the hub's own, as `pending`, when the copy came from the hub),
-// and a resume lifts only an unsent one: the hub's pause is never lifted unseen. Code 1: nothing
+// and a resume lifts only an unsent one: the hub's pause is never lifted unseen. The same holds for
+// a copy that came from the hub on a machine with no hub configured now. Code 1: nothing
 // was done, or what was recorded may not be followed (a dispatcher that hasn't shown it reads the
 // hub's pause). OPTS inject the hub call, its logger and its cache folder.
 import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config.mjs";
@@ -16,9 +17,9 @@ import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.mjs";
 import { untilId } from "./dispatch-hold.ts";
-import { followers, liftPause, pauseText, projectOf, setPause } from "./dispatch-pause.ts";
+import { BY_HAND, byWhom, followers, liftPause, pauseText, projectOf, setPause } from "./dispatch-pause.ts";
 import type { HubOpts } from "./dispatch-pause.ts";
-import { firstLine, lockHolder, logEntry, pathsOf, updateState } from "./state.ts";
+import { firstLine, lockHolder, logEntry, pathsOf, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 
 type Copy = NonNullable<DispatchState["paused"]>;
@@ -29,10 +30,10 @@ const digestsOn = (opts: HubOpts): Map<string, any> =>
   new Map(listHubRecords({ kind: "digest", ...opts }).map((r) => [r.key, r.record]));
 
 /** Who gives the command: the calling session, as `risa report` names it. */
-const callerOf = (env: NodeJS.ProcessEnv) => env.RISA_SESSION_NAME || env.RISA_SESSION || "by hand";
+const callerOf = (env: NodeJS.ProcessEnv) => env.RISA_SESSION_NAME || env.RISA_SESSION || BY_HAND;
 
-/** "by <who> on <machine>", WHO "by hand" read as it is. */
-const byLine = (by: string, machine: string) => `${by === "by hand" ? by : `by ${by}`} on ${machine}`;
+/** "by <who> on <machine>". */
+const byLine = (by: string, machine: string) => `${byWhom(by)} on ${machine}`;
 
 /** The item ids of the config in CHECKOUT, or those of PREFIX when one is given. */
 function idsOf(prefix: unknown, checkout: string | null, env: NodeJS.ProcessEnv) {
@@ -127,6 +128,9 @@ export function pauseCommand({
       if (p) logEntry(p, hubbed ? ["resumed", byLine(by, machine)] : ["resumed"], now);
       return `Dispatcher resumed${forWhom}${here()}.`;
     };
+    // A copy that came from the hub, with no hub to lift it on (RISA-3519).
+    if (!hubbed && readState(p!.state).paused?.hub)
+      down = target === null ? "this project has no name" : "this machine has no hub configured";
     if (hubbed && down === null)
       try {
         liftPause(target, {}, hubOpts);
@@ -168,7 +172,7 @@ export function pauseCommand({
       lines.push(`Dispatcher: ${dropped}.`);
     }
     lines.push(
-      `Dispatcher still ${pauseText(was)}${other ? ` (${project})` : ""}. The hub's pause can't be lifted while the hub can't serve (${down}): resume again once it is back.`,
+      `Dispatcher still ${pauseText(was)}${other ? ` (${project})` : ""}. The hub's pause can't be lifted now (${down}): resume again once the hub can serve.`,
     );
     return { code: 1, lines };
   }
@@ -204,7 +208,11 @@ export function pauseCommand({
     return `Dispatcher paused${forWhom}${rest}${here()}.`;
   };
   if (!hubbed) {
-    updateState(p!.state, (s) => void (s.paused = set));
+    // Beside a copy that came from the hub: a resume here then drops only this one.
+    updateState(
+      p!.state,
+      (s) => void (s.paused = s.paused?.hub ? { ...s.paused, pending: { ...set, by } } : set),
+    );
     return { code: 0, lines: [paused()] };
   }
   if (down === null)

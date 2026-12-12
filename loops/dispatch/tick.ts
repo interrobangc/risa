@@ -55,7 +55,8 @@ import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
 import { readReadings } from "../cost/usage.mjs";
-import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
+import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
+import { thisMachine } from "../store/live-backend.mjs";
 import {
   HELPER_SESSION,
   OWN_ROOT,
@@ -86,6 +87,7 @@ import {
 } from "./steps.ts";
 import type { Tell } from "./steps.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
+import { syncPause } from "./dispatch-pause.ts";
 import { finishStep, hubPinMarks, landIdleStep, pinRefusalStep, pinStep } from "./resume.ts";
 import {
   accountNameOf,
@@ -137,6 +139,12 @@ function configOrNull(env: NodeJS.ProcessEnv) {
     console.error(`tick: the project config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
+}
+
+/** The project's name on the hub, or null: none, or its config doesn't load (its pause stays as it is). */
+function pauseProject(env: NodeJS.ProcessEnv) {
+  const config = configOrNull(env);
+  return config ? (storeNameOf(config) ?? null) : null;
 }
 
 /** The session kinds the machine runs headless (RISA-438); none when its config doesn't load. */
@@ -210,6 +218,15 @@ export function tick(
   // The asks queue (RISA-1826): a marked checkout's queued asks filed before the gather, so
   // this tick's pick sees them. A down hub is no line; the gather below says it.
   if (asksOnHub(p.asks)) queueStep(p, { dryRun, env, hub, out });
+  // The hub's pause, before the facts are read, the outage tick's too (dispatch-pause.ts).
+  if (!dryRun)
+    syncPause({
+      state: p.state,
+      project: pauseProject(env),
+      machine: thisMachine(env),
+      env,
+      opts: hub ? { hub } : {},
+    }).forEach(out);
   let g: ReturnType<typeof gather>;
   try {
     g = gather(p, env);
@@ -272,7 +289,8 @@ export function tick(
       tellOnce(p, t.key, t.text, { tell: tellTo(), out, now });
     }
     // The pause that lifts when its item ships (--pause --until), before the pick.
-    if (facts.paused && g.state.paused?.until) holdStep(p, g, { env, out, list: releases });
+    if (facts.paused && g.state.paused?.until)
+      holdStep(p, g, { env, out, list: releases, ...(hub ? { hub } : {}) });
     // The pin bump's refusals, before the work switch and home gate (pinRefusalStep); its
     // filing waits for the home gate below. A machine with no hub (none configured, nothing
     // injected) has no releases to read.

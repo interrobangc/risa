@@ -596,7 +596,9 @@ function swapStep(
  * A down hub (or any failed read) logs one line and keeps the pause. A pause marked `hub` is
  * lifted on the hub first (HUB: the injected call), and only while its row is no newer: a newer
  * one keeps the pause, and one already gone clears it with no report (the machine that lifted it
- * files that). A pause set here in an outage (`pending`) then stands as the copy, unsent.
+ * files that), unless this machine had begun that lift (`pauseLifting`, its answer lost). With no
+ * hub to lift it on, the hub's pause is kept. A pause set here in an outage (`pending`) then stands
+ * as the copy, unsent.
  */
 export function holdStep(
   p: ReturnType<typeof pathsOf>,
@@ -625,10 +627,23 @@ export function holdStep(
   }
   if (!release) return;
   let lifted: ReturnType<typeof liftPause> = "lifted";
-  if (paused.hub && (hub || hubConfigured(env)))
+  if (paused.hub)
     try {
       const project = projectOf(env);
-      if (project) lifted = liftPause(project, { notAfter: paused.at }, { env, ...(hub ? { hub } : {}) });
+      if (!project || !(hub || hubConfigured(env))) {
+        out(
+          `pause kept: it is the hub's, and ${project ? "this machine has no hub configured" : "this project has no name"} to lift it`,
+        );
+        return;
+      }
+      // Noted first: a lift that commits but whose answer is lost still files its report.
+      const begun = g.state.pauseLifting === paused.at;
+      if (!begun)
+        updateState(p.state, (s) => {
+          if (s.paused?.at === paused.at) s.pauseLifting = paused.at;
+        });
+      lifted = liftPause(project, { notAfter: paused.at }, { env, ...(hub ? { hub } : {}) });
+      if (lifted === "none" && begun) lifted = "lifted";
     } catch (e) {
       out(
         `pause kept: couldn't lift it on the hub for ${paused.until} (${e instanceof Error ? e.message : String(e)})`,
@@ -645,6 +660,7 @@ export function holdStep(
     if (s.paused?.until !== paused.until || s.paused?.at !== paused.at) return;
     next = s.paused.pending ? { ...s.paused.pending, machine: thisMachine(env) } : null;
     s.paused = next;
+    delete s.pauseLifting;
     cleared = true;
   });
   if (!cleared) return;
