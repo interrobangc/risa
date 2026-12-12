@@ -9,7 +9,7 @@
 # A topic may have no PRD (the fixes-ui, fixes-tooling, fixes-perf, fixes-bug and fixes-nit topics): then its plan is the whole spec.
 here=$(git rev-parse --show-toplevel 2>/dev/null || echo "$main")
 prd_read="" no_prd=""
-if [[ $kind == orchestrator || $kind == slice ]]; then
+if [[ $kind == orchestrator ]]; then
   if [[ -f $here/$plans_dir/$topic-prd.md ]]; then
     prd_read=$(fragment prd-read)
   else
