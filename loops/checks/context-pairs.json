@@ -36,7 +36,7 @@
     "cost -> store": 10,
     "dispatch -> asks": 26,
     "dispatch -> checks": 4,
-    "dispatch -> commands": 6,
+    "dispatch -> commands": 7,
     "dispatch -> config": 62,
     "dispatch -> cost": 10,
     "dispatch -> fleet": 19,
