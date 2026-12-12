@@ -94,8 +94,9 @@ export function usage(n: Names): string {
                               on the main checkout re-execs it between ticks. Every exit logs why and marks
                               .dispatch.json stopped; status reads a gone pid with no mark as dead (a crash)
     dispatch --once|--dry-run one tick; --dry-run only shows the next action and every reason
-    dispatch --pause [<why>]|--resume|--stop [--project <name>]   the brakes, from any shell; --project
-                              pauses or resumes another project (the hold flag is the row's:
+    dispatch --pause [<why>]|--resume|--stop   the brakes, from any shell; a pause holds on every machine that runs
+                              the project; --pause and --resume take --project <name> for another project
+                              (the hold flag is the row's:
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
                               in a background tab, keeping its --every and keep-alive state; none running: starts one
