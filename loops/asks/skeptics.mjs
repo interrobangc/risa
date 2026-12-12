@@ -51,6 +51,7 @@ import {
 import { join } from "node:path";
 import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
 import { DocError, roleDoc, sectionOf } from "../prompts/doc.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { cardSection, readCard } from "./card-section.mjs";
 import { sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
 
@@ -930,109 +931,57 @@ const sliceRule = (sliceRules, heading) => {
 };
 
 /**
+ * A part of the skeptics' briefs (loops/prompts/code-read/skeptic.md), read when called: VALUES
+ * filled in (every part may use `prd` and `max_hints`), the sections named in ON printed.
+ * @param {string} name @param {Record<string, string | number>} [values] @param {string[]} [on]
+ */
+const brief = (name, values = {}, on = []) =>
+  fragmentText(name, codeRead("skeptic"), {
+    values: new Map(
+      Object.entries({ prd: toolCmd.prd, max_hints: MAX_HINTS, ...values }).map(([k, v]) => [k, String(v)]),
+    ),
+    on: new Set(on),
+  });
+
+/**
  * The slice-size check the plan brief carries beside the closed list: judgement only. Its counts (B-596: about 4 files, one Check file, a running
  * topic's hot file) and a missing Blocked by are `check-plan.mjs --plan`'s,
  * which the planner runs clean before the skeptic (RISA-1121).
  */
-export const SLICE_SIZE_RULE = `**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a finding: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (\`check-plan --plan\`), which the planner ran clean on this draft: don't recount them.`;
+export const SLICE_SIZE_RULE = () => brief("slice-size-rule");
 
 /**
  * The plan pass's closed list (skeptic-placement): the plan brief carries it as its own
  * text, and the planner reads it there to check its draft before briefing the skeptic.
  */
-export const SKEPTIC_CHECKLIST = `Look only for these (the closed list); check the PRD and plan against each:
-
-1. **A false premise about today's code:** a function, export, reader or file the plan relies on doesn't do what the plan says; check it by reading the file.
-2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
-3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
-4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
-5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.
-6. **A wrong model mark:** a \`Model: sonnet\` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose \`Opus because: <test number>: <evidence>\` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, \`${toolCmd.prd} doc slice-rules\`; \`check-plan --plan\` already refused a missing line).`;
+export const SKEPTIC_CHECKLIST = () => brief("checklist");
 
 /**
  * The plan skeptic's checklist: the closed list and the slice-size rule. The plan brief
  * carries it, and the planner's prompt carries the same text before it writes
  * (`asks/skeptic.ts checklist plan`, RISA-1661), so the two can't drift.
  */
-export const planChecklist = () => `What to look for:
-
-${SKEPTIC_CHECKLIST}
-
-${SLICE_SIZE_RULE}`;
+export const planChecklist = () => brief("plan-checklist");
 
 /** What the plan pass skips: a slice's own check, or not worth a pass. */
-export const PLAN_SKIP = `Skip these: failure paths and races, test counts, goldens, and anything a slice's own check catches.`;
+export const PLAN_SKIP = () => brief("plan-skip");
 
+/** Each kind's job: R, the rules (readRules); a code review's, its CODE (briefParts' input). */
 const JOB = {
-  ask: (r) =>
-    `A session wants to ask the user the question in the evidence. Decide whether it is really the user's.
-
-Answer **decide <option>** (the option's exact text) only when the choice is reversible and within the rules: the session carries on with it and the user can veto it afterwards. Answer **ask** when it is the user's: a wrong guess is costly to undo, or the rules below say to ask.
-
-**A question on the never list is always ask**, however plain the answer looks. You may tighten its wording or options; you may never decide it. Never list: ${r.neverList}.`,
-  land: (r) =>
-    `A session wants to take a risky step on a landing: the action named in the evidence (\`--force\` past the check gate, \`--no-review\` without Codex's verdict, or declining a Codex finding). Decide whether the evidence really supports it.
-
-Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself.
-
-**A go never covers the never list**, and never stands in for the go-ahead to land at all. Never list: ${r.neverList}.`,
-  plan: (r) =>
-    `A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands. This is the plan's one review pass: there is no hold and no third pass.
-
-Answer **go** when they hold up. Answer **findings** when they hold up once your findings are applied: the planner applies them and lands, with no second pass. Answer **redesign** only when the approach itself is wrong (the slices can't be built in any amended form): the planner redesigns and runs one narrow second pass, then lands.
-
-${planChecklist()}
-
-${PLAN_SKIP}
-
-The evidence's path hints (lines starting \`hint:\`, at most ${MAX_HINTS}) are a starting point, not a bound. Each finding is one line, marked **fix before build** (the planner applies it) or **your call** (the user's, asked as a card question).
-
-Never list (an assumed decision here must be a question): ${r.neverList}.`,
-  stall: (r) =>
-    `An orchestrator's watch says a slice agent has stalled and needs judgement (\`${toolCmd.prd} watch\`'s \`skeptic\`): no progress while still making calls, a second stall, uncommitted changes, a changed migration, a merge under way, a restart whose stop isn't confirmed, a restart whose hand-off is still missing, a \`left\` mark past its recheck, or an answered ask with nothing marked since. The evidence names the slice, its ages, the agent's last output and its worktree's git state. Decide what the orchestrator does next.
-
-Answer **restart** only when the agent is really stuck and a fresh \`--continue\` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
-
-**A step on the never list is always ask** (the session records it with \`--waits\`). Never list: ${r.neverList}.`,
+  ask: (r) => brief("job-ask", { never_list: r.neverList }),
+  land: (r) => brief("job-land", { never_list: r.neverList }),
+  plan: (r) => brief("job-plan", { never_list: r.neverList }),
+  stall: (r) => brief("job-stall", { never_list: r.neverList }),
   code: (r, { code }) =>
-    `You review a topic wave's merged code: the diff from ${code.from ? `\`${code.from}\`, the tip of its last go (the code up to it already has its go)` : "the trunk"} to tip \`${code.tip}\`, round ${code.round}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
-
-${
-  code.round >= 2
-    ? `This is round ${code.round}: read the last round below and the fix's diff, and raise nothing outside them.`
-    : "This is round 1."
-} Skip style, and code outside the diff unless the diff breaks it.
-
-Look only for these (the closed list):
-
-1. It breaks or misses a promise of the card.
-2. It is wrong on a real-run path the tests stub.
-3. It breaks another project or an older pinned release.
-4. A race, only with a trace through real code or a failing test.
-5. Tests built on a wrong assumption.
-6. Over-testing minutiae.
-7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
-8. **The slice rules' code checks** (below), each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up, and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
-
-Each finding takes one level:
-
-- **blocker:** \`file:line\` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach, a blocker of item 8.
-- **follow-up:** real, but off today's real paths or out of scope.
-- **test-pruning:** a test to cut or shrink; never a blocker.
-
-Answer **go** with no blocker, **blockers** with one or more.
-
-Never list (a call here is the user's, never the code's): ${r.neverList}.`,
-  hard: (r) =>
-    `A backlog session hands you a HARD call: one the fleet rule says the session may not make alone (two charters conflict and the ledger doesn't settle it, a call would stop a running lane, or a skeptic sent the call back twice). The evidence names the trigger, the question, its options, and the charters, ledger entries and digests the session read. Make the call the evidence asks for.
-
-Answer **decide <option>** (the option's exact text) when the evidence supports one: the session carries it out and files it under "decided for you", where the user can veto it. Answer **user** when it is the user's: the evidence doesn't settle it, a wrong call is costly to undo, or the rules below say to ask.
-
-**A call on the never list is always user**, however plain the answer looks (the session records it with \`--waits\`). Never list: ${r.neverList}. **A charter edit is always user** too: you may propose the edit, never make it.`,
+    brief("job-code", { never_list: r.neverList, tip: code.tip, round: code.round, from: code.from ?? "" }, [
+      ...(code.from ? ["from"] : []),
+      ...(code.round >= 2 ? ["later-round"] : []),
+    ]),
+  hard: (r) => brief("job-hard", { never_list: r.neverList }),
 };
 
 /** A plan pass (RISA-1551): every fault, not the first. */
-export const EVERY_FAULT = `Read all of it before you choose a verdict, and don't stop at the first fault: after the why line, list every fault you find, worst first, each with the fix it takes.`;
+export const EVERY_FAULT = () => brief("every-fault");
 
 const ANSWER = {
   ask: "decide <option> | ask",
@@ -1057,8 +1006,7 @@ function capHints(evidence) {
     .split("\n")
     .filter((l) => !/^hint:/.test(l) || ++hints <= MAX_HINTS);
   const dropped = hints - MAX_HINTS;
-  if (dropped > 0)
-    lines.push(`(${dropped} more path hint${dropped === 1 ? "" : "s"} dropped: ${MAX_HINTS} at most)`);
+  if (dropped > 0) lines.push(brief("hints-dropped", { dropped }, dropped === 1 ? [] : ["many"]));
   return { text: lines.join("\n"), hints: Math.min(hints, MAX_HINTS), dropped: Math.max(dropped, 0) };
 }
 
@@ -1071,27 +1019,16 @@ function capHints(evidence) {
  */
 function cardBlock(topic, prd, kind = "plan") {
   const card = prd ? readCard(prd) : null;
-  const body = card
-    ? `\`${topic}\`'s PRD carries this card, attached by the tool (\`${toolCmd.prd} card ${topic}\`):
-
-${cardSection(card, { unwaited: card.state === "not waited" })}
-${
-  kind === "code"
-    ? "Judge the code against it: a change that breaks or misses one of its promises is a blocker."
-    : "Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back."
-}`
-    : kind === "code"
-      ? `\`${topic}\`'s PRD carries no card: judge the code against the plan's slices.`
-      : `\`${topic}\`'s PRD carries no card${prd && /^## Card\s*$/m.test(prd) ? " the tool can read" : ""}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (\`planning.card: false\`); otherwise it is a send-back: the planner attaches the card with \`${toolCmd.prd} card ${topic}\`.`;
-  return {
-    part: "card",
-    card: card?.state ?? "none",
-    text: `
-## The card
-
-${body}
-`,
+  const on = [
+    ...(card ? ["carded"] : []),
+    ...(kind === "code" ? ["code"] : []),
+    ...(prd && /^## Card\s*$/m.test(prd) ? ["unreadable"] : []),
+  ];
+  const values = {
+    topic,
+    ...(card ? { card_section: cardSection(card, { unwaited: card.state === "not waited" }) } : {}),
   };
+  return { part: "card", card: card?.state ?? "none", text: `\n${brief("card", values, on)}\n` };
 }
 
 /**
@@ -1099,28 +1036,22 @@ ${body}
  * additions included), or the note naming what was missing (asks/skeptic.ts passes it).
  * @param {string | undefined} principles
  */
-const commandmentsBlock = (principles) => ({
-  part: "commandments",
-  given: Boolean(principles?.trim()),
-  text: `
-## Commandments
-
-${principles?.trim() || "(no commandments were passed to this brief: judge without them, and say so in your why line)"}
-`,
-});
+const commandmentsBlock = (principles) => {
+  const given = Boolean(principles?.trim());
+  return {
+    part: "commandments",
+    given,
+    text: `\n${brief("commandments", given ? { principles: principles.trim() } : {}, given ? ["given"] : [])}\n`,
+  };
+};
 
 /** A plan brief's slice rules (closed-list item 6): Sonnet's four tests and the no-go areas, the project's additions included. */
 const planSliceRules = (rules) => ({
   part: "slice-rules",
-  text: `
-### The slice rules: Sonnet's four tests
-
-${sliceRule(rules.sliceRules, "Sonnet's four tests")}
-
-### The slice rules: no-go areas
-
-${sliceRule(rules.sliceRules, "No-go areas")}
-`,
+  text: `\n${brief("plan-slice-rules", {
+    sonnet_tests: sliceRule(rules.sliceRules, "Sonnet's four tests"),
+    no_go_areas: sliceRule(rules.sliceRules, "No-go areas"),
+  })}\n`,
 });
 
 /**
@@ -1131,33 +1062,32 @@ ${sliceRule(rules.sliceRules, "No-go areas")}
  * @returns {BriefPart} its `hot`: "listed", "none" (no running topic), "unread" or "not passed"; its `topics`, those listed
  */
 const codeSliceRules = (rules, hot) => {
-  const list = !hot
-    ? "(no running topics were passed to this brief: judge a hot-file edit as a follow-up, and say so in your why line)"
-    : !hot.ok
-      ? `(the running topics couldn't be read: ${hot.error}; judge a hot-file edit as a follow-up, and say so in your why line)`
-      : hot.running.length
-        ? hot.running
-            .map(
-              (r) =>
-                `- \`${r.topic}\`: ${liveHot(r.hot)
-                  .map((h) => `\`${h}\``)
-                  .join(", ")}`,
-            )
-            .join("\n")
-        : "(no other running topic holds a hot file)";
+  const state = !hot ? "not passed" : !hot.ok ? "unread" : hot.running.length ? "listed" : "none";
+  const rows = hot?.ok
+    ? hot.running
+        .map((r) =>
+          brief("hot-row", {
+            topic: r.topic,
+            hot: liveHot(r.hot)
+              .map((h) => `\`${h}\``)
+              .join(", "),
+          }),
+        )
+        .join("\n")
+    : "";
   return {
     part: "code-checks",
-    hot: !hot ? "not passed" : !hot.ok ? "unread" : hot.running.length ? "listed" : "none",
+    hot: state,
     topics: hot?.ok ? hot.running.map((r) => r.topic) : [],
-    text: `
-## The slice rules' code checks
-
-${sliceRule(rules.sliceRules, "Code checks")}
-
-### The running topics' hot files
-
-${list}
-`,
+    text: `\n${brief(
+      "code-checks",
+      {
+        code_checks: sliceRule(rules.sliceRules, "Code checks"),
+        error: hot?.ok === false ? hot.error : "",
+        hot_rows: rows,
+      },
+      [`hot-${state.replace(" ", "-")}`],
+    )}\n`,
   };
 };
 
@@ -1232,57 +1162,36 @@ export function briefParts(kind, { evidence, rules, plan, earlier, code, princip
   const fixes = kind !== "ask" || isFixTopic(plan?.topic ?? evidenceTopic(evidence));
   const shown = review ? capHints(evidence) : { text: evidence.trim(), hints: 0, dropped: 0 };
   return [
-    {
-      part: "intro",
-      text: `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
-
-`,
-    },
-    { part: "job", kind, text: `## Your job\n\n${JOB[kind](rules, { plan })}\n\n` },
-    {
-      part: "what-to-ask",
-      text: `## The rules you judge by\n\n### What is worth asking\n\n${rules.whatToAsk}\n`,
-    },
+    { part: "intro", text: `${brief("intro")}\n\n` },
+    { part: "job", kind, text: `${brief("job", { job: JOB[kind](rules, { plan }) })}\n\n` },
+    { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk })}\n` },
     ...(review
       ? [planSliceRules(rules), commandmentsBlock(principles)]
       : [
           {
             part: "fix-rules",
             fixes,
-            text: fixes
-              ? `\n### The fix topics\n\n${rules.fixesRules}\n`
-              : `\nThe fix topics' rules (\`${FIXES_RULES}\`) bind only a fix topic's question, and this one names none.\n`,
+            text: `\n${brief(
+              "fix-rules",
+              fixes ? { fixes_rules: rules.fixesRules } : { fixes_file: FIXES_RULES },
+              fixes ? ["fixes"] : [],
+            )}\n`,
           },
         ]),
     {
       part: "evidence",
       hints: shown.hints,
       dropped: shown.dropped,
-      text: `\n## The evidence\n\n${shown.text}\n`,
+      text: `\n${brief("evidence", { evidence: shown.text })}\n`,
     },
     ...(kind === "plan" && plan ? [cardBlock(plan.topic, plan.prd)] : []),
     ...(earlier?.trim()
-      ? [
-          {
-            part: "last-round",
-            text: `
-## The last round
-
-The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
-
-${earlier.trim()}
-`,
-          },
-        ]
+      ? [{ part: "last-round", text: `\n${brief("last-round", { earlier: earlier.trim() })}\n` }]
       : []),
     {
       part: "answer",
       everyFault: review,
-      text: `
-## Your answer
-
-The first line is the verdict and nothing else: \`${ANSWER[kind]}\`. The second line is one line of why.${review ? ` ${EVERY_FAULT}` : ""} The session records it with \`${toolCmd.prd} skeptic record\`.
-`,
+      text: `\n${brief("answer", { answer: ANSWER[kind] }, review ? ["every-fault"] : [])}\n`,
     },
   ];
 }
@@ -1350,9 +1259,7 @@ export function codeSlices(text, topic, mergeSubjects, rerun = () => null) {
   });
   const allNote =
     all.length && !picked.length && mergeSubjects !== undefined
-      ? mergeSubjects === null
-        ? `(The merges between the trunk and the tip couldn't be read, so every slice is here.)\n\n`
-        : `(No \`slice/${topic}/<n>\` merge between the trunk and the tip names a slice of the plan, so every slice is here.)\n\n`
+      ? `${brief("all-slices", { topic }, mergeSubjects === null ? ["unread"] : [])}\n\n`
       : "";
   return { shown, allNote };
 }
