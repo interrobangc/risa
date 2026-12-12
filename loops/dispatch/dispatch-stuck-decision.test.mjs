@@ -312,7 +312,7 @@ describe("the stuck decision", () => {
         [102, { ppid: 101, args }],
       ]);
     expect(busyUnder(100, table("pnpm prd land x"))).toBe(true);
-    expect(busyUnder(100, table("bash loops/prd.sh check --quick"))).toBe(true);
+    expect(busyUnder(100, table("node /r/loops/commands/cli.ts check --quick"))).toBe(true);
     expect(busyUnder(100, table("pnpm prd watch x --wait"))).toBe(false);
     expect(busyUnder(100, table("pnpm prd ask --wait a3"))).toBe(false);
     expect(busyUnder(100, table("sleep 60"))).toBe(false);
