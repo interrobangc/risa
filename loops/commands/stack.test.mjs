@@ -284,11 +284,12 @@ describe("the run log", () => {
   it("records a slice's start at commands/new.sh and its end at rm.sh, the config rm reads being the worktree's own (RISA-972)", () => {
     const runLog = join(root, "run-log.jsonl");
     ok("commands/new.sh", ["slice", "t", "6"], { env: { RISA_RUN_LOG: runLog } });
-    // The worktree's own committed copy of the sample config, gone before rm logs the end.
+    // The worktree's own committed copy of the sample config, pinned (a found one gives way to
+    // the main checkout's by itself, config.mjs) and gone before rm logs the end.
     const own = join(loops, "t-6", "risa.json");
     expect(existsSync(own)).toBe(true);
     const removed = sh("commands/rm.sh", ["t-6"], {
-      env: { RISA_CONFIG: own, RISA_CONFIG_FOUND: own, RISA_RUN_LOG: runLog },
+      env: { RISA_CONFIG: own, RISA_CONFIG_FOUND: "", RISA_RUN_LOG: runLog },
     });
     expect(`${removed.stdout}${removed.stderr}`).not.toMatch(/no project config/);
     expect(removed.status).toBe(0);
