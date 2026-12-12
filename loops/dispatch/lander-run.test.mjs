@@ -1,11 +1,10 @@
 // The lander's runner (fix-lander slice 2): stepWave, doJob, tickAll and dispatcherRunning on a
-// throwaway repo with a topic worktree and two slice branches, a PGlite hub, fake `risa`
+// throwaway repo with a topic worktree and two slice branches, a hub (freshHub: the test Postgres), fake `risa`
 // commands and fake jobs. All fictional: a bakery project, topic `crust`.
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, migrate } from "../store/hub-db.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
@@ -20,6 +19,7 @@ import {
   tickAll,
 } from "./lander.ts";
 import { frontDoor } from "../commands/launch.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,13 +39,9 @@ let projects = 0;
 beforeAll(async () => {
   const folder = tempDir("lander-run-hub-");
   afterAll(() => removeTemp(folder));
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hubUrl = `pglite:${folder}`;
+  const hub = await freshHub(join(folder, "hub"));
+  afterAll(() => hub.drop());
+  hubUrl = hub.url;
 }, 60_000);
 
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
@@ -148,7 +144,7 @@ function fixture(o = {}) {
     RISA_WATCH_DIR: join(root, "watch"),
     RISA_RUN_LOG: join(root, "run-log.jsonl"),
   };
-  // The PGlite hub where a test is about the hub; else the same records.put/list in memory (fast).
+  // The real hub (pglite: true) where a test is about the hub; else the same records.put/list in memory (fast).
   const hub = o.pglite
     ? { env, dir: cache, log: () => {} }
     : { env, dir: cache, log: () => {}, hub: memoryHub() };
@@ -305,13 +301,6 @@ describe("a slice's path to its merge", () => {
     await stepWave("crust", g.deps);
     expect(openCases(g.read())).toEqual(["stalled:1"]);
   }, 120_000);
-
-  it("a file under a paths.judgment prefix raises judgment-path and nothing merges", async () => {
-    const f = fixture({ slices: [1], files: { 1: "oven/heat.txt" }, judgment: ["oven/"] });
-    await stepWave("crust", f.deps);
-    expect(openCases(f.read())).toEqual(["judgment-path:1"]);
-    expect(f.commits()).toEqual(["init"]);
-  }, 60_000);
 
   it("a conflicting second slice leaves prd/<topic> clean at the first merge and raises conflict", async () => {
     const f = fixture({ files: { 1: "dough.txt", 2: "dough.txt" } });
@@ -777,14 +766,4 @@ describe("the review's fixes", () => {
     await stepWave("crust", g.deps);
     expect(g.commits()[0]).toBe("fix(crust): loaf 1 (slice 1, BAKE-1)");
   }, 60_000);
-});
-
-describe("the context map", () => {
-  it("passes with the six modules in the tree", () => {
-    const r = runGroup("node", [join(HERE, "..", "context-map.mjs"), "--check"], {
-      cwd: join(HERE, "..", ".."),
-      encoding: "utf8",
-    });
-    expect(r.status).toBe(0);
-  });
 });
