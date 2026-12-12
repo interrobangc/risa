@@ -273,8 +273,8 @@ describe("the linked types under tsc", () => {
     writeFileSync(
       join(p.dir, "main.mts"),
       [
-        `import { createReader, type ${hub.join(", type ")} } from "../.risa-types/hub-read.mjs";`,
-        `import type { ${json.join(", ")} } from "../.risa-types/json.mjs";`,
+        `import { createReader, type ${hub.join(", type ")} } from "./.risa-types/hub-read.mjs";`,
+        `import type { ${json.join(", ")} } from "./.risa-types/json.mjs";`,
         `export type All = [${[...hub, ...json].join(", ")}];`,
         `const reader: HubReader = createReader(async () => ({ rows: [] }));`,
         `export const claims: Promise<ClaimRow[]> = reader.claims();`,
