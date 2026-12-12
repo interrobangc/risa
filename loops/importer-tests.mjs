@@ -34,8 +34,12 @@
 //
 // Per file (RISA-2628): a bounded file's tests past the bound are its importers past it and
 // every test reaching it only through other modules (reachTests, read from the tracked
-// modules' imports), less any test a file within the bound reaches: those run whole, and
-// the check runs every affected test but the ones named past the bound. --named binds each
+// modules' imports), less any test another file keeps within its bound; the check runs
+// every affected test but the ones named past the bound. The bound counts a file's whole
+// reach (RISA-3381): a 3-line change to loops/fleet/fleet.mjs, 6 importing tests, ran 36
+// reaching it through other modules (352 s). A file whose importers stay within the bound
+// keeps them all, then its own tests and the cheapest by ci/test-times.json of the tests
+// reaching it through others, up to the bound; the rest are named. --named binds each
 // changed module's importers among them on its own, the rest (tests naming a script) as one.
 // With no readable ci/test-times.json it says so once, and keeps the first by name.
 //
@@ -47,8 +51,8 @@
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
-//     the tests past the bound (a bounded file's importers and the tests reaching it
-//     through other modules, none a file within the bound reaches), and two more: the tests of --named (those
+//     the tests past the bound (a file's importers and the tests reaching it through
+//     other modules past its bound, none another file keeps), and two more: the tests of --named (those
 //     naming a changed script) within the bound and past it
 //      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
 //   → the changed files less those BASE...HEAD's moves drop (test followers too), one a
@@ -157,7 +161,9 @@ export function importerTests(changed, tests) {
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * A file whose importers stay within CAP but pass BOUND keeps its own and the cheapest by
- * SECONDS (boundTests, RISA-2597), `skipped` naming the rest.
+ * SECONDS (boundTests, RISA-2597), `skipped` naming the rest and every test reaching it
+ * through other modules; one whose importers stay within BOUND keeps them, then the cheapest
+ * of those reaching it through others up to BOUND (RISA-3381), `skipped` naming the rest.
  * @param {number} cap
  * @param {number} [bound]
  * @param {Record<string, number>} [seconds]
@@ -178,10 +184,12 @@ export function cappedImporters(changed, tests, cap, bound = Infinity, seconds =
     else {
       const b = boundTests([f], hits, bound, seconds);
       for (const h of b.kept) kept.add(h);
-      const reach = reachTests(f, tests, modules).filter((t) => !own.has(t));
-      if (b.skipped.length)
-        for (const h of [...b.skipped, ...reach.filter((t) => !hits.includes(t))]) past.add(h);
-      else for (const h of reach) whole.add(h);
+      const through = reachTests(f, tests, modules).filter((t) => !own.has(t) && !hits.includes(t));
+      const t = b.skipped.length
+        ? { kept: [], skipped: through }
+        : boundTests([f], through, bound - hits.length, seconds);
+      for (const h of [...b.skipped, ...t.skipped]) past.add(h);
+      for (const h of t.kept) whole.add(h);
     }
   }
   return {

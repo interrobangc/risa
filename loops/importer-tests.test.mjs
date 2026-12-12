@@ -130,11 +130,11 @@ const REACH = [
 ];
 
 describe("the bound per file (RISA-2628)", () => {
-  it("names every test a bounded file reaches past the bound, and none a file within it reaches", () => {
+  it("names every test a bounded file reaches past the bound, and none another file keeps within its own", () => {
     expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], REACH, 40, 3, SECONDS, MODULES)).toEqual({
       tests: ["src/b.test.mjs", "src/d.test.mjs", "src/f.test.mjs", "src/g.test.mjs", "src/hub.test.mjs"],
       dropped: 0,
-      skipped: ["src/a.test.mjs", "src/c.test.mjs", "src/e.test.mjs", "src/v.test.mjs"],
+      skipped: ["src/a.test.mjs", "src/c.test.mjs", "src/e.test.mjs", "src/m.test.mjs", "src/v.test.mjs"],
     });
   });
 
@@ -159,6 +159,31 @@ describe("the bound per file (RISA-2628)", () => {
       ],
       skipped: ["loops/s4.test.mjs"],
     });
+  });
+});
+
+// RISA-3381: core.mjs has 3 importing tests and reaches 30 more through link.mjs, t00 the dearest.
+const CORE = [
+  ...["c1", "c2", "c3"].map((n) => ({ file: `src/${n}.test.mjs`, text: 'import "./core.mjs";\n' })),
+  ...Array.from({ length: 30 }, (_, i) => ({
+    file: `src/t${String(i).padStart(2, "0")}.test.mjs`,
+    text: 'import "./link.mjs";\n',
+  })),
+];
+const LINK = [{ file: "src/link.mjs", text: 'import "./core.mjs";\n' }];
+const COST = Object.fromEntries(CORE.map((t, i) => [t.file, 100 - i]));
+
+describe("the bound over a file's whole reach (RISA-3381)", () => {
+  it("keeps a file's importers and the cheapest of the tests reaching it through others up to the bound, naming the rest", () => {
+    expect(cappedImporters(["src/core.mjs"], CORE, 40, 12, COST, LINK)).toEqual({
+      tests: ["src/c1.test.mjs", "src/c2.test.mjs", "src/c3.test.mjs"],
+      dropped: 0,
+      skipped: Array.from({ length: 21 }, (_, i) => `src/t${String(i).padStart(2, "0")}.test.mjs`),
+    });
+  });
+
+  it("keeps a file's whole reach within the bound", () => {
+    expect(cappedImporters(["src/core.mjs"], CORE, 40, 33, COST, LINK).skipped).toEqual([]);
   });
 });
 
