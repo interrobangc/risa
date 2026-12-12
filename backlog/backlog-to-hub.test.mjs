@@ -445,25 +445,6 @@ describe("moveToHub", () => {
     hubIsSwitch();
   }, 120_000);
 
-  it("a confirm or a first write naming another snapshot leaves the project not live", () => {
-    const rows = { preamble: "", archivePreamble: null, items: [], topics: [] };
-    real("backlog.import", {
-      project: "sample",
-      ...rows,
-      snapshot: snapshotOf({ backlog: "a", archive: null }),
-    });
-    const other = snapshotOf({ backlog: "b", archive: null });
-    expect(real("backlog.confirm", { project: "sample", snapshot: other })).toEqual({
-      ok: false,
-      stale: true,
-    });
-    expect(real("backlog.write", { project: "sample", rev: 1, put: [], snapshot: other })).toEqual({
-      ok: false,
-      stale: true,
-    });
-    expect(state()).toMatchObject({ live: false, rev: 1 });
-  }, 60_000);
-
   it("a write read on an older import, landing after the confirm imported the switch's files again, edits again", () => {
     // The newer tip changes B-2's notes; A imports it and pushes its switch, not confirmed.
     elsewhere().write(

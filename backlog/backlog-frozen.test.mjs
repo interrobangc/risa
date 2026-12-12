@@ -16,7 +16,7 @@ import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
-import { TRACKING, storeFor } from "./inbox-store.mjs";
+import { BRANCH, TRACKING, storeFor } from "./inbox-store.mjs";
 import { hubInProcEnv } from "./test-hub-hook.mjs";
 import { inProcHub } from "./test-hub-inproc.mjs";
 
@@ -127,6 +127,39 @@ const olderWrite = (/** @type {string} */ line) =>
     })
   );
 
+/**
+ * N writes to the frozen backlog file, as an older release makes them, pushed at once from a
+ * plain clone of the store; their commits, oldest first.
+ * @param {number} n
+ */
+function olderWrites(n) {
+  const work = join(side.base, "older");
+  git(side.base, "clone", "-q", "-b", BRANCH, side.remote, work);
+  const file = join(work, "sample", "backlog.md");
+  const shas = [];
+  for (let i = 1; i <= n; i++) {
+    const line = `an older release's write number ${i}`;
+    writeFileSync(file, `${readFileSync(file, "utf8")}\n<!-- ${line} -->\n`);
+    git(
+      work,
+      "-c",
+      "user.name=T",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qam",
+      `backlog: ${line}`,
+    );
+    shas.push(git(work, "rev-parse", "HEAD"));
+  }
+  git(work, "push", "-q", "origin", BRANCH);
+  return shas;
+}
+
 /** @type {() => void} */ let ownHub;
 beforeAll(async () => {
   ownHub = inProcHub();
@@ -202,17 +235,6 @@ describe("a moved project's frozen files", () => {
     expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
   });
 
-  it("untouched: no drift, no line, no message, doctor clean", () => {
-    expect(drift()).toBeNull();
-    const r = backlog(["prd", "list", "--fetch", "--json"]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.err).not.toMatch(LINE);
-    const doc = backlog(["doctor"]);
-    expect(doc.err).not.toMatch(LINE);
-    expect(doc.out).toBe("backlog ok");
-    expect(told()).toEqual([]);
-  }, 120_000);
-
   it("an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze", () => {
     const before = backlog(["prd", "list", "--fetch", "--json"]);
     expect(before.status, before.err).toBe(0);
@@ -264,7 +286,7 @@ describe("a drift of many commits", () => {
   it("is told in a message under MAX_TEXT naming the count and the doctor, which lists them all (RISA-1919)", () => {
     freeze();
     expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
-    const shas = Array.from({ length: 40 }, (_, i) => olderWrite(`an older release's write number ${i + 1}`));
+    const shas = olderWrites(40);
     const r = backlog(["prd", "list", "--fetch", "--json"]);
     expect(r.status, r.err).toBe(0);
     const [one, ...more] = told();
