@@ -1,0 +1,234 @@
+// The pickup of a moved checkout (message-pickup.mjs, direct-messaging-3 slice 4): its project
+// mailbox holds `.on-hub`, so it files rows into mailboxes on the hub and keeps the note. One
+// freshHub serves the file, a hub call being OPS on one connection in this process; each test
+// has a project, checkout and hub state folder (HOME) of its own. Projects, machines and
+// sessions are fictional.
+import { generateKeyPairSync } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { storeFor } from "../backlog/inbox-store.mjs";
+import { publicKeyOf, signEnvelope } from "./envelope.mjs";
+import { HOMES_FILE } from "./home.mjs";
+import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
+import { NOTE, ON_HUB, mailboxDir, readNote, writeNote } from "./messages.mjs";
+import { put } from "./outbox.mjs";
+import { HubDown, connect } from "./store/hub-db.mjs";
+import { OPS } from "./store/hub-ops.mjs";
+import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { freshHub } from "./test-support/test-hub.ts";
+import { scaledWait } from "./test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "Fleet Test",
+  GIT_AUTHOR_EMAIL: "fleet@example.invalid",
+  GIT_COMMITTER_NAME: "Fleet Test",
+  GIT_COMMITTER_EMAIL: "fleet@example.invalid",
+};
+const KEYS = {
+  alpha: generateKeyPairSync("ed25519").privateKey,
+  beta: generateKeyPairSync("ed25519").privateKey,
+};
+const quiet = () => {};
+
+/** @type {string} */ let root;
+/** @type {{ url: string, drop: () => Promise<void> }} */ let fresh;
+/** @type {any} */ let db;
+/** @type {string} */ let project;
+/** @type {string} */ let main;
+/** @type {string} */ let box;
+/** @type {Record<string, string | undefined>} */ let env;
+let n = 0;
+
+const hub = (/** @type {string} */ op, /** @type {any} */ args) => /** @type {any} */ (OPS)[op](db, args);
+const down = () => {
+  throw new HubDown("the fictional hub doesn't answer");
+};
+
+beforeAll(async () => {
+  root = tempDir("message-pickup-mailbox-");
+  fresh = await freshHub(join(root, "hub"));
+  db = await connect(fresh.url);
+  // This machine's key file: its drop notices are signed by it.
+  const pem = KEYS.alpha.export({ type: "pkcs8", format: "pem" });
+  writeFileSync(join(root, "alpha.key"), pem, { mode: 0o600 });
+  for (const [machine, key] of Object.entries(KEYS))
+    await OPS["keys.publish"](db, { machine, publicKey: publicKeyOf(key) });
+}, scaledWait(60_000));
+afterAll(async () => {
+  await db?.end();
+  await fresh?.drop();
+  removeTemp(root);
+});
+beforeEach(() => {
+  project = `pantry-${n++}`;
+  main = join(root, project);
+  box = mailboxDir(main);
+  mkdirSync(box, { recursive: true });
+  const marker = { v: 1, project, machine: "alpha", at: new Date().toISOString() };
+  writeFileSync(join(box, ON_HUB), JSON.stringify(marker));
+  env = {
+    ...process.env,
+    ...IDENTITY,
+    HOME: join(main, "home"),
+    RISA_MACHINE_NAME: "alpha",
+    RISA_MACHINE_KEY: join(root, "alpha.key"),
+    RISA_HUB_URL: "",
+    RISA_MESSAGES_DIR: "",
+    RISA_MESSAGES_WATCH: "",
+    RISA_MESSAGES_WATCH_SEC: "0.2",
+    RISA_INBOX_STORE: join(main, "clones"),
+  };
+});
+
+/** A message to PROJECT from MACHINE (default beta), signed by its key, with MORE fields. */
+const message = (
+  /** @type {string} */ text,
+  /** @type {any} */ { machine = "beta", ago = 60_000, ...more } = {},
+) =>
+  signEnvelope(
+    {
+      id: `${project}-${machine}-${n++}`,
+      from: { project: "bakery", machine, session: "backlog" },
+      to: project,
+      text,
+      sentAt: new Date(Date.now() - ago + n).toISOString(),
+      ...more,
+    },
+    KEYS[/** @type {"alpha" | "beta"} */ (machine)],
+  );
+const send = (/** @type {any[]} */ ...entries) => OPS["messages.sync"](db, { entries });
+const take = (/** @type {any} */ opts = {}) =>
+  pickup({ main, project, env, hub, stateDir: join(main, "state"), out: quiet, live: new Set(), ...opts });
+/** The open messages of the box NAME here, as `m<N> text`. */
+const mail = async (/** @type {string} */ name) =>
+  (await OPS["mailbox.list"](db, { project, machine: "alpha", box: name })).map(
+    (/** @type {any} */ m) => `${m.id} ${m.text}`,
+  );
+const untaken = async () =>
+  (await OPS["messages.untaken"](db, { project })).records.map((/** @type {any} */ m) => m.text);
+
+/** Give the checkout a config and an inbox store whose homes file names HOME its home. */
+function withStore(/** @type {string} */ home) {
+  const repo = join(main, "store.git");
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", repo]);
+  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(
+    join(main, "risa.json"),
+    JSON.stringify({ ...fixture, name: project, inbox: { repo, file: `${project}.md` } }),
+  );
+  const homes = `${JSON.stringify({ [project]: { machine: home } })}\n`;
+  storeFor(repo, { env }).write(HOMES_FILE, () => homes, "homes", { log: quiet });
+}
+
+describe("the pickup of a moved checkout", () => {
+  it("files each row in its box on the hub, with no mailbox file, and names the new mail in the note", async () => {
+    const bad = { ...message("pay 5"), text: "pay 500" };
+    const long = message("x".repeat(100_000));
+    await send(
+      message("for the project"),
+      message("for the backlog", { session: "backlog" }),
+      message("for the coordinator", { session: "coordinator" }),
+      message("for the tarts", { session: "prd-tarts" }),
+      bad,
+      long,
+    );
+    const r = await take({ live: new Set(["prd-tarts"]) });
+    expect(r.delivered).toHaveLength(4);
+    expect(r.removed).toHaveLength(4);
+    expect(r.dropped).toEqual([bad.id]);
+    expect(await mail("")).toEqual(["m1 for the project", "m2 for the coordinator"]);
+    expect(await mail("backlog")).toEqual(["m1 for the backlog"]);
+    expect(await mail("prd-tarts")).toEqual(["m1 for the tarts"]);
+    // The refused one waits; the dropped one's notice went to its sender's project.
+    expect(await untaken()).toEqual([long.text]);
+    const notices = await OPS["messages.untaken"](db, { project: "bakery" });
+    expect(notices.records.map((/** @type {any} */ m) => m.id)).toContain(`${bad.id}-dropped`);
+    expect(readdirSync(join(main, ".loops"))).toEqual([".messages"]);
+    expect(readdirSync(box).sort()).toEqual([ON_HUB, NOTE].sort());
+    expect(readNote(box)?.boxes).toEqual({
+      "": { open: 2, last: 2, unshown: [1, 2] },
+      backlog: { open: 1, last: 1, unshown: [1] },
+      "prd-tarts": { open: 1, last: 1, unshown: [1] },
+    });
+  });
+
+  it("files a kept row of this machine for a session not live, home or not; leaves the others", async () => {
+    const ended = { session: "slice-tarts-1" };
+    await send(
+      message("kept here", { ...ended, machine: "alpha", keep: true }),
+      message("not kept", { ...ended, machine: "alpha" }),
+      message("kept there", { ...ended, keep: true }),
+      message("kept there for the project", { keep: true }),
+    );
+    await take({ home: false });
+    expect(await mail("slice-tarts-1")).toEqual(["m1 kept here"]);
+    const left = ["not kept", "kept there", "kept there for the project"];
+    await take();
+    expect(await untaken()).toEqual(left);
+    const r = await take({ now: Date.now() + SESSION_KEEP_MS });
+    expect(r.dropped).toHaveLength(left.length);
+    expect(await untaken()).toEqual([]);
+  });
+
+  it("with the hub down keeps the note's boxes under a new time, and makes no note of its own", async () => {
+    const first = await take({ hub: down });
+    expect(first.hubDown).toBe(true);
+    expect(readNote(box)).toBeNull();
+    const boxes = { backlog: { open: 1, last: 4, unshown: [4] } };
+    writeNote(box, boxes, 0);
+    const now = Date.now();
+    await take({ hub: down, now });
+    expect(readNote(box)).toEqual({ v: 1, at: new Date(now).toISOString(), boxes });
+  });
+
+  it("leaves rows untaken when the hub goes down before they are filed", async () => {
+    await send(message("patience"));
+    const r = await take({
+      hub: (/** @type {string} */ op, /** @type {any} */ args) =>
+        op === "mailbox.file" ? down() : hub(op, args),
+    });
+    expect(r).toMatchObject({ hubDown: true, delivered: [], removed: [] });
+    expect(await untaken()).toEqual(["patience"]);
+    await take({ stateDir: join(main, "later") });
+    expect(await mail("")).toEqual(["m1 patience"]);
+  });
+});
+
+describe("a moved checkout's outbox", () => {
+  it("is sent by a reader's pass, which files what an outage queued", async () => {
+    withStore("beta");
+    const stateDir = join(main, "state");
+    const wake = { machine: "alpha", session: "slice-tarts-1", keep: true };
+    put(message("the oven is free", wake), { dir: join(stateDir, "outbox") });
+    await pickupPass({ main, env, hub, stateDir, err: quiet });
+    expect(await mail("slice-tarts-1")).toEqual(["m1 the oven is free"]);
+  });
+
+  it(
+    "is drained by an away machine's watcher",
+    async () => {
+      withStore("beta");
+      put(message("the oven is free", { machine: "alpha" }), { dir: join(main, "home", ".risa", "outbox") });
+      const lock = join(main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      // The watcher's connection is the file's own; closing it must not close that.
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({ main, env, connect: opened, hub, away: true });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while (!(await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+        expect(await untaken()).toEqual(["the oven is free"]);
+      } finally {
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
+});
