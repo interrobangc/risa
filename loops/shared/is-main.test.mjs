@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isMain } from "./is-main.mjs";
+import { headOf, isMain } from "./is-main.mjs";
 
 const HELPER = fileURLToPath(new URL("./is-main.mjs", import.meta.url));
 const HELPER_URL = new URL("./is-main.mjs", import.meta.url).href;
@@ -52,5 +52,13 @@ describe("an entry point run through a symlink", () => {
     const [first, second] = r.stdout.split("\n");
     expect(first).toMatch(/^\d+ \d+$/);
     expect(second).toMatch(/^Check budget /);
+  });
+});
+
+describe("headOf", () => {
+  it("cuts before an emoji its limit falls inside, and keeps one that fits", () => {
+    const text = "tarts \u{1f967} are done";
+    expect(headOf(text, 7)).toBe("tarts ");
+    expect(headOf(text, 8)).toBe("tarts \u{1f967}");
   });
 });

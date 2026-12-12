@@ -229,6 +229,7 @@ import {
   recordLive,
 } from "../sessions/sessions.mjs";
 import { lastPrompt } from "../sessions/heartbeat.mjs";
+import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, questionHash, useRecord } from "../skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */
@@ -923,7 +924,7 @@ function handOverText(a: any, until: string, max: number) {
   const room = max - text("").length;
   const full = text(shorten(a.text, Math.max(40, room)));
   // Options too long to leave the question room: the tail is cut, the opening kept.
-  return full.length <= max ? full : full.slice(0, max - 1) + "…";
+  return full.length <= max ? full : headOf(full, max - 1) + "…";
 }
 
 /** An asker's push label (as pushLabel, but for a session named by the ask): "" without one. */

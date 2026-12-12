@@ -37,8 +37,10 @@
 // (state.json's `handoffsUnread`), and only `--handoff <slice>` clears it. A headless slice's
 // final hand-off raised but unread (its `at` the unread one) still reads action `handoff` in
 // every reading, though `--wait` doesn't return on it again (hasAction): a `--wait` whose output
-// went nowhere (a redo's chained `watch --wait > /dev/null`) no longer swallows it. One its
-// _Status_ marks handed off or merged, or a re-send, reads as before.
+// went nowhere (a redo's chained `watch --wait > /dev/null`) no longer swallows it. It does
+// whatever its _Status_ says while its head isn't in `prd/<topic>` (RISA-3537: a merged
+// slice's row still says merged when its fix round hands off); once its head is in, it is a
+// re-send.
 //
 // Headless slices (a live `slice-<topic>-<n>` record of session.sh --headless;
 // commands/workers.mjs): its session's own heartbeat is its agent, so it is never unknown,
@@ -88,9 +90,9 @@
 // One whose record is marked rotating within the grace (sessions.mjs rotatingNow, RISA-3511)
 // is ok, with no action but its hand-off: its fresh session is on its way.
 //
-// Never acted on: a worker running a command or holding or queuing for a lease;
-// a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
-// only); a slice with an open ask (an `asked` mark, or a question of the topic
+// Never acted on, but for a hand-off to read (above): a worker running a command or holding
+// or queuing for a lease; a slice _Status_ marks handed off or merged; a stopped or unknown
+// agent (shown only); a slice with an open ask (an `asked` mark, or a question of the topic
 // naming the slice) or a `left` mark before its recheck time. Quiet first gets a
 // nudge; still quiet RESTART minutes after an unreplied nudge, a restart, unless
 // the tree is dirty, a migration changed or a merge is under way, or it is a
@@ -515,10 +517,10 @@ export function decide({
           handoffAt: h.at,
         };
       // Raised by a --wait and never read (RISA-3316): still a hand-off to read, though a
-      // --wait doesn't return on it again (raisedUnread; hasAction).
+      // --wait doesn't return on it again (raisedUnread; hasAction). Its _Status_ doesn't
+      // count: a merged slice's fix round hands off under a row that says merged (RISA-3537).
       const notRead = ms(handoffsUnread[w.n]);
-      const statusDone = Boolean(w.status && /handed off|merged/i.test(w.status));
-      if (!resend && !fresh && (w.headless || w.ended) && !statusDone && notRead !== null && notRead === hAt)
+      if (!resend && !fresh && (w.headless || w.ended) && notRead !== null && notRead === hAt)
         return {
           ...result(
             "handoff",

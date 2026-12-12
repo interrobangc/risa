@@ -6,9 +6,9 @@
 // fictional.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSent, reply, waitForMessages } from "./message.mjs";
+import { formatSent, lastWords, reply, waitForMessages } from "./message.mjs";
 import { ON_HUB, backlogMailbox, mailboxDir, sessionMailbox, writeNote } from "./messages.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { HubDown } from "./store/hub-db.mjs";
@@ -185,6 +185,25 @@ describe("messages --wait in a moved checkout", () => {
     expect(open("")[0].shown).toBe(1);
   });
 
+  it("ended by a signal while a stamp's answer is lost, prints that mail: no later wait would", async () => {
+    file("prd-tarts", "half shown");
+    wire.lose = "mailbox.shown";
+    const unsures = { box: new Map(), own: new Map() };
+    const env = { RISA_MESSAGES_POLL_MS: "20" };
+    const dir = sessionMailbox(main, TARTS.session, {});
+    let pass = 0;
+    /** @type {string | null} */ let mail = null;
+    const live = () => {
+      if (++pass === 2) mail = lastWords("SIGTERM", TARTS.session, unsures).mail;
+      return pass < 2;
+    };
+    await waitForMessages(dir, env, main, null, null, TARTS, null, TARTS.session, live, null, unsures);
+    expect(mail).toMatch(/half shown$/);
+    back();
+    expect(open("prd-tarts")[0].shownTo).toEqual([TARTS]);
+    expect(lastWords("SIGTERM", "", { box: new Map(), own: new Map() }).mail).toBeNull();
+  });
+
   it("never lists the project's while a coordinator reads it, and takes what it left once it ends", async () => {
     let coordinator = true;
     const own = backlogMailbox(main);
@@ -327,6 +346,47 @@ describe("the commands in a moved checkout", () => {
     const out = ended.map((e) => e.out).join("");
     expect(out.match(/first tray/g)).toHaveLength(1);
     expect(out.match(/second tray/g)).toHaveLength(1);
+  });
+
+  it("a wait ended by SIGTERM exits 143 saying so, and the next prints the mail it left", async () => {
+    const env = { ...cliEnv("prd-tarts"), RISA_MESSAGES_POLL_MS: "60000" };
+    writeFileSync(
+      join(main, ".loops", ".sessions", "prd-tarts.json"),
+      JSON.stringify({ kind: "prd", pid: process.pid, started: new Date().toISOString() }),
+    );
+    // No folder watch, so the mail wakes nothing; the wait says on fd 3 that its first pass is done.
+    const preload = join(main, "no-wake.mjs");
+    writeFileSync(
+      preload,
+      `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+fs.watch = () => {
+  setTimeout(() => fs.writeSync(3, "waiting"), 0);
+  return { on() {}, close() {} };
+};
+syncBuiltinESMExports();
+`,
+    );
+    const args = [`--import=${pathToFileURL(preload).href}`, CLI, "messages", "--wait", "--main", main];
+    const child = spawnGroup(process.execPath, args, {
+      env,
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
+      limit: 60,
+    });
+    let out = "";
+    let err = "";
+    child.stdout?.on("data", (d) => void (out += d));
+    child.stderr?.on("data", (d) => void (err += d));
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    await Promise.race([ended, new Promise((resolve) => child.stdio[3]?.once("data", resolve))]);
+    // The group's watchdog holds fd 3 too: left open, it would keep the child from closing.
+    child.stdio[3]?.destroy();
+    file("prd-tarts", "left on the hub");
+    child.kill("SIGTERM");
+    expect([await ended, out]).toEqual([143, ""]);
+    expect(err).toMatch(/^messages: .*SIGTERM at .*session prd-tarts\).*\n$/);
+    expect(open("prd-tarts")[0].shownTo ?? []).toEqual([]);
+    expect(run(env, "messages", "--wait").stdout).toMatch(/left on the hub$/m);
   });
 
   it("list, mark done and answer an m<N>; with the hub down each exits 1 saying mail can't be read", () => {

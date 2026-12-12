@@ -88,9 +88,9 @@ describe("the tick keeps the watcher alive", () => {
     rmSync(join(loops, WATCH_INBOX), { force: true });
   });
 
-  /** A live watcher: a sleeping process whose pid is in the lock. */
-  const liveWatcher = () => {
-    child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  /** A live holder of the lock: a sleeping process, its command line ending in ARGS (a watcher's). */
+  const liveWatcher = (args = ["/fictional/loops/message-pickup.mjs", "watch", "--main", main]) => {
+    child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", ...args], { stdio: "ignore" });
     mkdirSync(loops, { recursive: true });
     writeFileSync(join(loops, WATCH_LOCK), `${child.pid}\n`);
     return /** @type {number} */ (child.pid);
@@ -120,6 +120,20 @@ describe("the tick keeps the watcher alive", () => {
     expect(watcher.spawned).toEqual([]);
     expect(watcher.killed).toEqual([]);
     expect(out).not.toContain("messages:");
+  });
+
+  it("never signals a reader's pickup pass that holds the lock, and starts one once it is done", async () => {
+    const { pathsOf, stopWatcher } = await import(scripts("dispatch.mjs"));
+    const pid = liveWatcher(["/fictional/loops/message.mjs", "messages", "--wait", "--main", main]);
+    // The loop's start first, as on a re-exec, then a tick: no watched inbox is recorded.
+    expect(stopWatcher(pathsOf(main, env), watcher.kill)).toBeNull();
+    const out = await tickWith({ home: homeOf(), watcher });
+    expect(watcher.killed).toEqual([]);
+    expect(watcher.spawned).toEqual([]);
+    expect(out).toContain(`messages: no watcher started: pid ${pid} holds its lock`);
+    rmSync(join(loops, WATCH_LOCK));
+    await tickWith({ home: homeOf(), watcher });
+    expect(watcher.spawned).toEqual([main]);
   });
 
   describe("a machine that isn't the home (console-direct)", () => {

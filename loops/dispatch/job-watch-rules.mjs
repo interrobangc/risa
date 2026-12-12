@@ -1,19 +1,16 @@
 // The pure rules of a wait (RISA-1708), apart from job-watch.ts so the job modules
 // (job.mjs, job-tick.mjs) can import them and still run alone: this module imports only
 // those two (job-agent.test.mjs, dispatch-fixture.mjs). job-watch.ts re-exports it.
-// It reads `declare`'s arguments, the role table, the live, twin and untold rules, the
-// message text and the result line; see job-watch.ts for the record's fields.
+// It reads `declare`'s arguments, the role table, the live, twin and untold rules and
+// the result line; see job-watch.ts for the record's fields and the message text.
 import { fileURLToPath } from "node:url";
-import { JobRefusal, exitOf, jobState, runnerAlive, settledOf } from "./job.mjs";
+import { JobRefusal, jobState, runnerAlive, settledOf } from "./job.mjs";
 import { parseAt } from "./job-tick.mjs";
 
 /** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */
 const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));
 /** The line a met poll prints; the tell reads the result after it. */
 export const RESULT_PREFIX = "wait met: ";
-/** The longest result and note a message carries. */
-const MAX_RESULT = 300;
-const MAX_NOTE = 1000;
 /** The condition forms, by kind (a refusal names them). */
 const FORMS = {
   commit: "commit:<text>",
@@ -178,23 +175,6 @@ const sessionOrNull = (role) => {
  */
 export const told = (records, session, stateOf = (r) => jobState(r, runnerAlive(r))) =>
   records.filter((r) => r?.watch && sessionOrNull(r.watch.tell) === session && live(r, stateOf(r)));
-
-/** A text cut to MAX characters. @param {string} s @param {number} max */
-const cut = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-
-/**
- * The message a tell writes for an ended record, or null for one that tells nothing.
- * @param {any} record @param {string} result
- */
-export function tellText(record, result) {
-  const note = record.watch?.note ? ` ${cut(record.watch.note, MAX_NOTE)}` : "";
-  const label = record.label || "wait";
-  if (record.state === "done")
-    return `wait ${record.id} (${label}) ended: ${cut(result, MAX_RESULT)}.${note}`;
-  if (record.state === "failed")
-    return `wait ${record.id} (${label}) failed (exit ${exitOf(record)}): risa job show ${record.id}.${note}`;
-  return null;
-}
 
 /** The result a poll printed in its log, or null. @param {string} log */
 export function resultOf(log) {

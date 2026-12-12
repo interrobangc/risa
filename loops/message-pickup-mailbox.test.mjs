@@ -212,6 +212,76 @@ describe("the pickup of a moved checkout", () => {
   });
 });
 
+describe("open message files of a moved checkout", () => {
+  /** Half an emoji, as a cut leaves one: Postgres refuses the text as json. */
+  const HALF = "half \ud83d…";
+  const file = (/** @type {number} */ num, /** @type {string} */ text) =>
+    writeFileSync(
+      join(box, `m${num}.json`),
+      JSON.stringify({
+        id: `m${num}`,
+        from: { project: "bakery", machine: "beta", session: "backlog" },
+        to: project,
+        text,
+        sentAt: `2026-12-01T08:0${num}:00.000Z`,
+        doneAt: null,
+      }),
+    );
+  const files = () => readdirSync(box).filter((f) => /^m\d/.test(f));
+  const markedUp = () => JSON.parse(readFileSync(join(box, ON_HUB), "utf8")).floors === true;
+
+  it("moves all but one Postgres refuses, names that one once, and still files a waiting row above it", async () => {
+    file(1, "one");
+    file(2, "two");
+    file(3, HALF);
+    await send(message("waiting"));
+    /** @type {string[]} */
+    const said = [];
+    const out = (/** @type {string} */ line) => void said.push(line);
+    const named = () => said.filter((l) => l.includes("not moved to the hub"));
+    await take({ out });
+    expect(files()).toEqual(["m1.json.moved", "m2.json.moved", "m3.json"]);
+    expect(await mail("")).toEqual(["m1 one", "m2 two", "m4 waiting"]);
+    expect(named()).toEqual([
+      `pickup: ${join(box, "m3")} is not moved to the hub: the hub refused it: invalid input syntax for type json`,
+    ]);
+    await send(message("later"));
+    await take({ out });
+    expect(files()).toContain("m3.json");
+    expect(await mail("")).toContain("m5 later");
+    expect(named()).toHaveLength(1);
+  });
+
+  it("with every file refused puts the floors up alone, so a row takes no file's number", async () => {
+    file(1, HALF);
+    file(2, HALF);
+    await send(message("waiting"));
+    await take();
+    expect(files()).toEqual(["m1.json", "m2.json"]);
+    expect(markedUp()).toBe(true);
+    expect(await mail("")).toEqual(["m3 waiting"]);
+  });
+
+  it("with the hub down, or failing the call whatever it holds, moves nothing and names no file", async () => {
+    file(1, "one");
+    file(2, HALF);
+    await send(message("waiting"));
+    /** @type {string[]} */
+    const said = [];
+    const out = (/** @type {string} */ line) => void said.push(line);
+    const broken = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "mailbox.move") throw new Error("permission denied");
+      return hub(op, args);
+    };
+    await expect((async () => take({ out, hub: broken }))()).rejects.toThrow("permission denied");
+    expect((await take({ out, hub: down })).hubDown).toBe(true);
+    expect(files()).toEqual(["m1.json", "m2.json"]);
+    expect(markedUp()).toBe(false);
+    expect(await untaken()).toEqual(["waiting"]);
+    expect(said.join("\n")).not.toContain("not moved");
+  });
+});
+
 describe("a moved checkout's outbox", () => {
   it("is sent by a reader's pass, which files what an outage queued", async () => {
     withStore("beta");
