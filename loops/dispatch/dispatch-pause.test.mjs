@@ -60,6 +60,19 @@ describe("the pause row", () => {
     expect(liftPause("larder", {}, opts)).toBe("none");
   });
 
+  it("given the row that was read, writes over that one alone", () => {
+    const put = (/** @type {string} */ at, /** @type {string | null} */ ifAt) =>
+      setPause("pantry", { at, why: at }, { ...opts, ifAt });
+    expect(put(T0, T1)).toBe(false);
+    expect(readPause("pantry", opts)).toBeNull();
+    expect(put(T0, null)).toBe(true);
+    expect(put(T1, null)).toBe(false);
+    expect(put(T2, T1)).toBe(false);
+    expect(readPause("pantry", opts)).toMatchObject({ at: T0, why: T0 });
+    expect(put(T1, T0)).toBe(true);
+    expect(readPause("pantry", opts)).toMatchObject({ at: T1, why: T1 });
+  });
+
   it("throws on a row it can't read, never null", () => {
     opts.hub("records.put", { kind: "dispatch-pause", key: "scullery", record: { why: "no time" }, at: T0 });
     expect(() => readPause("scullery", opts)).toThrow(/scullery/);

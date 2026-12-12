@@ -59,8 +59,10 @@
 //   Each refuses a missing project, and each answers HubOld (naming the migrate command) on
 //   a hub below the coordinator-notes migration: LOWEST_SCHEMA stays below it, so every
 //   other caller still works on such a hub.
-// - records.put({ kind, key, record, at }): replaces the row of KIND (digest, machine) and
-//   KEY with RECORD (a JSON document) and AT (the record's own time; default the clock).
+// - records.put({ kind, key, record, at, ifAt? }): replaces the row of KIND (digest, machine) and
+//   KEY with RECORD (a JSON document) and AT (the record's own time; default the clock); given IFAT
+//   only where the row's at is still that (null: only where there is no row), in one statement.
+//   Returns { written }, false for a row left so.
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
@@ -646,8 +648,25 @@ const PUT_RECORD = `insert into records (kind, key, record, at) values ($1, $2, 
 
 async function putRecord(db, a) {
   const kind = await recordsKind(db, "records.put", a);
-  await db.query(PUT_RECORD, [kind, ...recordValues("records.put", a)]);
-  return { written: true };
+  const values = [kind, ...recordValues("records.put", a)];
+  if (a.ifAt === undefined) {
+    await db.query(PUT_RECORD, values);
+    return { written: true };
+  }
+  if (a.ifAt !== null && Number.isNaN(Date.parse(a.ifAt))) throw new Error(`records.put: no time: ${a.ifAt}`);
+  const rows =
+    a.ifAt === null
+      ? await db.query(
+          `insert into records (kind, key, record, at) values ($1, $2, $3::text::jsonb, $4)
+             on conflict (kind, key) do nothing returning key`,
+          values,
+        )
+      : await db.query(
+          `update records set record = $3::text::jsonb, at = $4
+             where kind = $1 and key = $2 and at = $5::timestamptz returning key`,
+          [...values, iso(a.ifAt)],
+        );
+  return { written: rows.length > 0 };
 }
 
 async function listRecords(db, a) {
