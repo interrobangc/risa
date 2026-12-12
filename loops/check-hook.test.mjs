@@ -473,6 +473,26 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
     }
   });
 
+  it("runs the Check file for a diff of a prompt's words alone, Markdown that tests read (RISA-2659)", () => {
+    const git = (...a) => spawnSync("git", ["-C", own, ...a], { encoding: "utf8" });
+    git("checkout", "-q", "-B", "part/t/3");
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    const file = "loops/prompts/throwaway.md";
+    try {
+      mkdirSync(dirname(join(own, file)), { recursive: true });
+      writeFileSync(join(own, file), "Clean up.\n");
+      git("add", file);
+      git("commit", "-q", "-m", "feat: a prompt's words");
+      expect(hook(["--files", "slice", base, "1"], {}, own, own)).toMatchObject({ status: 0, count: 1 });
+      const r = hook(["slice", base, "1"], {}, own, own);
+      expect(r.status, r.err).toBe(0);
+      expect(r.testFile).toEqual(["loops/a.test.mjs"]);
+    } finally {
+      git("reset", "-q", base);
+      rmSync(join(own, file), { force: true });
+    }
+  });
+
   it("starts no Vitest for a Check file outside the tooling tests, which it would find none of (RISA-1369)", () => {
     const r = onSlice(3, "1", { STUB_LIST: "loops/other.test.mjs" });
     expect(r.status, r.err).toBe(0);
