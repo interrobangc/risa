@@ -14,10 +14,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROOT, copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
-import { PGLITE_MISSING } from "./store/db-cli.ts";
+import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { PGLITE_MISSING } from "../store/db-cli.ts";
 import { check, link, relinkMoved } from "./types-link.mjs";
 
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
@@ -151,7 +151,7 @@ describe("risa types link", () => {
     copyFileSync(join(ROOT, "bin", "risa"), join(release, "bin", "risa"));
     chmodSync(join(release, "bin", "risa"), 0o755);
     copyLoops(release, {
-      roots: ["loops/types-link.mjs", "loops/landing/pin.mjs", "loops/commands/launch.ts"],
+      roots: ["loops/config/types-link.mjs", "loops/landing/pin.mjs", "loops/commands/launch.ts"],
     });
     cpSync(join(ROOT, "types"), join(release, "types"), { recursive: true });
     const dir = testTempDir("types-link-proj-");

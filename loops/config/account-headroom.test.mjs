@@ -5,10 +5,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./test-support/config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import { headroomAccount } from "./account.mjs";
-import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { CONFIG_DIR_VAR, claudeChoiceFor } from "../host.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
 const HOUR = 3_600_000;
@@ -216,7 +216,7 @@ describe("claudeChoiceFor with a session's account", () => {
   });
 
   it("gives session.sh the record's account through the CLI's third argument", () => {
-    const host = new URL("./host.mjs", import.meta.url).pathname;
+    const host = new URL("../host.mjs", import.meta.url).pathname;
     const r = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free"), "prd-dawn"], {
       encoding: "utf8",
       env,
@@ -271,7 +271,7 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("picks by the local readings, and nothing with the switch off or the folder forced", async () => {
-    const { startAccountOf } = await import("./dispatch.mjs");
+    const { startAccountOf } = await import("../dispatch.mjs");
     const acct = /** @type {any} */ ({ account: "/acct/harbor" });
     const at = (extra = {}) =>
       startAccountOf(/** @type {any} */ (p), {
@@ -286,7 +286,7 @@ describe("the dispatcher's start account (dispatch.mjs startAccountOf)", () => {
   });
 
   it("machine-locked opens on the default account whatever the headroom, and follows a switch", async () => {
-    const { startAccountOf } = await import("./dispatch.mjs");
+    const { startAccountOf } = await import("../dispatch.mjs");
     const at = (mode, account) => {
       const machine = join(root, `machine-${mode}.json`);
       writeFileSync(

@@ -131,7 +131,7 @@ export const routes: Route[] = [
   front("init", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
   front("config", "config", "loops/config/setup.ts", { passWord: true, help: "lines" }),
   front("research", "sessions", "loops/sessions/research.ts", { help: "lines" }),
-  front("types", "config", "loops/types-link.mjs", { help: "lines" }),
+  front("types", "config", "loops/config/types-link.mjs", { help: "lines" }),
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/dispatch/job.mjs", { help: "lines" }),
   front("service", "config", "loops/config/service-cli.ts"),
@@ -206,7 +206,7 @@ export const routes: Route[] = [
   node("card", "asks", "loops/asks/card.ts"),
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "cost", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
-  node("account", "config", "loops/account.mjs", { defaults: [usageDir] }),
+  node("account", "config", "loops/config/account.mjs", { defaults: [usageDir] }),
   node("message", "asks", "loops/message.mjs", {
     spellings: ["messages"],
     passWord: true,

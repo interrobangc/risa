@@ -35,7 +35,7 @@ import type { Command, Start } from "./commands.ts";
 import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "../config.mjs";
-import { docBudgetArgs } from "../hooks.mjs";
+import { docBudgetArgs } from "../config/hooks.mjs";
 import { onPath } from "../host.mjs";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../card-section.mjs";
 import { topicFolder } from "./topic-folder.mjs";

@@ -1400,8 +1400,13 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
     // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
     // test's) has no accounts.
-    /** @type {typeof import("../account.mjs")} */
-    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("../account.mjs");
+    /** @type {typeof import("../config/account.mjs")} */
+    const {
+      accountStatePath,
+      currentAccountOf,
+      handOffLine,
+      readAccountState,
+    } = require("../config/account.mjs");
     /** @type {typeof import("../machine.mjs")} */
     const { accountsOf, loadMachineConfig } = require("../machine.mjs");
     const machine = loadMachineConfig({ env });

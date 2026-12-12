@@ -90,7 +90,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "./headless.mjs";
-import { sliceAccount } from "../account.mjs";
+import { sliceAccount } from "../config/account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";

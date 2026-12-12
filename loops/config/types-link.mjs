@@ -34,8 +34,8 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
-import { pinIn, pinInText, pinnedConfig } from "./landing/pin.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { pinIn, pinInText, pinnedConfig } from "../landing/pin.mjs";
 
 /** The link's name in the project root. */
 export const LINK = ".risa-types";
@@ -261,7 +261,7 @@ function withDefaults({ cwd = process.cwd(), env = process.env, home, toolRoot }
     cwd,
     env,
     home: home ?? env.HOME ?? homedir(),
-    toolRoot: toolRoot ?? join(dirname(fileURLToPath(import.meta.url)), ".."),
+    toolRoot: toolRoot ?? join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
   };
 }
 

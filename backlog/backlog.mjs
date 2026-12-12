@@ -229,7 +229,7 @@ import {
   storeNameOf,
   toolCmd,
 } from "../loops/config.mjs";
-import { quarantineCheckHook } from "../loops/hooks.mjs";
+import { quarantineCheckHook } from "../loops/config/hooks.mjs";
 import {
   MAP_PATH,
   hasContextClaim,

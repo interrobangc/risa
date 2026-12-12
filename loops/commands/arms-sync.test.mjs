@@ -80,7 +80,7 @@ function installTool(/** @type {string} */ dir) {
       "loops/host.mjs",
       "loops/landing/dev-brought.ts",
       "loops/landing/sync-changelog.mjs",
-      "loops/types-link.mjs",
+      "loops/config/types-link.mjs",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });

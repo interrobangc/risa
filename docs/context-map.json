@@ -57,15 +57,11 @@
       "name": "config",
       "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks, the host layer and services.",
       "modules": [
-        "loops/account-links.mjs",
-        "loops/account.mjs",
         "loops/backlog-config.sh",
         "loops/config.mjs",
-        "loops/hooks.mjs",
         "loops/host.mjs",
         "loops/machine.mjs",
-        "loops/service-run.sh",
-        "loops/types-link.mjs"
+        "loops/service-run.sh"
       ]
     },
     {

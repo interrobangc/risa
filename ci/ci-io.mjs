@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 import { loadConfig } from "../loops/config.mjs";
-import { docBudgetHook } from "../loops/hooks.mjs";
+import { docBudgetHook } from "../loops/config/hooks.mjs";
 import { gh } from "../loops/host.mjs";
 import { flakeTopicFor } from "./blame.mjs";
 import { createNotice, listNotices, withdrawNotice } from "../loops/notices.mjs";

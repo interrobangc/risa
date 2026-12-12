@@ -24,7 +24,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { DEFAULT_MIN_FREE_GB, formatInventory, inventory } from "./inventory.mjs";
 import { listRecords } from "../landing/land-journal.mjs";
 import { branchKinds, sharedNames, toolCmd } from "../config.mjs";
-import { fact, runHook } from "../hooks.mjs";
+import { fact, runHook } from "../config/hooks.mjs";
 
 /** The backlog lock is stale after this long (backlog.mjs takes it over then too). */
 export const BACKLOG_LOCK_STALE_MS = 30_000;
