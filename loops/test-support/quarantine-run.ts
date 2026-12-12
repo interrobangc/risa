@@ -6,7 +6,7 @@
 // (test-quarantine.mjs) then skips none of their tests. CI, a check (check-run.sh exports
 // RISA_CHECK_STATE, check-hook.sh picks the files a slice fixes), a nested run and an
 // explicit RISA_QUARANTINE_RUN (an empty one keeps them all skipped) choose for themselves.
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { type QuarantineEntry, parseQuarantine } from "../../ci/ci-lists.mjs";
@@ -21,6 +21,7 @@ export function checkoutEntries(root: string): QuarantineEntry[] {
   try {
     text = readFileSync(join(top, path), "utf8");
   } catch {
+    // fallback: no list file skips nothing, as the quarantine setup reads it
     return [];
   }
   return parseQuarantine(text, backlogIds(config));
@@ -64,14 +65,7 @@ export function argvFilters(argv: string[]): string[] {
 /** A filter as Vitest reads one: an existing path names that file or folder, any other word is part of a path. */
 function matches(filter: string, file: string, root: string, cwd: string): boolean {
   const abs = resolve(cwd, filter);
-  let exists = false;
-  try {
-    statSync(abs);
-    exists = true;
-  } catch {
-    // not a path: a substring
-  }
-  if (exists) {
+  if (existsSync(abs)) {
     const rel = relative(root, abs).split(sep).join("/");
     if (rel.startsWith("..") || isAbsolute(rel)) return false;
     return rel === "" || file === rel || file.startsWith(`${rel}/`);
