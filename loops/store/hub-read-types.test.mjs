@@ -24,6 +24,7 @@ const ROW_TYPES = {
   sessions: "SessionRow",
   accounts: "AccountRow",
   console_replies: "ConsoleReplyRow",
+  console_sends: "ConsoleSendRow",
   console_activity: "ConsoleActivityRow",
   asks_needs_user: "AsksNeedsUserRow",
 };
@@ -60,6 +61,15 @@ const reply = {
   text: "the bread is out",
   sentAt: T1,
   inReplyTo: "c-ask-1",
+};
+const send = {
+  id: "m-send-1",
+  from: { project: "console", machine: "deck", session: "console" },
+  to: "bakery",
+  text: "preheat",
+  sentAt: T0,
+  via: "console",
+  console: { id: "c-1", to: "bakery", sentAt: T0, sig: "ab" },
 };
 const activity = { project: "bakery", session: "bakery-backlog", state: "busy", since: T1, commands: 2 };
 
@@ -113,6 +123,17 @@ const EXPECTED = {
       text: "the bread is out",
       sent_at: T1,
       taken_at: null,
+    },
+    {
+      id: "m-send-1",
+      to_project: "bakery",
+      from_project: "console",
+      from_machine: "deck",
+      from_session: "console",
+      to_address: "bakery",
+      text: "preheat",
+      sent_at: T0,
+      taken_at: T1,
     },
   ],
   digests: [
@@ -196,6 +217,23 @@ const EXPECTED = {
       machine: "galley",
     },
   ],
+  console_sends: [
+    {
+      id: "m-send-1",
+      seq: 3,
+      project: "bakery",
+      box: "",
+      num: 1,
+      console_id: "c-1",
+      console_to: "bakery",
+      console_sent_at: T0,
+      text: "preheat",
+      sent_at: T0,
+      shown_at: null,
+      done_at: null,
+      dropped_at: null,
+    },
+  ],
   console_activity: [
     {
       machine: "galley",
@@ -211,7 +249,16 @@ const EXPECTED = {
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
-const TIMES = ["at", "renewed_at", "sent_at", "taken_at", "asked_at", "default_at", "needs_user_at"];
+const TIMES = [
+  "at",
+  "renewed_at",
+  "sent_at",
+  "taken_at",
+  "asked_at",
+  "default_at",
+  "needs_user_at",
+  "console_sent_at",
+];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
   for (const k of TIMES) if (typeof out[k] === "string") out[k] = new Date(out[k]).toISOString();
@@ -248,7 +295,14 @@ describe("the hub read types and reader", () => {
           sentAt: T0,
         },
         reply,
+        send,
       ],
+    });
+    await OPS["mailbox.file"](db, {
+      project: "bakery",
+      machine: "galley",
+      entries: [{ id: "m-send-1", box: "", verified: true }],
+      now: T1,
     });
     await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
     await OPS["records.put"](db, { kind: "machine", key: "galley", record: machine, at: T1 });

@@ -134,7 +134,7 @@ import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
 import { daemonPid, freshSince, isHeadless, readRecords, recordLive } from "./sessions.mjs";
-import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
+import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";
@@ -802,6 +802,42 @@ function wakeTime(env: NodeJS.ProcessEnv) {
   }
 }
 
+/**
+ * Each headless slice's oldest unread message's `sentAt`, by number (RISA-3078), from its
+ * record's own mailbox under MAIN: live or ended (RISA-3016; watchFacts reads it only for a
+ * headless one). A moved checkout's mailbox is listed only when its note says it may hold one
+ * (messages.mjs mayHold); on a hub that can't serve (HubDown) the slice's is left out and
+ * named in LEFTOUT with the error. Any other failure is thrown: it fails the reading (rule 7).
+ */
+export function readUnreadMail(
+  slices: { n: string; name: string }[],
+  records: { name: string; record: any }[],
+  { main, env, now }: { main: string; env: NodeJS.ProcessEnv; now: number },
+) {
+  const unread: Record<string, string> = {};
+  const leftOut: { slice: string; error: string }[] = [];
+  for (const s of slices) {
+    const rec = records.find((r) => r.name === `slice-${s.name}`);
+    if (!rec) continue;
+    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
+    const box = sessionMailbox(main, rec.name, env);
+    if (!mayHold(box, now)) continue;
+    try {
+      // A missing mailbox lists none (messages.mjs).
+      const oldest = listMessages(box, { now }).find((m: any) => !isShownTo(m, who));
+      if (oldest?.sentAt) unread[s.n] = oldest.sentAt;
+    } catch (e) {
+      if ((e as Error).name !== "HubDown") throw e;
+      leftOut.push({ slice: s.name, error: (e as Error).message });
+    }
+  }
+  return { unread, leftOut };
+}
+
+/** The slices whose unread mail the hub couldn't give, in one line. Pure. */
+const sayLeftOut = (leftOut: { slice: string; error: string }[]) =>
+  `couldn't read the unread mail of ${leftOut.map((l) => l.slice).join(", ")} (left out): ${leftOut[0].error}`;
+
 /** Whether a worktree has a merge under way. */
 function mergingIn(dir: string) {
   try {
@@ -1013,19 +1049,7 @@ export function reading({
     if (n) checks[n] = checkedHeadOf(f.dir);
   }
   const { merged: branchesMerged, unread } = readBranchesMerged(slices, topic);
-  // A headless slice's oldest unread message (RISA-3078), from its record's own mailbox: live
-  // or ended (RISA-3016; watchFacts reads it only for a headless one).
-  const unreadMail: Record<string, string> = {};
-  for (const s of slices) {
-    const rec = records.find((r: any) => r.name === `slice-${s.name}`);
-    if (!rec) continue;
-    const who = rec.record.started ? { session: rec.name, started: rec.record.started } : null;
-    // A missing mailbox lists none (messages.mjs); any other failure fails the reading (rule 7).
-    const oldest = listMessages(sessionMailbox(dirname(loops), rec.name, env), { now }).find(
-      (m: any) => !isShownTo(m, who),
-    );
-    if (oldest?.sentAt) unreadMail[s.n] = oldest.sentAt;
-  }
+  const mail = readUnreadMail(slices, records, { main: dirname(loops), env, now });
   // The jobs (dispatch/job.mjs), each one's state read: a slice's own running one counts as
   // running (RISA-1496); one whose runner is gone reads lost. Unreadable: none.
   let jobs: ReturnType<typeof liveJobs> = [];
@@ -1046,7 +1070,7 @@ export function reading({
     mergedAt,
     jobs,
     checks,
-    unread: unreadMail,
+    unread: mail.unread,
   });
   const data = readData({
     runLog: env.RISA_RUN_LOG || join(loops, ".run-log.jsonl"),
@@ -1082,6 +1106,7 @@ export function reading({
     clockFrom: clockFrom === null ? null : iso(clockFrom),
     gapSeconds,
     unread,
+    mailLeftOut: mail.leftOut,
     ...d,
   };
 }
@@ -1097,6 +1122,7 @@ export function formatReading(r: ReturnType<typeof reading>) {
   if (r.orchestrator) lines.push(`orchestrator: ${r.orchestrator.state}`);
   if (r.finding) lines.push(`finding${r.finding.raised ? " (raised)" : ""}: ${r.finding.text}`);
   if (r.unread?.length) lines.push(sayUnread(r.unread));
+  if (r.mailLeftOut?.length) lines.push(sayLeftOut(r.mailLeftOut));
   return `${lines.join("\n")}\n`;
 }
 
