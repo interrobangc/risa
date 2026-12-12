@@ -540,7 +540,7 @@ export async function recordPhase(
     const all = await items();
     const tell = notices(release, all);
     if (!tell.length) return result();
-    const sendTo = send ?? (await import("../message.mjs")).send;
+    const sendTo = send ?? (await import("../asks/message.mjs")).send;
     for (const n of tell) {
       const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
       sendTo({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });

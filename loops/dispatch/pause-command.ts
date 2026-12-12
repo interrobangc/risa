@@ -12,7 +12,7 @@
 // hub's pause). OPTS inject the hub call, its logger and its cache folder.
 import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.mjs";
 import { join } from "node:path";
-import { checkoutHere } from "../outbox.mjs";
+import { checkoutHere } from "../asks/outbox.mjs";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.mjs";

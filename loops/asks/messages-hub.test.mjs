@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { undeliveredIds } from "./dispatch/state.ts";
+import { undeliveredIds } from "../dispatch/state.ts";
 import {
   MessageError,
   NOTE_STALE_MS,
@@ -24,12 +24,12 @@ import {
   sessionMailbox,
   writeNote,
 } from "./messages.mjs";
-import { readUnreadMail } from "./sessions/watch.ts";
-import { HubDown, HubOld } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { HUB_STATE, cacheDir } from "./store/live-backend.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { readUnreadMail } from "../sessions/watch.ts";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { HUB_STATE, cacheDir } from "../store/live-backend.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";

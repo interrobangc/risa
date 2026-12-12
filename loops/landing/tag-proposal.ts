@@ -75,8 +75,8 @@ import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./pin-bump.ts";
-import { deliverLocal } from "../message.mjs";
-import { ownMailbox } from "../messages.mjs";
+import { deliverLocal } from "../asks/message.mjs";
+import { ownMailbox } from "../asks/messages.mjs";
 import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,

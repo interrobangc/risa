@@ -892,8 +892,8 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.mjs");
   const { machineName } = await import("../fleet/home.mjs");
-  const { MAX_TEXT, ownMailbox } = await import("../messages.mjs");
-  const { deliverLocal } = await import("../message.mjs");
+  const { MAX_TEXT, ownMailbox } = await import("./messages.mjs");
+  const { deliverLocal } = await import("./message.mjs");
   const project = storeNameOf(loadConfig().config);
   deliverLocal(
     ownMailbox(main),

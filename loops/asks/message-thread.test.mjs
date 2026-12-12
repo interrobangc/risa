@@ -5,13 +5,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
+import { connect } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
 import { threadLines } from "./message.mjs";
 import { createMessage, listMessages, ownMailbox } from "./messages.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 const root = tempDir("message-thread-");

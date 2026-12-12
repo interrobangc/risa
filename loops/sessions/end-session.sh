@@ -59,7 +59,7 @@ headless() {
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
 drop_mailbox() {
   local out
-  out=$(node "$bin/message-pickup.mjs" drop-mailbox --main "$main" "$1" 2>&1) ||
+  out=$(node "$bin/asks/message-pickup.mjs" drop-mailbox --main "$main" "$1" 2>&1) ||
     echo "warning: couldn't remove $1's empty mailbox folder: $(grep -m1 -E 'Error|usage' <<< "$out" || head -n1 <<< "$out")" >&2
   return 0
 }

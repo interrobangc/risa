@@ -9,14 +9,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { HubDown, connect, migrate } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "./store/live-backend.mjs";
+import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.mjs";
 import { HEAD_SEC, PICKUP_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./message-pickup.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",

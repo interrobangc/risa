@@ -34,9 +34,9 @@ import {
   undoneMinOf,
   verifyConsole,
 } from "./messages.mjs";
-import { age } from "./asks.mjs";
+import { age } from "../asks.mjs";
 import { PENDING_MS, fileConsole, formatMessages, waitForMessages, waitedSessionLive } from "./message.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");

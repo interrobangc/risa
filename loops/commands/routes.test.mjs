@@ -345,7 +345,7 @@ describe("bin/risa's start (RISA-2585)", () => {
         join(repo, rel),
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
-    stub("loops/message.mjs");
+    stub("loops/asks/message.mjs");
     stub("loops/report.mjs");
     const bin = join(root, "stubs");
     mkdirSync(bin);
@@ -385,7 +385,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const pass = f.risa("message", "--sent", "x");
     expect(pass.stderr).toBe("");
     expect(JSON.parse(pass.stdout)).toEqual([
-      "loops/message.mjs",
+      "loops/asks/message.mjs",
       "message",
       "--sent",
       "x",

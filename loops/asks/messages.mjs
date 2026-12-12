@@ -74,11 +74,11 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { raiseSeq, readSeq } from "./asks/notices.mjs";
-import { headOf } from "./shared/is-main.mjs";
-import { HubDown } from "./store/hub-db.mjs";
-import { hubCall } from "./store/hub.mjs";
-import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "./store/live-backend.mjs";
+import { raiseSeq, readSeq } from "./notices.mjs";
+import { headOf } from "../shared/is-main.mjs";
+import { HubDown } from "../store/hub-db.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { defaultHub, hubEnv, inQuietPeriod, unserved, viaHub } from "../store/live-backend.mjs";
 
 /** The longest text a message may carry, and the most the outbox may hold. */
 export const MAX_TEXT = 2000;

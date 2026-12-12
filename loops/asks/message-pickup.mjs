@@ -10,7 +10,7 @@
 //
 // The watcher (`watch`, this module's CLI) runs the pickup apart from the dispatcher's tick:
 // it holds one listening connection (loops/store/hub-db.mjs listen on `messages`) and, as
-// hubWatchStep says, picks up and drains the outbox (loops/outbox.mjs) when a notification
+// hubWatchStep says, picks up and drains the outbox (loops/asks/outbox.mjs) when a notification
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
 // listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
 // each new listen, on a notification naming its store (`store.moved`, sent by any machine's
@@ -29,7 +29,7 @@
 // none is dropped.
 //
 // Each row is checked first: an imported one (the cutover's copy
-// from git) is taken unsigned; any other must verify (loops/envelope.mjs verifyEnvelope) under
+// from git) is taken unsigned; any other must verify (loops/asks/envelope.mjs verifyEnvelope) under
 // its sender machine's published key, the keys fetched once per pickup (`keys.get`). An
 // unsigned or bad-signature row, or one whose machine has published no key KEY_WAIT_MS after
 // sending (RISA-2435: a send queued before its key was published waits that long), is dropped
@@ -100,14 +100,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
-import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config/config.mjs";
+import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
-import { homeOf, machineName } from "./fleet/home.mjs";
-import { connect as connectHub } from "./store/hub-db.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR } from "./config/machine.mjs";
+import { homeOf, machineName } from "../fleet/home.mjs";
+import { connect as connectHub } from "../store/hub-db.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.mjs";
+import { HUB_VAR } from "../config/machine.mjs";
 import {
   MessageError,
   checkText,
@@ -128,7 +128,7 @@ import {
   writeNote,
 } from "./messages.mjs";
 import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
-import { readRecords, recordLive } from "./sessions/sessions.mjs";
+import { readRecords, recordLive } from "../sessions/sessions.mjs";
 
 /** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
 export const WATCH_SEC = 2;

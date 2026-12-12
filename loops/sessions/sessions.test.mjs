@@ -435,7 +435,7 @@ beforeAll(() => {
     roots: [
       "commands/cli.ts",
       "sessions/sessions.mjs",
-      "message-pickup.mjs",
+      "asks/message-pickup.mjs",
       "sessions/session-names.mjs",
       "sessions/captain.mjs",
       "config/host.mjs",
@@ -824,7 +824,7 @@ describe("pnpm prd end", () => {
   // RISA-2804: a missing pickup module skipped the drop silently; a failed drop warns and
   // never fails the end.
   it("warns on stderr when an ended session's mailbox drop fails", () => {
-    const pickup = scripts("message-pickup.mjs");
+    const pickup = scripts("asks/message-pickup.mjs");
     renameSync(pickup, `${pickup}.away`);
     try {
       const box = join(loops, ".messages-to", "prd-gone");

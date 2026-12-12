@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
-import { MAX_TEXT } from "../loops/messages.mjs";
+import { MAX_TEXT } from "../loops/asks/messages.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";

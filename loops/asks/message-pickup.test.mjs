@@ -10,11 +10,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { HOMES_FILE } from "./fleet/home.mjs";
-import { runHook } from "./sessions/context.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
+import { runHook } from "../sessions/context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {
   FIRST_SEEN,
@@ -27,8 +27,8 @@ import {
   watchSec,
 } from "./message-pickup.mjs";
 import { createMessage, listMessages, mailboxDir, sessionMailbox } from "./messages.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 // The seam between createMessage's mkdir and its write (RISA-2800): a test sets beforeTmp to
 // run once just before the next temp-file write, the rest of node:fs left as it is.

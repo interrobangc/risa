@@ -28,8 +28,8 @@ import {
   sweepFiles,
   takeWatchLock,
   watchLockOf,
-} from "../message-pickup.mjs";
-import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "../messages.mjs";
+} from "./message-pickup.mjs";
+import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
 import { releaseOf } from "../sessions/release-cycle.mjs";
 import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
 import { isMain } from "../shared/is-main.mjs";
@@ -39,7 +39,7 @@ import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.mjs"
 export const WAIT_MS = 90_000;
 const POLL_MS = 500;
 
-/** This release's loops folder: a script elsewhere is another release's. */
+/** This release's loops folder: a message script outside its asks/ is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export type MoveResult =
@@ -59,7 +59,7 @@ const realOr = (path: string) => {
 /** The script WHAT in ARGS when it runs from another release's loops/ folder, else null. */
 function otherRelease(args: string, what: RegExp): string | null {
   const script = what.exec(args)?.[1];
-  return script && realOr(dirname(script)) !== realOr(LOOPS) ? script : null;
+  return script && realOr(dirname(script)) !== realOr(join(LOOPS, "asks")) ? script : null;
 }
 const PICKER = /(?:^|\s)(\S*\/message(?:-pickup)?\.mjs)(?=\s|$)/;
 const WAIT = /(?:^|\s)(\S*\/message\.mjs)\s+messages\s(?:.*\s)?--wait(?=\s|$)/;

@@ -21,7 +21,7 @@ import {
   relayOverdue,
 } from "./asks.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
-import { listMessages } from "./messages.mjs";
+import { listMessages } from "./asks/messages.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 

@@ -16,8 +16,8 @@
 //                               shipped. Git, liveness, the writer and the output injected.
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
-import { deliverLocal } from "../message.mjs";
-import { ownMailbox } from "../messages.mjs";
+import { deliverLocal } from "../asks/message.mjs";
+import { ownMailbox } from "../asks/messages.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
 import { shipRequestName } from "./tag-proposal.ts";
