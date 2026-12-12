@@ -4,6 +4,17 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.7
+
+### Changes a project may need to act on
+
+- **`rm` and `end` record a dropped session:** `rm` and `end` now record `ended` on a slice whose session the daemon already dropped. A project does nothing. (RISA-3500)
+
+### Other changes
+
+- **Fewer daemon reads in a pass over the records:** one daemon read now serves a whole pass, where a dead headless record used to ask for its own fresh `claude agents --json`. `coordinator --notes` went from 248 calls in 4 min 9 s to 2 calls in 8 s. A row whose pid goes after the pass's read still asks again. (RISA-3500)
+- **Hub holds a mailbox's state:** the hub now holds a mailbox's state, slice 1 of direct messaging. (RISA-1525)
+
 ## v0.20.6
 
 ### Changes a project may need to act on
