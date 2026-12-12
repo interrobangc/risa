@@ -31,6 +31,7 @@ import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
+import { hubDbName } from "../loops/test-support/test-db.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { queueDir } from "./backlog-queue.mjs";
@@ -99,7 +100,26 @@ export const side = /** @type {any} */ ({});
 
 export const setClock = (/** @type {number} */ s) => writeFileSync(side.clock, String(s));
 export const clockNow = () => Number(readFileSync(side.clock, "utf8"));
-const hubUrl = () => `pglite:${join(side.root, "hub")}`;
+// The test Postgres when there is one (a database copied from a seeded template before each
+// test: a hub call there is a child costing a tenth of opening a PGlite folder), else a
+// PGlite folder copied from a seeded one.
+const PG = process.env.RISA_TEST_PG_URL ?? "";
+/** The test's hub URL, set before each test. */
+let hub = "";
+const hubUrl = () => hub;
+const pgUrl = (/** @type {string} */ name) => {
+  const u = new URL(PG);
+  u.pathname = `/${name}`;
+  return u.toString();
+};
+async function admin(/** @type {string} */ sql) {
+  const db = await connect(PG);
+  try {
+    await db.query(sql);
+  } finally {
+    await db.end();
+  }
+}
 
 /** The side's environment, OVER on top (an empty value removes a hook's order). */
 export function envOf(/** @type {Record<string, string>} */ over = {}) {
@@ -195,9 +215,9 @@ export const entry = (/** @type {string[]} */ argv) => ({
   at: new Date().toISOString(),
 });
 
-/** The migrated, seeded hub folder at DIR. @param {string} dir @param {string} texts */
-async function makeHub(dir, texts) {
-  const db = await connect(`pglite:${dir}`);
+/** The migrated, seeded hub at URL. @param {string} url @param {string} texts */
+async function makeHub(url, texts) {
+  const db = await connect(url);
   try {
     await migrate(db);
     await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog: texts, archive: null }) });
@@ -250,13 +270,17 @@ function makeProject(/** @type {string} */ base, /** @type {string} */ texts) {
 /** Register the file's hooks: the hub and project made once, copied afresh before each test. */
 export function useQueueFixture(/** @type {string} */ prefix) {
   /** @type {() => void} */ let ownHub;
+  const template = PG ? hubDbName(process.pid) : "";
+  /** @type {string[]} */
+  const dbs = [];
   beforeAll(async () => {
     ownHub = inProcHub();
     const root = realpathSync(tempDir(prefix));
     side.root = root;
     const base = join(root, "t");
     const texts = fmt.render(fmt.parse(SEED));
-    await makeHub(join(root, "template-hub"), texts);
+    if (PG) await admin(`create database ${template}`);
+    await makeHub(PG ? pgUrl(template) : `pglite:${join(root, "template-hub")}`, texts);
     makeProject(base, texts);
     cpSync(base, join(root, "template-project"), { recursive: true });
     const dir = join(base, "sample");
@@ -272,15 +296,25 @@ export function useQueueFixture(/** @type {string} */ prefix) {
     });
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: dir, work: true }] }));
   }, scaledWait(180_000));
-  afterAll(() => {
+  afterAll(async () => {
     ownHub?.();
     if (side.root) removeTemp(side.root);
+    if (PG)
+      for (const name of [...dbs, template]) await admin(`drop database if exists ${name} with (force)`);
   });
-  beforeEach(() => {
-    for (const [from, to] of [
-      ["template-hub", "hub"],
-      ["template-project", "t"],
-    ]) {
+  beforeEach(async () => {
+    const copies = [["template-project", "t"]];
+    if (PG) {
+      for (const name of dbs.splice(0)) await admin(`drop database if exists ${name} with (force)`);
+      const name = hubDbName(process.pid);
+      await admin(`create database ${name} template ${template}`);
+      dbs.push(name);
+      hub = pgUrl(name);
+    } else {
+      copies.push(["template-hub", "hub"]);
+      hub = `pglite:${join(side.root, "hub")}`;
+    }
+    for (const [from, to] of copies) {
       rmSync(join(side.root, to), { recursive: true, force: true });
       cpSync(join(side.root, from), join(side.root, to), { recursive: true });
     }
