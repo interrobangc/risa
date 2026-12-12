@@ -61,7 +61,8 @@
 #   prompts/hotfix.sh        hotfix
 #   prompts/researcher.sh    researcher
 #   prompts/task.sh          task
-#   prompts/topic.sh         the topic's PRD and fixes lines (orchestrator, plan, slice)
+#   prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
+#                            store topic (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
 #   prompts/plan.sh          plan, with --auto and B-n ids
 #   prompts/slice.sh         slice, with --continue

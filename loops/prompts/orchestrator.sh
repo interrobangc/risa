@@ -34,8 +34,6 @@ standing_row="" code_model=opus
 prefs_section
 [[ -z $prefs_line ]] || switch prefs-line
 fix_topics_section
-# A topic may have no PRD (the fix topics): then its plan is the whole spec.
-[[ ! -f $here/$plans_dir/$topic-prd.md ]] || switch has-prd
 [[ -z $store_topic ]] || switch store-topic
 [[ -z $doc_budget_cmd ]] || switch doc-budget
 # The wave bullets: code's when the lander's marker stands and the row doesn't say so

@@ -175,6 +175,11 @@ fill topic "${2:-<topic>}"
 #   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
 #   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
 #                  needs skeptic_rule and topic filled
+#   to-slice       how a fix request reaches a slice's agent: a subagent has no mailbox, a
+#                  headless slice has (orchestrator)
+#   continue-wait  a --continue prompt takes a slice slot first and waits for one while the
+#                  machine's are full (RISA-2912; orchestrator)
+#   start-resumed  how an orchestrator that took over starts, run-through or attended
 #   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
 # Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
