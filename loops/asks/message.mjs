@@ -37,6 +37,10 @@
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
+//   messages --stop [--orphans]                   SIGTERM the caller session's own waits
+//                                                 (--orphans: those no session holds), by
+//                                                 their command line, never a pgrep match
+//                                                 (wait-stop.ts, in a process of its own)
 //
 // While no pickup watcher is live for the project (it runs only under the dispatcher: a
 // drain stops it), `messages` and `messages --wait` run one pickup pass first (message-pickup.mjs
@@ -1900,8 +1904,30 @@ export function takeOwn(own, now = Date.now(), unsure = new Map()) {
 }
 
 async function messages(argv, main) {
-  const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait", "held", "move", "dry-run"]);
+  const { opts, rest } = parse(
+    argv,
+    ["done", "main"],
+    ["json", "wait", "held", "move", "dry-run", "stop", "orphans"],
+  );
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
+  if (opts.stop || opts.orphans) {
+    if (
+      !opts.stop ||
+      opts.done != null ||
+      opts.json ||
+      opts.wait ||
+      opts.held ||
+      opts.move ||
+      opts["dry-run"]
+    )
+      fail(`usage: ${toolCmd.prd} messages --stop [--orphans] (not with --wait, --done, --held or --move)`);
+    const script = join(dirname(fileURLToPath(import.meta.url)), "wait-stop.ts");
+    const r = spawnSync(process.execPath, [script, ...(opts.orphans ? ["--orphans"] : [])], {
+      stdio: "inherit",
+    });
+    if (r.error) throw r.error;
+    process.exit(r.status ?? 1);
+  }
   if (opts.move || opts["dry-run"]) {
     if (!opts.move || opts.done != null || opts.json || opts.wait || opts.held)
       fail(`usage: ${toolCmd.prd} messages --move [--dry-run]`);
