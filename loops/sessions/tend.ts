@@ -106,6 +106,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../asks/messages.mjs";
+import { passProbe } from "./live-pass.ts";
 import { liveState, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";
@@ -441,12 +442,14 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let sessions = [];
   let liveRecords: LiveRecord[] = [];
   try {
-    const records = readRecords(p.sessions).map((r: any) => {
-      const st = liveState(r.record, { now });
+    const read = readRecords(p.sessions);
+    const probe = passProbe(read, now);
+    const records = read.map((r: any) => {
+      const st = liveState(r.record, { now, probe });
       return { ...r, live: st.state !== "dead", pid: st.state === "live" ? st.pid : undefined };
     });
     sessions = records.map(({ name, record, live }: any) => ({ name, kind: record.kind, live }));
-    // The waiting pass reuses this probe (RISA-2528): one ps per pid and one daemon read a
+    // The waiting pass reuses this probe (RISA-2528): one ps and one daemon read a
     // poll; a moved headless session's live pid finds its heartbeat (RISA-3357).
     liveRecords = records
       .filter((r: any) => r.live)

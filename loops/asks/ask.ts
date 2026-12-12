@@ -219,15 +219,8 @@ import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs
 import { notify, runBounded } from "../config/host.mjs";
 import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
-import {
-  defaultDir,
-  processLookup,
-  processProbe,
-  processTable,
-  readRecord,
-  readRecords,
-  recordLive,
-} from "../sessions/sessions.mjs";
+import { passProbe } from "../sessions/live-pass.ts";
+import { defaultDir, processTable, readRecord, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { lastPrompt } from "../sessions/heartbeat.mjs";
 import { headOf } from "../shared/is-main.mjs";
 import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
@@ -599,18 +592,8 @@ function gatherSessions(dir: string): SessionFact[] {
   const now = Date.now();
   try {
     const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir);
-    const probed = (r: any) => !r.ended && r.pid;
-    // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
-    const pids = new Set(
-      records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
-    );
-    const procOf = processLookup([...pids], now);
-    // The one ps answers the records' pids; a moved headless session's daemon pid is probed alone (RISA-3355).
-    const probe = (pid: number, at: number) => {
-      if (!pids.has(Number(pid))) return processProbe(pid, at);
-      const proc = procOf(pid);
-      return proc ? { state: "running" as const, proc } : { state: "gone" as const };
-    };
+    // One ps for every record's pid (RISA-2985).
+    const probe = passProbe(records, now);
     return records.map(({ name, record }) => ({
       name,
       kind: record.kind,
