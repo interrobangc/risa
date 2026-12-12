@@ -105,6 +105,8 @@ case $kind in
 esac
 flavor_end() {
   local rc=$? line=""
+  # A shared rule that failed inside a `$(…)` (prompts/shared.sh prompt_text), before here or here.
+  ((rc)) || rc=${prompt_fault:-0}
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
   fi
@@ -112,6 +114,7 @@ flavor_end() {
     line=$(node "$(dirname "$0")/prompts/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
     [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
+  ((rc)) || rc=${prompt_fault:-0}
   exit "$rc"
 }
 trap flavor_end EXIT

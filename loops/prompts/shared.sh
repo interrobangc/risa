@@ -25,7 +25,8 @@
 #                      prints: the prompt's text is the same with the variable set or unset
 #   print_prompt NAME  prints prompts/NAME.md filled; on a fault (a value not given) it
 #                      prints nothing, names it on stderr and fails, which ends prompt.sh
-#   fragment NAME      prints one shared rule of shared.md, for a row of a list
+#   fragment NAME      prints one shared rule of shared.md, for a row of a list; a fault in it
+#                      makes prompt.sh exit 1 too, inside a `$(…)` as well
 # NAME is written out in a section or switch call, never built: prompt-text.test.mjs reads
 # the calls to find each section's.
 prompt_values=() prompt_on=()
@@ -36,10 +37,17 @@ section() {
   [[ -z ${RISA_PROMPT_SECTIONS:-} ]] || printf '%s\n' "$1" >>"$RISA_PROMPT_SECTIONS"
 }
 # prompt_text prompt|fragment NAME → prompt-text.ts on this shell's values and sections (a
-# zero byte after each value, so one with any character passes whole).
+# zero byte after each value, so one with any character passes whole). A fault makes
+# prompt.sh exit 1 wherever the call is: bash drops the exit code of a `$(…)` in a heredoc,
+# in an argument or in a loop that goes on, so the failing call signals the script's own
+# shell ($$, the same in every subshell), and prompt.sh's exit path reads prompt_fault.
+# What printed before then stays on stdout: go by the exit code.
+prompt_fault=0
+trap 'prompt_fault=1' USR1
 prompt_text() {
   printf '%s\0' ${prompt_values[@]+"${prompt_values[@]}"} |
-    node "$loops_lib_dir/prompts/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"}
+    node "$loops_lib_dir/prompts/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"} ||
+    { kill -USR1 $$; return 1; }
 }
 print_prompt() { prompt_text prompt "$1"; }
 fragment() { prompt_text fragment "$1"; }
