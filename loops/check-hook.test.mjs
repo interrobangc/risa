@@ -713,8 +713,13 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       writeFileSync(table, JSON.stringify({ files: { "src/old.test.mjs": 5 } }));
       // a file in both the tier and a tooling project counts once
       const STUB_LIST = "src/old.test.mjs,tools/a.test.mjs,tools/b.test.mjs";
-      const r = on("part/t/9", ["--files", "slice", base, "1"], { STUB_LIST });
+      const listed = join(root, "files-list-9");
+      const extra = { STUB_LIST, RISA_CHECK_FILES_LIST: listed };
+      const r = on("part/t/9", ["--files", "slice", base, "1"], extra);
       expect(r).toMatchObject({ status: 0, count: 3 });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual(STUB_LIST.split(",").sort());
+      rmSync(listed);
+      rmSync(`${listed}.hook`);
       // a list Vitest can't give: no count
       expect(on("part/t/9", ["--files", "slice", base, "1"])).toMatchObject({ status: 1, count: null });
     } finally {
