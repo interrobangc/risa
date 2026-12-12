@@ -101,6 +101,7 @@ import {
   REPORT_MIN,
   leftToTender,
   listMessages,
+  mayHold,
   ownMailbox,
   staleUndone,
   undoneMinOf,
@@ -413,6 +414,24 @@ function reportMinOf(env = process.env) {
 }
 
 /**
+ * Says a mailbox that can't be read once per kind of error (its code, else its name) until one
+ * is read again: a `--watch` reads it every poll, and one outage's HubDown has two texts
+ * (RISA-3515).
+ */
+export function mailTeller(say: (line: string) => void = (line) => console.error(line)) {
+  let told: string | null = null;
+  return {
+    read: () => void (told = null),
+    failed: (e: any) => {
+      const kind = String(e?.code ?? e?.name);
+      if (kind !== told) say(`tend: the mailbox can't be read, so its reports are left out: ${e?.message}`);
+      told = kind;
+    },
+  };
+}
+const mailbox = mailTeller();
+
+/**
  * The facts and the tender's liveness, gathered from the files; `fetch` fetches the inbox
  * store before counting its lines.
  */
@@ -453,17 +472,20 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let undone: { id: string; sentAt: string }[] = [];
   try {
     const reportMin = reportMinOf(env);
-    const mailbox = listMessages(ownMailbox(p.main, env), { now });
+    const own = ownMailbox(p.main, env);
+    const mail = mayHold(own, now) ? listMessages(own, { now }) : [];
     const tenders = (m: any) => leftToTender(m, { tender: true, coordinator }, now, reportMin);
-    reports = mailbox.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
+    reports = mail.filter(tenders).map((m) => ({ id: m.id, text: m.text }));
     if (coordinator)
       undone = staleUndone(
-        mailbox.filter((m) => !tenders(m)),
+        mail.filter((m) => !tenders(m)),
         now,
         undoneMinOf(env),
       ).map((m) => ({ id: m.id, sentAt: m.sentAt }));
-  } catch {
-    // an unreadable mailbox: no reports
+    mailbox.read();
+  } catch (e) {
+    // An unreadable mailbox, or one on a hub that can't serve: no reports, said once per kind.
+    mailbox.failed(e);
   }
   const facts: TendFacts = {
     stuck: ds.stuck?.sessions ?? {},

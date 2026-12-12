@@ -178,8 +178,21 @@ export const defaultLog = (/** @type {string} */ line) => void process.stderr.wr
  */
 export const hubQuiet = ({ dir = cacheDir() } = {}) => readJson(join(dir, HUB_STATE))?.down === true;
 
+/** Whether STATE (the state file's content) is in the quiet period of a HubDown. */
+const quietState = (/** @type {any} */ state, /** @type {number} */ now) =>
+  Boolean(state?.down) && state.why === "HubDown" && now - Number(state.at) < QUIET_MS;
+
+/**
+ * Whether the shared hub state in DIR is in viaHub's quiet period (under QUIET_MS since the
+ * last HubDown). Only reads: for a caller with its own time limit, which skips its call in
+ * one and never records one (messages.mjs, a hook's call).
+ * @param {{ dir?: string, now?: number }} [opts]
+ */
+export const inQuietPeriod = ({ dir = cacheDir(), now = Date.now() } = {}) =>
+  quietState(readJson(join(dir, HUB_STATE)), now);
+
 /** Whether E says the hub can't serve: HubDown or HubOld. @param {unknown} e */
-const unserved = (e) =>
+export const unserved = (e) =>
   e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes(/** @type {any} */ (e)?.name);
 
 /** viaHub's line endings, by kind: down, and back. */
@@ -217,7 +230,7 @@ const linesOf = (/** @type {string} */ kind) => (Object.hasOwn(LINES, kind) ? LI
 export function viaHub(call, { log = defaultLog, dir = cacheDir(), now = Date.now(), kind = "claims" } = {}) {
   const file = join(dir, HUB_STATE);
   const state = readJson(file) ?? {};
-  if (state.down && state.why === "HubDown" && now - Number(state.at) < QUIET_MS) return { down: true };
+  if (quietState(state, now)) return { down: true };
   const failed = (/** @type {unknown} */ e) => {
     if (!unserved(e)) throw e;
     const why = /** @type {any} */ (e).name;

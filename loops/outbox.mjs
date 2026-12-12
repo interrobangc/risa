@@ -13,7 +13,8 @@
 // and says which it holds. A stale entry stamped synced, or one the hub holds, leaves the
 // outbox quietly (it was sent; its row's state is the sender's view). Any other is removed
 // with one log line and a drop notice filed in the sender's mailbox when its project has a
-// checkout here, else a line saying it can't (direct-messaging slice 9): with the hub down,
+// checkout here (one whose mailboxes are on the hub: queued here, signed, for the next drain),
+// else a line saying it can't (direct-messaging slice 9): with the hub down,
 // as dropped unsent (EXPIRY.dropped); with the hub's answer in hand, as unconfirmed
 // (EXPIRY.unconfirmed): a row taken after a lost sync ack is deleted after 7 days
 // (hub-ops.mjs messages.taken), so it may have been delivered (RISA-2479). With no entries it calls
@@ -31,7 +32,16 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { cacheDir, defaultHub, defaultLog, viaHub } from "./store/live-backend.mjs";
 import { MachineConfigError, loadMachineConfig } from "./config/machine.mjs";
-import { MessageError, createMessage, dropNotice, mailboxDir, sessionMailbox } from "./messages.mjs";
+import { machineKey, signEnvelope } from "./envelope.mjs";
+import {
+  MessageError,
+  createMessage,
+  dropNotice,
+  localRecord,
+  mailboxDir,
+  movedBox,
+  sessionMailbox,
+} from "./messages.mjs";
 
 /** The outbox's folder name, under the cache folder. */
 export const OUTBOX = "outbox";
@@ -135,11 +145,13 @@ export function checkoutHere(project, env = process.env) {
  * sender's mailbox here: the sender project's checkout (CHECKOUTOF), its session's own folder
  * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
  * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
- * filed. A dropped notice makes none (dropNotice logs).
- * @param {any} r @param {string} reason @param {{ log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
+ * filed. A dropped notice makes none (dropNotice logs). In a moved checkout (movedBox) it is put
+ * in the outbox OUTBOX, signed, and the next drain sends it: this runs inside a drain, before R
+ * is removed, so draining here would expire R again without end.
+ * @param {any} r @param {string} reason @param {{ outbox: string, log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
  *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
  */
-function fileExpiryNotice(r, reason, { log, now, env, checkoutOf }) {
+function fileExpiryNotice(r, reason, { outbox, log, now, env, checkoutOf }) {
   if (typeof r.from?.project !== "string" || typeof r.from?.machine !== "string") {
     log(`fleet: no notice for message ${r.id}: its record names no sender`);
     return;
@@ -161,7 +173,7 @@ function fileExpiryNotice(r, reason, { log, now, env, checkoutOf }) {
   try {
     // An empty env: `coordinator`'s folder is that project's mailbox, never RISA_MESSAGES_DIR.
     const box = notice.session ? sessionMailbox(main, notice.session, {}) : mailboxDir(main);
-    createMessage(box, {
+    const message = {
       from: notice.from,
       to: notice.to,
       text: notice.text,
@@ -170,7 +182,10 @@ function fileExpiryNotice(r, reason, { log, now, env, checkoutOf }) {
       session: notice.session ?? null,
       inReplyTo: notice.inReplyTo,
       now,
-    });
+    };
+    if (movedBox(box))
+      put(signEnvelope(localRecord(box, message), machineKey(env).privateKey), { dir: outbox });
+    else createMessage(box, message);
   } catch (e) {
     if (!(e instanceof MessageError)) throw e;
     log(`fleet: no notice for message ${r.id}: ${e.message}`);
@@ -218,7 +233,13 @@ export function drain({
   const expire = (/** @type {Set<string>} */ held, /** @type {boolean} */ answered) => {
     for (const r of stale) {
       if (!r.syncedAt && !held.has(r.id)) {
-        fileExpiryNotice(r, answered ? EXPIRY.unconfirmed : EXPIRY.dropped, { log, now, env, checkoutOf });
+        fileExpiryNotice(r, answered ? EXPIRY.unconfirmed : EXPIRY.dropped, {
+          outbox: box,
+          log,
+          now,
+          env,
+          checkoutOf,
+        });
         log(
           answered
             ? `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt} as far as this machine knows, and the hub doesn't hold it: removed from the outbox, unconfirmed (it may have been delivered)`

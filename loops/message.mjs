@@ -135,6 +135,10 @@
 // A CLI `--to` naming a headless slice whose record here isn't live (ended, or its pid gone),
 // its topic claimed by no other machine, is refused naming `<tool> slice <topic> <n> --restart`;
 // the message is kept in its own mailbox, which the restarted session reads (RISA-3016).
+//
+// A message for a mailbox of this machine (a console message, one kept for an ended slice)
+// goes by deliverLocal: a file, or in a checkout whose mailboxes are on the hub (messages.mjs
+// movedBox) a signed row through the outbox, as any send.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
@@ -161,6 +165,8 @@ import {
   backlogMailbox,
   createMessage,
   listMessages,
+  localRecord,
+  movedBox,
   isShownTo,
   markDelivered,
   markDone,
@@ -612,9 +618,16 @@ export function sendResult({
       // the message is kept there, and the send is refused naming the restart.
       if (!(e instanceof EndedSliceError)) throw e;
       const dir = sessionMailbox(route.main, e.session, env);
-      const m = createMessage(dir, { from, to: project, text, session: e.session, inReplyTo });
+      const m = deliverLocal(
+        dir,
+        { from, to: project, text, session: e.session, inReplyTo },
+        { ...hubOpts, env },
+      );
+      const kept = m.queued
+        ? "waits in this machine's outbox (the hub isn't answering) for its mailbox"
+        : "is kept in its mailbox";
       throw new MessageError(
-        `not delivered: ${e.session}'s session has ended; ${m.id} is kept in its mailbox, read once it restarts: ${e.restart}`,
+        `not delivered: ${e.session}'s session has ended; ${m.id} ${kept}, read once it restarts: ${e.restart}`,
       );
     }
   }
@@ -807,6 +820,23 @@ function sendViaHub(message, home, { outbox, queued: onQueued, ...opts }) {
   put(signEnvelope(message, key.privateKey), { dir });
   onQueued?.();
   return drainLine(message.to, home, { dir, ...opts });
+}
+
+/**
+ * Delivers MESSAGE (createMessage's) to DIR, a mailbox of this machine: in a checkout not moved
+ * a file, createMessage's answer returned (null for one already there); in a moved one a signed
+ * row through the outbox (messages.mjs localRecord, sendViaHub), its hub ID returned and whether
+ * it is QUEUED there for a hub that can't serve. The same message again is the same row.
+ * @param {string} dir @param {Parameters<typeof createMessage>[1]} message
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void, outbox?: string,
+ *   stateDir?: string, now?: number, env?: Record<string, string | undefined> }} [hubOpts]
+ */
+export function deliverLocal(dir, message, { env = process.env, ...hubOpts } = {}) {
+  if (!movedBox(dir)) return createMessage(dir, message);
+  const now = message.now ?? hubOpts.now ?? Date.now();
+  const record = localRecord(dir, { ...message, now });
+  const { queued } = sendViaHub(record, null, { ...hubOpts, now, env });
+  return { id: record.id, queued };
 }
 
 /**
@@ -1123,21 +1153,30 @@ export function parseConsole(raw) {
 /**
  * Files a console message (stdin's RAW) in DIR, a mailbox of this project's (its own, or
  * with SESSION that session's); returns the one line saying so. A console id already
- * there files nothing. Throws a MessageError for a bad shape.
+ * there files nothing. In a moved checkout it is sent to the hub instead (deliverLocal, which
+ * takes HUBOPTS), the line saying so. Throws a MessageError for a bad shape.
  * @param {string} dir @param {string} raw
  * @param {{ project: string, machine: string, now?: number, session?: string | null }} self
+ * @param {Parameters<typeof deliverLocal>[2]} [hubOpts]
  */
-export function fileConsole(dir, raw, { project, machine, now, session = null }) {
+export function fileConsole(dir, raw, { project, machine, now, session = null }, hubOpts) {
   const signed = parseConsole(raw);
-  const m = createMessage(dir, {
-    from: { project, machine, session: "console" },
-    to: project,
-    text: signed.text,
-    via: "console",
-    console: signed,
-    session,
-    now,
-  });
+  const m = deliverLocal(
+    dir,
+    {
+      from: { project, machine, session: "console" },
+      to: project,
+      text: signed.text,
+      via: "console",
+      console: signed,
+      session,
+      now,
+    },
+    hubOpts,
+  );
+  if (m?.queued)
+    return `queued console message ${signed.id} in this machine's outbox (the hub isn't answering)`;
+  if (m?.queued === false) return `sent console message ${signed.id} to the hub`;
   return m
     ? `filed console message ${signed.id} as ${m.id}`
     : `console message ${signed.id} is already in the mailbox: nothing filed`;
@@ -1216,10 +1255,11 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   if (target.kind !== "queue") {
     const { config } = loadConfig({ env });
     const self = { project: storeNameOf(config), machine: machineName(env), now: hubOpts.now };
-    if (target.kind === "backlog") return `${fileConsole(backlogMailbox(main), raw, self)} for backlog`;
-    if (target.kind === "coordinator")
-      return `${fileConsole(ownMailbox(main, env), raw, self)} for coordinator`;
-    return `${fileConsole(sessionMailbox(main, signed.to, env), raw, { ...self, session: signed.to })} for ${signed.to}`;
+    const file = (/** @type {string} */ dir, session = {}) =>
+      `${fileConsole(dir, raw, { ...self, ...session }, { ...hubOpts, env })} for ${signed.to}`;
+    if (target.kind === "backlog") return file(backlogMailbox(main));
+    if (target.kind === "coordinator") return file(ownMailbox(main, env));
+    return file(sessionMailbox(main, signed.to, env), { session: signed.to });
   }
   // Its session runs on another machine, or nowhere yet: a hub send, filed by whichever
   // machine's pickup runs it.
