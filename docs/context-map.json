@@ -10,6 +10,7 @@
         "loops/card-gate.mjs",
         "loops/card-section.mjs",
         "loops/envelope.mjs",
+        "loops/mailbox-move.ts",
         "loops/message-pickup.mjs",
         "loops/message.mjs",
         "loops/messages.mjs",

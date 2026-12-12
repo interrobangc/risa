@@ -230,13 +230,14 @@ describe("a hub mailbox", () => {
         { id: `${p}-copied`, box: "", num: 5 },
         { id: `${p}-local`, box: "", num: 6 },
       ],
+      untaken: [],
     });
     const before = await a.list();
     const byId = Object.fromEntries(before.map((/** @type {any} */ r) => [r.id, r]));
     expect(Object.keys(byId).sort()).toEqual(["m1", "m5", "m6", "m7"]);
     expect(byId.m5).toMatchObject({ hubId: `${p}-copied`, ...seen, shown: 1, verified: true });
     expect(byId.m6).toMatchObject({ hubId: `${p}-local`, ...seen, shown: 3 });
-    expect(await a.call("move", { entries })).toEqual({ moved: [] });
+    expect(await a.call("move", { entries })).toEqual({ moved: [], untaken: [] });
     expect(await a.list()).toEqual(before);
     expect((await a.mail([`${p}-new`]))[0].num).toBe(8);
   });
@@ -250,10 +251,32 @@ describe("a hub mailbox", () => {
     expect(ids(await a.list())).toEqual(["m2"]);
   });
 
+  it("names an entry the hub holds under another project, and moves the rest", async () => {
+    const a = boxes();
+    const [held, free] = [`${a.project}-held`, `${a.project}-free`];
+    await send(`${a.project}-else`, [held]);
+    const entries = [held, free].map((id, i) => ({ id, box: "", record: file(a.project, i + 1) }));
+    expect(await a.call("move", { entries })).toEqual({
+      moved: [{ id: free, box: "", num: 2 }],
+      untaken: [held],
+    });
+    expect(ids(await a.list())).toEqual(["m2"]);
+  });
+
+  it("stamps a moved row taken at the move, a row taken long before it too", async () => {
+    const a = boxes();
+    const id = `${a.project}-1`;
+    await send(a.project, [id]);
+    await OPS["messages.taken"](db, { ids: [id], now: T0 });
+    await a.call("move", { entries: [{ id, box: "", record: file(a.project, 1) }], now: after(80) });
+    const [row] = await db.query("select taken_at from messages where id = $1", [id]);
+    expect(new Date(row.taken_at).toISOString()).toBe(after(80));
+  });
+
   it("numbers on from a box's floor, which never lowers it", async () => {
     const a = boxes();
     const floors = (/** @type {number} */ num) => a.call("move", { floors: { "": num }, entries: [] });
-    expect(await floors(60)).toEqual({ moved: [] });
+    expect(await floors(60)).toEqual({ moved: [], untaken: [] });
     await floors(12);
     expect((await a.mail([`${a.project}-1`]))[0].num).toBe(61);
   });
