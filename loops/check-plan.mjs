@@ -18,6 +18,10 @@
 //     With --script-cap N (a slice check whose Check field names its files), past N
 //     tests running changed scripts it keeps only the guard tests (capScriptTests) and
 //     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
+//   node check-plan.mjs --guard-tests [--repo DIR] < changed-files
+//   → one line: the guard tests the changed files select among the repo's tracked test
+//     files (guardTests), space-separated; check-hook.sh keeps them past its cap and
+//     bound, which may drop the other tests running a changed file (RISA-2131)
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
 //   → three lines: the proposed tier, why, and ok | below | refused for the declared tier.
@@ -533,6 +537,21 @@ export const GUARD_TESTS = [
   { test: "loops/prompts/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
   // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
   { test: "loops/prompts/duplicate-rules.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
+  // No module a project runs from node_modules reaches a .ts: it walks imports from the entry
+  // points, so any module whose imports could change (RISA-2131).
+  { test: "loops/ts-modules.test.mjs", reads: /^(loops|ci|backlog|release)\/.+(?<!\.test|\.d)\.(mjs|ts)$/ },
+  // The rule checks on Risa's own tree (tests beside, runtime deps, silent catches): a moved or
+  // added module or test leaves a test with no neighbour; a dependency change (RISA-2131).
+  {
+    test: "loops/checks/rule-checks.test.mjs",
+    reads: /^((loops|ci|backlog|release)\/.+\.(mjs|ts)|package\.json)$/,
+  },
+  // silent-catches.json names only files that exist, sorted: a move or rename of a module it
+  // can name (loops/ or backlog/, .mjs or .ts, not a test) leaves a key stale or out of order (RISA-2131).
+  {
+    test: "loops/silent-catches.test.mjs",
+    reads: /^(loops\/silent-catches\.json|(loops|backlog)\/.+(?<!\.test)\.(mjs|ts))$/,
+  },
 ];
 
 /**
@@ -951,15 +970,10 @@ function scriptTestsCli(
   base = "",
   /** @type {number | null} */ cap = null,
 ) {
-  const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
-  if (ls.status !== 0) {
-    console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
-    process.exit(2);
-  }
   const files = changed.some(
     (f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.reads.test(f)),
   )
-    ? ls.stdout.split("\0").filter((f) => TEST_FILE.test(f))
+    ? trackedTests(repo)
     : [];
   /** @type {{ file: string, text: string }[]} */
   const tests = [];
@@ -990,6 +1004,16 @@ function scriptTestsCli(
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" "), ...(capped === null ? [] : [capped])].join("\n"));
+}
+
+/** The repo's tracked test files (git ls-files), or exit 2 naming why. @param {string} repo */
+function trackedTests(repo) {
+  const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
+  if (ls.status !== 0) {
+    console.error(`check-plan: can't list the test files in ${repo} (${ls.stderr.trim()})`);
+    process.exit(2);
+  }
+  return ls.stdout.split("\0").filter((f) => TEST_FILE.test(f));
 }
 
 /** @typedef {ReturnType<typeof checkPlanFor>} CheckPlan */
@@ -1416,6 +1440,7 @@ function planCli(/** @type {string} */ file) {
 
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
        check-plan.mjs --script-tests [--repo DIR] [--base REF] [--script-cap N] < changed-files
+       check-plan.mjs --guard-tests [--repo DIR] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
        check-plan.mjs --not-docs < changed-files
        check-plan.mjs --plan <plan-file>`;
@@ -1446,6 +1471,7 @@ export function parseArgs(argv) {
     const arg = /** @type {string} */ (argv[i]);
     if (arg === "--propose") propose = true;
     else if (arg === "--script-tests") opts.scriptTests = "1";
+    else if (arg === "--guard-tests") opts.guardTests = "1";
     else if (arg === "--not-docs") opts.notDocs = "1";
     else if (arg === "--standing") opts.standing = "1";
     else if (VALUED.has(arg)) {
@@ -1461,6 +1487,10 @@ export function parseArgs(argv) {
   if (opts.notDocs)
     return Object.keys(opts).length > 1 || propose
       ? { ok: false, error: "--not-docs goes alone" }
+      : { ok: true, propose, opts };
+  if (opts.guardTests)
+    return propose || Object.keys(opts).some((k) => !["guardTests", "repo"].includes(k))
+      ? { ok: false, error: "--guard-tests takes only --repo" }
       : { ok: true, propose, opts };
   if (opts.scriptTests)
     return propose ||
@@ -1609,6 +1639,12 @@ async function cli({ propose, opts }) {
   if (opts.notDocs) {
     const piped = await pipedOrUsage(false);
     for (const f of piped.split("\n").filter(Boolean)) if (!isDocsFile(f)) console.log(f);
+    return;
+  }
+  if (opts.guardTests) {
+    const piped = await pipedOrUsage(false);
+    const changed = piped.split("\n").filter(Boolean);
+    console.log(guardTests(changed, changed.length ? trackedTests(repo) : []).join(" "));
     return;
   }
   if (opts.scriptTests) {
