@@ -1,8 +1,15 @@
 // A redo's hand-off reads `handoff` (RISA-3316): a headless slice handed off, was redone and
 // handed off again. The --wait that raised the second one wrote to /dev/null (the redo's own
 // chained `risa watch --wait`), so every later reading must still show it until `--handoff`
-// reads it; the first hand-off's raise must not hide it either.
+// reads it; the first hand-off's raise must not hide it either, nor a plan row that still says
+// merged from the first (RISA-3537; the command on a throwaway .loops and git repo).
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { gitInit } from "../test-support/git-init.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { handoffPath } from "./slice-handoff.mjs";
 import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./watch.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -77,5 +84,97 @@ describe("a redo's hand-off (RISA-3316)", () => {
       // Read with --handoff: done.
       expect(read(w, stateAfterRead(raised, "4", REDO.at)).workers[0].action).toBe("none");
     }
+  });
+});
+
+describe("a merged slice's fix round (RISA-3537)", () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+
+  it("its new hand-off reads handoff until its head is merged, though its row says merged", () => {
+    const root = realpathSync(testTempDir("watch-redo-"));
+    const main = join(root, "main");
+    const loops = join(main, ".loops");
+    const sessions = join(loops, ".sessions");
+    const tree = join(loops, "T-4");
+    mkdirSync(sessions, { recursive: true });
+    gitInit(["-q", "-b", "prd/T", tree]);
+    const git = (/** @type {string[]} */ ...args) => {
+      const r = runGroup(
+        "git",
+        ["-C", tree, "-c", "user.email=loop@example.test", "-c", "user.name=Fixture", ...args],
+        { encoding: "utf8" },
+      );
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return String(r.stdout).trim();
+    };
+    const commit = (/** @type {string} */ m) => {
+      git("commit", "-q", "--allow-empty", "-m", m);
+      return git("rev-parse", "HEAD");
+    };
+    /** Merges the slice's branch into prd/T, as its orchestrator does. */
+    const mergeSlice = () => {
+      git("checkout", "-q", "prd/T");
+      git("merge", "-q", "--no-ff", "-m", "feat(T): merge slice 4", "slice/T/4");
+      git("checkout", "-q", "slice/T/4");
+    };
+    const handOff = (/** @type {string} */ when, /** @type {string} */ head) => {
+      const file = handoffPath(main, "T", 4);
+      mkdirSync(dirname(file), { recursive: true });
+      const text = "Hand-off: slice 4\n\nbuilt";
+      writeFileSync(file, JSON.stringify({ at: when, head, final: true, text }));
+    };
+    const env = {
+      ...process.env,
+      RISA_SESSIONS_DIR: sessions,
+      RISA_ASKS_DIR: join(root, "asks"),
+      RISA_WATCH_DIR: join(root, "watch"),
+      RISA_LEASE_ROOT: join(root, "lease"),
+      RISA_BROWSER_LEASES: "",
+      RISA_RUN_LOG: join(root, "none.jsonl"),
+      RISA_CHECK_LOG: join(root, "none.log"),
+      RISA_JOBS_DIR: join(root, "jobs"),
+      RISA_WATCH_POLL: "1",
+      RISA_WATCH_WAKE: "off",
+    };
+    const watch = (/** @type {string[]} */ ...args) =>
+      runGroup("node", [join(HERE, "watch.ts"), "T", ...args], { encoding: "utf8", env });
+    const reading = (/** @type {string[]} */ ...args) => {
+      const r = watch("--json", ...args);
+      expect(r.status).toBe(0);
+      return JSON.parse(String(r.stdout)).workers[0];
+    };
+
+    // A live headless slice, its first hand-off read and merged, its row set to merged.
+    writeFileSync(
+      join(sessions, "slice-T-4.json"),
+      JSON.stringify({
+        pid: process.pid,
+        started: new Date().toISOString(),
+        kind: "slice",
+        topic: "T",
+        headless: "true",
+        sessionId: "s1",
+      }),
+    );
+    mkdirSync(join(loops, "T", "plans"), { recursive: true });
+    writeFileSync(
+      join(loops, "T", "plans", "T-plan.md"),
+      "# Plan\n\n## Status\n\n| Slice | Wave | State | Commit |\n| --- | --- | --- | --- |\n| 4 | 1 | merged | abc1234 |\n",
+    );
+    commit("chore(T): base");
+    git("checkout", "-q", "-b", "slice/T/4");
+    handOff("2026-12-07T10:00:00.000Z", commit("feat(T): the slice's change"));
+    expect(watch("--handoff", "4").status).toBe(0);
+    mergeSlice();
+    expect(reading()).toMatchObject({ state: "ok", action: "none" });
+
+    // Restarted for a blocker, it hands off a new, unmerged head: --wait raises it, read by no one.
+    handOff("2026-12-07T11:00:00.000Z", commit("fix(T): the blocker"));
+    expect(reading()).toMatchObject({ action: "handoff" });
+    expect(reading("--wait", "--timeout", "30")).toMatchObject({ action: "handoff" });
+    expect(reading()).toMatchObject({ action: "handoff", raisedUnread: true });
+    // Merged: nothing left to read.
+    mergeSlice();
+    expect(reading()).toMatchObject({ action: "none" });
   });
 });
