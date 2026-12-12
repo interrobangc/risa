@@ -1,0 +1,186 @@
+// prompt-text.ts, the words of a prompt (RISA-2659): the marks and their faults on made-up
+// templates, the bash side (shared.sh's fill, switch, print_prompt, fragment) in a throwaway
+// repo, and the real prompt files' names against the scripts that switch them.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeRepo } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { fragmentText, marksOf, promptText } from "./prompt-text.ts";
+
+const SHARED = `# Rules
+
+Not printed.
+
+{{fragment oven}}
+- Check the {{part}} oven{{#night}} twice{{/night}}.
+{{/fragment}}
+`;
+
+/**
+ * TEXT filled as made.md.
+ * @param {string} text @param {Record<string, string>} [values] @param {string[]} [on] @param {string} [shared]
+ */
+const fill = (text, values = {}, on = [], shared = SHARED) =>
+  promptText(
+    { file: "made.md", text },
+    { file: "shared.md", text: shared },
+    { values: new Map(Object.entries(values)), on: new Set(on) },
+  );
+
+describe("the marks", () => {
+  it("prints a section on and its opposite off, inside a sentence and on lines of their own", () => {
+    const inline = "Bake{{#night}} at night{{/night}}{{^night}} by day{{/night}}.\n";
+    expect(fill(inline, {}, ["night"])).toBe("Bake at night.\n");
+    expect(fill(inline)).toBe("Bake by day.\n");
+    const lines = "One\n{{#night}}\nTwo\n{{/night}}\n  {{^night}}\nThree\n{{/night}}  \nFour\n";
+    expect(fill(lines, {}, ["night"])).toBe("One\nTwo\nFour\n");
+    expect(fill(lines)).toBe("One\nThree\nFour\n");
+    // The last line of a file that ends without a newline.
+    expect(fill("{{#night}}\nTwo\n{{/night}}", {}, ["night"])).toBe("Two\n");
+  });
+
+  it("nests sections: an inner one on prints nothing in an outer one that is off", () => {
+    const text = "{{#a}}\nA\n{{#b-two}}\nB\n{{/b-two}}\n{{^b-two}}\nC\n{{/b-two}}\n{{/a}}\nEnd\n";
+    expect(fill(text, {}, ["a", "b-two"])).toBe("A\nB\nEnd\n");
+    expect(fill(text, {}, ["a"])).toBe("A\nC\nEnd\n");
+    expect(fill(text, {}, ["b-two"])).toBe("End\n");
+  });
+
+  it("prints a shared rule with the prompt's values and sections, without its last newline", () => {
+    expect(fill("{{> oven}}\nNext\n", { part: "big" }, ["night"])).toBe(
+      "- Check the big oven twice.\nNext\n",
+    );
+    expect(fill("{{> oven}} Then rest.\n", { part: "big" })).toBe("- Check the big oven. Then rest.\n");
+  });
+
+  it("needs no value in a section that is off", () => {
+    expect(fill("{{#night}}{{lamp}}{{/night}}Done\n")).toBe("Done\n");
+  });
+});
+
+describe("the faults a script never sees apart (the five it does are below)", () => {
+  it.each([
+    ["{{/night}}\n", SHARED, /^made\.md:1: \{\{\/night\}\} closes nothing/],
+    ["One\n{{Night}}\n", SHARED, /^made\.md:2: \{\{Night\}\} is no mark/],
+    ["One {{night\n}}\n", SHARED, /^made\.md:1: \{\{ is never closed/],
+    ["{{fragment oven}}x{{/fragment}}", SHARED, /^made\.md:1: \{\{fragment oven\}\} starts outside/],
+    ["x", `${SHARED}${SHARED}`, /^shared\.md:\d+: \{\{fragment oven\}\} is there twice/],
+    ["{{#night}}{{> cake}}{{/night}}", SHARED, /^made\.md:1: no shared rule is called cake/],
+  ])("%j", (text, shared, error) => {
+    expect(() => fill(text, {}, [], shared)).toThrow(error);
+  });
+
+  it("names every rule of a longer ring", () => {
+    const ring = "{{fragment a}}{{> b}}{{/fragment}}{{fragment b}}{{> a}}{{/fragment}}";
+    const filling = { values: new Map(), on: new Set() };
+    expect(() => fragmentText("a", { file: "shared.md", text: ring }, filling)).toThrow(
+      "shared.md:1: the shared rule a includes itself (a > b > a)",
+    );
+  });
+});
+
+describe("from a prompt's script", () => {
+  /** @type {string} */ let root;
+  /** @type {string} */ let prompts;
+  beforeAll(() => {
+    root = tempDir("prompt-text-");
+    makeRepo(root);
+    prompts = join(root, "loops/prompts");
+  });
+  afterAll(() => removeTemp(root));
+
+  /** SCRIPT run after shared.sh, as prompt.sh runs a kind's part. @param {string} script */
+  const bash = (script) => {
+    const start = `set -euo pipefail; source "${root}/loops/shared/lib.sh"; source "${prompts}/shared.sh"\n`;
+    const r = runGroup("bash", ["-c", start + script], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
+    });
+    return { code: r.status, out: String(r.stdout), err: String(r.stderr) };
+  };
+
+  it("puts a value in as it is, the later of one name, and a row's values in its own rule", () => {
+    writeFileSync(
+      join(prompts, "made.md"),
+      "{{prd}}: {{order}}|{{^late}}on time{{/late}}{{#late}}late{{/late}}\n{{rows}}\n",
+    );
+    writeFileSync(
+      join(prompts, "shared.md"),
+      `${readFileSync(join(prompts, "shared.md"), "utf8")}\n{{fragment loaf}}\n- {{loaf}}{{#late}} (late){{/late}}\n{{/fragment}}\n`,
+    );
+    const order = 'a=b {{x}} {{#late}} $HOME $& $1 `\\`\n\n  "it\'s" é';
+    writeFileSync(join(root, "order"), order);
+    const r = bash(
+      'fill order first; fill order "$(cat order)"; rows=$(for l in rye oat; do fill loaf "$l"; fragment loaf; done)\n' +
+        'fill rows "$rows"; switch late; print_prompt made',
+    );
+    expect(r).toEqual({ code: 0, err: "", out: `risa: ${order}|late\n- rye\n- oat\n` });
+  });
+
+  // Each: a template, the shared rules added, and the fault's line.
+  it.each([
+    ["a value not given", "Fine.\n{{lamp}}\n", "", "made.md:2: {{lamp}} has no value"],
+    ["a section never closed", "Fine.\n{{#night}}\nTwo\n", "", "made.md:2: {{#night}} is never closed"],
+    [
+      "one closed by another name",
+      "{{#night}}x{{/day}}\n",
+      "",
+      "made.md:1: {{#night}} (line 1) is closed by {{/day}}",
+    ],
+    ["an unknown shared rule", "Fine.\n{{> cake}}\n", "", "made.md:2: no shared rule is called cake"],
+    [
+      "a rule that includes itself",
+      "{{> egg}}\n",
+      "{{fragment egg}}{{> egg}}{{/fragment}}",
+      "shared.md:1: the shared rule egg includes itself (egg > egg)",
+    ],
+  ])("%s: exit 1, the file and the name on stderr, nothing on stdout", (_, text, shared, fault) => {
+    const real = readFileSync(join(prompts, "shared.md"), "utf8");
+    writeFileSync(join(prompts, "made.md"), text);
+    writeFileSync(join(prompts, "shared.md"), `${shared}${real}`);
+    try {
+      expect(bash("print_prompt made; echo went on")).toEqual({
+        code: 1,
+        out: "",
+        err: `prompt: loops/prompts/${fault}\n`,
+      });
+    } finally {
+      writeFileSync(join(prompts, "shared.md"), real);
+    }
+  });
+});
+
+describe("the real prompts", () => {
+  const dir = import.meta.dirname;
+  const read = (/** @type {string} */ path) => readFileSync(join(dir, path), "utf8");
+  const files = readdirSync(dir);
+  const marks = files
+    .filter((f) => f.endsWith(".md"))
+    .flatMap((f) => marksOf({ file: f, text: read(f) }).map((m) => ({ ...m, file: f })));
+
+  it("every section is switched by its literal name in a script", () => {
+    const scripts = [...files.filter((f) => f.endsWith(".sh")), "../prompt.sh"]
+      .map((f) => read(f).replace(/^\s*#.*$/gm, ""))
+      .join("\n");
+    const switched = new Set(
+      [
+        ...scripts.matchAll(
+          /(?:^|[;&|{(!)]|\b(?:then|else|do))[ \t]*(?:section|switch) ([a-z0-9-]+)(?=[\s;)}]|$)/gm,
+        ),
+      ].map((m) => m[1]),
+    );
+    expect(switched).toContain("bye");
+    const unswitched = marks.filter((m) => /section|opposite/.test(m.kind) && !switched.has(m.name));
+    expect(unswitched.map((m) => `${m.file}:${m.line} ${m.name}`)).toEqual([]);
+  });
+
+  it("every shared rule asked for is a fragment of shared.md", () => {
+    const rules = new Set(marks.filter((m) => m.kind === "fragment").map((m) => m.name));
+    const asked = marks.filter((m) => m.kind === "rule");
+    expect(asked.length).toBeGreaterThan(0);
+    const unknown = asked.filter((m) => !rules.has(m.name));
+    expect(unknown.map((m) => `${m.file}:${m.line} ${m.name}`)).toEqual([]);
+  });
+});
