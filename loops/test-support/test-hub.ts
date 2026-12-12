@@ -1,10 +1,11 @@
 // A migrated hub for a test file: a fresh database on the test Postgres (test-db.mjs) when
 // RISA_TEST_PG_URL names one, else a `pglite:` folder. A hub call is a child process; on the
 // test Postgres it costs about a tenth of opening a PGlite folder. The database is named
-// risa_hub_test_…, outside test-db.mjs's risa_test_ prefix, so `risa tidy` (which drops
-// that prefix's orphans) never drops a live run's database.
-import { randomBytes } from "node:crypto";
+// risa_hub_test_p<pid>_…, outside test-db.mjs's worktree prefix (risa_test_), carrying the
+// pid of the process that made it: `risa tidy` drops it once that process is gone, never
+// while it is alive.
 import { connect, migrate } from "../store/hub-db.mjs";
+import { hubDbName } from "./test-db.mjs";
 
 /**
  * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
@@ -18,7 +19,7 @@ export async function freshHub(
   let url = `pglite:${folder}`;
   let drop = async () => {};
   if (server) {
-    const name = `risa_hub_test_${randomBytes(6).toString("hex")}`;
+    const name = hubDbName(process.pid);
     const admin = await connect(server);
     try {
       await admin.query(`create database ${name}`);
