@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { digestOf, digestText } from "./fleet-digest.mjs";
-import { questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
+import { questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 

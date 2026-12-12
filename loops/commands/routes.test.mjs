@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../card-section.mjs";
+import { skepticDir } from "../asks/card-section.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -223,7 +223,9 @@ describe("the lookup", () => {
     const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
     const files = String(ls.stdout)
       .split("\n")
-      .filter((f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/card-section.mjs");
+      .filter(
+        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.mjs",
+      );
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")
         .split("\n")

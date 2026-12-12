@@ -310,7 +310,7 @@ async function signalsCommand(args) {
     });
     if (!found) return;
     // Loaded only here: the summary's readers (check-budget.mjs, metrics.mjs) need none of the report's modules.
-    const { signalReport } = await import("./signal.mjs");
+    const { signalReport } = await import("./asks/signal.mjs");
     for (const s of checkSignals(found.run, found.history)) signalReport({ source: "check", ...s });
   } catch {
     // a signal never fails the check

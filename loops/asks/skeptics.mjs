@@ -49,10 +49,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config/config.mjs";
-import { DocError, roleDoc, sectionOf } from "./prompts/doc.mjs";
+import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "../config/config.mjs";
+import { DocError, roleDoc, sectionOf } from "../prompts/doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
-import { sliceFields, sliceSections } from "./prompts/slice-fields.mjs";
+import { sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
@@ -849,13 +849,13 @@ const section = (role, heading, config, root) => {
  */
 const optional = (spec) =>
   import(spec).catch((e) => {
-    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(3))) return null;
+    if (e?.code === "ERR_MODULE_NOT_FOUND" && String(e.message).includes(spec.slice(6))) return null;
     throw e;
   });
-/** The preferences home, or null without backlog/. @type {typeof import("../backlog/prefs-home.mjs") | null} */
-export const prefsHomeModule = await optional("../backlog/prefs-home.mjs");
-/** The store module (its StoreError), or null without backlog/. @type {typeof import("../backlog/inbox-store.mjs") | null} */
-export const storeModule = await optional("../backlog/inbox-store.mjs");
+/** The preferences home, or null without backlog/. @type {typeof import("../../backlog/prefs-home.mjs") | null} */
+export const prefsHomeModule = await optional("../../backlog/prefs-home.mjs");
+/** The store module (its StoreError), or null without backlog/. @type {typeof import("../../backlog/inbox-store.mjs") | null} */
+export const storeModule = await optional("../../backlog/inbox-store.mjs");
 
 /** The preferences home, refused when backlog/ isn't beside loops/. */
 const prefsHome = () => {
@@ -886,7 +886,7 @@ const readDoc = (root, file) => {
  * @param {string} root the checkout whose docs to read
  * @param {Record<string, any>} [config] its project config (by default, the one in ROOT
  *   in either form: configIn; none there, or both, is the loader's ConfigError)
- * @param {import("../backlog/prefs-home.mjs").ReadOpts} [opts] how the doc's home is
+ * @param {import("../../backlog/prefs-home.mjs").ReadOpts} [opts] how the doc's home is
  *   read (`fetch: false`: the store's last fetched copy, no network)
  */
 export function readRules(root, config = loadConfig({ path: configIn(root) ?? root }).config, opts = {}) {

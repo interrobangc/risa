@@ -74,7 +74,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { raiseSeq, readSeq } from "./notices.mjs";
+import { raiseSeq, readSeq } from "./asks/notices.mjs";
 import { headOf } from "./shared/is-main.mjs";
 import { HubDown } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";

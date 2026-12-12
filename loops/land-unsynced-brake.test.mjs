@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { brakeNotice } from "../ci/blame.mjs";
-import { createNotice, withdrawNotice } from "./notices.mjs";
+import { createNotice, withdrawNotice } from "./asks/notices.mjs";
 import { root, git, commit } from "./test-support/land-fixture.mjs";
 import {
   OWN,

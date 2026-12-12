@@ -211,8 +211,8 @@ import {
 } from "../asks.mjs";
 import type { AskFacts, SessionFact } from "../asks.mjs";
 import type { MoveResult } from "./asks-import.ts";
-import { entries as queueEntries, hubOut } from "../asks-queue.mjs";
-import { prdRows, secondCard } from "../card-gate.mjs";
+import { entries as queueEntries, hubOut } from "./asks-queue.mjs";
+import { prdRows, secondCard } from "./card-gate.mjs";
 import { loadConfig, toolCmd } from "../config/config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
@@ -230,7 +230,7 @@ import {
 } from "../sessions/sessions.mjs";
 import { lastPrompt } from "../sessions/heartbeat.mjs";
 import { headOf } from "../shared/is-main.mjs";
-import { SkepticError, questionHash, useRecord } from "../skeptics.mjs";
+import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */
 const QUEUED_LINE =

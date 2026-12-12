@@ -23,7 +23,14 @@ import { isMain } from "../shared/is-main.mjs";
 
 import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
 import { toolCmd } from "../config/config.mjs";
-import { FIX_FIRST, NO_ROUND_4, checkRecord, codeNextRound, getRecord, listRecords } from "../skeptics.mjs";
+import {
+  FIX_FIRST,
+  NO_ROUND_4,
+  checkRecord,
+  codeNextRound,
+  getRecord,
+  listRecords,
+} from "../asks/skeptics.mjs";
 
 const markFile = (dir: string, topic: string) => join(dir, `.landed-${encodeURIComponent(topic)}`);
 

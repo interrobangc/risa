@@ -86,7 +86,7 @@ import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
-import { mergedSlices, revertedSlices } from "../skeptics.mjs";
+import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 

@@ -303,7 +303,7 @@ import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo 
 import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
-import { createNotice } from "../notices.mjs";
+import { createNotice } from "../asks/notices.mjs";
 import { canOpenTabs, tabsHost } from "../config/host.mjs";
 import { pinWarningAt } from "../landing/pin.mjs";
 import { branchKinds, toolCmd } from "../config/config.mjs";

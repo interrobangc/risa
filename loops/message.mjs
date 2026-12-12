@@ -1905,7 +1905,7 @@ async function messages(argv, main) {
   if (opts.move || opts["dry-run"]) {
     if (!opts.move || opts.done != null || opts.json || opts.wait || opts.held)
       fail(`usage: ${toolCmd.prd} messages --move [--dry-run]`);
-    const script = join(dirname(fileURLToPath(import.meta.url)), "mailbox-move.ts");
+    const script = join(dirname(fileURLToPath(import.meta.url)), "asks", "mailbox-move.ts");
     const args = [script, "--main", main, ...(opts["dry-run"] ? ["--dry-run"] : [])];
     const r = spawnSync(process.execPath, args, { stdio: "inherit" });
     if (r.error) throw r.error;

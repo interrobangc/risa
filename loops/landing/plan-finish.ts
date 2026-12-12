@@ -36,13 +36,18 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { asksDir as mainAsksDir, stampCard, verifyCard } from "../card-gate.mjs";
-import { NO_CARD_WAIT, sectionOf } from "../card-section.mjs";
+import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate.mjs";
+import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.mjs";
 import { loadConfig, planningStore, toolCmd } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { formatted } from "../../backlog/plan-copy.mjs";
 import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.mjs";
-import { SkepticError, markPlanStart, planVerdict, skepticDir as defaultSkepticDir } from "../skeptics.mjs";
+import {
+  SkepticError,
+  markPlanStart,
+  planVerdict,
+  skepticDir as defaultSkepticDir,
+} from "../asks/skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 

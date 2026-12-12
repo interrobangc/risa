@@ -64,7 +64,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { awaitsAnswer, fromHere, listAsks } from "../asks.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
-import { listNotices } from "../notices.mjs";
+import { listNotices } from "../asks/notices.mjs";
 import {
   ancestorClaude,
   claudeName,

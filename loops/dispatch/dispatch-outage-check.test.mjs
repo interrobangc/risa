@@ -239,7 +239,7 @@ describe("the asks queue's drain in the tick", () => {
       const r = await tick({ outage: null }, { RISA_HUB_URL: DEAD });
       expect(r.lines).toEqual([HUB_DOWN_LINE]);
       expect(r.action).toBe("none");
-      const { find } = await import(scripts("asks-queue.mjs"));
+      const { find } = await import(scripts("asks/asks-queue.mjs"));
       expect(find(asks, q)).not.toHaveProperty("hubId");
     },
     CASE_MS,
@@ -249,12 +249,12 @@ describe("the asks queue's drain in the tick", () => {
     "an unmarked checkout, and a marked one with nothing queued, make no hub call for the drain",
     async () => {
       // Unmarked, with a queue folder left in it: the files form, no drain.
-      const { put } = await import(scripts("asks-queue.mjs"));
+      const { put } = await import(scripts("asks/asks-queue.mjs"));
       mkdirSync(asks, { recursive: true });
       const entry = put(asks, { kind: "question", topic: "a", text: "Left here?" }, { machine: "galley" });
       await tick({ outage: null });
       expect(hubOps).toEqual([]);
-      const { find } = await import(scripts("asks-queue.mjs"));
+      const { find } = await import(scripts("asks/asks-queue.mjs"));
       expect(find(asks, entry.id)).not.toHaveProperty("hubId");
 
       // Marked, nothing queued (the queue folder emptied): the gather's hub calls only.

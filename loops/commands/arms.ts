@@ -37,7 +37,7 @@ import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "../config/config.mjs";
 import { docBudgetArgs } from "../config/hooks.mjs";
 import { onPath } from "../config/host.mjs";
-import { SKEPTIC_DIR_VAR, skepticDir } from "../card-section.mjs";
+import { SKEPTIC_DIR_VAR, skepticDir } from "../asks/card-section.mjs";
 import { topicFolder } from "./topic-folder.mjs";
 import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.mjs";
 import {

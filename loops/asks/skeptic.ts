@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
-// checker and the brief are ../skeptics.mjs).
+// checker and the brief are skeptics.mjs).
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
@@ -49,7 +49,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRoot, loadConfig, toolCmd } from "../config/config.mjs";
 import { DocError, roleDoc } from "../prompts/doc.mjs";
-import { runningTopics } from "../card-gate.mjs";
+import { runningTopics } from "./card-gate.mjs";
 import {
   DESIGN_RETIRED,
   SkepticError,
@@ -66,8 +66,8 @@ import {
   planChecklist,
   readRules,
   recordVerdict,
-} from "../skeptics.mjs";
-import type { Finding } from "../skeptics.mjs";
+} from "./skeptics.mjs";
+import type { Finding } from "./skeptics.mjs";
 
 const fail: (msg: string) => never = ((msg: string) => {
   console.error(`${toolCmd.prd}: ${msg}`);

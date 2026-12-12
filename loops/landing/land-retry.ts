@@ -27,7 +27,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { mainOf } from "../config/machine.mjs";
 import { readRunLog } from "../report.mjs";
 import { appendEvent } from "./run-log.mjs";
-import { rescueDue, signalReport } from "../signal.mjs";
+import { rescueDue, signalReport } from "../asks/signal.mjs";
 
 /** Failed attempts that make a landing's start a signal. */
 export const RETRY_DUE_AT = 2;

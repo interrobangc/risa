@@ -18,7 +18,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { readRecord, readRecords, writeRecord } from "./job.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
 import { readRunLog } from "../report.mjs";
-import { foldLabel } from "../signal.mjs";
+import { foldLabel } from "../asks/signal.mjs";
 import { processOf } from "../sessions/sessions.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;

@@ -4,7 +4,7 @@
 // only the prose the code owns, never a quote of a doc. Read by help-named.test.mjs (each
 // command and flag a render names answers --help). SKIPPED_BRIEFS names the builders left
 // out, each with its reason.
-import { skepticBrief } from "../skeptics.mjs";
+import { skepticBrief } from "../asks/skeptics.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { briefPrompt } from "../fleet/fleet-brief.mjs";
 import { promptLines } from "../fleet/fleet.mjs";

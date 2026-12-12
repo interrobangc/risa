@@ -126,7 +126,7 @@ import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../
 import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { readyCli } from "../dispatch/ready.mjs";
 import { storeNameOf } from "./peers.mjs";
-import { checkFable, getRecord } from "../skeptics.mjs";
+import { checkFable, getRecord } from "../asks/skeptics.mjs";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;

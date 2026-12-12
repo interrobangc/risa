@@ -4,21 +4,14 @@
       "name": "asks",
       "purpose": "Questions to the user and word between sessions: the asks queue and store, messages, notices, reports, signals and the skeptic.",
       "modules": [
-        "loops/asks-queue.mjs",
         "loops/asks-store.mjs",
         "loops/asks.mjs",
-        "loops/card-gate.mjs",
-        "loops/card-section.mjs",
         "loops/envelope.mjs",
-        "loops/mailbox-move.ts",
         "loops/message-pickup.mjs",
         "loops/message.mjs",
         "loops/messages.mjs",
-        "loops/notices.mjs",
         "loops/outbox.mjs",
-        "loops/report.mjs",
-        "loops/signal.mjs",
-        "loops/skeptics.mjs"
+        "loops/report.mjs"
       ]
     },
     {

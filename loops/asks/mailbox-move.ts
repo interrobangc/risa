@@ -16,10 +16,10 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config/config.mjs";
-import { machineName } from "./fleet/home.mjs";
-import { compareVersions, versionParts } from "./landing/link-check.mjs";
-import { HUB_VAR, MachineConfigError } from "./config/machine.mjs";
+import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
+import { machineName } from "../fleet/home.mjs";
+import { compareVersions, versionParts } from "../landing/link-check.mjs";
+import { HUB_VAR, MachineConfigError } from "../config/machine.mjs";
 import {
   keepNote,
   liveHolder,
@@ -28,19 +28,19 @@ import {
   sweepFiles,
   takeWatchLock,
   watchLockOf,
-} from "./message-pickup.mjs";
-import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
-import { releaseOf } from "./sessions/release-cycle.mjs";
-import { liveState, processTable, readRecords } from "./sessions/sessions.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { cacheDir, defaultHub, hubEnv, viaHub } from "./store/live-backend.mjs";
+} from "../message-pickup.mjs";
+import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "../messages.mjs";
+import { releaseOf } from "../sessions/release-cycle.mjs";
+import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.mjs";
 
 /** How long the move waits for a live watcher's pickup. */
 export const WAIT_MS = 90_000;
 const POLL_MS = 500;
 
 /** This release's loops folder: a script elsewhere is another release's. */
-const LOOPS = dirname(fileURLToPath(import.meta.url));
+const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export type MoveResult =
   { refused: string[]; open: number } | { open: number } | { moved: number; left: string[]; down?: string };

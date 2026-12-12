@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk, getAsk } from "../asks.mjs";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye.ts";
-import { createNotice } from "../notices.mjs";
+import { createNotice } from "../asks/notices.mjs";
 import { writeRecord } from "./sessions.mjs";
 import "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

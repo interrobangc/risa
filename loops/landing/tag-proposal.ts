@@ -84,7 +84,7 @@ import {
   sessionNameOf,
 } from "../sessions/session-requests.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
-import { signalReport } from "../signal.mjs";
+import { signalReport } from "../asks/signal.mjs";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;

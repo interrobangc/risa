@@ -13,7 +13,7 @@ import {
   listRecords,
   parseFindings,
   recordVerdict,
-} from "../skeptics.mjs";
+} from "./skeptics.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.ts");

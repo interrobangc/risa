@@ -129,7 +129,7 @@ export async function codeBlockerBrief(
   n: number | string,
   env: Env = process.env,
 ): Promise<{ id: string; text: string }> {
-  const { codeRecordsSince, skepticDir } = await import("../skeptics.mjs");
+  const { codeRecordsSince, skepticDir } = await import("../asks/skeptics.mjs");
   const dir = skepticDir(main, env);
   const slice = Number(n);
   const review = codeRecordsSince(dir, topic).findLast((r: { verdict?: string }) => r.verdict === "blockers");

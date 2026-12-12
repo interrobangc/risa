@@ -431,7 +431,7 @@ process.stdout.write(outcome);
  * @param {Record<string, string | undefined>} env @param {string} cwd
  */
 function sendSignal(record, what, why, dir, env, cwd) {
-  const mod = join(HERE, "..", "signal.mjs");
+  const mod = join(HERE, "..", "asks", "signal.mjs");
   if (!existsSync(mod)) return "not sent (no signal.mjs)";
   const tail = logTail(dir, record.id);
   const signal = {
