@@ -370,19 +370,8 @@ describe("the scripts that wait or warn", () => {
   });
 
   it("is off in the tooling tests' shared env (vitest.config.ts), so their slice starts never poll", async () => {
+    // The start itself with RISA_LOAD_GATE=off is the case above's.
     expect(process.env.RISA_LOAD_GATE).toBe("off");
-    busy();
-    try {
-      const r = await run("commands/new.sh", ["slice", "t", "1"], {
-        RISA_LOAD_GATE: process.env.RISA_LOAD_GATE,
-        RISA_LOAD_WAIT: "30",
-      });
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).not.toMatch(/busy|Gave up waiting/);
-    } finally {
-      quiet();
-      fresh("t-1");
-    }
   });
 
   // A live slice elsewhere on the machine: a worktree on its slice branch and a
@@ -521,18 +510,17 @@ describe("the scripts that wait or warn", () => {
       } finally {
         fresh("t-1");
       }
-      for (const [args, extra] of [
-        [["slice", "t", "1"], { RISA_MAX_SLICES: "2" }],
-        [["slice", "t", "1"], {}],
-      ]) {
-        try {
-          const r = await run("commands/new.sh", args, { ...extra, RISA_SLICE_WAIT: "30" });
-          expect(r.status, r.out).toBe(0);
-          expect(r.out).not.toMatch(/live slices|slice slot/);
-          expect(existsSync(join(loops, "t-1"))).toBe(true);
-        } finally {
-          fresh("t-1");
-        }
+      // The default budget (6) is slice-budget.test.mjs's; the script reads it from slice-budget.ts.
+      try {
+        const r = await run("commands/new.sh", ["slice", "t", "1"], {
+          RISA_MAX_SLICES: "2",
+          RISA_SLICE_WAIT: "30",
+        });
+        expect(r.status, r.out).toBe(0);
+        expect(r.out).not.toMatch(/live slices|slice slot/);
+        expect(existsSync(join(loops, "t-1"))).toBe(true);
+      } finally {
+        fresh("t-1");
       }
     } finally {
       sleeper.kill();
