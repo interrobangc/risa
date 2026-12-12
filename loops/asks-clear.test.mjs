@@ -1,7 +1,8 @@
 // The delete of a moved folder's sent ask files (fleet-state-3-5 slice 3): clearableAsks and
-// clearSentAsks on folders the move itself marks, against one `pglite:` hub through hubCall's
-// child (RISA_HUB_URL), and a dead one. Rows are deleted or changed on the hub folder directly
-// between calls (a PGlite folder opens in one process at a time). Clocks are passed as `now`;
+// clearSentAsks on folders the move itself marks, against one hub (freshHub: a test Postgres
+// database or a `pglite:` folder) through hubCall's child (RISA_HUB_URL), and a dead one. Rows
+// are deleted or changed on the hub directly between calls (a PGlite folder opens in one
+// process at a time). Clocks are passed as `now`;
 // a file written after its send has its mtime set. All projects and asks are fictional.
 import {
   mkdirSync,
@@ -17,9 +18,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { clearSentAsks, clearableAsks, moveAsks } from "./asks/asks-import.ts";
 import { IMPORTING, ON_HUB, readMarker, storeHooks, updateMarker } from "./asks-store.mjs";
 import { createAsk } from "./asks.mjs";
-import { connect, migrate } from "./store/hub-db.mjs";
+import { connect } from "./store/hub-db.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { freshHub } from "./test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -29,16 +31,10 @@ const CASE_MS = 240_000;
 const root = realpathSync(tempDir("asks-clear-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
+let dropHub = async () => {};
 
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -51,6 +47,7 @@ beforeAll(async () => {
 afterEach(() => {
   delete storeHooks.beforeLink;
 });
+afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();
   removeTemp(root);
@@ -59,7 +56,7 @@ afterAll(() => {
 const call = (/** @type {string} */ op, /** @type {any} */ args) =>
   hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: hub } });
 
-/** Run SQL with ARGS on the test hub's folder. */
+/** Run SQL with ARGS on the test hub. */
 async function sql(/** @type {string} */ text, /** @type {any[]} */ args) {
   const db = await connect(hub);
   try {

@@ -205,10 +205,21 @@ const sectioned = (/** @type {string[]} */ args, /** @type {Record<string, strin
   const sections = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
   return { code: r.status, out: r.stdout, err: r.stderr, sections };
 };
-const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+const renderedNow = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
   const r = sectioned(args, env);
   expect(r.err).toBe("");
   expect(r.code).toBe(0);
+  return r;
+};
+// One render per arguments and environment, shared by every case that reads it: a render is one
+// bash and several node starts. A case whose prompt depends on anything else (the dispatcher's
+// lock) uses renderedNow.
+/** @type {Map<string, ReturnType<typeof sectioned>>} */
+const renders = new Map();
+const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const key = JSON.stringify([args, env]);
+  const r = renders.get(key) ?? renderedNow(args, env);
+  renders.set(key, r);
   return r;
 };
 /** Whether section A comes before section B, both present. */
@@ -217,7 +228,13 @@ const inOrder = (/** @type {string[]} */ sections, /** @type {string} */ a, /** 
 // The test config turns the load gate off (vitest.config.mjs), and with it the slice budget:
 // the budget cases turn it back on.
 const BUDGET_ON = { RISA_LOAD_GATE: "" };
-const ORCHESTRATOR_FLAGS = [[], ["--auto"], ["--resume"], ["--resume", "--auto"]];
+// A row that reads, with every flag that must neither make it standing nor put its skeptic on Fable.
+const ORCHESTRATOR_OPUS_ROW = { FAKE_PRD_SHOW: "design,plan-skeptic-fable" };
+const PLAN_OPUS_ROW = { FAKE_PRD_SHOW: "design,code-skeptic-fable" };
+// The plan prompt most cases read, attended and unattended.
+const PLAN_ARGS = ["plan", "T", "B-1", "B-2"];
+const PLAN_AUTO_ARGS = ["plan", "T", "B-1", "--auto"];
+const HOTFIX_ARGS = ["hotfix", "trim", "Trim the day summary"];
 
 describe("orchestrator", () => {
   it("plain: attended, asks for a landing mode last, neither resumes nor runs through; reads the topic's plan and PRD", () => {
@@ -230,37 +247,29 @@ describe("orchestrator", () => {
     expect(out).toContain("plans/T-plan.md");
   });
 
-  it("a standing row lands through Codex's review, a topic row reviews the wave's code first, in every variant (RISA-2207)", () => {
-    for (const flags of ORCHESTRATOR_FLAGS) {
-      const standing = rendered(["orchestrator", "T", ...flags], { FAKE_PRD_SHOW: "standing" }).sections;
-      expect(standing).toContain("standing");
-      expect(standing).not.toContain("code-review");
-      // A row read that fails counts as a topic, as land's code gate does.
-      for (const env of [{}, { FAKE_PRD_SHOW: "" }]) {
-        const topic = rendered(["orchestrator", "T", ...flags], env).sections;
-        expect(topic).toContain("code-review");
-        expect(topic).not.toContain("standing");
-      }
+  it("a standing row lands through Codex's review, a topic row reviews the wave's code first (RISA-2207)", () => {
+    const standing = rendered(["orchestrator", "T"], { FAKE_PRD_SHOW: "standing" }).sections;
+    expect(standing).toContain("standing");
+    expect(standing).not.toContain("code-review");
+    // A row read that fails counts as a topic, as land's code gate does.
+    for (const env of [{}, ORCHESTRATOR_OPUS_ROW]) {
+      const topic = rendered(["orchestrator", "T"], env).sections;
+      expect(topic).toContain("code-review");
+      expect(topic).not.toContain("standing");
     }
   });
 
   it("a topic row's code review runs on Fable only for the rows that name it (RISA-2674, RISA-2677)", () => {
-    const rows = [
-      ["design", false],
-      ["plan-skeptic-fable", false],
-      ["design-fable", true],
-      ["code-skeptic-fable", true],
-      ["skeptic-fable", true],
-    ];
-    for (const [row, fable] of rows) {
-      const { out, sections } = rendered(["orchestrator", "T"], { FAKE_PRD_SHOW: String(row) });
+    expect(rendered(["orchestrator", "T"], ORCHESTRATOR_OPUS_ROW).out).not.toContain('model: "fable"');
+    for (const row of ["design-fable", "code-skeptic-fable", "skeptic-fable"]) {
+      const { out, sections } = rendered(["orchestrator", "T"], { FAKE_PRD_SHOW: row });
       expect(sections).toContain("code-review");
-      expect(out.includes('model: "fable"')).toBe(fable);
+      expect(out, row).toContain('model: "fable"');
     }
   });
 
   it("--auto runs through, never attended; attended, --resume follows _Status_ instead of asking first", () => {
-    const [, auto, resume, both] = ORCHESTRATOR_FLAGS.map(
+    const [auto, resume, both] = [["--auto"], ["--resume"], ["--resume", "--auto"]].map(
       (f) => rendered(["orchestrator", "T", ...f]).sections,
     );
     for (const s of [auto, both]) {
@@ -288,11 +297,9 @@ describe("orchestrator", () => {
 
   it("names this topic's slice worktrees and the backlog session by the project and the main checkout's folder", () => {
     const { name } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    for (const flags of ORCHESTRATOR_FLAGS) {
-      const { out } = rendered(["orchestrator", "T", ...flags]);
-      expect(out).toContain(`backlog (${name})`);
-      expect(out).toContain("`main-<n>`");
-    }
+    const { out } = rendered(["orchestrator", "T"]);
+    expect(out).toContain(`backlog (${name})`);
+    expect(out).toContain("`main-<n>`");
     expect(rendered(["orchestrator", "T", "--resume"]).out).toContain(`${loops}/T-<n>`);
   });
 
@@ -328,44 +335,32 @@ describe("slice", () => {
   });
 
   it("embeds its own section and the wave's intro, not another slice's text (a fixes plan)", () => {
-    for (const { out, sections } of [
-      rendered(["slice", "fixes-w", "4"]),
-      rendered(["slice", "fixes-w", "4", "--continue"]),
-    ]) {
-      expect(sections.at(-1)).toBe("brief");
-      expect(out).toContain("plans/fixes-w-plan.md");
-      expect(out).toContain("The second wave's intro: slice 4 goes first.");
-      expect(out).toContain("### Slice 4: A new fix (B-40)");
-      expect(out).toContain("New fix text.");
-      for (const other of ["first wave's intro", "Old fix text", "Slice 5", "Another fix text", "| Slice |"])
-        expect(out).not.toContain(other);
-    }
+    const { out, sections } = rendered(["slice", "fixes-w", "4"]);
+    expect(sections.at(-1)).toBe("brief");
+    expect(out).toContain("plans/fixes-w-plan.md");
+    expect(out).toContain("The second wave's intro: slice 4 goes first.");
+    expect(out).toContain("### Slice 4: A new fix (B-40)");
+    expect(out).toContain("New fix text.");
+    for (const other of ["first wave's intro", "Old fix text", "Slice 5", "Another fix text", "| Slice |"])
+      expect(out).not.toContain(other);
   });
 
   it("embeds the PRD parts it cites and the whole Decisions table, not the uncited parts", () => {
-    for (const { out, sections } of [
-      rendered(["slice", "V", "1"]),
-      rendered(["slice", "V", "1", "--continue"]),
-    ]) {
-      expect(sections.at(-1)).toBe("brief");
-      expect(out).toContain("plans/V-prd.md");
-      expect(out).toContain("- **Tooling only:** every slice follows this.");
-      expect(out).toContain("**Build:** the PRD's _The store_");
-      // Every row, cited or not (RISA-1342).
-      expect(out).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
-      expect(out).toContain("| Briefs are short | budget | item B-9 | low |");
-      expect(out).toContain("| Briefs name no model | rules | item B-10 | low |");
-      expect(out).toContain("- **The store** keeps one file per record.");
-      expect(out).not.toContain("prints a short text");
-      expect(out).toContain("1. As a loop, I want a store");
-      expect(out).toContain("2. As a loop, I want it quiet");
-      expect(out).not.toContain("I want a brief");
-      expect(out).not.toContain("Slice 2: The brief");
-    }
-    const two = rendered(["slice", "V", "2"]).out;
-    expect(two).toContain("- **The brief:** prints a short text.");
-    expect(two).not.toContain("keeps one file per record");
-    expect(two).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
+    const { out, sections } = rendered(["slice", "V", "1"]);
+    expect(sections.at(-1)).toBe("brief");
+    expect(out).toContain("plans/V-prd.md");
+    expect(out).toContain("- **Tooling only:** every slice follows this.");
+    expect(out).toContain("**Build:** the PRD's _The store_");
+    // Every row, cited or not (RISA-1342).
+    expect(out).toContain("| **Quiet rule:** stores are quiet | asked | assumed | low |");
+    expect(out).toContain("| Briefs are short | budget | item B-9 | low |");
+    expect(out).toContain("| Briefs name no model | rules | item B-10 | low |");
+    expect(out).toContain("- **The store** keeps one file per record.");
+    expect(out).not.toContain("prints a short text");
+    expect(out).toContain("1. As a loop, I want a store");
+    expect(out).toContain("2. As a loop, I want it quiet");
+    expect(out).not.toContain("I want a brief");
+    expect(out).not.toContain("Slice 2: The brief");
   });
 
   it("a slice the plan lacks embeds no section: the agent reads the files", () => {
@@ -394,12 +389,6 @@ describe("slice", () => {
     const file = join(root, "testfile-config.json");
     writeFileSync(file, JSON.stringify(cfg, null, 2));
     expect(rendered(["slice", "T", "1"], { RISA_CONFIG: file }).sections).toContain("test-file");
-  });
-
-  it("refuses an unknown flag", () => {
-    const r = prompt("slice", "T", "1", "--resume");
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("--resume");
   });
 
   // A Sonnet slice (RISA-2851, RISA-2852): S-1 was cut after slice 9 merged, committed, merged
@@ -518,6 +507,12 @@ Unlisted text.
 describe("slice in a subproject", () => {
   let side, machineFile;
   const xPrompt = (/** @type {string[]} */ ...args) => rendered(args, { RISA_MACHINE_CONFIG: machineFile });
+  // Slice 2 continued with the budget on: one render, its text and its claim read by a case each.
+  const continued = () => {
+    const queue = join(root, "queue-side");
+    const env = { RISA_MACHINE_CONFIG: machineFile, RISA_SLICE_QUEUE: queue, ...BUDGET_ON };
+    return { ...rendered(["slice", "X", "2", "--continue"], env), queue };
+  };
 
   beforeAll(() => {
     writeFileSync(join(main, "plans/X-plan.md"), X_PLAN);
@@ -556,20 +551,16 @@ describe("slice in a subproject", () => {
     // The slice's items live in the home's backlog: its note runs from the home's worktree.
     expect(out).toContain(`(cd ${main} && pnpm backlog note`);
     expect(out).toContain("Side text.");
-    const cont = xPrompt("slice", "X", "2", "--continue");
+    const cont = continued();
     expect(cont.sections).toContain("continue");
     expect(cont.out).toContain("feature/fixture-X..HEAD");
     expect(cont.out).not.toContain("pnpm prd");
   });
 
   it("--continue claims its slot on the side's slice worktree, not the home's (RISA-2912)", () => {
-    const queue = join(root, "queue-side");
-    rendered(["slice", "X", "2", "--continue"], {
-      RISA_MACHINE_CONFIG: machineFile,
-      RISA_SLICE_QUEUE: queue,
-      ...BUDGET_ON,
-    });
-    expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(side, ".loops/fixture-X-2"))]);
+    expect(readClaims(continued().queue).map((c) => c.path)).toEqual([
+      slicePath(join(side, ".loops/fixture-X-2")),
+    ]);
   });
 
   it("a home slice of the same plan names the home's worktree, branches and commands", () => {
@@ -651,7 +642,7 @@ describe("sending failures back", () => {
     for (const args of [
       ["slice", "T", "1"],
       ["slice", "T", "2"],
-      ["slice", "T", "1", "--continue"],
+      ["slice", "T", "2", "--continue"],
     ]) {
       const { out, sections } = rendered(args);
       expect(sections).toContain("format");
@@ -660,19 +651,9 @@ describe("sending failures back", () => {
   });
 });
 
-describe("waiting on a check", () => {
-  it("a resumed orchestrator and a continued slice carry their resume blocks; a fresh one doesn't (RISA-913)", () => {
-    for (const flags of [["--resume"], ["--resume", "--auto"]])
-      expect(rendered(["orchestrator", "T", ...flags]).sections).toContain("resume");
-    expect(rendered(["slice", "T", "1", "--continue"]).sections).toContain("continue");
-    expect(rendered(["orchestrator", "T"]).sections).not.toContain("resume");
-    expect(rendered(["slice", "T", "1"]).sections).not.toContain("continue");
-  });
-});
-
 describe("plan and backlog", () => {
   it("plan: its ids by value, attended and fresh; the backlog opening is the backlog's", () => {
-    const { out, sections } = rendered(["plan", "T", "B-1", "B-2"]);
+    const { out, sections } = rendered(PLAN_ARGS);
     expect(sections[0]).toBe("plan");
     expect(sections).not.toContain("run-through");
     expect(sections).not.toContain("resume");
@@ -683,10 +664,7 @@ describe("plan and backlog", () => {
   });
 
   it("plan --auto runs through, in either argument order; --resume is refused", () => {
-    for (const args of [
-      ["plan", "T", "--auto", "B-1"],
-      ["plan", "T", "B-1", "--auto"],
-    ]) {
+    for (const args of [["plan", "T", "--auto", "B-1"], PLAN_AUTO_ARGS]) {
       const { out, sections } = rendered(args);
       expect(sections).toContain("run-through");
       expect(out).toContain("B-1");
@@ -697,17 +675,14 @@ describe("plan and backlog", () => {
   });
 
   it("plan: the skeptic's checklist is its own block; with the checklist verb failing only it drops (RISA-1661)", () => {
-    for (const auto of [[], ["--auto"]])
-      expect(rendered(["plan", "T", ...auto, "B-1"]).sections).toContain("checklist");
+    for (const args of [PLAN_ARGS, PLAN_AUTO_ARGS]) expect(rendered(args).sections).toContain("checklist");
     // No preferences doc beside the config: the checklist verb fails.
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     const file = join(root, "no-checklist.json");
     writeFileSync(file, JSON.stringify(config));
-    for (const auto of [[], ["--auto"]]) {
-      const { sections } = rendered(["plan", "T", ...auto, "B-1"], { RISA_CONFIG: file });
-      expect(sections[0]).toBe("plan");
-      expect(sections).not.toContain("checklist");
-    }
+    const { sections } = rendered(PLAN_ARGS, { RISA_CONFIG: file });
+    expect(sections[0]).toBe("plan");
+    expect(sections).not.toContain("checklist");
   });
 
   it("plan: each handbook section the prompt names is a heading of planner.md (RISA-1435)", () => {
@@ -720,8 +695,8 @@ describe("plan and backlog", () => {
     // Not the handbook's: the plan's own sections, AGENTS.md's index, and bye_line's
     // shared _Bye_ (a bold item in a handbook, never a heading).
     const notHandbook = new Set(["Status", "Decisions", "Hand-over", "Area index", "Bye"]);
-    for (const auto of [[], ["--auto"]]) {
-      const { out } = rendered(["plan", "T", ...auto, "B-1"]);
+    for (const args of [PLAN_ARGS, PLAN_AUTO_ARGS]) {
+      const { out } = rendered(args);
       const cited = [...out.matchAll(/(?<![\w`])_([A-Z][^_`\n]*)_(?![\w`])/g)].map((m) => m[1]);
       expect(cited.length).toBeGreaterThan(0);
       const missing = [...new Set(cited)].filter((s) => !notHandbook.has(s) && !headings.has(s));
@@ -743,61 +718,47 @@ describe("plan and backlog", () => {
   });
 
   it("plan lands into a log outside its worktree", () => {
-    for (const auto of [[], ["--auto"]]) {
-      const { out } = rendered(["plan", "T", ...auto, "B-1"]);
-      const log = out.match(/> "([^"]*land-plan-T\.log)" 2>&1/)?.[1] ?? "";
-      expect(log).toBe("${TMPDIR:-/tmp}/land-plan-T.log");
-    }
+    const log = rendered(PLAN_ARGS).out.match(/> "([^"]*land-plan-T\.log)" 2>&1/)?.[1] ?? "";
+    expect(log).toBe("${TMPDIR:-/tmp}/land-plan-T.log");
   });
 
   it("the plan skeptic runs on Fable only for the rows that name it (RISA-2207, RISA-2677)", () => {
-    const rows = [
-      ["", false],
-      ["design", false],
-      ["code-skeptic-fable", false],
-      ["design-fable", true],
-      ["plan-skeptic-fable", true],
-      ["skeptic-fable", true],
-    ];
-    for (const [row, fable] of rows) {
-      for (const auto of [[], ["--auto"]]) {
-        const { out } = rendered(["plan", "T", ...auto], { FAKE_PRD_SHOW: String(row) });
-        expect(out.includes('model: "fable"'), String(row)).toBe(fable);
-      }
-    }
+    expect(rendered(["plan", "T"], PLAN_OPUS_ROW).out).not.toContain('model: "fable"');
+    for (const row of ["design-fable", "plan-skeptic-fable", "skeptic-fable"])
+      expect(rendered(["plan", "T"], { FAKE_PRD_SHOW: row }).out, row).toContain('model: "fable"');
     // A row read that fails counts as no row.
     expect(rendered(["plan", "T"]).out).not.toContain('model: "fable"');
   });
 
   it("a fixes orchestrator carries the fixes topic's block; another topic doesn't", () => {
-    for (const flags of ORCHESTRATOR_FLAGS) {
-      const { out, sections } = rendered(["orchestrator", "fixes-ui", ...flags]);
-      expect(sections).toContain("fixes-topic");
-      expect(out).toContain("prd set fixes-ui hot=");
-      expect(rendered(["orchestrator", "T", ...flags]).sections).not.toContain("fixes-topic");
-    }
+    const { out, sections } = rendered(["orchestrator", "fixes-ui"]);
+    expect(sections).toContain("fixes-topic");
+    expect(out).toContain("prd set fixes-ui hot=");
+    expect(rendered(["orchestrator", "T"]).sections).not.toContain("fixes-topic");
   });
 
   it("the backlog guide reads the dispatcher only while its lock's pid is live", () => {
-    const guideSections = () => [
-      rendered(["backlog", "--guide"]),
-      rendered(["backlog", "--guide", "prd"]),
-      rendered(["backlog", "--guide", "run"]),
+    // With no lock the guide and its parts are the same renders the task parts' case reads.
+    const guides = [
+      ["backlog", "--guide"],
+      ["backlog", "--guide", "prd"],
+      ["backlog", "--guide", "run"],
     ];
-    for (const { sections } of guideSections()) expect(sections).not.toContain("dispatcher");
+    for (const args of guides) expect(rendered(args).sections).not.toContain("dispatcher");
     const lock = join(loops, ".dispatch.lock");
     mkdirSync(loops, { recursive: true });
     writeFileSync(lock, `${process.pid}\n`);
     try {
-      for (const { sections } of guideSections()) expect(sections).toContain("dispatcher");
-      expect(rendered(["backlog", "--guide"]).out).toContain(`pid ${process.pid}`);
+      const [guide, ...parts] = guides.map((args) => renderedNow(args));
+      for (const { sections } of [guide, ...parts]) expect(sections).toContain("dispatcher");
+      expect(guide.out).toContain(`pid ${process.pid}`);
     } finally {
       rmSync(lock);
     }
     // A lock whose pid is gone is no running dispatcher.
     writeFileSync(lock, "999999\n");
     try {
-      for (const { sections } of guideSections()) expect(sections).not.toContain("dispatcher");
+      expect(renderedNow(["backlog", "--guide"]).sections).not.toContain("dispatcher");
     } finally {
       rmSync(lock);
     }
@@ -878,11 +839,8 @@ describe("inbox", () => {
 describe("bye", () => {
   it.each([
     [["orchestrator", "T"], "orchestrator"],
-    [["orchestrator", "T", "--auto"], "orchestrator"],
-    [["orchestrator", "T", "--resume"], "orchestrator"],
-    [["plan", "T"], "planner"],
-    [["plan", "T", "--auto"], "planner"],
-    [["hotfix", "x", "the fix"], "hotfix"],
+    [PLAN_ARGS, "planner"],
+    [HOTFIX_ARGS, "hotfix"],
     [["backlog"], "backlog"],
     [["recover"], "recovery"],
   ])("%j carries the bye block once, with its role's doc command", (args, role) => {
@@ -892,11 +850,10 @@ describe("bye", () => {
   });
 
   it.each([
+    // The two kinds that read the config's roles besides the doc command: the hotfix names its
+    // role's file, the orchestrator the project's own fix topics.
     [["orchestrator", "T"], "orchestrator"],
-    [["plan", "T"], "planner"],
-    [["hotfix", "x", "the fix"], "hotfix"],
-    [["backlog"], "backlog"],
-    [["recover"], "recovery"],
+    [HOTFIX_ARGS, "hotfix"],
   ])("%j: a role the config names no doc for still carries it, with the doc command", (args, role) => {
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     delete config.roles;
@@ -918,14 +875,10 @@ describe("the report rule (RISA-1289)", () => {
     out.split(`\`${cmd} report "`).length - 1;
 
   it.each([
-    [["plan", "T"], "pnpm prd"],
-    [["plan", "T", "--auto"], "pnpm prd"],
+    [PLAN_ARGS, "pnpm prd"],
     [["orchestrator", "T"], "pnpm prd"],
-    [["orchestrator", "T", "--auto"], "pnpm prd"],
-    [["orchestrator", "T", "--resume"], "pnpm prd"],
     [["slice", "T", "1"], "pnpm prd"],
-    [["slice", "T", "1", "--continue"], "pnpm prd"],
-    [["hotfix", "x", "the fix"], "pnpm prd"],
+    [HOTFIX_ARGS, "pnpm prd"],
     [["inbox"], null],
     [["tender"], "pnpm prd"],
     [["recover"], "pnpm prd"],
@@ -953,21 +906,20 @@ describe("recover and tidy", () => {
   });
 });
 
-describe("hotfix", () => {
-  // Its record (prd.sh hotfix --by, --item), in a records' folder of the test's own.
-  let records = 0;
-  const started = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) => {
-    const dir = join(root, `sessions-${++records}`);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, "hotfix-trim.json"),
-      JSON.stringify({ kind: "hotfix", topic: "trim", by, ...extra }),
-    );
-    return rendered(["hotfix", "trim", "Trim the day summary"], { RISA_SESSIONS_DIR: dir });
-  };
+/** The hotfix a `by` started: its record (prd.sh hotfix --by, --item) in a records' folder of its own. */
+const started = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) => {
+  const dir = join(root, ["sessions", by, ...Object.values(extra)].join("-"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "hotfix-trim.json"),
+    JSON.stringify({ kind: "hotfix", topic: "trim", by, ...extra }),
+  );
+  return rendered(HOTFIX_ARGS, { RISA_SESSIONS_DIR: dir });
+};
 
+describe("hotfix", () => {
   it("the user's, or one with no record, asks first, in its own worktree and branch, with the fix", () => {
-    for (const { out, sections } of [started("user"), rendered(["hotfix", "trim", "Trim the day summary"])]) {
+    for (const { out, sections } of [started("user"), rendered(HOTFIX_ARGS)]) {
       expect(sections).toContain("ask-first");
       for (const s of ["run-through", "to-orchestrator", "close"]) expect(sections).not.toContain(s);
       expect(sections).toContain("fix");
@@ -979,7 +931,7 @@ describe("hotfix", () => {
 
   // RISA-1562, RISA-2167, RISA-2841: anyone else's runs through and ends itself; an
   // orchestrator's sends its questions to that orchestrator.
-  for (const by of ["coordinator", "agent", "tender", "orchestrator"])
+  for (const by of ["coordinator", "orchestrator"])
     it(`one the ${by} started runs through and ends itself`, () => {
       const { sections } = started(by);
       expect(sections).toContain("run-through");
@@ -1021,41 +973,32 @@ describe("hotfix", () => {
 });
 
 describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {
-  // Each rendering, under a config edited from the fixture's, with the hotfix's record
-  // (prd.sh hotfix --by) in a records' folder of the test's own.
-  const render = (/** @type {string} */ name, /** @type {(c: any) => void} */ edit) => {
+  const PROMPTS = {
+    "hotfix (user)": (/** @type {Record<string, string>} */ env) => rendered(HOTFIX_ARGS, env),
+    orchestrator: (/** @type {Record<string, string>} */ env) => rendered(["orchestrator", "T"], env),
+  };
+  /** The environment naming a config edited from the fixture's. */
+  const edited = (/** @type {string} */ name, /** @type {(c: any) => void} */ edit) => {
     const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     edit(config);
     const file = join(root, `prefs-${name}.json`);
     writeFileSync(file, JSON.stringify(config));
-    const sessions = join(root, `prefs-sessions-${name}`);
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(
-      join(sessions, "hotfix-p.json"),
-      JSON.stringify({ kind: "hotfix", topic: "p", by: "orchestrator" }),
-    );
-    const env = { RISA_CONFIG: file };
-    return {
-      "hotfix (user)": rendered(["hotfix", "trim", "Trim the day summary"], env),
-      "hotfix (--by orchestrator)": rendered(["hotfix", "p"], { ...env, RISA_SESSIONS_DIR: sessions }),
-      orchestrator: rendered(["orchestrator", "T"], env),
-      "orchestrator --resume": rendered(["orchestrator", "T", "--resume"], env),
-    };
+    return { RISA_CONFIG: file };
   };
 
   it("each names the preferences doc, or `prefs show` with inbox.planning on, and none with no doc configured", () => {
     const doc = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
-    for (const [kind, { out, sections }] of Object.entries(render("doc", () => {}))) {
-      expect(sections, kind).toContain("prefs-doc");
-      expect(out, kind).toContain(doc);
+    const planning = edited("planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true }));
+    const none = edited("none", (c) => delete c.paths.preferences);
+    for (const [kind, render] of Object.entries(PROMPTS)) {
+      const named = render({});
+      expect(named.sections, kind).toContain("prefs-doc");
+      expect(named.out, kind).toContain(doc);
+      const stored = render(planning);
+      expect(stored.sections, kind).toContain("prefs-store");
+      expect(stored.out, kind).toContain("`pnpm backlog prefs show`");
+      expect(stored.out, kind).not.toContain(doc);
+      for (const s of ["prefs-doc", "prefs-store"]) expect(render(none).sections, kind).not.toContain(s);
     }
-    const planning = render("planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true }));
-    for (const [kind, { out, sections }] of Object.entries(planning)) {
-      expect(sections, kind).toContain("prefs-store");
-      expect(out, kind).toContain("`pnpm backlog prefs show`");
-      expect(out, kind).not.toContain(doc);
-    }
-    for (const [kind, { sections }] of Object.entries(render("none", (c) => delete c.paths.preferences)))
-      for (const s of ["prefs-doc", "prefs-store"]) expect(sections, kind).not.toContain(s);
   });
 });

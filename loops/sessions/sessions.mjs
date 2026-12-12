@@ -46,6 +46,9 @@
 //                                             unset; a hotfix's `by`) (exit 1: none)
 //   node sessions.mjs list [--json]           every record, live or ended
 //   node sessions.mjs live <name>             its pid when live (exit 1 if not)
+//   node sessions.mjs mark-dead <name>        records `ended` (now) on a record with none
+//                                             whose session is known dead (liveState);
+//                                             any other stays as it is (RISA-3500)
 //   node sessions.mjs ancestor [<pid>]        the ancestor claude's pid (from the
 //                                             CLI's parent by default; exit 1: none)
 //   node sessions.mjs self [<name>]           the calling session: "<pid> record"
@@ -431,19 +434,19 @@ export const choiceOf = (/** @type {string | undefined} */ dir) =>
  * session's record may name a pid long gone. `live` with the pid of the `agents --json` row
  * of its bgId (else its sessionId), run under the record's configDir; `gone` for a record
  * that isn't headless or has no bgId, or no such row; `unknown` when the call fails or
- * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default one call
- * per config folder serves every record read within ROWS_TTL_MS (a status pass reads many).
+ * doesn't parse. ROWS runs the call (tests): the parsed output, or throws; by default
+ * agentsCached, whose one call per config folder serves a whole pass over the records.
  * SINCE (a Date.now() time) refuses a kept read made before it: liveState's second, fresh read
  * (RISA-3341).
  * @param {Record<string, any> | null | undefined} record
- * @param {{ rows?: (env: NodeJS.ProcessEnv, since?: number) => unknown, since?: number }} [deps]
+ * @param {{ rows?: (env: NodeJS.ProcessEnv, since?: number, pass?: number) => unknown, since?: number }} [deps]
  * @returns {{ state: "live", pid: number } | { state: "gone" } | { state: "unknown", cause: string }}
  */
 export function daemonPid(record, { rows = agentsCached, since } = {}) {
   if (!isHeadless(record) || !record?.bgId) return { state: "gone" };
   let list;
   try {
-    list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since);
+    list = rows(claudeEnv(process.env, choiceOf(record.configDir)), since, passOf.get(record));
   } catch (e) {
     return { state: "unknown", cause: `claude agents failed: ${/** @type {Error} */ (e)?.message ?? e}` };
   }
@@ -453,19 +456,40 @@ export function daemonPid(record, { rows = agentsCached, since } = {}) {
     : { state: "gone" };
 }
 
-/** How long one `agents --json` read serves daemonPid's later records of the same config folder. */
+/** How long one `agents --json` read serves later records of the same config folder, whatever pass they are of. */
 const ROWS_TTL_MS = 2000;
+/** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
+const PASS_TTL_MS = 60_000;
 /** @type {Map<string, { at: number, rows?: unknown, error?: unknown }>} */
 const rowsRead = new Map();
+/** When readRecords read each record it gave: the start of that record's pass. @type {WeakMap<object, number>} */
+const passOf = new WeakMap();
 
-/** agentsStrict, its result (rows or failure) kept ROWS_TTL_MS per config folder; a read made before SINCE is not used. */
-function agentsCached(/** @type {NodeJS.ProcessEnv} */ env, /** @type {number | undefined} */ since) {
+/**
+ * The SINCE that a read deciding RECORD has no row must meet (RISA-3341, RISA-3500): its pass's
+ * start, so one read made after the records were read serves every dead one of them; now for a
+ * record read alone.
+ * @param {object | null | undefined} record
+ */
+export const freshSince = (record) => (record && passOf.get(record)) ?? Date.now();
+
+/**
+ * agentsStrict with pidless every row whose pid was gone when the read returned, its result (rows
+ * or failure) kept per config folder: ROWS_TTL_MS, or PASS_TTL_MS for a record of the pass it was
+ * made in (PASS, its start). A read made before SINCE is not used.
+ */
+function agentsCached(
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {number | undefined} */ since,
+  /** @type {number | undefined} */ pass,
+) {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
   let hit = rowsRead.get(key);
-  if (!hit || Date.now() - hit.at > ROWS_TTL_MS || (since !== undefined && hit.at < since)) {
+  const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
+  if (!hit || Date.now() - hit.at > ttl || (since !== undefined && hit.at < since)) {
     hit = { at: Date.now() };
     try {
-      hit.rows = agentsStrict(env);
+      hit.rows = runningRows(agentsStrict(env));
     } catch (e) {
       hit.error = e;
     }
@@ -476,31 +500,15 @@ function agentsCached(/** @type {NodeJS.ProcessEnv} */ env, /** @type {number | 
 }
 
 /**
- * A ROWS for daemonPid that reads `agents --json` (READ) at most once per config folder for its
- * own life, its result (rows or failure) kept: one pass over many records, as one filed ask is,
- * makes one call however many headless records it probes and however long the call takes
- * (RISA-3429). SINCE is met by every read it keeps: each was made within the pass.
- * @param {(env: NodeJS.ProcessEnv) => unknown} [read]
- * @returns {(env: NodeJS.ProcessEnv) => unknown}
+ * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
+ * record of the pass ask again, while a pid that goes after the read still does. As given when ps fails.
+ * @param {unknown} rows
  */
-export function agentsOnce(read = agentsStrict) {
-  /** @type {Map<string, { rows?: unknown, error?: unknown }>} */
-  const kept = new Map();
-  return (env) => {
-    const key = env.CLAUDE_CONFIG_DIR ?? "";
-    let hit = kept.get(key);
-    if (!hit) {
-      hit = {};
-      try {
-        hit.rows = read(env);
-      } catch (e) {
-        hit.error = e;
-      }
-      kept.set(key, hit);
-    }
-    if (hit.error) throw hit.error;
-    return hit.rows;
-  };
+function runningRows(rows) {
+  if (!Array.isArray(rows)) return rows;
+  const procs = processesOf(rows.map((r) => r?.pid));
+  if (!procs) return rows;
+  return rows.map((r) => (r?.pid && !procs.has(r.pid) ? { ...r, pid: undefined } : r));
 }
 
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
@@ -535,7 +543,9 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
  * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
  * read: the daemon's rows are kept a moment (daemonPid), and a session it moved twice within
  * that time has a kept row naming a pid already gone, so a kept read without a running pid is
- * read once more past the keep (RISA-3341). A ps or daemon call that fails is `unknown` with
+ * read once more past the keep (RISA-3341): a row naming a gone pid asks for a read made from
+ * now on, no row for one made since RECORD's pass began (freshSince), so a pass over many dead
+ * records makes one call, not one each (RISA-3500). A ps or daemon call that fails is `unknown` with
  * its cause, never dead. An ended record is never probed. PROBE and DAEMON stand in for ps
  * and the daemon (tests); DAEMON's second argument, `{ since }`, asks for a read made since then.
  * @param {SessionRecord | null | undefined} record
@@ -555,14 +565,17 @@ export function liveState(
   if (!isHeadless(record)) return { state: "dead" };
   const ask = daemon ?? daemonPid;
   // A read this call makes itself is fresh, so the second one reads again only past a kept read.
-  const since = Date.now();
-  for (const d of [() => ask(record), () => ask(record, { since })]) {
-    const row = d();
+  const start = Date.now();
+  let row = ask(record);
+  for (let again = true; ; again = false) {
     if (row.state === "unknown") return row;
-    if (row.state === "gone") continue;
-    const q = probe(row.pid, now);
-    if (q.state === "unknown") return q;
-    if (q.state === "running") return { state: "live", pid: row.pid, startedMs: q.proc.startedMs };
+    if (row.state === "live") {
+      const q = probe(row.pid, now);
+      if (q.state === "unknown") return q;
+      if (q.state === "running") return { state: "live", pid: row.pid, startedMs: q.proc.startedMs };
+    }
+    if (!again) break;
+    row = ask(record, { since: row.state === "live" ? start : Math.min(start, freshSince(record)) });
   }
   return { state: "dead" };
 }
@@ -867,14 +880,17 @@ export function releasePending(
   }
 }
 
-/** Every record in DIR, by name. */
+/** Every record in DIR, by name: one pass, whose records share one daemon read (freshSince). */
 export function readRecords(/** @type {string} */ dir) {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+  const found = readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
     .sort()
     .map((f) => ({ name: f.slice(0, -5), record: readRecord(dir, f.slice(0, -5)) }))
     .filter((r) => r.record !== null);
+  const at = Date.now();
+  for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
+  return found;
 }
 
 /** The fields a set's key=value words give (pid, exit: numbers; auto, managed, rotating: booleans; key=: removed). */
@@ -1009,6 +1025,12 @@ if (isMain(import.meta.url)) {
         const r = args[0] ? liveRecord(args[0]) : null;
         if (!r) fail("");
         console.log(r.pid);
+        break;
+      }
+      case "mark-dead": {
+        const r = args[0] ? readRecord(dir, args[0]) : null;
+        if (r && r.pid && !r.ended && liveState(r).state === "dead")
+          writeRecord(dir, args[0], { ended: new Date().toISOString() }, { ifPid: r.pid });
         break;
       }
       case "ancestor": {

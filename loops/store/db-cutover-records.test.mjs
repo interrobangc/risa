@@ -1,7 +1,8 @@
 // `risa db cutover digests | machines | answers` (loops/store/db-cutover.ts, fleet-state-2-2 slice
 // 6): a temp bare repo standing in for the inbox store, with two projects' digests and
-// answers files and two machines' records, and a `pglite:` hub folder shared by the tests
-// (each test empties its tables). The first release is injected (`first`): no test reads
+// answers files and two machines' records, and one hub of the file's own (freshHub: each test
+// empties its tables). What every kind shares with claims (the pins read off the store's
+// digests, --dry-run) is db-cutover.test.mjs's; here is what each kind has of its own. The first release is injected (`first`): no test reads
 // the module's constant, which the ship stamps. All projects, machines and asks are
 // fictional.
 import { execFileSync } from "node:child_process";
@@ -11,9 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { cutover } from "./db-cutover.ts";
 import { CLAIMS_FILE, renderClaims } from "../fleet-claims.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-11-30T09:00:00.000Z";
@@ -54,19 +56,17 @@ const FILES = {
 };
 
 const root = realpathSync(tempDir("db-cutover-records-"));
-afterAll(() => removeTemp(root));
 let stores = 0;
 /** @type {string} */
 let HUB;
+let dropHub = async () => {};
 
 beforeAll(async () => {
-  HUB = `pglite:${join(root, "hub")}`;
-  const db = await connect(HUB);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: HUB, drop: dropHub } = await freshHub(join(root, "hub")));
+});
+afterAll(async () => {
+  await dropHub();
+  removeTemp(root);
 });
 
 /** The hub's db for one step. @template T @param {(db: any) => Promise<T>} fn */
@@ -87,16 +87,19 @@ const resetHub = () =>
 const recordRows = (/** @type {string} */ kind) => onHub((db) => OPS["records.list"](db, { kind }));
 const answerRows = () => onHub((db) => OPS["answers.list"](db, {}));
 /** Whether the hub holds nothing of the three kinds. */
-const hubEmpty = async () =>
-  (await recordRows("digest")).length === 0 &&
-  (await recordRows("machine")).length === 0 &&
-  Object.keys(await answerRows()).length === 0;
+const hubEmpty = () =>
+  onHub(
+    async (db) =>
+      (await OPS["records.list"](db, { kind: "digest" })).length === 0 &&
+      (await OPS["records.list"](db, { kind: "machine" })).length === 0 &&
+      Object.keys(await OPS["answers.list"](db, {})).length === 0,
+  );
 
 /**
- * A fresh bare store: claims in the marker, both projects on RELEASE, both machines'
- * records, both answers files, and MORE. The store, its head and its commit count.
+ * A fresh bare store, its files in one commit: claims in the marker, both projects on FIRST,
+ * both machines' records, both answers files, and MORE. The store, its head and its commit count.
  */
-function ready(/** @type {Record<string, string>} */ more = {}, release = FIRST) {
+function ready(/** @type {Record<string, string>} */ more = {}) {
   const n = ++stores;
   const remote = join(root, `store-${n}.git`);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -106,15 +109,15 @@ function ready(/** @type {Record<string, string>} */ more = {}, release = FIRST)
   const files = {
     "README.md": "fleet store\n",
     [MARKER_FILE]: markerText(["claims"]),
-    "bakery.status.json": json(digest(release)),
-    "pantry.status.json": json(digest(release)),
+    "bakery.status.json": json(digest(FIRST)),
+    "pantry.status.json": json(digest(FIRST)),
     "galley.machine.json": json(machine("galley")),
     "scullery.machine.json": json(machine("scullery")),
     "bakery.answers.json": json(BAKERY_ANSWERS),
     "pantry.answers.json": json(PANTRY_ANSWERS),
     ...more,
   };
-  for (const [file, text] of Object.entries(files)) store.write(file, () => text, "fixture", quiet);
+  store.writeFiles(Object.keys(files), () => files, "fixture", quiet);
   const git = (/** @type {string[]} */ args) =>
     execFileSync("git", args, { cwd: remote, encoding: "utf8" }).trim();
   return {
@@ -168,7 +171,9 @@ const EXPECTED = {
 };
 const COUNTS = { digests: "2 digests", machines: "2 machine records", answers: "3 answers" };
 
-describe.each(/** @type {const} */ (["digests", "machines", "answers"]))("cutover %s", (kind) => {
+const RECORD_KINDS = /** @type {const} */ (["digests", "machines", "answers"]);
+
+describe.each(RECORD_KINDS)("cutover %s", (kind) => {
   it("forward: imports the store's files and lists the kind in the marker in one store write, the files unchanged", async () => {
     await resetHub();
     const { store, commits } = ready();
@@ -185,61 +190,40 @@ describe.each(/** @type {const} */ (["digests", "machines", "answers"]))("cutove
     expect(commits()).toBe(at + 1);
     expect(textsOf(store, FILES[kind])).toEqual(before);
   });
+});
 
-  it("--dry-run prints the plan and changes nothing", async () => {
-    await resetHub();
-    const { store, head } = ready();
+describe("cutover digests, machines or answers refuses, changing nothing", () => {
+  it("--back, naming the kind one-way", async () => {
+    const { store, head } = ready({ [MARKER_FILE]: markerText(["claims", ...RECORD_KINDS]) });
     const before = head();
-    const r = await run({ store, kind, dryRun: true });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain(`would move ${COUNTS[kind]}`);
-    expect(r.out).toMatch(/dry run: nothing changed/);
+    for (const kind of RECORD_KINDS) {
+      const r = await run({ store, kind, back: true });
+      expect([kind, r.code]).toEqual([kind, 1]);
+      expect(r.err).toMatch(
+        new RegExp(`^db cutover ${kind} --back: refused, nothing changed: ${kind} is one-way`),
+      );
+    }
     expect(head()).toBe(before);
-    expect(await hubEmpty()).toBe(true);
   });
 
-  it("--back refuses, naming the kind one-way, and changes nothing", async () => {
-    await resetHub();
-    const { store, head } = ready({ [MARKER_FILE]: markerText(["claims", kind]) });
-    const before = head();
-    const r = await run({ store, kind, back: true });
-    expect(r.code).toBe(1);
-    expect(r.err).toMatch(
-      new RegExp(`^db cutover ${kind} --back: refused, nothing changed: ${kind} is one-way`),
-    );
-    expect(head()).toBe(before);
-    expect(parseMarker(store.read(MARKER_FILE)).kinds).toEqual(["claims", kind].sort());
-  });
-
-  it("refuses while a digest pins a release below the first, naming it", async () => {
-    await resetHub();
-    const { store, head } = ready({ "pantry.status.json": json(digest("0.8.1")) });
-    const before = head();
-    const r = await run({ store, kind });
-    expect(r.code).toBe(1);
-    expect(r.err).toContain(`every project must pin ${FIRST} or later`);
-    expect(r.err).toContain("pantry (pins 0.8.1)");
-    expect(r.err).not.toMatch(/bakery/);
-    expect(head()).toBe(before);
-    expect(await hubEmpty()).toBe(true);
-  });
-
-  it("refuses while the marker lacks claims", async () => {
+  it("while the marker lacks claims", async () => {
     await resetHub();
     const { store, head } = ready({ [MARKER_FILE]: markerText([]) });
     const before = head();
-    const r = await run({ store, kind });
-    expect(r.code).toBe(1);
-    expect(r.err).toMatch(new RegExp(`refused, nothing changed: ${kind} needs claims on the hub first`));
+    for (const kind of RECORD_KINDS) {
+      const r = await run({ store, kind });
+      expect([kind, r.code]).toEqual([kind, 1]);
+      expect(r.err).toMatch(new RegExp(`refused, nothing changed: ${kind} needs claims on the hub first`));
+    }
     expect(head()).toBe(before);
     expect(await hubEmpty()).toBe(true);
   });
 
-  it("refuses while the first release is not a version: the code is in no release yet", async () => {
+  it("while the first release is not a version: the code is in no release yet", async () => {
     await resetHub();
     const { store, head } = ready();
     const before = head();
-    const r = await run({ store, kind, first: "unreleased" });
+    const r = await run({ store, kind: "digests", first: "unreleased" });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/is not in a release yet \(its first release is "unreleased"\)/);
     expect(head()).toBe(before);

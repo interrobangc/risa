@@ -18,9 +18,11 @@
 //                                with no Postgres on the machine it says so and exits 0,
 //                                so `risa new` goes on and the real-Postgres tests skip
 //   test-db.mjs drop NAME        drop that database (nothing when it isn't running)
-//   test-db.mjs drop-db DB       the same by name (risa_test_… only), for risa tidy
+//   test-db.mjs drop-db DB       the same by name (risa_test_…, or a risa_hub_test_p<pid>_…
+//                                hub database, which it refuses while its pid is alive), for risa tidy
 //   test-db.mjs list             its worktree databases, one a line
-//   test-db.mjs orphans [NAME…]  orphan=<database> for each no NAME owns (main's kept)
+//   test-db.mjs orphans [NAME…]  orphan=<database> for each no NAME owns (main's kept), and for
+//                                each risa_hub_test_p<pid>_… database whose process is gone
 //
 // The tests find it themselves: the Vitest global setup (test-global-setup.mjs) calls
 // localTestPgUrl, which sets RISA_TEST_PG_URL to this worktree's database when the
@@ -28,6 +30,7 @@
 //
 // Env: RISA_TEST_DB_PORT (5438; Caretook's shared test Postgres has 5436),
 // RISA_TEST_DB_DIR (~/.risa/test-pg), RISA_PG_BIN (the folder with initdb and pg_ctl).
+import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -36,6 +39,7 @@ import { fileURLToPath } from "node:url";
 
 export const ROLE = "risa_test";
 export const PREFIX = "risa_test_";
+export const HUB_PREFIX = "risa_hub_test_";
 export const DEFAULT_PORT = 5438;
 export const PROJECT = "risa-test-pg";
 
@@ -62,6 +66,17 @@ export function serverUrl(/** @type {number} */ port, db = "postgres") {
 /** The .loops worktree ROOT is (its folder's name), else "main" (the main checkout). */
 export function worktreeName(/** @type {string} */ root) {
   return basename(dirname(root)) === ".loops" ? basename(root) : "main";
+}
+
+/** A hub test database's name for process PID: risa_hub_test_p<pid>_<12 hex>. */
+export function hubDbName(/** @type {number} */ pid) {
+  return `${HUB_PREFIX}p${pid}_${randomBytes(6).toString("hex")}`;
+}
+
+/** The process id in a hub test database's NAME; null for any other form. */
+export function hubDbPid(/** @type {string} */ name) {
+  const m = /^risa_hub_test_p(\d+)_[0-9a-f]+$/.exec(name);
+  return m ? Number(m[1]) : null;
 }
 
 const quote = (/** @type {string} */ id) => `"${id.replace(/"/g, '""')}"`;
@@ -121,6 +136,7 @@ export async function pgClient(url) {
  *   client: (url: string) => Promise<Client>,
  *   bin: () => string | null,
  *   run: (cmd: string, args: string[]) => { status: number, out: string },
+ *   alive: (pid: number) => boolean,
  *   root: string,
  *   print: (line: string) => void,
  *   warn: (line: string) => void,
@@ -158,10 +174,14 @@ async function running(/** @type {Deps} */ deps, /** @type {number} */ port) {
   }
 }
 
-/** Its worktree databases (risa_test_…), sorted. */
-async function databases(/** @type {Deps} */ deps, /** @type {number} */ port) {
+/** Its databases with PREFIX (the worktree ones, risa_test_…, by default), sorted. */
+async function databases(
+  /** @type {Deps} */ deps,
+  /** @type {number} */ port,
+  /** @type {string} */ prefix = PREFIX,
+) {
   const rows = await withClient(deps, port, (c) =>
-    c.query("select datname from pg_database where datname like $1 order by datname", [`${PREFIX}%`]),
+    c.query("select datname from pg_database where datname like $1 order by datname", [`${prefix}%`]),
   );
   return rows.map((r) => String(r.datname));
 }
@@ -309,7 +329,11 @@ export async function main(argv, deps) {
       case "drop-db": {
         if (!args[0]) return fail(`${verb} needs a ${verb === "drop" ? "worktree" : "database"}`);
         const name = verb === "drop" ? dbName(args[0]) : args[0];
-        if (!name.startsWith(PREFIX)) return fail(`${name} isn't a test database (${PREFIX}…): left alone`);
+        const hubPid = verb === "drop-db" ? hubDbPid(name) : null;
+        if (hubPid === null && !name.startsWith(PREFIX))
+          return fail(`${name} isn't a test database (${PREFIX}…): left alone`);
+        if (hubPid !== null && deps.alive(hubPid))
+          return fail(`${name} is in use: its process ${hubPid} is alive, left alone`);
         if (!(await running(deps, port))) return 0;
         await withClient(deps, port, (c) => c.query(`drop database if exists ${quote(name)} with (force)`));
         return 0;
@@ -323,6 +347,10 @@ export async function main(argv, deps) {
         if (!(await running(deps, port))) return 0;
         const owned = new Set([...args, "main"].map(dbName));
         for (const db of await databases(deps, port)) if (!owned.has(db)) deps.print(`orphan=${db}`);
+        for (const db of await databases(deps, port, HUB_PREFIX)) {
+          const pid = hubDbPid(db);
+          if (pid !== null && !deps.alive(pid)) deps.print(`orphan=${db}`);
+        }
         return 0;
       }
       default:
@@ -363,6 +391,14 @@ function realDeps() {
     run: (cmd, args) => {
       const r = spawnSync(cmd, args, { encoding: "utf8" });
       return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}` };
+    },
+    alive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (e) {
+        return /** @type {any} */ (e)?.code !== "ESRCH";
+      }
     },
     root: top.status === 0 ? top.stdout.trim() : process.cwd(),
     print: (line) => console.log(line),
