@@ -354,4 +354,17 @@ describe("the command", () => {
     expect(shown.stdout).toContain("head: def456");
     expect(shown.stdout).toContain("Hand-off: slice 2\n\nbuilt it");
   });
+
+  it("a slice whose record is marked rotating is left alone within the grace, restarted past it (RISA-3511)", () => {
+    rmSync(handoffFile(), { force: true });
+    const read = (min, extra = {}) => {
+      const ago = (m) => new Date(Date.now() - m * M).toISOString();
+      const record = { ...headlessRecord().record, ended: ago(min), rotating: true, rotatingAt: ago(min) };
+      writeFileSync(join(sessions, "slice-T-2.json"), JSON.stringify({ ...record, ...extra }));
+      return JSON.parse(watch("--json").stdout).workers[0];
+    };
+    expect(read(1)).toMatchObject({ state: "ok", action: "none" });
+    expect(read(1, { rotating: undefined })).toMatchObject({ state: "handoff-missing", action: "restart" });
+    expect(read(6)).toMatchObject({ state: "handoff-missing", action: "restart" });
+  });
 });

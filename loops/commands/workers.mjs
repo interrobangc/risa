@@ -16,7 +16,7 @@
 //
 // A headless slice (RISA-912): a slice worktree `<topic>-<n>` whose session record
 // `slice-<topic>-<n>` was written by session.sh --headless has `headless: { name,
-// live, ended }`. While that record is live the session's own heartbeat (agent
+// live, ended, rotating }` (rotating: its given record says so, the watch's). While that record is live the session's own heartbeat (agent
 // null) is the slice's agent, so it is never unknown; and since a session's Stop
 // is every turn's end, not the slice's, it is stopped only once the record has
 // `ended`.
@@ -288,7 +288,12 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], r
     const rec = isSlice ? records.find((r) => r.name === `slice-${w.name}`) : undefined;
     const headless =
       rec && isHeadless(rec.record)
-        ? { name: rec.name, live: Boolean(rec.live), ended: rec.record.ended ?? null }
+        ? {
+            name: rec.name,
+            live: Boolean(rec.live),
+            ended: rec.record.ended ?? null,
+            rotating: Boolean(rec.rotating),
+          }
         : null;
     return {
       name: w.name,

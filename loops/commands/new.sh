@@ -27,7 +27,9 @@
 # fail this: the orchestrator spawns the agent as before). --continue (before the
 # kind or after <n>) starts it with the --continue prompt, also on an existing
 # worktree; --restart on an existing worktree is sessions/slice-session.ts restart (stop
-# the session, start it again with --continue) and nothing else. Neither starts
+# the session, start it again with --continue) and nothing else. A start or restart that
+# finds another session holding the slice (one that came up since, or a rotation under
+# way) starts nothing, names it and exits 3 (RISA-3511). Neither starts
 # anything on a machine that doesn't list `slice`, nor in a side (RISA_CROSS_HOME).
 # --redo <why> (after <n>; a sessions/slice-redo.ts reason, RISA-2117) reruns a
 # Sonnet slice on Opus: sessions/slice-session.ts redo (the attempt tagged, nothing
@@ -113,6 +115,12 @@ slice_claim() {
 }
 # A headless start that failed (its session never launched): set, the claim goes back at exit.
 claim_failed=0
+# A headless start that exited CODE: 3, another session holds the slice (RISA-3511), ends this
+# command with 3; any other leaves the slice to the caller's agent.
+slice_start_failed() {
+  (($1 != 3)) || exit 3
+  claim_failed=1
+}
 
 # The slice budget (dispatch/slice-budget.ts; RISA-1279): a new slice waits while the
 # machine's live slices, across every repo its machine config names, reach the
@@ -249,14 +257,18 @@ case $kind in
       # A restart or a --continue start takes a slot as a new slice does (RISA-2779): one
       # already holding its slot keeps it at once; one holding none waits for one.
       if ((restart)); then
+        # The session live as this command begins, which is the one to stop: another that came
+        # up during the wait (a rotation's) is left alone (RISA-3511).
+        was=()
+        ! was_id=$(node "$slice_session" holder "$topic" "$n") || was=(--was "$was_id")
         slice_slot_wait
         restart_rc=0
-        node "$slice_session" restart "$topic" "$n" || restart_rc=$?
+        node "$slice_session" restart "$topic" "$n" ${was[@]+"${was[@]}"} || restart_rc=$?
         exit "$restart_rc"
       fi
       if [[ -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enabled; then
         slice_slot_wait
-        node "$slice_session" start "$topic" "$n" --continue || claim_failed=1
+        node "$slice_session" start "$topic" "$n" --continue || slice_start_failed $?
         exit 0
       fi
     fi
@@ -403,7 +415,7 @@ if [[ $kind == slice && -n $redo ]]; then
       slice_slot_wait
       waited=""
       for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
-      RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" --continue || claim_failed=1
+      RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" --continue || slice_start_failed $?
       exit 0
     fi
     test_facts=""
@@ -624,7 +636,7 @@ if [[ $kind == slice && -z ${RISA_CROSS_HOME:-} ]] && node "$slice_session" enab
   waited=""
   for w in ${slice_waits[@]+"${slice_waits[@]}"}; do waited+="${waited:+, }$w"; done
   progress "starting the headless session"
-  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || claim_failed=1
+  RISA_SLICE_WAITED=$waited node "$slice_session" start "$topic" "$n" ${start_opts[@]+"${start_opts[@]}"} || slice_start_failed $?
 fi
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   echo

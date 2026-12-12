@@ -288,10 +288,15 @@ describe("commands/new.sh slice and slice-session.ts", () => {
     expect(r.stdout).toContain("started headless: slice-t-2");
     expect(existsSync(handoff)).toBe(false);
     expect(bgCalls().at(-1).args.at(-3).startsWith("PROMPT slice t 2\n")).toBe(true);
-    // A start while it is live refuses.
-    const again = launcher(["start", "t", "2", "--continue"]);
-    expect(again.status).toBe(1);
-    expect(again.stdout).toContain("headless launch failed: slice-t-2 is already live");
+    // A start while it is live starts nothing, and commands/new.sh's says so too (RISA-3511).
+    const held = `nothing started: slice-t-2 is already live (session ${record("slice-t-2").bgId}`;
+    for (const again of [
+      launcher(["start", "t", "2", "--continue"]),
+      newSh(["slice", "t", "2", "--continue"]),
+    ]) {
+      expect(again.status, again.out).toBe(3);
+      expect(again.stdout).toContain(held);
+    }
   });
 
   it("on a machine not listing slice, starts nothing and prints as before", () => {
