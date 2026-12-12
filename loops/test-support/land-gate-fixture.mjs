@@ -8,22 +8,33 @@
 // (gateRepo), its own env for every script it runs, and its landings run async through
 // spawnGroup, so the file's cases overlap. Nothing here writes process.env or a
 // module-level repo: a concurrent case reads only its own.
-import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { GH_CI, landTemplate } from "./land-fixture.mjs";
-import { copyFixture, removeTemp, spawnGroup } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
 
 export const TEST = "web/x.test.ts";
 export const failing = { job: "unit", file: TEST, name: "fails" };
 export const failed = { tests: [failing], files: [TEST], jobs: ["unit"], unnamedJobs: [] };
 export const out = (r) => r.stdout + r.stderr;
 
-const gitIn = (repo, ...a) =>
-  execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+// Each git runs in a process group of its own, bounded (runGroup), so a hung git or a
+// killed worker leaves nothing behind; a failure throws, naming it (RISA-3625).
+const gitIn = (repo, ...a) => {
+  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8", limit: 60 });
+  if (r.status === 0) return String(r.stdout).trim();
+  const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
+  const said = String(r.stderr ?? "").trim();
+  throw Object.assign(new Error(`git ${a.join(" ")} failed (${why})${said ? `: ${said}` : ""}`), {
+    status: r.status,
+    signal: r.signal,
+    stdout: r.stdout,
+    stderr: r.stderr,
+  });
+};
 const commitIn = (repo, files, msg) => {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -182,7 +193,8 @@ function gateCase(root, onFinished) {
       });
     },
     merged: () =>
-      spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", "prd/throwaway-x", "dev"]).status === 0,
+      runGroup("git", ["-C", repo, "merge-base", "--is-ancestor", "prd/throwaway-x", "dev"], { limit: 60 })
+        .status === 0,
     filed: () =>
       existsSync(fileLog)
         ? readFileSync(fileLog, "utf8")
