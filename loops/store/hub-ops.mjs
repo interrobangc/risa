@@ -64,8 +64,8 @@
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
-// - records.delete({ kind, key, notAfter? }): deletes the one row of KIND (digest or machine
-//   only; any other kind refused) and KEY, given NOTAFTER only where its at is no later (one
+// - records.delete({ kind, key, notAfter? }): deletes the one row of KIND (digest, machine or
+//   dispatch-pause only; any other kind refused) and KEY, given NOTAFTER only where its at is no later (one
 //   statement, so a row rewritten since the caller's stale check stays); returns
 //   { deleted: <its at> | null }, and { deleted: null, newer: <its at> } for a row kept so.
 //   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
@@ -617,6 +617,7 @@ export const RECORD_KINDS = [
   "hub-next",
   "tender",
   "lander",
+  "dispatch-pause",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
@@ -658,8 +659,8 @@ async function listRecords(db, a) {
   }));
 }
 
-/** The kinds records.delete may delete a row of: a retired project's or machine's. */
-const DELETABLE_KINDS = ["digest", "machine"];
+/** The kinds records.delete may delete a row of: a retired project's or machine's, or a lifted dispatch pause. */
+const DELETABLE_KINDS = ["digest", "machine", "dispatch-pause"];
 
 async function deleteRecord(db, a) {
   const kind = await recordsKind(db, "records.delete", a);

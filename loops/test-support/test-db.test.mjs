@@ -4,11 +4,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbName, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
+import { dbName, hubDbName, hubDbPid, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** A fake server and machine: { deps, server, calls, out, err }. */
-function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) } = {}) {
+function rig({
+  installed = true,
+  up = false,
+  dbs = /** @type {string[]} */ ([]),
+  alivePids = /** @type {number[]} */ ([]),
+} = {}) {
   const dir = testTempDir("test-db-");
   const server = { up, dbs: new Set(dbs), urls: /** @type {string[]} */ ([]) };
   const calls = /** @type {string[]} */ ([]);
@@ -57,6 +62,7 @@ function rig({ installed = true, up = false, dbs = /** @type {string[]} */ ([]) 
     client,
     bin: () => (installed ? "/fake/pg/bin" : null),
     run,
+    alive: (/** @type {number} */ pid) => alivePids.includes(pid),
     root: join(dir, "checkout"),
     print: (/** @type {string} */ l) => out.push(l),
     warn: (/** @type {string} */ l) => err.push(l),
@@ -176,6 +182,27 @@ describe("test-db.mjs, the testDb hook", () => {
     await main(["list"], r.deps);
     expect(r.out).toEqual(["risa_test_main"]);
     expect(r.server.dbs.has("risa")).toBe(true);
+  });
+
+  it("hub test databases: a gone process's is an orphan and dropped; a live one's is neither; the old form is left", async () => {
+    const gone = "risa_hub_test_p111_0123456789ab";
+    const live = "risa_hub_test_p222_0123456789ab";
+    const old = "risa_hub_test_0123456789ab";
+    const r = rig({ up: true, dbs: [gone, live, old], alivePids: [222] });
+    await main(["orphans"], r.deps);
+    expect(r.out).toEqual([`orphan=${gone}`]);
+    expect(await main(["drop-db", gone], r.deps)).toBe(0);
+    expect(r.server.dbs.has(gone)).toBe(false);
+    expect(await main(["drop-db", live], r.deps)).toBe(1);
+    expect(r.err[0]).toMatch(new RegExp(`${live}.*222`));
+    expect(r.server.dbs.has(live)).toBe(true);
+    expect(await main(["drop-db", old], r.deps)).toBe(1);
+    expect(r.server.dbs.has(old)).toBe(true);
+    r.out.length = 0;
+    await main(["list"], r.deps);
+    expect(r.out).toEqual([]);
+    expect(hubDbPid(hubDbName(4242))).toBe(4242);
+    expect(hubDbPid(`${gone}x`)).toBeNull();
   });
 
   it("down stops a running server and does nothing to a stopped one", async () => {

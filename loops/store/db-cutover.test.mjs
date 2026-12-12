@@ -1,18 +1,19 @@
 // `risa db cutover` (loops/store/db-cutover.ts, and its verb in db-cli.ts): a temp bare repo
-// standing in for the inbox store, a `pglite:` hub folder shared by the tests (each test
-// resets its rows), and a hub that doesn't answer. All projects, machines and topics are
+// standing in for the inbox store, one hub of the file's own (freshHub: each test resets its
+// rows), and a hub that doesn't answer. All projects, machines and topics are
 // fictional.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.ts";
 import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.mjs";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
@@ -40,24 +41,22 @@ const TWO = { v: 1, claims: [claim("oven-timer", "galley"), claim("proofer", "pa
 const digest = (/** @type {string | null} */ release) => `${JSON.stringify({ v: 1, release })}\n`;
 
 const root = realpathSync(tempDir("db-cutover-"));
-afterAll(() => removeTemp(root));
 let stores = 0;
 /** @type {string} */
 let HUB;
+let dropHub = async () => {};
 
 beforeAll(async () => {
-  HUB = `pglite:${join(root, "hub")}`;
-  const db = await connect(HUB);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: HUB, drop: dropHub } = await freshHub(join(root, "hub")));
+});
+afterAll(async () => {
+  await dropHub();
+  removeTemp(root);
 });
 
 /** The hub's db for one step. @template T @param {(db: any) => Promise<T>} fn */
-async function onHub(fn, url = HUB) {
-  const db = await connect(url);
+async function onHub(fn) {
+  const db = await connect(HUB);
   try {
     return await fn(db);
   } finally {
@@ -68,7 +67,7 @@ const hubRows = () => onHub(async (db) => (await OPS["claims.list"](db)).claims)
 const resetHub = () => onHub((db) => OPS["claims.import"](db, { v: 1, claims: [] }));
 
 /**
- * A fresh bare store with FILES written; the store, its head and its clone root.
+ * A fresh bare store with FILES written in one commit; the store, its head and its clone root.
  * @param {Record<string, string>} files
  */
 function storeWith(files) {
@@ -77,8 +76,8 @@ function storeWith(files) {
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
   const clones = join(root, `clones-${n}`);
   const store = storeFor(remote, { env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: clones } });
-  store.write("README.md", () => "fleet store\n", "fixture", quiet);
-  for (const [file, text] of Object.entries(files)) store.write(file, () => text, "fixture", quiet);
+  const all = { "README.md": "fleet store\n", ...files };
+  store.writeFiles(Object.keys(all), () => all, "fixture", quiet);
   const head = () => execFileSync("git", ["rev-parse", "main"], { cwd: remote, encoding: "utf8" }).trim();
   return { store, head, clones };
 }
@@ -189,8 +188,11 @@ describe("cutover refuses, changing nothing", () => {
   });
 
   it("for a hub with pending migrations", async () => {
-    const fresh = `pglite:${join(testTempDir("db-cutover-fresh-"), "hub")}`;
-    const r = await refused({ hub: () => connect(fresh) });
+    const fresh = await freshHub(join(testTempDir("db-cutover-fresh-"), "hub"), undefined, {
+      migrate: false,
+    });
+    onTestFinished(fresh.drop);
+    const r = await refused({ hub: () => connect(fresh.url) });
     expect(r.err).toMatch(/pending migrations? \(001-schema-migrations\.sql/);
     expect(r.err).toMatch(/risa db migrate/);
   });
