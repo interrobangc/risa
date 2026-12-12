@@ -484,14 +484,14 @@ lease_worktree_to() {
 # pipeline, and no test before the open for the folder to go after.
 lease_field() {
   local line out="" found=""
-  { while IFS= read -r line || [[ -n $line ]]; do [[ $line != "$2="* ]] || out=${line#*=} found=1; done < "$1/name"; } 2>/dev/null
+  { while IFS= read -r line || [[ -n $line ]]; do [[ $line != "$2="* ]] || out=${line#*=} found=1; done < "$1/name"; } 2>/dev/null || true # a missing file under errexit (CI's bash) is no failure
   [[ -z $found ]] || echo "${out//\"/}"
   return 0
 }
 # lease_field_to OUT DIR KEY → lease_field's, nothing when it's missing.
 lease_field_to() {
   local _lline _lout=""
-  { while IFS= read -r _lline || [[ -n $_lline ]]; do [[ $_lline != "$3="* ]] || _lout=${_lline#*=}; done < "$2/name"; } 2>/dev/null
+  { while IFS= read -r _lline || [[ -n $_lline ]]; do [[ $_lline != "$3="* ]] || _lout=${_lline#*=}; done < "$2/name"; } 2>/dev/null || true # a missing file under errexit (CI's bash) is no failure
   printf -v "$1" '%s' "${_lout//\"/}"
 }
 
