@@ -109,6 +109,7 @@ const ageOf = (path: string) => {
   try {
     return Date.now() - statSync(path).mtimeMs;
   } catch {
+    // fallback: a missing lock or mutex has no age
     return null;
   }
 };
@@ -166,6 +167,7 @@ export function freeMoveLock(releases: string, token: string) {
   try {
     if (readFileSync(join(lock, "owner"), "utf8") !== token) return;
   } catch {
+    // fallback: the lock is gone, so there is nothing to free
     return;
   }
   rmSync(lock, { recursive: true, force: true });
@@ -176,7 +178,9 @@ export function readMoveState(releases: string): MoveState | null {
   try {
     const s = JSON.parse(readFileSync(stateOf(releases), "utf8"));
     return s && typeof s.version === "string" ? s : null;
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`machine-move: couldn't read the move state: ${(e as Error).message}`);
     return null;
   }
 }
@@ -193,7 +197,8 @@ const writeMoveState = (releases: string, state: MoveState) => {
 const followOff = (env: NodeJS.ProcessEnv) => {
   try {
     return loadMachineConfig({ env })?.followReleases === false;
-  } catch {
+  } catch (e) {
+    console.error(`machine-move: couldn't read the machine config: ${(e as Error).message}`);
     return false;
   }
 };
@@ -203,6 +208,7 @@ const real = (path: string) => {
   try {
     return realpathSync(path);
   } catch {
+    // fallback: a path that doesn't resolve is no link or folder
     return null;
   }
 };
