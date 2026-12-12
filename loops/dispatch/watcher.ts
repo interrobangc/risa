@@ -99,7 +99,7 @@ export const realWatcher: Watcher = {
   spawn: (main, env, { away = false } = {}) => {
     const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
     const args = [
-      join(HERE, "..", "asks", "message-pickup.mjs"),
+      join(HERE, "asks", "message-pickup.mjs"),
       "watch",
       "--main",
       main,
