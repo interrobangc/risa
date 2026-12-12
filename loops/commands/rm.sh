@@ -519,10 +519,13 @@ esac
 [[ -z $detached_plan ]] || rm -f "$loops/.sessions/plan-$detached_plan.json"
 # A slice's own session (RISA-2110): a headless slice idles after its hand-off, so
 # its live record is ended here (end-session.sh stops a headless one through
-# claude stop); a dead record is left as it is, and a failed end never fails rm.
-if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]] &&
-  RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" live "slice-$name" > /dev/null 2>&1; then
-  if said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
+# claude stop). A dead one's end is only recorded (RISA-3500: the daemon drops an idle
+# session's process before the rm), and a failed end never fails rm.
+if [[ $branch == "$slice_prefix"* && -f $loops/.sessions/slice-$name.json ]]; then
+  if ! RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" live "slice-$name" > /dev/null 2>&1; then
+    RISA_SESSIONS_DIR=$loops/.sessions node "$loops_lib_dir/sessions/sessions.mjs" mark-dead "slice-$name" ||
+      echo "rm: couldn't record slice-$name's end" >&2
+  elif said=$(RISA_SESSIONS_DIR=$loops/.sessions bash "$loops_lib_dir/sessions/end-session.sh" "slice-$name" 2>&1); then
     echo "rm: ended slice-$name's session"
   else
     echo "rm: couldn't end slice-$name's session ($(tail -n1 <<<"$said"))" >&2
