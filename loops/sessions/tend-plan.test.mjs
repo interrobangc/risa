@@ -1,7 +1,8 @@
 // sessions/tend.ts: tendPlan's steps over stub facts. `tend` through the front door is tend.test.mjs.
 import { describe, expect, it } from "vitest";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { NUDGE_MIN, formatPlan, markState, tendPlan, tenderLive } from "./tend.ts";
+import { HubDown } from "../store/hub-db.mjs";
+import { NUDGE_MIN, formatPlan, mailTeller, markState, tendPlan, tenderLive } from "./tend.ts";
 
 const NOW = Date.parse("2026-11-29T03:00:00Z");
 const MIN = 60_000;
@@ -249,5 +250,22 @@ describe("tendPlan", () => {
     expect(tenderLive({ sessions: [{ name: "tender", kind: "tender", live: false }] })).toBe(false);
     expect(tenderLive({ sessions: [{ name: "tender", kind: "backlog", live: true }] })).toBe(false);
     expect(tenderLive({})).toBe(false);
+  });
+});
+
+describe("mailTeller", () => {
+  it("says an outage once though its text alternates, another kind, and the next outage (RISA-3515)", () => {
+    /** @type {string[]} */
+    const said = [];
+    const mail = mailTeller((line) => said.push(line));
+    mail.failed(new HubDown("connection refused"));
+    mail.failed(new HubDown("the hub didn't answer a moment ago"));
+    mail.failed(new HubDown("connection refused"));
+    expect(said).toHaveLength(1);
+    mail.failed(Object.assign(new Error("no permission"), { code: "EACCES" }));
+    expect(said).toHaveLength(2);
+    mail.read();
+    mail.failed(Object.assign(new Error("no permission"), { code: "EACCES" }));
+    expect(said).toHaveLength(3);
   });
 });

@@ -54,7 +54,8 @@
 // its mailboxes are the hub's (store/hub-mailbox.ts mailbox.*), each still named by its
 // folder path (movedBox). listMessages, markDelivered, markShown and markDone go there with
 // the records, returns and refusals of the files; a hub that can't serve is HubDown, never an
-// empty list. createMessage is refused there. The note NOTE beside the marker says who has
+// empty list. createMessage is refused there: a message for a mailbox of this machine goes
+// through the hub (message.mjs deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
 // timer its hub call (mayHold), never an answer about a message.
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -283,6 +284,41 @@ function stampOnHub(at, listed, who, now, opts) {
   return onMailbox(at, "mailbox.shown", { entries, who, now: new Date(now).toISOString() }, opts);
 }
 
+/**
+ * The hub id of a message for a mailbox of PROJECT on MACHINE, from its caller's own ID, so the
+ * same message delivered again is the same row: it names an outbox file, so a character outside
+ * `[A-Za-z0-9._-]` is `-`. With no id, a new store id.
+ * @param {{ project: string, machine: string }} at @param {string | null} [id] @param {number} [now]
+ */
+export const localId = ({ project, machine }, id, now = Date.now()) =>
+  id ? `${project}-${machine}-${id}`.replace(/[^A-Za-z0-9._-]/g, "-") : newStoreId(machine, now);
+
+/**
+ * The hub record, unsigned, of MESSAGE (createMessage's) for DIR, a mailbox of a moved checkout:
+ * `to` its project, `session` its box (none for the project's), and `keep`, so this machine's
+ * pickup files it whether or not the session is live. A console message's id is made from the
+ * console's, any other's from its `storeId` (localId), which is kept too (a wait is known by it).
+ * @param {string} dir @param {Parameters<typeof createMessage>[1]} message
+ */
+export function localRecord(dir, { from, text, sentAt, storeId, via, console: signed, inReplyTo, now }) {
+  const at = movedBox(dir);
+  if (!at) throw new MessageError(`${dir} is not on the hub: its messages are files (createMessage)`);
+  const time = now ?? Date.now();
+  return {
+    id: localId(at, storeId || signed?.id, time),
+    from: { project: from.project, machine: from.machine, session: from.session ?? null },
+    to: at.project,
+    text,
+    sentAt: sentAt ?? new Date(time).toISOString(),
+    keep: true,
+    ...(at.box ? { session: at.box } : {}),
+    ...(storeId ? { storeId } : {}),
+    ...(via ? { via } : {}),
+    ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
+  };
+}
+
 // ---- the note: who has mail, in a moved checkout ----
 
 /** The note's file, beside the marker: `{ v: 1, at, boxes: { [box]: { open, last, unshown } } }`. */
@@ -290,24 +326,40 @@ export const NOTE = ".waiting.json";
 /** How old a note may be and still be believed: past it, no pickup runs. */
 export const NOTE_STALE_MS = 90_000;
 
+/** The notes readNote has said it can't use, each until it reads well again. @type {Set<string>} */
+const badNotes = new Set();
+
 /**
  * The note of the moved checkout whose mailbox folder DIR is, or null: not moved, none
- * written yet, or not a note. `at` is its time (ISO); per box, the open messages' count, the
- * last number given and the numbers never shown (mailbox.summary).
+ * written yet, or not a note, which is said on stderr once (RISA-3516). `at` is its time
+ * (ISO); per box, the open messages' count, the last number given and the numbers never shown
+ * (mailbox.summary).
  * @param {string} dir
  * @returns {{ v: 1, at: string, boxes: Record<string, { open: number, last: number, unshown: number[] }> } | null}
  */
 export function readNote(dir) {
   const at = movedBox(dir);
   if (!at) return null;
+  const file = join(at.root, NOTE);
+  let why = "it is not a v1 note";
   try {
-    const note = JSON.parse(readFileSync(join(at.root, NOTE), "utf8"));
-    return note?.v === 1 && note.boxes && typeof note.boxes === "object" ? note : null;
+    const note = JSON.parse(readFileSync(file, "utf8"));
+    if (note?.v === 1 && note.boxes && typeof note.boxes === "object") {
+      badNotes.delete(file);
+      return note;
+    }
   } catch (e) {
     // fallback: no note is no hint, and its reader asks the hub
-    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
-    throw e;
+    if (e.code === "ENOENT") return null;
+    if (!(e instanceof SyntaxError)) throw e;
+    why = e.message;
   }
+  if (!badNotes.has(file))
+    process.stderr.write(
+      `messages: ${file} can't be used (${why}): no hint of new mail until a pickup rewrites it\n`,
+    );
+  badNotes.add(file);
+  return null;
 }
 
 /**
