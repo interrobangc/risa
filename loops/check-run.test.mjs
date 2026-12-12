@@ -293,42 +293,29 @@ describe("check-run.sh budget and silence limit", () => {
     }
   });
 
-  it("names the files done and the budget's basis when it stops past its budget (RISA-1462)", () => {
-    const pidFile = join(root, "grandchild-files");
-    const clock = fakeClock("clock-files");
+  it("stops past its budget, exits non-zero, leaves no child, prints the last lines, the files done and the budget's basis, and logs why (RISA-1462)", () => {
+    const pidFile = join(root, "grandchild");
+    const clock = fakeClock("clock-hangs");
+    const log = ownLog("hangs");
     const cmd = `echo "Vitest: 206 of 310 test files done after 9m40s."; ${hang(pidFile, clock)}`;
-    const r = run("quick", "hangs with files", cmd, {
+    const r = run("quick", "hangs", cmd, {
       clock,
       hold: true,
-      RISA_CHECK_LOG: ownLog("files-hang"),
+      RISA_CHECK_LOG: log,
       RISA_CHECK_LIMIT: "1",
       RISA_CHECK_FILES: "310",
       RISA_CHECK_KILL_GRACE: "0",
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
+    expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
     expect(r.stderr).toMatch(
       /passed its budget of 1s in the unit step and was stopped \(budget 1 s from hard limit; 310 files to run; the hard limit/,
     );
     expect(r.stderr).toContain("206 of 310 test files done when it was stopped.");
-  });
-
-  it("stops past its budget, exits non-zero, leaves no child, prints the last lines and logs why", () => {
-    const pidFile = join(root, "grandchild");
-    const clock = fakeClock("clock-hangs");
-    const r = run("quick", "hangs", hang(pidFile, clock), {
-      clock,
-      hold: true,
-      RISA_CHECK_LIMIT: "1",
-      RISA_CHECK_KILL_GRACE: "0",
-    });
-    onTestFinished(r.stopGroup);
-    expect(r.status).toBe(124);
-    expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
-    expect(r.stderr).toMatch(/passed its budget of 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
-    expect(lastRun()).toMatchObject({
+    expect(lastRun(log)).toMatchObject({
       reason: "hangs",
       exit: 124,
       failedStep: "unit",
@@ -405,11 +392,11 @@ describe("check-run.sh budget and silence limit", () => {
     }
   });
 
-  it("stops at its silence limit well inside its budget", () => {
+  it("stops at its silence limit well inside its budget, printing a quiet slice check's last 30 lines and no digest", () => {
     const pidFile = join(root, "grandchild-quiet");
     const log = ownLog("quiet");
     const clock = fakeClock("clock-quiet");
-    const r = run("slice", "goes quiet", hang(pidFile, clock), {
+    const r = run("slice", "goes quiet", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
       clock,
       hold: true,
       RISA_CHECK_LOG: log,
@@ -428,21 +415,6 @@ describe("check-run.sh budget and silence limit", () => {
       breach: "silence",
     });
     expect(lastRun(log).seconds).toBeLessThan(10);
-  });
-
-  it("still prints a quiet slice check's last 30 lines when its silence limit stops it, and no digest", () => {
-    const pidFile = join(root, "grandchild-quiet-tail");
-    const clock = fakeClock("clock-quiet-tail");
-    const r = run("slice", "quiet tail", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
-      clock,
-      hold: true,
-      RISA_CHECK_LOG: ownLog("quiet-tail"),
-      RISA_CHECK_SILENCE: "1",
-      RISA_CHECK_KILL_GRACE: "0",
-    });
-    onTestFinished(r.stopGroup);
-    expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
     expect(r.stderr).toContain("  | tail line 40\n");
     expect(r.stderr).toContain("  | tail line 12\n");
     expect(r.stderr).not.toContain("  | tail line 11\n");
