@@ -6,12 +6,13 @@ builds is a fragment here (prompt-text.ts documents the marks). Code fills in wh
 the blank lines between them. What stands between two parts is never printed. Every part may use
 `prd`, the tool's command, and `max_hints`, the most path hints a brief keeps.
 
-## Every brief but the code review's
+## The parts every brief shares
 
-The opening line (briefParts' `intro`).
+The opening line; `code` on for a code review (codeBriefParts), whose skeptic judges builders' code,
+not a session's claim.
 
 {{fragment intro}}
-You are a skeptic: a fresh second opinion, with no stake in the work. Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names. Change nothing: no edits, commits, landings or asks.
+You are a skeptic: a fresh second opinion, with no stake in the work. {{#code}}Assume the builders' reasoning is wrong until the code shows otherwise.{{/code}}{{^code}}Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names.{{/code}} Change nothing: no edits, commits, landings or asks.
 {{/fragment}}
 
 The job's heading; `job` is the kind's job below.
@@ -22,12 +23,17 @@ The job's heading; `job` is the kind's job below.
 {{job}}
 {{/fragment}}
 
-The rules from the planner's doc (`what_to_ask`).
+The rules from the planner's doc (`what_to_ask`); a code review's (`code` on) under its own heading.
 
 {{fragment what-to-ask}}
+{{#code}}
+## What is worth asking
+{{/code}}
+{{^code}}
 ## The rules you judge by
 
 ### What is worth asking
+{{/code}}
 
 {{what_to_ask}}
 {{/fragment}}
@@ -59,22 +65,35 @@ when more than one).
 ({{dropped}} more path hint{{#many}}s{{/many}} dropped: {{max_hints}} at most)
 {{/fragment}}
 
-A plan pass 2: pass 1's redesign and the planner's answer (`earlier`).
+A plan pass 2: pass 1's redesign and the planner's answer (`earlier`). A code review's round 2
+or 3 (`code` on): the last round's blockers (`earlier`), that round's number `last_round`.
 
 {{fragment last-round}}
 ## The last round
 
+{{#code}}
+The round-{{last_round}} blockers. Raise only what the fix missed or broke:
+{{/code}}
+{{^code}}
 The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
+{{/code}}
 
 {{earlier}}
 {{/fragment}}
 
-The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass.
+The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass. A code
+review's (`code` on) asks for its findings, one a line in the form `finding_line`, and names the
+record with its `tip` and `round`; `slice-named` on when the brief lists slices, each blocker
+naming one.
 
 {{fragment answer}}
 ## Your answer
 
-The first line is the verdict and nothing else: `{{answer}}`. The second line is one line of why.{{#every-fault}} {{> every-fault}}{{/every-fault}} The session records it with `{{prd}} skeptic record`.
+The first line is the verdict and nothing else: `{{answer}}`. The second line is one line of why.{{#code}} {{> code-findings}}{{/code}}{{^code}}{{#every-fault}} {{> every-fault}}{{/every-fault}} The session records it with `{{prd}} skeptic record`.{{/code}}
+{{/fragment}}
+
+{{fragment code-findings}}
+Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <your answer's file>`, every finding counted.
 {{/fragment}}
 
 ## The jobs
@@ -295,4 +314,36 @@ couldn't be read, else no merge named one (`topic`).
 {{^unread}}
 (No `slice/{{topic}}/<n>` merge between the trunk and the tip names a slice of the plan, so every slice is here.)
 {{/unread}}
+{{/fragment}}
+
+## The code review's own parts
+
+The plan's slices, each whole (`slice`: its `heading`, `model` and `body`, `rerun` on for a slice
+rerun on a stronger model), joined in `slices`; `listed` on when the plan has any. `all_note` is
+the all-slices line with its blank line, or nothing.
+
+{{fragment slices}}
+## The plan's slices
+
+{{all_note}}{{#listed}}{{slices}}{{/listed}}{{^listed}}(`{{topic}}`'s plan has no slice headings){{/listed}}
+{{/fragment}}
+
+{{fragment slice}}
+{{heading}}
+
+**Model: {{model}}{{#rerun}} (rerun){{/rerun}}**
+{{body}}
+{{/fragment}}
+
+The diff's `--stat` (`diff_stat`, `stat` on when there is one); `from` on past a go, from that
+go's tip to `tip`.
+
+{{fragment diff}}
+## The diff
+
+{{#from}}
+From `{{from}}` (the last go) to `{{tip}}`:
+
+{{/from}}
+{{#stat}}{{diff_stat}}{{/stat}}{{^stat}}(no diff stat){{/stat}}
 {{/fragment}}

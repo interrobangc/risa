@@ -1304,68 +1304,64 @@ function codeBriefParts({ evidence, rules, plan, earlier, code, principles }) {
   const { shown, allNote } = codeSlices(plan.text, plan.topic, code.mergeSubjects, code.rerun);
   // Each slice headed with its model, so a blocker can be traced to it (RISA-2117).
   const slices = shown
-    .map((sl) => `${sl.heading}\n\n**Model: ${sl.model}${sl.rerun ? " (rerun)" : ""}**\n${sl.body}`.trim())
+    .map((sl) =>
+      brief(
+        "slice",
+        { heading: sl.heading, model: sl.model, body: sl.body },
+        sl.rerun ? ["rerun"] : [],
+      ).trim(),
+    )
     .join("\n\n");
-  const sliceNote = shown.length
-    ? ` Every blocker names its slice (\`slice <n>:\` after its place, one of the slices above); \`${toolCmd.prd} skeptic record\` refuses a blocker with none.`
-    : "";
   const hinted = capHints(evidence);
+  const stat = code.diffStat?.trim() ?? "";
   return [
+    { part: "intro", text: `${brief("intro", {}, ["code"])}\n\n` },
     {
-      part: "intro",
-      text: `You are a skeptic: a fresh second opinion, with no stake in the work. Assume the builders' reasoning is wrong until the code shows otherwise. Change nothing: no edits, commits, landings or asks.
-
-`,
+      part: "job",
+      kind: "code",
+      round: code.round,
+      text: `${brief("job", { job: JOB.code(rules, { code }) })}\n`,
     },
-    { part: "job", kind: "code", round: code.round, text: `## Your job\n\n${JOB.code(rules, { code })}\n` },
     cardBlock(plan.topic, plan.prd, "code"),
     codeSliceRules(rules, code.hot),
     {
       part: "slices",
       slices: shown.map((sl) => sl.n),
       all: !allNote ? null : code.mergeSubjects === null ? "unread" : "unnamed",
-      text: `
-## The plan's slices
-
-${allNote}${slices || `(\`${plan.topic}\`'s plan has no slice headings)`}
-
-`,
+      text: `\n${brief("slices", { all_note: allNote, slices, topic: plan.topic }, slices ? ["listed"] : [])}\n\n`,
     },
     {
       part: "diff",
       from: code.from ?? null,
-      text: `## The diff\n\n${code.from ? `From \`${code.from}\` (the last go) to \`${code.tip}\`:\n\n` : ""}${code.diffStat?.trim() || "(no diff stat)"}\n\n`,
+      text: `${brief("diff", { from: code.from ?? "", tip: code.tip, diff_stat: stat }, [
+        ...(code.from ? ["from"] : []),
+        ...(stat ? ["stat"] : []),
+      ])}\n\n`,
     },
-    { part: "what-to-ask", text: `## What is worth asking\n\n${rules.whatToAsk}\n` },
+    { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk }, ["code"])}\n` },
     commandmentsBlock(principles),
     {
       part: "evidence",
       hints: hinted.hints,
       dropped: hinted.dropped,
-      text: `\n## The evidence\n\n${hinted.text}\n`,
+      text: `\n${brief("evidence", { evidence: hinted.text })}\n`,
     },
     ...(earlier?.trim()
       ? [
           {
             part: "last-round",
-            text: `
-## The last round
-
-The round-${code.round - 1} blockers. Raise only what the fix missed or broke:
-
-${earlier.trim()}
-`,
+            text: `\n${brief("last-round", { earlier: earlier.trim(), last_round: code.round - 1 }, ["code"])}\n`,
           },
         ]
       : []),
     {
       part: "answer",
       everyFault: false,
-      text: `
-## Your answer
-
-The first line is the verdict and nothing else: \`${ANSWER.code}\`. The second line is one line of why. Then one line per finding, every one you found: \`${FINDING_LINE}\`. The place is \`:line\` or range only (\`file:3\`, \`file:3-7\`), never a list or a column.${sliceNote} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with \`${toolCmd.prd} skeptic record --kind code --tip ${code.tip} --round ${code.round} --findings <your answer's file>\`, every finding counted.
-`,
+      text: `\n${brief(
+        "answer",
+        { answer: ANSWER.code, finding_line: FINDING_LINE, tip: code.tip, round: code.round },
+        ["code", ...(shown.length ? ["slice-named"] : [])],
+      )}\n`,
     },
   ];
 }
