@@ -120,10 +120,20 @@ function idsIn(text: string, ids: Ids) {
 }
 
 /**
+ * A User stories line's lead, up to its first parenthetical: the words and a colon,
+ * or, with no colon, the words and the story numbers right before the parenthetical,
+ * so prose that starts with the words names none (RISA-2835).
+ */
+const STORIES_COLON = /^\s*(?:[-*]\s+)?(?:\*\*)?user stor(?:y|ies)\s*(?:\*\*)?\s*:[^()]*\(([^()]*)\)/i;
+const STORIES_NUMBERS =
+  /^\s*(?:[-*]\s+)?(?:\*\*)?user stor(?:y|ies)(?:\*\*)?\s+(?:US\s+)?\d+(?:(?:\s*(?:,|&|-|–)\s*|\s+)(?:(?:and|to)\s+)?(?:US\s+)?\d+)*\s*:?(?:\*\*)?\s*\(([^()]*)\)/i;
+
+/**
  * The backlog ids a slice's section builds, from the first place naming one
  * (RISA-2090): its heading's closing parenthetical ("### Slice 265: X (B-1872)"),
  * its Build label ("**Build (RISA-12):**"), or its User stories line's
- * parenthetical ("User stories: 5 (RISA-2754)"). Never an id the rest of a Build
+ * first parenthetical ("User stories: 5 (RISA-2754)", "User story 5 (RISA-2754)";
+ * RISA-2835). Never an id the rest of a Build
  * line or the body mentions (a test's describe name, a cited item: RISA-2644).
  * @param ids the backlog's
  *   ids (default: this repo's config, read only when there is a line to read)
@@ -136,16 +146,15 @@ export function sliceItems(sectionText: string, ids?: Ids) {
     const found = idsIn(end[1], (ids ??= backlogIds()));
     if (found.length) return found;
   }
-  const lead = /^\s*(?:[-*]\s+)?(?:\*\*)?(build\b|user stories\s*(?:\*\*)?:)/i;
+  const build = /^\s*(?:[-*]\s+)?(?:\*\*)?build\b/i;
   for (const line of lines) {
-    const m = lead.exec(line);
-    if (!m) continue;
     // A Build label's own words ("Build (RISA-12; covers RISA-13):"), or a User
     // stories line's first parenthetical: never the text after the label.
-    const label = /^build$/i.test(m[1])
+    const label = build.test(line)
       ? (/\*\*Build\b(.*?)\*\*/i.exec(line) ?? /^\s*(?:[-*]\s+)?Build\s*(\([^()]*\))\s*:/i.exec(line))?.[1]
-      : /\(([^()]*)\)/.exec(line)?.[1];
-    const found = idsIn(label ?? "", (ids ??= backlogIds()));
+      : (STORIES_COLON.exec(line) ?? STORIES_NUMBERS.exec(line))?.[1];
+    if (!label) continue;
+    const found = idsIn(label, (ids ??= backlogIds()));
     if (found.length) return found;
   }
   return [];
@@ -263,8 +272,10 @@ export function notedItems(json: string, n: number | string) {
  * ("Commit ids per slice: 1 RISA-899 (+RISA-12), 2 RISA-900", entries split by
  * commas), or, under a label that ends there (a heading or a line), as a list
  * ("- Slice 2: RISA-900", "- 2 → RISA-900") or a table ("| 2 | RISA-900 |")
- * (RISA-2394). A range entry ("1–3 RISA-900") gives every slice in it the ids, and a
- * parenthetical on the label ("Commit ids per slice (RISA-7):") is skipped (RISA-2401). Its rows run to the next heading or the blank line after them.
+ * (RISA-2394). A range entry ("1–3 RISA-900", "1 to 3 RISA-900") gives every slice in
+ * it the ids, a pair ("4 and 5 RISA-900") both, and an inline entry ends with its
+ * sentence (RISA-2835). A parenthetical on the label ("Commit ids per slice
+ * (RISA-7):") is skipped (RISA-2401). Its rows run to the next heading or the blank line after them.
  * A label carrying anything else reads no block: none beats a wrong id.
  */
 export function statusItems(planText: string, n: number | string, ids?: Ids) {
@@ -280,11 +291,14 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
   const idsOf = (text: string) => idsIn(text, known);
   // The entry's slice, or its range ("1–3 RISA-n"): every slice in it takes its ids.
   const sliceOf = (text: string) => {
-    const m = /^\s*(?:\*\*)?(?:slices?\s+)?(\d+)(?:\s*[–-]\s*(\d+))?\b/i.exec(text);
+    const m = /^\s*(?:\*\*)?(?:slices?\s+)?(\d+)(?:(?:\s*[–-]\s*|\s+(to|and)\s+)(\d+))?\b/i.exec(text);
     if (!m) return null;
     const lo = Number(m[1]);
-    const hi = m[2] === undefined ? lo : Number(m[2]);
-    return { length: m[0].length, has: (k: number | string) => Number(k) >= lo && Number(k) <= hi };
+    const hi = m[3] === undefined ? lo : Number(m[3]);
+    const pair = m[2]?.toLowerCase() === "and";
+    const has = (k: number | string) =>
+      pair ? [lo, hi].includes(Number(k)) : Number(k) >= lo && Number(k) <= hi;
+    return { length: m[0].length, has };
   };
   // The label line's own level, when it is a heading: its rows end at the next heading.
   const labelHeading = hs.find((o) => o.at === at);
@@ -292,8 +306,9 @@ export function statusItems(planText: string, n: number | string, ids?: Ids) {
   // A parenthetical on the label itself ("Commit ids per slice (RISA-n):") is no entry.
   const after = lines[at].slice(label!.index + label![0].length).replace(/^\s*\([^)]*\)/, "");
   if (!labelHeading && idsOf(after).length) {
-    // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses.
-    for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/[,;](?![^(]*\))/)) {
+    // Inline: "<n> RISA-a (+RISA-b)" entries split by commas outside parentheses, or
+    // by the full stop after an id: the next sentence's ids are no slice's.
+    for (const entry of after.replace(/^[\s*:—–-]+/, "").split(/(?:[,;]|(?<=-\d+\)?)\.(?=\s))(?![^(]*\))/)) {
       const m = sliceOf(entry);
       if (m?.has(n)) return idsOf(entry.slice(m.length));
     }
