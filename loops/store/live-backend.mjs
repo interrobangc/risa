@@ -20,7 +20,7 @@
 //
 // Imports no package: hub.mjs loads the database client only inside a call's child.
 import { readFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
@@ -94,8 +94,28 @@ export function backendIn(text, kind) {
 
 // ---- the cache folder --------------------------------------------------------
 
-/** This machine's ~/.risa. @param {NodeJS.ProcessEnv} [env] */
-export const cacheDir = (env = process.env) => join(env.HOME || homedir(), MACHINE_DIR);
+/** The account's own home folder (the password database's, whatever HOME says), or null. */
+function accountHome() {
+  try {
+    return userInfo().homedir || null;
+  } catch {
+    // fallback: an account the password database doesn't name has no home to protect
+    return null;
+  }
+}
+
+/**
+ * This machine's ~/.risa (the outbox, the hub outage state and its marks, the claims cache).
+ * Under a test (RISA_TEST_HOME, set by test-env.mjs hermeticEnv) with HOME still the account's
+ * own, the test run's temp home's instead, so no test's send or outage mark reaches the
+ * machine's ~/.risa (RISA-1863, RISA-2220); a test that sets its own HOME keeps it.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export const cacheDir = (env = process.env) => {
+  const home = env.HOME || homedir();
+  if (env.RISA_TEST_HOME && home === accountHome()) return join(env.RISA_TEST_HOME, MACHINE_DIR);
+  return join(home, MACHINE_DIR);
+};
 
 /** This machine's name, as home.mjs machineName gives it. @param {NodeJS.ProcessEnv} [env] */
 export const thisMachine = (env = process.env) =>

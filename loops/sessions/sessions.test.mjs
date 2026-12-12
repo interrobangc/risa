@@ -102,13 +102,22 @@ describe("the pure part", () => {
     expect(isLive({ started: record.started }, startedAt(record.started), now)).toBe(false);
   });
 
-  // RISA-2985: one ps for many pids, each read back as processOf reads it alone.
+  // RISA-2985: one ps for many pids, each read back as processOf reads it alone. A stand-in
+  // ps: two real ones a second apart read etimes a second apart (RISA-3155).
   it("finds every running pid in one ps call, a gone one among them absent", () => {
-    const gone = /** @type {number} */ (spawnSync("true").pid);
-    const now = Date.now();
-    const found = processesOf([process.pid, gone], now);
-    expect(found?.has(gone)).toBe(false);
-    expect(found?.get(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    const alone = processProbe(42, now, () => "Ss 05:07\n");
+    expect(alone.state).toBe("running");
+    // Linux's ps lists the found pids and exits 0; macOS's lists them and exits 1.
+    const linux = () => "   42 Ss 05:07\n";
+    const mac = () => {
+      throw Object.assign(new Error("ps: exit 1"), { status: 1, stdout: "   42 Ss 05:07\n" });
+    };
+    for (const ps of [linux, mac]) {
+      const found = processesOf([42, 43], now, ps, 99_999);
+      expect(found?.has(43)).toBe(false);
+      expect(found?.get(42)).toEqual(alone.state === "running" && alone.proc);
+    }
   });
 
   // RISA-3045: the one-pid probe and the many-pid read parse a ps row alike.
@@ -150,12 +159,20 @@ describe("the pure part", () => {
     expect(processesOf([42], now, broken, 99_999)).toBeNull();
   });
 
+  // RISA-3081: a stand-in probe, as above.
   it("a lookup whose one ps fails probes each pid alone and says so once", () => {
     /** @type {string[]} */
     const said = [];
-    const now = Date.now();
-    const procOf = processLookup([process.pid], now, { batch: () => null, warn: (l) => said.push(l) });
-    expect(procOf(process.pid)?.startedMs).toBe(processOf(process.pid, now)?.startedMs);
+    /** @type {number[]} */
+    const probed = [];
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    const probe = (/** @type {number} */ pid) => (
+      probed.push(pid),
+      pid === 42 ? { startedMs: now - 7000 } : null
+    );
+    const procOf = processLookup([42, 43], now, { batch: () => null, probe, warn: (l) => said.push(l) });
+    expect([procOf(42), procOf(43)]).toEqual([{ startedMs: now - 7000 }, null]);
+    expect(probed).toEqual([42, 43]);
     expect(said).toHaveLength(1);
   });
 
@@ -651,26 +668,34 @@ describe("session.sh", () => {
     expect(record("plan-m")).toMatchObject({ managed: false, auto: false });
   });
 
-  it("leaves a newer session's record live when an older one under the same name exits", async () => {
-    const first = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
-    await until(() => existsSync(join(state, "ready")));
-    const firstPid = stubPid();
-    rmSync(join(state, "ready"));
-    const second = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
-    await until(() => existsSync(join(state, "ready")) && stubPid() !== firstPid);
-    const secondPid = stubPid();
-    process.kill(firstPid, "SIGTERM");
-    const a = await first.done;
-    expect(a.code).toBe(143);
-    expect(a.stderr).toMatch(/belongs to a newer session now; its end \(pid \d+\) isn't recorded/);
-    expect(record("prd-t")).toMatchObject({ pid: secondPid });
-    expect(record("prd-t")).not.toHaveProperty("ended");
-    process.kill(secondPid, "SIGTERM");
-    const b = await second.done;
-    expect(b.stderr).not.toMatch(/session.sh:/);
-    expect(record("prd-t")).toMatchObject({ pid: secondPid, exit: 143 });
-    expect(record("prd-t")).toHaveProperty("ended");
-  });
+  // RISA-3252, RISA-3359: both stubs outlive any start (afterEach kills them), and each start
+  // gets the slow start a loaded check gives it; a stub that lived only as long as the wait
+  // for the second start could exit on its own before the test ended it.
+  it(
+    "leaves a newer session's record live when an older one under the same name exits",
+    async () => {
+      const live = { STUB_MODE: "wait", STUB_TICKS: String(Math.round(scaledWait(120_000) / 100)) };
+      const first = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], live);
+      await until(() => existsSync(join(state, "ready")), 25_000);
+      const firstPid = stubPid();
+      rmSync(join(state, "ready"));
+      const second = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], live);
+      await until(() => existsSync(join(state, "ready")) && stubPid() !== firstPid, 25_000);
+      const secondPid = stubPid();
+      process.kill(firstPid, "SIGTERM");
+      const a = await first.done;
+      expect(a.code).toBe(143);
+      expect(a.stderr).toMatch(/belongs to a newer session now; its end \(pid \d+\) isn't recorded/);
+      expect(record("prd-t")).toMatchObject({ pid: secondPid });
+      expect(record("prd-t")).not.toHaveProperty("ended");
+      process.kill(secondPid, "SIGTERM");
+      const b = await second.done;
+      expect(b.stderr).not.toMatch(/session.sh:/);
+      expect(record("prd-t")).toMatchObject({ pid: secondPid, exit: 143 });
+      expect(record("prd-t")).toHaveProperty("ended");
+    },
+    scaledWait(90_000),
+  );
 
   it("takes the kind and topic from a planner's name, and refuses a name it can't type", () => {
     expect(run("sessions/session.sh", ["plan-u", "--", "x"], { STUB_NAME: "plan-u" }).status).toBe(0);
@@ -982,17 +1007,18 @@ describe("sessions start through the wrapper", () => {
     expect(args[8]).toBe(shown("backlog", "backlog", remote));
   });
 
+  // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
+  // allow flag moved it), and three starts, not six, fit a loaded CI shard's limit.
   it("each start of the main backlog session is a new captain, its tab titled the same", () => {
     let last = null;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 3; i++) {
       const r = run("commands/cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
       expect(r.status).toBe(0);
       const captain = record("backlog").remote;
       expect(ADMIRALS).toContain(captain);
       expect(captain).not.toBe(last);
-      expect(readFileSync(join(state, "args"), "utf8").split("\n")[7]).toBe(
-        shown("backlog", "backlog", captain),
-      );
+      const args = readFileSync(join(state, "args"), "utf8").split("\n");
+      expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
       expect(r.stdout).toContain(`\x1b]0;${shown("backlog", "backlog", captain)}\x07`);
       expect(record("backlog")).toMatchObject({ kind: "backlog", remote: captain });
       last = captain;

@@ -49,6 +49,8 @@ export const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;
 export const down = { RISA_HUB_URL: DEAD_HUB };
 // A backlog child's watchdog, for when this process is killed first: far past any test's limit.
 const CHILD_LIMIT = 3600;
+/** A drain's budget and a six command's lock wait in the tests: past any test's limit. */
+export const LOADED_WAIT_MS = 600_000;
 
 const SEED = `# Backlog
 
@@ -143,6 +145,10 @@ export function envOf(/** @type {Record<string, string>} */ over = {}) {
     HOME: join(side.root, "home"),
     RISA_MACHINE_KEY: join(side.root, "shed-mac.key"),
     T_HUB_LOG: side.log,
+    // A drain's budget and a command's wait for another's drain, past any test's limit: a
+    // loaded runner stops neither midway (RISA-2028). A test of either sets its own.
+    RISA_BACKLOG_DRAIN_BUDGET_MS: String(LOADED_WAIT_MS),
+    RISA_BACKLOG_QUEUE_WAIT_MS: String(LOADED_WAIT_MS),
     ...hubInProcEnv(),
     ...over,
   };
