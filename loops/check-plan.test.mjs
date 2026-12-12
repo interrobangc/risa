@@ -45,6 +45,22 @@ const withLists = checkPlanFor({
   },
 });
 
+/** The fixture project's plan, its tier data with `extra` merged in, in a temp root. */
+const fixtureWith = (/** @type {object} */ extra) => {
+  const from = join(HERE, "fixture-project");
+  const project = loadConfig({ path: join(from, CONFIG_NAME) });
+  const dir = tempDir("check-plan-tooling-");
+  try {
+    const { tierData, checkPlanRules } = project.config.paths;
+    copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
+    const tiers = JSON.parse(readFileSync(join(from, tierData), "utf8"));
+    writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
+    return checkPlanFor({ ...project, root: dir });
+  } finally {
+    removeTemp(dir);
+  }
+};
+
 describe("the sample's rules", () => {
   it("load", () => {
     expect(checkPlanRulesProblems(RULES, ["lint", "test", "e2e"])).toEqual([]);
@@ -194,22 +210,6 @@ describe("Risa's own rules", () => {
 });
 
 describe("the tier data's toolingTier", () => {
-  /** The fixture project's plan, its tier data with `extra` merged in, in a temp root. */
-  const fixtureWith = (/** @type {object} */ extra) => {
-    const from = join(HERE, "fixture-project");
-    const project = loadConfig({ path: join(from, CONFIG_NAME) });
-    const dir = tempDir("check-plan-tooling-");
-    try {
-      const { tierData, checkPlanRules } = project.config.paths;
-      copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
-      const tiers = JSON.parse(readFileSync(join(from, tierData), "utf8"));
-      writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
-      return checkPlanFor({ ...project, root: dir });
-    } finally {
-      removeTemp(dir);
-    }
-  };
-
   it("set to unit, a tooling file proposes unit and keeps no verdict; docs still propose none", () => {
     const p = fixtureWith({ toolingTier: "unit" });
     expect(p.proposeTier(["loops/x.mjs"])).toEqual({ tier: "unit", reason: "tooling (loops/x.mjs)" });
@@ -444,6 +444,56 @@ describe("proposeTier on a package.json's contents", () => {
         ["pnpm-lock.yaml", { base: lock("0.7.0"), head: lock("0.7.1", "1.0.1") }],
       ];
       expect(proposeBump(packages).tier).toBe("e2e");
+    });
+
+    describe("with the tier data's pinTier (RISA-2889)", () => {
+      const withPin = fixtureWith({ pinTier: "integration" });
+      const without = fixtureWith({});
+      const cfg = (risaVersion, name = "fixture") => JSON.stringify({ name, risaVersion });
+      const configMove = [[CONFIG_NAME, { base: cfg("0.7.0"), head: cfg("0.7.1") }]];
+      const bump = [
+        ["package.json", { base: pins("0.7.0"), head: pins("0.7.1") }],
+        ["pnpm-lock.yaml", { base: lock("0.7.0"), head: lock("0.7.1") }],
+      ];
+      const propose = (p, packages) =>
+        p.proposeTier(
+          packages.map(([file]) => file),
+          new Map(packages),
+        );
+
+      it("a config moving risaVersion proposes it, a Risa pin move", () => {
+        expect(propose(withPin, configMove)).toEqual({
+          tier: "integration",
+          reason: `a Risa pin move (${CONFIG_NAME})`,
+        });
+      });
+
+      it("a risa-only package.json and lockfile bump proposes it too", () => {
+        expect(propose(withPin, bump)).toEqual({
+          tier: "integration",
+          reason: "a Risa pin move (package.json)",
+        });
+        const scripts = [
+          [
+            "package.json",
+            {
+              base: pins("0.7.0"),
+              head: manifest({ devDependencies: { a: "1.0.0", risa: "0.7.0" }, scripts: { a: "x" } }),
+            },
+          ],
+        ];
+        expect(propose(withPin, scripts).tier).toBe("none");
+      });
+
+      it("a config change that leaves risaVersion stays project config only", () => {
+        const other = [[CONFIG_NAME, { base: cfg("0.7.0"), head: cfg("0.7.0", "renamed") }]];
+        expect(propose(withPin, other)).toEqual({ tier: "none", reason: "project config only" });
+      });
+
+      it("absent, both pin moves propose none as before", () => {
+        expect(propose(without, configMove).tier).toBe("none");
+        expect(propose(without, bump).tier).toBe("none");
+      });
     });
 
     it("asks for the suite for a lock change to another package alone", () => {
