@@ -12,13 +12,37 @@
 # are called (prd_cmd, backlog_cmd), the project's commands, its agents doc, plans,
 # docs and backlog files, and each role's doc (role_doc). lib.sh gives the rest:
 # the trunk, the branch prefixes, backlog_id_prefix and project_name.
-# section NAME → when RISA_PROMPT_SECTIONS names a file, appends NAME to it (one per
-# line); otherwise nothing. Called before each optional block a prompt prints, so a
-# test reads which blocks a prompt chose without reading its words (RISA-2879). It
-# never prints: the prompt's text is the same with the variable set or unset.
+#
+# The words are Markdown: each prompt's in prompts/<name>.md beside its script, the shared
+# rules' in prompts/shared.md, filled by prompt-text.ts, whose header documents the marks
+# (RISA-2659). A script works out what its prompt needs and says so through these, then
+# prints it; each changes this shell, so one called inside `$(…)` is lost to the script:
+#   fill NAME VALUE    gives {{NAME}} its value; a later fill of the same name wins
+#   switch NAME        turns the section {{#NAME}} on
+#   section NAME       the same, and records it: when RISA_PROMPT_SECTIONS names a file,
+#                      appends NAME to it (one per line), so a test reads which blocks a
+#                      prompt chose without reading its words (RISA-2879). It never
+#                      prints: the prompt's text is the same with the variable set or unset
+#   print_prompt NAME  prints prompts/NAME.md filled; on a fault (a value not given) it
+#                      prints nothing, names it on stderr and fails, which ends prompt.sh
+#   fragment NAME      prints one shared rule of shared.md, for a row of a list
+# NAME is written out in a section or switch call, never built: prompt-text.test.mjs reads
+# the calls to find each section's.
+prompt_values=() prompt_on=()
+fill() { prompt_values+=("$1=$2"); }
+switch() { prompt_on+=("$1"); }
 section() {
+  switch "$1"
   [[ -z ${RISA_PROMPT_SECTIONS:-} ]] || printf '%s\n' "$1" >>"$RISA_PROMPT_SECTIONS"
 }
+# prompt_text prompt|fragment NAME → prompt-text.ts on this shell's values and sections (a
+# zero byte after each value, so one with any character passes whole).
+prompt_text() {
+  printf '%s\0' ${prompt_values[@]+"${prompt_values[@]}"} |
+    node "$loops_lib_dir/prompts/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"}
+}
+print_prompt() { prompt_text prompt "$1"; }
+fragment() { prompt_text fragment "$1"; }
 prd_cmd=$(tool_command prd)
 backlog_cmd=$(tool_command backlog)
 check_cmd=$(project_command check)
@@ -55,6 +79,33 @@ prefs_line=""
 prefs_section() {
   [[ -z $prefs_line ]] || section "$prefs_source"
 }
+# The names every prompt may print: no script fills these itself, but one that changes a
+# name after this fills it again (the slice prompt's, for a subproject: prd and report_cmd
+# both). loops_dir is the worktrees' folder, id_prefix ends in its dash (SAM-), and
+# report_cmd is the command the report rule names. A command or doc the project hasn't set
+# gets no value: the section round it is off.
+fill prd "$prd_cmd"
+fill report_cmd "$prd_cmd"
+fill backlog "$backlog_cmd"
+fill check "$check_cmd"
+fill tooling_tests "$tooling_tests_cmd"
+fill log "$log_cmd"
+[[ -z $doc_budget_cmd ]] || fill doc_budget "$doc_budget_cmd"
+[[ -z $format_cmd ]] || fill format "$format_cmd"
+[[ -z $prefs_doc ]] || fill prefs_doc "$prefs_doc"
+fill agents_doc "$agents_doc"
+fill plans_dir "$plans_dir"
+fill docs_dir "$docs_dir"
+fill inbox_file "$inbox_file"
+fill main "$main"
+fill trunk "$trunk"
+fill project "$project_name"
+fill loops_dir "$loops"
+fill id_prefix "$backlog_id_prefix"
+fill prd_prefix "$prd_prefix"
+fill slice_prefix "$slice_prefix"
+fill plan_prefix "$plan_prefix"
+fill hotfix_prefix "$hotfix_prefix"
 # role_doc ROLE [SECTION] → the doc command that prints a role's doc (doc.mjs: the
 # generic doc and the project's additions, or its replacement), or one section of it.
 # A prompt names a role's doc only this way, never by its path.
@@ -105,18 +156,20 @@ sendmessage_fallback="A message to a project session goes by \`$prd_cmd message 
 # The mail an addressed session gets (direct-messaging): the orchestrator's, the
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
 # the coordinator and a headless slice (sessions/slice-session.ts) word their own.
-mail_line="- **Your mail:** from your start, keep one \`$prd_cmd messages --wait\` running in the background (\`run_in_background\`), restarted after each message; answer one with \`$prd_cmd message --reply <id> \"<text>\"\` (it marks it done), else run \`$prd_cmd messages --done <id>\`."
+mail_line=$(fragment mail)
 # Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.
 # report_rule prints it as its second line, and the backlog's prompt carries it too, so
 # every session's prompt does.
-tmp_rule="- **Temp files go under \`\$TMPDIR\` only** (this session's own folder, which the Claude settings let you write; your scratchpad is there too): never write to \`/tmp\` or \`/private/tmp\` straight, where a write stops on a permission prompt nobody sees."
+tmp_rule=$(fragment temp-files)
 # A message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after the role doc's own checks;
 # its section is bye.
 bye_line() {
   section bye
-  echo "- **A message of just 'bye'** (from the phone too): first the checks $1 names under _Bye_, then run \`$prd_cmd bye\`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then run it again."
+  fill prd "$prd_cmd"
+  fill bye_checks "$1"
+  fragment bye
 }
 # The override rule (session-roles): a session the user tells to do one of the
 # backlog session's jobs talks it over first, so the owner can push back. The
@@ -146,8 +199,8 @@ role_brief() {
 # report_rule [command] → the line, then tmp_rule's; with a command (the inbox's, run in the main
 # checkout) it names that one.
 report_rule() {
-  local c=${1:-$prd_cmd}
-  echo "- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): \`$c report \"<what>\" [--kind inefficiency] --evidence \"<text>\" --workaround \"<text>\"\`. A fault in Risa itself, outside Risa's own repository, adds \`--risa\`; one whose fix lies upstream adds \`--upstream\` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on."
+  fill report_cmd "${1:-$prd_cmd}"
+  fragment report
   echo "$tmp_rule"
 }
 # watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,

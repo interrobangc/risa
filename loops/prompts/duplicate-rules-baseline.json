@@ -4,7 +4,7 @@
     "hash": "1ed799d462"
   },
   {
-    "sources": ["loops/prompts/researcher.sh", "loops/prompts/shared.sh", "loops/prompts/task.sh"],
+    "sources": ["loops/prompts/researcher.sh", "loops/prompts/shared.md", "loops/prompts/task.sh"],
     "hash": "3d2d51f184"
   },
   {

@@ -70,18 +70,24 @@ it.each(refs)("$from: $role doc's $section section exists", ({ role, section }) 
 
 // A prompt also cites its own handbook's sections in prose ("the handbook's _Models_"):
 // each must be a heading of that handbook (RISA-1130).
-const HANDBOOK = { "orchestrator.sh": "orchestrator", "plan.sh": "planner", "slice.sh": "loop" };
-const cites = Object.entries(HANDBOOK).flatMap(([file, role]) =>
-  [
-    ...readFileSync(new URL(`./${file}`, import.meta.url), "utf8").matchAll(
-      /\b(?:the|your) handbook's _([^_]+)_/g,
+// Keyed by the prompt's name: its script and its .md both count.
+const HANDBOOK = { orchestrator: "orchestrator", plan: "planner", slice: "loop" };
+const promptOf = (/** @type {string} */ file) => file.replace(/\.(md|sh)$/, "");
+const cites = Object.entries(HANDBOOK).flatMap(([prompt, role]) =>
+  readdirSync(new URL("./", import.meta.url))
+    .filter((f) => /\.(md|sh)$/.test(f) && promptOf(f) === prompt)
+    .flatMap((file) =>
+      [
+        ...readFileSync(new URL(`./${file}`, import.meta.url), "utf8").matchAll(
+          /\b(?:the|your) handbook's _([^_]+)_/g,
+        ),
+      ].map((m) => ({ file, role, section: m[1] })),
     ),
-  ].map((m) => ({ file, role, section: m[1] })),
 );
 
 it("finds handbook citations in each prompt", () => {
-  for (const file of Object.keys(HANDBOOK))
-    expect(cites.filter((c) => c.file === file).length, file).toBeGreaterThan(0);
+  for (const prompt of Object.keys(HANDBOOK))
+    expect(cites.filter((c) => promptOf(c.file) === prompt).length, prompt).toBeGreaterThan(0);
 });
 
 it.each(cites)(
@@ -95,15 +101,16 @@ it.each(cites)(
 // No prompt or handbook points a role at another role's whole handbook (RISA-2088): a
 // doc command with no section (`{{prd}} doc hub`, `$(role_doc backlog)`) names the
 // file's own role, or it names the one section it needs, or the lines are written in
-// place. A prompt's role by OWN_ROLE (the shared helpers and other builders have none);
-// a handbook's by its file name.
+// place. A prompt's role by OWN_ROLE, keyed by its name for its script and its .md (the
+// shared rules and other builders have none); a handbook's by its file name.
 const OWN_ROLE = {
-  "plan.sh": "planner",
-  "orchestrator.sh": "orchestrator",
-  "slice.sh": "loop",
-  "backlog.sh": "backlog",
-  "hotfix.sh": "hotfix",
-  "recover.sh": "recovery",
+  plan: "planner",
+  orchestrator: "orchestrator",
+  slice: "loop",
+  backlog: "backlog",
+  "backlog-guide": "backlog",
+  hotfix: "hotfix",
+  recover: "recovery",
 };
 const WHOLE = [
   /(?:\{\{prd\}\}|\$prd_cmd|\brisa) doc ([a-z-]+)(?![a-z-]| \\?"| [A-Z])/g,
@@ -115,12 +122,13 @@ const wholeIn = (
   /** @type {URL} */ dir,
   /** @type {string} */ prefix,
   /** @type {(f: string) => boolean} */ keep,
+  /** @type {(name: string) => string | undefined} */ ownRole = (name) => name,
 ) =>
   readdirSync(dir)
     .filter((f) => /\.(md|sh)$/.test(f) && keep(f))
     .flatMap((f) => {
       const text = readFileSync(new URL(f, dir), "utf8");
-      const own = f.endsWith(".md") ? f.slice(0, -3) : OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (f)];
+      const own = ownRole(promptOf(f));
       return WHOLE.flatMap((re) =>
         [...text.matchAll(re)].map((m) => ({ from: `${prefix}${f}`, role: m[1], own, pointer: m[0] })),
       );
@@ -129,7 +137,12 @@ const wholeIn = (
 const wholes = [
   ...wholeIn(docs, "loops/docs/", () => true),
   ...wholeIn(new URL("../../docs/", import.meta.url), "docs/", (f) => generic.has(f)),
-  ...wholeIn(new URL("./", import.meta.url), "loops/prompts/", () => true),
+  ...wholeIn(
+    new URL("./", import.meta.url),
+    "loops/prompts/",
+    () => true,
+    (name) => OWN_ROLE[/** @type {keyof typeof OWN_ROLE} */ (name)],
+  ),
 ];
 
 it("finds the whole-handbook pointers", () => {

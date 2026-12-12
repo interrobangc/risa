@@ -37,8 +37,14 @@
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
 # Where each part lives: this file only picks the kind's part and sources it,
-# so open just the one you change.
-#   prompts/shared.sh        default_rule (orchestrator, plan, coordinator), skeptic_rule (those
+# so open just the one you change. The words are Markdown beside the scripts, filled by
+# prompts/prompt-text.ts (its header documents the {{…}} marks): where a kind has a
+# prompts/<kind>.md, that file is all it says, and its script only works out the values and
+# the sections.
+#   prompts/shared.md        the rules several prompts print, each written once
+#   prompts/shared.sh        fill, switch, section, print_prompt and fragment (how a script
+#                            fills and prints its words), and the shared rules by their bash
+#                            names: default_rule (orchestrator, plan, coordinator), skeptic_rule (those
 #                            and tender), bye_line (orchestrator, plan, hotfix, backlog, recover), report_rule
 #                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
 #                            sendmessage_fallback (orchestrator, coordinator, backlog, tender, hotfix: RISA-1457),
