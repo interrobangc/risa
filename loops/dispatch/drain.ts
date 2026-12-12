@@ -20,13 +20,17 @@ import {
 import { accountsOf, loadMachineConfig } from "../machine.mjs";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import { holdLifts } from "./dispatch-hold.ts";
+import { liftPause, projectOf } from "./dispatch-pause.ts";
+import type { HubOpts } from "./dispatch-pause.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import { CONFIG_DIR_VAR, accountKey, claudeAccount, claudeChoiceFor, roleOfKind } from "../host.mjs";
 import { markStalled, readReadings, readUsage, staleMsOf } from "../usage.mjs";
 import { toolCmd } from "../config.mjs";
 import { HERE, HOLD_SESSION } from "./base.ts";
 import { readState, updateState } from "./state.ts";
 import { endSession, headlessNames, run } from "./run.ts";
-import type { pathsOf } from "./state.ts";
+import { thisMachine } from "../store/live-backend.mjs";
+import type { DispatchState, pathsOf } from "./state.ts";
 import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.mjs";
 import type { MachineAccount } from "../machine.mjs";
@@ -589,7 +593,10 @@ function swapStep(
 /**
  * A pause with `until`: the hub's releases read once; one carrying the item clears the pause
  * (only the one this tick read: a --pause written since stays), logs it and files a report.
- * A down hub (or any failed read) logs one line and keeps the pause.
+ * A down hub (or any failed read) logs one line and keeps the pause. A pause marked `hub` is
+ * lifted on the hub first (HUB: the injected call), and only while its row is no newer: a newer
+ * one keeps the pause, and one already gone clears it with no report (the machine that lifted it
+ * files that). A pause set here in an outage (`pending`) then stands as the copy, unsent.
  */
 export function holdStep(
   p: ReturnType<typeof pathsOf>,
@@ -598,13 +605,15 @@ export function holdStep(
     env,
     out,
     list,
+    hub,
   }: {
     env: NodeJS.ProcessEnv;
     out: (l: string) => void;
     list: (opts: { env: NodeJS.ProcessEnv }) => Release[];
+    hub?: HubOpts["hub"];
   },
 ) {
-  const paused = g.state.paused as { at: string; why: string; until: string };
+  const paused = g.state.paused as { at: string; why: string; until: string; hub?: boolean };
   let release;
   try {
     release = holdLifts(paused, list({ env }));
@@ -615,17 +624,39 @@ export function holdStep(
     return;
   }
   if (!release) return;
+  let lifted: ReturnType<typeof liftPause> = "lifted";
+  if (paused.hub && (hub || hubConfigured(env)))
+    try {
+      const project = projectOf(env);
+      if (project) lifted = liftPause(project, { notAfter: paused.at }, { env, ...(hub ? { hub } : {}) });
+    } catch (e) {
+      out(
+        `pause kept: couldn't lift it on the hub for ${paused.until} (${e instanceof Error ? e.message : String(e)})`,
+      );
+      return;
+    }
+  if (lifted === "newer") {
+    out(`pause kept: the hub holds a newer one than that for ${paused.until}`);
+    return;
+  }
   let cleared = false;
+  let next: DispatchState["paused"] = null;
   updateState(p.state, (s) => {
     if (s.paused?.until !== paused.until || s.paused?.at !== paused.at) return;
-    s.paused = null;
+    next = s.paused.pending ? { ...s.paused.pending, machine: thisMachine(env) } : null;
+    s.paused = next;
     cleared = true;
   });
   if (!cleared) return;
-  g.state.paused = null;
-  g.facts.paused = false;
+  g.state.paused = next;
+  g.facts.paused = next !== null;
   const version = `v${String(release.version).replace(/^v/, "")}`;
-  out(`pause lifted: ${paused.until} is in ${version}`);
+  const still = next ? "; the pause set here in the outage stands" : "";
+  if (lifted === "none") {
+    out(`pause cleared: the hub's, for ${paused.until} (in ${version}), was lifted already${still}`);
+    return;
+  }
+  out(`pause lifted: ${paused.until} is in ${version}${still}`);
   const text = `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
   const r = run(
     "node",

@@ -55,7 +55,7 @@ describe("records.delete on PGlite", () => {
     await OPS["records.delete"](db, { kind: "machine", key: "scullery" });
   });
 
-  it("refuses any kind but digest and machine, deleting nothing", async () => {
+  it("refuses a kind whose rows aren't deleted by name, deleting nothing", async () => {
     await put(db, "releases", "fleet", { v: 1 });
     await put(db, "tender", "galley", { v: 1 });
     await expect(del(db, "releases", "fleet")).rejects.toThrow(/records\.delete/);

@@ -8,9 +8,11 @@
 //   followers(project)                     the machines with a mark
 //   standing(row, unsent)                  which pause stands (pure)
 //   pauseText(paused, ago)                 the words that describe a pause (pure)
+//   projectOf(env)                         the project's name on the hub, its digest's
 //
 // The hub calls are store/hub-kinds.ts's: a down hub throws HubDown, with no fallback. OPTS inject
 // the hub call, the logger, the cache folder, the clock and the env.
+import { loadConfig, storeNameOf } from "../config.mjs";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 
 export const KIND = "dispatch-pause";
@@ -26,7 +28,9 @@ export type PauseRow = {
   machine?: string;
 };
 
-const nowIso = (opts: HubOpts) => new Date(opts.now ?? Date.now()).toISOString();
+/** This project's name on the hub (its digest's), or null when its config has none. */
+export const projectOf = (env: NodeJS.ProcessEnv = process.env): string | null =>
+  storeNameOf(loadConfig({ env }).config) ?? null;
 
 /** The row keyed exactly PROJECT, or null. A row that isn't an object with a string `at` throws. */
 export function readPause(project: string, opts: HubOpts = {}): PauseRow | null {
@@ -60,7 +64,7 @@ export function markFollower(project: string, machine: string, at: string, opts:
     kind: KIND,
     key: `${project}/${machine}`,
     record: { project, machine, at },
-    at: at || nowIso(opts),
+    at,
     ...opts,
   });
 }
@@ -91,7 +95,8 @@ export function pauseText(
   paused: { why?: string; by?: string; machine?: string },
   ago?: string | null,
 ): string {
-  return `paused${ago ? `, ${ago} ago` : ""}${paused.by ? ` by ${paused.by}` : ""}${
+  const who = !paused.by ? "" : paused.by === "by hand" ? " by hand" : ` by ${paused.by}`;
+  return `paused${ago ? `, ${ago} ago` : ""}${who}${
     paused.machine ? ` on ${paused.machine}` : ""
   }: ${paused.why || "by hand"}`;
 }
