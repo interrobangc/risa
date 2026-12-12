@@ -48,7 +48,9 @@
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
 // (fleet/state-tender-start.ts ensureTender) and prints a line when it starts,
-// replaces or fails to start one.
+// replaces or fails to start one. Then it brings the machine's copy of the project's pause in
+// line with the hub's (syncHubPause), so `decide` reads a resume or a pause given on another
+// machine; a failure is one line, and the copy stands.
 //
 // Env: the drain's (RISA_USAGE_STOP, RISA_USAGE_DRAIN, over the machine config's `usage`
 // lines; RISA_USAGE_WATCH, RISA_USAGE_STALE_MIN: drain-core.mjs),
@@ -406,6 +408,32 @@ export async function tellUsageNotices(
   });
 }
 
+/**
+ * Bring MAIN's copy of its project's pause in line with the hub's (dispatch-pause.ts syncPause), no
+ * follower mark: the watchdog is no dispatcher. A resume found here goes to the dispatcher's log
+ * too, since the dispatcher's own sync then finds nothing to say and a fresh coordinator reads the
+ * last resume there (coordinator.mjs lastResume). Returns the lines to print.
+ */
+export async function syncHubPause(main: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const { configPath, loadConfig, storeNameOf } = await import("../config.mjs");
+  const { syncPause } = await import("./dispatch-pause.ts");
+  const { thisMachine } = await import("../store/live-backend.mjs");
+  const p = pathsOf(main, env);
+  const lines = syncPause({
+    state: p.dispatchState,
+    project: storeNameOf(loadConfig({ path: configPath(env, main), env }).config) ?? null,
+    machine: thisMachine(env),
+    env,
+    follower: false,
+  });
+  const { HUB_RESUMED } = await import("../sessions/coordinator.mjs");
+  if (lines.includes(HUB_RESUMED)) {
+    const { logEntry } = await import("./state.ts");
+    logEntry({ loops: p.loops, log: join(p.loops, ".dispatch.log") }, [HUB_RESUMED], nowOf(env));
+  }
+  return lines;
+}
+
 /** Gather the facts. Read-only. */
 export async function collect(main: string, env: NodeJS.ProcessEnv = process.env): Promise<WatchdogFacts> {
   const now = nowOf(env);
@@ -488,6 +516,14 @@ async function main() {
     if (t.did === "started" || t.did === "replaced")
       console.log(`${stamp(nowOf(env))} state tender ${t.did} (pid ${t.pid ?? "?"})`);
     else if (t.did === "failed") console.log(`${stamp(nowOf(env))} state tender failed: ${t.message}`);
+    // The hub's pause, before the decision reads this machine's copy of it.
+    try {
+      for (const l of await syncHubPause(mainDir, env)) console.log(`${stamp(nowOf(env))} ${l}`);
+    } catch (e) {
+      console.log(
+        `${stamp(nowOf(env))} pause: couldn't follow the hub's (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
   }
   const facts = await collect(mainDir, env);
   const d = decide(facts);

@@ -7,10 +7,12 @@
 // stands in for a down hub: a writer fails (the ship's record phase) or skips its tick (the
 // dispatcher's and the watchdog's steps).
 //
-//   putHubRecord({ kind, key, record, at })  replaces KIND's row KEY; returns { written: true }
+//   putHubRecord({ kind, key, record, at, ifAt? })  replaces KIND's row KEY, given IFAT only where the
+//                                             row's at is still that (null: no row); returns { written }
 //   listHubRecords({ kind })                  KIND's rows, by key: [{ key, record }]
-//   deleteHubRecord({ kind, key, notAfter? }) deletes KIND's row KEY (records.delete, only where
-//                                             its at is no later than NOTAFTER); returns { deleted, newer? }
+//   deleteHubRecord({ kind, key, notAfter?, ifAt? })  deletes KIND's row KEY (records.delete, only where
+//                                             its at is no later than NOTAFTER, or exactly IFAT);
+//                                             returns { deleted, newer? }
 //
 // OPTS inject the hub call, the logger, the cache folder (viaHub's state), the clock and the
 // env; callers pass none.
@@ -37,17 +39,24 @@ function onHub(call: () => any, kind: string, opts: HubKindOpts) {
   return r.result;
 }
 
-/** Write one record of KIND on the hub. Throws HubDown when the hub can't serve it. */
+/**
+ * Write one record of KIND on the hub, given IFAT only over the row of that time (null: over none).
+ * `written` is false for a row left so. Throws HubDown when the hub can't serve it.
+ */
 export function putHubRecord({
   kind,
   key,
   record,
   at,
+  ifAt,
   ...opts
-}: { kind: string; key: string; record: any; at?: string } & HubKindOpts): { written: true } {
+}: { kind: string; key: string; record: any; at?: string; ifAt?: string | null } & HubKindOpts): {
+  written: boolean;
+} {
   const hub = opts.hub ?? defaultHub(opts.env);
-  onHub(() => hub("records.put", { kind, key, record, at }), kind, opts);
-  return { written: true };
+  const args = { kind, key, record, at, ...(ifAt === undefined ? {} : { ifAt }) };
+  const r = onHub(() => hub("records.put", args), kind, opts);
+  return { written: r?.written !== false };
 }
 
 /** Every record of KIND on the hub, ordered by key. Throws HubDown when the hub can't serve it. */
@@ -60,19 +69,21 @@ export function listHubRecords({
 }
 
 /**
- * Delete KIND's row KEY on the hub, given NOTAFTER only where its time is no later (the hub's
- * records.delete). Returns `{ deleted: <its at> | null }`, and `newer` for a row kept so.
+ * Delete KIND's row KEY on the hub, given NOTAFTER only where its time is no later, given IFAT only
+ * where it is exactly that (the hub's records.delete). Returns `{ deleted: <its at> | null }`, and
+ * `newer` for a row NOTAFTER kept.
  * Throws HubDown when the hub can't serve it.
  */
 export function deleteHubRecord({
   kind,
   key,
   notAfter,
+  ifAt,
   ...opts
-}: { kind: string; key: string; notAfter?: string } & HubKindOpts): {
+}: { kind: string; key: string; notAfter?: string; ifAt?: string } & HubKindOpts): {
   deleted: string | null;
   newer?: string;
 } {
   const hub = opts.hub ?? defaultHub(opts.env);
-  return onHub(() => hub("records.delete", { kind, key, notAfter }), kind, opts);
+  return onHub(() => hub("records.delete", { kind, key, notAfter, ifAt }), kind, opts);
 }

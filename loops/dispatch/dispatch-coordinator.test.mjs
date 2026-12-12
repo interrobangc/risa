@@ -1,11 +1,11 @@
 // The coordinator's keep-alive (agent-roles): dispatch/keep-alive.mjs keptKinds and the decision for
 // the `coordinator` kind, and dispatch.mjs's tick on dispatch-fixture.mjs's throwaway repo:
-// kept beside the tender only with a hub configured (a PGlite URL nothing connects to), the
+// kept beside the tender only with a hub configured (a PGlite URL nothing connects to on a dry run; a migrated hub for a live tick), the
 // open through the stub opener, the work switch, a live record, a blocked home and the
 // session cap.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   COORDINATOR_KIND,
   KEPT_KINDS,
@@ -15,7 +15,11 @@ import {
   keptKinds,
 } from "./keep-alive.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import {
+  dstate,
   env,
   loops,
   main,
@@ -138,10 +142,19 @@ describe("the coordinator's keep-alive tick", () => {
     expect(out).not.toContain(WOULD);
   });
 
-  it("opens `open-session.sh coordinator` once, as a managed coordinator record", () => {
-    expect(ok(["--once"], hub())).toContain("keep-alive coordinator: open (no live coordinator session)");
+  it("opens `open-session.sh coordinator` once, as a managed coordinator record", async () => {
+    // A live tick reads the hub (the dispatch pause): the hub child in the fixture's copy, with its
+    // migrations and packages.
+    const { url, drop } = await freshHub(join(root, "live-hub"));
+    onTestFinished(drop);
+    copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
+    cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
+    symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
+    const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };
+    expect(ok(["--once"], live)).toContain("keep-alive coordinator: open (no live coordinator session)");
     expect(coordinatorOpens()).toEqual([["coordinator", "--background"]]);
-    ok(["--once"], hub());
+    expect(dstate().pauseFollower).toBe("galley"); // the hub did answer
+    ok(["--once"], live);
     expect(coordinatorOpens()).toHaveLength(1);
   });
 

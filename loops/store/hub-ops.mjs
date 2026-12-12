@@ -59,15 +59,18 @@
 //   Each refuses a missing project, and each answers HubOld (naming the migrate command) on
 //   a hub below the coordinator-notes migration: LOWEST_SCHEMA stays below it, so every
 //   other caller still works on such a hub.
-// - records.put({ kind, key, record, at }): replaces the row of KIND (digest, machine) and
-//   KEY with RECORD (a JSON document) and AT (the record's own time; default the clock).
+// - records.put({ kind, key, record, at, ifAt? }): replaces the row of KIND (digest, machine) and
+//   KEY with RECORD (a JSON document) and AT (the record's own time; default the clock); given IFAT
+//   only where the row's at is still that (null: only where there is no row), in one statement.
+//   Returns { written }, false for a row left so.
 // - records.list({ kind }): KIND's rows, ordered by key: [{ key, record }].
 // - records.import({ kind, rows }): puts each of ROWS ([{ key, record, at }]) in one
 //   transaction; returns { imported }.
-// - records.delete({ kind, key, notAfter? }): deletes the one row of KIND (digest, machine or
-//   dispatch-pause only; any other kind refused) and KEY, given NOTAFTER only where its at is no later (one
-//   statement, so a row rewritten since the caller's stale check stays); returns
-//   { deleted: <its at> | null }, and { deleted: null, newer: <its at> } for a row kept so.
+// - records.delete({ kind, key, notAfter?, ifAt? }): deletes the one row of KIND (digest, machine or
+//   dispatch-pause only; any other kind refused) and KEY, given NOTAFTER only where its at is no later,
+//   given IFAT only where its at is exactly that (one statement, so a row rewritten since the
+//   caller's stale check stays); returns { deleted: <its at> | null }, and
+//   { deleted: null, newer: <its at> } for a row NOTAFTER kept.
 //   Each refuses a hub below the fleet-records migration with HubOld, as the notes do.
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
@@ -646,8 +649,25 @@ const PUT_RECORD = `insert into records (kind, key, record, at) values ($1, $2, 
 
 async function putRecord(db, a) {
   const kind = await recordsKind(db, "records.put", a);
-  await db.query(PUT_RECORD, [kind, ...recordValues("records.put", a)]);
-  return { written: true };
+  const values = [kind, ...recordValues("records.put", a)];
+  if (a.ifAt === undefined) {
+    await db.query(PUT_RECORD, values);
+    return { written: true };
+  }
+  if (a.ifAt !== null && Number.isNaN(Date.parse(a.ifAt))) throw new Error(`records.put: no time: ${a.ifAt}`);
+  const rows =
+    a.ifAt === null
+      ? await db.query(
+          `insert into records (kind, key, record, at) values ($1, $2, $3::text::jsonb, $4)
+             on conflict (kind, key) do nothing returning key`,
+          values,
+        )
+      : await db.query(
+          `update records set record = $3::text::jsonb, at = $4
+             where kind = $1 and key = $2 and at = $5::timestamptz returning key`,
+          [...values, iso(a.ifAt)],
+        );
+  return { written: rows.length > 0 };
 }
 
 async function listRecords(db, a) {
@@ -671,10 +691,13 @@ async function deleteRecord(db, a) {
   const notAfter = a?.notAfter ?? null;
   if (notAfter !== null && Number.isNaN(Date.parse(notAfter)))
     throw new Error(`records.delete: no time: ${notAfter}`);
+  const ifAt = a?.ifAt ?? null;
+  if (ifAt !== null && Number.isNaN(Date.parse(ifAt))) throw new Error(`records.delete: no time: ${ifAt}`);
   const [r] = await db.query(
     `delete from records where kind = $1 and key = $2
-       and ($3::timestamptz is null or at <= $3::timestamptz) returning at`,
-    [kind, key, notAfter === null ? null : iso(notAfter)],
+       and ($3::timestamptz is null or at <= $3::timestamptz)
+       and ($4::timestamptz is null or at = $4::timestamptz) returning at`,
+    [kind, key, notAfter === null ? null : iso(notAfter), ifAt === null ? null : iso(ifAt)],
   );
   if (r) return { deleted: iso(r.at) };
   if (notAfter === null) return { deleted: null };

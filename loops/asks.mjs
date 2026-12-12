@@ -1076,7 +1076,8 @@ export const relayOverdue = (
  * with `needsUser` (its needs-you mark, true or false), `push` (true only when its urgency is now, a go-between took it with no push yet,
  * and the user isn't active: no `facts.promptAt` within idleMin minutes) and `pushLine`
  * (the `Now send a PushNotification: …` line `ask` would have printed, label(ask) first,
- * on a pushable one, its default's time as if told now: toldAt; else null); then the listed reports, oldest first, as a digest. Pure.
+ * on a pushable one; else null), its default's time as if told now (toldAt), in the question
+ * and its pushLine alike: the one markRelayed then stores; then the listed reports, oldest first, as a digest. Pure.
  * @param {any[]} asks @param {AskFacts & { promptAt?: string | null }} facts @param {number} now
  * Another machine's ask is ranked as a live, attended asker's (rankAsks).
  * @param {{ idleMin?: number, tenderMin?: number, coordinatorMin?: number, label?: (ask: any) => string,
@@ -1100,14 +1101,15 @@ export function relayPlan(
   const ranked = rankAsks(asks, facts, { machine });
   const questions = ranked
     .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, { tenderMin, coordinatorMin }))
-    .map((a) => {
+    .map((filed) => {
+      const a = toldAt(filed, now);
       const push =
         (a.urgency === "now" || openNotice(a)) && a.push === "go-between" && !a.pushedAt && !active;
       return {
         ...a,
         needsUser: needsUser(a),
         push,
-        pushLine: push ? `Now send a PushNotification: ${pushText(toldAt(a, now), label(a))}` : null,
+        pushLine: push ? `Now send a PushNotification: ${pushText(a, label(a))}` : null,
       };
     });
   const reports = ranked

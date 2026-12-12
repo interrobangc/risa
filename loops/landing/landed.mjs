@@ -39,6 +39,10 @@
 //     plan with no slice table reads as finished ([]) once a landing of the
 //     branch brought code (RISA-1197), else null: what landedTopics and rm both
 //     read (RISA-1205).
+//   - slicesAfter(repo, branch, trunk, planText): the slices a landing of the branch now
+//     leaves to a later one: planLeft's that have a _Status_ row, less those the branch
+//     already merged (a row may lag it); [] when the table or the branch can't be read
+//     (cross-gate.ts, RISA-3498).
 //   - doneFlags(rows, topic): the flags rm and land write to mark TOPIC done
 //     (its flags plus done, less hold and replan: done wins), or why they write none: no row, a
 //     standing topic, or already done. (sessions/rotate.ts re-exports both.)
@@ -291,6 +295,21 @@ export function planLeft(repo, branch, trunk, planText, t = trunkFacts(repo, tru
   if (!left.length) return left;
   const landed = landedSlices(repo, branch, branch.slice(branch.lastIndexOf("/") + 1), t);
   return left.filter((n) => !landed.has(Number(n)));
+}
+
+/**
+ * The slices a landing of the branch now leaves to a later one (the header's slicesAfter).
+ * @param {string} repo @param {string} branch @param {string} trunk @param {string} planText
+ * @returns {number[]}
+ */
+export function slicesAfter(repo, branch, trunk, planText) {
+  const subjects = tryGit(repo, ["log", "--format=%s", `${trunk}..${branch}`, "--"]);
+  if (subjects === null) return [];
+  const now = mergedSlices(lines(subjects), branch.slice(branch.lastIndexOf("/") + 1));
+  const listed = new Set((sliceStates(planText) ?? []).map((r) => Number(r.slice)));
+  return (planLeft(repo, branch, trunk, planText) ?? [])
+    .map(Number)
+    .filter((n) => listed.has(n) && !now.has(n));
 }
 
 /**

@@ -1,15 +1,30 @@
 // The dispatcher pause that lifts when an item ships (chore-automation slice 4): the pure
 // holdLifts and untilId, the --until argument, and a tick in this process over
-// dispatch-fixture.mjs's repo with an injected release listing. Projects, items and
-// releases are fictional.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+// dispatch-fixture.mjs's repo with an injected release listing. And the sync of the machine's copy
+// with the hub's pause (dispatch-pause.ts syncPause) over a temp state file and an in-memory hub
+// call, then through the tick. Projects, items and releases are fictional.
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backlogIds } from "../config.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.ts";
 import { parse } from "../dispatch.mjs";
+import { HUB_RESUMED, lastResume } from "../sessions/coordinator.mjs";
 import { HubDown } from "../store/hub-db.mjs";
-import { asks, dstate, env, loops, main, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import {
+  asks,
+  dstate,
+  env,
+  loops,
+  main,
+  root,
+  scripts,
+  setRows,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
+import { syncPause } from "./dispatch-pause.ts";
+import { logEntry } from "./state.ts";
 
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
 
@@ -76,6 +91,282 @@ describe("--until", () => {
   });
 });
 
+/** An in-memory hub: its dispatch-pause rows by key, its calls' ops, and a hook run before each call. */
+const memoryHub = () => {
+  /** @type {Map<string, any>} */ const rows = new Map();
+  /** @type {string[]} */ const ops = [];
+  const h = {
+    rows,
+    ops,
+    before: (/** @type {string} */ _op) => {},
+    after: (/** @type {string} */ _op) => {},
+    call: (/** @type {string} */ op, /** @type {any} */ a) => {
+      ops.push(op);
+      h.before(op);
+      const was = rows.get(a.key);
+      let out = /** @type {any} */ ({ written: true });
+      if (op === "records.put") {
+        if (a.ifAt !== undefined && (was?.at ?? null) !== a.ifAt) out = { written: false };
+        else rows.set(a.key, a.record);
+      } else if (op === "records.list")
+        out = a.kind === "dispatch-pause" ? [...rows].map(([key, record]) => ({ key, record })) : [];
+      else if (!was) out = { deleted: null };
+      else if (a.notAfter && was.at > a.notAfter) out = { deleted: null, newer: was.at };
+      else if (a.ifAt && was.at !== a.ifAt) out = { deleted: null };
+      else {
+        rows.delete(a.key);
+        out = { deleted: was.at };
+      }
+      h.after(op);
+      return out;
+    },
+  };
+  return h;
+};
+
+describe("syncPause", () => {
+  const T0 = "2026-12-01T09:00:00.000Z";
+  const T1 = "2026-12-01T09:05:00.000Z";
+  const ROW = { project: "bakery", at: T0, why: "release freeze", by: "bo", machine: "pantry" };
+  const { project: _project, ...FROM_ROW } = { ...ROW, hub: true };
+  const UNSENT = { at: T1, why: "oven", by: "coordinator", machine: "galley" };
+
+  let hub = memoryHub();
+  let file = "";
+  const copy = () => JSON.parse(readFileSync(file, "utf8")).paused;
+  const setCopy = (/** @type {any} */ paused) => writeFileSync(file, JSON.stringify({ paused }));
+  /** One sync on the machine galley, a cache folder each: no quiet period hides the next call. */
+  const sync = (/** @type {any} */ o = {}) =>
+    syncPause({
+      state: file,
+      project: "bakery",
+      machine: "galley",
+      env: { HOME: join(file, ".."), RISA_HUB_URL: "" },
+      follower: false,
+      opts: { hub: hub.call, log: () => {}, dir: testTempDir("sync-hub-") },
+      ...o,
+    });
+  const failing = (/** @type {string} */ on, /** @type {Error} */ error) => {
+    hub.before = (op) => {
+      if (op === on) throw error;
+    };
+  };
+
+  beforeEach(() => {
+    hub = memoryHub();
+    file = join(testTempDir("sync-pause-"), ".dispatch.json");
+    setCopy(null);
+  });
+
+  it("copies the hub's row, then its removal, each said once", () => {
+    hub.rows.set("bakery", ROW);
+    const said = sync();
+    expect(said).toHaveLength(1);
+    for (const part of ["bo", "pantry", "release freeze"]) expect(said[0]).toContain(part);
+    expect(copy()).toEqual(FROM_ROW);
+    expect(sync()).toEqual([]);
+    hub.rows.clear();
+    const lines = sync();
+    expect(lines).toHaveLength(1);
+    expect(copy()).toBeNull();
+    const at = Date.parse(T1);
+    const p = { loops: join(file, ".."), log: join(file, "..", ".dispatch.log") };
+    logEntry(p, ["asks: 1 reports expired, 0 archived", ...lines], at);
+    logEntry(p, ["nothing: no row to start", "resumed"], at + 60_000);
+    expect(lastResume(p.log)).toBe(at);
+    logEntry(p, lines, at + 120_000);
+    expect(lastResume(p.log)).toBe(at + 120_000);
+  });
+
+  it.each([
+    ["down", new HubDown("unplugged"), 0],
+    ["failing", new Error("no such op"), 1],
+  ])("with the hub %s, keeps a pause and keeps none", (_name, error, said) => {
+    failing("records.list", error);
+    for (const paused of [FROM_ROW, UNSENT, null]) {
+      setCopy(paused);
+      expect(sync()).toHaveLength(said);
+      expect(copy()).toEqual(paused);
+    }
+  });
+
+  it("keeps a pause whose row can't be read, and says so", () => {
+    setCopy(FROM_ROW);
+    hub.rows.set("bakery", { why: "no time" });
+    const said = sync();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("bakery");
+    expect(copy()).toEqual(FROM_ROW);
+  });
+
+  it("sends an unsent pause up with its own time and why, an older release's as by hand", () => {
+    setCopy(UNSENT);
+    const said = sync();
+    expect(said).toHaveLength(1);
+    for (const part of ["oven", T1]) expect(said[0]).toContain(part);
+    expect(hub.rows.get("bakery")).toEqual({ ...UNSENT, project: "bakery" });
+    expect(copy()).toEqual({ ...UNSENT, hub: true });
+    expect(sync()).toEqual([]);
+
+    hub.rows.clear();
+    setCopy({ at: T0, why: "freeze", until: "BAK-4" });
+    sync();
+    expect(hub.rows.get("bakery")).toMatchObject({
+      at: T0,
+      until: "BAK-4",
+      by: "by hand",
+      machine: "galley",
+    });
+  });
+
+  it("lets the hub's row stand over an unsent pause, unless only the row waits for an item", () => {
+    hub.rows.set("bakery", ROW);
+    setCopy(UNSENT);
+    sync();
+    expect([hub.rows.get("bakery"), copy()]).toEqual([ROW, FROM_ROW]);
+
+    hub.rows.set("bakery", { ...ROW, until: "BAK-4" });
+    setCopy({ ...FROM_ROW, until: "BAK-4", pending: { at: T1, why: "oven", by: "coordinator" } });
+    sync();
+    expect(hub.rows.get("bakery")).toEqual({ ...UNSENT, project: "bakery" });
+    expect(copy()).toEqual({ ...UNSENT, hub: true });
+  });
+
+  it("sends an outage's pause up where the hub's was lifted meanwhile", () => {
+    setCopy({ ...FROM_ROW, pending: { at: T1, why: "oven", by: "coordinator" } });
+    expect(sync()).toHaveLength(1);
+    expect(hub.rows.get("bakery")).toMatchObject({ at: T1, why: "oven" });
+    expect(copy()).toEqual({ ...UNSENT, hub: true });
+  });
+
+  it("leaves a pause unsent when the send fails", () => {
+    for (const [error, said] of /** @type {[Error, number][]} */ ([
+      [new HubDown("unplugged"), 0],
+      [new Error("disk full"), 1],
+    ])) {
+      setCopy(UNSENT);
+      failing("records.put", error);
+      expect(sync()).toHaveLength(said);
+      expect(copy()).toEqual(UNSENT);
+    }
+  });
+
+  it("never sends over a pause another machine set since the row was read", () => {
+    const unsent = { ...UNSENT, until: "BAK-4" };
+    for (const read of [null, { ...ROW, at: T0, until: "BAK-9" }]) {
+      hub = memoryHub();
+      if (read) hub.rows.set("bakery", read);
+      setCopy(read ? UNSENT : unsent);
+      const freeze = { ...ROW, at: "2026-12-01T09:06:00.000Z" };
+      hub.after = (op) => {
+        if (op === "records.list") hub.rows.set("bakery", freeze);
+      };
+      expect(sync()).toHaveLength(1);
+      expect([hub.rows.get("bakery"), copy()]).toEqual([freeze, read ? UNSENT : unsent]);
+      hub.after = () => {};
+      sync();
+      expect([hub.rows.get("bakery"), copy()]).toEqual([freeze, { ...FROM_ROW, at: freeze.at }]);
+    }
+  });
+
+  it("doesn't overwrite a pause given while the row is read", () => {
+    const given = { ...UNSENT, hub: true };
+    hub.after = () => setCopy(given);
+    expect(sync()).toEqual([]);
+    expect(copy()).toEqual(given);
+    setCopy(FROM_ROW);
+    sync();
+    expect(copy()).toEqual(given);
+  });
+
+  describe("a command given while an unsent pause is being sent", () => {
+    /** The copy becomes NOW once the first put is on the hub. */
+    const during = (/** @type {any} */ now) => {
+      hub.after = (op) => {
+        if (op !== "records.put") return;
+        hub.after = () => {};
+        setCopy(now);
+      };
+    };
+
+    it("a resume leaves no row", () => {
+      setCopy(UNSENT);
+      during(null);
+      sync();
+      expect([hub.rows.has("bakery"), copy()]).toEqual([false, null]);
+    });
+
+    it("a resume leaves another machine's older endless pause, put over the one sent (RISA-3530)", () => {
+      setCopy({ ...UNSENT, until: "BAK-4" });
+      hub.after = (op) => {
+        if (op !== "records.put") return;
+        hub.after = () => {};
+        hub.rows.set("bakery", ROW);
+        setCopy(null);
+      };
+      sync();
+      expect(hub.rows.get("bakery")).toEqual(ROW);
+      sync();
+      expect(copy()).toEqual(FROM_ROW);
+    });
+
+    it("a dropped outage pause puts the hub's own row back", () => {
+      const row = { ...ROW, until: "BAK-4" };
+      const kept = { ...FROM_ROW, until: "BAK-4" };
+      hub.rows.set("bakery", row);
+      setCopy({ ...kept, pending: { at: T1, why: "oven" } });
+      during(kept);
+      sync();
+      expect([hub.rows.get("bakery"), copy()]).toEqual([row, kept]);
+    });
+
+    it("a row another machine set since the send stands over the one put back", () => {
+      const freeze = { ...ROW, at: "2026-12-01T09:06:00.000Z" };
+      const kept = { ...FROM_ROW, until: "BAK-4" };
+      hub.rows.set("bakery", { ...ROW, until: "BAK-4" });
+      setCopy({ ...kept, pending: { at: T1, why: "oven" } });
+      hub.after = (op) => {
+        if (op !== "records.put") return;
+        hub.after = () => {};
+        hub.rows.set("bakery", freeze);
+        setCopy(kept);
+      };
+      sync();
+      expect(hub.rows.get("bakery")).toEqual(freeze);
+    });
+
+    it("a newer pause stays on the hub", () => {
+      const newer = { at: "2026-12-01T10:00:00.000Z", why: "fire", by: "bo", machine: "galley" };
+      setCopy({ ...UNSENT, until: "BAK-4" });
+      during({ ...newer, hub: true });
+      sync();
+      expect(hub.rows.get("bakery")).toEqual({ ...newer, project: "bakery" });
+    });
+  });
+
+  it("marks this machine as a follower once, again only after a failure", () => {
+    failing("records.put", new Error("disk full"));
+    const said = sync({ follower: true });
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("disk full");
+    hub.before = () => {};
+    expect(sync({ follower: true })).toEqual([]);
+    expect(hub.rows.get("bakery/galley")).toMatchObject({ project: "bakery", machine: "galley" });
+    const puts = () => hub.ops.filter((op) => op === "records.put").length;
+    const n = puts();
+    sync({ follower: true });
+    expect(puts()).toBe(n);
+  });
+
+  it("makes no hub call without a project name, or with no hub configured", () => {
+    setCopy(FROM_ROW);
+    expect(sync({ project: null })).toEqual([]);
+    expect(sync({ opts: { log: () => {}, dir: testTempDir("sync-hub-") } })).toEqual([]);
+    expect(hub.ops).toEqual([]);
+    expect(copy()).toEqual(FROM_ROW);
+  });
+});
+
 describe("the tick lifts the pause when its item ships", () => {
   useDispatchRepo();
 
@@ -106,8 +397,8 @@ describe("the tick lifts the pause when its item ships", () => {
           .filter((a) => a.session === "dispatch-hold")
       : [];
 
-  /** One tick in this process with LIST as the release listing; its lines. */
-  const tickWith = async (/** @type {() => any[]} */ list) => {
+  /** One tick in this process with LIST as the release listing, HUB its hub call if given; its lines. */
+  const tickWith = async (/** @type {() => any[]} */ list, /** @type {any} */ hub = null) => {
     const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
     const e = { ...env, RISA_CONFIG: process.env.RISA_CONFIG };
     let calls = 0;
@@ -115,8 +406,8 @@ describe("the tick lifts the pause when its item ships", () => {
       calls++;
       return list();
     };
-    const lines = tick(pathsOf(main, e), { env: e, say: () => {}, releases }).lines.join("\n");
-    return { lines, calls };
+    const r = tick(pathsOf(main, e), { env: e, say: () => {}, releases, hub });
+    return { lines: r.lines.join("\n"), calls, action: r.action };
   };
 
   it("clears a pause whose item a release carries and files one report", async () => {
@@ -159,4 +450,45 @@ describe("the tick lifts the pause when its item ships", () => {
     expect(calls).toBe(0);
     expect(dstate().paused).toEqual({ at: PAUSED.at, why: "by hand" });
   }, 60_000);
+
+  it("picks nothing while the hub holds a pause, and picks again once it is gone", async () => {
+    const hub = memoryHub();
+    const { projectOf } = await import("./dispatch-pause.ts");
+    setRows([{ topic: "a", state: "planned" }]);
+    hub.rows.set(projectOf(process.env) ?? "", { at: PAUSED.at, why: "freeze", machine: "pantry" });
+    expect((await tickWith(() => [], hub.call)).action).toBe("none");
+    expect(dstate().paused).toMatchObject({ why: "freeze", hub: true });
+    hub.rows.clear();
+    const { action, lines } = await tickWith(() => [], hub.call);
+    expect(action, lines).toBe("start");
+    expect(lines).toContain(HUB_RESUMED);
+  }, 60_000);
+
+  it("keeps a hub's pause when no hub is configured to lift it on", async () => {
+    const paused = { ...PAUSED, hub: true };
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    const { lines } = await tickWith(() => [rel("0.7.1", ["RISA-1403"])]);
+    expect(lines).toMatch(/^pause kept: it is the hub's/m);
+    expect(dstate().paused).toEqual(paused);
+    expect(reports()).toHaveLength(0);
+  }, 60_000);
+
+  it("files the one report on the next tick when the lift's answer was lost", async () => {
+    const hub = memoryHub();
+    const { projectOf } = await import("./dispatch-pause.ts");
+    hub.rows.set(projectOf(process.env) ?? "", PAUSED);
+    hub.after = (op) => {
+      if (op === "records.delete") throw new HubDown("timed out");
+    };
+    const list = () => [rel("0.7.1", ["RISA-1403"])];
+    expect((await tickWith(list, hub.call)).lines).toContain("pause kept: couldn't lift it on the hub");
+    expect([hub.rows.has(projectOf(process.env) ?? ""), reports().length]).toEqual([false, 0]);
+    hub.after = () => {};
+    rmSync(join(root, "home", ".risa"), { recursive: true, force: true }); // no quiet period after the down hub
+    expect((await tickWith(list, hub.call)).lines).toContain("pause lifted: RISA-1403 is in v0.7.1");
+    expect(dstate().paused).toBeNull();
+    expect(dstate()).not.toHaveProperty("pauseLifting");
+    await tickWith(list, hub.call);
+    expect(reports()).toHaveLength(1);
+  }, 120_000);
 });

@@ -2,6 +2,9 @@
 // command's output passed on as it comes and kept, and a run whose files are done
 // ended whatever it leaves behind, its JSON report given time to land first.
 // Moved out of check-tooling.mjs, past its line limit, whole.
+// Also what a run's output says: an unhandled error, and the files that only timed out
+// (checks/timed-out.ts's parser too). A .mjs, since check-hook.sh reaches it from a
+// project's node_modules copy, where Node strips no types.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,6 +25,66 @@ export function unhandledError(text) {
   return /^(Vitest caught \d+ unhandled errors? during the test run|There were unhandled errors during test collection)/m.test(
     plain,
   );
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+/** Vitest's own limit on a test or a hook, as its error's first line. */
+const TIMED_OUT = /^(?:Error: )?(?:Test|Hook) timed out in \d+ms\b/;
+const FAIL = /^\s*FAIL\s+(.+)$/;
+const SUMMARY = /^\s*Test Files\s+(?:(\d+) failed)?/;
+/** Stdout's lines, which the check's two tees may set among stderr's failures. */
+const STDOUT = /^\s*(?:Test Files|Tests|Start at|Duration)\s{2}|^Vitest: \d+ of \d+ test files done/;
+
+/**
+ * A FAIL line's file: `[|project| ]<file> > <test>`, or `<file> [ <file> ]` for a whole file.
+ * @param {string} text
+ */
+const fileOf = (text) =>
+  text
+    .split(/ > | \[ /)[0]
+    .trim()
+    .split(/\s+/)
+    .at(-1) ?? "";
+
+/**
+ * A Vitest run's failed files, and those of them that only timed out (RISA-3217), sorted,
+ * from its printed output; null when `out` can't be judged: not exactly one Vitest summary,
+ * an unhandled error, or failures that don't add up to the summary's count (a test printing
+ * a FAIL line of its own, a file failing in two projects). Pure.
+ * @param {string} out
+ * @returns {{ failed: string[], timedOut: string[] } | null}
+ */
+export function vitestTimeouts(out) {
+  const lines = out.replace(ANSI, "").split(/\r?\n/);
+  const summaries = lines.flatMap((l) => {
+    const m = SUMMARY.exec(l);
+    return m ? [Number(m[1] ?? 0)] : [];
+  });
+  if (summaries.length !== 1 || unhandledError(out)) return null;
+  /** @type {Set<string>} */
+  const failed = new Set();
+  /** @type {Set<string>} */
+  const other = new Set();
+  // One error's FAIL lines come together (Vitest merges identical errors), then the error.
+  /** @type {string[]} */
+  let open = [];
+  for (const l of lines) {
+    if (!l.trim() || STDOUT.test(l)) continue;
+    const m = FAIL.exec(l);
+    if (m) {
+      const file = fileOf(m[1]);
+      failed.add(file);
+      open.push(file);
+    } else {
+      if (!TIMED_OUT.test(l)) for (const f of open) other.add(f);
+      open = [];
+    }
+  }
+  for (const f of open) other.add(f);
+  if (failed.size !== summaries[0]) return null;
+  const sorted = [...failed].sort();
+  return { failed: sorted, timedOut: sorted.filter((f) => !other.has(f)) };
 }
 
 /**

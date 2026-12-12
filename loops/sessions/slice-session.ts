@@ -27,7 +27,7 @@
 // CLI (the main checkout: RISA_MAIN, else the current repo's first worktree; the
 // records: RISA_SESSIONS_DIR, else <main>/.loops/.sessions; the worktree is
 // <main>/.loops/<topic>-<n>):
-//   node slice-session.ts start <topic> <n> [--continue] [--brief <file>]
+//   node slice-session.ts start <topic> <n> [--continue] [--brief <file>] [--rotation]
 //       the prompt from `prompt.sh slice <topic> <n>` (with --continue), the model
 //       from the worktree's plan (slice-fields.mjs; opus with no plan), then
 //       `session.sh slice-<topic>-<n> --kind slice --topic <topic> --headless --
@@ -45,14 +45,22 @@
 //       fails puts a brief it read from the local draft back there (session.sh
 //       removes the draft before its launch), so a --restart still has it. Prints `started headless: <name> (<the name
 //       SendMessage reaches>); spawn no agent for this slice`, or `headless launch
-//       failed: <why>; spawn its agent as usual` and exits 1 (also for a record
-//       that is already live: restart it). Either line ends `(after waiting
+//       failed: <why>; spawn its agent as usual` and exits 1. While another session holds the
+//       slice (live, starting, or a rotation under way within the grace; sessions.mjs
+//       startHolder) it starts nothing, prints `nothing started: <which>; spawn no agent for
+//       this slice` and exits 3 (RISA-3511): asked as it begins, again after the prompt (which
+//       waits for a slice slot, minutes), and under the start claim (session.sh --alone).
+//       --rotation is the rotation's own start (rotate-into.sh), which its marking never
+//       refuses. Each line ends `(after waiting
 //       <RISA_SLICE_WAITED>)` when commands/new.sh says what it waited on before the worktree
 //       (the slice budget, the load gate), so a caller keeping only the last line
 //       reads it (RISA-2275).
-//   node slice-session.ts restart <topic> <n>
+//   node slice-session.ts restart <topic> <n> [--was <id>]
 //       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
-//       then `start --continue`
+//       then `start --continue`. A rotation under way, or a live session other than ID (what
+//       `holder` printed as the command began, empty: none), is left alone as start does, exit 3
+//   node slice-session.ts holder <topic> <n>
+//       the id of the slice's live session (sessions.mjs sessionIdOf), or an empty line
 //   node slice-session.ts live <topic> <n>
 //       exit 0 when the slice's record is live and headless, else 1; prints nothing
 //   node slice-session.ts enabled
@@ -94,7 +102,15 @@ import { sliceAccount } from "../account.mjs";
 import { accountKey } from "../host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
-import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
+import {
+  readRecord,
+  readRecords,
+  recordLive,
+  rotatingNow,
+  sessionIdOf,
+  startHolder,
+  writeRecord,
+} from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import {
   codeBlockerBrief,
@@ -222,6 +238,9 @@ function mainCheckout(cwd = process.cwd()) {
 
 class Failure extends Error {}
 
+/** Another session holds the slice (exit 3): nothing started, and no agent to spawn. */
+class Held extends Error {}
+
 /** The facts every verb uses. */
 function where(topic: string, n: string) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(topic ?? "")) throw new Failure(`topic "${topic ?? ""}": not a topic`);
@@ -332,10 +351,18 @@ function storedBrief(main: string, name: string): string | null {
 }
 
 /** `start`: the headless session; returns its line. */
-function start(topic: string, n: string, opts: { continuing: boolean; brief: string | null }) {
+function start(
+  topic: string,
+  n: string,
+  opts: { continuing: boolean; brief: string | null; rotation?: boolean },
+) {
   const w = where(topic, n);
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
-  if (liveHeadless(w.sessions, w.name)) throw new Failure(`${w.name} is already live: restart it`);
+  const refuseHeld = () => {
+    const holder = startHolder(w.sessions, w.name, { rotation: opts.rotation });
+    if (holder) throw new Held(holder);
+  };
+  refuseHeld();
   const draft = draftPath(w.main, w.name);
   let brief: string | null = null;
   // A rerun's brief (slice-redo.ts redoBriefPath): a fresh or a continuing start leads with it.
@@ -388,6 +415,8 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
   );
   if (p.status !== 0 || !p.stdout.trim())
     throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
+  // The --continue prompt waits for a slice slot: a rotation's successor may be up by now.
+  refuseHeld();
   const model = modelOf(w.main, w.worktree, topic, n);
   const prompt = headlessPrompt({ prompt: p.stdout, brief, n });
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
@@ -407,6 +436,8 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
       "--topic",
       topic,
       "--headless",
+      "--alone",
+      opts.rotation ? "rotation" : "start",
       "--",
       "--model",
       model,
@@ -414,6 +445,7 @@ function start(topic: string, n: string, opts: { continuing: boolean; brief: str
     ],
     { cwd: w.worktree, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
+  if (r.status === 3) throw new Held(lastLine(r.stderr));
   if (r.status !== 0) {
     // A record made only for the account's stamp goes with the start that failed.
     if (stamp.made) rmSync(join(w.sessions, `${w.name}.json`), { force: true });
@@ -446,9 +478,22 @@ function stopHeadless(w: ReturnType<typeof where>) {
     throw new Failure(lastLine(s.stderr) || `headless stop exited ${s.status}`);
 }
 
-/** `restart`: the headless stop, then `start --continue`. */
-function restart(topic: string, n: string) {
-  stopHeadless(where(topic, n));
+/** The id of W's live session, or "". */
+function liveId(w: ReturnType<typeof where>) {
+  const record = readRecord(w.sessions, w.name);
+  return recordLive(record) ? sessionIdOf(record) : "";
+}
+
+/**
+ * `restart`: the headless stop, then `start --continue`. WAS is the session live as the command
+ * began: a rotation under way, or a live session that isn't WAS, holds the slice.
+ */
+function restart(topic: string, n: string, was?: string) {
+  const w = where(topic, n);
+  const now = liveId(w);
+  if (rotatingNow(w.sessions, w.name, readRecord(w.sessions, w.name)) || (now && now !== (was ?? now)))
+    throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
+  stopHeadless(w);
   return start(topic, n, { continuing: true, brief: null });
 }
 
@@ -572,7 +617,7 @@ export async function redo(topic: string, n: string, why: string, { plan }: { pl
 if (isMain(import.meta.url)) {
   const [cmd, topic, n, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] | restart <topic> <n> | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
+    "usage: slice-session.ts start <topic> <n> [--continue] [--brief <file>] [--rotation] | restart <topic> <n> [--was <id>] | holder <topic> <n> | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
   if (cmd === "enabled") {
     let kinds: string[] = [];
     try {
@@ -586,6 +631,13 @@ if (isMain(import.meta.url)) {
       const w = where(topic as string, n as string);
       process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
     } catch {
+      process.exitCode = 1;
+    }
+  } else if (cmd === "holder") {
+    try {
+      console.log(liveId(where(topic as string, n as string)));
+    } catch (e) {
+      console.error(`slice-session: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 1;
     }
   } else if (cmd === "redo") {
@@ -604,12 +656,13 @@ if (isMain(import.meta.url)) {
     try {
       let line;
       if (cmd === "restart") {
-        if (rest.length) throw new Failure(usage);
-        line = restart(topic as string, n as string);
+        if (rest.length && !(rest.length === 2 && rest[0] === "--was")) throw new Failure(usage);
+        line = restart(topic as string, n as string, rest[1]);
       } else {
-        const opts = { continuing: false, brief: null as string | null };
+        const opts = { continuing: false, brief: null as string | null, rotation: false };
         for (let i = 0; i < rest.length; i++) {
           if (rest[i] === "--continue") opts.continuing = true;
+          else if (rest[i] === "--rotation") opts.rotation = true;
           else if (rest[i] === "--brief" && rest[i + 1]) opts.brief = rest[++i] as string;
           else throw new Failure(usage);
         }
@@ -617,13 +670,17 @@ if (isMain(import.meta.url)) {
       }
       console.log(withWaits(line, process.env.RISA_SLICE_WAITED));
     } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      const held = e instanceof Held;
       console.log(
         withWaits(
-          `headless launch failed: ${e instanceof Error ? e.message : String(e)}; spawn its agent as usual`,
+          held
+            ? `nothing started: ${why}; spawn no agent for this slice`
+            : `headless launch failed: ${why}; spawn its agent as usual`,
           process.env.RISA_SLICE_WAITED,
         ),
       );
-      process.exitCode = 1;
+      process.exitCode = held ? 3 : 1;
     }
   } else {
     console.error(usage);
