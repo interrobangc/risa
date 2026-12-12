@@ -37,7 +37,7 @@
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
 //                         (coordinator-live.mjs coordinatorLiveIn) one message to the project's own
-//                         mailbox (messages.mjs createMessage, store id
+//                         mailbox (message.mjs deliverLocal, store id
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
 //                         posts afresh) asking it to run
@@ -75,7 +75,8 @@ import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./pin-bump.ts";
-import { createMessage, ownMailbox } from "../messages.mjs";
+import { deliverLocal } from "../message.mjs";
+import { ownMailbox } from "../messages.mjs";
 import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,
@@ -458,11 +459,11 @@ export function answerStep(
     ((m: ShipMessage) => {
       const project = storeNameOf(loadConfig({ env }).config);
       const machine = env.RISA_MACHINE_NAME || hostname().split(".")[0] || "unknown";
-      return createMessage(ownMailbox(p.main, env), {
-        from: { project, machine, session: DISPATCH_SESSION },
-        to: project,
-        ...m,
-      });
+      return deliverLocal(
+        ownMailbox(p.main, env),
+        { from: { project, machine, session: DISPATCH_SESSION }, to: project, ...m },
+        { env },
+      );
     });
   const prior = g.state.tagProposal ?? null;
   if (!prior?.ask && !prior?.ship) return;

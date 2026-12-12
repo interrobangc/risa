@@ -891,14 +891,19 @@ async function toCoordinator(dir: string, id: string) {
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
   const { storeNameOf } = await import("../fleet/peers.mjs");
   const { machineName } = await import("../fleet/home.mjs");
-  const { MAX_TEXT, createMessage, ownMailbox } = await import("../messages.mjs");
+  const { MAX_TEXT, ownMailbox } = await import("../messages.mjs");
+  const { deliverLocal } = await import("../message.mjs");
   const project = storeNameOf(loadConfig().config);
-  createMessage(ownMailbox(main), {
-    from: { project, machine: machineName(), session: "tender" },
-    to: project,
-    text: handOverText(a, until, MAX_TEXT),
-    now,
-  });
+  deliverLocal(
+    ownMailbox(main),
+    {
+      from: { project, machine: machineName(), session: "tender" },
+      to: project,
+      text: handOverText(a, until, MAX_TEXT),
+      now,
+    },
+    { env: process.env },
+  );
   console.log(`${a.id} handed to the coordinator: it reaches the user by itself at ${clock(until)}`);
 }
 

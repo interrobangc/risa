@@ -57,7 +57,8 @@
 // empty list. createMessage is refused there: a message for a mailbox of this machine goes
 // through the hub (message.mjs deliverLocal), as localRecord builds it. The note NOTE beside the marker says who has
 // mail (readNote, writeNote; the pickup alone writes it): a hint that spares a reader on a
-// timer its hub call (mayHold), never an answer about a message.
+// timer its hub call (mayHold), never an answer about a message. The session hook keeps a cursor
+// beside it, `.seen/<session>.json` (mailDue, dealtWith), and asks the hub only for mail past it.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   linkSync,
@@ -372,6 +373,9 @@ export function writeNote(root, summary, now = Date.now()) {
   writeWhole(root, NOTE, { v: 1, at: new Date(now).toISOString(), boxes: summary });
 }
 
+/** Whether NOTE is recent enough to be believed. @param {{ at: string }} note @param {number} now */
+const isFresh = (note, now) => Math.abs(now - Date.parse(note.at)) < NOTE_STALE_MS;
+
 /**
  * Whether the mailbox DIR may hold an open message: false only in a moved checkout whose note
  * is fresh and names none open there. For a reader on a timer, before it lists.
@@ -380,8 +384,123 @@ export function writeNote(root, summary, now = Date.now()) {
 export function mayHold(dir, now = Date.now()) {
   const at = movedBox(dir);
   const note = at && readNote(dir);
-  if (!note || !(Math.abs(now - Date.parse(note.at)) < NOTE_STALE_MS)) return true;
+  if (!note || !isFresh(note, now)) return true;
   return (note.boxes[at.box]?.open ?? 0) > 0;
+}
+
+// ---- what a session has dealt with, in a moved checkout: the hook's ----
+
+/** The cursors' folder, beside the marker: one `<session>.json` each. */
+const SEEN = ".seen";
+
+/** How often a hook may start a pickup for a checkout whose note is missing or stale. */
+export const PASS_EVERY_MS = 60_000;
+
+/**
+ * A session's cursor: the session's start and, per box, the last number dealt with, when that
+ * was recorded, and when to look again whatever the note says.
+ * @typedef {{ started: string, boxes: Record<string, { last: number, at: string, again: string | null }> }} Seen
+ */
+
+/**
+ * WHO's cursor beside the marker in ROOT, or null: none yet, or another start's.
+ * @param {string} root @param {{ session: string, started: string }} who @returns {Seen | null}
+ */
+function readSeen(root, who) {
+  try {
+    const seen = JSON.parse(readFileSync(join(root, SEEN, `${who.session}.json`), "utf8"));
+    return seen?.started === who.started && seen.boxes ? seen : null;
+  } catch (e) {
+    // fallback: with no usable cursor its mail is due, and dealing with it writes a new one
+    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+/** The numbers NOTE lists as never shown in BOX. */
+const unshownIn = (note, box) => note?.boxes[box]?.unshown ?? [];
+
+/**
+ * The highest number the note gives for the mailbox DIR of a moved checkout (0: no note, or none
+ * there): the last one given in the project's, which each reader reads for itself; in any other,
+ * read until shown once, the highest not yet shown, so mail its own wait took isn't new.
+ * @param {string} dir
+ */
+export function notedLast(dir) {
+  const at = movedBox(dir);
+  const note = at && readNote(dir);
+  if (!note) return 0;
+  return at.box === "" ? (note.boxes[""]?.last ?? 0) : Math.max(0, ...unshownIn(note, at.box));
+}
+
+/**
+ * Whether WHO must ask the hub for the mailbox DIR of a moved checkout: the note has a number
+ * past the last one WHO dealt with (dealtWith), the time to look again has come, or nothing is
+ * recorded for this start of WHO. A note written since the record that still names a message
+ * never shown is due too, whatever its number: one moved in from a file keeps its old, lower
+ * one. With WHO null (a session with no start), mayHold's rule.
+ * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} [now]
+ */
+export function mailDue(dir, who, now = Date.now()) {
+  const at = movedBox(dir);
+  if (!at || !who) return mayHold(dir, now);
+  const seen = readSeen(at.root, who)?.boxes[at.box];
+  if (!seen || (seen.again && now >= Date.parse(seen.again)) || notedLast(dir) > seen.last) return true;
+  // A message left to the tender stays unshown until `again`.
+  if (seen.again) return false;
+  const note = readNote(dir);
+  return !!note && Date.parse(note.at) > Date.parse(seen.at) && unshownIn(note, at.box).length > 0;
+}
+
+/**
+ * Record that WHO has dealt with every message of the moved mailbox DIR up to LAST: each was
+ * shown to it, or is another's until AGAIN (ms), when it looks again. LAST is the highest number
+ * of a list, or of the note as it was before that list (notedLast), never of a later note: that
+ * one may name mail the list didn't hold. Nothing for a WHO of null. Two calls of one session
+ * may write over each other: the older record only makes mail due once more.
+ * @param {string} dir @param {{ session: string, started: string } | null} who
+ * @param {{ last: number, again?: number | null }} upTo @param {number} [now]
+ */
+export function dealtWith(dir, who, { last, again = null }, now = Date.now()) {
+  const at = movedBox(dir);
+  if (!at || !who) return;
+  const record = {
+    last,
+    at: new Date(now).toISOString(),
+    again: again === null ? null : new Date(again).toISOString(),
+  };
+  const boxes = { ...readSeen(at.root, who)?.boxes, [at.box]: record };
+  mkdirSync(join(at.root, SEEN), { recursive: true });
+  writeWhole(join(at.root, SEEN), `${who.session}.json`, { started: who.started, boxes });
+}
+
+/** How long after a hub call that failed a session asks again for what the note won't tell it of. */
+export const ASK_AGAIN_MS = 60_000;
+
+/**
+ * Put WHO's time to look again at the moved mailbox DIR off by ASK_AGAIN_MS, once it has come: for
+ * a list that failed, so a hub that can't answer isn't asked at every call for that alone. Mail
+ * past the last number dealt with stays due.
+ * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} [now]
+ */
+export function lookLater(dir, who, now = Date.now()) {
+  const at = movedBox(dir);
+  const seen = at && who && readSeen(at.root, who)?.boxes[at.box];
+  if (!seen || !seen.again || now < Date.parse(seen.again)) return;
+  dealtWith(dir, who, { last: seen.last, again: now + ASK_AGAIN_MS }, now);
+}
+
+/**
+ * Whether the caller is to start a pickup for the moved checkout whose project mailbox is DIR:
+ * its note is missing or stale (no watcher keeps it), and no other caller was told so in the last
+ * PASS_EVERY_MS (the claim file `.pass`'s time).
+ * @param {string} dir @param {number} [now]
+ */
+export function passDue(dir, now = Date.now()) {
+  const at = movedBox(dir);
+  if (!at) return false;
+  const note = readNote(dir);
+  return !(note && isFresh(note, now)) && takeClaim(at.root, join(at.root, ".pass"), now, PASS_EVERY_MS);
 }
 
 // ---- the files ----
@@ -561,8 +680,8 @@ export const stampGen = (m) =>
 
 const claimFile = (dir, id, gen) => join(dir, `.${id}.shown-${gen}`);
 
-/** Take a stamp's claim by exclusive create; false: another stamp holds it. */
-function takeClaim(dir, file, now) {
+/** Take the claim FILE by exclusive create, one STALEMS old taken over; false: another holds it. */
+function takeClaim(dir, file, now, staleMs = CLAIM_STALE_MS) {
   for (let tries = 0; tries < 2; tries++) {
     try {
       writeFileSync(file, `${process.pid}\n`, { flag: "wx" });
@@ -577,7 +696,7 @@ function takeClaim(dir, file, now) {
       if (e.code === "ENOENT") continue;
       throw e;
     }
-    if (age < CLAIM_STALE_MS) return false;
+    if (age < staleMs) return false;
     // A stale claim: one taker renames it away (the rename moves it once), then retries.
     const away = tmpName(dir);
     try {
