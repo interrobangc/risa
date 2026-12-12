@@ -157,7 +157,7 @@ export function runStop(
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  if (argv.some((a) => a !== "--orphans")) {
+  if (argv.some((a: string) => a !== "--orphans")) {
     console.error("usage: wait-stop.ts [--orphans]");
     process.exit(2);
   }
