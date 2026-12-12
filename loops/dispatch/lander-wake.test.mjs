@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EXCEPTIONS } from "./lander-exceptions.ts";
+import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, newWave } from "./lander-plan.ts";
 import { readBack, readWave, writeWave } from "./lander-store.ts";
 import { doJob, FRONT, stepWave } from "./lander.ts";
@@ -272,7 +272,7 @@ describe("the wake", () => {
     expect(f.agents).toHaveLength(1);
     const a = f.agents[0];
     expect(a).toMatchObject({ label: `wake-crust-${id}`, model: "opus", cwd: f.topicDir });
-    expect(a.prompt).toContain(EXCEPTIONS["red-check"].brief);
+    expect(a.prompt).toContain(exceptionBrief("red-check"));
     expect(a.prompt).toContain("risa lander state crust");
     for (const way of ["pass", "retry", "send-back", "drop", "ask"])
       expect(a.prompt).toContain(`risa lander resolve crust ${id} --by ${way}`);

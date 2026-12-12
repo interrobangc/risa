@@ -20,7 +20,7 @@ import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { currentAccountOf } from "../config/account.mjs";
 import { configPath, loadConfig } from "../config/config.mjs";
-import { EXCEPTIONS } from "./lander-exceptions.ts";
+import { exceptionBrief } from "./lander-exceptions.ts";
 import { applyResult, writeStatusRows } from "./lander-plan.ts";
 import {
   LockBusy,
@@ -33,6 +33,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { loadMachineConfig } from "../config/machine.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
@@ -57,30 +58,27 @@ export function wakePrompt(
     answer?: string | null;
   },
 ) {
-  const { id, slice } = exception;
-  const brief = EXCEPTIONS[exception.case]?.brief ?? EXCEPTIONS.unrecognised.brief;
-  const resolve = `risa lander resolve ${topic} ${id}`;
-  return [
-    `You are a wake of the ${topic} lander: one short look at exception ${id} (${exception.case}${slice != null ? `, slice ${slice}` : ""}).`,
-    "",
-    brief,
-    "",
-    `First run \`risa lander state ${topic}\`: it is the only read you need.`,
-    ...(exception.answered
-      ? ["", `The user answered ask ${exception.answered}: ${exception.answer ?? "(see the state)"}`]
-      : []),
-    "",
-    `You may do what the topic's orchestrator may do today in this worktree (prd/${topic})${slice != null ? ` and in slice ${slice}'s` : ""}: read, fix and commit, merge by hand, run \`risa check\`, file a question with \`risa ask\`. Never land, never edit the wave's record, and start or stop no session but by an ending below.`,
-    "",
-    "End by running exactly one:",
-    `- \`${resolve} --by pass\`: the step is taken as passed for this head.`,
-    `- \`${resolve} --by retry\`: the step runs again (after you fixed something).`,
-    `- \`${resolve} --by send-back --reason "<text>"\`: the reason becomes the slice's brief and the slice restarts.`,
-    `- \`${resolve} --by drop\`: the slice leaves the wave, its item released; the wave lands without it (a slice already merged into the topic branch: the wave is handed back instead, its merge to be undone by hand).`,
-    `- \`${resolve} --by ask --ask <id>\`: a question you filed for the user; a wake starts again when it is answered.`,
-    "",
-    "Once that resolve has run, or was refused because the wave is final (landed or back) or asked back, end at once: your final message opens with your job result line (`Job result: <id>`, as the note below says), with nothing more run.",
-  ].join("\n");
+  const { id, slice, answered, answer } = exception;
+  const values = new Map([
+    ["topic", topic],
+    ["id", id],
+    ["case", exception.case],
+    ["brief", exceptionBrief(exception.case)],
+  ]);
+  const on = new Set<string>();
+  if (slice != null) {
+    values.set("slice", String(slice));
+    on.add("slice");
+  }
+  if (answered) {
+    values.set("ask", answered);
+    on.add("answered");
+  }
+  if (answer != null) {
+    values.set("answer", answer);
+    on.add("answer");
+  }
+  return fragmentText("wake", codeRead("dispatch"), { values, on });
 }
 
 /**
