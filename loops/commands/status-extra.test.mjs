@@ -573,18 +573,38 @@ describe("the workers part", () => {
       "check --quick slice hand-off",
     );
     expect(prdArgs("pnpm -s -C /x prd status")).toBe("status");
-    expect(prdArgs("bash loops/prd.sh dev-sync")).toBe("dev-sync");
+    expect(prdArgs("node /h/loops/commands/cli.ts --route r check --quick slice hand-off")).toBe(
+      "check --quick slice hand-off",
+    );
+    expect(prdArgs("node /h/node_modules/vitest/vitest.mjs run")).toBeNull();
     expect(prdArgs("/bin/zsh -c for n in 1 2; do pnpm prd rm x-$n; done")).toBeNull();
     expect(prdArgs("node vitest run")).toBeNull();
     const table = [
       { pid: 100, ppid: 1, ageSeconds: 3600, command: "claude" },
       { pid: 101, ppid: 100, ageSeconds: 60, command: "/bin/zsh -c pnpm prd check" },
       { pid: 102, ppid: 101, ageSeconds: 60, command: "node /opt/pnpm.cjs prd check" },
-      { pid: 103, ppid: 102, ageSeconds: 59, command: "bash loops/prd.sh check" },
+      { pid: 103, ppid: 102, ageSeconds: 59, command: "node /h/loops/commands/cli.ts --route r check" },
       { pid: 200, ppid: 1, ageSeconds: 10, command: "pnpm prd status" },
     ];
     expect(prdCommands(table, new Map([[100, "prd-topic"]]))).toEqual([
       { session: "prd-topic", pid: 102, args: "check", ageSeconds: 60 },
+    ]);
+  });
+
+  it("lists the front door's process once under a live session", () => {
+    const table = [
+      { pid: 100, ppid: 1, ageSeconds: 3600, command: "claude" },
+      { pid: 101, ppid: 100, ageSeconds: 60, command: "/usr/local/bin/bash -c eval 'risa check --quick x'" },
+      {
+        pid: 102,
+        ppid: 101,
+        ageSeconds: 60,
+        command: "node /h/loops/commands/cli.ts --route r check --quick x",
+      },
+      { pid: 103, ppid: 102, ageSeconds: 59, command: "node /h/loops/dispatch/job.mjs run --label x" },
+    ];
+    expect(prdCommands(table, new Map([[100, "prd-topic"]]))).toEqual([
+      { session: "prd-topic", pid: 102, args: "check --quick x", ageSeconds: 60 },
     ]);
   });
 

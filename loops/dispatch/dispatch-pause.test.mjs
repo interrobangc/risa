@@ -2,6 +2,8 @@
 // reached through hubCall's child; and the pure `standing` and `pauseText`.
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { HUB_RESUMED } from "../sessions/coordinator.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -15,7 +17,9 @@ import {
   readPause,
   setPause,
   standing,
+  syncPause,
 } from "./dispatch-pause.ts";
+import { readState, updateState } from "./state.ts";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const T1 = "2026-12-01T09:05:00.000Z";
@@ -103,6 +107,42 @@ describe("the pause row", () => {
       () => followers("bakery", down),
     ];
     for (const call of calls) expect(call).toThrow(HubDown);
+  });
+});
+
+describe("syncPause beside a lift holdStep begins after its read (RISA-3532)", () => {
+  const COPY = { at: T0, why: "until RISA-9 ships", until: "RISA-9", hub: true };
+  /** A sync of attic, which has no row, its copy COPY; LIFTING: holdStep marks its lift begun meanwhile. */
+  const sync = (/** @type {string} */ name, /** @type {boolean} */ lifting) => {
+    const file = join(root, `${name}.json`);
+    writeFileSync(file, JSON.stringify({ paused: COPY }));
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      const out = opts.hub(op, args);
+      if (op === "records.list" && lifting) updateState(file, (s) => void (s.pauseLifting = T0));
+      return out;
+    };
+    const env = { ...process.env, RISA_HUB_URL: url };
+    const lines = syncPause({
+      state: file,
+      project: "attic",
+      machine: "galley",
+      env,
+      follower: false,
+      opts: { ...opts, hub },
+    });
+    return { lines, state: readState(file) };
+  };
+
+  it("leaves the copy and its lift to holdStep, saying nothing", () => {
+    const { lines, state } = sync("lifting", true);
+    expect(lines).not.toContain(HUB_RESUMED);
+    expect(state).toMatchObject({ paused: COPY, pauseLifting: T0 });
+  });
+
+  it("with no lift begun, clears the copy as before", () => {
+    const { lines, state } = sync("plain", false);
+    expect(lines).toContain(HUB_RESUMED);
+    expect(state.paused).toBeNull();
   });
 });
 

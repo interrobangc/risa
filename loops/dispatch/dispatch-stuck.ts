@@ -35,11 +35,19 @@
 //     (`actions[n].since`) older than the limit, with no mark for that slice since.
 // Nothing running: no unfinished call of its own (an Agent call aside: its agent's
 // heartbeat speaks for it) and no `prd` or `backlog` command under its
-// pid, `watch --wait` and `ask --wait` aside (they wait for days). And no `running`
+// pid, `watch --wait`, `ask --wait` and `messages --wait` aside (they wait for days;
+// spelled `prd`, `prd.sh`, `risa` or `cli.ts`). And no background command of it
+// still running (RISA-1641, RISA-2261, RISA-2603: liveBackground, a `background` entry of
+// its own heartbeat or an agent's, not only a wait, whose process is still under its
+// pid; one whose process is gone doesn't count, notified or not). And no `running`
 // job of its topic (RISA-1469: a slice's check under `risa job` runs outside both
 // sessions' process trees; topicJob says which job is its, liveJobs reads a record
 // whose runner is gone as lost, so a stale one doesn't count). And no open question
-// of its topic (anyone's, the context question too).
+// of its topic (anyone's, the context question too). A slice of its topic counts as
+// active (RISA-2643, RISA-3002) when any heartbeat of a live `slice-<topic>-<n>`, its
+// own or its agents', moved inside the limit, its own has an unfinished Agent call whose
+// agent's did, or a background command of it still runs. A topic its backlog row holds
+// (`hold`) with no slice worktree is idle by the user's word: no quiet stall (RISA-3144).
 //
 // A live, managed planner (`plan-<topic>`, kind plan; RISA-2225) is watched under the
 // quiet rule alone: one idle on an Agent call whose subagent (its plan skeptic) died
@@ -134,9 +142,9 @@ export function stuckAnswer(answer: string | null | undefined, idle = false): "r
   return a === STUCK_OPTIONS[0] || /^(1|rotate)\b/.test(a) ? "rotate" : "leave";
 }
 
-const WAIT = /(?:\bprd(?:\.sh)?\s+watch\b[^;&|]*\s--wait\b|\bprd(?:\.sh)?\s+ask\s+--wait\b)/;
+const WAIT = /(?:\bprd(?:\.sh)?|\brisa|\bcli\.ts)\s+(?:watch|ask|messages)\b[^;&|]*\s--wait\b/;
 
-/** Whether a command only waits (`watch … --wait`, `ask --wait`). */
+/** Whether a command only waits (`watch … --wait`, `ask … --wait`, `messages … --wait`). */
 export const onlyWaits = (command: string | null | undefined) => WAIT.test(command ?? "");
 
 /** Whether a process command line is a tool or backlog command that isn't only a wait. */
@@ -145,19 +153,85 @@ export const busyCommand = (args: string) => runsPrdCommand(args) && !onlyWaits(
 /**
  * Whether a process under PID (never PID itself) is busy (busyCommand).
  */
-export function busyUnder(pid: number, table: Map<number, { ppid: number; args: string }>) {
+export const busyUnder = (pid: number, table: Map<number, { ppid: number; args: string }>) =>
+  under(pid, table).some((p) => busyCommand(table.get(p)?.args ?? ""));
+
+/** The processes under PID (never PID itself). */
+function under(pid: number, table: Map<number, { ppid: number; args: string }>) {
   const children: Map<number, number[]> = new Map();
   for (const [p, row] of table) children.set(row.ppid, [...(children.get(row.ppid) ?? []), p]);
   const seen = new Set([pid]);
+  const out: number[] = [];
   const todo = [...(children.get(pid) ?? [])];
   while (todo.length) {
     const p = todo.pop() as number;
     if (seen.has(p)) continue;
     seen.add(p);
-    if (busyCommand(table.get(p)?.args ?? "")) return true;
+    out.push(p);
     todo.push(...(children.get(p) ?? []));
   }
-  return false;
+  return out;
+}
+
+/** A command line with quotes and backslashes stripped: Claude Code's shell re-quotes it. */
+const unquoted = (t: string) =>
+  String(t ?? "")
+    .replace(/["'\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+/** A background command's match key: its first line, unquoted, its first 60 characters. */
+const bare = (t: string) => unquoted(String(t ?? "").split("\n")[0]).slice(0, 60);
+
+/**
+ * Whether a background command of session PID's heartbeats BEATS (its own or an agent's;
+ * other pids' are stale) still runs (RISA-1641, RISA-2261, RISA-2603): a `background`
+ * entry that isn't only a wait (onlyWaits) whose first line (quotes and backslashes
+ * stripped, its first 60 characters) a process under PID's args contain. One whose
+ * process is gone doesn't count, its notification come or not. Pure.
+ */
+export function liveBackground(
+  beats: any[],
+  pid: number,
+  table: Map<number, { ppid: number; args: string }>,
+) {
+  const keys = beats
+    .filter((h) => h?.pid === pid)
+    .flatMap((h) => Object.values<any>(h.background ?? {}))
+    .map((b) => String(b?.command ?? ""))
+    .filter((c) => c && !onlyWaits(c))
+    .map(bare)
+    .filter(Boolean);
+  if (!keys.length) return false;
+  const args = under(pid, table).map((p) => unquoted(table.get(p)?.args ?? ""));
+  return keys.some((k) => args.some((a) => a.includes(k)));
+}
+
+/**
+ * The sessions with a background command still running (liveBackground): each of SESSIONS
+ * (the watched ones) and each live headless `slice-<topic>-<n>` of a watched topic. An
+ * unreadable TABLE (null) holds every one. Pure.
+ */
+export function backgroundSessions(
+  watched: { name: string; pid: number; topic?: string }[],
+  all: { name: string; pid: number; live?: boolean }[],
+  heartbeats: any[],
+  table: Map<number, { ppid: number; args: string }> | null,
+) {
+  const topics = watched.map((s) => s.topic).filter((t): t is string => !!t);
+  const slice = (n: string) => topics.some((t) => new RegExp(`^slice-${escapeRe(t)}-\\d+$`).test(n));
+  const candidates = [...watched, ...all.filter((s) => s.live && slice(s.name))];
+  const out = new Set<string>();
+  for (const s of candidates)
+    if (
+      !table ||
+      liveBackground(
+        heartbeats.filter((h) => h.session === s.name),
+        s.pid,
+        table,
+      )
+    )
+      out.add(s.name);
+  return out;
 }
 
 /**
@@ -398,8 +472,11 @@ export function stallOf(
     notifiedMs?: number;
     now: number;
     slices?: any[];
+    sliceActive?: boolean;
     sliceJob?: boolean;
     live?: string[];
+    background?: boolean;
+    held?: boolean;
   },
 ): { kind: "quiet" | "watch" | "notified" | "reopened"; since: number; why: string } | null {
   const own = beats.find((h) => !h.agent);
@@ -418,10 +495,13 @@ export function stallOf(
   if (!own) return null;
   // A slice agent of it with a heartbeat inside the limit: the session waits on it. A
   // headless slice's agent is its own session (`f.slices`: those sessions' records, RISA-1496).
-  const agentRecent = [...beats.filter((h) => h.agent), ...(f.slices ?? [])].some((h) => {
-    const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
-    return t !== null && f.now - t < f.limitMs;
-  });
+  // `f.sliceActive`: a slice of it at work by the other signs (RISA-2643, RISA-3002).
+  const agentRecent =
+    !!f.sliceActive ||
+    [...beats.filter((h) => h.agent), ...(f.slices ?? [])].some((h) => {
+      const t = f.eff(latest([h.lastStart, h.lastEnd, h.stoppedAt]));
+      return t !== null && f.now - t < f.limitMs;
+    });
   // A notification after its turn ended, and nothing since: no busy command or open
   // question explains that (RISA-1033). An active slice agent does: a waiting
   // orchestrator's transcript ends on a notification, often its agent's (RISA-1478), and
@@ -446,9 +526,10 @@ export function stallOf(
   const calls = Object.values<any>(own.running ?? {}).filter(
     (c) => !["Agent", "Task"].includes(c?.tool) && !onlyWaits(c?.command),
   );
-  if (f.busy || f.job || calls.length || f.openAsk) return null;
+  if (f.busy || f.job || f.background || calls.length || f.openAsk) return null;
   const last = f.eff(latest([own.lastStart, own.lastEnd, own.stoppedAt]));
-  if (last !== null && !agentRecent && f.now - last >= f.limitMs)
+  // A topic the user holds, with no slice worktree, is idle by their word (RISA-3144).
+  if (last !== null && !agentRecent && !f.held && f.now - last >= f.limitMs)
     return {
       kind: "quiet",
       since: last,
@@ -474,13 +555,42 @@ export function stallOf(
 }
 
 /**
+ * Whether a live headless slice is at work (RISA-2643, RISA-3002), from SLICES (the heartbeats
+ * of a topic's live slice sessions, their agents' too): any moved (started, ended or stopped)
+ * inside the limit; or its own has an unfinished Agent call and an agent of it moved inside
+ * the limit; or a background command of it runs (BACKGROUND, backgroundSessions). Pure.
+ */
+function sliceAtWork(
+  slices: any[],
+  background: Set<string>,
+  eff: (t: number | null) => number | null,
+  now: number,
+  limitMs: number,
+) {
+  const recent = (h: any) => {
+    const t = eff(latest([h.firstAt, h.lastStart, h.lastEnd, h.stoppedAt]));
+    return t !== null && now - t < limitMs;
+  };
+  return slices.some(
+    (h) =>
+      recent(h) ||
+      background.has(h.session) ||
+      (!h.agent &&
+        Object.values<any>(h.running ?? {}).some((c) => ["Agent", "Task"].includes(c?.tool)) &&
+        slices.some((a) => a.agent && a.session === h.session && a.pid === h.pid && recent(a))),
+  );
+}
+
+/**
  * This tick's stuck actions, in the order to apply them. Pure. The facts: `heartbeats`: every
  *   record (heartbeat.mjs), stale ones too; `running`: sessions with a busy command under
  *   them; `jobs`: every job record, its state read (liveJobs; a running one of a
  *   session's topic, topicJob, counts as running, RISA-1469); `asks`: every ask; `watch`: each topic's watch state and marks,
  *   and `live`, its slice numbers with a worktree (unset: every action counts); `gates`: what stops
  *   a rotation on this machine (rotationGate); `idleWhy`: why a standing topic sits idle
- *   (landing/land-idle.ts standingIdleWhy), or null; asked only for a question about to be filed
+ *   (landing/land-idle.ts standingIdleWhy), or null; asked only for a question about to be filed;
+ *   `background`: the sessions with a background command running (backgroundSessions); `held`:
+ *   the topics the user holds with no slice worktree (RISA-3144)
  */
 export function stuckDecision({
   sessions,
@@ -498,6 +608,8 @@ export function stuckDecision({
   now,
   gates = {},
   idleWhy = () => null,
+  background = new Set(),
+  held = new Set(),
 }: {
   sessions: StuckSession[];
   heartbeats?: any[];
@@ -514,6 +626,8 @@ export function stuckDecision({
   now: number;
   gates?: RotationGates;
   idleWhy?: (topic: string) => string | null;
+  background?: Set<string>;
+  held?: Set<string>;
 }): StuckAction[] {
   if (paused) return [];
   const actions: StuckAction[] = [];
@@ -533,15 +647,16 @@ export function stuckDecision({
     const e = entries[s.name]?.pid === s.pid ? entries[s.name] : undefined;
     // A planner: the quiet rule alone (RISA-2225), its subagents' heartbeats its own beats'.
     const planner = s.kind === "plan";
-    // A live headless slice session of the topic: its own heartbeat is its agent's (RISA-1496).
+    // A live headless slice session of the topic: its own heartbeat is its agent's
+    // (RISA-1496), and its agents' (its code skeptic, a rework agent) are its too (RISA-2643).
     const sliceName = new RegExp(`^slice-${escapeRe(topic)}-\\d+$`);
     const slices = heartbeats.filter(
       (h) =>
         !planner &&
-        !h.agent &&
         sliceName.test(String(h.session ?? "")) &&
         sessions.some((x) => x.live && x.name === h.session && x.pid === h.pid),
     );
+    const sliceActive = !planner && sliceAtWork(slices, background, eff, now, limitMs);
     const stall = stallOf(
       planner ? { ...s, notifiedAt: null, reopenedAt: null } : s,
       heartbeats.filter((h) => h.session === s.name && h.pid === s.pid),
@@ -558,6 +673,9 @@ export function stuckDecision({
         notifiedMs,
         now,
         slices,
+        sliceActive,
+        background: background.has(s.name),
+        held: !planner && held.has(topic),
       },
     );
     if (!stall) continue;
