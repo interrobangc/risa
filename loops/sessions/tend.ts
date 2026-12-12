@@ -78,9 +78,9 @@
 // question is answered or gone, or that the state marks answered or handed, gives nothing.
 import { renameSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks.mjs";
+import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../asks/asks.mjs";
 import { asksWaiter } from "../asks/asks-listen.ts";
-import { asksProjectOf, storeFor } from "../asks-store.mjs";
+import { asksProjectOf, storeFor } from "../asks/asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
 import { loadConfig, toolCmd } from "../config/config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
@@ -105,7 +105,7 @@ import {
   ownMailbox,
   staleUndone,
   undoneMinOf,
-} from "../messages.mjs";
+} from "../asks/messages.mjs";
 import { liveState, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";

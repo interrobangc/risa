@@ -49,7 +49,7 @@ const SCRIPTS = {
     "loops/sessions/session-names.mjs",
     "loops/config/account.mjs",
     "loops/config/machine.mjs",
-    "loops/message-pickup.mjs",
+    "loops/asks/message-pickup.mjs",
   ],
   extra: [
     "shared/lib.sh",
@@ -62,7 +62,7 @@ const SCRIPTS = {
 };
 
 // end-session.sh runs message-pickup.mjs, which imports from backlog/ too (RISA-2843).
-const PICKUP_BACKLOG = { roots: ["loops/message-pickup.mjs"] };
+const PICKUP_BACKLOG = { roots: ["loops/asks/message-pickup.mjs"] };
 
 // The stub claude: logs its args, its CLAUDE_CONFIG_DIR and the job's environment, then
 // stays up until it is ended (end-session.sh's TERM, or the test's KILL). It runs outside

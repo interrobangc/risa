@@ -28,7 +28,7 @@
 import { connect as connectHub, HubDown } from "../store/hub-db.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
-import { asksProjectOf, drainQueue, storeFor } from "../asks-store.mjs";
+import { asksProjectOf, drainQueue, storeFor } from "./asks-store.mjs";
 import { toolCmd } from "../config/config.mjs";
 import {
   AskError,
@@ -46,7 +46,7 @@ import {
   relayOverdue,
   settleAsk,
   span,
-} from "../asks.mjs";
+} from "./asks.mjs";
 
 /** The safety-net wake, in seconds, of a loop waiting on the hub. */
 export const SAFETY_SEC = 60;

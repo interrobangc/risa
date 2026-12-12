@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, 
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
-import { createMessage } from "../messages.mjs";
+import { createMessage } from "../asks/messages.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

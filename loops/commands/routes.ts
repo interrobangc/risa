@@ -11,7 +11,7 @@
 // loops/commands/routes.test.mjs holds it to both files. Not here: bin/risa's exceptions
 // (`install`, `--root`, and the lines that depend on more than the command word).
 
-import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../card-section.mjs";
+import { SKEPTIC_DIR_VAR, SKEPTIC_FOLDER } from "../asks/card-section.mjs";
 
 /** How a command is started (see the header). */
 export type Kind = "front" | "pass" | "ts";
@@ -135,7 +135,7 @@ export const routes: Route[] = [
   front("landings", "landing", "loops/landing/landings.ts", { help: "lines" }),
   front("job", "dispatch", "loops/dispatch/job.mjs", { help: "lines" }),
   front("service", "config", "loops/config/service-cli.ts"),
-  front("report", "asks", "loops/report.mjs", { help: "lines" }),
+  front("report", "asks", "loops/asks/report.mjs", { help: "lines" }),
   front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
   front("rules", "checks", "loops/checks/rule-checks.ts", { words: ["--project"], help: "lines" }),
   // prd.sh's case
@@ -207,7 +207,7 @@ export const routes: Route[] = [
   node("activity", "sessions", "loops/sessions/activity.ts", { defaults: [sessionsDir] }),
   node("usage", "cost", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "config", "loops/config/account.mjs", { defaults: [usageDir] }),
-  node("message", "asks", "loops/message.mjs", {
+  node("message", "asks", "loops/asks/message.mjs", {
     spellings: ["messages"],
     passWord: true,
     main: "after",

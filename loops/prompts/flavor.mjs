@@ -9,16 +9,8 @@
 // keeps it out of questions, options, commands, commits, files and whatever an
 // agent reads, and the session record keeps its bare name.
 //
-// CLI (the machine's flavor, from the machine config; a config that doesn't load
-// reads as the default):
-//   node flavor.mjs persona <role> <name>   `<rank>\t<name>`; nothing under none
-//   node flavor.mjs label <role> <name>     `<Rank> <Name>`; nothing under none
-//   node flavor.mjs line <role> <name>      the prompt's flavor line; nothing under none
-// Each takes the session's persona (captain.mjs's machinePersona): for the backlog
-// role, <name> is its drawn admiral (RISA_CAPTAIN), not a session name to hash; any
-// other role's steps past the names other live sessions on the machine wear.
-import { realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+// The flavor line and the CLI (persona, label, line) are flavor-line.ts's: this module
+// imports nothing .ts, since a project's node_modules copy reaches it (machine.mjs).
 
 /** The roles a pack names. */
 export const ROLES = Object.freeze([
@@ -334,7 +326,7 @@ export const FLAVORS = Object.freeze(Object.keys(PACKS));
 export const DEFAULT_FLAVOR = "starfleet";
 
 /** The pack for FLAVOR (an unknown one reads as none). @param {string} flavor */
-const packOf = (flavor) => PACKS[flavor] ?? PACKS.none;
+export const packOf = (flavor) => PACKS[flavor] ?? PACKS.none;
 
 /**
  * The machine's flavor: the machine config's `flavor`, else the default.
@@ -446,58 +438,4 @@ export function personaOfLabel(text, flavor = DEFAULT_FLAVOR) {
   const ranks = new Set(Object.values(pack.roles).flatMap((pool) => pool.map((p) => p.rank)));
   const rank = ranks.has(m[1]) ? m[1] : Object.keys(pack.short).find((r) => pack.short[r] === m[1]);
   return rank ? { rank, name: m[2] } : null;
-}
-
-/**
- * The one prompt line for ROLE's PERSONA: who the session is, the light touch in
- * replies only, the pack's log its narration of its own work reads as (none without
- * one), the user's title only when speaking to them, and where the flavor never goes;
- * "" for no persona or a role the pack doesn't name.
- * @param {string} role @param {Persona | null | undefined} persona
- */
-export const flavorLine = (role, persona, flavor = DEFAULT_FLAVOR) => packLine(packOf(flavor), role, persona);
-
-/**
- * flavorLine's line under PACK itself (tests pass a pack the table doesn't hold).
- * @param {Pack} pack @param {string} role @param {Persona | null | undefined} persona
- */
-export function packLine(pack, role, persona) {
-  if (!persona || !Object.hasOwn(pack.roles, role)) return "";
-  const log = pack.log ? `write narration of your own work as an entry in your ${pack.log}, and ` : "";
-  return (
-    `- You are ${label(persona)}: let a light touch of their manner color your replies to the user, ` +
-    `at most one per reply; ${log}address the user as ${pack.address} only when speaking to them directly ` +
-    "(an answer to their message, a question to them). The flavor never goes inside questions, options " +
-    "or commands, nor in commits, files or anything an agent reads. Substance, rules and brevity are unchanged."
-  );
-}
-
-const isMain = () => {
-  try {
-    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-};
-
-if (isMain()) {
-  const [verb, role, name] = process.argv.slice(2);
-  if (!["persona", "label", "line"].includes(verb ?? "") || !ROLES.includes(role ?? "") || !name) {
-    console.error(`usage: flavor.mjs persona|label|line <role> <name>   (role: ${ROLES.join(", ")})`);
-    process.exit(2);
-  }
-  // Loaded here, not at the top, and without a top-level await: machine.mjs (which
-  // captain.mjs loads) asks this module for FLAVORS, and an await here would hold
-  // its import forever. machineFlavor: a config that doesn't load reads as the default.
-  import("../sessions/captain.mjs").then(({ machineFlavor, machinePersona }) => {
-    const flavor = machineFlavor();
-    const persona = machinePersona(/** @type {string} */ (role), name, flavor);
-    const out =
-      verb === "persona"
-        ? persona && `${persona.rank}\t${persona.name}`
-        : verb === "label"
-          ? label(persona)
-          : flavorLine(/** @type {string} */ (role), persona, flavor);
-    if (out) console.log(out);
-  });
 }

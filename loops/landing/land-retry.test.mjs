@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { landRetries, retrySignal } from "./land-retry.ts";
-import { readRunLog, reportHash } from "../report.mjs";
+import { readRunLog, reportHash } from "../asks/report.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -184,7 +184,7 @@ const FINISH_LOOPS = {
     "asks/ask.ts",
     "sessions/sessions.mjs",
     "sessions/headless.mjs",
-    "message-pickup.mjs",
+    "asks/message-pickup.mjs",
     "landing/landed.mjs",
     "cost/cost.ts",
     "sessions/rotate.ts",

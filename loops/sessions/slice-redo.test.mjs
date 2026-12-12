@@ -24,7 +24,7 @@ import {
   RedoRefusal,
   sonnetTokens,
 } from "./slice-redo.ts";
-import { recordVerdict } from "../skeptics.mjs";
+import { recordVerdict } from "../asks/skeptics.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import { weightedTokens } from "../cost/token-price.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";

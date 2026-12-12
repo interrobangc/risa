@@ -11,7 +11,7 @@ import { groupLive, newRecord, readRecord, readRecords, runnerAlive, writeRecord
 import { tick, tickActions } from "./job-tick.mjs";
 import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
-import { listMessages, sessionMailbox } from "../messages.mjs";
+import { listMessages, sessionMailbox } from "../asks/messages.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;

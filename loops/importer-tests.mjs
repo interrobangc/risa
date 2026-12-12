@@ -22,10 +22,10 @@
 // path and every follower that isn't a test (movedChanges); the wave's CI run runs the rest.
 // Plain JavaScript: check-hook.sh starts it from a project's node_modules.
 //
-// A bound (RISA-2597): a content change to a widely imported module (loops/asks.mjs, 33
+// A bound (RISA-2597): a content change to a widely imported module (loops/asks/asks.mjs, 33
 // importing tests, ~590 s) ran them all while they stayed under the cap. Past the bound
 // (check-hook.sh: 12, RISA_IMPORTER_BOUND), a changed file keeps its own tests (named like
-// it: loops/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
+// it: loops/asks/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
 // up to the bound; the check names the rest, which the wave's CI run runs. A pure move's
 // new path (--moves BASE --targets lists them) is exempt: a move runs as slice 102 had it.
 //
@@ -250,14 +250,14 @@ export function boundNamed(changed, named, tests, bound, seconds) {
   return { kept: [...kept].sort(), skipped: [...past].filter((t) => !kept.has(t)).sort() };
 }
 
-/** A test's path less its test suffix: loops/asks.test.mjs → loops/asks. @param {string} t */
+/** A test's path less its test suffix: loops/asks/asks.test.mjs → loops/asks/asks. @param {string} t */
 const testStem = (t) => t.replace(TEST_FILE, "");
-/** A file's path less its extension: loops/asks.mjs → loops/asks. @param {string} f */
+/** A file's path less its extension: loops/asks/asks.mjs → loops/asks/asks. @param {string} f */
 const fileStem = (f) => f.replace(/\.[^./]*$/, "");
 
 /**
  * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
- * tests (named like one: loops/asks.test.mjs for loops/asks.mjs, loops/landing/land.test.mjs for
+ * tests (named like one: loops/asks/asks.test.mjs for loops/asks/asks.mjs, loops/landing/land.test.mjs for
  * loops/landing/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
  * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
  * @param {string[]} changed @param {string[]} tests @param {number} bound

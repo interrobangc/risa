@@ -59,8 +59,8 @@ import {
   waitMessage,
   declare,
 } from "./job-watch-rules.mjs";
-import { deliverLocal } from "../message.mjs";
-import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../messages.mjs";
+import { deliverLocal } from "../asks/message.mjs";
+import { backlogMailbox, listMessages, mailboxDir, movedBox, sessionMailbox } from "../asks/messages.mjs";
 import { headOf } from "../shared/is-main.mjs";
 import { ciMet, commitMet, reviewMet, reviewRunner, runner } from "./job-watch-conditions.ts";
 

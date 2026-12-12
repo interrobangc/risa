@@ -89,7 +89,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
-import { createAsk } from "../asks.mjs";
+import { createAsk } from "../asks/asks.mjs";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.mjs";
 import { startHook } from "../config/hooks.mjs";
 import { isMain } from "../shared/is-main.mjs";
@@ -469,7 +469,7 @@ export async function headlessPush(
     "probe" | "daemon"
   > = {},
 ): Promise<"go-between" | "dispatcher"> {
-  const { factsPaths, goBetweenLive } = await import("../asks.mjs");
+  const { factsPaths, goBetweenLive } = await import("../asks/asks.mjs");
   const { readRecords, recordLive } = await import("../sessions/sessions.mjs");
   const now = Date.now();
   let sessions = [];
@@ -540,7 +540,7 @@ export async function recordPhase(
     const all = await items();
     const tell = notices(release, all);
     if (!tell.length) return result();
-    const sendTo = send ?? (await import("../message.mjs")).send;
+    const sendTo = send ?? (await import("../asks/message.mjs")).send;
     for (const n of tell) {
       const named = n.ids.map((id) => all.find((i) => i.id === id) ?? { id });
       sendTo({ main, project: n.project, text: noticeText(project, version, named), session: "ship" });

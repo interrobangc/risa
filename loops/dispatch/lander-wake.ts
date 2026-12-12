@@ -226,7 +226,7 @@ export async function facts(wave: any, facts: any, deps: any) {
     .filter((e: any) => e.state === "open" && e.ask && !(e.ask in (facts.asks ?? {})))
     .map((e: any) => e.ask);
   if (!want.length) return {};
-  const { getAsk } = await import("../asks.mjs");
+  const { getAsk } = await import("../asks/asks.mjs");
   const dir = deps.env.RISA_ASKS_DIR || join(deps.mainDir, ".loops", ".asks");
   const asks: Record<string, any> = { ...facts.asks };
   for (const id of want)

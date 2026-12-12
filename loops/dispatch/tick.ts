@@ -12,8 +12,8 @@ import {
   listAsks,
   settleDue,
   tidyAsks,
-} from "../asks.mjs";
-import { onHub as asksOnHub } from "../asks-store.mjs";
+} from "../asks/asks.mjs";
+import { onHub as asksOnHub } from "../asks/asks-store.mjs";
 import { check as outageCheck } from "../store/hub-outage.ts";
 import { frontDoor } from "../commands/launch.ts";
 import {

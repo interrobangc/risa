@@ -251,7 +251,7 @@ queue_leave() {
 ci_bin="$(cd "$(dirname "$0")/../.." && pwd)/ci/ci.mjs"
 # The skeptic records' folder, from its one source: card-section.mjs's skepticDir (RISA-3128).
 skeptic_dir=$(node --input-type=module -e 'const [, f, m] = process.argv; console.log((await import(f)).skepticDir(m))' \
-  "$land_here/../card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
+  "$land_here/../asks/card-section.mjs" "$main") || { echo "land: couldn't read the skeptic folder (card-section.mjs)" >&2; exit 2; }
 while (($#)); do
   case $1 in
     -m) msg=${2:?-m "subject"}; shift 2 ;;
@@ -2126,7 +2126,7 @@ announce_checkpoints() {
   ) || return 0
   [[ -n $lines ]] || return 0
   echo "$lines"
-  node "$loops_lib_dir/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
+  node "$loops_lib_dir/asks/message.mjs" message "$project_name" "$lines" --main "$main" >/dev/null 2>&1 ||
     echo "warning: couldn't message the backlog session the checkpoints due above" >&2
   return 0
 }

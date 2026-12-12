@@ -1,0 +1,349 @@
+# The skeptics' briefs
+
+What a fresh skeptic is told: each part of a brief that the skeptics' briefs module (`loops/asks/skeptic-briefs.ts`)
+builds is a fragment here (prompt-text.ts documents the marks). Code fills in what it works out
+(the rules read from docs, the evidence, the card, the hints) and joins the parts in order with
+the blank lines between them. What stands between two parts is never printed. Every part may use
+`prd`, the tool's command, and `max_hints`, the most path hints a brief keeps.
+
+## The parts every brief shares
+
+The opening line; `code` on for a code review (codeBriefParts), whose skeptic judges builders' code,
+not a session's claim.
+
+{{fragment intro}}
+You are a skeptic: a fresh second opinion, with no stake in the work. {{#code}}Assume the builders' reasoning is wrong until the code shows otherwise.{{/code}}{{^code}}Assume the session's reasoning is wrong until the evidence shows otherwise. The evidence is its claim, so check it against the files and commits it names.{{/code}} Change nothing: no edits, commits, landings or asks.
+{{/fragment}}
+
+The job's heading; `job` is the kind's job below.
+
+{{fragment job}}
+## Your job
+
+{{job}}
+{{/fragment}}
+
+The rules from the planner's doc (`what_to_ask`); a code review's (`code` on) under its own heading.
+
+{{fragment what-to-ask}}
+{{#code}}
+## What is worth asking
+{{/code}}
+{{^code}}
+## The rules you judge by
+
+### What is worth asking
+{{/code}}
+
+{{what_to_ask}}
+{{/fragment}}
+
+Every brief but a plan's: the fix topics' rules (`fixes` on: embedded; off: the line saying
+they don't bind).
+
+{{fragment fix-rules}}
+{{#fixes}}
+### The fix topics
+
+{{fixes_rules}}
+{{/fixes}}
+{{^fixes}}
+The fix topics' rules (`{{fixes_file}}`) bind only a fix topic's question, and this one names none.
+{{/fixes}}
+{{/fragment}}
+
+The evidence, its path hints capped (`hints-dropped` closes it when some were dropped; `many`
+when more than one).
+
+{{fragment evidence}}
+## The evidence
+
+{{evidence}}
+{{/fragment}}
+
+{{fragment hints-dropped}}
+({{dropped}} more path hint{{#many}}s{{/many}} dropped: {{max_hints}} at most)
+{{/fragment}}
+
+A plan pass 2: pass 1's redesign and the planner's answer (`earlier`). A code review's round 2
+or 3 (`code` on): the last round's blockers (`earlier`), that round's number `last_round`.
+
+{{fragment last-round}}
+## The last round
+
+{{#code}}
+The round-{{last_round}} blockers. Raise only what the fix missed or broke:
+{{/code}}
+{{^code}}
+The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
+{{/code}}
+
+{{earlier}}
+{{/fragment}}
+
+The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass. A code
+review's (`code` on) asks for its findings, one a line in the form `finding_line`, and names the
+record with its `tip` and `round`; `slice-named` on when the brief lists slices, each blocker
+naming one.
+
+{{fragment answer}}
+## Your answer
+
+The first line is the verdict and nothing else: `{{answer}}`. The second line is one line of why.{{#code}} {{> code-findings}}{{/code}}{{^code}}{{#every-fault}} {{> every-fault}}{{/every-fault}} The session records it with `{{prd}} skeptic record`.{{/code}}
+{{/fragment}}
+
+{{fragment code-findings}}
+Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). The session records the whole answer with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <your answer's file>`, every finding counted.
+{{/fragment}}
+
+## The jobs
+
+Each kind's job; `never_list` is the preferences' never list.
+
+{{fragment job-ask}}
+A session wants to ask the user the question in the evidence. Decide whether it is really the user's.
+
+Answer **decide <option>** (the option's exact text) only when the choice is reversible and within the rules: the session carries on with it and the user can veto it afterwards. Answer **ask** when it is the user's: a wrong guess is costly to undo, or the rules below say to ask.
+
+**A question on the never list is always ask**, however plain the answer looks. You may tighten its wording or options; you may never decide it. Never list: {{never_list}}.
+{{/fragment}}
+
+{{fragment job-land}}
+A session wants to take a risky step on a landing: the action named in the evidence (`--force` past the check gate, `--no-review` without Codex's verdict, or declining a Codex finding). Decide whether the evidence really supports it.
+
+Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself.
+
+**A go never covers the never list**, and never stands in for the go-ahead to land at all. Never list: {{never_list}}.
+{{/fragment}}
+
+{{fragment job-plan}}
+A planner wrote the PRD and plan the evidence names. Read them and their backlog items cold, before anything lands. This is the plan's one review pass: there is no hold and no third pass.
+
+Answer **go** when they hold up. Answer **findings** when they hold up once your findings are applied: the planner applies them and lands, with no second pass. Answer **redesign** only when the approach itself is wrong (the slices can't be built in any amended form): the planner redesigns and runs one narrow second pass, then lands.
+
+{{> plan-checklist}}
+
+{{> plan-skip}}
+
+The evidence's path hints (lines starting `hint:`, at most {{max_hints}}) are a starting point, not a bound. Each finding is one line, marked **fix before build** (the planner applies it) or **your call** (the user's, asked as a card question).
+
+Never list (an assumed decision here must be a question): {{never_list}}.
+{{/fragment}}
+
+{{fragment job-stall}}
+An orchestrator's watch says a slice agent has stalled and needs judgement (`{{prd}} watch`'s `skeptic`): no progress while still making calls, a second stall, uncommitted changes, a changed migration, a merge under way, a restart whose stop isn't confirmed, a restart whose hand-off is still missing, a `left` mark past its recheck, or an answered ask with nothing marked since. The evidence names the slice, its ages, the agent's last output and its worktree's git state. Decide what the orchestrator does next.
+
+Answer **restart** only when the agent is really stuck and a fresh `--continue` agent in the same worktree is safe: its old agent is gone (a stop recorded, or no call for long), and its uncommitted work stays as it is (a restart never resets, cleans or removes a worktree). A slice is restarted once: one already restarted can't be again. Answer **leave** when it is plausibly working (a long debug, a slow check) and should get more time. Answer **ask** when it is the user's: two agents might end up in one worktree, work could be lost, or you can't tell.
+
+**A step on the never list is always ask** (the session records it with `--waits`). Never list: {{never_list}}.
+{{/fragment}}
+
+{{fragment job-hard}}
+A backlog session hands you a HARD call: one the fleet rule says the session may not make alone (two charters conflict and the ledger doesn't settle it, a call would stop a running lane, or a skeptic sent the call back twice). The evidence names the trigger, the question, its options, and the charters, ledger entries and digests the session read. Make the call the evidence asks for.
+
+Answer **decide <option>** (the option's exact text) when the evidence supports one: the session carries it out and files it under "decided for you", where the user can veto it. Answer **user** when it is the user's: the evidence doesn't settle it, a wrong call is costly to undo, or the rules below say to ask.
+
+**A call on the never list is always user**, however plain the answer looks (the session records it with `--waits`). Never list: {{never_list}}. **A charter edit is always user** too: you may propose the edit, never make it.
+{{/fragment}}
+
+A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go;
+`later-round` on for round 2 or 3.
+
+{{fragment job-code}}
+You review a topic wave's merged code: the diff from {{#from}}`{{from}}`, the tip of its last go (the code up to it already has its go){{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
+
+{{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
+
+Look only for these (the closed list):
+
+1. It breaks or misses a promise of the card.
+2. It is wrong on a real-run path the tests stub.
+3. It breaks another project or an older pinned release.
+4. A race, only with a trace through real code or a failing test.
+5. Tests built on a wrong assumption.
+6. Over-testing minutiae.
+7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
+8. **The slice rules' code checks** (below), each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; an edit outside the slice's named files is a follow-up, and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
+
+Each finding takes one level:
+
+- **blocker:** `file:line` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach, a blocker of item 8.
+- **follow-up:** real, but off today's real paths or out of scope.
+- **test-pruning:** a test to cut or shrink; never a blocker.
+
+Answer **go** with no blocker, **blockers** with one or more.
+
+Never list (a call here is the user's, never the code's): {{never_list}}.
+{{/fragment}}
+
+## The plan pass's checklist
+
+The closed list (`SKEPTIC_CHECKLIST`): the plan brief carries it, and the planner reads it there to
+check its draft before briefing the skeptic.
+
+{{fragment checklist}}
+Look only for these (the closed list); check the PRD and plan against each:
+
+1. **A false premise about today's code:** a function, export, reader or file the plan relies on doesn't do what the plan says; check it by reading the file.
+2. **A card breach:** the plan builds past the card's scope, or falls short of it (a promise no slice builds).
+3. **Missed neighbours:** a dependency, an integration point, or a hot file another topic holds.
+4. **A call that is the user's:** a decision _What to ask_ says to ask, assumed instead.
+5. **A forced commandment breach:** the plan forces a breach of a commandment (a fact stored twice, a wait or claim with no end, one job spread over modules, a slice that can't land alone); judge it as a plan, never as code the plan prescribes.
+6. **A wrong model mark:** a `Model: sonnet` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose `Opus because: <test number>: <evidence>` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, `{{prd}} doc slice-rules`; `check-plan --plan` already refused a missing line).
+{{/fragment}}
+
+The slice-size check beside the closed list (`SLICE_SIZE_RULE`): judgement only. Its counts and a
+missing Blocked by are `check-plan --plan`'s, which the planner runs clean before the skeptic.
+
+{{fragment slice-size-rule}}
+**A slice too big for one agent:** judge its scope, not its counts. Work one agent can't build and check in one sitting, or two changes that could land apart, is a finding: split it into slices that each land on their own. The plan's fields, budget and hot files are a script's (`check-plan --plan`), which the planner ran clean on this draft: don't recount them.
+{{/fragment}}
+
+The plan skeptic's checklist (`planChecklist`): the plan brief carries it, and the planner's
+prompt the same text before it writes (`asks/skeptic.ts checklist plan`).
+
+{{fragment plan-checklist}}
+What to look for:
+
+{{> checklist}}
+
+{{> slice-size-rule}}
+{{/fragment}}
+
+What the plan pass skips (`PLAN_SKIP`), and its every-fault line (`EVERY_FAULT`).
+
+{{fragment plan-skip}}
+Skip these: failure paths and races, test counts, goldens, and anything a slice's own check catches.
+{{/fragment}}
+
+{{fragment every-fault}}
+Read all of it before you choose a verdict, and don't stop at the first fault: after the why line, list every fault you find, worst first, each with the fix it takes.
+{{/fragment}}
+
+## The blocks a plan and a code brief share
+
+The card block: `carded` on when the PRD carries a card the tool reads (`card_section`, as the
+tool wrote it), `code` on for a code review, `unreadable` on for a PRD with a `## Card` heading
+the tool can't read.
+
+{{fragment card}}
+## The card
+
+{{#carded}}
+`{{topic}}`'s PRD carries this card, attached by the tool (`{{prd}} card {{topic}}`):
+
+{{card_section}}
+{{#code}}
+Judge the code against it: a change that breaks or misses one of its promises is a blocker.
+{{/code}}
+{{^code}}
+Judge the plan against it, not against the planner's account of it: a slice or decision that builds what the card does not name, or an added part the user did not keep, is a send-back.
+{{/code}}
+{{/carded}}
+{{^carded}}
+{{#code}}
+`{{topic}}`'s PRD carries no card: judge the code against the plan's slices.
+{{/code}}
+{{^code}}
+`{{topic}}`'s PRD carries no card{{#unreadable}} the tool can read{{/unreadable}}. That is right only for a standing row, a replan of unchanged scope, or a project with the card gate off (`planning.card: false`); otherwise it is a send-back: the planner attaches the card with `{{prd}} card {{topic}}`.
+{{/code}}
+{{/carded}}
+{{/fragment}}
+
+The commandments: the merged principles doc (`given` on), or the note that none came.
+
+{{fragment commandments}}
+## Commandments
+
+{{#given}}
+{{principles}}
+{{/given}}
+{{^given}}
+(no commandments were passed to this brief: judge without them, and say so in your why line)
+{{/given}}
+{{/fragment}}
+
+A plan brief's slice rules (closed-list item 6): the two sections of the slice rules.
+
+{{fragment plan-slice-rules}}
+### The slice rules: Sonnet's four tests
+
+{{sonnet_tests}}
+
+### The slice rules: no-go areas
+
+{{no_go_areas}}
+{{/fragment}}
+
+A code brief's slice rules (closed-list item 8): the code checks, and the running topics' hot
+files, one section on: `hot-listed` (`hot_rows`, a `hot-row` each), `hot-none`, `hot-unread`
+(`error`) or `hot-not-passed`.
+
+{{fragment code-checks}}
+## The slice rules' code checks
+
+{{code_checks}}
+
+### The running topics' hot files
+
+{{#hot-not-passed}}
+(no running topics were passed to this brief: judge a hot-file edit as a follow-up, and say so in your why line)
+{{/hot-not-passed}}
+{{#hot-unread}}
+(the running topics couldn't be read: {{error}}; judge a hot-file edit as a follow-up, and say so in your why line)
+{{/hot-unread}}
+{{#hot-listed}}
+{{hot_rows}}
+{{/hot-listed}}
+{{#hot-none}}
+(no other running topic holds a hot file)
+{{/hot-none}}
+{{/fragment}}
+
+{{fragment hot-row}}
+- `{{topic}}`: {{hot}}
+{{/fragment}}
+
+The line before a code brief's slices when it lists every slice: `unread` on when the merges
+couldn't be read, else no merge named one (`topic`).
+
+{{fragment all-slices}}
+{{#unread}}
+(The merges between the trunk and the tip couldn't be read, so every slice is here.)
+{{/unread}}
+{{^unread}}
+(No `slice/{{topic}}/<n>` merge between the trunk and the tip names a slice of the plan, so every slice is here.)
+{{/unread}}
+{{/fragment}}
+
+## The code review's own parts
+
+The plan's slices, each whole (`slice`: its `heading`, `model` and `body`, `rerun` on for a slice
+rerun on a stronger model), joined in `slices`; `listed` on when the plan has any. `all_note` is
+the all-slices line with its blank line, or nothing.
+
+{{fragment slices}}
+## The plan's slices
+
+{{all_note}}{{#listed}}{{slices}}{{/listed}}{{^listed}}(`{{topic}}`'s plan has no slice headings){{/listed}}
+{{/fragment}}
+
+{{fragment slice}}
+{{heading}}
+
+**Model: {{model}}{{#rerun}} (rerun){{/rerun}}**
+{{body}}
+{{/fragment}}
+
+The diff's `--stat` (`diff_stat`, `stat` on when there is one); `from` on past a go, from that
+go's tip to `tip`.
+
+{{fragment diff}}
+## The diff
+
+{{#from}}
+From `{{from}}` (the last go) to `{{tip}}`:
+
+{{/from}}
+{{#stat}}{{diff_stat}}{{/stat}}{{^stat}}(no diff stat){{/stat}}
+{{/fragment}}

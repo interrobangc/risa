@@ -1,10 +1,10 @@
 {
   "allowed": {
-    "asks -> config": 26,
+    "asks -> config": 27,
     "asks -> dispatch": 1,
     "asks -> fleet": 10,
     "asks -> landing": 3,
-    "asks -> prompts": 3,
+    "asks -> prompts": 5,
     "asks -> sessions": 14,
     "asks -> store": 31,
     "checks -> asks": 4,
@@ -68,7 +68,7 @@
     "sessions -> dispatch": 18,
     "sessions -> fleet": 3,
     "sessions -> landing": 5,
-    "sessions -> prompts": 2,
+    "sessions -> prompts": 3,
     "sessions -> store": 16,
     "store -> asks": 3,
     "store -> checks": 3,

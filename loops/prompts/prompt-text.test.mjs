@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { fragmentText, marksOf, promptText } from "./prompt-text.ts";
+import { codeRead, fragmentText, marksOf, promptText } from "./prompt-text.ts";
 
 const SHARED = `# Rules
 
@@ -27,6 +27,13 @@ const fill = (text, values = {}, on = [], shared = SHARED) =>
     { file: "shared.md", text: shared },
     { values: new Map(Object.entries(values)), on: new Set(on) },
   );
+
+describe("codeRead", () => {
+  it("loads the named file of code-read/, and a missing one fails naming its path", () => {
+    expect(marksOf(codeRead("lines")).map((m) => m.name)).toContain("headless");
+    expect(() => codeRead("no-such")).toThrow("loops/prompts/code-read/no-such.md: can't be read");
+  });
+});
 
 describe("the marks", () => {
   it("prints a section on and its opposite off, inside a sentence and on lines of their own", () => {

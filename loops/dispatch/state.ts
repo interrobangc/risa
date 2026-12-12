@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { listMessages, movedBox, ownMailbox, readNote } from "../messages.mjs";
+import { listMessages, movedBox, ownMailbox, readNote } from "../asks/messages.mjs";
 import { loadConfig, toolCmd } from "../config/config.mjs";
 import { staleCode } from "./base.ts";
 import { pidAlive } from "./dispatch-tick.ts";

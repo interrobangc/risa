@@ -289,7 +289,7 @@ const unblocking =
     ? {
         ...(await import("./unblock.mjs")),
         fleetOf: (await import("../loops/fleet/fleet.mjs")).fleetOf,
-        send: (await import("../loops/message.mjs")).send,
+        send: (await import("../loops/asks/message.mjs")).send,
         storeNameOf: (await import("../loops/fleet/peers.mjs")).storeNameOf,
       }
     : null;
@@ -297,7 +297,7 @@ const unblocking =
 // --fetch, ingest, doctor): on a moved project they check the frozen files.
 const frozen =
   PLANNING && ["prd", "ingest", "doctor"].includes(process.argv[2])
-    ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/message.mjs")).send }
+    ? { ...(await import("./backlog-frozen.mjs")), send: (await import("../loops/asks/message.mjs")).send }
     : null;
 // Loaded only for ci-file: every other command works without ci/.
 const filing = process.argv[2] === "ci-file" ? await import("../ci/filing.mjs") : null;
@@ -338,7 +338,7 @@ const queueing = PLANNING ? await import("./backlog-queue.mjs") : null;
 const QUEUE_DIR = queueing ? queueing.queueDir(mainCheckout) : "";
 /** The message sender, to tell refused entries: loaded only when the queue holds an entry. */
 const sender =
-  queueing && queueing.hasEntries(QUEUE_DIR) ? (await import("../loops/message.mjs")).send : null;
+  queueing && queueing.hasEntries(QUEUE_DIR) ? (await import("../loops/asks/message.mjs")).send : null;
 
 /**
  * The queued entry being run (drainQueue), or null: its name, date, branch and commit stand

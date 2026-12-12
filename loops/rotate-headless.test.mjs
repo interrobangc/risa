@@ -11,7 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { listNotices } from "./notices.mjs";
+import { listNotices } from "./asks/notices.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   root,

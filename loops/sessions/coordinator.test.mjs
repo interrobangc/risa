@@ -23,7 +23,7 @@ import { hubCall } from "../store/hub.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./coordinator.mjs", import.meta.url));
-const MESSAGE_CLI = fileURLToPath(new URL("../message.mjs", import.meta.url));
+const MESSAGE_CLI = fileURLToPath(new URL("../asks/message.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");

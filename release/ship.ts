@@ -147,9 +147,9 @@ import {
 } from "../loops/landing/land-queue-wait.ts";
 import { thisMachine } from "../loops/store/live-backend.mjs";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.mjs";
-import { gather, send } from "../loops/message.mjs";
+import { gather, send } from "../loops/asks/message.mjs";
 import { storeNameOf } from "../loops/fleet/peers.mjs";
-import { MessageError } from "../loops/messages.mjs";
+import { MessageError } from "../loops/asks/messages.mjs";
 import {
   binLink,
   compareVersions,

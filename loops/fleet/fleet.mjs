@@ -40,7 +40,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
-import { span } from "../asks.mjs";
+import { span } from "../asks/asks.mjs";
 import {
   CONFIG_NAME,
   ConfigError,
@@ -126,7 +126,7 @@ import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../
 import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { readyCli } from "../dispatch/ready.mjs";
 import { storeNameOf } from "./peers.mjs";
-import { checkFable, getRecord } from "../skeptics.mjs";
+import { checkFable, getRecord } from "../asks/skeptics.mjs";
 
 /** A digest older than this is marked stale (and left out of the queue). */
 export const STALE_MS = DIGEST_STALE_MS;

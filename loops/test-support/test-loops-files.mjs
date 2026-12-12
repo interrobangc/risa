@@ -22,6 +22,8 @@
 // - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
 //   TypeScript, and shared/, copied beside them into DEST (the loops folder the site copies into).
+// - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
+//   words it reads when code calls codeRead, which no import names.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
 //   that stubs a file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -80,7 +82,22 @@ export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, sh
   const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
   const all = [...roots, ...spawned];
   const found = underDir(reachable(all, root), join(root, "loops"));
-  return [...new Set([...found, ...extra, ...shell])].sort();
+  const files = [...found, ...extra, ...shell];
+  if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
+  return [...new Set(files)].sort();
+}
+
+/** The prompt filler, and the folder of the Markdown it reads when code calls (codeRead). */
+const FILLER = "prompts/prompt-text.ts";
+const CODE_READ = "prompts/code-read";
+
+/** The code-read Markdown under LOOPS (paths from it); none in a tree without the folder. */
+function codeReadFiles(/** @type {string} */ loops) {
+  const dir = join(loops, CODE_READ);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => `${CODE_READ}/${f}`);
 }
 
 /** A loops/ path a shell line names after a `$var/`, `${var}/` or `$(dirname …)/` prefix. */
@@ -145,6 +162,8 @@ export function copyLoops(repo, opts = {}) {
  */
 export function copyLoopsFolders(dest, root = ROOT) {
   const from = join(root, "loops");
+  /** @param {string} f a path from loops/, as one from its own subfolder of it */
+  const inFolder = (f) => f.slice(f.indexOf("/") + 1);
   const done = [];
   for (const e of readdirSync(from, { withFileTypes: true })) {
     if (!e.isDirectory() || e.name === "node_modules") continue;
@@ -152,8 +171,11 @@ export function copyLoopsFolders(dest, root = ROOT) {
       .filter((f) => f.isFile() && loopsCopyFilter(f.name))
       .map((f) => f.name);
     if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts"))) continue;
-    mkdirSync(join(dest, e.name), { recursive: true });
-    for (const f of files) copyFileSync(join(from, e.name, f), join(dest, e.name, f));
+    if (files.some((f) => `${e.name}/${f}` === FILLER)) files.push(...codeReadFiles(from).map(inFolder));
+    for (const f of files) {
+      mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });
+      copyFileSync(join(from, e.name, f), join(dest, e.name, f));
+    }
     done.push(e.name);
   }
   return done;

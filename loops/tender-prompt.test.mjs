@@ -31,7 +31,7 @@ beforeAll(() => {
       "config/config.mjs",
       "landing/cross.ts",
       "config/machine.mjs",
-      "prompts/flavor.mjs",
+      "prompts/flavor-line.ts",
       "prompts/doc.mjs",
     ].map((f) => `loops/${f}`),
     extra: ["prompt.sh", "shared/lib.sh"],

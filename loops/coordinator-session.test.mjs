@@ -35,7 +35,7 @@ const SCRIPT_ROOTS = [
   "loops/config/host.mjs",
   "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
-  "loops/prompts/flavor.mjs",
+  "loops/prompts/flavor-line.ts",
   "loops/sessions/session-names.mjs",
   "loops/config/machine.mjs",
 ];

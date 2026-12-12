@@ -106,7 +106,7 @@ import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
-import { age, tenderLive } from "../asks.mjs";
+import { age, tenderLive } from "../asks/asks.mjs";
 import {
   ASK_AGAIN_MS,
   MessageError,
@@ -131,7 +131,7 @@ import {
   sayDownDue,
   sessionMailbox,
   speakerOf,
-} from "../messages.mjs";
+} from "../asks/messages.mjs";
 import { machineFlavor } from "./captain.mjs";
 import { sessionLabel } from "./session-names.mjs";
 
@@ -1034,7 +1034,7 @@ function startPass(
   /** @type {number} */ now,
 ) {
   if (!passDue(mailboxDir(main), now)) return;
-  const args = [join(HERE, "..", "message-pickup.mjs"), "pass", "--main", main];
+  const args = [join(HERE, "..", "asks", "message-pickup.mjs"), "pass", "--main", main];
   const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
   child.on("error", (e) => void process.stderr.write(`context: no pickup was started: ${e.message}\n`));
   child.unref();

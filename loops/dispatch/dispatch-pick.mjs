@@ -111,7 +111,7 @@
 // other, as plain text (`loops/sessions/session` and
 // `loops/sessions/session.sh`); a topic with no hot files collides with nothing.
 
-import { fromHere, holdsTopic, isLateCard } from "../asks.mjs";
+import { fromHere, holdsTopic, isLateCard } from "../asks/asks.mjs";
 import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.mjs";
 import { WORK_VAR } from "../config/machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";

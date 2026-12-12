@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { listNotices } from "../notices.mjs";
-import { entries, outboxDir } from "../outbox.mjs";
+import { listNotices } from "../asks/notices.mjs";
+import { entries, outboxDir } from "../asks/outbox.mjs";
 import {
   START_CONFIRM_MS,
   applyWatch,

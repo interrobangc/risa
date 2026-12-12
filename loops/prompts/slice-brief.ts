@@ -34,6 +34,7 @@
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogIds } from "../config/config.mjs";
+import { codeRead, fragmentText } from "./prompt-text.ts";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
 type Heading = { at: number; level: number; text: string };
@@ -419,18 +420,21 @@ export function commitTail(
   failed = "",
   sectionText = "",
 ) {
-  if (items.length) return `, ending \`(slice ${n}, ${items.join(", ")})\``;
-  const lead = `, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice ${n}`;
-  if (failed)
-    return `${lead}, and the topic's backlog items couldn't be read (${failed}): ask your orchestrator for it before your first commit, never a placeholder`;
+  const tail = (on: string, values: Record<string, string> = {}) =>
+    fragmentText("commit-tail", codeRead("lines"), {
+      values: new Map(Object.entries({ n: String(n), ...values })),
+      on: new Set([on]),
+    });
+  if (items.length) return tail("ids", { ids: items.join(", ") });
+  if (failed) return tail("unreadable", { failed });
   if (topic.length > 1) {
     const all = topic.map(asItem);
     const pick = pickItem(sectionText, all);
     const named = (i: Item) => (i.title ? `${i.id} (${i.title})` : i.id);
     const others = all.filter((i) => i !== pick).map(named);
-    return `, ending \`(slice ${n}, ${pick.id})\`: the plan names no id for slice ${n}, so commit under ${named(pick)}, the topic's item whose title its heading or Build shares the most words with; the topic's other items: ${others.join(", ")}`;
+    return tail("picked", { pick_id: pick.id, pick: named(pick), others: others.join(", ") });
   }
-  return `${lead}: ask your orchestrator for it before your first commit, never a placeholder`;
+  return tail("ask");
 }
 
 /**

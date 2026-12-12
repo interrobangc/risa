@@ -15,16 +15,16 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { entries as queueEntries, put as queuePut } from "../asks-queue.mjs";
-import { ON_HUB } from "../asks-store.mjs";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "../asks.mjs";
+import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
+import { ON_HUB } from "./asks-store.mjs";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
 import { loadConfig } from "../config/config.mjs";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.mjs";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { recordVerdict } from "../skeptics.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

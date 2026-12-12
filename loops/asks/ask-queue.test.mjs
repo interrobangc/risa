@@ -6,13 +6,13 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { drain, entries, put } from "../asks-queue.mjs";
-import { ON_HUB, drainQueue, storeFor } from "../asks-store.mjs";
+import { drain, entries, put } from "./asks-queue.mjs";
+import { ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
 import { waitAsk } from "./asks-listen.ts";
-import { answerAsk, createAsk } from "../asks.mjs";
+import { answerAsk, createAsk } from "./asks.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { recordVerdict } from "../skeptics.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 

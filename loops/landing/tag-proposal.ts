@@ -68,15 +68,15 @@ import {
   createAsk as createAskDefault,
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
-} from "../asks.mjs";
+} from "../asks/asks.mjs";
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./pin-bump.ts";
-import { deliverLocal } from "../message.mjs";
-import { ownMailbox } from "../messages.mjs";
+import { deliverLocal } from "../asks/message.mjs";
+import { ownMailbox } from "../asks/messages.mjs";
 import { itemsBetween } from "./releases.ts";
 import {
   createRequest as createRequestDefault,
@@ -84,7 +84,7 @@ import {
   sessionNameOf,
 } from "../sessions/session-requests.ts";
 import { sessionsDirOf } from "../sessions/sessions.mjs";
-import { signalReport } from "../signal.mjs";
+import { signalReport } from "../asks/signal.mjs";
 
 /** A git runner: the args, its stdout. */
 export type Git = (args: string[]) => string;

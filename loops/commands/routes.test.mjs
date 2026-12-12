@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { commands } from "./commands.ts";
 import { loadMap } from "../context-map.mjs";
 import { RECORD_FIELDS, findRoute, nearest, parseRecord, recordOf, setDefaults } from "./route.ts";
-import { skepticDir } from "../card-section.mjs";
+import { skepticDir } from "../asks/card-section.mjs";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -223,7 +223,9 @@ describe("the lookup", () => {
     const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
     const files = String(ls.stdout)
       .split("\n")
-      .filter((f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/card-section.mjs");
+      .filter(
+        (f) => /\.(m?js|ts|sh)$|^bin\//.test(f) && !/test/.test(f) && f !== "loops/asks/card-section.mjs",
+      );
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")
         .split("\n")
@@ -343,8 +345,8 @@ describe("bin/risa's start (RISA-2585)", () => {
         join(repo, rel),
         `process.stdout.write(JSON.stringify([${JSON.stringify(rel)}, ...process.argv.slice(2)]) + "\\n");\n`,
       );
-    stub("loops/message.mjs");
-    stub("loops/report.mjs");
+    stub("loops/asks/message.mjs");
+    stub("loops/asks/report.mjs");
     const bin = join(root, "stubs");
     mkdirSync(bin);
     const log = join(root, "node.log");
@@ -383,7 +385,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const pass = f.risa("message", "--sent", "x");
     expect(pass.stderr).toBe("");
     expect(JSON.parse(pass.stdout)).toEqual([
-      "loops/message.mjs",
+      "loops/asks/message.mjs",
       "message",
       "--sent",
       "x",
@@ -396,7 +398,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     // `node -v` too.
     expect(pass.starts).toEqual(["launch.ts", "cli.ts", "-v", "message.mjs"]);
     const front = f.risa("report", "a", "b");
-    expect(JSON.parse(front.stdout)).toEqual(["loops/report.mjs", "a", "b"]);
+    expect(JSON.parse(front.stdout)).toEqual(["loops/asks/report.mjs", "a", "b"]);
     expect(front.starts).toEqual(["launch.ts", "report.mjs"]);
     const help = f.risa("--help");
     expect(help.status).toBe(0);
@@ -407,7 +409,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     const f = startFixture();
     const r = f.risa("report", "a b\nc", "");
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a b\nc", ""]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a b\nc", ""]);
   });
 
   it("fails open on a broken pin check, saying so in one line", () => {
@@ -415,7 +417,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     writeFileSync(join(f.repo, "loops/landing/pin.mjs"), 'throw new Error("the pin broke");\n');
     delete f.env.RISA_NO_PIN;
     const r = f.risa("report", "a");
-    expect(JSON.parse(r.stdout)).toEqual(["loops/report.mjs", "a"]);
+    expect(JSON.parse(r.stdout)).toEqual(["loops/asks/report.mjs", "a"]);
     expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
   });
 });

@@ -11,13 +11,21 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { AS_CARDED, answerAsk, archiveAsks, createAsk, getAsk, isLateCard, settleDue } from "../asks.mjs";
-import { storeHooks } from "../asks-store.mjs";
-import { cardSection } from "../card-section.mjs";
+import {
+  AS_CARDED,
+  answerAsk,
+  archiveAsks,
+  createAsk,
+  getAsk,
+  isLateCard,
+  settleDue,
+} from "../asks/asks.mjs";
+import { storeHooks } from "../asks/asks-store.mjs";
+import { cardSection } from "../asks/card-section.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { root, repo, config, git, commit, useLandRepo } from "../test-support/land-fixture.mjs";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
-import { markPlanStart, questionHash, recordVerdict, useRecord } from "../skeptics.mjs";
+import { markPlanStart, questionHash, recordVerdict, useRecord } from "../asks/skeptics.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 useLandRepo();
