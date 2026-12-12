@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { headlessPrompt } from "../sessions/slice-session.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const QUOTE = '- 2026-12-04: "ship v1.4 once the queue is clear"';
@@ -78,6 +79,14 @@ describe("the ask format rule", () => {
       expect(rule, key).toContain("always end the same reply with one short AskUserQuestion");
       expect(rule, key).toContain("full text above");
     }
+  });
+
+  // RISA-2745: a pgrep match also takes the sessions whose prompt holds `messages --wait`.
+  it("names messages --stop for a stray wait in the coordinator's and a slice's prompt", () => {
+    // A slice session's prompt is the rendered one with the headless addendum (slice-session.ts).
+    const slice = headlessPrompt({ prompt: outs.get("slice") ?? "", n: 1 });
+    expect(outs.get("coordinator")).toContain("messages --stop`");
+    expect(slice).toContain("messages --stop`");
   });
 
   it("has its text only in shared.md", () => {

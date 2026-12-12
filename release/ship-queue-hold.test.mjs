@@ -1,7 +1,7 @@
 // The ship's merge-back keeps its place in the landing queue (release/ship.ts, landing-queue-2
 // slice 2): ship() in this process against a throwaway repo with a bare origin and fake CI, as
 // release/ship-queue.test.mjs runs it, the queue on a file (RISA_LAND_QUEUE_FILE). A lease
-// passes in a fraction of a second: every queue call runs on a clock SPEED times fast (this
+// passes in about two seconds: every queue call runs on a clock SPEED times fast (this
 // process's through the call's `now`, each child's through a preloaded Date.now), and a git
 // stub on PATH makes the merge-back's fetch, merge and push slow, so they outlast a lease
 // together. Projects, branches and machines are fictional.
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR } from "../loops/store/hub-db.mjs";
 import { LEASE_MS } from "../loops/landing/land-queue.ts";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ship } from "./ship.ts";
 
@@ -22,9 +23,16 @@ const CHANGELOG = "# Changelog\n\n## Unreleased\n\n- A sample change.\n\n## v0.2
 const PROJECT = "galley";
 const VERSION = "0.2.1";
 const BRANCH = `release/v${VERSION}`;
-const SPEED = 200;
+/**
+ * A lease in real time: 2 s, longer on a busy machine (scaledWait). A hold child (a node
+ * process) takes about 0.5 s to start alone and past 1 s under load; a lease shorter than
+ * that drops the ship's entry before its hold's first renew (RISA-3326, RISA-2978: 0.6 s at
+ * a fixed 200 times fast).
+ */
+const LEASE_REAL_MS = scaledWait(2_000);
+const SPEED = LEASE_MS / LEASE_REAL_MS;
 /** Each slow git call: three of them outlast a lease. */
-const SLOW_S = (LEASE_MS / SPEED / 1000) * 0.7;
+const SLOW_S = (LEASE_REAL_MS / 1000) * 0.4;
 const START = Date.now();
 const clock = () => new Date(START + (Date.now() - START) * SPEED).toISOString();
 /** CMD ARGS through runGroup (a time limit, its process group killed): its stdout, trimmed; a failure throws. */
@@ -279,7 +287,7 @@ describe("the ship's merge-back holds its place", () => {
       }
       // The ship's first renew after its merge is its place check before the push. The hot
       // commit reaches origin first, then the hot entry joins just before the call: it is
-      // never left unrenewed for a lease (a fraction of a second on the fast clock) while the
+      // never left unrenewed for a lease (about two seconds on the fast clock) while the
       // other clone pushes, so the place check always sees it (RISA-2202).
       if (!slowCalls().includes("merge")) return;
       landed = elsewhere({ "src/oven.mjs": "hot\n" }, "fix: a hot fix");

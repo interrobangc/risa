@@ -65,6 +65,7 @@ import { liveState, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { linkPart } from "../landing/link-check.mjs";
 import { jobState, readRecords as readJobs, runnerAlive } from "../dispatch/job.mjs";
 import { live as liveWait } from "../dispatch/job-watch.ts";
+import { commandLineArgs } from "./route.ts";
 import { ancestorsOf, processCwds, readLeases, workerFacts } from "./workers.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { serviceHost } from "../config/host.mjs";
@@ -283,18 +284,20 @@ const QUIET_MS = 10 * 60_000;
 /** How recent a slice worktree's progress or process must be to show its agent as unknown. */
 const UNKNOWN_RECENT_MS = 30 * 60_000;
 
-/** A `prd` command line's arguments ("check --quick …"), or null for any other process. */
+/** A `risa` or `prd` command line's arguments ("check --quick …"), or null for any other process. */
 export function prdArgs(/** @type {string} */ command) {
+  const risa = commandLineArgs(command);
+  if (risa !== null) return risa;
   const m =
     /^(?:\S*node\s+)?\S*\bpnpm(?:\.c?js)?\s+(?:(?:-s|--silent|-C\s+\S+|--dir\s+\S+)\s+)*prd(?:\s+(.*))?$/.exec(
       command,
-    ) ?? /^(?:\S*bash\s+)?\S*\bprd\.sh(?:\s+(.*))?$/.exec(command);
+    );
   return m ? (m[1] ?? "").trim() : null;
 }
 
 /**
- * Every `prd` command under a live session: the outermost of each (pnpm, then the
- * prd.sh it runs, count once). Pure.
+ * Every `risa` or `prd` command under a live session: the outermost of each (bin/risa,
+ * then the front door and the route file it runs, count once). Pure.
  * @param {{ pid: number, ppid: number, ageSeconds: number | null, command: string }[]} table
  * @param {Map<number, string>} sessions a live session's pid to its name
  * @returns {{ session: string, pid: number, args: string, ageSeconds: number | null }[]}
@@ -308,7 +311,7 @@ export function prdCommands(table, sessions) {
     const up = ancestorsOf(p.ppid, table);
     const session = up.find((pid) => sessions.has(pid));
     if (session === undefined) continue;
-    // A dispatcher above this one, below the session: this is its prd.sh.
+    // A command above this one, below the session: this is what it runs.
     const below = up.slice(0, up.indexOf(session));
     if (below.some((pid) => prdArgs(byPid.get(pid)?.command ?? "") !== null)) continue;
     out.push({ session: sessions.get(session) ?? "?", pid: p.pid, args, ageSeconds: p.ageSeconds });

@@ -116,9 +116,10 @@ fi
 config_where || true
 brief_config=${config_at:-${RISA_CONFIG:-}}
 brief=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
-# How a commit subject ends: the slice's backlog ids from its Build label, else the
-# topic's open item whose notes name the slice, else its one open item (the main
-# checkout's backlog, a side's slice included), else, of several, the one whose title
+# How a commit subject ends: the slice's backlog ids from its heading, Item line or Build
+# label, else the topic's open item whose notes name the slice, else its one open item (the
+# main checkout's backlog, a side's slice included), else, with none open, its one finished
+# item (RISA-3397, RISA-3447), else, of several, the one whose title
 # its heading or Build shares most words with; never an id the slice's text only mentions (slice-brief.ts --commit,
 # RISA-2002, RISA-2644, RISA-3256, RISA-2090).
 # Either step failing still writes the brief, without items, but says why on

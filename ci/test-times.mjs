@@ -20,11 +20,12 @@
 //   node ci/test-times.mjs walls --runs <n> [--since <sha>]
 //       the `test` job's wall seconds (the earliest shard start to the latest shard end)
 //       of the last n completed CI runs, any ref, whose test jobs all ran to success or
-//       failure; exit 1 when fewer than n are found.
+//       failure; exit 1 when fewer than n are found, naming the command that makes one.
 //
 // --latest and walls read only runs whose test jobs all ran; with --since, only those
 // whose head commit contains that SHA (fetched when missing; a head still missing, such
-// as another machine's deleted ci/ ref, is not counted).
+// as another machine's deleted ci/ ref, is not counted). A run created before that
+// commit's committer date can't contain it and is skipped without a call.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -279,16 +280,21 @@ function containsTest(/** @type {Deps} */ deps, /** @type {string} */ since) {
 
 /**
  * The newest completed runs whose test jobs all ran (and, with SINCE, whose head
- * contains it), up to N, each with its test jobs.
+ * contains it), up to N, each with its test jobs. A run created before SINCE's committer
+ * date is skipped outright; an unreadable date skips none. The head is tested before the
+ * jobs are read.
  */
 function ranRuns(/** @type {Deps} */ deps, /** @type {number} */ n, /** @type {string=} */ since) {
   const contains = since ? containsTest(deps, since) : () => true;
+  const committed = since ? deps.git(["log", "-1", "--format=%ct", since]) : null;
+  const notBefore = committed?.ok ? Number(committed.out) * 1000 : 0;
   /** @type {{ run: import("./ci-io.mjs").Run, jobs: Job[] }[]} */
   const found = [];
   for (const run of completedRuns(deps)) {
     if (found.length >= n) break;
+    if (Date.parse(run.createdAt) < notBefore || !contains(run.headSha)) continue;
     const jobs = testJobs(deps, run.databaseId);
-    if (testsRan(jobs) && contains(run.headSha)) found.push({ run, jobs });
+    if (testsRan(jobs)) found.push({ run, jobs });
   }
   return found;
 }
@@ -430,7 +436,7 @@ function walls(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
     );
   }
   if (found.length < n) {
-    deps.log(`only ${found.length} of ${n} runs found`);
+    deps.log(`only ${found.length} of ${n} runs found; get one with: risa ci run unit --ref main --wait`);
     return 1;
   }
   return 0;

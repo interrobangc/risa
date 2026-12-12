@@ -17,6 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { commandLineArgs, lookup, recordOf } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -230,5 +231,24 @@ describe("the front door's route lookup", () => {
     expect(r.status).toBe(1);
     expect(ran(r.out)).toEqual([]);
     expect(r.err).not.toBe("");
+  });
+});
+
+describe("the risa command a process line runs", () => {
+  it("reads the front door's line, a route file's line and nothing else", () => {
+    const record = recordOf(lookup("land", ["fixes-x"]));
+    expect(
+      commandLineArgs(`node /h/.risa/releases/v9.9.9/loops/commands/cli.ts --route ${record} land fixes-x`),
+    ).toBe("land fixes-x");
+    expect(commandLineArgs("node /h/loops/asks/message.mjs messages --wait --main /m")).toBe(
+      "messages --wait --main /m",
+    );
+    expect(commandLineArgs("node /h/loops/dispatch/job.mjs run --label x")).toBe("job run --label x");
+    expect(commandLineArgs("node /h/backlog/backlog.mjs set RISA-1 status=done")).toBe(
+      "backlog set RISA-1 status=done",
+    );
+    expect(commandLineArgs("node /h/node_modules/vitest/vitest.mjs run")).toBeNull();
+    expect(commandLineArgs("claude --model opus run risa land x then stop")).toBeNull();
+    expect(commandLineArgs("bash -c ls /x/risa-fleet/risa")).toBeNull();
   });
 });

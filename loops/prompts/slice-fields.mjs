@@ -234,7 +234,8 @@ export function sliceFields(planText, n) {
     for (const item of splitList(values["blocked by"])) {
       const m = /^(?:slices?\s+)?(\d+)$/i.exec(item);
       if (m) result.blockedBy.push(Number(m[1]));
-      else if (!/^nothing$/i.test(item))
+      // "none (slice 3 landed another way)": no blocker, as a Check of none (RISA-3311).
+      else if (!/^nothing$/i.test(item) && !NO_CHECK.test(item))
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
