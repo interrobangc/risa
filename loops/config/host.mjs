@@ -24,7 +24,8 @@
 //                  claude gets: claudeChoiceFor, claudeEnv), the project
 //                  transcripts and the trusted folders (hasConversation,
 //                  folderTrusted), the session settings (settingsFor, sessionSettings: with
-//                  what a managed session drops, dropsFor), and
+//                  what a managed session drops, dropsFor, and auto memory off for a
+//                  project that retired it, memoryOff), and
 //                  the shape it hands a hook or status line (claudeInput)
 //   hostTools      the host's own commands a background job needs on its PATH
 //                  (the tab tool of tabsHost's kind: osascript or tmux)
@@ -56,7 +57,8 @@
 //       export it; a bare `NAME`: unset it, for Claude Code's default; empty:
 //       nothing names one, leave it as it is), then the settings its kind runs with
 //       as one line of JSON (sessionSettings, a side's with its job result Stop hook and
-//       the context settings' hooks and status line;
+//       the context settings' hooks and status line, `autoMemoryEnabled: false` when
+//       MAIN's project retired its memory: memoryOff;
 //       empty: none), then `hooks` when they
 //       carry Risa's hooks (settingsFor; empty: not). SESSION: the session's name, whose record's `account`
 //       (a listed one) comes before the current account. DIR: where the session runs, which
@@ -1198,8 +1200,63 @@ function relayGh(/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ 
   });
 }
 
+/** The settings that turn Claude Code's auto memory off when OFF, else null. Pure. */
+export const memoryOffSettings = (/** @type {boolean} */ off) => (off ? { autoMemoryEnabled: false } : null);
+
+/** The memory reader (backlog/memory-retired.mjs), two folders above this module's own. */
+const RETIRED_SCRIPT = join(HERE, "../../backlog/memory-retired.mjs");
+/** How long the reader may take before the launch counts memory as on. */
+export const MEMORY_OFF_MS = 5_000;
+
+/**
+ * Whether MAIN's project retired its Claude auto memory (RISA-1957): the reader asked as
+ * a child process (its store module's top-level await keeps it from `sibling`), true only
+ * on its exit 0. No MAIN, a missing script (a host layer with no backlog/ beside it), a
+ * timeout, a signal or any other exit: false, and the launch goes on as before.
+ * @param {string | null | undefined} main
+ * @param {Record<string, string | undefined>} [env]
+ * @param {{ script?: string, timeoutMs?: number }} [opts] the reader and its wait (tests)
+ */
+export function memoryOff(
+  main,
+  env = process.env,
+  { script = RETIRED_SCRIPT, timeoutMs = MEMORY_OFF_MS } = {},
+) {
+  if (!main || !existsSync(script)) return false;
+  const r = spawnSync(process.execPath, [script, main], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: timeoutMs,
+  });
+  // The reader answers by exit code and prints nothing: an exit 1 with stderr is a crash
+  // (an uncaught error exits 1 too), not a "not retired".
+  const said = lastLine(r.stderr);
+  if (!r.error && r.signal === null && (r.status === 0 || (r.status === 1 && !said))) return r.status === 0;
+  // A reader that broke reads as "not retired", said in one line: never silently.
+  const err = /** @type {NodeJS.ErrnoException | undefined} */ (r.error);
+  const cause =
+    err?.code === "ETIMEDOUT"
+      ? `no answer in ${timeoutMs} ms`
+      : err
+        ? err.message
+        : r.signal
+          ? `killed by ${r.signal}`
+          : `exit ${r.status}${said ? `: ${said}` : ""}`;
+  console.error(`host: the memory reader ${script} failed (${cause}); auto memory stays on`);
+  return false;
+}
+
+/** TEXT's last line that says something, or "". */
+const lastLine = (/** @type {string | null | undefined} */ text) =>
+  (text ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1) ?? "";
+
 /** The main checkout of DIR's repo (its first worktree), or null outside one. */
-function mainOf(/** @type {string} */ dir) {
+export function mainOf(/** @type {string} */ dir) {
   const r = spawnSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -1210,12 +1267,13 @@ function mainOf(/** @type {string} */ dir) {
 /**
  * The settings a session of KIND named SESSION runs with, as one line of JSON (claude
  * --settings takes it as is), or "": its kind's settings file (settingsFor) with what its
- * role drops (dropsFor) on its claude's ENV.
+ * role drops (dropsFor) on its claude's ENV, and auto memory off when MEMORYOFF.
  */
 export function sessionSettings(
   /** @type {string} */ kind,
   env = process.env,
   /** @type {string | null} */ session = null,
+  /** @type {{ memoryOff?: boolean }} */ { memoryOff: off = false } = {},
 ) {
   const file = settingsFor(kind);
   let settings = withSettings(file ? jsonOr(file) : null, dropsFor(dropRoleOf(kind, session), { env }));
@@ -1235,6 +1293,7 @@ export function sessionSettings(
       hooks: { ...hooks, Stop: [...(hooks.Stop ?? []), JOB_RESULT_HOOK] },
     };
   }
+  settings = withSettings(settings, memoryOffSettings(off));
   return settings ? JSON.stringify(settings) : "";
 }
 
@@ -1266,7 +1325,10 @@ export function sessionLines(
   if (failed)
     console.error(`host: ${failed}; the session starts, and may stop on Claude Code's trust dialog`);
   const set = !choice ? "" : choice.dir ? `${CLAUDE_DIR}=${choice.dir}` : CLAUDE_DIR;
-  const settings = sessionSettings(kind, claudeEnv(env, choice), session);
+  // Auto memory off for a project that retired it (RISA-1957): the settings key, never the variable.
+  const settings = sessionSettings(kind, claudeEnv(env, choice), session, {
+    memoryOff: memoryOff(main, env),
+  });
   return `${set}\n${settings}\n${settingsFor(kind) ? "hooks" : ""}\n`;
 }
 
