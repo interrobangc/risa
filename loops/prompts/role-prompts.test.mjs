@@ -39,7 +39,7 @@ beforeAll(() => {
 afterAll(() => removeTemp(dir));
 
 // The ask format (RISA-2095): only the roles the user talks to carry it, and its text
-// lives only in shared.sh, so a change reaches each of them.
+// lives only in shared.md, so a change reaches each of them.
 const ASK_FORMAT = "**The ask format:** before each question to the user";
 describe("the ask format rule", () => {
   /** @type {Map<string, string>} */
@@ -80,12 +80,12 @@ describe("the ask format rule", () => {
     }
   });
 
-  it("has its text only in shared.sh", () => {
+  it("has its text only in shared.md", () => {
     const prompts = import.meta.dirname;
     const holders = readdirSync(prompts).filter(
       (f) => !f.endsWith(".test.mjs") && readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
     );
-    expect(holders).toEqual(["shared.sh"]);
+    expect(holders).toEqual(["shared.md"]);
   });
 });
 

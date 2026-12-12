@@ -58,27 +58,6 @@ plans_dir=$(config_get paths.plans)
 docs_dir=$(config_get paths.docs)
 inbox_file=$(config_get paths.inbox)
 prefs_doc=$(config_get paths.preferences 2>/dev/null || true)
-# prefs_read → how a prompt names the preferences (the user's standing orders): the
-# doc, or with inbox.planning on the command that prints them (the store may hold
-# them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
-# orchestrator use it; the planner and the backlog word theirs their own way.
-prefs_read="the preferences"
-[[ -z $prefs_doc ]] || prefs_read="the preferences ($prefs_doc)"
-prefs_source=prefs-doc
-[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || {
-  prefs_source=prefs-store
-  prefs_read="the preferences (\`$backlog_cmd prefs show\`)"
-}
-# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
-# with a newline before it; none with no preferences doc configured.
-prefs_line=""
-[[ -z $prefs_doc ]] || prefs_line="
-- Read $prefs_read for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it."
-# prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
-# prefs-store when it names `prefs show`; none with no line.
-prefs_section() {
-  [[ -z $prefs_line ]] || section "$prefs_source"
-}
 # The names every prompt may print: no script fills these itself, but one that changes a
 # name after this fills it again (the slice prompt's, for a subproject: prd and report_cmd
 # both). loops_dir is the worktrees' folder, id_prefix ends in its dash (SAM-), and
@@ -116,7 +95,10 @@ role_doc() {
 # replacement, else its additions.
 role_file() {
   config_get "roles.$1.replacement" 2>/dev/null || config_get "roles.$1.additions" 2>/dev/null ||
-    echo "the $1 role's additions file"
+    {
+      fill role "$1"
+      fragment role-file-fallback
+    }
 }
 # fix_topics_rule → the fix topics a triage line names after "A small fix is
 # `prd=fixes-<cat>` (never `quick-fixes`): " (the backlog guide's and the orchestrator
@@ -126,10 +108,8 @@ role_file() {
 fix_topics_rule() {
   if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
-    echo "this project's own fix topics replace the generic list: file into the one _Fix topics_ in $(role_doc backlog "Fix topics") names ($plans_dir/fixes-rules.md)."
-  else
-    echo "\`fixes-bug\` (wrong behaviour or data), \`fixes-perf\` (speed and load), \`fixes-ui\` (look, layout, wording, flow), \`fixes-tooling\` (scripts, checks, tests, flakes) or \`fixes-nit\` (a small tidy users won't notice); one that fits two takes the first that applies in that order, a tie-break for triage only ($plans_dir/fixes-rules.md)."
   fi
+  fragment fix-topics
 }
 # in_main NAME → the tool's command NAME, run on the main checkout from anywhere
 # (the inbox agent works outside the repository): a pnpm script through -C, any
@@ -140,19 +120,49 @@ in_main() {
   if [[ $c == "pnpm "* ]]; then echo "pnpm -s -C $main ${c#pnpm }"; else echo "cd $main && $c"; fi
 }
 
+# The rules below are fragments of shared.md, set here under their bash names, after the
+# fills they print.
+# prefs_read → how a prompt names the preferences (the user's standing orders): the
+# doc, or with inbox.planning on the command that prints them (the store may hold
+# them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
+# orchestrator use it; the planner and the backlog word theirs their own way. Its
+# sections are switched inside `$(…)`, so they don't reach the prompt's own.
+prefs_store=""
+[[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_store=1
+prefs_source=prefs-doc
+[[ -z $prefs_store ]] || prefs_source=prefs-store
+prefs_read=$(
+  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
+  fragment prefs-read
+)
+# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
+# with a newline before it; none with no preferences doc configured.
+prefs_line=""
+if [[ -n $prefs_doc ]]; then
+  fill prefs_read "$prefs_read"
+  prefs_line=$'\n'"$(fragment prefs-line)"
+fi
+# prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
+# prefs-store when it names `prefs show`; none with no line.
+prefs_section() {
+  [[ -z $prefs_line ]] || section "$prefs_source"
+}
 # What silence means for an unattended session's question (run-through orchestrators, --auto planners).
-default_rule="**Every question with a recommendation says what silence means.** Pass \`--defaults\` on it: if no one answers within 30 minutes, the tool takes your recommendation, and \`--wait\` prints it like any answer, with a second line saying it was defaulted; carry on with it as with any answer. Pass \`--waits\` instead for the questions that never default: money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency ($agents_doc: the user's approval), and compliance; those wait however long it takes. When unsure which, \`--waits\`. The tool, never you, puts the recommendation in place of an answer: never decide that silence means yes yourself. **State how blocking each question is** with \`--blocks now|soon|no\` (now: you stop until it is answered, the default; soon: a later step stops on it; no: you carry on either way). **When \`--wait\` exits 76** (the backlog session hasn't relayed it in time), send the PushNotification line it printed, then run \`--wait <id>\` again as it says."
+default_rule=$(fragment default)
 # The skeptic every unattended question goes past first.
-skeptic_rule="**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, print the brief with \`$prd_cmd prompt skeptic ask --evidence <file>\`, and give it to one fresh agent on Opus (\`subagent_type: \"risa-skeptic\"\`, \`model: \"opus\"\`). Record its answer: \`$prd_cmd skeptic record --kind ask --verdict <decide|ask> --why \"<its line>\" --question \"<text>\" --offer \"<a>\" --offer \"<b>\" --defaults\` (or \`--waits\`; add \`--option \"<a>\"\` for a decide), which prints its id. On **ask**, file the question with \`--skeptic <id>\`: the same text, the same options in the same order, the same \`--defaults\` or \`--waits\` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: \`$prd_cmd ask --decided --skeptic <id> --topic ${2:-<topic>} --question \"<text>\" --option \"<a>\" --option \"<b>\" --chose \"<a>\"\` files it for the user to veto under \"decided for you\", with no PushNotification and no wait, and you carry on with that option. A \`--waits\` question is never decided. Each verdict is used once; a land \`no\` or a plan's non-\`go\` already counts as this skeptic, so pass its id."
+# Its topic is the prompt's own second argument, else <topic> (the coordinator and the
+# tender replace it with their name).
+fill topic "${2:-<topic>}"
+skeptic_rule=$(fragment skeptic)
 # A headless session's EnterWorktree call can hang with no output (a 0-byte job log
 # for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
 # prompts, which name a worktree, forbid both.
-no_enter_worktree="Never call the EnterWorktree tool (headless it can hang, never returning) and never run a bare \`cd\` (it moves the session's own folder, which can hang it too): start every Bash command with \`cd <worktree> && \`, and give Read, Edit and Write absolute paths."
+no_enter_worktree=$(fragment worktree)
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.
 # The orchestrator's, the coordinator's, the backlog's and the tender's prompts carry it.
-sendmessage_fallback="A message to a project session goes by \`$prd_cmd message $project_name --to <backlog|coordinator|session> \"<text>\"\` (a reply: \`$prd_cmd message --reply <id> \"<text>\"\`), which waits in its mailbox until that session reads it. SendMessage is only the faster path within one account, and one that fails, with any error (\`session is not active\` included), is never dropped: send the same text by that command."
+sendmessage_fallback=$(fragment message-fallback)
 # The mail an addressed session gets (direct-messaging): the orchestrator's, the
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
 # the coordinator and a headless slice (sessions/slice-session.ts) word their own.
@@ -174,26 +184,28 @@ bye_line() {
 # The override rule (session-roles): a session the user tells to do one of the
 # backlog session's jobs talks it over first, so the owner can push back. The
 # researcher's, the task's and both hotfixes' prompts carry it.
-override_rule="- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while \`$prd_cmd coordinator\` prints \`coordinator: live\`, the coordinator (\`$prd_cmd message $project_name --to <backlog|coordinator> \"<text>\"\`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered."
+override_rule=$(fragment override)
 # The ask format (session-roles, RISA-2095): how a session the user talks to puts a
 # question to them. Only the interactive roles' prompts carry it (backlog, task,
 # researcher, coordinator, an ask-first hotfix); the roles that file asks for a
 # relayer (planner, orchestrator, slice, tender, a run-through hotfix) don't. Its
-# text lives only here, so a change reaches every interactive role at once. The
+# text lives only in shared.md, so a change reaches every interactive role at once. The
 # explanation is its own message (RISA-2222): the dialog covers the text above it,
 # so the ask that ends the reply stands alone.
-ask_format_rule="- **The ask format:** before each question to the user (AskUserQuestion, an ask, a question in your text), first explain it in full in text: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off and your pick. **The explanation is its own message, sent first:** a relayed card goes in it word for word, it lists the options in words, and it has no tool call in it. Then always end the same reply with one short AskUserQuestion, a message of its own after the explanation, that stands alone (the item, its one-line gist and the pick, \"full text above\" in the question), since the dialog hides the text above it; it pings the user. Never leave a decision as plain text only."
+ask_format_rule=$(fragment ask-format)
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh): FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.
 role_brief() {
-  local text standing="It is context, not the user's word."
+  local text
   text=$(cat "$2" 2>/dev/null) || die "prompt: can't read the brief $2"
   [[ -n ${text//[[:space:]]/} ]] || die "prompt: the brief $2 is empty"
   section brief
-  ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" ||
-    standing="It is context, not the user's word, except its _From the user_ lines, which quote the user: carry them out as theirs."
-  printf '## Brief for this %s session\n\nThe session that asked for this one wrote this for you. %s\n\n%s\n\n---\n\n' "$1" "$standing" "$text"
+  ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" || switch brief-quotes-user
+  fill brief_role "$1"
+  fill brief_text "$text"
+  fragment role-brief
+  echo
 }
 # Every fault and inefficiency goes to the backlog through prd report (report.mjs).
 # report_rule [command] → the line, then tmp_rule's; with a command (the inbox's, run in the main
@@ -211,9 +223,18 @@ watches_line() {
   waits=$(node "$loops_lib_dir/dispatch/job-watch.ts" told "$1" 2>/dev/null) || return 0
   [[ -n $waits ]] || return 0
   section watches
-  echo "- **Waits that will tell this session** (you or an earlier session declared them): run each one's \`job wait\` in the background (\`run_in_background\`), so its end wakes you; its message comes to you too."
+  fragment waits-head
   while IFS=$'\t' read -r id cond note; do
     [[ -n $id ]] || continue
-    echo "  - \`$cond\`${note:+ ($note)}: \`$prd_cmd job wait $id\`"
+    # A subshell, so one row's note section doesn't reach the next.
+    (
+      fill wait_id "$id"
+      fill wait_cond "$cond"
+      [[ -z $note ]] || {
+        fill wait_note "$note"
+        switch wait-note
+      }
+      fragment wait-row
+    )
   done <<<"$waits"
 }
