@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { listMessages, movedBox, ownMailbox, readNote } from "../messages.mjs";
-import { loadConfig, toolCmd } from "../config.mjs";
+import { loadConfig, toolCmd } from "../config/config.mjs";
 import { staleCode } from "./base.ts";
 import { pidAlive } from "./dispatch-tick.ts";
 import type { ContextEntry } from "./dispatch-context.ts";

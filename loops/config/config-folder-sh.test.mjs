@@ -9,10 +9,10 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSy
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.mjs";
-import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp } from "./test-support/test-temp.mjs";
+import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const RISA = join(HERE, "../bin/risa");
 const tmp = realpathSync(tempDir("config-folder-sh-"));
 afterAll(() => removeTemp(tmp));

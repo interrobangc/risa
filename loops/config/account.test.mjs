@@ -24,7 +24,7 @@ import {
   useText,
   writeAccountState,
 } from "./account.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "./config.mjs";
 import { drainSettings } from "../dispatch/drain-core.mjs";
 import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 

@@ -33,7 +33,7 @@
 //     RISA-3256, RISA-2090)
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 
 type Ids = { pattern: string; lookupPattern?: string; normalize?: (id: string) => string };
 type Heading = { at: number; level: number; text: string };

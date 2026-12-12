@@ -49,7 +49,7 @@ import {
   loadConfig,
   toolCmd,
   toolCommands,
-} from "../config.mjs";
+} from "../config/config.mjs";
 import {
   FleetError as AnswerError,
   KEEP_MS,

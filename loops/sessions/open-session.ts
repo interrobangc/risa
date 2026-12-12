@@ -110,7 +110,7 @@ import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import type { SessionRecord } from "./sessions.mjs";
 import type { Machine } from "../config/machine.mjs";
-import { branchKinds, configIn, loadConfig, toolCmd } from "../config.mjs";
+import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.mjs";
 import {
   DEFAULT_PERMISSION_MODE,
   landerModelOf,

@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configIn, isVersion } from "../config.mjs";
+import { checkoutRoot, configIn, isVersion } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { gitLine } from "./install.mjs";
 

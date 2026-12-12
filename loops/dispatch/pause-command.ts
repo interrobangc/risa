@@ -10,7 +10,7 @@
 // a copy that came from the hub on a machine with no hub configured now. Code 1: nothing
 // was done, or what was recorded may not be followed (a dispatcher that hasn't shown it reads the
 // hub's pause). OPTS inject the hub call, its logger and its cache folder.
-import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config.mjs";
+import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.mjs";
 import { join } from "node:path";
 import { checkoutHere } from "../outbox.mjs";
 import { listHubRecords } from "../store/hub-kinds.ts";

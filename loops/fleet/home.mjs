@@ -35,7 +35,7 @@ import {
   storeProjectList,
   storeProjects,
 } from "../../backlog/inbox-store.mjs";
-import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
+import { inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
 import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.mjs";
 
 /** The store file holding the claims. */

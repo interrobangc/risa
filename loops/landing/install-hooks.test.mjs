@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { BUSY_EXIT, install } from "./install.mjs";
 import { runInstallSteps, STEP_SUPERVISOR } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";

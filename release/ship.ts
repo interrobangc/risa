@@ -130,7 +130,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
-import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
+import { ConfigError, configIn, loadConfig } from "../loops/config/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";

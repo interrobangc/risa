@@ -21,7 +21,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../config/machine.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";

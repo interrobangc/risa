@@ -12,7 +12,7 @@
 // and the refs are kept. A passing flake's tests are filed once the merge is
 // confirmed, the way `ci file` files them (filing.mjs): an item per test, or a note on
 // the open item that has it, the run linked.
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import {
   REFUSED,
   Refusal,

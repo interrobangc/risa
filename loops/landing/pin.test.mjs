@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { startLines } from "../dispatch.mjs";
 import { pinWarning, pinWarningAt, runningRelease } from "./pin.mjs";

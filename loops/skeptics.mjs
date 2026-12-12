@@ -49,7 +49,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config.mjs";
+import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config/config.mjs";
 import { DocError, roleDoc, sectionOf } from "./prompts/doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
 import { sliceFields, sliceSections } from "./prompts/slice-fields.mjs";

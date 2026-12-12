@@ -69,7 +69,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { configIn } from "../config.mjs";
+import { configIn } from "../config/config.mjs";
 import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.ts";
 
 /** This release's root: the folder the running command comes from. */

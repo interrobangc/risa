@@ -53,7 +53,7 @@ import {
   configPath,
   configProblems,
   loadConfig,
-} from "../config.mjs";
+} from "./config.mjs";
 
 /** The folder form's config, from the repo's root. */
 const FOLDER_CONFIG = `${CONFIG_DIR}/${CONFIG_FILE}`;

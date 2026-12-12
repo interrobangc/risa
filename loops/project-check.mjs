@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
 import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.mjs";
-import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config.mjs";
+import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.mjs";
 import { DocError, roleDoc } from "./prompts/doc.mjs";
 import { SkepticError, prefsHomeModule, readRules, storeModule } from "./skeptics.mjs";
 import { timeGate } from "./time-gate.mjs";

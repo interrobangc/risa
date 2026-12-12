@@ -34,7 +34,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, loadConfig } from "../config.mjs";
+import { ConfigError, loadConfig } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";

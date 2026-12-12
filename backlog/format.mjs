@@ -16,7 +16,7 @@
 //
 //      Free notes (any Markdown) until the next item.
 import { createHash } from "node:crypto";
-import { backlogIds, commandName, loadConfigOrExit, toolCmd } from "../loops/config.mjs";
+import { backlogIds, commandName, loadConfigOrExit, toolCmd } from "../loops/config/config.mjs";
 
 // A broken config is one line, named for the command that imported this (`backlog:` for the
 // CLI), and exit 2 (this loads first, before any command).

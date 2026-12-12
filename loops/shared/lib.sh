@@ -321,7 +321,7 @@ config_load() {
   [[ -n ${_config_loaded:-} ]] && return 0
   local before="" cacheable=""
   if config_where && [[ -f $config_at ]]; then
-    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config.mjs"; then
+    if cache_get "$config_key" "$config_at" "$loops_lib_dir/config/config.mjs"; then
       _config=$cache_out _config_loaded=1
       return 0
     fi
@@ -329,7 +329,7 @@ config_load() {
     file_text "$config_at"
     before=$file_text
   fi
-  _config=$(node "$loops_lib_dir/config.mjs" dump) || return 1
+  _config=$(node "$loops_lib_dir/config/config.mjs" dump) || return 1
   _config_loaded=1
   if [[ -n $cacheable ]]; then
     file_text "$config_at"

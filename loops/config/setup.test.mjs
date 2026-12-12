@@ -17,14 +17,14 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { tiersFrom } from "../../ci/tier-data.mjs";
 import { checkPlanFor } from "../check-plan.mjs";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "../config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { cli, ensureIgnores, initFiles, migratePlan, withIgnores } from "./setup.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const RISA = join(HERE, "../../bin/risa");
-const CONFIG_CLI = join(HERE, "../config.mjs");
+const CONFIG_CLI = join(HERE, "config.mjs");
 const BACKLOG = join(HERE, "../../backlog/backlog.mjs");
 const CHECK_PLAN = join(HERE, "../check-plan.mjs");
 const CHECK_HOOK = join(HERE, "../check-hook.sh");

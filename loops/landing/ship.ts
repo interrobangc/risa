@@ -90,7 +90,7 @@ import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, wri
 import { dirname, join } from "node:path";
 import { archiveText, backlogText } from "../../backlog/backlog-home.mjs";
 import { createAsk } from "../asks.mjs";
-import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config.mjs";
+import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.mjs";
 import { startHook } from "../config/hooks.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { compareVersions } from "./link-check.mjs";

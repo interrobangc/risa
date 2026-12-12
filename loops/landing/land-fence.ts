@@ -26,7 +26,7 @@
 //       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
 //       config that doesn't load. --main is taken as landing/cross-gate.ts takes it, and unused.
 import { isMain } from "../shared/is-main.mjs";
-import { ConfigError, branchKinds, loadConfig } from "../config.mjs";
+import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import { targetOf } from "../fleet/fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { defaultHub, liveBackend, thisMachine } from "../store/live-backend.mjs";

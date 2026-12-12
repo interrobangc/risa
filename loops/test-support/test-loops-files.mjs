@@ -51,7 +51,7 @@ export const SESSION_SH = {
     "sessions/captain.mjs",
     "config/host.mjs",
     "config/machine.mjs",
-    "config.mjs",
+    "config/config.mjs",
     "asks/skeptic-agents.ts",
   ].map((f) => `loops/${f}`),
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],

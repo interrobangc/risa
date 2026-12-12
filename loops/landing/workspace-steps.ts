@@ -91,7 +91,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { folderPath } from "../config/account-links.mjs";
 import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
-import { configIn, configPath, loadConfig } from "../config.mjs";
+import { configIn, configPath, loadConfig } from "../config/config.mjs";
 import { autostartScript } from "./install.mjs";
 import { claudeHome, claudeState, projectFolder } from "../config/host.mjs";
 import { accountsOf, machineConfigPath } from "../config/machine.mjs";

@@ -57,7 +57,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { span } from "../asks.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { claudeAccount, claudeState } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";

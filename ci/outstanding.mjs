@@ -8,7 +8,7 @@
 //                                  1 must not read as an answer), 5 GitHub unreadable
 import { spawnSync } from "node:child_process";
 import { isMain } from "../loops/shared/is-main.mjs";
-import { branchKinds } from "../loops/config.mjs";
+import { branchKinds } from "../loops/config/config.mjs";
 import { gh } from "../loops/config/host.mjs";
 import { ciTiers } from "./tier-data.mjs";
 

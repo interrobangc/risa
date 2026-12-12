@@ -79,7 +79,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds, loadConfig, planningStore } from "../config.mjs";
+import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
 import { mergedSlices, revertedSlices } from "../skeptics.mjs";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");

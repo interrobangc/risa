@@ -147,7 +147,7 @@ cat > /dev/null
 `;
 const LOOPS_COPY = {
   roots: [
-    "loops/config.mjs",
+    "loops/config/config.mjs",
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
     "loops/config/host.mjs",

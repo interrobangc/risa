@@ -56,7 +56,7 @@ import {
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { sharedNames, toolCmd } from "../config.mjs";
+import { sharedNames, toolCmd } from "../config/config.mjs";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.mjs";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */

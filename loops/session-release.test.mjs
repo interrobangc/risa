@@ -25,7 +25,7 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 
 const LOOPS_COPY = {
   roots: [
-    "loops/config.mjs",
+    "loops/config/config.mjs",
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
     "loops/config/host.mjs",

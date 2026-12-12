@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPlan } from "./check-plan.mjs";
-import { branchKinds, loadConfig } from "./config.mjs";
+import { branchKinds, loadConfig } from "./config/config.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

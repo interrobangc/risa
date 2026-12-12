@@ -20,7 +20,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
 import { lastLanding } from "../landing/landed.mjs";
 import { LINES_KEPT, writeStatusRows } from "./lander-plan.ts";
 import { writeWave } from "./lander-store.ts";
@@ -32,7 +32,7 @@ import { frontDoor } from "../commands/launch.ts";
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 
-/** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+/** The project's config (loops/config/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {

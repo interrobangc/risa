@@ -51,7 +51,7 @@ import {
   runsScript,
   startsCommand,
 } from "./check-plan.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
 import { isMain } from "./shared/is-main.mjs";

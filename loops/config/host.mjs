@@ -766,7 +766,7 @@ export function claudeChoiceFor({ main, role, session, env = process.env } = {})
   const own = machine && session ? sessionAccount(main, session, machineMod.accountsOf(machine), env) : null;
   let project;
   try {
-    project = sibling("../config.mjs")?.loadConfig({ env }).config.claude?.configDir;
+    project = sibling("./config.mjs")?.loadConfig({ env }).config.claude?.configDir;
   } catch {
     /* no project config here: it names none */
   }
@@ -865,7 +865,7 @@ export function trustFolder(dir, { main, state }) {
   try {
     real = realpathSync(dir);
     root = realpathSync(main);
-    if (!sibling("../config.mjs")?.configIn(root)) return null;
+    if (!sibling("./config.mjs")?.configIn(root)) return null;
   } catch (e) {
     // configIn answers null for an unconfigured repo: only a real fault lands here (two project
     // configs, a folder that can't be resolved), said aloud as a failed write is.
@@ -1030,7 +1030,7 @@ export const dropRoleOf = (/** @type {string} */ kind, /** @type {string | null}
 /** risa.json's `roles.<ROLE>.session.keep`, or none (no config here: none). */
 function keepOf(/** @type {string} */ role, env = process.env) {
   try {
-    const keep = sibling("../config.mjs")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
+    const keep = sibling("./config.mjs")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
     return Array.isArray(keep) ? keep : [];
   } catch {
     return [];

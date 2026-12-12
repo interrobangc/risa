@@ -7,7 +7,7 @@
 // The move is the registry's move (`<topic> --first`; one backlog commit on
 // dev); a topic already first isn't moved again. Nothing waits and nothing is
 // started here: the dispatcher (dispatch.mjs) does the starting.
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

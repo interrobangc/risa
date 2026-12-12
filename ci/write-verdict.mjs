@@ -41,7 +41,7 @@
 // (`skipped` for one the setup skipped); no key or no file leaves both empty.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import { backlogIds, loadConfig } from "../loops/config.mjs";
+import { backlogIds, loadConfig } from "../loops/config/config.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseQuarantine } from "./ci-lists.mjs";

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
-import { getValue } from "../config.mjs";
+import { getValue } from "../config/config.mjs";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
 import { AGENT_MODEL } from "../commands/arms.ts";

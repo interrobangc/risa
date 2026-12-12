@@ -228,7 +228,7 @@ import {
   planningStore,
   storeNameOf,
   toolCmd,
-} from "../loops/config.mjs";
+} from "../loops/config/config.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.mjs";
 import {
   MAP_PATH,

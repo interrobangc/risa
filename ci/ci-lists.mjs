@@ -3,7 +3,7 @@
 // (lists.mjs, for its jobs and its Vitest setup); a small pure module is copied,
 // not shared, so neither side imports the other. Its item ids are the project's
 // backlog ids (backlog.idPrefix).
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds } from "../loops/config/config.mjs";
 
 const COMMENT = /^\s*(#|$)/;
 

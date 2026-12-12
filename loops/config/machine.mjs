@@ -103,7 +103,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.mjs";
 import { FLAVORS } from "../prompts/flavor.mjs";
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */

@@ -30,7 +30,7 @@
 // once, by hand-run tooling since removed).
 
 import { createHash } from "node:crypto";
-import { commandName, liveHot, loadConfigOrExit, neverHot, toolCmd } from "../loops/config.mjs";
+import { commandName, liveHot, loadConfigOrExit, neverHot, toolCmd } from "../loops/config/config.mjs";
 import { BacklogError } from "./format.mjs";
 
 // A broken config: one line named for the command that imported this, and exit 2.

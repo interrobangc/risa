@@ -2,7 +2,7 @@
 // as backlog findings, for `ci zone-file` (ci-file.mjs) and the release gate. The
 // project's half (release-jobs.mjs, beside its verdict) reads the release jobs into
 // the verdict; this one reads only the verdict it wrote.
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 import { findingKey } from "./filing.mjs";
 
 export const MAX_ZONE_FILINGS = 10;

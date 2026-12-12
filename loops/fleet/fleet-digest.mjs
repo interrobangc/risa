@@ -55,7 +55,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { inboxStore } from "../config.mjs";
+import { inboxStore } from "../config/config.mjs";
 import { mirrorLines, putRecord } from "../store/hub-records.mjs";
 import { storeNameOf } from "./peers.mjs";
 

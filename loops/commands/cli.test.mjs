@@ -101,8 +101,8 @@ function fixture({ warn = false } = {}) {
   // A module that warns as it loads (config.mjs, which the setup imports).
   if (warn)
     stub(
-      "loops/config.mjs",
-      `${readFileSync(join(repo, "loops/config.mjs"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
+      "loops/config/config.mjs",
+      `${readFileSync(join(repo, "loops/config/config.mjs"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
     );
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "init");

@@ -92,7 +92,10 @@ describe("run_log in lib.sh", () => {
   beforeEach(() => {
     repo = join(root, "repo");
     mkdirSync(join(repo, "loops"), { recursive: true });
-    copyLoops(repo, { roots: ["loops/config.mjs", "loops/landing/run-log.mjs"], extra: ["shared/lib.sh"] });
+    copyLoops(repo, {
+      roots: ["loops/config/config.mjs", "loops/landing/run-log.mjs"],
+      extra: ["shared/lib.sh"],
+    });
     execFileSync("git", ["init", "-q", repo]);
   });
   const sh = (script, env = {}) =>

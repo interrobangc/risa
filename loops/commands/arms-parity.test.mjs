@@ -81,7 +81,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
     roots: [
       "loops/commands/arms.ts",
       "loops/config/machine.mjs",
-      "loops/config.mjs",
+      "loops/config/config.mjs",
       "loops/config/host.mjs",
     ],
     extra: ["shared/lib.sh", "backlog-config.sh"],

@@ -57,7 +57,7 @@
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -325,7 +325,7 @@ export async function retireReports(
   { config, now }: { config?: any; now?: number } = {},
 ) {
   const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks.mjs");
-  const { configPath, loadConfig } = await import("../config.mjs");
+  const { configPath, loadConfig } = await import("../config/config.mjs");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
   });

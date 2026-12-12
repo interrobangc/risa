@@ -2,7 +2,7 @@
 // the pure lookups, and the hub-only record helper (loops/store/hub-kinds.ts) with the hub call
 // injected, plus the hub's records.put taking the new kinds on PGlite.
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import {

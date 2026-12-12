@@ -33,7 +33,7 @@ import { queueDir, unfiled } from "../../backlog/backlog-queue.mjs";
 
 import { awaitsAnswer } from "../asks.mjs";
 import { asksDir, findCard as findAsk, isGo, prdRows, stampCard, verifyCard } from "../card-gate.mjs";
-import { checkoutRoot, loadConfig, toolCmd } from "../config.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "../config/config.mjs";
 import {
   HEADING,
   NO_CARD_WAIT,

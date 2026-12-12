@@ -6,7 +6,7 @@ import { readFileSync, existsSync, utimesSync, writeFileSync, realpathSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CONFIG_NAME, configProblems } from "../config.mjs";
+import { CONFIG_NAME, configProblems } from "../config/config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";

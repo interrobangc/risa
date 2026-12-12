@@ -34,7 +34,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 // What session.sh runs that no import reaches: shell scripts and JSON, then the modules
 // it names (copyLoops adds what they import).
 const ROOTS = [
-  "config.mjs",
+  "config/config.mjs",
   "sessions/sessions.mjs",
   "config/host.mjs",
   "sessions/captain.mjs",

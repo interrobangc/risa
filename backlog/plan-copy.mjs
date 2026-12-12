@@ -37,7 +37,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { BacklogError } from "./format.mjs";
 import { PLAN_KINDS, planHome, planPath, planText, writePlans } from "./plan-home.mjs";
 import { storeFor } from "./inbox-store.mjs";

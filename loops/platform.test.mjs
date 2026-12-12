@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkProjects } from "./check-tooling.mjs";
 import { toolingProjects } from "./tooling-tests.mjs";
 import { checkPlanFor } from "./check-plan.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 

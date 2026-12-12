@@ -59,7 +59,7 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   scope=$(sed -n 's/^topic=//p' <<<"$side_names")
   note_cmd="(cd $here && $note_cmd)"
   prd_cmd=$here/bin/risa
-  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config.mjs" get "$1" 2>/dev/null || true; }
+  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config/config.mjs" get "$1" 2>/dev/null || true; }
   side_check=$(side_get commands.check)
   check_cmd=${side_check:-$check_cmd}
   format_cmd=$(side_get commands.format)

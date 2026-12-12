@@ -23,7 +23,14 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config.mjs";
+import {
+  CONFIG_NAME,
+  ConfigError,
+  configIn,
+  inboxStore,
+  loadConfig,
+  storeNameOf,
+} from "../config/config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
 import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.mjs";
 

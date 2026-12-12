@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";

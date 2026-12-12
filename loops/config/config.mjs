@@ -562,7 +562,7 @@ export function ownConfigElsewhere(file, cwd) {
 export function configPath(
   env = process.env,
   cwd = process.cwd(),
-  toolRoot = join(dirname(fileURLToPath(import.meta.url)), ".."),
+  toolRoot = join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
 ) {
   if (env.RISA_CONFIG) {
     const named = resolve(env.RISA_CONFIG);

@@ -24,7 +24,7 @@ import * as fmt from "./format.mjs";
 import { ghTarget } from "./inbox-move.mjs";
 import { storeFor } from "./inbox-store.mjs";
 import { pushBacklogAhead } from "./origin.mjs";
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { gh } from "../loops/config/host.mjs";
 
 /** Pushes tried before the move gives up. */
