@@ -319,12 +319,25 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
    * @param {string} file
    * @param {Set<string>} scriptsOnly
    * @param {Set<string>} pinMoves the files moving the Risa pin (pinMoveFiles): the tier
-   *   data's pinTier, else none (RISA-2889)
+   *   data's pinTier is their floor, never a cap (RISA-2889)
    * @returns {{ tier: string, why: string }}
    */
   const fileProposal = (file, scriptsOnly, pinMoves) => {
+    const own = ruleProposal(file, scriptsOnly);
+    const pin = PIN_TIER ?? "none";
+    return pinMoves.has(file) && !isDocsFile(file) && tierRank(pin) > tierRank(own.tier)
+      ? { tier: pin, why: "a Risa pin move" }
+      : own;
+  };
+
+  /**
+   * One file's tier by the rules alone, before a pin move's floor.
+   * @param {string} file
+   * @param {Set<string>} scriptsOnly
+   * @returns {{ tier: string, why: string }}
+   */
+  const ruleProposal = (file, scriptsOnly) => {
     if (isDocsFile(file)) return { tier: "none", why: "docs" };
-    if (pinMoves.has(file)) return { tier: PIN_TIER ?? "none", why: "a Risa pin move" };
     if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts" };
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
     for (const r of byPath) if (r.re.test(file)) return { tier: r.tier, why: r.why };
