@@ -61,16 +61,13 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     rmSync(asks(), { recursive: true, force: true });
   };
 
-  it.each([
-    ["test-Postgres", { SAMPLE_STACK_FAIL: "test-db:up" }, /test Postgres/],
-    ["stack", { SAMPLE_STACK_FAIL: "start:t-2" }, /stack t-2/],
-    ["server", { SAMPLE_STACK_FAIL: "serve:t" }, /server t/],
-  ])("a failed %s step leaves the dispatcher closed with its intent kept", (_, extra, failure) => {
+  // One failed step stands for all: each joins the one list the gate reads (a failed
+  // stack's listing is recover-down's, a refused server's recover.test.mjs's).
+  it("a failed test-Postgres step leaves the dispatcher closed with its intent kept", () => {
     crashed();
-    const r = recover(["--no-agent"], extra);
+    const r = recover(["--no-agent"], { SAMPLE_STACK_FAIL: "test-db:up" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/Didn't recover:/);
-    expect(r.stderr).toMatch(failure);
+    expect(r.stderr).toMatch(/Didn't recover:\n {2}test Postgres/);
     expect(r.stdout).toMatch(
       /the dispatcher: not reopened while something above didn't recover \(its intent is kept\)/,
     );

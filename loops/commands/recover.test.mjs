@@ -1,7 +1,8 @@
 // `pnpm prd recover --dry-run` (recover.sh, recover-lib.mjs, commands/inventory-facts.mjs,
-// commands/inventory.mjs): what it finds and plans after a cold boot, with everything up, with
-// a live or dead dispatcher, a down record or a cut-off landing; and that it changes
-// nothing on disk. The throwaway repo and fakes are test-support/recover-fixture.mjs's.
+// commands/inventory.mjs): what it finds and plans after a cold boot, with a live dispatcher,
+// managed sessions or a cut-off landing; and that it changes nothing on disk. The plan's
+// rules are inventory.test.mjs's; the real runs, recover-down's and recover-unattended's.
+// The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 // Tests ./recover.sh and ./recover-lib.mjs.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import { sharedNames } from "../config/config.mjs";
 import { DEFAULT_NAMES, usage } from "./usage.ts";
 import {
-  DEAD_PID,
   root,
   recover,
   okRecover,
@@ -26,11 +26,15 @@ import {
   useRecoverRepo,
 } from "../test-support/recover-fixture.mjs";
 
-describe("recover --dry-run", () => {
-  useRecoverRepo();
+// One repo for the file: the dry runs change nothing, and the serve step's cases come last.
+useRecoverRepo();
+/** The cold boot's inventory, read once for the cases that only read it. */
+let coldInv;
+const cold = () => (coldInv ??= json());
 
+describe("recover --dry-run", () => {
   it("classifies every worktree", () => {
-    const got = Object.fromEntries(json().worktrees.map((w) => [w.name, w.class]));
+    const got = Object.fromEntries(cold().worktrees.map((w) => [w.name, w.class]));
     expect(got).toEqual({
       "plan-u": "plan",
       t: "prd",
@@ -42,7 +46,7 @@ describe("recover --dry-run", () => {
   });
 
   it("after a cold boot: stale locks, test Postgres, active stacks, prd servers, gc offers, sessions", () => {
-    expect(steps(json())).toEqual([
+    expect(steps(cold())).toEqual([
       `clear-lock ${join(loops, ".slots/9")}`,
       "test-db up",
       "stack up t",
@@ -56,38 +60,9 @@ describe("recover --dry-run", () => {
   });
 
   it("marks the dirty merged slice and keeps the live slot lease", () => {
-    const inv = json();
+    const inv = cold();
     expect(inv.actions.find((a) => a.target === "t-4")).toMatchObject({ step: "offer-gc", dirty: true });
     expect(inv.locks.live.map((l) => l.path)).toEqual([join(loops, ".slots/1")]);
-  });
-
-  it("with the stack engine down, starts it first", () => {
-    put("engine-down", "");
-    try {
-      const inv = json();
-      expect(steps(inv)[0]).toBe("docker start");
-      expect(calls()).not.toMatch(/^(stack (start|up)|test-db up)( |$)/m);
-    } finally {
-      drop("engine-down");
-    }
-  });
-
-  it("with everything up, has only gc offers and sessions besides the locks", () => {
-    put("running", "sample-loop1\nsample-loop2\n");
-    put("testdb-up", "");
-    let inv;
-    try {
-      inv = json({ FAKE_LISTEN: "6173" });
-    } finally {
-      drop("running", "testdb-up");
-    }
-    expect(inv.actions.filter((a) => a.step !== "clear-lock").map((a) => a.step)).toEqual([
-      "offer-gc",
-      "offer-gc",
-      "open-session",
-      "open-session",
-    ]);
-    expect(inv.worktrees.find((w) => w.name === "t")).toMatchObject({ containersUp: 1, serverRunning: true });
   });
 
   it("leaves a live dispatcher's lock alone, and clears a stale backlog lock", () => {
@@ -111,20 +86,6 @@ describe("recover --dry-run", () => {
     }
   });
 
-  it("names a dispatcher whose pid is gone: clears its lock and reopens it", () => {
-    const lock = join(loops, ".dispatch.lock");
-    writeFileSync(lock, `${DEAD_PID}\n`);
-    try {
-      const inv = json();
-      expect(steps(inv)).toEqual(expect.arrayContaining([`clear-lock ${lock}`, "dispatch"]));
-      expect(steps(inv).indexOf("dispatch")).toBe(steps(inv).indexOf("serve t") + 1);
-      expect(inv.dispatcher).toEqual({ running: false, pid: null, reopen: true, intent: null });
-      expect(okRecover(["--dry-run"])).toMatch(/^dispatcher: not running \(recover reopens it\)$/m);
-    } finally {
-      rmSync(lock);
-    }
-  });
-
   it("marks the open-session actions of managed sessions", () => {
     const sessions = join(loops, ".sessions");
     mkdirSync(sessions, { recursive: true });
@@ -138,28 +99,6 @@ describe("recover --dry-run", () => {
       ]);
     } finally {
       rmSync(sessions, { recursive: true });
-    }
-  });
-
-  it("follows a down record, and says it would delete it", () => {
-    const record = join(loops, ".down.json");
-    writeFileSync(
-      record,
-      JSON.stringify({ at: "2026-11-19T20:00:00Z", stacks: ["t-2"], servers: [], testDb: false }),
-    );
-    try {
-      const inv = json();
-      expect(steps(inv).filter((s) => !s.startsWith("clear-lock"))).toEqual([
-        "stack up t-2",
-        "offer-gc t-1",
-        "offer-gc t-4",
-        "open-session t",
-        "open-session plan-u",
-        `delete-down-record ${record}`,
-      ]);
-      expect(existsSync(record)).toBe(true);
-    } finally {
-      rmSync(record);
     }
   });
 
@@ -225,7 +164,6 @@ describe("recover --dry-run", () => {
 });
 
 describe("recover's serve step on a stack whose migrations trail (RISA-1183)", () => {
-  useRecoverRepo();
   const served = () => calls().match(/^serve t( .*)?$/gm) ?? [];
   const allDown = () => {
     put("running", "");
