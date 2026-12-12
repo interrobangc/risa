@@ -35,7 +35,7 @@ else
   section reports-risa
 fi
 # coordinator.md names the preferences (prefs-read) and asks past the skeptic.
-if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
+prefs_read_section
 fill topic coordinator
 print_prompt coordinator
 exit 0

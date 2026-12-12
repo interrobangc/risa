@@ -140,6 +140,11 @@ prefs_store=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_store=1
 prefs_source=prefs-doc
 [[ -z $prefs_store ]] || prefs_source=prefs-store
+# prefs_read_section → the section prefs-read prints: the one place that picks the command,
+# else the doc, else neither. A prompt whose markdown has {{> prefs-read}} calls it.
+prefs_read_section() {
+  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
+}
 # prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
 # prefs-store when it names `prefs show`; none with no line.
 prefs_section() {
@@ -209,7 +214,7 @@ if [[ -n $prefs_doc ]]; then
   rule_names+=,prefs-line
 fi
 for rule_var in "${rule_vars[@]}"; do IFS= read -r -d '' "$rule_var"; done < <(
-  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
+  prefs_read_section
   prompt_text fragments "$rule_names"
 )
 [[ -z $prefs_doc ]] || prefs_line=$'\n'"$prefs_line"
