@@ -1,11 +1,11 @@
-// The failed files that only timed out (timed-out.ts, RISA-3217), from Vitest 5.1's own
+// The failed files that only timed out (tooling-run.mjs, RISA-3217), from Vitest 5.1's own
 // printed failures, and the tooling step's record of them.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { toolingStep } from "../check-tooling.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
-import { vitestTimeouts } from "./timed-out.ts";
+import { vitestTimeouts } from "../tooling-run.mjs";
 
 const timeout = (kind = "Test") =>
   `Error: ${kind} timed out in 100ms.\nIf this is a long-running ${kind.toLowerCase()}, pass a timeout value as the last argument or configure it globally with "${kind.toLowerCase()}Timeout".\n ❯ loops/a.test.mjs:3:1\n      3| it("one", hang, 100);\n       | ^\n`;
