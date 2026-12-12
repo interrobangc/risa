@@ -167,7 +167,15 @@ export function prdCapOf(file: string, env = process.env) {
 }
 
 export type DispatchState = {
-  paused?: { at: string; why: string; until?: string } | null;
+  paused?: {
+    at: string;
+    why: string;
+    until?: string;
+    by?: string;
+    machine?: string;
+    hub?: boolean;
+    pending?: { at: string; why: string; until?: string; by?: string };
+  } | null;
   lastTickAt?: number;
   reopens?: Record<string, number>;
   planRestarts?: Record<string, number>;

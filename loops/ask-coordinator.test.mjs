@@ -2,7 +2,7 @@
 // stall question on (`asks --to-coordinator`, asks.mjs handToCoordinator), and heldFor keeps
 // it from the go-between and the dispatcher's fallback for COORDINATOR_MIN minutes from its
 // `handedAt`, then it reaches the user by itself. Pure checks against asks.mjs; command
-// checks through the front door against throwaway asks, sessions and mailbox folders.
+// checks through ask.ts itself (ask.test.mjs runs the front door) against throwaway asks, sessions and mailbox folders.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,10 +17,8 @@ import {
   getAsk,
   handToCoordinator,
   heldFor,
-  heldForTender,
   markAskerPush,
   relayOverdue,
-  relayPlan,
 } from "./asks.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { listMessages } from "./messages.mjs";
@@ -29,7 +27,7 @@ import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
+const ASK = new URL("./asks/ask.ts", import.meta.url).pathname;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 
@@ -71,7 +69,7 @@ const env = (extra = {}) => {
   return { ...e, ...extra };
 };
 const prd = (args, extra) =>
-  spawnSync(process.execPath, [FRONT, ...args], { cwd: root, encoding: "utf8", env: env(extra) });
+  spawnSync(process.execPath, [ASK, ...args], { cwd: root, encoding: "utf8", env: env(extra) });
 /** A record live by isLive: this test's own pid, started when it did. */
 const live = (name, kind) =>
   writeFileSync(
@@ -122,14 +120,6 @@ describe("heldFor", () => {
     expect(heldFor(a, { sessions: [coordinator] }, H + 3 * MIN, { coordinatorMin: 2 })).toBe(false);
   });
 
-  it("equals heldForTender for a tender's question", () => {
-    const a = createAsk(dir, stall(T0));
-    for (const facts of [{ sessions: [tender] }, { sessions: [coordinator] }, {}])
-      for (const at of [T0 + MIN, T0 + 29 * MIN, T0 + 31 * MIN])
-        expect(heldFor(a, facts, at)).toBe(heldForTender(a, facts, at));
-    expect(heldFor(a, { sessions: [tender] }, T0 + 6 * MIN, { tenderMin: 5 })).toBe(false);
-  });
-
   it("holds one with no handedAt from askedAt, never an invalid date", () => {
     const a = createAsk(dir, stall(T0, { for: "coordinator" }));
     expect(a.handedAt).toBeUndefined();
@@ -140,16 +130,8 @@ describe("heldFor", () => {
   });
 });
 
-describe("the relay and the fallback", () => {
+describe("the fallback and the relay clock", () => {
   const H = T0 + 40 * MIN;
-
-  it("relayPlan skips a held one and lists it once the window passed", () => {
-    const a = handed(H);
-    const facts = { sessions: [tender, coordinator, goBetween] };
-    expect(ids(relayPlan([a], facts, H + 14 * MIN).questions)).toEqual([]);
-    expect(ids(relayPlan([a], facts, H + 16 * MIN).questions)).toEqual(["a1"]);
-    expect(ids(relayPlan([a], facts, H + 3 * MIN, { coordinatorMin: 2 }).questions)).toEqual(["a1"]);
-  });
 
   it("fallbackPushes skips a held one and takes it once the window passed", () => {
     const a = handed(H);
@@ -178,16 +160,6 @@ describe("the relay and the fallback", () => {
 });
 
 describe("handToCoordinator", () => {
-  it("hands a tender's awaiting question on with handedAt", () => {
-    createAsk(dir, stall(T0));
-    const r = handToCoordinator(dir, "a1", { now: T0 + 40 * MIN });
-    expect(r.handed).toBe(true);
-    expect(stored("a1")).toMatchObject({
-      for: "coordinator",
-      handedAt: new Date(T0 + 40 * MIN).toISOString(),
-    });
-  });
-
   it("leaves an answered one, one with no for and one already the coordinator's", () => {
     createAsk(dir, stall(T0));
     answerAsk(dir, "a1", "wait");
@@ -239,20 +211,10 @@ describe("asks --to-coordinator", () => {
     expect(listMessages(box)).toEqual([]);
   });
 
-  it("asks --to-user on the handed question drops for", () => {
-    live("coordinator", "coordinator");
-    createAsk(dir, stall());
-    expect(prd(["asks", "--to-coordinator", "a1"]).status).toBe(0);
-    const r = prd(["asks", "--to-user", "a1"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/^a1 handed to the user/);
-    expect(stored("a1").for).toBeUndefined();
-  });
-
   it("RISA_COORDINATOR_MIN=0 makes the handed question relay at once", () => {
     live("coordinator", "coordinator");
     createAsk(dir, stall());
-    expect(prd(["asks", "--to-coordinator", "a1"]).status).toBe(0);
+    handToCoordinator(dir, "a1");
     const relay = (extra) =>
       JSON.parse(prd(["asks", "--relay", "--json"], extra).stdout).questions.map((a) => a.id);
     expect(relay()).toEqual([]);
@@ -262,7 +224,7 @@ describe("asks --to-coordinator", () => {
   it("ask --wait on a held question doesn't exit 76 inside the window", () => {
     live("coordinator", "coordinator");
     createAsk(dir, stall());
-    expect(prd(["asks", "--to-coordinator", "a1"]).status).toBe(0);
+    handToCoordinator(dir, "a1");
     const wait = (extra) =>
       prd(["ask", "--wait", "a1", "--timeout", "1"], {
         RISA_ASK_RELAY_MIN: "0",

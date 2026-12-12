@@ -2,10 +2,10 @@
 // nightly). The live hub and the scratch database are PGlite, one each for the file (the
 // scratch one emptied and migrated again by each drill's database maker); no real command
 // runs but in the last test, which needs RISA_TEST_PG_URL and the Postgres tools.
-import { randomBytes, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { KINDS } from "./db-cutover.ts";
 import { DRILL_PREFIX, STEPS, drill, guardScratch, markerKinds, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
@@ -15,6 +15,7 @@ import { markerText } from "./live-backend.mjs";
 import { outboxDir, put } from "../outbox.mjs";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { tenderFacts } from "../fleet/state-tender.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const SECRET = "sea-salt-secret";
@@ -541,7 +542,6 @@ const PG = SERVER ? findPgTools() : null;
 describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
   it("passes against a migrated database standing for the hub, its dump restored, and leaves no fleet_drill_ database", async () => {
     const bin = /** @type {string} */ (PG);
-    const hubName = `risa_drill_${randomBytes(5).toString("hex")}`;
     const pid = randomInt(100_000, 999_999);
     const urlOf = (/** @type {string} */ n) => {
       const u = new URL(SERVER);
@@ -551,13 +551,13 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
     // The test server stands for the hub's own: its tools reach it by the test URL's parts.
     const { database: _, ...server } = urlParts(SERVER);
     const child = { env: { PATH: process.env.PATH, ...pgEnv({ ...server, database: "" }) } };
+    const hubDb = await freshHub(testTempDir("db-drill-pg-hub-"), SERVER);
+    onTestFinished(hubDb.drop);
+    const hubUrl = hubDb.url;
     const admin = await connect(SERVER);
-    const hubUrl = urlOf(hubName);
     try {
-      await admin.query(`create database ${hubName}`);
       const hub = await connect(hubUrl);
       try {
-        await migrate(hub);
         await OPS["claims.edit"](hub, {
           project: "bakery",
           edit: "claim",
@@ -598,7 +598,9 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
         rows: () => [{ topic: "pastry", state: "running" }],
         facts: () => tenderFacts({ env, machine: null, sessions: () => [], accounts: () => [] }),
       });
-      expect(lines.join("\n")).toMatch(/dump: ok \(risa_drill_\w+-\d{8}-\d{6}\.dump restored, schema \d+\)/);
+      expect(lines.join("\n")).toMatch(
+        /dump: ok \(risa_hub_test_\w+-\d{8}-\d{6}\.dump restored, schema \d+\)/,
+      );
       expect(lines).toContain("claims: ok (1 of this machine's running claims rebuilt)");
       expect(code, lines.join("\n")).toBe(0);
       const left = await admin.query("select datname from pg_database where datname like $1", [
@@ -606,7 +608,6 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
       ]);
       expect(left).toEqual([]);
     } finally {
-      await admin.query(`drop database if exists ${hubName} with (force)`);
       await admin.end();
     }
   }, 60_000);
