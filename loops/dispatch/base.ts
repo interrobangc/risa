@@ -13,6 +13,7 @@ import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
 import { MACHINE_DIR } from "../config/machine.mjs";
 import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.mjs";
 import { pinTarget } from "../landing/pin.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { toolCmd } from "../config/config.mjs";
 import { scriptLoops } from "../sessions/release-script.ts";
 
@@ -114,9 +115,13 @@ export function sessionLine(s: {
 
 /** The helper's whole prompt: push LINE, then end. */
 export const helperPrompt = (line: string) =>
-  `You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: ` +
-  `call the PushNotification tool once with this text: ${JSON.stringify(line)}. ` +
-  `Then run \`${toolCmd.prd} end\` in Bash (it ends this session and closes its tab).`;
+  fragmentText("helper", codeRead("dispatch"), {
+    values: new Map([
+      ["line", JSON.stringify(line)],
+      ["prd", toolCmd.prd],
+    ]),
+    on: new Set(),
+  });
 
 /**
  * The helper's claude: claudeBin, after the Claude config folder it gets for MAIN's
