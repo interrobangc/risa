@@ -158,9 +158,10 @@ In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <
 `--check`, and the branch prefixes each `--prefix` names, of `prd`, `slice`, `plan` and
 `hotfix`, over the defaults `prd/`, `slice/`, `plan/`, `hotfix/`), the folder's tier data
 and check plan rules, an empty backlog, inbox and archive under `plans/`, and, keeping any
-already there, the skeptic brief's docs (`docs/preferences.md`, `docs/planner.md`,
-`plans/fixes-rules.md`), adds `.loops/` and `to-test/` to `.gitignore` when missing, then prints the steps it can't guess, the machine config line to
-add and the commit to make:
+already there, the skeptic brief's docs (`docs/preferences.md` (in the planning store for a
+project that has one: `risa backlog prefs show`), `docs/planner.md`,
+`plans/fixes-rules.md`), adds `.loops/` and `to-test/` to `.gitignore` when missing, then prints
+the steps it can't guess, the machine config line to add and the commit to make:
 
 ```sh
 cd ~/git/app

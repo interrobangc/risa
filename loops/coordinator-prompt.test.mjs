@@ -83,7 +83,7 @@ describe("prompt.sh coordinator", () => {
 
   it("runs in the main checkout and sends a Risa fault up, with no additions", () => {
     const { out, sections } = rendered();
-    expect(sections).toEqual(["coordinator", "reports-risa"]);
+    expect(sections).toEqual(["coordinator", "reports-risa", "prefs-start"]);
     expect(out).toContain(`(${main})`);
   });
 
