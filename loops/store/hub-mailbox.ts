@@ -21,8 +21,10 @@
 //   now? }): takes in mailbox files' open messages. Each box's counter is raised to its floor,
 //   never lowered; then each row ID not yet filed (inserted, marked imported, when the hub
 //   lacks it) gets RECORD's state, the file's winning over the row's, and its number unless
-//   the box holds that one, else the next; { moved: [{ id, box, num }] }, a row already
-//   filed left out, so moving again changes nothing.
+//   the box holds that one, else the next; { moved: [{ id, box, num }], untaken: [id] }, a
+//   row already filed in neither, so moving again changes nothing; UNTAKEN those the hub holds
+//   under another project, left alone. Every row it files is stamped taken_at NOW, as a project on
+//   an older release prunes every project's rows 90 days after that, open or not (RISA-3497).
 // - mailbox.summary({ project, machine }): { [box]: { open, last, unshown } }: the count of
 //   open rows, the last number given, the numbers of the first 50 open rows never shown.
 //
@@ -255,6 +257,10 @@ async function moveMail(db: any, a: any) {
       ],
     );
     const free = await lockUnfiled(t, project, ids);
+    const others = await t.query(
+      `select id from messages where id in (select jsonb_array_elements_text($1::text::jsonb)) and to_project <> $2`,
+      [JSON.stringify(ids), project],
+    );
     const own = entries.filter((e) => free.has(e.id));
     for (const e of own) if (!floors.has(e.box)) floors.set(e.box, 0);
     const last = await lockCounters(t, project, machine, floors);
@@ -293,14 +299,17 @@ async function moveMail(db: any, a: any) {
       `update messages m
        set box = e.box, box_machine = $2, num = e.num, verified = e.verified, shown_at = e.shown_at,
          shown_to = e.shown_to, shown = e.shown, read_at = e.read_at, dropped_at = null, drop_reason = null,
-         taken_at = coalesce(m.taken_at, $3)
+         taken_at = $3
        from jsonb_to_recordset($1::text::jsonb) as e(id text, box text, num int, verified boolean,
          shown_at timestamptz, shown_to jsonb, shown int, read_at timestamptz)
        where m.id = e.id`,
       [JSON.stringify(rows), machine, nowOf(a)],
     );
     await setCounters(t, project, machine, last);
-    return { moved: rows.map(({ id, box, num }) => ({ id, box, num })) };
+    return {
+      moved: rows.map(({ id, box, num }) => ({ id, box, num })),
+      untaken: others.map((r: any) => r.id),
+    };
   });
 }
 
