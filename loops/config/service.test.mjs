@@ -157,6 +157,26 @@ describe("unitDrift", () => {
       );
     });
 
+  it("run from an installed release, names a unit running another installed release's runner (RISA-3551)", () => {
+    const home = join(root, "home");
+    const release = (/** @type {string} */ v) => {
+      const dir = join(home, ".risa", "releases", v);
+      mkdirSync(join(dir, "loops"), { recursive: true });
+      writeFileSync(join(dir, "loops", "service-run.sh"), "");
+      return dir;
+    };
+    const old = release("v0.5.0");
+    const pinned = release("v0.6.0");
+    const e = { HOME: home };
+    for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
+      const text = unitFor(svc(), { root: old, path: "/bin", kind });
+      expect(unitDrift(svc(), text, { root: pinned, env: e })).toBe("it runs v0.5.0's runner, not v0.6.0's");
+      expect(unitDrift(svc(), text, { root: old, env: e })).toBeNull();
+      // From a checkout, another release's runner still fits.
+      expect(unitDrift(svc(), text, { root: ROOT, env: e })).toBeNull();
+    }
+  });
+
   it("compares the unit's directory by real path: a symlink to the checkout fits (RISA-2386)", () => {
     const link = join(root, "link");
     symlinkSync(main, link);

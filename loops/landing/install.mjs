@@ -293,7 +293,9 @@ export function autostartScript(loopsDir) {
 
 /**
  * The installed autostart job as FOLDER's release sees it (the release's autostart
- * installer: where, runsRelease, jobMainOf), or null when none is installed, the host
+ * installer: where, runsRelease, jobMainOf): current for a pin-following job whose
+ * launcher exists, whatever release it names (RISA-1785), so a relink reinstalls only
+ * an old-form job (moving it to the new form), or null when none is installed, the host
  * has no autostart or FOLDER has no autostart installer.
  * @param {string} folder @param {Record<string, string | undefined>} env
  * @returns {Promise<AutostartJob | null>}

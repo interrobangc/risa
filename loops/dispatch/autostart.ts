@@ -17,12 +17,15 @@
 //       last decision and attempt; exit 1 when something is off
 //
 // otherRelease (RISA-1436): the installed job when it runs another release's
-// watchdog, for `status --short`, `tend` and `db state` to flag (otherReleaseLine);
-// jobMainOf (RISA-1463): the job's project dir, for `risa ship`'s notify to reinstall
-// a job it finds on another release once it relinks `risa`.
+// watchdog (an old form's), or when its launcher is gone, for `status --short`, `tend`
+// and `db state` to flag (otherReleaseLine); jobMainOf (RISA-1463): the job's project
+// dir, for `risa ship`'s notify to reinstall a job it finds on another release once it
+// relinks `risa`.
 //
-// The job: <the tool's own release>/bin/risa --no-pin watchdog, in DIR (the tool lives
-// outside the project, so the job runs the release it was installed from), with a PATH of
+// The job: <the installing release>/bin/risa watchdog, in DIR (RISA-1785). That bin/risa
+// is only the launcher (commands/launch.ts): it runs the project's pinned release's
+// watchdog from DIR, installing a missing pin (RISA-1538), so the job follows a pin bump
+// or a ship and a relink to a newer release moves nothing, with no reinstall. It has a PATH of
 // Node 24's folder first, then the folders of docker, gh, git, claude, the host's
 // tab tool (hostTools: osascript or tmux) and pnpm as this shell finds them, then
 // the system's. It keeps its child processes when it exits (launchd's
@@ -31,8 +34,10 @@
 // systemd the timer fires 30 seconds after the user's manager starts, then five
 // minutes after each run.
 //
-// The readers (runsRelease, jobToolOf) also read the old form, a job that runs
-// /bin/bash <release>/loops/prd.sh watchdog (RISA-2999).
+// The readers (runsRelease, jobToolOf) also read the two old forms, each fixed to its
+// installing release: <release>/bin/risa --no-pin watchdog and /bin/bash
+// <release>/loops/prd.sh watchdog (RISA-2999). A pin-following job runs whichever release
+// the project pins, so it is this release's whenever its launcher exists.
 //
 // The host is the host layer's (../config/host.mjs autostartHost: launchd or systemd, by
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
@@ -71,8 +76,10 @@ export const TOOLS = (env = process.env) => ["docker", GH, "git", CLAUDE, ...hos
 export type Kind = "launchd" | "systemd";
 /** A job's options: tool is the loops/ folder of the release whose bin/risa it runs. */
 export type JobOpts = { main: string; path: string; label?: string; tool?: string };
-/** otherRelease's answer. */
-export type OtherRelease = { file: string; runs: string | null; log: string | null };
+/** otherRelease's answer: GONE when it is a pin-following job whose launcher (RUNS) is gone. */
+export type OtherRelease = { file: string; runs: string | null; log: string | null; gone?: boolean };
+/** A job's form: pin-following (`pin`), or fixed to its release (`no-pin`, `prd.sh`). */
+export type JobForm = "pin" | "no-pin" | "prd.sh";
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 const xml = (s: string) =>
@@ -94,7 +101,6 @@ export function plist({ main, path, label = LABEL, tool = HERE }: JobOpts): stri
   <key>ProgramArguments</key>
   <array>
     ${s(risaBin(tool))}
-    ${s("--no-pin")}
     ${s("watchdog")}
   </array>
   <key>WorkingDirectory</key>
@@ -135,7 +141,7 @@ const execWord = (path: string) => unitText(unitWord(path, true));
 /** The bin/risa of the release whose loops/ folder TOOL is. Pure. */
 const risaBin = (tool: string) => join(dirname(tool), "bin", "risa");
 /** The ExecStart line for a tool folder. Pure. */
-const execStart = (tool: string) => `ExecStart=${execWord(risaBin(tool))} --no-pin watchdog`;
+const execStart = (tool: string, flag = "") => `ExecStart=${execWord(risaBin(tool))}${flag} watchdog`;
 
 /**
  * The systemd service's and timer's text, from plist's options. Pure.
@@ -230,39 +236,63 @@ export function render(kind: Kind, o: JobOpts): string[] {
 }
 
 /**
- * Whether a job's text (where's first file) runs TOOL's release, this one by default:
- * its release's bin/risa, or (the old form) TOOL's prd.sh. Pure.
+ * Whether a job's text (where's first file) runs TOOL's release, this one by default.
+ * A pin-following job runs the project's pin whatever release its launcher sits in:
+ * true while that launcher exists (it reads the disk for that alone). The old forms are
+ * fixed to their release: TOOL's bin/risa --no-pin, or TOOL's prd.sh.
  */
 export function runsRelease(kind: Kind, text: string, tool = HERE): boolean {
+  const job = jobOf(kind, text);
+  if (job?.form === "pin") return existsSync(job.entry);
   if (kind === "systemd") {
     const lines = text.split("\n");
     return (
-      lines.includes(execStart(tool)) ||
+      lines.includes(execStart(tool, " --no-pin")) ||
       lines.includes(`ExecStart=/bin/bash ${execWord(join(tool, "prd.sh"))} watchdog`)
     );
   }
   return (
-    text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`) || jobToolOf(kind, text) === risaBin(tool)
+    text.includes(`<string>${xml(join(tool, "prd.sh"))}</string>`) ||
+    (job?.form === "no-pin" && job.entry === risaBin(tool))
   );
 }
 
 const unxml = (s: string) =>
   s.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
-/** The entry a job's text runs (a release's loops/prd.sh or bin/risa), or null. Pure. */
-export function jobToolOf(kind: Kind, text: string): string | null {
+/** The entry a job's text runs (a release's loops/prd.sh or bin/risa) and its form, or null. Pure. */
+export function jobOf(kind: Kind, text: string): { entry: string; form: JobForm } | null {
   if (kind === "systemd") {
-    const m =
-      /^ExecStart=\/bin\/bash "((?:[^"\\]|\\.)*)" watchdog$/m.exec(text) ??
-      /^ExecStart="((?:[^"\\]|\\.)*\/bin\/risa)" --no-pin watchdog$/m.exec(text);
-    return m ? m[1].replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1") : null;
+    const unit = (s: string) => s.replaceAll("%%", "%").replaceAll("$$", "$").replace(/\\(.)/g, "$1");
+    const word = String.raw`"((?:[^"\\]|\\.)*)"`;
+    const risa = String.raw`"((?:[^"\\]|\\.)*\/bin\/risa)"`;
+    for (const [re, form] of [
+      [new RegExp(String.raw`^ExecStart=\/bin\/bash ${word} watchdog$`, "m"), "prd.sh"],
+      [new RegExp(String.raw`^ExecStart=${risa} --no-pin watchdog$`, "m"), "no-pin"],
+      [new RegExp(String.raw`^ExecStart=${risa} watchdog$`, "m"), "pin"],
+    ] as const) {
+      const m = re.exec(text);
+      if (m) return { entry: unit(m[1]), form };
+    }
+    return null;
   }
-  const m =
-    /<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/.exec(text) ??
-    /<array>\s*<string>([^<]*\/bin\/risa)<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>/.exec(
-      text,
-    );
-  return m ? unxml(m[1]) : null;
+  for (const [re, form] of [
+    [/<string>\/bin\/bash<\/string>\s*<string>([^<]*)<\/string>/, "prd.sh"],
+    [
+      /<array>\s*<string>([^<]*\/bin\/risa)<\/string>\s*<string>--no-pin<\/string>\s*<string>watchdog<\/string>/,
+      "no-pin",
+    ],
+    [/<array>\s*<string>([^<]*\/bin\/risa)<\/string>\s*<string>watchdog<\/string>/, "pin"],
+  ] as const) {
+    const m = re.exec(text);
+    if (m) return { entry: unxml(m[1]), form };
+  }
+  return null;
+}
+
+/** The entry a job's text runs (a release's loops/prd.sh or bin/risa, the launcher of a pin-following job), or null. Pure. */
+export function jobToolOf(kind: Kind, text: string): string | null {
+  return jobOf(kind, text)?.entry ?? null;
 }
 
 /**
@@ -316,7 +346,9 @@ function unknownKeyTail(file: string | null): string | null {
  * release's by default; RISA-1436): such a job exits on each machine-config key its
  * release doesn't know, so recovery and the state tender stop with nothing said. Its
  * file, the entry it runs, and its log's last line when that is an unknown-key error.
- * Null when none is installed, it runs this release's, or the host can't be told
+ * A pin-following job (RISA-1785) runs the pin, so it is named only when its launcher
+ * is gone (GONE set). Null when none is installed, it runs this release's (or the pin),
+ * or the host can't be told
  * (no autostart host; under a test, one not named). Reads files only: no launchctl or
  * systemctl.
  */
@@ -341,11 +373,19 @@ export function otherRelease({
     return null;
   }
   if (runsRelease(w.kind, text, tool)) return null;
-  return { file: w.file, runs: jobToolOf(w.kind, text), log: unknownKeyTail(jobLogOf(w.kind, text)) };
+  const job = jobOf(w.kind, text);
+  return {
+    file: w.file,
+    runs: job?.entry ?? null,
+    log: unknownKeyTail(jobLogOf(w.kind, text)),
+    ...(job?.form === "pin" ? { gone: true } : {}),
+  };
 }
 
 /** The one warning line for otherRelease's answer, with the fix. Pure. */
 export function otherReleaseLine(r: OtherRelease, cmd: string = toolCmd.prd): string {
+  if (r.gone)
+    return `watchdog: the autostart job's launcher ${r.runs ?? r.file} is gone, so recovery has stopped: ${cmd} autostart install`;
   return `watchdog: the autostart job runs another release's watchdog (${r.runs ?? r.file})${
     r.log ? `, its log ends "${r.log}"` : ""
   }, so recovery may have stopped: ${cmd} autostart install`;
@@ -442,7 +482,12 @@ async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promi
   const path = (systemd ? unitPathOf(text) : pathOf(text)) ?? "";
   if (!runsRelease(w.kind, text)) {
     ok = false;
-    console.log(`  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`);
+    const job = jobOf(w.kind, text);
+    console.log(
+      job?.form === "pin"
+        ? `  its launcher ${job.entry} is gone: ${toolCmd.prd} autostart install`
+        : `  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`,
+    );
   }
   const node = which("node", path);
   const version = node ? spawnSync(node, ["-v"], { encoding: "utf8" }).stdout.trim() : "";
