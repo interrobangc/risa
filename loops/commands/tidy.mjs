@@ -22,6 +22,11 @@
 //           sets one for all), never a lost one whose command still runs: their
 //           record, log and result file;
 //         - ended session records whose worktree is gone;
+//         - a headless session record with no `ended` that the daemon no longer runs
+//           (liveState dead: its pid gone and no daemon row naming a running pid on a
+//           fresh read, never an unknown read), untouched past DEAD_RECORD_SECS: `ended`
+//           set through sessions.mjs writeRecord, only while its pid is the one read and
+//           a second liveState still finds it dead (RISA-3360);
 //         - ci/ refs on origin older than a day with no run going
 //           (git push --delete, only while still at the same commit);
 //         - quarantine entries whose backlog item is done;
@@ -84,6 +89,11 @@ export const LOOSE_FILE_DAYS = 7;
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
 export const SESSION_TMP_SECS = 86400;
+/**
+ * A dead headless record is marked ended only once neither it nor its start changed for this
+ * long: a session just started may not have its daemon row yet (RISA-3360).
+ */
+export const DEAD_RECORD_SECS = 3600;
 /** The newest releases by version, always kept. */
 export const RELEASE_KEEP = 8;
 /** The release folders' names: nothing Risa makes is named otherwise. */
@@ -116,6 +126,11 @@ export const protectedBranches = () => branchKinds().kept;
  * @property {string} [branch]          its worktree's branch, when that exists
  * @property {boolean} [landed]         that branch's tip landed in dev
  * @property {string} [path]            its record file
+ * @property {boolean} [headless]       a headless session's record (sessions.mjs isHeadless)
+ * @property {boolean} [ended]          the record has `ended`
+ * @property {"live"|"dead"|"unknown"} [state]   liveState's verdict
+ * @property {number} [pid]             the record's pid
+ * @property {number|null} [ageSecs]    since its record file or its start last changed, the newer; null when unreadable
  *
  * @typedef {object} TidyBranch
  * @property {string} name
@@ -185,7 +200,7 @@ export const protectedBranches = () => branchKinds().kept;
  *   skipped: why liveness wasn't read
  * @property {TidyReleases} [releases]   the release folders and what uses them (tidy-cli.mjs collectReleases)
  *
- * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[], owner?: string }} Finding
+ * @typedef {{ kind: string, target: string, why: string, how?: string, path?: string, paths?: string[], sha?: string, ids?: string[], kept?: string[], owner?: string, pid?: number }} Finding
  */
 
 /**
@@ -258,6 +273,23 @@ export function tidy(facts) {
         target: s.name,
         why: "ended, and it has no worktree",
         how: "delete the record",
+        ...(s.path ? { path: s.path } : {}),
+      });
+    else if (
+      s.headless &&
+      !s.ended &&
+      !s.rotating &&
+      s.state === "dead" &&
+      s.pid &&
+      s.ageSecs != null &&
+      s.ageSecs > DEAD_RECORD_SECS
+    )
+      safe.push({
+        kind: "ended",
+        target: s.name,
+        why: `headless, pid ${s.pid} gone and no daemon row runs it, unchanged for ${Math.floor(s.ageSecs / 3600)} hours`,
+        how: "mark it ended",
+        pid: s.pid,
         ...(s.path ? { path: s.path } : {}),
       });
   }
