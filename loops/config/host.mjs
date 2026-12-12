@@ -1223,12 +1223,40 @@ export function memoryOff(
   { script = RETIRED_SCRIPT, timeoutMs = MEMORY_OFF_MS } = {},
 ) {
   if (!main || !existsSync(script)) return false;
-  const r = spawnSync(process.execPath, [script, main], { env, stdio: "ignore", timeout: timeoutMs });
-  return !r.error && r.signal === null && r.status === 0;
+  const r = spawnSync(process.execPath, [script, main], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: timeoutMs,
+  });
+  // The reader answers by exit code and prints nothing: an exit 1 with stderr is a crash
+  // (an uncaught error exits 1 too), not a "not retired".
+  const said = lastLine(r.stderr);
+  if (!r.error && r.signal === null && (r.status === 0 || (r.status === 1 && !said))) return r.status === 0;
+  // A reader that broke reads as "not retired", said in one line: never silently.
+  const err = /** @type {NodeJS.ErrnoException | undefined} */ (r.error);
+  const cause =
+    err?.code === "ETIMEDOUT"
+      ? `no answer in ${timeoutMs} ms`
+      : err
+        ? err.message
+        : r.signal
+          ? `killed by ${r.signal}`
+          : `exit ${r.status}${said ? `: ${said}` : ""}`;
+  console.error(`host: the memory reader ${script} failed (${cause}); auto memory stays on`);
+  return false;
 }
 
+/** TEXT's last line that says something, or "". */
+const lastLine = (/** @type {string | null | undefined} */ text) =>
+  (text ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1) ?? "";
+
 /** The main checkout of DIR's repo (its first worktree), or null outside one. */
-function mainOf(/** @type {string} */ dir) {
+export function mainOf(/** @type {string} */ dir) {
   const r = spawnSync("git", ["-C", dir, "worktree", "list", "--porcelain"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

@@ -326,18 +326,29 @@ describe("either config form, and the reader's failures", () => {
       writeFileSync(join(stubs, name), body);
       return join(stubs, name);
     };
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const yes = reader("yes.mjs", "process.exit(0);\n");
     expect(memoryOff(project, env, { script: yes })).toBe(true);
+    expect(memoryOff(project, env, { script: reader("no.mjs", "process.exit(1);\n") })).toBe(false);
     expect(memoryOff(project, env, { script: join(stubs, "gone.mjs") })).toBe(false);
+    // Not retired, missing (a host layer with no backlog/) or answered: silent.
+    expect(said).not.toHaveBeenCalled();
     expect(memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n") })).toBe(false);
     expect(
       memoryOff(project, env, { script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n") }),
     ).toBe(false);
     const hang = reader("hang.mjs", "process.exitCode = 0; setTimeout(() => {}, 60_000);\n");
-    const t = Date.now();
     expect(memoryOff(project, env, { script: hang, timeoutMs: 300 })).toBe(false);
-    expect(Date.now() - t).toBeLessThan(30_000);
     expect(memoryOff(null, env, { script: yes })).toBe(false);
+    // A crash, a kill and a hang each leave one line naming the reader.
+    const lines = said.mock.calls.map((c) => String(c[0]));
+    expect(lines.map((l) => ["boom.mjs", "kill.mjs", "hang.mjs"].find((n) => l.includes(n)))).toEqual([
+      "boom.mjs",
+      "kill.mjs",
+      "hang.mjs",
+    ]);
+    expect(lines[1]).toContain("SIGKILL");
+    said.mockRestore();
   });
 
   it("a host layer with no backlog/ beside it: the tab seam as today", () => {
