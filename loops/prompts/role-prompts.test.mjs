@@ -1,5 +1,5 @@
-// The researcher's and the task's prompts (prompt.sh researcher|task, prompts/researcher.sh
-// and task.sh; session-roles, RISA-2082), rendered through prompts/prompt-render.ts on the
+// The researcher's and the task's prompts (prompt.sh researcher|task, prompts/researcher.md
+// and task.md; session-roles, RISA-2082), rendered through prompts/prompt-render.ts on the
 // sample project: what each must name, the flavor line only on the researcher's, the
 // brief's _From the user_ lines quoted, and the refusals (an empty brief; a task
 // without one).

@@ -272,7 +272,7 @@ if [[ $kind == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
     remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
   fi
-  # The prompt names the captain (prompts/backlog.sh); none drawn, no line.
+  # The prompt names the captain (flavor.mjs's line); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote
   # With an inbox store, the brief is kept there too until the fresh session has it
   # (store/brief-home.ts: exit 2 is no store, the brief stays local); a store that fails or

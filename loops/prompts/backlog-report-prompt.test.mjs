@@ -1,4 +1,4 @@
-// The backlog session's receiver rule (self-healing, prompts/backlog.sh): a report
+// The backlog session's receiver rule (self-healing, prompts/backlog.md): a report
 // (prd report, report.mjs) is matched with `backlog similar`, noted on an open item,
 // reopened on a finished one (`backlog reopen`), else added and triaged. In a project
 // other than Risa a Risa fault goes up with `report --risa`, filed nothing; in Risa's
@@ -7,8 +7,8 @@
 // (self-healing-2): a report's `[signal <key>]` tag is kept word for word, and a finished
 // item a tagged report matches is reopened only when its commit is in the named release.
 // In Risa's own repo a report from another project also adds it to the item's notify.
-// The coordinator's and the tender's copies of the rule (prompts/coordinator.sh,
-// prompts/tender.sh) carry the same signal rules word for word.
+// The coordinator's and the tender's copies of the rule (prompts/coordinator.md,
+// prompts/tender.md) carry the same signal rules word for word.
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

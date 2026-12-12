@@ -113,7 +113,6 @@ function repoSources() {
   dir("docs", ".md");
   for (const f of ["AGENTS.md", "README.md"])
     out.push({ name: f, text: readFileSync(join(ROOT, f), "utf8") });
-  dir("loops/prompts", ".sh");
   dir("loops/prompts", ".md");
   // One source per builder: its cases ("skepticBrief code 1", ...) repeat the builder's text by design.
   const builders = new Map();

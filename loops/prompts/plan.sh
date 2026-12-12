@@ -38,7 +38,6 @@ plan_checklist=$(RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir
   switch ids
   fill items "$items"
 }
-fill skeptic_rule "$skeptic_rule"
 fill plan_model "$plan_model"
 fill plan_model_name "$plan_model_name"
 fill check_plan "$(printf %q "$loops_lib_dir/check-plan.mjs")"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What a slice agent reads of its plan and PRD, embedded in its prompt
-// (prompts/slice.sh) so it never reads the whole files (B-595):
+// (prompts/slice.md) so it never reads the whole files (B-595):
 //
 //   - the intro of the wave the slice sits under (a "Wave N" heading above it);
 //   - the plan's _Architectural decisions_, which every slice follows, and any

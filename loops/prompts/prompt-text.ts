@@ -22,8 +22,6 @@
 //     NAME=VALUE each ended by a zero byte, the last of a name winning. Prints the text, or one
 //     line on stderr naming the file and the name at fault, and exit 1 with nothing on stdout,
 //     so no session opens on a prompt with a hole.
-//   prompt-text.ts fragments <name>,<name>… [<name that is on> …]   several shared rules in one
-//     call, in that order, each without its last newlines and ended by a zero byte.
 //
 // Faults: a printed value not given (one in a section that is off needs none); a section never
 // closed or closed by another name; an unknown shared rule, or one that includes itself, even in
@@ -227,21 +225,14 @@ function print(text: string): void {
 }
 
 function main([what, name, ...on]: string[]): void {
-  if ((what !== "prompt" && what !== "fragment" && what !== "fragments") || !name)
-    throw new PromptTextError("usage: prompt-text.ts prompt|fragment|fragments <name> [<name that is on> …]");
+  if ((what !== "prompt" && what !== "fragment") || !name)
+    throw new PromptTextError("usage: prompt-text.ts prompt|fragment <name> [<name that is on> …]");
   const filling = { values: valuesOf(readFileSync(0, "utf8")), on: new Set(on) };
   const shared = source("shared");
-  const rules = (): string =>
-    name
-      .split(",")
-      .map((rule) => `${fragmentText(rule, shared, filling).replace(/\n+$/, "")}\0`)
-      .join("");
   print(
     what === "prompt"
       ? promptText(source(name), shared, filling)
-      : what === "fragments"
-        ? rules()
-        : `${fragmentText(name, shared, filling)}\n`,
+      : `${fragmentText(name, shared, filling)}\n`,
   );
 }
 

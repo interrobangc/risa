@@ -279,7 +279,7 @@ if (isMain(import.meta.url)) {
   try {
     const { config, root } = loadConfig();
     // --additions-section <role> <heading>: that section of the role's additions alone,
-    // exit 1 when there is none (the prompts' own_fix_topics in prompts/shared.sh).
+    // exit 1 when there is none (the prompts' fix_topics_section in prompts/shared.sh).
     if (role === "--additions-section") {
       const part = additionsSection(rest[0] ?? "", rest.slice(1).join(" "), { config, root });
       if (part === undefined) process.exit(1);

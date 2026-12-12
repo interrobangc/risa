@@ -31,7 +31,7 @@
 // CLI: node slice-redo.ts model <main> <topic> <n>   prints slice N's rerun model
 //     (redoModel), or nothing (commands/new.sh's model line takes it first).
 //   node slice-redo.ts brief <main> <topic> <n>   prints slice N's code-blocker rerun
-//     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.sh
+//     brief file (redoBriefPath) when one is recorded, or nothing (prompts/slice.md
 //     names it as the first read, RISA-3100).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

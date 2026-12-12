@@ -1,4 +1,4 @@
-// The coordinator's prompt (prompt.sh coordinator, prompts/coordinator.sh) against a
+// The coordinator's prompt (prompt.sh coordinator, prompts/coordinator.md) against a
 // throwaway repo with the scripts copied in, on the fixture project's config
 // (RISA_CONFIG, from the test setup), on one with tool.self set, and on the sample
 // project's with roles.coordinator.additions set. It checks which blocks the prompt
