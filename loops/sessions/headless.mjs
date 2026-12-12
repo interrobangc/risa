@@ -94,12 +94,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { toolCmd } from "../config/config.mjs";
-import { mainOf } from "../config/machine.mjs";
 import {
   claudeBin,
   claudeEnv,
   claudeEnvPrefix,
   dropsFor,
+  mainOf,
   memoryOff,
   memoryOffSettings,
   roleOfKind,

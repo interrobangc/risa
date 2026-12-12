@@ -13,6 +13,7 @@
 import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.mjs";
 import { join } from "node:path";
 import { checkoutHere } from "../asks/outbox.mjs";
+import { COORDINATOR, lastResume } from "../sessions/coordinator.mjs";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.mjs";
@@ -31,6 +32,38 @@ const digestsOn = (opts: HubOpts): Map<string, any> =>
 
 /** Who gives the command: the calling session, as `risa report` names it. */
 const callerOf = (env: NodeJS.ProcessEnv) => env.RISA_SESSION_NAME || env.RISA_SESSION || BY_HAND;
+
+/** The coordinator's rule for a pause (loops/prompts/coordinator.md _The dispatcher's pause_). */
+const COORDINATOR_RULE =
+  "never pause or stop the dispatcher on your own reading, only on the user's word given after its last resume, quoted with its date in the `--pause` why";
+
+/** YYYY-MM-DD of MS, local. */
+const dayOf = (ms: number) => {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+/**
+ * What a coordinator's pause why lacks (RISA-2636): a quoted word (`"…"` or `“…”`) and a date
+ * (`YYYY-MM-DD`, an optional time) no earlier than RESUMED (ms; null: no resume). A date alone
+ * compares by day. Null when it holds both.
+ */
+export function coordinatorPauseLacks(why: string, resumed: number | null): string | null {
+  const lacks = [];
+  if (!/"[^"]+"|“[^”]+”/.test(why)) lacks.push("quotes no word of the user's");
+  const dates = [
+    ...why.matchAll(/\b(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:?\d{2})?)?/g),
+  ];
+  if (!dates.length) lacks.push("names no date (YYYY-MM-DD)");
+  else if (resumed !== null) {
+    const after = ([, day, time, zone]: RegExpMatchArray) =>
+      time ? Date.parse(`${day}T${time}${zone ?? ""}`) >= resumed : day >= dayOf(resumed);
+    if (!dates.some(after))
+      lacks.push(`names no date since the dispatcher's last resume (${new Date(resumed).toISOString()})`);
+  }
+  return lacks.length ? lacks.join(", and ") : null;
+}
 
 /** "by <who> on <machine>". */
 const byLine = (by: string, machine: string) => `${byWhom(by)} on ${machine}`;
@@ -131,14 +164,32 @@ export function pauseCommand({
     // A copy that came from the hub, with no hub to lift it on (RISA-3519).
     if (!hubbed && readState(p!.state).paused?.hub)
       down = target === null ? "this project has no name" : "this machine has no hub configured";
+    // The copy before the lift: one a sync sent up meanwhile (RISA-3528) differs from it after.
+    const pre = hubbed && p ? (readState(p.state).paused ?? null) : null;
+    let liftedFirst = false;
     if (hubbed && down === null)
       try {
         liftPause(target, {}, hubOpts);
+        liftedFirst = true;
       } catch (e) {
         down = firstLine(e);
       }
     if (down === null) {
-      if (p) updateState(p.state, (s) => void (s.paused = null));
+      let cleared = null as Copy | null;
+      if (p)
+        updateState(p.state, (s) => {
+          cleared = s.paused ?? null;
+          s.paused = null;
+        });
+      // A sync sent the unsent pause up after the lift, then wrote it as the hub's: lift it too.
+      if (liftedFirst && cleared?.hub && !(pre?.hub && pre.at === cleared.at))
+        try {
+          liftPause(target!, { ifAt: cleared.at }, hubOpts);
+        } catch (e) {
+          return refuse(
+            `Dispatcher not resumed${forWhom}: a pause sent to the hub while this lifted it may still be there (${firstLine(e)}): resume again`,
+          );
+        }
       const line = resumed();
       return hubbed ? unfollowed([line]) : { code: 0, lines: [line] };
     }
@@ -175,6 +226,14 @@ export function pauseCommand({
       `Dispatcher still ${pauseText(was)}${other ? ` (${project})` : ""}. The hub's pause can't be lifted now (${down}): resume again once the hub can serve.`,
     );
     return { code: 1, lines };
+  }
+
+  if (by === COORDINATOR) {
+    const lacks = coordinatorPauseLacks(pause ?? "", p ? lastResume(p.log) : null);
+    if (lacks)
+      return refuse(
+        `Dispatcher not paused${forWhom}: the coordinator's why ${lacks}. Its rule (loops/prompts/coordinator.md): ${COORDINATOR_RULE}.`,
+      );
   }
 
   /** With the hub down another project is paused only where its dispatcher runs: here. */

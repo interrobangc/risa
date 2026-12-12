@@ -142,6 +142,22 @@ describe("the pure part", () => {
     expect(replanClose(rows, "missing")).toBe(false);
   });
 
+  it("gives replan-close's verdict its own codes: 0 close, 3 not, so a crash (1) reads as neither (RISA-3565)", () => {
+    const cli = (topic, input) =>
+      spawnSync(process.execPath, [new URL("./rotate.ts", import.meta.url).pathname, "replan-close", topic], {
+        input,
+        encoding: "utf8",
+      }).status;
+    const rows = JSON.stringify([
+      { topic: "a", flags: ["replan"] },
+      { topic: "b", flags: [] },
+    ]);
+    expect(cli("a", rows)).toBe(0);
+    expect(cli("b", rows)).toBe(3);
+    expect(cli("missing", rows)).toBe(3);
+    expect(cli("a", "not json")).toBe(3);
+  });
+
   it("holds a context rotation for the slices still at work, until the hard limit", () => {
     const planText = plan(`${MERGED}\n| 3 | 2 | handed off d4e5 | |\n| 4 | 2 | running (opus) | |`);
     // 1 merged, 3 handed off: done with; 4 running and 5 with no row: at work.

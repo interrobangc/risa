@@ -32,6 +32,7 @@
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../asks/asks.mjs";
 import { kilo } from "../sessions/context.mjs";
+import { commandLineArgs } from "../commands/route.ts";
 
 /** The `session` of the context questions: not DISPATCH_SESSION, so a reopen never reads one. */
 export const CONTEXT_SESSION = "dispatch-context";
@@ -107,11 +108,21 @@ export const contextQuestion = (session: string, size: number, kind: string | un
     : `${session} is at ${kilo(size)} context and hasn't rotated`;
 
 const PRD_COMMAND =
-  /(?:\bpnpm(?:\.c?js)?\s+(?:run\s+)?(?:prd|backlog)|loops\/prd\.sh|backlog\/backlog\.mjs)\b((?:\s+[^\s;&|]+){0,2})/g;
+  /(?:\bpnpm(?:\.c?js)?\s+(?:run\s+)?(?:prd|backlog)\b|backlog\/backlog\.mjs\b|(?:^|[\s;&|('"\x60])(?:\S*\/bin\/)?risa(?=\s))([^;&|]*)/g;
 
-/** Whether a command line runs a `prd` or `backlog` command that a rotation must not cut. */
+/** Whether a command's arguments ("watch x --wait") are a wait a rotation may cut. */
+const isWait = (rest: string) =>
+  /^\s*(?:ask|messages?)\s+--wait\b/.test(rest) || /^\s*watch\b[^;&|]*\s--wait\b/.test(rest);
+
+/**
+ * Whether a command line runs a `risa`, `prd` or `backlog` command that a rotation must not
+ * cut: a shell line naming one, or a process of the front door or a route's file
+ * (commandLineArgs). A wait on a question, a message or a watch never counts.
+ */
 export function runsPrdCommand(args: string) {
-  return [...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !/^\s+(?:ask|messages)\s+--wait\b/.test(m[1]));
+  if ([...(args ?? "").matchAll(PRD_COMMAND)].some((m) => !isWait(m[1]))) return true;
+  const command = commandLineArgs(args ?? "");
+  return command !== null && !isWait(command);
 }
 
 /** Whether a process under PID (never PID itself: its arguments hold the prompt) runs one. */

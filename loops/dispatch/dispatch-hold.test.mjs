@@ -490,5 +490,7 @@ describe("the tick lifts the pause when its item ships", () => {
     expect(dstate()).not.toHaveProperty("pauseLifting");
     await tickWith(list, hub.call);
     expect(reports()).toHaveLength(1);
+    // Its own lift got no answer: another machine or a person may have lifted it first (RISA-3529).
+    expect(reports()[0].text).toContain("elsewhere");
   }, 120_000);
 });

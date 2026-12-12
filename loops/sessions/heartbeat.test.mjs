@@ -192,6 +192,29 @@ describe("background commands and subagents", () => {
     expect(r.background).toEqual({});
   });
 
+  it("a foreground Bash Claude Code moved to the background (its response names a backgroundTaskId) stays; a plain one doesn't (RISA-2261)", () => {
+    const fg = (event, id, extra = {}) =>
+      ev({
+        hook_event_name: event,
+        tool_name: "Bash",
+        tool_use_id: id,
+        tool_input: { command: "for n in 1 2 3; do risa slice x $n; done" },
+        ...extra,
+      });
+    let r = applyHeartbeat(null, fg("PreToolUse", "toolu_f1"), facts(0));
+    r = applyHeartbeat(
+      r,
+      fg("PostToolUse", "toolu_f1", { tool_response: { stdout: "", backgroundTaskId: "bk7" } }),
+      facts(2),
+    );
+    expect(r.background).toEqual({
+      toolu_f1: { command: "for n in 1 2 3; do risa slice x $n; done", at: at(0), taskId: "bk7" },
+    });
+    r = applyHeartbeat(r, fg("PreToolUse", "toolu_f2"), facts(3));
+    r = applyHeartbeat(r, fg("PostToolUse", "toolu_f2", { tool_response: { stdout: "done" } }), facts(4));
+    expect(Object.keys(r.background)).toEqual(["toolu_f1"]);
+  });
+
   it("a foreground Agent is a subagent from its start to its end", () => {
     let r = applyHeartbeat(null, agent("PreToolUse", "toolu_a1"), facts(0));
     expect(r.subagents).toEqual({

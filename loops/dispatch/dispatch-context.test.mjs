@@ -325,7 +325,7 @@ describe("a command under the session", () => {
   it("counts pnpm prd commands, but not a wait on a question", () => {
     expect(runsPrdCommand("node /opt/pnpm.cjs prd land x")).toBe(true);
     expect(runsPrdCommand("zsh -c cd /w && pnpm prd check --quick why")).toBe(true);
-    expect(runsPrdCommand("bash loops/prd.sh review x --wait")).toBe(true);
+    expect(runsPrdCommand("node /h/loops/commands/cli.ts --route r review x --wait")).toBe(true);
     expect(runsPrdCommand("zsh -c pnpm prd ask --wait a7")).toBe(false);
     expect(runsPrdCommand("zsh -c pnpm prd ask --wait a7; pnpm prd land x")).toBe(true);
     expect(runsPrdCommand("pnpm test:tooling")).toBe(false);
@@ -334,11 +334,11 @@ describe("a command under the session", () => {
   it("doesn't count the message waiter, but counts the other message commands", () => {
     expect(runsPrdCommand("zsh -c pnpm prd messages --wait")).toBe(false);
     expect(runsPrdCommand("node /opt/pnpm.cjs prd messages --wait")).toBe(false);
-    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --wait")).toBe(false);
+    expect(runsPrdCommand("node /m/risa/loops/asks/message.mjs messages --wait --main /m")).toBe(false);
     expect(runsPrdCommand("zsh -c pnpm prd messages --wait; pnpm prd land x")).toBe(true);
-    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages")).toBe(true);
-    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --json")).toBe(true);
-    expect(runsPrdCommand("bash /m/risa/loops/prd.sh messages --done m1")).toBe(true);
+    expect(runsPrdCommand("node /m/risa/loops/asks/message.mjs messages")).toBe(true);
+    expect(runsPrdCommand("node /m/risa/loops/asks/message.mjs messages --json")).toBe(true);
+    expect(runsPrdCommand("node /m/risa/loops/asks/message.mjs messages --done m1")).toBe(true);
     expect(runsPrdCommand('zsh -c pnpm prd message sample-peer "hi"')).toBe(true);
   });
 
@@ -361,16 +361,38 @@ describe("a command under the session", () => {
     expect(commandUnder(100, table)).toBe(false);
   });
 
-  it("never holds a rotation for the message waiter (`risa messages --wait` runs prd.sh)", () => {
+  it("never holds a rotation for the message waiter (`risa messages --wait` runs the front door)", () => {
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
       [101, { ppid: 100, args: "zsh -c risa messages --wait" }],
-      [102, { ppid: 101, args: "bash /m/risa/loops/prd.sh messages --wait" }],
-      [103, { ppid: 102, args: "node /m/risa/loops/message.mjs messages --wait" }],
+      [102, { ppid: 101, args: "node /m/risa/loops/commands/cli.ts --route r messages --wait" }],
+      [103, { ppid: 102, args: "node /m/risa/loops/asks/message.mjs messages --wait --main /m" }],
     ]);
     expect(commandUnder(100, table)).toBe(false);
-    table.set(104, { ppid: 100, args: "bash /m/risa/loops/prd.sh messages --done m1" });
+    table.set(104, { ppid: 100, args: "node /m/risa/loops/asks/message.mjs messages --done m1" });
     expect(commandUnder(100, table)).toBe(true);
+  });
+
+  it("counts the front door's and the route files' lines and a risa word in a shell, but no wait", () => {
+    const land = "node /h/.risa/releases/v9.9.9/loops/commands/cli.ts --route r land fixes-x";
+    expect(runsPrdCommand(land)).toBe(true);
+    expect(runsPrdCommand("node /h/backlog/backlog.mjs set RISA-1 status=done")).toBe(true);
+    expect(runsPrdCommand("/usr/local/bin/bash -c source /s.sh && eval 'risa land fixes-x'")).toBe(true);
+    expect(runsPrdCommand("node /h/loops/asks/message.mjs messages --wait --main /m")).toBe(false);
+    expect(runsPrdCommand("bash -c eval 'risa watch fixes-x --wait'")).toBe(false);
+    expect(runsPrdCommand("bash -c eval 'risa ask --wait a7'")).toBe(false);
+    expect(runsPrdCommand("bash -c cd /x/risa-fleet/risa && git status")).toBe(false);
+    const table = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [101, { ppid: 100, args: "/usr/local/bin/bash -c eval 'risa land x'" }],
+      [102, { ppid: 101, args: "node /h/loops/commands/cli.ts --route r land x" }],
+    ]);
+    expect(commandUnder(100, table)).toBe(true);
+    const waiter = new Map([
+      [100, { ppid: 1, args: "claude" }],
+      [101, { ppid: 100, args: "node /h/loops/asks/message.mjs messages --wait --main /m" }],
+    ]);
+    expect(commandUnder(100, waiter)).toBe(false);
   });
 });
 

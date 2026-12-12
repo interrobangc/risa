@@ -23,6 +23,7 @@ import {
   answer,
   askFile,
   until,
+  setRows,
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
@@ -184,6 +185,34 @@ describe("the stuck tick", () => {
     });
     expect(ok()).not.toContain("stuck:");
     expect(tryAsks()).toEqual([]);
+  });
+
+  it("files no question for a backgrounded slot-wait loop still running under it; asks once it is gone", async () => {
+    const loop = "until test -e /nonexistent/slot-free; do sleep 1; done";
+    const pid = liveOrchestrator(`bash -c "${loop}"; true`);
+    const waiting = { t1: { command: loop, at: iso(T0 - 41 * 60), taskId: "b1" } };
+    beat(pid, T0 - 40 * 60, "session.json", { background: waiting });
+    await until(() => {
+      try {
+        return execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).trim() !== "";
+      } catch {
+        return false;
+      }
+    });
+    expect(ok()).not.toContain("stuck:");
+    expect(tryAsks()).toEqual([]);
+    // Another command in the entry: no process of it runs, so nothing holds it.
+    beat(pid, T0 - 40 * 60, "session.json", { background: { t1: { ...waiting.t1, command: "sleep 3600" } } });
+    expect(ok()).toContain("stuck: prd-x asked");
+  });
+
+  it("a topic its row holds with no slice worktree raises no question; with one it does (RISA-3144)", () => {
+    const pid = liveOrchestrator();
+    beat(pid, T0 - 40 * 60);
+    setRows([{ topic: "x", state: "running", flags: ["standing", "hold"] }]);
+    expect(ok()).not.toContain("stuck:");
+    worktree("x-2", "slice/x/2");
+    expect(ok()).toContain("stuck: prd-x asked");
   });
 
   it("asks about a hung slice agent's session and a watch action left unhandled, from their files", () => {

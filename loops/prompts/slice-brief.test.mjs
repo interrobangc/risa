@@ -231,6 +231,24 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
         expect(commitTail(7, items, topic, "", section)).toBe(`, ending \`(slice 7, ${want[0]})\``);
     });
 
+    it.each([
+      ["Item: RISA-12.", ["RISA-12"]],
+      ["Item: RISA-12 (with RISA-14).", ["RISA-12"]],
+      ["**Item:** RISA-12", ["RISA-12"]],
+      ["- Items: RISA-12, RISA-13. See RISA-9.", ["RISA-12", "RISA-13"]],
+      ["Item: the export one (RISA-12).", ["RISA-12"]],
+    ])("reads the first Item line, never a guess among the topic's items: %s (RISA-3397)", (line, want) => {
+      const plan = `# P\n\n## Slice 7: X\n\n${line}\n\nsee Item: RISA-9 in slice 2\n\nItem: RISA-8.\n`;
+      expect(commitItems(plan, 7, former, ["RISA-1", "RISA-2"])).toEqual(want);
+    });
+
+    it("reads no body line past the first Item line, and the heading's id over an Item line (RISA-3397)", () => {
+      const body = "# P\n\n## Slice 7: X\n\nItem: the export.\n\nsee Item: RISA-9 in slice 2\n";
+      expect(commitItems(body, 7, former, ["RISA-1", "RISA-2"])).toEqual([]);
+      const heading = "# P\n\n## Slice 7: X (RISA-30)\n\nItem: RISA-12.\n";
+      expect(commitItems(heading, 7, former, ["RISA-1", "RISA-2"])).toEqual(["RISA-30"]);
+    });
+
     it("reads the Status table row's Item column, its (+n) numbers under the id's prefix", () => {
       const plan = `${status("| 7 | 2 | RISA-2090 (+2219, 2313) | opus |")}## Slice 7: X\n\nNo id; RISA-9 is mentioned.\n`;
       expect(commitItems(plan, 7, former, ["RISA-1", "RISA-2"])).toEqual([
@@ -304,6 +322,15 @@ describe("the slice's backlog ids for its commit subjects (RISA-2002)", () => {
       }
       // No item open at all: still asks.
       expect(tail(3, "[]").stdout).toMatch(/ask your orchestrator/);
+    });
+
+    it("takes a topic's one finished item when none is open, else asks (RISA-3447)", () => {
+      const one = rows(["RISA-60", "", "landed"], ["RISA-61", "", "dropped"]);
+      expect(tail(3, one).stdout).toContain("(slice 3, RISA-60)");
+      const two = rows(["RISA-60", "", "landed"], ["RISA-62", "", "live"]);
+      const out = tail(3, two).stdout;
+      expect(out).toMatch(/ask your orchestrator/);
+      expect(out).not.toMatch(/\(slice 3, RISA-/);
     });
 
     it("keeps an id the plan gives over a note naming another", () => {

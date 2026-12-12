@@ -202,6 +202,39 @@ export function parseRecord(line: string): Route {
   };
 }
 
+/** A regular expression's text for S, every special character escaped. */
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The front door's process line: `node <root>/loops/commands/cli.ts [--route <record>] <word> …`. */
+const FRONT_DOOR = /^\S*node\s+\S*\/loops\/commands\/cli\.ts(?:\s+--route\s+\S+)?\s+(\S+)(.*)$/;
+
+/** bash running `bin/risa` before its exec: `[bash ]<path>/bin/risa <word> …`. */
+const BIN_RISA = /^(?:\S*\bbash\s+)?(?:\S*\/)?(?:bin\/)?risa\s+(\S+)(.*)$/;
+
+/**
+ * The `risa` command a process LINE runs, as `"<name> <rest>"` (trimmed), else null: the front
+ * door (its word through findRoute to the route's name, an unknown word kept as typed), a
+ * front or pass route's own file run by Node (its first argument when that is a spelling of a
+ * route with that file, else the route's name put first), or bin/risa before its exec. Pure.
+ */
+export function commandLineArgs(line: string, table: Route[] = routes): string | null {
+  const text = (line ?? "").trim();
+  const join = (name: string, rest: string) => `${name} ${rest.trim()}`.trim();
+  const door = FRONT_DOOR.exec(text);
+  if (door) return join(findRoute(door[1], table)?.name ?? door[1], door[2]);
+  const files = [...new Set(table.filter((r) => r.kind === "front" || r.kind === "pass").map((r) => r.file))];
+  for (const file of files) {
+    const m = new RegExp(`^\\S*node\\s+\\S*/(${escaped(file)})(?=\\s|$)(.*)$`).exec(text);
+    if (!m) continue;
+    const own = table.filter((r) => (r.kind === "front" || r.kind === "pass") && r.file === file);
+    const rest = m[2].trim();
+    const first = rest.split(/\s+/)[0];
+    return own.some((r) => r.name === first || r.spellings.includes(first)) ? rest : join(own[0].name, rest);
+  }
+  const bin = BIN_RISA.exec(text);
+  return bin ? join(findRoute(bin[1], table)?.name ?? bin[1], bin[2]) : null;
+}
+
 /** The one line for an unknown WORD. */
 export function unknownLine(word: string, table: Route[] = routes): string {
   const near = nearest(word, table);

@@ -1,14 +1,11 @@
 // The backlog's home on the hub (fleet-backlog slice 3): a fictional project whose store
 // holds the switch file (`sample/backlog-on-hub.json`) runs every backlog command on a
-// PGlite hub imported from the same texts as a git-form copy of it, and prints what the
-// copy prints. Temp bare repos stand in for the two stores and the projects' origins; the
-// clones, the machine config and the hub are the test's own. A hub folder is migrated once
-// for the file and copied for each test, never open while a child runs. Hub calls on it run
-// in process, the test's and its commands' (test-hub-inproc.mjs); a dead hub's and the hook's
-// orders still run a child.
+// hub imported from the same texts as a git-form copy of it, and prints what the copy
+// prints. Temp bare repos stand in for the two stores and the projects' origins; the clones,
+// the machine config and the hub are the test's own: each test's hub is a database of its own
+// on the test Postgres (freshHub).
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -18,20 +15,20 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config/config.mjs";
-import { connect, migrate } from "../loops/store/hub-db.mjs";
+import { connect } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB, writeBacklog } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
-import { inProcHub } from "./test-hub-inproc.mjs";
+import { hubHookEnv } from "./test-hub-hook.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
@@ -97,7 +94,8 @@ function gitRun(/** @type {string[]} */ args) {
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
 /** @type {string} */ let root;
-/** @type {string} */ let template;
+/** @type {string} this test's hub */ let hubUrl = "";
+/** @type {() => Promise<void>} */ let dropHub;
 /** @type {{ backlog: string, archive: string }} */ let texts;
 
 /**
@@ -149,8 +147,7 @@ const baseEnv = (/** @type {Side} */ side, /** @type {Record<string, string>} */
   RISA_MACHINE_CONFIG: join(root, "machine.json"),
   RISA_CONFIG: side.config,
   RISA_INBOX_STORE: side.clones,
-  RISA_HUB_URL: `pglite:${join(root, "hub")}`,
-  ...hubInProcEnv(),
+  RISA_HUB_URL: hubUrl,
   ...over,
 });
 
@@ -216,9 +213,7 @@ const call = (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, 
 const hubIds = () =>
   call("backlog.read", { project: "sample", archived: true }).items.map((/** @type {any} */ x) => x.id);
 
-/** @type {() => void} */ let ownHub;
-beforeAll(async () => {
-  ownHub = inProcHub();
+beforeAll(() => {
   root = realpathSync(tempDir("backlog-hub-"));
   Object.assign(process.env, IDENTITY);
   // The texts: the seed with one item and one done row archived by the git-form commands.
@@ -239,27 +234,20 @@ beforeAll(async () => {
     backlog: /** @type {string} */ (elsewhere(made).read(STORE_BACKLOG)),
     archive: /** @type {string} */ (elsewhere(made).read(STORE_ARCHIVE)),
   };
-  template = join(root, "template", "hub");
-  const db = await connect(`pglite:${template}`);
+}, 180_000);
+afterAll(() => removeTemp(root));
+
+beforeEach(async () => {
+  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
+  mkdirSync(base);
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(base, "hub")));
+  const db = await connect(hubUrl);
   try {
-    await migrate(db);
-    const rows = toRows(texts);
-    await OPS["backlog.import"](db, { project: "sample", ...rows });
+    await OPS["backlog.import"](db, { project: "sample", ...toRows(texts) });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();
   }
-}, 180_000);
-afterAll(() => {
-  ownHub?.();
-  removeTemp(root);
-});
-
-beforeEach(() => {
-  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
-  mkdirSync(base);
-  rmSync(join(root, "hub"), { recursive: true, force: true });
-  cpSync(template, join(root, "hub"), { recursive: true });
   caseBase = base;
   gitMade = null;
   hubSide = makeSide(base, "hub");
@@ -271,6 +259,8 @@ beforeEach(() => {
     [SWITCH]: '{ "v": 1 }\n',
   });
 });
+
+afterEach(() => dropHub());
 
 /** The hub side's store backlog and archive are the frozen texts. */
 const frozen = () => {
