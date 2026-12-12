@@ -103,7 +103,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { age, tenderLive } from "../asks.mjs";
@@ -1407,8 +1407,8 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
       handOffLine,
       readAccountState,
     } = require("../config/account.mjs");
-    /** @type {typeof import("../machine.mjs")} */
-    const { accountsOf, loadMachineConfig } = require("../machine.mjs");
+    /** @type {typeof import("../config/machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("../config/machine.mjs");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per

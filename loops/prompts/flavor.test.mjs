@@ -22,7 +22,7 @@ import {
   shortLabel,
   shortRank,
 } from "./flavor.mjs";
-import { machineProblems } from "../machine.mjs";
+import { machineProblems } from "../config/machine.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

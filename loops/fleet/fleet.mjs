@@ -123,7 +123,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { dropRecord, listRecords } from "../store/hub-records.mjs";
 import { CLAIMS_CACHE, cacheDir, defaultHub, liveBackend, saveClaims } from "../store/live-backend.mjs";
-import { MachineConfigError, loadMachineConfig } from "../machine.mjs";
+import { MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { readyCli } from "../dispatch/ready.mjs";
 import { storeNameOf } from "./peers.mjs";
 import { checkFable, getRecord } from "../skeptics.mjs";

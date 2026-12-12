@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { contextDirOf, hookDecision, kilo, readSize, sizeRecord, updateRecord } from "./context.mjs";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { claudeInput } from "../host.mjs";
+import { claudeInput } from "../config/host.mjs";
 import { isHeadless } from "./headless.mjs";
 import { readRecord } from "./sessions.mjs";
 import { toolCmd } from "../config.mjs";

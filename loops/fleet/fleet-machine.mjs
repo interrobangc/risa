@@ -272,7 +272,7 @@ export function machinesNow({ store, now, hub, env, log }) {
  * The running orchestrator lanes on this machine: managed `prd` session records with a
  * live pid, over every repo the machine config lists (each one's `.loops/.sessions`); a headless
  * session the daemon moved counts (sessions.mjs recordLive, RISA-3355). PROC stands in for ps (tests).
- * @param {import("../machine.mjs").Machine | null} machine
+ * @param {import("../config/machine.mjs").Machine | null} machine
  * @param {{ records?: (dir: string) => { name: string, record: any }[],
  *   proc?: (pid: number) => { startedMs: number } | null, now?: number }} [probes]
  * @returns {number}

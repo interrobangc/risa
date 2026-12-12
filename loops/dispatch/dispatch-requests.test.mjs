@@ -253,7 +253,7 @@ fi
     stub = readFileSync(scripts("sessions/open-session.sh"), "utf8");
     quiet = readFileSync(osascript(), "utf8");
     copyLoops(main, {
-      roots: ["loops/sessions/open-session.ts", "loops/host.mjs", "loops/sessions/sessions.mjs"],
+      roots: ["loops/sessions/open-session.ts", "loops/config/host.mjs", "loops/sessions/sessions.mjs"],
       extra: ["sessions/open-session.sh", "shared/lib.sh"],
     });
     writeFileSync(osascript(), FAKE_TAB);

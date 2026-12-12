@@ -30,7 +30,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFile
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
 import { cacheDir, defaultHub, defaultLog, viaHub } from "./store/live-backend.mjs";
-import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { MachineConfigError, loadMachineConfig } from "./config/machine.mjs";
 import { MessageError, createMessage, dropNotice, mailboxDir, sessionMailbox } from "./messages.mjs";
 
 /** The outbox's folder name, under the cache folder. */

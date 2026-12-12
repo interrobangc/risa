@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { orchestratorModel } from "./lander-model.ts";
-import { MachineConfigError, landerModelOf, loadMachineConfig } from "../machine.mjs";
+import { MachineConfigError, landerModelOf, loadMachineConfig } from "../config/machine.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const FLAGGED = { topic: "crust", flags: ["standing", "lander"] };

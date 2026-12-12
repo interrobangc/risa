@@ -144,7 +144,7 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
   let acct = account;
   if (acct === undefined)
     try {
-      const { accountsOf, loadMachineConfig } = await import("../machine.mjs");
+      const { accountsOf, loadMachineConfig } = await import("../config/machine.mjs");
       const machine = loadMachineConfig({ env });
       acct = accountsOf(machine).length
         ? (await import("../config/account.mjs")).currentAccountOf(machine, env)

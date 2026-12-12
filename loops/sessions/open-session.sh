@@ -312,7 +312,7 @@ if ((print == 0)); then
     else
       line=$(tab_line "$command")
     fi
-    out=$(node "$bin/host.mjs" tab "$line" "$tab" "$background") || rc=$?
+    out=$(node "$bin/config/host.mjs" tab "$line" "$tab" "$background") || rc=$?
     ((rc == 0)) && [[ -n $wait_for ]] || break
     up=0
     started "$prior" "$prior_start" "$prior_claim" || up=$?

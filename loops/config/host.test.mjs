@@ -5,9 +5,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { agentTranscript } from "./sessions/context.mjs";
+import { agentTranscript } from "../sessions/context.mjs";
 import {
   CONFIG_DIR_VAR,
   accountKey,
@@ -27,9 +27,9 @@ import {
   trustFolder,
   withSettings,
 } from "./host.mjs";
-import { writerArgs } from "./fleet/fleet-brief.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { readUsage, runStatusLine } from "./cost/usage.mjs";
+import { writerArgs } from "../fleet/fleet-brief.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { readUsage, runStatusLine } from "../cost/usage.mjs";
 import {
   CLAUDE,
   CODEX,
@@ -53,8 +53,8 @@ import {
   serviceHost,
   tabsHost,
 } from "./host.mjs";
-import { remove } from "./config/service.ts";
-import { stampAccount } from "./sessions/slice-session.ts";
+import { remove } from "./service.ts";
+import { stampAccount } from "../sessions/slice-session.ts";
 
 const HOST = new URL("./host.mjs", import.meta.url).pathname;
 

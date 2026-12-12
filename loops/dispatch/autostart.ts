@@ -34,7 +34,7 @@
 // The readers (runsRelease, jobToolOf) also read the old form, a job that runs
 // /bin/bash <release>/loops/prd.sh watchdog (RISA-2999).
 //
-// The host is the host layer's (../host.mjs autostartHost: launchd or systemd, by
+// The host is the host layer's (../config/host.mjs autostartHost: launchd or systemd, by
 // RISA_HOST_AUTOSTART or the platform, each folder and program with its variable,
 // all required under Vitest). Env: RISA_NODE_BIN (the Node 24 to put first; default
 // this one when it is 24, else nvm's newest v24, which the host layer finds).
@@ -57,7 +57,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { sharedNames, toolCmd } from "../config.mjs";
-import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../host.mjs";
+import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.mjs";
 
 /** The tool's own loops/ (one up from this file's dispatch/), whose release's bin/risa the job runs. */
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));

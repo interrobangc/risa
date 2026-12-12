@@ -38,7 +38,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConfigError, configIn, loadConfig } from "../config.mjs";
 import { landingUnder } from "../dispatch/drain-core.mjs";
-import { canOpenTabs } from "../host.mjs";
+import { canOpenTabs } from "../config/host.mjs";
 import { COORDINATOR_KIND, TENDER_KIND } from "../dispatch/keep-alive.mjs";
 import { listRecords as listLandings } from "../landing/land-journal.mjs";
 import {
@@ -49,7 +49,7 @@ import {
   releasesDir,
   versionParts,
 } from "../landing/link-check.mjs";
-import { workSwitch } from "../machine.mjs";
+import { workSwitch } from "../config/machine.mjs";
 import { processTable, readRecord, recordLive, writeRecord } from "./sessions.mjs";
 
 /** The kinds a new release cycles. */

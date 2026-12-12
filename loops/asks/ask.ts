@@ -216,7 +216,7 @@ import { prdRows, secondCard } from "../card-gate.mjs";
 import { loadConfig, toolCmd } from "../config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
-import { notify, runBounded } from "../host.mjs";
+import { notify, runBounded } from "../config/host.mjs";
 import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import {

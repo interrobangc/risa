@@ -15,7 +15,7 @@
 backlog_config() {
   local machine=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json} listed found rc=0
   if [[ -z ${RISA_CONFIG:-} || ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]] && [[ -n $machine && -f $machine ]]; then
-    listed=$(node "$1/loops/machine.mjs" repo --cwd "$PWD") || rc=$?
+    listed=$(node "$1/loops/config/machine.mjs" repo --cwd "$PWD") || rc=$?
     case $rc in
       0)
         found=$(node "$1/loops/config.mjs" where "$(sed -n 1p <<< "$listed")") || rc=$?

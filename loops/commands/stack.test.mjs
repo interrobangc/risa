@@ -145,7 +145,7 @@ echo "$?" > "$STUB_STATE/code"
       "landing/run-log.mjs",
       "shared/is-main.mjs",
       "sessions/sessions.mjs",
-      "host.mjs",
+      "config/host.mjs",
       "cost/cost.ts",
     ]
       .map((f) => `loops/${f}`)

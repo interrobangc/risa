@@ -24,7 +24,7 @@
 import { join } from "node:path";
 import { checkoutRoot } from "../config.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { mainOf } from "../machine.mjs";
+import { mainOf } from "../config/machine.mjs";
 import { readRunLog } from "../report.mjs";
 import { appendEvent } from "./run-log.mjs";
 import { rescueDue, signalReport } from "../signal.mjs";

@@ -220,7 +220,7 @@ function releaseVersion(dir) {
  * @param {Record<string, string | undefined>} env
  */
 async function usesPostgresHub(env) {
-  const { hubUrlOf, loadMachineConfig } = await import("../machine.mjs");
+  const { hubUrlOf, loadMachineConfig } = await import("../config/machine.mjs");
   let machine = null;
   try {
     machine = loadMachineConfig({ env });
@@ -531,7 +531,7 @@ async function runProjectSteps(version, env, timeoutMs) {
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
   const configs = repoConfigs(repos, env);
-  const { loadMachineConfig } = await import("../machine.mjs");
+  const { loadMachineConfig } = await import("../config/machine.mjs");
   let machine = null;
   try {
     machine = loadMachineConfig({ env });

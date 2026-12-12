@@ -35,7 +35,7 @@ import { toolCmd } from "../config.mjs";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
-import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../host.mjs";
+import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.mjs";
 import { readUsage, staleMsOf } from "../cost/usage.mjs";
 
 /** The stored brief's file. */

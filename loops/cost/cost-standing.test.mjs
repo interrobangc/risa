@@ -29,7 +29,7 @@ import {
 } from "./cost-standing.ts";
 import { writeLedger } from "./cost.ts";
 import { claudeTag } from "../sessions/heartbeat.mjs";
-import { projectFolder } from "../host.mjs";
+import { projectFolder } from "../config/host.mjs";
 import { costKindsSchema, costRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";

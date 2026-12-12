@@ -42,7 +42,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { start as startJob } from "../dispatch/job.mjs";
 import { binLink, compareVersions, linkedVersion, releasesDir } from "./link-check.mjs";
 import { machineBusy } from "./machine-busy.mjs";
-import { loadMachineConfig } from "../machine.mjs";
+import { loadMachineConfig } from "../config/machine.mjs";
 import { listReleases, newestRelease } from "./releases.ts";
 import type { Release } from "./releases.ts";
 import { signalReport } from "../signal.mjs";

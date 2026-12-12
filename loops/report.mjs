@@ -32,7 +32,7 @@ import { isMain } from "./shared/is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config.mjs";
 import { machineName } from "./fleet/home.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./machine.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./config/machine.mjs";
 import { send } from "./message.mjs";
 import { MessageError } from "./messages.mjs";
 import { storeNameOf } from "./fleet/peers.mjs";

@@ -89,11 +89,11 @@ import {
 import { churnByTopic } from "./cost-churn.ts";
 import { runLogPath } from "../landing/run-log.mjs";
 import { laneHours } from "./lane-hours.ts";
-import { claudeProjects, projectFolder } from "../host.mjs";
+import { claudeProjects, projectFolder } from "../config/host.mjs";
 import { backfillNamed, sweepStanding } from "./cost-standing.ts";
 import { costProjects, costRows, costTopics, putCostRows } from "./hub-cost.ts";
 import { hubEnv } from "../store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../machine.mjs";
+import { HUB_VAR, MachineConfigError, accountsOf, loadMachineConfig } from "../config/machine.mjs";
 import { tokensOf, unpricedModels } from "./token-price.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

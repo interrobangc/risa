@@ -100,7 +100,7 @@ machine_repo() {
   local cwd=$1 m top key out rc=0 before
   m=$(git -C "$cwd" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
   key="machine-repo $loops_lib_dir $machine_file $m"
-  if cache_get "$key" "$machine_file" "$loops_lib_dir/machine.mjs"; then
+  if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.mjs"; then
     [[ $cache_out == listed ]] || return 1
     top=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null) || top=$m
     # The checkout's own config, else the main checkout's; both forms in the one
@@ -112,7 +112,7 @@ machine_repo() {
   fi
   file_text "$machine_file"
   before=$file_text
-  out=$(node "$loops_lib_dir/machine.mjs" repo --cwd "$cwd") || rc=$?
+  out=$(node "$loops_lib_dir/config/machine.mjs" repo --cwd "$cwd") || rc=$?
   file_text "$machine_file"
   if [[ $file_text == "$before" ]]; then
     case $rc in
@@ -268,7 +268,7 @@ pid_tree() {
 work_switch() {
   [[ ${RISA_WORK_SELF:-} != 1 && -n $machine_file && -f $machine_file ]] || return 0
   local rc=0
-  node "$loops_lib_dir/machine.mjs" work --main "$main" --who "$1" || rc=$?
+  node "$loops_lib_dir/config/machine.mjs" work --main "$main" --who "$1" || rc=$?
   ((rc == 0)) || exit "$rc"
 }
 
@@ -276,7 +276,7 @@ work_switch() {
 # machine config's sessions.permissionMode, default auto (machine.mjs
 # permissionModeOf, the one open-session.mjs and session.sh read), for a command
 # that builds its own session line (prd.sh hotfix, RISA-1422). Fails on a bad file.
-permission_mode() { node "$loops_lib_dir/machine.mjs" permission-mode; }
+permission_mode() { node "$loops_lib_dir/config/machine.mjs" permission-mode; }
 leases=$loops/.slots
 
 # The project config (risa.json; config.mjs is its loader, and config_where below
@@ -1088,14 +1088,14 @@ use_node() {
   want=$(cat .nvmrc 2>/dev/null || cat "$main/.nvmrc" 2>/dev/null || echo 24)
   want=${want#v}
   node_is "$want" && return 0
-  dir=$(node "$loops_lib_dir/host.mjs" node-dir "$want" 2>/dev/null || true)
+  dir=$(node "$loops_lib_dir/config/host.mjs" node-dir "$want" 2>/dev/null || true)
   [[ -z $dir ]] || export PATH=$dir:$PATH
   node_is "$want" || { echo "need Node $want (from .nvmrc); got $(node -v 2>/dev/null || echo none)" >&2; return 1; }
 }
 
 # host_cli claude|codex|gh ARG… → that CLI run through the host layer
 # (host.mjs): its output and its exit. No other core script runs the three.
-host_cli() { node "$loops_lib_dir/host.mjs" "$@"; }
+host_cli() { node "$loops_lib_dir/config/host.mjs" "$@"; }
 
 # gh_transient TEXT → true when TEXT (a gh command's stderr) is a transient GitHub
 # error worth trying again: GraphQL's "Something went wrong", an HTTP 5xx, a timeout.

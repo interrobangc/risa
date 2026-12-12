@@ -32,7 +32,7 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { loadMachineConfig } from "../machine.mjs";
+import { loadMachineConfig } from "../config/machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */

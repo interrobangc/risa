@@ -40,7 +40,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, configPath, loadConfig } from "../config.mjs";
-import { serviceHost } from "../host.mjs";
+import { serviceHost } from "./host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";

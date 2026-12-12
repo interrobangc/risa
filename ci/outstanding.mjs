@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { branchKinds } from "../loops/config.mjs";
-import { gh } from "../loops/host.mjs";
+import { gh } from "../loops/config/host.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
 /**

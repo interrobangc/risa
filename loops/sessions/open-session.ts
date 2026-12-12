@@ -109,9 +109,14 @@ import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
 import type { SessionRecord } from "./sessions.mjs";
-import type { Machine } from "../machine.mjs";
+import type { Machine } from "../config/machine.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config.mjs";
-import { DEFAULT_PERMISSION_MODE, landerModelOf, loadMachineConfig, permissionModeOf } from "../machine.mjs";
+import {
+  DEFAULT_PERMISSION_MODE,
+  landerModelOf,
+  loadMachineConfig,
+  permissionModeOf,
+} from "../config/machine.mjs";
 import {
   claudeChoiceFor,
   claudeEnv,
@@ -122,7 +127,7 @@ import {
   hasConversation,
   projectFolder,
   roleOfKind,
-} from "../host.mjs";
+} from "../config/host.mjs";
 
 export { projectFolder };
 

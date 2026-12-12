@@ -36,9 +36,9 @@ const HERE = new URL(".", import.meta.url).pathname;
 const ROOTS = [
   "config.mjs",
   "sessions/sessions.mjs",
-  "host.mjs",
+  "config/host.mjs",
   "sessions/captain.mjs",
-  "machine.mjs",
+  "config/machine.mjs",
   "sessions/session-names.mjs",
 ].map((f) => `loops/${f}`);
 const EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];

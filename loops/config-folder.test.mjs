@@ -38,7 +38,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   const machine = join(tmp, `machine-${folder}.json`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
   const repo = (/** @type {string} */ cwd) =>
-    spawnSync(process.execPath, [join(HERE, "machine.mjs"), "repo", "--cwd", cwd], {
+    spawnSync(process.execPath, [join(HERE, "config/machine.mjs"), "repo", "--cwd", cwd], {
       encoding: "utf8",
       env: { ...env, RISA_MACHINE_CONFIG: machine },
     });
@@ -73,7 +73,7 @@ describe("a checkout with both forms", () => {
     copyFileSync(SAMPLE_CONFIG, join(main, CONFIG_NAME));
     const machine = join(tmp, "machine-both.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-    const r = spawnSync(process.execPath, [join(HERE, "machine.mjs"), "repo", "--cwd", main], {
+    const r = spawnSync(process.execPath, [join(HERE, "config/machine.mjs"), "repo", "--cwd", main], {
       encoding: "utf8",
       env: { ...env, RISA_MACHINE_CONFIG: machine },
     });
