@@ -290,6 +290,49 @@ describe("commands/new.sh slice and the committed plan", () => {
     }
   });
 
+  it("reads a new slice's fields in one node start, refusing an unknown Model (RISA-3586)", () => {
+    const shim = join(root, "node-shim");
+    const log = join(root, "node-log");
+    mkdirSync(shim);
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\necho "$*" >>"${log}"\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const plan = join(root, "f-plan.md");
+    writeFileSync(
+      plan,
+      "## Slice 1: Stacked\n\nStack: yes · Reads: none · Tests: unit\n\n## Slice 2: Haiku\n\nStack: no · Model: haiku\n",
+    );
+    git(main, "branch", "prd/f", "dev");
+    const start = (n) => {
+      writeFileSync(log, "");
+      const r = spawnSync(
+        "bash",
+        [join(main, "loops/commands/new.sh"), "--plan-file", plan, "slice", "f", n],
+        {
+          cwd: main,
+          env: { ...env, PATH: `${shim}:${env.PATH}` },
+          encoding: "utf8",
+        },
+      );
+      const reads = readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l.includes("slice-fields.mjs"));
+      return { status: r.status, out: `${r.stdout}${r.stderr}`, reads };
+    };
+
+    let r = start("1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("plan: slice 1 says Stack: yes");
+    expect(r.reads).toHaveLength(1);
+
+    r = start("2");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain('error: slice 2: Model must be opus or sonnet, not "haiku"');
+    expect(branch("slice/f/2")).toBe("");
+  });
+
   describe("a topic flagged replan (RISA-998)", () => {
     const REFUSED =
       "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
