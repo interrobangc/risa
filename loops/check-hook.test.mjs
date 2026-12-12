@@ -44,6 +44,11 @@ let root, repo, calls, state;
 const STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "list" && args.includes("--project") && !args.some((a) => a.startsWith("--json="))) {
+  if (!process.env.STUB_LIST) process.exit(1);
+  for (const f of process.env.STUB_LIST.split(",")) console.log("[tools:unit] " + f);
+  process.exit(0);
+}
 if (args[0] === "list" && args.includes("--changed")) {
   for (const f of (process.env.STUB_LIST || "").split(",").filter(Boolean)) console.log("[tools:unit] " + f);
   process.exit(0);
@@ -694,6 +699,32 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       rmSync(`${listed}.hook`, { force: true });
       rmSync(table, { force: true });
       rmSync(join(aff, "src/old2.test.mjs"), { force: true });
+    }
+  });
+
+  it("--files adds the tooling projects' files to the unit tier, never every tracked test (RISA-3489)", () => {
+    git("checkout", "-q", "-B", "part/t/9", base);
+    const before = readFileSync(join(aff, "risa.json"), "utf8");
+    const cfg = JSON.parse(before);
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(join(aff, "risa.json"), JSON.stringify({ ...cfg, commands }));
+    const table = join(aff, "ci/test-times.json");
+    try {
+      writeFileSync(table, JSON.stringify({ files: { "src/old.test.mjs": 5 } }));
+      // a file in both the tier and a tooling project counts once
+      const STUB_LIST = "src/old.test.mjs,tools/a.test.mjs,tools/b.test.mjs";
+      const listed = join(root, "files-list-9");
+      const extra = { STUB_LIST, RISA_CHECK_FILES_LIST: listed };
+      const r = on("part/t/9", ["--files", "slice", base, "1"], extra);
+      expect(r).toMatchObject({ status: 0, count: 3 });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual(STUB_LIST.split(",").sort());
+      rmSync(listed);
+      rmSync(`${listed}.hook`);
+      // a list Vitest can't give: no count
+      expect(on("part/t/9", ["--files", "slice", base, "1"])).toMatchObject({ status: 1, count: null });
+    } finally {
+      writeFileSync(join(aff, "risa.json"), before);
+      rmSync(table, { force: true });
     }
   });
 
