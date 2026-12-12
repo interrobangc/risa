@@ -1,7 +1,7 @@
 // Asking and waiting through a hub outage (fleet-state-3-2 slice 4, RISA-1826): `ask`, `asks`,
 // `answer` and `watch --mark` run as children on an asks folder marked `.on-hub` with the
-// dead hub; the wait through the hub's return runs in-process (waitAsk) on one `pglite:` hub,
-// so no child holds the folder while the test writes. All projects, machines and asks are
+// dead hub; the wait through the hub's return runs in-process (waitAsk) on one hub (freshHub: a
+// test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,10 +9,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drain, entries, put } from "../asks-queue.mjs";
 import { ON_HUB, drainQueue, storeFor } from "../asks-store.mjs";
 import { waitAsk } from "./asks-listen.ts";
-import { DISPATCHER_SESSIONS, answerAsk, createAsk } from "../asks.mjs";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { answerAsk, createAsk } from "../asks.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { recordVerdict } from "../skeptics.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -26,17 +27,11 @@ const CASE_MS = 180_000;
 const root = realpathSync(tempDir("ask-queue-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
+let dropHub = async () => {};
 let n = 0;
 
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -45,6 +40,7 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   vi.stubEnv("RISA_NOTICES_DIR", join(root, "no-notices"));
 }, 60_000);
+afterAll(() => dropHub());
 afterAll(() => {
   vi.unstubAllEnvs();
   removeTemp(root);
@@ -146,12 +142,11 @@ describe("ask with the hub down", () => {
     "never queues a dispatcher's question: one line, exit 1; the same session's report queues",
     () => {
       const c = checkout();
-      for (const session of DISPATCHER_SESSIONS) {
-        const r = run(c, ASK, questionArgs("--session", session));
-        expect(r.status, `${session}: ${r.stdout}`).toBe(1);
-        oneLine(r);
-        expect(entries(c.dir)).toEqual([]);
-      }
+      // One of DISPATCHER_SESSIONS: ask.test.mjs pins the list, and files as each of them.
+      const asked = run(c, ASK, questionArgs("--session", "dispatch"));
+      expect(asked.status, asked.stdout).toBe(1);
+      oneLine(asked);
+      expect(entries(c.dir)).toEqual([]);
       const r = run(c, ASK, [
         "ask",
         "--topic",
@@ -171,7 +166,7 @@ describe("ask with the hub down", () => {
     "asks and answer end in one line, asks naming the one queued; watch's stall mark takes a q<n>",
     () => {
       const c = checkout();
-      expect(run(c, ASK, ["ask", "--topic", "pantry", "--report", "Oven hot."]).status).toBe(0);
+      createAsk(c.dir, { kind: "report", topic: "pantry", text: "Oven hot.", queue: true });
       const asks = run(c, ASK, ["asks"]);
       expect(asks.status).toBe(1);
       oneLine(asks);
@@ -207,7 +202,7 @@ describe("ask --wait on a queued id", () => {
         queue: true,
         now: Date.now() - 60 * MIN,
       });
-      const r = run(c, ASK, ["ask", "--wait", "q1", "--timeout", "2"], { RISA_ASK_RELAY_MIN: "0" });
+      const r = run(c, ASK, ["ask", "--wait", "q1", "--timeout", "1"], { RISA_ASK_RELAY_MIN: "0" });
       expect(r.status, r.stderr).toBe(75);
       expect(r.stdout).toBe("");
       expect(entries(c.dir)[0]).toMatchObject({ id: "q1" });
