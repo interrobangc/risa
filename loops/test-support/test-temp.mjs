@@ -25,7 +25,10 @@
 // - spawnGroup(cmd, args, opts): the same, but spawn's: returns the running child
 //   (child.stopGroup() kills its group), the group killed when the test that made
 //   it finishes, at this process's exit, or by the watchdog at opts.limit seconds
-//   (default 120) when this process was killed first (RISA-1572).
+//   (default 120) when this process was killed first (RISA-1572). A concurrent test
+//   passes its context's hook as opts.onFinished: Vitest's global onTestFinished names
+//   the test that started last, so another case's end killed this one's group
+//   (RISA-2241).
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -145,10 +148,10 @@ export function runGroup(cmd, args = [], opts = {}) {
  * test finishes, at this process's exit, or by child.stopGroup().
  * @param {string} cmd
  * @param {string[]} args
- * @param {import("node:child_process").SpawnOptions & { limit?: number }} [opts]
+ * @param {import("node:child_process").SpawnOptions & { limit?: number, onFinished?: (fn: () => void) => void }} [opts]
  */
 export function spawnGroup(cmd, args = [], opts = {}) {
-  const { limit = 120, env = process.env, ...rest } = opts;
+  const { limit = 120, env = process.env, onFinished = onTestFinished, ...rest } = opts;
   const child = spawn(
     "bash",
     ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit), cmd, ...args],
@@ -162,7 +165,7 @@ export function spawnGroup(cmd, args = [], opts = {}) {
   if (pgid) groups.add(pgid);
   const stopGroup = () => pgid && killGroup(pgid);
   try {
-    onTestFinished(stopGroup);
+    onFinished(stopGroup);
   } catch {
     // Not inside a test: the exit hook and the watchdog stand.
   }
