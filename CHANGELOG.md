@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.10
+
 ### Changes a project may need to act on
 
 - **The flavor CLI moves:** a project that runs it starts `prompts/flavor-line.ts`. The persona line moves there too and the skeptics' brief builders move to `asks/skeptic-briefs.ts`, so `flavor.mjs` and `asks/skeptics.mjs`, which projects reach from `node_modules`, import no `.ts` again (RISA-3590)
