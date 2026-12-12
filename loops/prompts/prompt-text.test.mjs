@@ -160,7 +160,17 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
   });
   afterAll(() => removeTemp(root));
 
-  // Each stands in for a kind's script, run by the real prompt.sh with its exit trap.
+  /** SCRIPT in a kind's place, run by the real prompt.sh with its exit trap. */
+  const run = (/** @type {string} */ script) => {
+    writeFileSync(join(root, "loops/prompts/tidy.sh"), script);
+    const r = runGroup("bash", [join(root, "loops/prompt.sh"), "tidy"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
+    });
+    return { code: r.status, out: String(r.stdout), err: String(r.stderr) };
+  };
+
   it.each([
     ["in a heredoc", "cat <<END\n$(fragment cake)\nEND\nexit 0\n"],
     [
@@ -178,16 +188,20 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
     // The exit path prints rules of its own (the live waits), after the prompt's exit 0.
     ["on the exit path", 'watch_session=s\nwatches_line() { echo "$(fragment cake)"; }\nexit 0\n'],
   ])("%s", (_, script) => {
-    writeFileSync(join(root, "loops/prompts/tidy.sh"), script);
-    const r = runGroup("bash", [join(root, "loops/prompt.sh"), "tidy"], {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
-    });
-    expect({ code: r.status, out: String(r.stdout), err: String(r.stderr) }).toEqual({
+    expect(run(script)).toEqual({
       code: 1,
       out: "",
       err: "prompt: loops/prompts/shared.md:1: no shared rule is called cake\n",
+    });
+  });
+
+  // RISA-3563: the first 1024 bytes fit, and the write that stops there gives no error of its own.
+  it("a text whose write is cut short", () => {
+    const script = `trap "" XFSZ\nulimit -f 1\nfill agents_doc ${"a".repeat(3000)}\nfragment in-context\nexit 0\n`;
+    expect(run(script)).toEqual({
+      code: 1,
+      out: "",
+      err: expect.stringMatching(/^prompt: the text can't be written \(EFBIG.*\)\n$/),
     });
   });
 });

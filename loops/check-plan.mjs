@@ -485,11 +485,16 @@ export const CONTEXT_MAP = "docs/context-map.json";
  */
 export const isPromptText = (file) => /^loops\/prompts\/[^/]+\.md$/.test(file);
 /**
- * Whether a changed file is documentation to the test gates: Markdown but a prompt's
- * words (isPromptText), or the context map.
+ * Whether a changed file is Markdown that is no code: any but a prompt's words (isPromptText).
  * @param {string} file
  */
-export const isDocsFile = (file) => (file.endsWith(".md") && !isPromptText(file)) || file === CONTEXT_MAP;
+export const isMarkdownDoc = (file) => file.endsWith(".md") && !isPromptText(file);
+/**
+ * Whether a changed file is documentation to the test gates: such Markdown (isMarkdownDoc),
+ * or the context map.
+ * @param {string} file
+ */
+export const isDocsFile = (file) => isMarkdownDoc(file) || file === CONTEXT_MAP;
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,

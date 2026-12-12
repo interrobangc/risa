@@ -27,8 +27,8 @@
 //
 // Faults: a printed value not given (one in a section that is off needs none); a section never
 // closed or closed by another name; an unknown shared rule, or one that includes itself, even in
-// a section that is off; double braces that are none of the five.
-import { readFileSync } from "node:fs";
+// a section that is off; double braces that are none of the five; a text that can't be written whole.
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 
@@ -214,6 +214,18 @@ function source(name: string): Source {
   }
 }
 
+/**
+ * TEXT to standard output, whole or a fault. Never process.stdout.write: into a file with no
+ * room left it drops the rest and says nothing, and the prompt would end there (RISA-3563).
+ */
+function print(text: string): void {
+  try {
+    writeFileSync(1, text);
+  } catch (e) {
+    throw new PromptTextError(`the text can't be written (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
 function main([what, name, ...on]: string[]): void {
   if ((what !== "prompt" && what !== "fragment" && what !== "fragments") || !name)
     throw new PromptTextError("usage: prompt-text.ts prompt|fragment|fragments <name> [<name that is on> …]");
@@ -224,7 +236,7 @@ function main([what, name, ...on]: string[]): void {
       .split(",")
       .map((rule) => `${fragmentText(rule, shared, filling).replace(/\n+$/, "")}\0`)
       .join("");
-  process.stdout.write(
+  print(
     what === "prompt"
       ? promptText(source(name), shared, filling)
       : what === "fragments"
