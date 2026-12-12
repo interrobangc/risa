@@ -211,6 +211,9 @@ beforeAll(() => {
   git(main, "worktree", "add", "-q", "--detach", join(loops, "plan-w"), "dev");
   git(main, "worktree", "add", "-q", "-b", "slice/auto/1", join(loops, "auto-1"), "prd/auto");
   git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
+  // RISA-1633's two runs each on a worktree of their own, sharing nothing with hotfix-trim's cases.
+  for (const name of ["ends", "stays"])
+    git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
 }, 60_000);
 afterAll(() => {
   killTabs();
@@ -920,14 +923,15 @@ describe("the opened session's start (RISA-1470)", () => {
     }
   });
 
-  // The tab's own line runs (session.sh, on a fake claude), as the tab's shell would (RISA-1633).
-  const hotfixRun = (claude, extra, hold = false) => {
-    const bin = join(root, "fake-claude");
+  // The tab's own line runs (session.sh, on a fake claude), as the tab's shell would (RISA-1633):
+  // hotfix NAME, on its own worktree and its own fake claude.
+  const hotfixRun = (name, claude, extra, hold = false) => {
+    const bin = join(root, `fake-claude-${name}`);
     writeFileSync(bin, `#!/usr/bin/env bash\necho "claude $*" >> "$FAKE_LOG"\n${claude}\n`);
     chmodSync(bin, 0o755);
     return runGroup(
       process.execPath,
-      [join(main, "loops/commands/cli.ts"), "hotfix", "trim", "--by", "user", "--open"],
+      [join(main, "loops/commands/cli.ts"), "hotfix", name, "--by", "user", "--open"],
       {
         cwd: main,
         encoding: "utf8",
@@ -938,31 +942,36 @@ describe("the opened session's start (RISA-1470)", () => {
   };
 
   it("hotfix --open whose tab's session ends at once fails naming the tab, opening no second tab (RISA-1633)", () => {
-    const r = hotfixRun("exit 7", { RISA_OPEN_SETTLE: "10" });
+    // Held claims wait for the record (hotfix opens with --claim-wait): without it a claim held
+    // past the settle time read as opened, under load, exit 0 (RISA-1988, RISA-1989).
+    const r = hotfixRun("ends", "exit 7", { RISA_OPEN_SETTLE: "10" });
     expect(r.status, r.stdout).toBe(1);
     expect(calls()).toMatch(/^claude /m);
     expect(r.stderr).toMatch(
-      /the tab titled hotfix-trim started hotfix-trim, but it ended at once \(exit 7\)/,
+      /the tab titled hotfix-ends started hotfix-ends, but it ended at once \(exit 7\)/,
     );
-    expect(r.stderr).toMatch(/hotfix-trim's session didn't open/);
+    expect(r.stderr).toMatch(/hotfix-ends's session didn't open/);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
     expect(r.stdout).not.toMatch(/Opened/);
     // A rerun on the existing worktree with no fix text says its session has none.
-    expect(r.stderr).toMatch(/no fix given, so hotfix-trim's new session starts with none/);
+    expect(r.stderr).toMatch(/no fix given, so hotfix-ends's new session starts with none/);
   });
 
   it("hotfix --open whose tab's session stays live reports it opened (RISA-1633)", () => {
     // Held: the tab's shell outlives the run, so a slow start (a user's hotfix draws a
-    // persona first, RISA-1688) still reaches claude; the wait ends at its first call.
-    const r = hotfixRun("exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" }, true);
+    // persona first, RISA-1688) still reaches claude. The wait ends at its first call or at
+    // the tab's end, never at a fixed time a loaded start outlasts (RISA-2034).
+    const r = hotfixRun("stays", "exec tail -f /dev/null", { RISA_OPEN_SETTLE: "1" }, true);
     try {
       expect(r.status, r.stderr).toBe(0);
-      waitFor(() => /^claude /m.test(calls()), 30_000);
+      const tab = Number(readFileSync(join(state, "tab-pids"), "utf8").split("\n")[0]);
+      waitFor(() => /^claude /m.test(calls()) || !alive(tab), 85_000);
       expect(calls()).toMatch(/^claude /m);
     } finally {
       r.stopGroup();
+      killTabs();
     }
-    expect(r.stdout).toMatch(/Opened hotfix-trim in a new background iTerm2 tab/);
+    expect(r.stdout).toMatch(/Opened hotfix-stays in a new background iTerm2 tab/);
     expect(calls().match(/^osascript /gm)).toHaveLength(1);
   });
 
@@ -1106,7 +1115,8 @@ describe("the tab launcher (RISA-2177, RISA-2178)", () => {
   });
 
   it("a claim followed by a death fails the open as ended at once", () => {
-    const died = openX("0 1 die:3", { args: ["--claim-wait", "10"] });
+    // A start wait the tab's run never outlasts: a late tab revoked twice exits 65, not 66 (RISA-2404).
+    const died = openX("0 1 die:3", { args: ["--claim-wait", "10"], env: { RISA_OPEN_START_WAIT: "20" } });
     expect(died.status).toBe(66);
     expect(died.stderr).toMatch(/ended at once \(exit 3\)/);
   });

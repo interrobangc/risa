@@ -97,7 +97,10 @@ describe("draining", () => {
     "forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once",
     async () => {
       for (let i = 1; i <= 40; i++) put(side.queue, entry(["note", "B-1", `step-${i}-done`]));
-      const first = await backlog(["list"], { env: { T_HUB_DELAY_MS: "1000" } });
+      // The command's own budget (20 s): forty calls a second apart outlast it.
+      const first = await backlog(["list"], {
+        env: { T_HUB_DELAY_MS: "1000", RISA_BACKLOG_DRAIN_BUDGET_MS: "20000" },
+      });
       expect(first.status, first.err).toBe(0);
       expect(first.err).toMatch(/^backlog: filed \d+ queued \(f1[,)]/);
       // The drain stopped on its budget: some filed, the rest left for the next command.
