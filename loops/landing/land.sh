@@ -37,7 +37,8 @@
 # a CI verdict for its tier (ci/ci.mjs gate, gate.mjs).
 # Between the two, the cross-repo gates (landing/cross-gate.ts): the tool's own prd/
 # branch of a plan with sides (landing/cross.ts) refuses until each side's topic branch
-# is clean, synced with its trunk and fully checked on its tip; a side's branch
+# is clean and synced with its trunk (a side not started yet only holds the home's
+# last landing, and an earlier one prints that it waits); a side's branch
 # (one with a marker) until the home landed and its risaVersion names an installed
 # release whose tag carries that landing. --force keeps them; --force --by-user
 # skips them, and the report and the to-test file say so.
@@ -970,6 +971,8 @@ if [[ -z $resume ]]; then
     }
     cross_skipped="the cross-repo gate was skipped (--force --by-user): ${cross_line:-exit $cross_rc}"
     echo "$cross_skipped"
+  elif [[ -n $cross_line ]]; then
+    echo "$cross_line" # a pass's notes: a side that waits for a later landing
   fi
   # The landing check (landing/land-fence.ts): with `claims` on the hub, a prd/ branch whose
   # topic another machine's running claim holds, or a hub that can't be asked, refuses;

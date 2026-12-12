@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
+import { loadConfig } from "./config.mjs";
+import { homeGate } from "./landing/cross-gate.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import {
   root,
@@ -151,6 +153,80 @@ Stack: no · Reads: none · Tests: unit · Repo: side
     gitIn(side, "worktree", "remove", "--force", wt);
     gitIn(side, "branch", "-D", sideBranch);
     expect(land().stderr).toContain(`has no branch ${sideBranch}: start its slices`);
+  });
+
+  describe("with no branch in the side", () => {
+    /** The plan with slice 3 (the home's) and a _Status_ table of STATES, slice 1's first. */
+    const withStates = (/** @type {(string | null)[]} */ ...states) =>
+      `${plan}
+## Slice 3: At home, later
+
+Stack: no · Reads: none · Tests: unit
+
+## Status
+
+| Slice | State |
+| ----- | ----- |
+${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n")}
+`;
+    const at = (/** @type {string} */ planText) => {
+      const homeConfig = loadConfig({ path: config, env: { ...process.env, ...env } }).config;
+      const topic = "throwaway-x";
+      return homeGate({ homeMain: repo, topic, planText, homeConfig, env: { ...process.env, ...env } });
+    };
+    const refused = {
+      refusal: expect.stringContaining(`has no branch ${sideBranch}: start its slices`),
+      notes: [],
+    };
+
+    beforeEach(() => {
+      gitIn(side, "worktree", "remove", "--force", wt);
+      gitIn(side, "branch", "-D", sideBranch);
+    });
+
+    it("lands an early wave while the side's slices haven't started, and names them", () => {
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "plans/throwaway-x-plan.md": withStates("merged", "todo", "not started") }, "states");
+      git("checkout", "-q", "dev");
+      const r = land();
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout.split("\n")).toContain(
+        "cross-repo gate: side side waits for a later landing (not started: slice 2)",
+      );
+      expect(passed(r)).toBe(true);
+    });
+
+    it("refuses the last landing, a started side, and a state that doesn't read", () => {
+      expect(at(withStates("merged", "todo", "todo")).refusal).toBeNull();
+      expect(at(withStates("merged", "todo", "merged")), "the home's last landing").toEqual(refused);
+      expect(at(withStates("merged", "todo")), "no row for the home's later slice").toEqual(refused);
+      expect(at(withStates("merged", "started", "todo")), "started").toEqual(refused);
+      expect(at(withStates("merged", "?", "todo")), "an unknown state").toEqual(refused);
+      expect(at(withStates("merged", null, "todo")), "no row for the side's slice").toEqual(refused);
+    });
+
+    it("trusts the branches over rows that lag them: a home slice merged, a side slice started", () => {
+      const early = withStates("merged", "todo", "started");
+      expect(at(early).refusal).toBeNull();
+      gitIn(side, "branch", "task/fixture-throwaway-x/2");
+      expect(at(early)).toEqual(refused);
+      gitIn(side, "branch", "-D", "task/fixture-throwaway-x/2");
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "lib/late.txt": "3" }, "feat(throwaway-x): later (slice 3)");
+      git("checkout", "-q", "dev");
+      expect(at(early)).toEqual(refused);
+    });
+  });
+
+  it("judges a side with a branch in full, also when its slices read not started", () => {
+    git("checkout", "-q", "prd/throwaway-x");
+    const table = "## Status\n\n| Slice | State |\n| --- | --- |\n| 1 | todo |\n| 2 | todo |\n";
+    commit({ "plans/throwaway-x-plan.md": `${plan}\n${table}` }, "states");
+    git("checkout", "-q", "dev");
+    writeFileSync(join(wt, "side.txt"), "changed");
+    const r = land();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("has uncommitted changes");
   });
 
   it("--force with a skeptic's go keeps the gate; --force --by-user skips it, and says so", () => {

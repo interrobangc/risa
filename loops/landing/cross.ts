@@ -115,18 +115,17 @@ export function sliceRepo(planText: string, n: number | string): string | null {
   return f.repo;
 }
 
+/** Each slice of the plan with its `Repo` field (null: the home's own), in plan order. Throws as sliceRepo. */
+export const sliceRepos = (planText: string): { n: number; repo: string | null }[] =>
+  sliceSections(planText).map(({ n }) => ({ n, repo: sliceRepo(planText, n) }));
+
 /**
  * Every distinct `Repo` field of the plan's slices, in plan order. Throws a
  * CrossError on a bad one.
  */
-export function sideRepos(planText: string): string[] {
-  const seen = new Set<string>();
-  for (const { n } of sliceSections(planText)) {
-    const repo = sliceRepo(planText, n);
-    if (repo) seen.add(repo);
-  }
-  return [...seen];
-}
+export const sideRepos = (planText: string): string[] => [
+  ...new Set(sliceRepos(planText).flatMap((s) => (s.repo ? [s.repo] : []))),
+];
 
 /**
  * The side's names for HOME's TOPIC, from the side's own prefixes: its topic
