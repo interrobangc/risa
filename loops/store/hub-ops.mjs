@@ -27,17 +27,22 @@
 // - messages.taken({ ids, now? }): stamps taken_at (NOW, an ISO time, else the clock) on the
 //   rows of IDS not yet stamped, deletes the rows taken (not dropped) over 90 days before NOW,
 //   those dropped over 90 days before, and the rows to `console` sent over 90 days before
-//   (a dropped row's state stays readable for 90 days after its drop); { stamped, deleted }.
+//   (a dropped row's state stays readable for 90 days after its drop); a row filed in a
+//   mailbox goes only once done or dropped over 90 days, never while open; { stamped, deleted }.
 // - messages.read({ ids, now? }): stamps read_at (and taken_at, if unset) on the rows of IDS
 //   neither read nor dropped; { stamped }.
 // - messages.drop({ id, reason, now? }): stamps dropped_at, REASON and taken_at (if unset) on
 //   row ID when neither read nor dropped; { dropped: true | false }.
 // - messages.sent({ project, session? }): { rows } of the messages PROJECT sent (from SESSION
-//   only, when given), by seq: { record, seq, state, takenAt, readAt, droppedAt, dropReason },
-//   STATE queued (untaken), delivered (taken), read or dropped.
+//   only, when given), by seq: { record, seq, state, takenAt, shownAt, readAt, droppedAt,
+//   dropReason }, STATE queued (untaken), delivered (taken), read or dropped, SHOWNAT when a
+//   session was first shown it in its mailbox (null below the mailbox migration).
 // - messages.thread({ id }): { rows, missing } the conversation holding ID: `inReplyTo` walked up
 //   to the first row on the hub, then every row whose chain reaches it, rows as messages.sent's
 //   by seq; MISSING the id the upward walk named with no row, else null.
+// - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
+//   message rows (loops/store/hub-mailbox.ts MAILBOX_OPS), each answering HubOld on a hub
+//   below the mailbox migration.
 // - keys.publish({ machine, publicKey }): files MACHINE's public key: { published: true };
 //   the same key again { published: false }; a different one refused naming the machine and
 //   `risa db keys --replace` (replacing a key takes the user's word).
@@ -160,6 +165,7 @@ import { fileURLToPath } from "node:url";
 import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../fleet-claims.mjs";
 import { COST_OPS } from "../cost/hub-cost.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, migrationFiles, schemaOf } from "./hub-db.mjs";
+import { MAILBOX_OPS, mailboxSchema } from "./hub-mailbox.ts";
 import { EDITS as QUEUE_EDITS, capMs, noteText, order, sweep } from "../landing/land-queue.ts";
 import { listFacts, publishFacts } from "../fleet/state-facts.ts";
 
@@ -261,7 +267,7 @@ async function exportClaims(db) {
   return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
 
-/** How long a row is kept: a taken row after its taking, a dropped row after its drop, a console row after its sending. */
+/** How long a row is kept: a taken row after its taking (one filed in a mailbox after its done), a dropped row after its drop, a console row after its sending. */
 const TAKEN_KEEP = "90 days";
 
 /** The messages-protocol migration's number, from the release's files (renumbered at landing). */
@@ -271,11 +277,12 @@ export const protocolSchema = () =>
 /** Whether the hub holds the protocol's columns (seq, imported, read and drop marks, keys). */
 const protocolReady = async (db) => (await schemaOf(db)) >= protocolSchema();
 
-/** The hub checked to hold the protocol's columns first: HubOld naming the migrate command. */
+/** The hub checked to hold the protocol's columns first: HubOld naming the migrate command; its schema. */
 async function needProtocol(db) {
   const schema = await schemaOf(db);
   const needed = protocolSchema();
   if (schema < needed) throw new HubOld(schema, needed);
+  return schema;
 }
 
 /** The project the console's own rows go to: never picked up, read through its view. */
@@ -371,7 +378,7 @@ async function untakenMessages(db, a) {
 async function takenMessages(db, a) {
   const ids = Array.isArray(a?.ids) ? a.ids.filter((id) => typeof id === "string") : [];
   const now = a?.now ? iso(a.now) : new Date().toISOString();
-  const protocol = await protocolReady(db);
+  const schema = await schemaOf(db);
   return db.tx(async (t) => {
     const stamped = ids.length
       ? await t.query(
@@ -380,13 +387,17 @@ async function takenMessages(db, a) {
         )
       : [];
     const keep = `$1::timestamptz - interval '${TAKEN_KEEP}'`;
-    const deleted = await t.query(
-      protocol
-        ? `delete from messages where (taken_at < ${keep} and dropped_at is null)
+    const unfiled = `(taken_at < ${keep} and dropped_at is null)
              or dropped_at < ${keep}
-             or (to_project = '${CONSOLE_PROJECT}' and sent_at < ${keep})
+             or (to_project = '${CONSOLE_PROJECT}' and sent_at < ${keep})`;
+    const deleted = await t.query(
+      schema >= mailboxSchema()
+        ? `delete from messages where (box is null and (${unfiled}))
+             or (box is not null and (read_at < ${keep} or dropped_at < ${keep}))
            returning id`
-        : `delete from messages where taken_at < ${keep} returning id`,
+        : schema >= protocolSchema()
+          ? `delete from messages where ${unfiled} returning id`
+          : `delete from messages where taken_at < ${keep} returning id`,
       [now],
     );
     return { stamped: stamped.length, deleted: deleted.length };
@@ -424,27 +435,35 @@ async function dropMessage(db, a) {
 /** A row's state for its sender: dropped, read, delivered (taken) or queued. */
 const stateOf = (r) => (r.dropped_at ? "dropped" : r.read_at ? "read" : r.taken_at ? "delivered" : "queued");
 
+/** The shown_at column PREFIX'd as a hub at SCHEMA holds it: null below the mailbox migration. */
+const shownAtOf = (schema, prefix = "") =>
+  schema >= mailboxSchema() ? `${prefix}shown_at` : "null::timestamptz as shown_at";
+
+/** A row as its sender reads it. */
+const sentRow = (r) => ({
+  record: recordOf(r),
+  seq: Number(r.seq),
+  state: stateOf(r),
+  takenAt: isoOrNull(r.taken_at),
+  shownAt: isoOrNull(r.shown_at),
+  readAt: isoOrNull(r.read_at),
+  droppedAt: isoOrNull(r.dropped_at),
+  dropReason: r.drop_reason ?? null,
+});
+
 async function sentMessages(db, a) {
-  await needProtocol(db);
+  const schema = await needProtocol(db);
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error("messages.sent: no project");
   const session = typeof a?.session === "string" && a.session ? a.session : null;
   const rows = await db.query(
-    `select record, seq, taken_at, read_at, dropped_at, drop_reason from messages
+    `select record, seq, taken_at, ${shownAtOf(schema)}, read_at, dropped_at, drop_reason from messages
      where record->'from'->>'project' = $1 and ($2::text is null or record->'from'->>'session' = $2)
      order by seq`,
     [project, session],
   );
   return {
-    rows: rows.map((r) => ({
-      record: recordOf(r),
-      seq: Number(r.seq),
-      state: stateOf(r),
-      takenAt: isoOrNull(r.taken_at),
-      readAt: isoOrNull(r.read_at),
-      droppedAt: isoOrNull(r.dropped_at),
-      dropReason: r.drop_reason ?? null,
-    })),
+    rows: rows.map(sentRow),
   };
 }
 
@@ -454,7 +473,7 @@ async function sentMessages(db, a) {
  * (as messages.sent's), `missing` the id the upward walk named with no row, else null.
  */
 async function threadMessages(db, a) {
-  await needProtocol(db);
+  const schema = await needProtocol(db);
   const id = a?.id;
   if (typeof id !== "string" || !id) throw new Error("messages.thread: no id");
   const rows = await db.query(
@@ -470,21 +489,13 @@ async function threadMessages(db, a) {
        union
        select m.id from messages m join down on m.record->>'inReplyTo' = down.id
      )
-     select m.record, m.seq, m.taken_at, m.read_at, m.dropped_at, m.drop_reason,
+     select m.record, m.seq, m.taken_at, ${shownAtOf(schema, "m.")}, m.read_at, m.dropped_at, m.drop_reason,
             (select parent from root) as missing
      from messages m join down on m.id = down.id order by m.seq`,
     [id],
   );
   return {
-    rows: rows.map((r) => ({
-      record: recordOf(r),
-      seq: Number(r.seq),
-      state: stateOf(r),
-      takenAt: isoOrNull(r.taken_at),
-      readAt: isoOrNull(r.read_at),
-      droppedAt: isoOrNull(r.dropped_at),
-      dropReason: r.drop_reason ?? null,
-    })),
+    rows: rows.map(sentRow),
     missing: rows.length ? (rows[0].missing ?? null) : null,
   };
 }
@@ -1381,6 +1392,7 @@ export const OPS = {
   "messages.drop": dropMessage,
   "messages.sent": sentMessages,
   "messages.thread": threadMessages,
+  ...MAILBOX_OPS,
   "keys.publish": publishKey,
   "keys.get": getKeys,
   "keys.replace": replaceKey,

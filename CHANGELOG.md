@@ -4,6 +4,29 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.7
+
+### Changes a project may need to act on
+
+- **`rm` and `end` record a dropped session:** `rm` and `end` now record `ended` on a slice whose session the daemon already dropped. A project does nothing. (RISA-3500)
+
+### Other changes
+
+- **Fewer daemon reads in a pass over the records:** one daemon read now serves a whole pass, where a dead headless record used to ask for its own fresh `claude agents --json`. `coordinator --notes` went from 248 calls in 4 min 9 s to 2 calls in 8 s. A row whose pid goes after the pass's read still asks again. (RISA-3500)
+- **Hub holds a mailbox's state:** the hub now holds a mailbox's state, slice 1 of direct messaging. (RISA-1525)
+
+## v0.20.6
+
+### Changes a project may need to act on
+
+- **Empty Check files now fail the slice check:** a Check file that holds no test fails the slice check, and the failure names the file. A project adds a test to any Check file that holds none. (RISA-3471)
+- **Empty held follow-on can be closed:** an empty held follow-on can be closed with flags=done. A project uses flags=done to close one. (RISA-3485)
+- **Swallowed failures are now reported or marked:** the dispatcher's tick says what it couldn't read. The hub drill, the setup, the nightly dump, the password rotation, the db commands and cutover report their swallowed failures. The outage notice, status trim and two small commands report or mark their catches. A project does nothing. (RISA-3432)
+
+### Other changes
+
+- **Full wait for defaulting questions:** a defaulting question gives its full wait from when the user is first told. (RISA-3479)
+
 ## v0.20.5
 
 ### Changes a project may need to act on
