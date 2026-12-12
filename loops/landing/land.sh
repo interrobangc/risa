@@ -1192,8 +1192,9 @@ run_gate() {
 }
 # tooling_gate → run_gate at tier none (RISA-1585): with the landing queue live (so at
 # its head, after its sync), check-plan.mjs --mode quick reads the landing's changed
-# files against the synced trunk, Markdown and the context map left out (it counts
-# loops/docs/*.md as tooling; the map has run_gate's context_gate); its tooling line
+# files against the synced trunk, docs left out (check-plan.mjs --not-docs: Markdown but a
+# prompt's words, RISA-2659, and the context map, which has run_gate's context_gate; quick
+# mode counts loops/docs/*.md as tooling); its tooling line
 # non-zero, the project's tooling tests (commands.toolingTests, else its check, as the prompts pick it) run in the branch's
 # worktree on its tip, in a check lease, once a tip (a re-entry doesn't rerun them).
 # Their exit code is the gate's verdict: green sets the check line; red refuses as a red
@@ -1226,7 +1227,10 @@ tooling_gate() {
     refuse_cause=ci
     die "couldn't read $branch's changed files for its tooling tests: nothing landed"
   }
-  changed_files=$(grep -vE "$docs_re" <<< "$changed_files" | grep -vxF "$context_map" || true)
+  changed_files=$(node "$land_here/../check-plan.mjs" --not-docs <<< "$changed_files") || {
+    refuse_cause=ci
+    die "check-plan.mjs couldn't tell $branch's docs from its other changed files for its tooling tests: nothing landed"
+  }
   [[ -n $changed_files ]] || return 0
   plan=$(node "$land_here/../check-plan.mjs" --mode quick --repo "$main" <<< "$changed_files") || {
     refuse_cause=ci

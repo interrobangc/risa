@@ -25,7 +25,7 @@
 // tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
 // changed module's importers (one hop, importer-tests.mjs), a changed script's tests
 // (check-plan.mjs's runsScript), the
-// guard tests listing a changed file's folder; Markdown none; a root config or lint-rule file
+// guard tests listing a changed file's folder (a prompt's Markdown: those alone); other Markdown none; a root config or lint-rule file
 // (CONFIG_FILES, RISA-2396) its readers and the cheapest by ci/test-times.json, CONFIG_CAP in
 // all, naming the count left to the wave's CI run (and marking the check capped,
 // RISA_CHECK_CAPPED). A change it can't place (a module no test imports, a
@@ -47,6 +47,7 @@ import {
   guardTests,
   helpTests,
   isDocsFile,
+  isPromptText,
   prdTests,
   runsScript,
   startsCommand,
@@ -134,8 +135,9 @@ const configTests = (f, tests, modules) => [
  * too (check-plan.mjs's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
- * RISA-2405); docs (Markdown and docs/context-map.json, check-plan.mjs's isDocsFile,
- * RISA-2444) none: the static step's context check reads the map. A deleted
+ * RISA-2405); a prompt's words (check-plan.mjs's isPromptText, RISA-2659) the guard tests
+ * alone; docs (other Markdown and docs/context-map.json, isDocsFile, RISA-2444) none: the
+ * static step's context check reads the map. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test
  * file (one not among TESTS) places nothing (RISA-1574). `full` with the files it can't
  * place (a module no test imports, a script no test runs, any other
@@ -174,7 +176,7 @@ export function diffTests(
   const configs = [];
   const have = new Set(tests.map((t) => t.file));
   for (const f of changed) {
-    if (isDocsFile(f)) continue;
+    if (isDocsFile(f) || isPromptText(f)) continue;
     if (CONFIG_FILES.includes(f)) {
       configs.push(f);
       continue;

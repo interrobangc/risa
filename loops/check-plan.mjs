@@ -26,6 +26,9 @@
 //     the highest over the whole PRD (this diff and each earlier landing's, landing/landed.mjs
 //     landingsOf); the last is the plan at the head with no slice left (slicesLeft), or
 //     no plan to read. --standing (a standing topic) proposes the wave's own, as today.
+//   node check-plan.mjs --not-docs < changed-files
+//   → the files that aren't docs (isDocsFile), a line each: the rule the check hook (md_only)
+//     and the landing (tooling_gate) ask, so neither holds a pattern of its own
 //   node check-plan.mjs --plan <plan-file>
 //   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
 //     slice over its budget (planBudget, below; `anchors` runs it too), with no
@@ -57,8 +60,8 @@
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier,
 //                   or the tier data's toolingTier when it sets one
-// A file's tier is the first that answers: docs (Markdown and the context map, isDocsFile:
-// none, RISA-2444), a package.json's scripts
+// A file's tier is the first that answers: docs (Markdown but a prompt's words, and the
+// context map, isDocsFile: none, RISA-2444), a package.json's scripts
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
 // product (Risa itself) names those folders there to ask for a tier, and Markdown in
@@ -105,7 +108,7 @@ const CORE_HARNESS = [
 
 /** Where a changed file no import reaches (a shell script, data) is found by its tests' text. */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
-/** What vitest related follows by import, or no test reads (Markdown). */
+/** What vitest related follows by import, or no script runs (Markdown: a prompt's words have guard tests). */
 const FOLLOWED = /\.([cm]?[jt]sx?|md)$/;
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
@@ -304,7 +307,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
   const isProjectConfig = (file) => file === CONFIG_NAME || file === `${CONFIG_DIR}/${CONFIG_FILE}`;
 
   /**
-   * One file's tier. Docs (Markdown and the context map, isDocsFile) come first, so a note can't match the seeds' pattern;
+   * One file's tier. Docs (isDocsFile) come first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param {string} file
    * @param {Set<string>} scriptsOnly
@@ -476,10 +479,17 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 /**
- * Whether a changed file is documentation to the test gates: Markdown, or the context map.
+ * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
+ * from and tests read, where a mistyped mark stops every session of its kind from opening.
  * @param {string} file
  */
-export const isDocsFile = (file) => file.endsWith(".md") || file === CONTEXT_MAP;
+export const isPromptText = (file) => /^loops\/prompts\/[^/]+\.md$/.test(file);
+/**
+ * Whether a changed file is documentation to the test gates: Markdown but a prompt's
+ * words (isPromptText), or the context map.
+ * @param {string} file
+ */
+export const isDocsFile = (file) => (file.endsWith(".md") && !isPromptText(file)) || file === CONTEXT_MAP;
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
@@ -519,8 +529,16 @@ export const GUARD_TESTS = [
   // The generic docs' byte budgets.
   { test: "loops/exports.test.mjs", reads: /^loops\/docs\/[^/]+\.md$/ },
   // The prompts' text, size limits and guide size: prompt.sh sources prompts/*.sh, which
-  // no import or script name reaches (RISA-1404); prompt.test.mjs reads planner.md's headings too.
-  { test: "loops/prompt.test.mjs", reads: /^loops\/(prompts\/[^/]+\.sh|prompt\.sh|docs\/planner\.md)$/ },
+  // no import or script name reaches (RISA-1404), and they print prompts/*.md (RISA-2659);
+  // prompt.test.mjs reads planner.md's headings too.
+  {
+    test: "loops/prompt.test.mjs",
+    reads: /^loops\/(prompts\/[^/]+\.(md|sh)|prompt\.sh|docs\/planner\.md)$/,
+  },
+  // The marks in each prompt's words, and their names against the scripts that switch them (RISA-2659).
+  { test: "loops/prompts/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
+  // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
+  { test: "loops/prompts/duplicate-rules.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
 ];
 
 /**
@@ -1405,9 +1423,10 @@ function planCli(/** @type {string} */ file) {
 const USAGE = `usage: check-plan.mjs --mode slice|quick|full [--repo DIR --base REF --head REF] < changed-files
        check-plan.mjs --script-tests [--repo DIR] [--base REF] [--script-cap N] < changed-files
        check-plan.mjs --propose [--declared <tier>] [--repo DIR] [--base REF [--head REF] [--branch NAME [--standing]] | < changed-files]
+       check-plan.mjs --not-docs < changed-files
        check-plan.mjs --plan <plan-file>`;
 
-/** The CLI's flags, each taking a value but --propose and --standing. */
+/** The CLI's flags, those taking a value. */
 const VALUED = new Set([
   "--mode",
   "--declared",
@@ -1433,6 +1452,7 @@ export function parseArgs(argv) {
     const arg = /** @type {string} */ (argv[i]);
     if (arg === "--propose") propose = true;
     else if (arg === "--script-tests") opts.scriptTests = "1";
+    else if (arg === "--not-docs") opts.notDocs = "1";
     else if (arg === "--standing") opts.standing = "1";
     else if (VALUED.has(arg)) {
       const value = argv[++i];
@@ -1443,6 +1463,10 @@ export function parseArgs(argv) {
   if (opts.plan)
     return Object.keys(opts).length > 1 || propose
       ? { ok: false, error: "--plan goes alone" }
+      : { ok: true, propose, opts };
+  if (opts.notDocs)
+    return Object.keys(opts).length > 1 || propose
+      ? { ok: false, error: "--not-docs goes alone" }
       : { ok: true, propose, opts };
   if (opts.scriptTests)
     return propose ||
@@ -1588,6 +1612,11 @@ async function pipedOrUsage(propose) {
 /** The CLI, after its arguments are checked. @param {{ propose: boolean, opts: Record<string, string> }} args */
 async function cli({ propose, opts }) {
   const repo = opts.repo || ".";
+  if (opts.notDocs) {
+    const piped = await pipedOrUsage(false);
+    for (const f of piped.split("\n").filter(Boolean)) if (!isDocsFile(f)) console.log(f);
+    return;
+  }
   if (opts.scriptTests) {
     const piped = await pipedOrUsage(false);
     const cap = opts["script-cap"];

@@ -1,7 +1,7 @@
 // landing/land.sh's tooling gate (landing-queue-2, slice 4; RISA-1585): with the landing queue
 // live, a tier-none landing whose diff check-plan calls tooling runs the project's
 // tooling tests at the head, on the branch's tip, and their exit code is the gate's
-// verdict; Markdown only, or not live, runs none. On test-support/land-fixture.mjs's throwaway repo
+// verdict; docs only, or not live, runs none. On test-support/land-fixture.mjs's throwaway repo
 // with the queue on a file (useLandRepo({ queue: true })); the config's
 // commands.toolingTests is a fixture script that logs the commit it ran on and copies the
 // queue file, exiting $TOOLING_RC. The stub gh answers for PR #7 (prd/throwaway-x), a
@@ -171,6 +171,14 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(ran()).toEqual([]);
     expect(runLog("land-tooling")).toEqual([]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  it("a landing of a prompt's words alone runs them: Markdown that tests read (RISA-2659)", () => {
+    const tip = prdBranch({ "loops/prompts/throwaway.md": "Clean up {{branch}}.\n" });
+    const r = land({ TOOLING_RC: "3" });
+    expect(r.status, out(r)).toBe(5);
+    expect(ran()).toEqual([`${tip} ${join(repo, ".loops", "throwaway-x")}`]);
+    expect(merges()).toEqual([]);
   });
 
   // RISA-2444: the context map is docs to the tiers and the tooling tests; its context
