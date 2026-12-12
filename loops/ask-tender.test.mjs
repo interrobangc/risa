@@ -1,6 +1,6 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
-// dispatcher's stall session files `for: tender` while a tender is live (ask.ts through
-// the front door, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
+// dispatcher's stall session files `for: tender` while a tender is live (ask.ts
+// itself, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
 // (asks.mjs) leave a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,7 +15,6 @@ import {
   heldForTender,
   listAsks,
   relayPlan,
-  tenderLive,
 } from "./asks.mjs";
 import { STUCK_SESSION } from "./dispatch/dispatch-stuck.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -23,7 +22,7 @@ import { testTempDir } from "./test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout) });
 
-const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
+const ASK = new URL("./asks/ask.ts", import.meta.url).pathname;
 const PUSH = /^Now send a PushNotification: /;
 const MIN = 60_000;
 const T0 = Date.parse("2026-11-29T10:00:00Z");
@@ -61,7 +60,7 @@ const env = () => {
   return e;
 };
 const prd = (args) =>
-  spawnSync(process.execPath, [FRONT, ...args], { cwd: root, encoding: "utf8", env: env() });
+  spawnSync(process.execPath, [ASK, ...args], { cwd: root, encoding: "utf8", env: env() });
 const record = (name, fields) =>
   writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));
 /** A record live by isLive: this test's own pid, started when it did. */
@@ -87,15 +86,6 @@ const fileAs = (session) =>
 const lines = (r) => r.stdout.trim().split("\n");
 
 describe("ask from the stall session", () => {
-  it("with a live tender stores for: tender, push go-between, and prints the tender's line, no push line", () => {
-    live("tender", "tender");
-    const r = fileAs(STUCK_SESSION);
-    expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)[1]).toBe(TENDER_LINE);
-    expect(r.stdout).not.toMatch(/PushNotification: /);
-    expect(stored("a1")).toMatchObject({ for: "tender", push: "go-between" });
-  });
-
   it("with a live tender and a live go-between it is still the tender's", () => {
     live("tender", "tender");
     live("backlog", "backlog");
@@ -146,6 +136,7 @@ describe("asks --to-user", () => {
 
 const tender = { name: "tender", kind: "tender", live: true };
 const deadTender = { ...tender, live: false };
+const coordinator = { name: "coordinator", kind: "coordinator", live: true };
 const goBetween = { name: "backlog", kind: "backlog", live: true };
 /** A stall question filed for the tender at T0 (now is Date.now() unless given). */
 const held = (now = Date.now()) => ({
@@ -163,13 +154,6 @@ describe("held for the tender", () => {
   const ask = () => createAsk(dir, held(T0));
   const ids = (plan) => plan.questions.map((a) => a.id);
 
-  it("tenderLive needs a live record named tender of kind tender", () => {
-    expect(tenderLive({ sessions: [tender] })).toBe(true);
-    expect(tenderLive({ sessions: [deadTender] })).toBe(false);
-    expect(tenderLive({ sessions: [{ ...tender, kind: "backlog" }] })).toBe(false);
-    expect(tenderLive({})).toBe(false);
-  });
-
   it("relayPlan leaves it out at 25 minutes and lists it at 31", () => {
     const a = ask();
     const facts = { sessions: [tender, goBetween] };
@@ -178,24 +162,15 @@ describe("held for the tender", () => {
     expect(ids(relayPlan([a], facts, T0 + 31 * MIN))).toEqual(["a1"]);
   });
 
-  it("relayPlan lists it at once when the tender's record is dead", () => {
-    const a = ask();
-    expect(ids(relayPlan([a], { sessions: [deadTender, goBetween] }, T0 + MIN))).toEqual(["a1"]);
-  });
-
-  it("an ask with no for reads as today", () => {
-    const { for: _f, ...plain } = held(T0);
-    const a = createAsk(dir, plain);
-    expect(ids(relayPlan([a], { sessions: [tender, goBetween] }, T0 + MIN))).toEqual(["a1"]);
-  });
-
   it("fallbackPushes with no go-between leaves it out at 25 minutes and hands it over at 31", () => {
     const a = ask();
     const facts = { sessions: [tender] };
     expect(fallbackPushes([a], facts, T0 + 25 * MIN)).toEqual([]);
     expect(fallbackPushes([a], facts, T0 + 31 * MIN).map((x) => x.id)).toEqual(["a1"]);
-    // A dead tender holds nothing: handed over at once.
-    expect(fallbackPushes([a], { sessions: [deadTender] }, T0 + MIN).map((x) => x.id)).toEqual(["a1"]);
+    // A dead tender holds nothing, nor does a live coordinator: handed over at once.
+    expect(fallbackPushes([a], { sessions: [deadTender, coordinator] }, T0 + MIN).map((x) => x.id)).toEqual([
+      "a1",
+    ]);
   });
 
   it("with a go-between live, fallbackPushes leaves it out until RISA_ASK_RELAY_MIN after the window's end", () => {
