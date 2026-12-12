@@ -103,18 +103,20 @@ case $kind in
   orchestrator) watch_session=prd-${2:-} ;;
   plan) watch_session=plan-${2:-} ;;
 esac
-# What the parts print is held until flavor_end has read prompt_fault (prompts/shared.sh
-# prompt_text), so a prompt missing a rule never reaches stdout: the openers pass
-# "$(prompt.sh …)" as an argument, where bash drops the exit code. On a fault stdout stays
-# empty and the exit code is 1; a refusal keeps what it printed and its own code. The held
-# text is a file with no name from the next line on (3 is the real stdout, 4 reads the file),
-# so it ends with the process, however that ends, and is no other prompt's.
+# What the parts print is held until flavor_end has checked for a fault (prompts/shared.sh
+# prompt_text writes one to descriptor 5), so a prompt missing a rule never reaches stdout:
+# the openers pass "$(prompt.sh …)" as an argument, where bash drops the exit code. On a
+# fault stdout stays empty and the exit code is 1; a refusal keeps what it printed and its
+# own code. The held text and the fault's file have no name from the rm on (3 is the real
+# stdout, 4 reads the held text), so they end with the process, however that ends, and are
+# no other prompt's.
 held=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
-exec 3>&1 4<"$held" >"$held"
-rm -f "$held"
+fault=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
+exec 3>&1 4<"$held" 5>"$fault" >"$held"
+rm -f "$held" "$fault"
 flavor_end() {
   local rc=$? line=""
-  ((rc)) || rc=${prompt_fault:-0}
+  [[ ! -s /dev/fd/5 ]] || rc=1
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
   fi
@@ -124,7 +126,7 @@ flavor_end() {
   fi
   exec >&3
   # Read again: the lines above print shared rules too.
-  ((${prompt_fault:-0} == 0)) || exit 1
+  [[ ! -s /dev/fd/5 ]] || exit 1
   cat <&4
   exit "$rc"
 }
@@ -139,7 +141,7 @@ case $kind in
     source "$prompts/$kind.sh"
     ;;
   # exec skips the exit path, so the brief goes to the real stdout itself.
-  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" >&3 3>&- 4<&- ;;
+  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" >&3 3>&- 4<&- 5>&- ;;
 esac
 topic=${2:?topic}
 items=${*:3}

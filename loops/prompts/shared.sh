@@ -39,15 +39,15 @@ section() {
 # prompt_text prompt|fragment NAME → prompt-text.ts on this shell's values and sections (a
 # zero byte after each value, so one with any character passes whole). A fault makes
 # prompt.sh print nothing and exit 1 wherever the call is: bash drops the exit code of a
-# `$(…)` in a heredoc, in an argument or in a loop that goes on, so the failing call signals
-# the script's own shell ($$, the same in every subshell), and prompt.sh, which holds what
-# the parts print until its exit path, reads prompt_fault there.
-prompt_fault=0
-trap 'prompt_fault=1' USR1
+# `$(…)` in a heredoc, in an argument or in a loop that goes on, so the failing call writes a
+# byte to descriptor 5, which every subshell shares. prompt.sh opens it on an empty file, holds
+# what the parts print until its exit path, and checks there whether anything was written. Not
+# a signal to the script's shell: one sent from a `$(…)` can leave bash 5.0 waiting on that
+# substitution after it is gone, for as long as the shell has any other child.
 prompt_text() {
   printf '%s\0' ${prompt_values[@]+"${prompt_values[@]}"} |
     node "$loops_lib_dir/prompts/prompt-text.ts" "$1" "$2" ${prompt_on[@]+"${prompt_on[@]}"} ||
-    { kill -USR1 $$; return 1; }
+    { { printf x >&5; } 2>/dev/null || true; return 1; }
 }
 print_prompt() { prompt_text prompt "$1"; }
 fragment() { prompt_text fragment "$1"; }
