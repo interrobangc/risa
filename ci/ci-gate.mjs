@@ -9,7 +9,7 @@ import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs"
 import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
 import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
-import { carries, decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { carries, decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
 
 /**
@@ -49,7 +49,6 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
     return diff.ok ? (diff.out ? diff.out.split("\n") : []) : null;
   };
   /** @type {Map<string, string>} */ const seconds = new Map();
-  const shared = new Set(touched);
   return walkVerdicts({
     commits: log.out ? log.out.split("\n") : [],
     tier,
@@ -77,27 +76,29 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
       if (process.env.RISA_SYNC_CARRY === "off") return null;
       const second = seconds.get(merge);
       const brought = ownFiles(merge);
-      if (!second || brought === null || brought.some((f) => shared.has(f))) return null;
+      if (!second || brought === null) return null;
       // The trunk's side: the second parent, or the newest commit behind it on the
       // trunk's first parent past only commits whose own diff keeps a verdict.
       const trunkLog = io.git(["rev-list", "--first-parent", `--max-count=${TRUNK_WALK}`, second]);
       if (!trunkLog.ok || !trunkLog.out) return null;
-      for (const commit of trunkLog.out.split("\n")) {
-        const found = findTrunkVerdict(
-          { sha: commit, accept: (v) => verdictMeets(v, tier) && carries(v, touched) },
-          io,
-        );
-        if (found === null) return null;
-        if (found.verdict)
-          return {
-            tip: String(found.verdict.commit),
-            kind: found.verdict.kind,
-            ranTier: found.verdict.ranTier,
-          };
-        const own = ownFiles(commit);
-        if (own === null || !keepsVerdict(own)) return null;
-      }
-      return null;
+      const accept = (/** @type {any} */ v) => verdictMeets(v, tier) && carries(v, touched);
+      return trunkVouch({
+        brought,
+        touched,
+        commits: trunkLog.out.split("\n"),
+        verdictAt: (commit) => findTrunkVerdict({ sha: commit, accept }, io),
+        landedAt: (commit) => {
+          // A landing merge: its second parent and the two trees, in one read.
+          const read = io.git(["rev-parse", `${commit}^2`, `${commit}^{tree}`, `${commit}^2^{tree}`]);
+          const [landed, tree, landedTree] = read.ok ? read.out.split("\n") : [];
+          if (!landed || !tree || tree !== landedTree) return { verdict: null, run: null };
+          return findVerdict({ sha: landed, accept }, io);
+        },
+        keeps: (commit) => {
+          const own = ownFiles(commit);
+          return own !== null && keepsVerdict(own);
+        },
+      });
     },
   });
 }
