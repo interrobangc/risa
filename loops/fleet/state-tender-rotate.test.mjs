@@ -22,7 +22,7 @@ import {
   stagedUrl,
   withPassword,
 } from "../store/hub-rotate.mjs";
-import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { listFacts } from "./state-facts.ts";
 import { LOG_FILE, releaseOf, run } from "./state-tender.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";

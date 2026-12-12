@@ -154,9 +154,9 @@ function installTool(dir: string): void {
     roots: [
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
-      "loops/machine.mjs",
+      "loops/config/machine.mjs",
       "loops/config.mjs",
-      "loops/host.mjs",
+      "loops/config/host.mjs",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });

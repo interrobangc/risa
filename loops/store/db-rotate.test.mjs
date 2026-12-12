@@ -24,7 +24,7 @@ import {
   withPassword,
 } from "./hub-rotate.mjs";
 import { markerText } from "./live-backend.mjs";
-import { hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { urlParts } from "./pg-tools.mjs";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";

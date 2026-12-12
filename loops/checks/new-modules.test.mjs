@@ -52,6 +52,23 @@ describe("new-modules.ts", () => {
     expect(r.stdout).toContain("loops/sub/deep.mjs");
   });
 
+  it("passes a module moved with a door left at its old path, and still fails a new one beside it", () => {
+    const body = Array.from({ length: 40 }, (_, i) => `export const v${i} = ${i};\n`).join("");
+    const moved = (/** @type {Record<string, string>} */ more) => {
+      const repo = testTempDir("risa-new-modules-");
+      git(repo, "init", "-q", "-b", "main");
+      commit(repo, { "loops/big.mjs": body });
+      git(repo, "checkout", "-q", "-b", "work");
+      commit(repo, { "loops/sub/big.mjs": body, "loops/big.mjs": 'import "./sub/big.mjs";\n', ...more });
+      return runGroup("node", [SCRIPT], { cwd: repo, encoding: "utf8", env: ENV, limit: 60 });
+    };
+    expect(moved({}).status).toBe(0);
+    const r = moved({ "loops/sub/fresh.mjs": "export const x = 1;\n" });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("loops/sub/fresh.mjs");
+    expect(r.stdout).not.toContain("loops/sub/big.mjs");
+  });
+
   it("passes a new .ts module, a new test, an edit and a rename of an existing .mjs", () => {
     const r = check(
       {

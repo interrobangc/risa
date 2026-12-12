@@ -29,7 +29,7 @@ import {
 } from "../../backlog/landing-home.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { ConfigError, checkoutRoot, configPath, loadConfig, storeNameOf } from "../config.mjs";
-import { MachineConfigError, configFor, mainOf } from "../machine.mjs";
+import { MachineConfigError, configFor, mainOf } from "../config/machine.mjs";
 
 const USAGE =
   "usage: risa landings list [--json] [--project <name>] [--limit <n>] [--no-fetch] | show <name> [--json] [--project <name>] | write --name <stem> --from <file> | append <name> --text <line>";

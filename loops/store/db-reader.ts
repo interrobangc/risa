@@ -25,7 +25,13 @@ import { join } from "node:path";
 import { isHubHost } from "./db-dump.ts";
 import { appendHba, hbaLines, readerHbaLine, realRun, staleReaderLines } from "./db-setup.ts";
 import { READER, readerStatements } from "./hub-reader.ts";
-import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
+import {
+  HUB_VAR,
+  MachineConfigError,
+  hubUrlOf,
+  loadMachineConfig,
+  machineConfigPath,
+} from "../config/machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import type { Run, RunResult } from "./db-setup.ts";
 

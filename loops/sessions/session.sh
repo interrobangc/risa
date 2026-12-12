@@ -313,7 +313,7 @@ if ! $resume; then
   done
   if ! $given_mode; then
     rc=0
-    bounded permission-mode "not starting" node "$bin/machine.mjs" permission-mode || rc=$?
+    bounded permission-mode "not starting" node "$bin/config/machine.mjs" permission-mode || rc=$?
     ((rc != 124)) || exit 1
     ((rc == 0)) || die "session.sh: the machine config didn't load"
     set -- --permission-mode "$bounded_out" "$@"
@@ -520,7 +520,7 @@ host_kind=$kind
 [[ $kind != tender ]] || host_kind=backlog
 [[ $kind != coordinator ]] || host_kind=backlog
 bounded claude-session "not starting: its account and settings are unknown" \
-  node "$bin/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)" || exit 2
+  node "$bin/config/host.mjs" claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)" || exit 2
 claude_lines=$bounded_out
 start_step claude-session
 { read -r claude_env || true; read -r settings || true; read -r hooks || true; } <<< "$claude_lines"

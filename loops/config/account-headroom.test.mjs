@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { headroomAccount } from "./account.mjs";
-import { CONFIG_DIR_VAR, claudeChoiceFor } from "../host.mjs";
+import { CONFIG_DIR_VAR, claudeChoiceFor } from "./host.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -216,7 +216,7 @@ describe("claudeChoiceFor with a session's account", () => {
   });
 
   it("gives session.sh the record's account through the CLI's third argument", () => {
-    const host = new URL("../host.mjs", import.meta.url).pathname;
+    const host = new URL("./host.mjs", import.meta.url).pathname;
     const r = spawnSync(process.execPath, [host, "claude-session", "prd", join(root, "free"), "prd-dawn"], {
       encoding: "utf8",
       env,

@@ -27,7 +27,7 @@ import {
   loadMachineConfig,
   machineProblems,
   tagsOf,
-} from "../machine.mjs";
+} from "../config/machine.mjs";
 import {
   env as fixtureEnv,
   main as fixtureMain,

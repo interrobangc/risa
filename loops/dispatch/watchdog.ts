@@ -358,7 +358,7 @@ export async function tellUsageNotices(
     now?: number;
   } = {},
 ) {
-  const { loadMachineConfig, noticeLinesOf } = await import("../machine.mjs");
+  const { loadMachineConfig, noticeLinesOf } = await import("../config/machine.mjs");
   const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
   const notice = noticeLinesOf(machine);
   if (!notice) return null;
@@ -366,7 +366,7 @@ export async function tellUsageNotices(
     await import("../cost/usage-notice.ts");
   const { listHubRecords, putHubRecord } = await import("../store/hub-kinds.ts");
   const { readReadings, staleMsOf, clock } = await import("../cost/usage.mjs");
-  const { accountKey } = await import("../host.mjs");
+  const { accountKey } = await import("../config/host.mjs");
   const now = opts.now ?? nowOf(env);
   const p = pathsOf(main, env);
   const hubOpts = {

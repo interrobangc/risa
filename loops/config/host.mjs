@@ -100,7 +100,7 @@ import { createRequire } from "node:module";
 import { constants as osConstants, homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
+import { isMain } from "../shared/is-main.mjs";
 
 /** The CLI's exit when no tab can open here. */
 export const NO_TABS = 3;
@@ -762,11 +762,11 @@ export function claudeChoiceFor({ main, role, session, env = process.env } = {})
   const machineMod = sibling("./machine.mjs");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
-  const account = machine ? sibling("./config/account.mjs")?.currentAccountOf(machine, env) : null;
+  const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
   const own = machine && session ? sessionAccount(main, session, machineMod.accountsOf(machine), env) : null;
   let project;
   try {
-    project = sibling("./config.mjs")?.loadConfig({ env }).config.claude?.configDir;
+    project = sibling("../config.mjs")?.loadConfig({ env }).config.claude?.configDir;
   } catch {
     /* no project config here: it names none */
   }
@@ -865,7 +865,7 @@ export function trustFolder(dir, { main, state }) {
   try {
     real = realpathSync(dir);
     root = realpathSync(main);
-    if (!sibling("./config.mjs")?.configIn(root)) return null;
+    if (!sibling("../config.mjs")?.configIn(root)) return null;
   } catch (e) {
     // configIn answers null for an unconfigured repo: only a real fault lands here (two project
     // configs, a folder that can't be resolved), said aloud as a failed write is.
@@ -897,8 +897,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * and the inbox session's own (one --settings: its effort and fast mode as well).
  */
 export function settingsFor(/** @type {string} */ kind) {
-  if (kind === "prd" || kind === "plan" || kind === "backlog") return join(HERE, "context-settings.json");
-  if (kind === "inbox") return join(HERE, "inbox-settings.json");
+  if (kind === "prd" || kind === "plan" || kind === "backlog") return join(HERE, "../context-settings.json");
+  if (kind === "inbox") return join(HERE, "../inbox-settings.json");
   return null;
 }
 
@@ -1030,7 +1030,7 @@ export const dropRoleOf = (/** @type {string} */ kind, /** @type {string | null}
 /** risa.json's `roles.<ROLE>.session.keep`, or none (no config here: none). */
 function keepOf(/** @type {string} */ role, env = process.env) {
   try {
-    const keep = sibling("./config.mjs")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
+    const keep = sibling("../config.mjs")?.loadConfig({ env }).config.roles?.[role]?.session?.keep;
     return Array.isArray(keep) ? keep : [];
   } catch {
     return [];
@@ -1224,7 +1224,7 @@ export function sessionSettings(
   // with a side's limits, RISA-1928) and the usage readers, so the drain reads its own
   // account's usage. Not their permissions: a side agent lands, rotates and ends nothing.
   if (kind === "side") {
-    const watch = jsonOr(join(HERE, "context-settings.json")) ?? {};
+    const watch = jsonOr(join(HERE, "../context-settings.json")) ?? {};
     /** @type {Record<string, any[]>} */
     const hooks = { ...settings?.hooks };
     for (const [event, list] of Object.entries(watch.hooks ?? {}))
@@ -1243,7 +1243,7 @@ export const JOB_RESULT_HOOK = Object.freeze({
   hooks: [
     {
       type: "command",
-      command: `node ${JSON.stringify(join(HERE, "dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
+      command: `node ${JSON.stringify(join(HERE, "../dispatch/job-agent.mjs"))} stop-hook 2>/dev/null || true`,
       timeout: 10,
     },
   ],

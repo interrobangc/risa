@@ -92,7 +92,7 @@ import { homeOf, machineName } from "./fleet/home.mjs";
 import { connect as connectHub } from "./store/hub-db.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR } from "./machine.mjs";
+import { HUB_VAR } from "./config/machine.mjs";
 import {
   MessageError,
   createMessage,

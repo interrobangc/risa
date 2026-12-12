@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
-import { projectFolder } from "../host.mjs";
+import { projectFolder } from "../config/host.mjs";
 import { costRows } from "../cost/hub-cost.ts";
 import { connect, migrate } from "../store/hub-db.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";

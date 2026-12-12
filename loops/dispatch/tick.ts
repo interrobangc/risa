@@ -28,7 +28,7 @@ import {
   standingRun,
 } from "./dispatch-pick.mjs";
 import { drainSettings, stalledSessions } from "./drain-core.mjs";
-import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
+import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.mjs";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
@@ -44,7 +44,7 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { claudeName } from "../host.mjs";
+import { claudeName } from "../config/host.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
 import { topicFolder } from "../commands/topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";

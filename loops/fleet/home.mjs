@@ -36,7 +36,7 @@ import {
   storeProjects,
 } from "../../backlog/inbox-store.mjs";
 import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
-import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../machine.mjs";
+import { MachineConfigError, WORK_VAR, loadMachineConfig, workSwitch } from "../config/machine.mjs";
 
 /** The store file holding the claims. */
 export const HOMES_FILE = "homes.json";

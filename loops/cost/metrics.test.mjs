@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { projectFolder } from "../host.mjs";
+import { projectFolder } from "../config/host.mjs";
 import { landDenials, projectFolders, readDenials } from "../landing/land-denials.mjs";
 import { branch as landBranch, commit, git, root, repo, useLandRepo } from "../test-support/land-fixture.mjs";
 import {

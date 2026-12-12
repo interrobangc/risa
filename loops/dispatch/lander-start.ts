@@ -16,7 +16,7 @@
 // ({ running, why }), `tabs()` (host.mjs tabsHost's { kind, where }), `sliceSession(topic, n)` ({ live, headless }) and `markSession(fields)`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tabsHost } from "../host.mjs";
+import { tabsHost } from "../config/host.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import {
@@ -29,7 +29,7 @@ import {
   writeWave,
 } from "./lander-store.ts";
 import { dispatcherRunning } from "./lander.ts";
-import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { HUB_VAR, headlessKinds, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 import { runLogPath } from "../landing/run-log.mjs";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";

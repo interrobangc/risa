@@ -63,13 +63,13 @@ import {
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "../config/hooks.mjs";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config.mjs";
-import { gh as hostGh } from "../host.mjs";
+import { gh as hostGh } from "../config/host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
 import { oldJobFiles } from "../dispatch/job-tick.mjs";
 import { workAlive } from "../dispatch/job-agent.mjs";
 import { clearSentAsks, clearableAsks } from "../asks/asks-import.ts";
 import { binLink, machineRepos, releasesDir } from "../landing/link-check.mjs";
-import { loadMachineConfig } from "../machine.mjs";
+import { loadMachineConfig } from "../config/machine.mjs";
 import { pinIn } from "../landing/pin.mjs";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 

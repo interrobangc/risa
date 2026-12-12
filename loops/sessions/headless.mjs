@@ -100,7 +100,7 @@ import {
   roleOfKind,
   settingsFor as hostSettingsFor,
   withSettings,
-} from "../host.mjs";
+} from "../config/host.mjs";
 import {
   choiceOf,
   daemonPid,

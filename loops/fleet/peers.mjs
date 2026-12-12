@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { StoreError, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config.mjs";
 import { HOMES_FILE, INBOX_HOME, homesOf } from "./home.mjs";
-import { MachineConfigError, loadMachineConfig, repoEntry } from "../machine.mjs";
+import { MachineConfigError, loadMachineConfig, repoEntry } from "../config/machine.mjs";
 
 /**
  * @typedef {{ name: string, main: string | null, backlog: string | null,

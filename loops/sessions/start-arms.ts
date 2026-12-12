@@ -216,7 +216,7 @@ const inbox: Command = (_word, args, h, start) => {
     }
   }
   delete env.RISA_INBOX_FROM;
-  const inboxModel = nodeChild("machine.mjs", ["inbox-model"], h.dir, env);
+  const inboxModel = nodeChild("config/machine.mjs", ["inbox-model"], h.dir, env);
   if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
   let model = inboxModel.out;
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;

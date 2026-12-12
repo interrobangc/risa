@@ -120,7 +120,12 @@ beforeAll(() => {
     git(main, "config", k, v);
   copyLoops(main, {
     // ci/tier-data.mjs (copied below) for the loops/ modules it imports.
-    roots: ["loops/prompts/slice-fields.mjs", "loops/config.mjs", "loops/host.mjs", "ci/tier-data.mjs"],
+    roots: [
+      "loops/prompts/slice-fields.mjs",
+      "loops/config.mjs",
+      "loops/config/host.mjs",
+      "ci/tier-data.mjs",
+    ],
     extra: [
       ...readdirSync(HERE).filter((f) => f.endsWith(".sh")),
       ...readdirSync(join(HERE, "commands"))

@@ -11,7 +11,7 @@ const bin = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "ri
 const print = (name) => `console.log(["${name}", ...process.argv.slice(2)].join(" "));\n`;
 const STUBS = {
   "loops/commands/launch.ts": "process.exit(1);\n",
-  "loops/host.mjs": "",
+  "loops/config/host.mjs": "",
   "loops/landing/install.mjs": print("installer"),
   "loops/store/db-cli.ts": print("database"),
 };

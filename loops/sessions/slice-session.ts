@@ -91,9 +91,9 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "./headless.mjs";
 import { sliceAccount } from "../config/account.mjs";
-import { accountKey } from "../host.mjs";
+import { accountKey } from "../config/host.mjs";
 import { branchKinds, toolCommands } from "../config.mjs";
-import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
+import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
 import { readRecord, readRecords, recordLive, writeRecord } from "./sessions.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import {

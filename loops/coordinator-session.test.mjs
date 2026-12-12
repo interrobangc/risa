@@ -32,12 +32,12 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPT_ROOTS = [
   "loops/config.mjs",
   "loops/sessions/sessions.mjs",
-  "loops/host.mjs",
+  "loops/config/host.mjs",
   "loops/shared/is-main.mjs",
   "loops/sessions/captain.mjs",
   "loops/prompts/flavor.mjs",
   "loops/sessions/session-names.mjs",
-  "loops/machine.mjs",
+  "loops/config/machine.mjs",
 ];
 const SCRIPT_EXTRA = ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"];
 const STUB = `#!/usr/bin/env bash

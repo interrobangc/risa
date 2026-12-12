@@ -9,7 +9,7 @@
 // machine's `sessions.landerModel`, else `opus`; for any other row, or none, the record's
 // model, else `opus` (today's answer). A row or a config that can't be read is passed as
 // null and gives today's answer.
-import { landerModelOf } from "../machine.mjs";
+import { landerModelOf } from "../config/machine.mjs";
 
 /** The model an orchestrator opens on with nothing else to go by. */
 export const ORCHESTRATOR_MODEL = "opus";
@@ -36,7 +36,7 @@ export function orchestratorModel({
 }: {
   row?: unknown;
   config?: unknown;
-  machine?: import("../machine.mjs").Machine | null;
+  machine?: import("../config/machine.mjs").Machine | null;
   record?: { model?: string; landerBack?: number } | null;
 }): string {
   if (record?.landerBack != null) return ORCHESTRATOR_MODEL;

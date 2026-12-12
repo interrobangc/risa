@@ -78,7 +78,12 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
   ])
     git(repo, "config", k, v);
   copyLoops(repo, {
-    roots: ["loops/commands/arms.ts", "loops/machine.mjs", "loops/config.mjs", "loops/host.mjs"],
+    roots: [
+      "loops/commands/arms.ts",
+      "loops/config/machine.mjs",
+      "loops/config.mjs",
+      "loops/config/host.mjs",
+    ],
     extra: ["shared/lib.sh", "backlog-config.sh"],
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);

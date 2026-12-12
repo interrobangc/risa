@@ -93,8 +93,8 @@ import { folderPath } from "../config/account-links.mjs";
 import { jobMainOf, jobToolOf, LABEL, where } from "../dispatch/autostart.ts";
 import { configIn, configPath, loadConfig } from "../config.mjs";
 import { autostartScript } from "./install.mjs";
-import { claudeHome, claudeState, projectFolder } from "../host.mjs";
-import { accountsOf, machineConfigPath } from "../machine.mjs";
+import { claudeHome, claudeState, projectFolder } from "../config/host.mjs";
+import { accountsOf, machineConfigPath } from "../config/machine.mjs";
 import { servicesPath } from "../config/service-config.ts";
 
 /** The fleet folder's place under the home folder when RISA_WORKSPACE is unset. */

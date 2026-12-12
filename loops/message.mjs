@@ -149,7 +149,7 @@ import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./fleet/home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import { defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError } from "./machine.mjs";
+import { HUB_VAR, MachineConfigError } from "./config/machine.mjs";
 import {
   MAX_TEXT,
   checkText,

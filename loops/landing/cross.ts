@@ -44,7 +44,7 @@ import {
   machineConfigPath,
   workOffLine,
   workSwitch,
-} from "../machine.mjs";
+} from "../config/machine.mjs";
 import { sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
 
 /** The folder of a repo's worktrees, and the markers' folder in it. */

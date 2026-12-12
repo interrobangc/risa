@@ -194,8 +194,8 @@ const FINISH_LOOPS = {
     "landing/codex-review.mjs",
     "dispatch/load-gate.mjs",
     "landing/run-log.mjs",
-    "host.mjs",
-    "machine.mjs",
+    "config/host.mjs",
+    "config/machine.mjs",
     "config.mjs",
   ].map((f) => `loops/${f}`),
   extra: [

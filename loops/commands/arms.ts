@@ -36,10 +36,10 @@ import { HereError, LOOPS_DIR, here, hereName, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "../config.mjs";
 import { docBudgetArgs } from "../config/hooks.mjs";
-import { onPath } from "../host.mjs";
+import { onPath } from "../config/host.mjs";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../card-section.mjs";
 import { topicFolder } from "./topic-folder.mjs";
-import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../machine.mjs";
+import { MachineConfigError, loadMachineConfig, workOffLine, workSwitch } from "../config/machine.mjs";
 import {
   child,
   configText,
@@ -331,7 +331,7 @@ function backlogEnv(h: Here, env: Env): Env | null {
   const machine = env.RISA_MACHINE_CONFIG ?? `${env.HOME ?? ""}/.risa/machine.json`;
   if ((env.RISA_CONFIG || "") !== "" && env.RISA_CONFIG !== (env.RISA_CONFIG_FOUND ?? "")) return out;
   if (!machine || !isFile(resolve(h.main, machine))) return out;
-  const listed = nodeChild("machine.mjs", ["repo", "--cwd", h.main], h.main, env, "ignore");
+  const listed = nodeChild("config/machine.mjs", ["repo", "--cwd", h.main], h.main, env, "ignore");
   if (listed.status === 1) return out;
   if (listed.status !== 0) return null;
   const where = nodeChild("config.mjs", ["where", listed.out.split("\n")[0] ?? ""], h.main, env, "ignore");

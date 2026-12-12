@@ -27,7 +27,7 @@
 //   prints the push and --wait lines for the hub id and returns 76.
 import { connect as connectHub, HubDown } from "../store/hub-db.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
-import { HUB_VAR } from "../machine.mjs";
+import { HUB_VAR } from "../config/machine.mjs";
 import { asksProjectOf, drainQueue, storeFor } from "../asks-store.mjs";
 import { toolCmd } from "../config.mjs";
 import {

@@ -34,7 +34,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { FAILURE_COLUMNS, failureCounts, parseLog as parseCheckLine, prdOf } from "../check-times.mjs";
 import { branchKinds } from "../config.mjs";
 import { escapeTotals, escapes, filesIn, formatEscapes, readBugs, readLandings } from "./escapes.mjs";
-import { claudeProjects, projectFolder } from "../host.mjs";
+import { claudeProjects, projectFolder } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { projectFolders, readDenials } from "../landing/land-denials.mjs";
 import { causeOfWhy } from "../landing/refusal-cause.mjs";
