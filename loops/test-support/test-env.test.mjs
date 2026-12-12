@@ -1,12 +1,17 @@
-import { existsSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { relative, isAbsolute } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
+import { join, relative, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../config/machine.mjs";
 import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
+import { outboxDir, put } from "../asks/outbox.mjs";
+import { outageFile, seenDir } from "../store/hub-outage.ts";
 import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
+import { gitInit } from "./git-init.mjs";
+import { tempDir } from "./test-temp.mjs";
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -102,6 +107,71 @@ describe("hermeticEnv", () => {
     expect(within(tmpdir(), store) && store !== tmpdir()).toBe(true);
     expect(within(machineStore, store)).toBe(false);
     expect(within(store, machineStore)).toBe(false);
+  });
+
+  it("drops git's repository variables and a job's, so no fixture's git or CLI child reaches the caller's repo or job store (RISA-3564, RISA-3572)", () => {
+    const env = hermeticEnv({
+      ...SESSION,
+      GIT_DIR: "/work/other-repo/.git",
+      GIT_WORK_TREE: "/work/other-repo",
+      GIT_INDEX_FILE: "/work/other-repo/.git/index",
+      RISA_JOBS_DIR: "/work/other-repo/.loops/.jobs",
+      RISA_JOB_ID: "j-7",
+      GIT_AUTHOR_NAME: "Sam",
+    });
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "RISA_JOBS_DIR", "RISA_JOB_ID"])
+      expect(env).not.toHaveProperty(name);
+    expect(env.GIT_AUTHOR_NAME).toBe("Sam");
+  });
+
+  it("leaves the repo an inherited GIT_DIR names untouched by a fixture's git (RISA-3564)", () => {
+    const root = tempDir("git-dir-leak-");
+    try {
+      const other = join(root, "other");
+      const fixture = join(root, "fixture");
+      for (const dir of [other, fixture]) gitInit(["-q", "-b", "main", dir]);
+      const env = hermeticEnv({ ...process.env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other });
+      const git = (/** @type {string[]} */ ...args) =>
+        spawnSync("git", args, { cwd: fixture, env, encoding: "utf8" });
+      expect(git("config", "garden.bed", "cedar").status).toBe(0);
+      expect(git("commit", "-q", "--allow-empty", "-m", "fixture").status).toBe(0);
+      const inOther = (/** @type {string[]} */ ...args) =>
+        spawnSync("git", ["-C", other, ...args], { env: hermeticEnv(process.env), encoding: "utf8" });
+      expect(inOther("config", "--get", "garden.bed").status).not.toBe(0);
+      expect(inOther("rev-parse", "--verify", "-q", "HEAD").status).not.toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("puts a test's sends and hub outage files in the run's temp home while HOME is the account's, never the machine's ~/.risa (RISA-1863, RISA-2220)", () => {
+    const realRisa = join(userInfo().homedir, ".risa");
+    const testHome = process.env.RISA_TEST_HOME;
+    expect(testHome).toBeTruthy();
+    // A session's TMPDIR may itself sit in ~/.risa/tmp (RISA-2716): the machine's own files are the check.
+    expect([outboxDir(), outageFile(), seenDir()]).toEqual(
+      ["outbox", "hub-outage.json", "hub-outage-seen"].map((name) => join(testHome, ".risa", name)),
+    );
+    expect(join(testHome, ".risa")).not.toBe(realRisa);
+    // A test's own HOME is kept.
+    expect(outboxDir({ ...process.env, HOME: "/home/sam" })).toBe("/home/sam/.risa/outbox");
+    // A message sent from a fixture project lands in the temp home's outbox.
+    const record = {
+      id: "shed-mac-1-test",
+      from: { project: "sample", machine: "shed-mac", session: "backlog" },
+      to: "sample",
+      text: "the cedar boards are in",
+      sentAt: "2026-01-01T00:00:00Z",
+    };
+    put(record);
+    expect(existsSync(join(testHome, ".risa", "outbox", `${record.id}.json`))).toBe(true);
+    expect(existsSync(join(realRisa, "outbox", `${record.id}.json`))).toBe(false);
+  });
+
+  it("names the test home only when given one, never an inherited one", () => {
+    const input = { ...SESSION, RISA_TEST_HOME: "/home/sam/elsewhere" };
+    expect(hermeticEnv(input, { home: "/tmp/h" }).RISA_TEST_HOME).toBe("/tmp/h");
+    expect(hermeticEnv(input)).not.toHaveProperty("RISA_TEST_HOME");
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
