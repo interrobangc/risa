@@ -20,7 +20,7 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
   { [[ $(config_get inbox.planning 2>/dev/null || true) == true ]] &&
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
-fields_cli=$(dirname "$0")/slice-fields.mjs
+fields_cli=$(dirname "$0")/prompts/slice-fields.mjs
 # A fixes plan's landed slices move to its history (status-trim, RISA-2546), and a
 # landed slice is never restarted: one a plan that was read no longer has is refused
 # (an unread plan keeps the warning and the defaults).
@@ -59,7 +59,7 @@ if [[ -n $repo && $repo != "$project_name" ]]; then
   scope=$(sed -n 's/^topic=//p' <<<"$side_names")
   note_cmd="(cd $here && $note_cmd)"
   prd_cmd=$here/bin/risa
-  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config.mjs" get "$1" 2>/dev/null || true; }
+  side_get() { RISA_CONFIG=$side_config node "$(dirname "$0")/config/config.mjs" get "$1" 2>/dev/null || true; }
   side_check=$(side_get commands.check)
   check_cmd=${side_check:-$check_cmd}
   format_cmd=$(side_get commands.format)

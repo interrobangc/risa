@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { LINES_KEPT } from "./lander-plan.ts";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.ts";
@@ -38,7 +38,7 @@ export const VERDICT_LOCK_MS = 60_000;
 const FINAL = ["landed", "back"];
 const USAGE = 'usage: risa lander review <topic> <n> --head <sha> --verdict pass|send-back --why "<text>"';
 
-/** The project's config (loops/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
+/** The project's config (loops/config/config.mjs: RISA_CONFIG, `.risa/config.json` or risa.json, from
  * the main checkout), read once per deps; DEPS.config when given (as loops/dispatch/lander.ts configOf). */
 const configs = new WeakMap();
 function configOf(deps: any) {
@@ -144,10 +144,10 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
   let acct = account;
   if (acct === undefined)
     try {
-      const { accountsOf, loadMachineConfig } = await import("../machine.mjs");
+      const { accountsOf, loadMachineConfig } = await import("../config/machine.mjs");
       const machine = loadMachineConfig({ env });
       acct = accountsOf(machine).length
-        ? (await import("../account.mjs")).currentAccountOf(machine, env)
+        ? (await import("../config/account.mjs")).currentAccountOf(machine, env)
         : null;
     } catch (e) {
       console.error(`lander-review: the account lookup failed: ${(e as Error).message}`);

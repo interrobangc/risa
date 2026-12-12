@@ -1,7 +1,7 @@
 // The quarantine setup's pure parts: the list as keys, and which test it skips.
 import { describe, expect, it } from "vitest";
 
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import { listedTests, runFiles, skipsTest } from "./test-quarantine.mjs";
 
 const ids = backlogIds();

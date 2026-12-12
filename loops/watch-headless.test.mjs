@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "./config/config.mjs";
 import { gitInit } from "./test-support/git-init.mjs";
 import { decide, hasAction, nextState, sessionLive, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./commands/workers.mjs";

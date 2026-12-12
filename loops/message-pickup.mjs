@@ -100,13 +100,13 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor, storeIdOf } from "../backlog/inbox-store.mjs";
-import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config.mjs";
+import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "./config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
-import { homeOf, machineName } from "./home.mjs";
+import { homeOf, machineName } from "./fleet/home.mjs";
 import { connect as connectHub } from "./store/hub-db.mjs";
 import { isMain } from "./shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR } from "./machine.mjs";
+import { HUB_VAR } from "./config/machine.mjs";
 import {
   MessageError,
   checkText,

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
 import type { Env, Here } from "../commands/here.ts";
-import { getValue } from "../config.mjs";
+import { getValue } from "../config/config.mjs";
 import { child, handedOn, nodeChild, put, refuse } from "../commands/arms-base.ts";
 import { codeOf, libChild } from "../commands/arms-checkout.ts";
 import { AGENT_MODEL } from "../commands/arms.ts";
@@ -204,7 +204,7 @@ const inbox: Command = (_word, args, h, start) => {
   // record, name and prompt are the same whichever project runs this. RISA_INBOX_FROM marks
   // the hop, so it is made once; an inherited RISA_SESSIONS_DIR moves to the keeper's (RISA-1072).
   if (!env.RISA_INBOX_FROM && getValue(h.config, "inbox.repo").value !== undefined) {
-    const keeper = nodeChild("home.mjs", ["inbox-repo"], h.dir, env);
+    const keeper = nodeChild("fleet/home.mjs", ["inbox-repo"], h.dir, env);
     if (keeper.status !== 0) return refuse("inbox: no repo in the machine config has an inbox group");
     const home = keeper.out;
     if (home !== "" && realDir(home) !== realDir(h.main) && realDir(home) !== "") {
@@ -216,7 +216,7 @@ const inbox: Command = (_word, args, h, start) => {
     }
   }
   delete env.RISA_INBOX_FROM;
-  const inboxModel = nodeChild("machine.mjs", ["inbox-model"], h.dir, env);
+  const inboxModel = nodeChild("config/machine.mjs", ["inbox-model"], h.dir, env);
   if (inboxModel.status !== 0) return refuse("inbox: the machine config didn't load");
   let model = inboxModel.out;
   let dir = env.RISA_INBOX_DIR || `${env.HOME ?? ""}/.risa/inbox`;

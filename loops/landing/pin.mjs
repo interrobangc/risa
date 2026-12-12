@@ -25,8 +25,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkoutRoot, configPath, isVersion } from "../config.mjs";
-import { configFor, mainOf } from "../machine.mjs";
+import { checkoutRoot, configPath, isVersion } from "../config/config.mjs";
+import { configFor, mainOf } from "../config/machine.mjs";
 
 /** A version without its `v` prefix (v0.2.0 and 0.2.0 are one version). @param {string} v */
 const bare = (v) => String(v).trim().replace(/^v/, "");

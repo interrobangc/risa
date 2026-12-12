@@ -33,11 +33,11 @@ beforeAll(() => {
   mkdirSync(join(main, "loops"), { recursive: true });
   copyLoops(main, {
     roots: [
-      "loops/config.mjs",
+      "loops/config/config.mjs",
       "loops/shared/is-main.mjs",
       "loops/landing/cross.ts",
-      "loops/machine.mjs",
-      "loops/flavor.mjs",
+      "loops/config/machine.mjs",
+      "loops/prompts/flavor.mjs",
     ],
     extra: ["prompt.sh", "shared/lib.sh"],
   });

@@ -57,12 +57,20 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { span } from "../asks.mjs";
-import { toolCmd } from "../config.mjs";
-import { claudeAccount, claudeState } from "../host.mjs";
+import { toolCmd } from "../config/config.mjs";
+import { claudeAccount, claudeState } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "./keep-alive.mjs";
-import { loadMachineConfig, usageLinesOf } from "../machine.mjs";
-import { clock, mergeReadings, readUsage, stallHolds, staleMsOf, timeOf, usageDirOf } from "../usage.mjs";
+import { loadMachineConfig, usageLinesOf } from "../config/machine.mjs";
+import {
+  clock,
+  mergeReadings,
+  readUsage,
+  stallHolds,
+  staleMsOf,
+  timeOf,
+  usageDirOf,
+} from "../cost/usage.mjs";
 
 /** A session sent TERM this long ago and still live is sent KILL (as `end` does). */
 export const END_WAIT_MS = 10_000;
@@ -261,7 +269,7 @@ export function drainHolds(drain, topic) {
 
 /**
  * The drain state. Pure.
- * @param {ReturnType<typeof import("../usage.mjs").mergeReadings>} usage
+ * @param {ReturnType<typeof import("../cost/usage.mjs").mergeReadings>} usage
  * @param {{ drain: number, stop: number, lines?: UsageLines, off?: boolean, now: number, staleMs: number,
  *   sessions?: { live: boolean, startedMs?: number | null }[], timeZone?: string,
  *   allow?: string | null, line?: string | null, backup?: boolean }} opts

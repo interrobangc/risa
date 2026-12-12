@@ -98,10 +98,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { isHeadless } from "./headless.mjs";
-import { sliceAccount } from "../account.mjs";
-import { accountKey } from "../host.mjs";
-import { branchKinds, toolCommands } from "../config.mjs";
-import { accountsOf, headlessKinds, loadMachineConfig } from "../machine.mjs";
+import { sliceAccount } from "../config/account.mjs";
+import { accountKey } from "../config/host.mjs";
+import { branchKinds, toolCommands } from "../config/config.mjs";
+import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.mjs";
 import {
   readRecord,
   readRecords,
@@ -268,7 +268,7 @@ const lastLine = (out: string) =>
 
 /** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
 function plansFolder(dir: string) {
-  const got = spawnSync("node", [join(HERE, "..", "config.mjs"), "get", "paths.plans"], {
+  const got = spawnSync("node", [join(HERE, "..", "config", "config.mjs"), "get", "paths.plans"], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -284,7 +284,7 @@ function planModel(worktree: string, topic: string, n: string) {
 /** Slice N's model from the plan file PLAN: opus with no file; a bad Model fails. */
 function planFileModel(plan: string, n: string) {
   if (!existsSync(plan)) return "opus";
-  const r = spawnSync("node", [join(HERE, "..", "slice-fields.mjs"), n, plan, "--get", "model"], {
+  const r = spawnSync("node", [join(HERE, "..", "prompts", "slice-fields.mjs"), n, plan, "--get", "model"], {
     encoding: "utf8",
   });
   if (r.status !== 0) throw new Failure(`the plan's Model field: ${lastLine(r.stderr) || "unreadable"}`);

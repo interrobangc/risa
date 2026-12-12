@@ -22,7 +22,7 @@ import {
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./cross.ts", import.meta.url).pathname;
-const FIELDS_CLI = new URL("../slice-fields.mjs", import.meta.url).pathname;
+const FIELDS_CLI = new URL("../prompts/slice-fields.mjs", import.meta.url).pathname;
 
 let tmp = "";
 let home = "";

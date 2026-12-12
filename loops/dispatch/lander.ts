@@ -27,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, configPath, loadConfig } from "../config.mjs";
+import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
 import { frontDoor } from "../commands/launch.ts";
 import { HubDown } from "../store/hub-db.mjs";
 import { isMain } from "../shared/is-main.mjs";
@@ -52,7 +52,7 @@ import { readRecord, readRecords, writeRecord } from "../sessions/sessions.mjs";
 import { lockHolder } from "./state.ts";
 import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readHandoff } from "../sessions/slice-handoff.mjs";
-import { readReadings, stallHolds, usageDirOf } from "../usage.mjs";
+import { readReadings, stallHolds, usageDirOf } from "../cost/usage.mjs";
 import * as landSeam from "./lander-land.ts";
 import * as reviewSeam from "./lander-review.ts";
 import * as startSeam from "./lander-start.ts";
@@ -137,7 +137,7 @@ const readJson = (file: string) => {
   }
 };
 
-/** The project's config (loops/config.mjs loadConfig: RISA_CONFIG, `.risa/config.json` or
+/** The project's config (loops/config/config.mjs loadConfig: RISA_CONFIG, `.risa/config.json` or
  * risa.json, from the main checkout), read once per deps; DEPS.config when given. */
 const configs = new WeakMap();
 export function configOf(deps: Deps) {

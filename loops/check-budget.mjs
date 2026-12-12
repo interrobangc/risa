@@ -34,7 +34,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { parseLog, prdOf } from "./check-times.mjs";
-import { branchKind } from "./metrics.mjs";
+import { branchKind } from "./cost/metrics.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
 export const DEFAULTS = Object.freeze({

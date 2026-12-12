@@ -14,7 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { checkPlanFor } from "../check-plan.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { devBrought as brought } from "./dev-brought.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";

@@ -59,7 +59,7 @@ launch_errf=$(mktemp "${TMPDIR:-/tmp}/risa-launch.XXXXXX")
 launch_rc=0
 node "$root/loops/commands/launch.ts" "$@" >"$launch_outf" 2>"$launch_errf" || launch_rc=$?
 if ((launch_rc != 0 && launch_rc != 2)); then
-  launch_dir=$(node "$root/loops/host.mjs" node-dir 24 2>/dev/null || true)
+  launch_dir=$(node "$root/loops/config/host.mjs" node-dir 24 2>/dev/null || true)
   if [[ -n $launch_dir ]]; then
     export PATH=$launch_dir:$PATH
     launch_rc=0

@@ -52,7 +52,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { loadMachineConfig } from "../machine.mjs";
+import { loadMachineConfig } from "../config/machine.mjs";
 import { parseEtime, readRecords, recordLive } from "../sessions/sessions.mjs";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { isHeadless } from "../sessions/slice-session.ts";

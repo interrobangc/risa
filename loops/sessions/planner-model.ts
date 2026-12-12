@@ -5,7 +5,7 @@
 //
 // CLI: node planner-model.ts <topic> <main checkout>   prints the model
 import { isMain } from "../shared/is-main.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry, plannerModel } from "../../backlog/registry.mjs";
 

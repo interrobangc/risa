@@ -25,13 +25,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../asks.mjs";
-import { loadConfigOrExit, toolCmd } from "../config.mjs";
+import { loadConfigOrExit, toolCmd } from "../config/config.mjs";
 import { HubDown, HubOld, redact } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
-import { HUB_VAR } from "../machine.mjs";
-import { storeNameOf } from "../peers.mjs";
+import { HUB_VAR } from "../config/machine.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
 import { readRecords, recordLive } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
 

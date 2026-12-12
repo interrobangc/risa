@@ -28,7 +28,7 @@
 // A pattern's `*` matches anything, `/` and a newline too.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 import {
   DEFAULT_LIMITS,
   DEFAULT_LOCAL_MODES,

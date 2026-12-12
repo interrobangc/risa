@@ -1,5 +1,5 @@
 // The ship's changelog draft (RISA-1800): its pure parts (release/ship.ts draftPrompt,
-// placeDraft), the print run's model (loops/fleet-brief.mjs writerArgs), and ship and
+// placeDraft), the print run's model (loops/fleet/fleet-brief.mjs writerArgs), and ship and
 // check drafting an empty ## Unreleased on a throwaway repo with a bare origin (as
 // release/ship.test.mjs builds one), CI faked green. Fictional commits and changelog
 // text; the draft is always injected: no Claude run.
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { writerArgs } from "../loops/fleet-brief.mjs";
+import { writerArgs } from "../loops/fleet/fleet-brief.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ACT_ON, OTHER, Refusal, changelogChecks, draftPrompt, placeDraft, ship } from "./ship.ts";
 

@@ -18,7 +18,7 @@ import {
   kindOf,
 } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
-import { branchKinds, sharedNames, toolCmd } from "../loops/config.mjs";
+import { branchKinds, sharedNames, toolCmd } from "../loops/config/config.mjs";
 import { topicOfBranch } from "../loops/landing/run-log.mjs";
 
 /**

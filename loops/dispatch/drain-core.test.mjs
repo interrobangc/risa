@@ -41,7 +41,7 @@ import {
 } from "./drain-core.mjs";
 import { resumeDecision } from "./resume-decision.ts";
 import { resumePrep } from "./resume.ts";
-import { markStalled, mergeReadings, readReadings } from "../usage.mjs";
+import { markStalled, mergeReadings, readReadings } from "../cost/usage.mjs";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";

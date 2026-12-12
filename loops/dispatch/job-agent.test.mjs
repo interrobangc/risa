@@ -47,8 +47,8 @@ const SCRIPTS = {
     "loops/dispatch/job.mjs",
     "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
-    "loops/account.mjs",
-    "loops/machine.mjs",
+    "loops/config/account.mjs",
+    "loops/config/machine.mjs",
     "loops/message-pickup.mjs",
   ],
   extra: [
@@ -464,8 +464,8 @@ describe("risa job agent", () => {
     expect(arg("--settings")).toContain('job-agent.mjs\\" stop-hook');
     // And the usage readers (the status line, the StopFailure hook) and the context watch.
     const settings = JSON.parse(arg("--settings"));
-    expect(settings.statusLine.command).toContain("usage.mjs");
-    expect(JSON.stringify(settings.hooks.StopFailure)).toContain("usage.mjs");
+    expect(settings.statusLine.command).toContain("cost/usage.mjs");
+    expect(JSON.stringify(settings.hooks.StopFailure)).toContain("cost/usage.mjs");
     expect(JSON.stringify(settings.hooks.PostToolUse)).toContain("RISA_CONTEXT_HOOK");
 
     const hookEnv = {

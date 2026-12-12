@@ -58,7 +58,7 @@ import {
   stagedBase,
   stagedUrl,
 } from "./hub-rotate.mjs";
-import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../machine.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import { releaseOf } from "../fleet/state-tender.ts";
 import type { Run } from "./db-setup.ts";

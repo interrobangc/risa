@@ -213,10 +213,10 @@ import type { AskFacts, SessionFact } from "../asks.mjs";
 import type { MoveResult } from "./asks-import.ts";
 import { entries as queueEntries, hubOut } from "../asks-queue.mjs";
 import { prdRows, secondCard } from "../card-gate.mjs";
-import { loadConfig, toolCmd } from "../config.mjs";
+import { loadConfig, toolCmd } from "../config/config.mjs";
 import { waitAsk, watchAsks } from "./asks-listen.ts";
 import { COORDINATOR, coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
-import { notify, runBounded } from "../host.mjs";
+import { notify, runBounded } from "../config/host.mjs";
 import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import {
@@ -889,8 +889,8 @@ async function toCoordinator(dir: string, id: string) {
   const until = new Date(relayFrom(a, tenderMinutes(), coordinatorMinutes())).toISOString();
   // Loaded here alone: peers.mjs and home.mjs read the inbox store's module (backlog/), which
   // filing an ask never needs (a fixture copying loops/ alone, or a list of it, has none).
-  const { storeNameOf } = await import("../peers.mjs");
-  const { machineName } = await import("../home.mjs");
+  const { storeNameOf } = await import("../fleet/peers.mjs");
+  const { machineName } = await import("../fleet/home.mjs");
   const { MAX_TEXT, ownMailbox } = await import("../messages.mjs");
   const { deliverLocal } = await import("../message.mjs");
   const project = storeNameOf(loadConfig().config);

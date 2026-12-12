@@ -12,7 +12,7 @@ import { entries as queueEntries } from "../asks-queue.mjs";
 import { defaultHub, thisMachine } from "../store/live-backend.mjs";
 import { DISPATCH_SESSION, formatPick } from "./dispatch-pick.mjs";
 import { onHub as backlogOnHub } from "../../backlog/backlog-home.mjs";
-import { inboxStore, loadConfig, toolCmd } from "../config.mjs";
+import { inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
 import { HERE, HOME_SESSION, PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./base.ts";
 import { lockHolder, pause, readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -28,7 +28,7 @@ import type { FleetDigest, homeModule } from "./run.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims } from "../fleet-claims.mjs";
+import type { Claims } from "../fleet/fleet-claims.mjs";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 
 // ---- the move's notices and a down hub (fleet-state-3) ----------------------------

@@ -26,7 +26,7 @@
 //
 // releaseCarrying, newestRelease, safeReleases and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { compareVersions } from "./link-check.mjs";
 

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { KINDS, cutover, dispatchersHere, tooOld } from "./db-cutover.ts";
-import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet-claims.mjs";
+import { CLAIMS_FILE, parseClaims, renderClaims } from "../fleet/fleet-claims.mjs";
 import { connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { FIRST_MARKER_RELEASE, MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";

@@ -16,7 +16,7 @@
 //
 //      Free notes (any Markdown) until the next item.
 import { createHash } from "node:crypto";
-import { backlogIds, commandName, loadConfigOrExit, toolCmd } from "../loops/config.mjs";
+import { backlogIds, commandName, loadConfigOrExit, toolCmd } from "../loops/config/config.mjs";
 
 // A broken config is one line, named for the command that imported this (`backlog:` for the
 // CLI), and exit 2 (this loads first, before any command).
@@ -662,7 +662,7 @@ function likeness(/** @type {Set<string>} */ a, /** @type {Set<string>} */ b) {
 /**
  * A text's content words with each file path cut to its base name: the
  * folders and extensions most titles name (`loops/`, `.mjs`, `.json`) are
- * no sign two items are alike (RISA-1536). `loops/fleet-records.mjs` and
+ * no sign two items are alike (RISA-1536). `loops/fleet/fleet-records.mjs` and
  * `.loops/.notices` give `fleet-records` and `notices`.
  * @param {string} s
  */

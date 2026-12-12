@@ -79,7 +79,7 @@
 //   ci-args.mjs     the arguments of run, blame and file, and gate
 //   candidate.mjs, promote.mjs, release-gate.mjs   ci candidate, promote,
 //                   release, override and release-test
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 
 import { parseGateArgs, parseReadArgs, parseRunArgs, resolve } from "./ci-args.mjs";

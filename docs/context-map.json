@@ -56,22 +56,12 @@
     {
       "name": "config",
       "purpose": "What a project and a machine declare: the project config, the machine config and its accounts, setup, hooks, the host layer and services.",
-      "modules": [
-        "loops/account-links.mjs",
-        "loops/account.mjs",
-        "loops/backlog-config.sh",
-        "loops/config.mjs",
-        "loops/hooks.mjs",
-        "loops/host.mjs",
-        "loops/machine.mjs",
-        "loops/service-run.sh",
-        "loops/types-link.mjs"
-      ]
+      "modules": ["loops/backlog-config.sh", "loops/machine.mjs", "loops/service-run.sh"]
     },
     {
       "name": "cost",
       "purpose": "What runs cost and how they go: tokens and prices, usage limits and their notice, metrics and bug escapes.",
-      "modules": ["loops/escapes.mjs", "loops/metrics.mjs", "loops/skeptic-rates.mjs", "loops/usage.mjs"]
+      "modules": []
     },
     {
       "name": "dispatch",
@@ -88,20 +78,7 @@
     {
       "name": "fleet",
       "purpose": "Many machines and projects: the fleet's digests, claims, queue, budgets, ranks, homes and peers, and the state tender's machine facts.",
-      "modules": [
-        "loops/fleet-asks.mjs",
-        "loops/fleet-brief.mjs",
-        "loops/fleet-budget.mjs",
-        "loops/fleet-claims.mjs",
-        "loops/fleet-digest.mjs",
-        "loops/fleet-machine.mjs",
-        "loops/fleet-overlay.mjs",
-        "loops/fleet-queue.mjs",
-        "loops/fleet-records.mjs",
-        "loops/fleet.mjs",
-        "loops/home.mjs",
-        "loops/peers.mjs"
-      ]
+      "modules": []
     },
     {
       "name": "landing",
@@ -111,7 +88,7 @@
     {
       "name": "prompts",
       "purpose": "What a session reads first: the prompt scripts, their render, the role docs' reader, a slice's brief and fields, and the flavor packs.",
-      "modules": ["loops/doc.mjs", "loops/flavor.mjs", "loops/prompt.sh", "loops/slice-fields.mjs"]
+      "modules": ["loops/prompt.sh"]
     },
     {
       "name": "sessions",
@@ -126,7 +103,6 @@
         "loops/sessions/end-session.sh",
         "loops/sessions/headless.mjs",
         "loops/sessions/heartbeat.mjs",
-        "loops/kill-guard.ts",
         "loops/sessions/open-session.ts",
         "loops/sessions/open-session.sh",
         "loops/sessions/release-cycle.mjs",

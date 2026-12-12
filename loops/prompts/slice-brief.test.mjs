@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import {
   CARD_RULE,
   citations,

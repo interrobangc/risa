@@ -47,8 +47,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkoutRoot, loadConfig, toolCmd } from "../config.mjs";
-import { DocError, roleDoc } from "../doc.mjs";
+import { checkoutRoot, loadConfig, toolCmd } from "../config/config.mjs";
+import { DocError, roleDoc } from "../prompts/doc.mjs";
 import { runningTopics } from "../card-gate.mjs";
 import {
   DESIGN_RETIRED,

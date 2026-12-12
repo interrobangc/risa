@@ -24,7 +24,7 @@ import * as fmt from "./format.mjs";
 import * as edits from "./inbox-edit.mjs";
 import { pushBacklogAhead } from "./origin.mjs";
 import { storeFor } from "./inbox-store.mjs";
-import { gh } from "../loops/host.mjs";
+import { gh } from "../loops/config/host.mjs";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;

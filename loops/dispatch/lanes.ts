@@ -5,12 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { drainSettings, planOf } from "./drain-core.mjs";
-import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../machine.mjs";
-import { CONFIG_DIR_VAR, accountKey } from "../host.mjs";
+import { accountModeOf, accountsOf, laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.mjs";
+import { CONFIG_DIR_VAR, accountKey } from "../config/host.mjs";
 import { runningRelease } from "../landing/pin.mjs";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
-import { mergeReadings, readReadings, readUsage, staleMsOf } from "../usage.mjs";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.mjs";
+import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
 import { backlog, run } from "./run.ts";
@@ -20,9 +20,9 @@ import type { FleetDigest } from "./run.ts";
 import type { gather } from "./facts.ts";
 import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
-import type { Claims, Offer } from "../fleet-claims.mjs";
-import type { MachineAccount } from "../machine.mjs";
-import type * as AccountModule from "../account.mjs";
+import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
+import type { MachineAccount } from "../config/machine.mjs";
+import type * as AccountModule from "../config/account.mjs";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -210,7 +210,7 @@ function accountFactsOf(
   const m = loadMachineConfig({ env });
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
-  const mod: typeof AccountModule = requireHere("./account.mjs");
+  const mod: typeof AccountModule = requireHere("./config/account.mjs");
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
   const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
   const staleMs = staleMsOf(env);

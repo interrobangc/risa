@@ -26,7 +26,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { displayName } from "../sessions/session-names.mjs";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { MIN_CLAUDE } from "../asks/skeptic-agents.ts";

@@ -21,7 +21,7 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const NODE_STUBS = [
-  "loops/metrics.mjs",
+  "loops/cost/metrics.mjs",
   "loops/checks/anchors.ts",
   "loops/asks/ask.ts",
   "loops/asks/notice.ts",
@@ -78,9 +78,9 @@ function install(/** @type {string} */ top) {
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
       "loops/commands/route.ts",
-      "loops/host.mjs",
-      "loops/machine.mjs",
-      "loops/config.mjs",
+      "loops/config/host.mjs",
+      "loops/config/machine.mjs",
+      "loops/config/config.mjs",
     ],
     extra: ["shared/lib.sh"],
   });
@@ -367,7 +367,7 @@ const PROGRAM = {
   watch: "sessions/watch.ts",
   "status-trim": "store/status-trim.ts",
   anchors: "checks/anchors.ts",
-  metrics: "metrics.mjs",
+  metrics: "cost/metrics.mjs",
   wait: "lease.sh",
   queue: "dispatch/queue.ts",
   slice: "commands/new.sh",

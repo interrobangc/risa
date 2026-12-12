@@ -81,12 +81,12 @@ import {
 // needs them: job.mjs imports this module, and the tick (dispatch/job-tick.mjs) runs where only
 // the job modules are copied (dispatch-fixture.mjs).
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("../machine.mjs")} */
-const machineMod = () => require("../machine.mjs");
+/** @returns {typeof import("../config/machine.mjs")} */
+const machineMod = () => require("../config/machine.mjs");
 /** @returns {typeof import("../sessions/sessions.mjs")} */
 const sessionsMod = () => require("../sessions/sessions.mjs");
-/** @returns {typeof import("../host.mjs")} */
-const hostMod = () => require("../host.mjs");
+/** @returns {typeof import("../config/host.mjs")} */
+const hostMod = () => require("../config/host.mjs");
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
 // grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.

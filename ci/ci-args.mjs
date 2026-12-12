@@ -1,7 +1,7 @@
 // ci-args.mjs: part of `ci` (ci.mjs has the map). The commands'
 // arguments (run, blame and file, gate) and the branch and commit a request
 // means.
-import { backlogIds } from "../loops/config.mjs";
+import { backlogIds } from "../loops/config/config.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { ciTiers } from "./tier-data.mjs";
 

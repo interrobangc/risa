@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CI_LIST_KEYS } from "../config.mjs";
+import { CI_LIST_KEYS } from "../config/config.mjs";
 import { MAP_PATH } from "../context-map.mjs";
 import { codeGo } from "./land-skeptic.ts";
 import { recordVerdict } from "../skeptics.mjs";
@@ -918,7 +918,7 @@ describe("CI's lists", () => {
   it("takes its keys from config.mjs alone: dump hands them to lib.sh, and no other copy spells them", () => {
     const dump = execFileSync(
       process.execPath,
-      [new URL("../config.mjs", import.meta.url).pathname, "dump"],
+      [new URL("../config/config.mjs", import.meta.url).pathname, "dump"],
       {
         encoding: "utf8",
         env: {

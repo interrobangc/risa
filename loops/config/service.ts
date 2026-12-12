@@ -42,7 +42,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "../dispatch/autostart.ts";
-import { serviceHost } from "../host.mjs";
+import { serviceHost } from "./host.mjs";
 import { serviceEnv } from "./service-config.ts";
 import { stateFile } from "./service-state.ts";
 

@@ -15,7 +15,7 @@
 // failed test files that only timed out (comma-separated, RISA-3217).
 // Older lines have nine to eighteen, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
-import { branchKinds } from "./config.mjs";
+import { branchKinds } from "./config/config.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
 /** @typedef {{ start: string, worktree: string, branch: string, mode: string, reason: string, seconds: number,

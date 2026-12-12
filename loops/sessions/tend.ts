@@ -82,7 +82,7 @@ import { awaitsAnswer, factsPaths, fromHere, listAsks, tenderLive } from "../ask
 import { asksWaiter } from "../asks/asks-listen.ts";
 import { asksProjectOf, storeFor } from "../asks-store.mjs";
 import { otherRelease, otherReleaseLine } from "../dispatch/autostart.ts";
-import { loadConfig, toolCmd } from "../config.mjs";
+import { loadConfig, toolCmd } from "../config/config.mjs";
 import { coordinatorLive } from "./coordinator-live.mjs";
 import { STUCK_IDLE_OPTIONS, STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import {
@@ -108,7 +108,7 @@ import {
 } from "../messages.mjs";
 import { liveState, readRecords } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
-import { storeNameOf } from "../peers.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
 import { inboxPending } from "./tend-inbox.ts";
 import { type LiveRecord, WAIT_MIN, waitingItems, waitingSessions } from "./tend-waiting.ts";

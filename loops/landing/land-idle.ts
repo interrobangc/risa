@@ -45,7 +45,7 @@
 // Env: RISA_LAND_IDLE_MIN (10): the window.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { rotationGate } from "../dispatch/dispatch-context.ts";
 import type { RotationGates } from "../dispatch/dispatch-context.ts";
 import { openQuestions } from "../dispatch/dispatch-pick.mjs";
@@ -53,7 +53,7 @@ import type { PickFacts } from "../dispatch/dispatch-pick.mjs";
 import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { parseRunLog } from "../metrics.mjs";
+import { parseRunLog } from "../cost/metrics.mjs";
 import { noRotation } from "./run-log.mjs";
 import type { SessionRecord } from "../sessions/sessions.mjs";
 import { claimedItems, standingClose } from "../sessions/rotate.ts";

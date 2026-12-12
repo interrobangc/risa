@@ -7,8 +7,8 @@ import { join } from "node:path";
 import type { Start } from "./commands.ts";
 import { LOOPS_DIR, hereName, nodeDir, topicOf } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { getValue } from "../config.mjs";
-import { onPath } from "../host.mjs";
+import { getValue } from "../config/config.mjs";
+import { onPath } from "../config/host.mjs";
 
 /** Writes TEXT whole to descriptor FD; false when the reader has gone (a closed pipe). */
 export function put(fd: number, text: string): boolean {

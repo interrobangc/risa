@@ -59,7 +59,7 @@
 // RISA_SESSIONS_DIR, RISA_USAGE_DIR, RISA_ASKS_DIR, RISA_ASK_REPORT_DAYS,
 // RISA_ASK_ARCHIVE_DAYS (the tidy's), RISA_STATE_TENDER (off: no state tender),
 // RISA_DISPATCH_STALE and RISA_DISPATCH_STOP_SECS (dispatch/dispatch-tick.ts).
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -327,7 +327,7 @@ export async function retireReports(
   { config, now }: { config?: any; now?: number } = {},
 ) {
   const { ARCHIVE_DAYS, REPORT_DAYS, tidyAsks, tidyFacts } = await import("../asks.mjs");
-  const { configPath, loadConfig } = await import("../config.mjs");
+  const { configPath, loadConfig } = await import("../config/config.mjs");
   const facts = await tidyFacts(main, {
     config: config ?? loadConfig({ path: configPath(env, main), env }).config,
   });
@@ -360,15 +360,15 @@ export async function tellUsageNotices(
     now?: number;
   } = {},
 ) {
-  const { loadMachineConfig, noticeLinesOf } = await import("../machine.mjs");
+  const { loadMachineConfig, noticeLinesOf } = await import("../config/machine.mjs");
   const machine = opts.machine !== undefined ? opts.machine : loadMachineConfig({ env });
   const notice = noticeLinesOf(machine);
   if (!notice) return null;
   const { NOTICE_KIND, NOTICE_TOPIC, accountReadings, noticeDue, noticeKey, noticeText, tellUsage } =
     await import("../cost/usage-notice.ts");
   const { listHubRecords, putHubRecord } = await import("../store/hub-kinds.ts");
-  const { readReadings, staleMsOf, clock } = await import("../usage.mjs");
-  const { accountKey } = await import("../host.mjs");
+  const { readReadings, staleMsOf, clock } = await import("../cost/usage.mjs");
+  const { accountKey } = await import("../config/host.mjs");
   const now = opts.now ?? nowOf(env);
   const p = pathsOf(main, env);
   const hubOpts = {
@@ -415,7 +415,7 @@ export async function tellUsageNotices(
  * last resume there (coordinator.mjs lastResume). Returns the lines to print.
  */
 export async function syncHubPause(main: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const { configPath, loadConfig, storeNameOf } = await import("../config.mjs");
+  const { configPath, loadConfig, storeNameOf } = await import("../config/config.mjs");
   const { syncPause } = await import("./dispatch-pause.ts");
   const { thisMachine } = await import("../store/live-backend.mjs");
   const p = pathsOf(main, env);

@@ -31,15 +31,15 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL("..", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
-    "loops/config.mjs",
+    "loops/config/config.mjs",
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
-    "loops/host.mjs",
+    "loops/config/host.mjs",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
-    "loops/flavor.mjs",
+    "loops/prompts/flavor.mjs",
     "loops/sessions/session-names.mjs",
-    "loops/machine.mjs",
+    "loops/config/machine.mjs",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

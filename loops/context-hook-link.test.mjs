@@ -19,8 +19,9 @@ function release(/** @type {string} */ root, /** @type {string} */ tag, /** @typ
   mkdirSync(join(dir, "loops"), { recursive: true });
   writeFileSync(join(dir, "bin", "risa"), "#!/bin/sh\n", { mode: 0o755 });
   mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
+  mkdirSync(join(dir, "loops", "cost"), { recursive: true });
   copyFileSync(join(HERE, "sessions", "context-link.sh"), join(dir, "loops", "sessions", "context-link.sh"));
-  for (const f of ["sessions/context.mjs", "sessions/slice-context.ts", "usage.mjs"])
+  for (const f of ["sessions/context.mjs", "sessions/slice-context.ts", "cost/usage.mjs"])
     writeFileSync(
       join(dir, "loops", f),
       `import { appendFileSync, readFileSync } from "node:fs";\n` +
@@ -80,7 +81,7 @@ describe("the context hook follows the risa link (RISA-1315)", () => {
     expect(logOf(log)).toEqual([
       'v0.5.4 sessions/context.mjs hook {"n":1}',
       'v0.5.6 sessions/context.mjs hook {"n":2}',
-      "v0.5.6 usage.mjs statusline {}",
+      "v0.5.6 cost/usage.mjs statusline {}",
       'v0.5.6 sessions/slice-context.ts hook {"n":3}',
     ]);
   });
@@ -170,7 +171,7 @@ describe("a hook under loops/sessions/ (RISA-2084)", () => {
     expect(logOf(join(root, "log"))).toEqual(["v0.5.4 sessions/x.ts hook {}"]);
   });
 
-  it("the settings commands reach context-link.sh and usage.mjs in the hook's loops/ folder", () => {
+  it("the settings commands reach context-link.sh and cost/usage.mjs in the hook's loops/ folder", () => {
     const root = testTempDir("hook-link-");
     const a = withHook(root, "v0.5.4");
     // Stand-ins that print what they were called with.
@@ -181,9 +182,9 @@ describe("a hook under loops/sessions/ (RISA-2084)", () => {
       const hook = run(s.hooks.PreToolUse[0].hooks[0].command, env);
       expect(hook.stdout).toBe(`link ${join(a, "loops", "sessions", "x.ts")} hook\n`);
       const status = run(s.statusLine.command, env);
-      expect(status.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} statusline\n`);
+      expect(status.stdout).toBe(`link ${join(a, "loops", "cost", "usage.mjs")} statusline\n`);
       const stop = run(s.hooks.StopFailure[0].hooks[0].command, env);
-      expect(stop.stdout).toBe(`link ${join(a, "loops", "usage.mjs")} stop-failure\n`);
+      expect(stop.stdout).toBe(`link ${join(a, "loops", "cost", "usage.mjs")} stop-failure\n`);
     }
   });
 });
@@ -194,7 +195,7 @@ describe("the kill guard's failure reaches the session", () => {
   /** A copy of the context hook and its kill guard in REPO/loops; returns the hook. */
   const hookIn = (/** @type {string} */ repo) => {
     copyLoops(repo, {
-      roots: ["loops/sessions/context.mjs", "loops/kill-guard.ts"],
+      roots: ["loops/sessions/context.mjs", "loops/sessions/kill-guard.ts"],
       extra: ["sessions/context-link.sh"],
     });
     return join(repo, "loops", "sessions", "context.mjs");

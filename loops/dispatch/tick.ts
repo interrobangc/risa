@@ -28,7 +28,7 @@ import {
   standingRun,
 } from "./dispatch-pick.mjs";
 import { drainSettings, stalledSessions } from "./drain-core.mjs";
-import { headlessKinds, laneCapOf, loadMachineConfig } from "../machine.mjs";
+import { headlessKinds, laneCapOf, loadMachineConfig } from "../config/machine.mjs";
 import { belowWave } from "../sessions/rotate.ts";
 import { URGENT_TOPIC, loneUrgent } from "./urgent-hotfix.mjs";
 import { goText, spendGo, writeGo } from "./wave-min.mjs";
@@ -44,7 +44,7 @@ import {
 import { listReleases } from "../landing/releases.ts";
 import { answerStep, tagHere, tagStep } from "../landing/tag-proposal.ts";
 import { moveStep } from "../landing/machine-move.ts";
-import { claudeName } from "../host.mjs";
+import { claudeName } from "../config/host.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
 import { topicFolder } from "../commands/topic-folder.mjs";
 import { inboxDirOf, inboxUntrusted } from "../sessions/open-session.ts";
@@ -54,8 +54,8 @@ import { heldText } from "../../backlog/registry.mjs";
 import { readRecord, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
 import { releaseAsk, releaseCommand, releaseScript } from "../sessions/release-script.ts";
-import { readReadings } from "../usage.mjs";
-import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
+import { readReadings } from "../cost/usage.mjs";
+import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import {
   HELPER_SESSION,
@@ -127,7 +127,7 @@ import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
 import type { PinMark } from "../landing/pin-bump.ts";
-import type { Ranks } from "../fleet-records.mjs";
+import type { Ranks } from "../fleet/fleet-records.mjs";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 

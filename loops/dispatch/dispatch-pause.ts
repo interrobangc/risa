@@ -16,7 +16,7 @@
 //
 // The hub calls are store/hub-kinds.ts's: a down hub throws HubDown, with no fallback. OPTS inject
 // the hub call, the logger, the cache folder, the clock and the env.
-import { loadConfig, storeNameOf } from "../config.mjs";
+import { loadConfig, storeNameOf } from "../config/config.mjs";
 import { deleteHubRecord, listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { HUB_RESUMED } from "../sessions/coordinator.mjs";

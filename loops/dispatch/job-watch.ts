@@ -44,8 +44,8 @@ import { createRequire } from "node:module";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { branchKinds, loadConfig, storeNameOf } from "../config.mjs";
-import { machineName } from "../home.mjs";
+import { branchKinds, loadConfig, storeNameOf } from "../config/config.mjs";
+import { machineName } from "../fleet/home.mjs";
 import { JobRefusal, jobsDir, logPath, readRecord, readRecords, writeRecord } from "./job.mjs";
 import {
   RESULT_PREFIX,

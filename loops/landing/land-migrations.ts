@@ -15,7 +15,7 @@
 //   there (never a subfolder's: drizzle's meta/), prints one line per clash and `next
 //   free number: <n>`, exits 1 on a clash, else 0 (the folder on neither side too).
 import { spawnSync } from "node:child_process";
-import { configIn, loadConfigOrExit } from "../config.mjs";
+import { configIn, loadConfigOrExit } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** The folder a project's migrations live in when its config names none. */

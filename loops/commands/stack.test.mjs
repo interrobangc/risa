@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import {
   FIXTURE_CONFIG,
   fixtureTierData,
@@ -140,12 +140,12 @@ echo "$?" > "$STUB_STATE/code"
   copyLoops(main, {
     roots: [
       "commands/cli.ts",
-      "slice-fields.mjs",
-      "config.mjs",
+      "prompts/slice-fields.mjs",
+      "config/config.mjs",
       "landing/run-log.mjs",
       "shared/is-main.mjs",
       "sessions/sessions.mjs",
-      "host.mjs",
+      "config/host.mjs",
       "cost/cost.ts",
     ]
       .map((f) => `loops/${f}`)

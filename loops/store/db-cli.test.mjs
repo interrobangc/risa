@@ -1,5 +1,5 @@
 // `risa db migrate` and `risa db status` (loops/store/db-cli.ts) as child processes on a
-// PGlite hub, and the machine config's `hub` key (loops/machine.mjs).
+// PGlite hub, and the machine config's `hub` key (loops/config/machine.mjs).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PGLITE_MISSING, dbMain, maskUrl, pinsOf, storePins } from "./db-cli.ts";
 import { URL_FILE } from "./db-setup.ts";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "./hub-db.mjs";
-import { hubUrlOf, loadMachineConfig, machineProblems } from "../machine.mjs";
+import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.mjs";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

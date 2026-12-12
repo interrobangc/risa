@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { configProblems } from "../config.mjs";
+import { configProblems } from "../config/config.mjs";
 import { projectChecks } from "./rule-checks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 

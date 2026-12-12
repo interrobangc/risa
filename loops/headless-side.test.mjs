@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { HEADLESS_KINDS, settingsFor } from "./sessions/headless.mjs";
-import { headlessKinds, loadMachineConfig } from "./machine.mjs";
+import { headlessKinds, loadMachineConfig } from "./config/machine.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
@@ -28,16 +28,16 @@ vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWai
 const HERE = new URL(".", import.meta.url).pathname;
 const LOOPS_COPY = {
   roots: [
-    "loops/config.mjs",
+    "loops/config/config.mjs",
     "loops/sessions/sessions.mjs",
     "loops/sessions/headless.mjs",
-    "loops/host.mjs",
+    "loops/config/host.mjs",
     "loops/shared/is-main.mjs",
     "loops/sessions/captain.mjs",
-    "loops/flavor.mjs",
+    "loops/prompts/flavor.mjs",
     "loops/sessions/session-names.mjs",
-    "loops/machine.mjs",
-    "loops/account.mjs",
+    "loops/config/machine.mjs",
+    "loops/config/account.mjs",
   ],
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };

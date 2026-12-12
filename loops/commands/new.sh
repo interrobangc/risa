@@ -319,10 +319,10 @@ case $kind in
         fi
         exit 1
       fi
-      planned=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
+      planned=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
       # The Model field: the model its agent is spawned on; an unknown one refuses.
-      if ! model=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
-        node "$(dirname "$0")/../slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
+      if ! model=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
+        node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
         exit 1
       fi
       # The Repo field, read as Stack and Model are: a slice in another project (a
@@ -330,7 +330,7 @@ case $kind in
       # (landing/cross.ts finds and names it), and this run ends with its status. In the
       # side, a Repo naming the side itself is its own. No Repo: nothing here runs,
       # so a slice without one needs neither landing/cross.ts nor a machine config.
-      repo=$(node "$(dirname "$0")/../slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
+      repo=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
       if [[ -n $repo && $repo != "$project_name" ]]; then
         if [[ $(config_get tool.self 2>/dev/null || true) != true ]]; then
           echo "refused: slice $topic-$n: Repo: $repo is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first" >&2
@@ -486,7 +486,7 @@ if [[ $kind == plan && $(config_get inbox.planning 2>/dev/null || true) == true 
         const { loadConfig } = await import(configMod);
         const { planHome } = await import(homeMod);
         console.log(planHome(loadConfig().config, topic));
-      ' "$topic" "$loops_lib_dir/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
+      ' "$topic" "$loops_lib_dir/config/config.mjs" "$loops_lib_dir/../backlog/plan-home.mjs" 2>/dev/null
     ) || home=""
     [[ $home != store ]] || plan_detached=1
   fi

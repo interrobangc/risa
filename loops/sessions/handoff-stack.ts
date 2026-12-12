@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 
 const STACK_SH = fileURLToPath(new URL("../commands/stack.sh", import.meta.url));
 

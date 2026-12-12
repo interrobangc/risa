@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { HOMES_FILE } from "./home.mjs";
+import { HOMES_FILE } from "./fleet/home.mjs";
 import { runHook } from "./sessions/context.mjs";
 import { readerOf, readerTest, waitForMessages } from "./message.mjs";
 import {

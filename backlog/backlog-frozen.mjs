@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { onHub, switchPath } from "./backlog-home.mjs";
 import { TRACKING, storeFor } from "./inbox-store.mjs";
 

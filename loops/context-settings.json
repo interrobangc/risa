@@ -91,7 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && sh \"${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh\" \"${RISA_CONTEXT_HOOK%/loops/*}/loops/usage.mjs\" stop-failure 2>/dev/null || true",
+            "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && sh \"${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh\" \"${RISA_CONTEXT_HOOK%/loops/*}/loops/cost/usage.mjs\" stop-failure 2>/dev/null || true",
             "timeout": 10
           }
         ]
@@ -100,7 +100,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && sh \"${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh\" \"${RISA_CONTEXT_HOOK%/loops/*}/loops/usage.mjs\" statusline 2>/dev/null || true",
+    "command": "[ -n \"$RISA_CONTEXT_HOOK\" ] && sh \"${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh\" \"${RISA_CONTEXT_HOOK%/loops/*}/loops/cost/usage.mjs\" statusline 2>/dev/null || true",
     "refreshInterval": 60
   }
 }

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { publicKeyOf, signEnvelope } from "../envelope.mjs";
-import { HOMES_FILE } from "../home.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
 import {
   ASK_AGAIN_MS,
   NOTE_STALE_MS,

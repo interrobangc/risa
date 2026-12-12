@@ -7,7 +7,7 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sessionLine } from "../dispatch.mjs";
-import { headlessKinds, loadMachineConfig, machineProblems } from "../machine.mjs";
+import { headlessKinds, loadMachineConfig, machineProblems } from "../config/machine.mjs";
 import {
   HERE,
   T0,

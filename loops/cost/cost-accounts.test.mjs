@@ -8,8 +8,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claudeProjectDirs, collect, writeLedger } from "./cost.ts";
-import { projectFolder } from "../host.mjs";
-import { MachineConfigError } from "../machine.mjs";
+import { projectFolder } from "../config/host.mjs";
+import { MachineConfigError } from "../config/machine.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;

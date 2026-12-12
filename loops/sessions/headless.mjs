@@ -91,7 +91,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import {
   claudeBin,
   claudeEnv,
@@ -100,7 +100,7 @@ import {
   roleOfKind,
   settingsFor as hostSettingsFor,
   withSettings,
-} from "../host.mjs";
+} from "../config/host.mjs";
 import {
   choiceOf,
   daemonPid,

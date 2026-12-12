@@ -57,9 +57,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
-import { configIn, inboxStore, loadConfig } from "../config.mjs";
+import { configIn, inboxStore, loadConfig } from "../config/config.mjs";
 import { dump, dumpsDir, isHubHost, statusLines } from "./db-dump.ts";
-import { digestsNow } from "../fleet-budget.mjs";
+import { digestsNow } from "../fleet/fleet-budget.mjs";
 import {
   HubDown,
   HubOld,
@@ -73,7 +73,13 @@ import {
 import { hubCall } from "./hub.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.mjs";
-import { HUB_VAR, MachineConfigError, hubUrlOf, loadMachineConfig, machineConfigPath } from "../machine.mjs";
+import {
+  HUB_VAR,
+  MachineConfigError,
+  hubUrlOf,
+  loadMachineConfig,
+  machineConfigPath,
+} from "../config/machine.mjs";
 import { renderState, stateView } from "../fleet/state-view.ts";
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";

@@ -10,7 +10,7 @@ import { selfEndMemory, standingMemory, waitedItems } from "./dispatch-pick.mjs"
 import { jobState, jobsDir, readRecords as readJobRecords, runnerAlive } from "./job.mjs";
 import { live as liveWait } from "./job-watch-rules.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { workSwitch } from "../machine.mjs";
+import { workSwitch } from "../config/machine.mjs";
 import { idleOf } from "../landing/finish.ts";
 import {
   blockedOf,
@@ -23,7 +23,7 @@ import {
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { readGoes, waveMinOf } from "./wave-min.mjs";
 import { readLoadGate } from "./load-gate.mjs";
-import { claudeName } from "../host.mjs";
+import { claudeName } from "../config/host.mjs";
 import { isHeadless } from "../sessions/headless.mjs";
 import { archivedRowsOf } from "../../backlog/registry.mjs";
 import { archiveText } from "../../backlog/backlog-home.mjs";
@@ -40,7 +40,7 @@ import {
   wrappedAs,
   writeRecord,
 } from "../sessions/sessions.mjs";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
