@@ -358,12 +358,7 @@ export function stopSide(record, env, endWait = STOP_END_WAIT) {
     }
   };
   const end = () => stopSession(record, { ...env, RISA_END_WAIT: endWait }) || `ended ${name}`;
-  /** @type {any} */ let written = null;
-  try {
-    written = S.readRecord(dir, name);
-  } catch {
-    // unreadable: as none
-  }
+  const written = /** @type {any} */ (S.readRecord(dir, name));
   if (written && S.recordLive(written)) return [end()];
   // A record written but no longer live: its claude has exited and its wrapper is recording
   // the end (session.sh); a stop of that wrapper would cut the write, and the record would
