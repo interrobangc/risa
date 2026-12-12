@@ -290,24 +290,40 @@ export const NOTE = ".waiting.json";
 /** How old a note may be and still be believed: past it, no pickup runs. */
 export const NOTE_STALE_MS = 90_000;
 
+/** The notes readNote has said it can't use, each until it reads well again. @type {Set<string>} */
+const badNotes = new Set();
+
 /**
  * The note of the moved checkout whose mailbox folder DIR is, or null: not moved, none
- * written yet, or not a note. `at` is its time (ISO); per box, the open messages' count, the
- * last number given and the numbers never shown (mailbox.summary).
+ * written yet, or not a note, which is said on stderr once (RISA-3516). `at` is its time
+ * (ISO); per box, the open messages' count, the last number given and the numbers never shown
+ * (mailbox.summary).
  * @param {string} dir
  * @returns {{ v: 1, at: string, boxes: Record<string, { open: number, last: number, unshown: number[] }> } | null}
  */
 export function readNote(dir) {
   const at = movedBox(dir);
   if (!at) return null;
+  const file = join(at.root, NOTE);
+  let why = "it is not a v1 note";
   try {
-    const note = JSON.parse(readFileSync(join(at.root, NOTE), "utf8"));
-    return note?.v === 1 && note.boxes && typeof note.boxes === "object" ? note : null;
+    const note = JSON.parse(readFileSync(file, "utf8"));
+    if (note?.v === 1 && note.boxes && typeof note.boxes === "object") {
+      badNotes.delete(file);
+      return note;
+    }
   } catch (e) {
     // fallback: no note is no hint, and its reader asks the hub
-    if (e.code === "ENOENT" || e instanceof SyntaxError) return null;
-    throw e;
+    if (e.code === "ENOENT") return null;
+    if (!(e instanceof SyntaxError)) throw e;
+    why = e.message;
   }
+  if (!badNotes.has(file))
+    process.stderr.write(
+      `messages: ${file} can't be used (${why}): no hint of new mail until a pickup rewrites it\n`,
+    );
+  badNotes.add(file);
+  return null;
 }
 
 /**
