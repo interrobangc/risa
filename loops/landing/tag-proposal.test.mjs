@@ -73,7 +73,7 @@ describe("proposalDue", () => {
   });
 });
 
-/** A throwaway repo on `main` tagged v0.1.0, its commits dated at will. */
+/** A throwaway repo on `main` tagged v0.1.0, pushed to a bare origin, its commits dated at will. */
 function repo() {
   const dir = testTempDir("tag-proposal-");
   const main = join(dir, "repo");
@@ -96,6 +96,10 @@ function repo() {
     git(at, ["commit", "-q", "--allow-empty", "--no-verify", "-m", msg]);
   commit(T0 - 10 * 24 * HOUR, "chore: start");
   git(T0, ["tag", "v0.1.0"]);
+  const origin = join(dir, "origin.git");
+  gitInit(["-q", "--bare", origin]);
+  git(T0, ["remote", "add", "origin", origin]);
+  git(T0, ["push", "-q", "--no-verify", "origin", "main", "v0.1.0"]);
   const p = {
     main,
     asks: join(dir, "asks"),
@@ -111,7 +115,7 @@ function repo() {
     }
     return { state, records: [], facts: { now } };
   };
-  return { p, g, git, commit };
+  return { p, g, git, commit, origin };
 }
 
 const items = () => [
@@ -282,10 +286,68 @@ describe("answerStep", () => {
     expect(filed).toEqual([]);
     expect(existsSync(shipBriefFile(r.p.state, "0.1.1"))).toBe(true);
     r.git(T0, ["tag", "v0.1.1"]);
+    r.git(T0, ["push", "-q", "--no-verify", "origin", "v0.1.1"]);
     tick(r, T0 + 2 * HOUR);
     expect(r.g().state.tagProposal).toBeUndefined();
     expect(readRequests(r.p.requests)).toHaveLength(1);
     expect(existsSync(shipBriefFile(r.p.state, "0.1.1"))).toBe(false);
+  });
+
+  /** A yes whose routes are spent: the next tick past the hour signals. Returns that tick's time. */
+  const spent = (/** @type {ReturnType<typeof proposed>} */ r) => {
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const live = { coordinatorLive: () => true, message: () => {} };
+    for (let n = 0; n < 3; n++) tick(r, T0 + n * HOUR, live);
+    return T0 + 3 * HOUR;
+  };
+
+  // RISA-1878: a lost report must not clear the ship.
+  it("a report that errs keeps the ship and says so; a later sent report clears it", () => {
+    const r = proposed();
+    const at = spent(r);
+    const ship = r.g().state.tagProposal.ship;
+    r.lines.length = 0;
+    tick(r, at, { signal: () => ({ outcome: "error", lines: [] }) });
+    expect(r.g().state.tagProposal.ship).toEqual(ship);
+    expect(r.lines).toEqual(["tag v0.1.1: the report didn't go (error); trying again next tick"]);
+    tick(r, at + 60_000, { signal: () => ({ outcome: "sent", lines: [] }) });
+    expect(r.g().state.tagProposal).toBeUndefined();
+  });
+
+  it("an off or duplicate report clears the ship as a sent one does", () => {
+    for (const outcome of ["off", "duplicate"]) {
+      const r = proposed();
+      const at = spent(r);
+      tick(r, at, { signal: () => ({ outcome, lines: [] }) });
+      expect(r.g().state.tagProposal).toBeUndefined();
+    }
+  });
+
+  // RISA-1879: ship tags before it pushes, so a failed push leaves a local tag only.
+  it("a local tag not on origin keeps the ship; once pushed it clears", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    r.git(T0, ["tag", "v0.1.1"]);
+    tick(r, T0 + HOUR / 2);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1" });
+    r.git(T0, ["push", "-q", "--no-verify", "origin", "v0.1.1"]);
+    r.lines.length = 0;
+    tick(r, T0 + HOUR / 2);
+    expect(r.g().state.tagProposal).toBeUndefined();
+    expect(r.lines).toEqual(["tag v0.1.1: tagged; the ship is done"]);
+  });
+
+  it("an origin that can't be read keeps the ship and says so", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    tick(r, T0);
+    const ship = r.g().state.tagProposal.ship;
+    r.git(T0, ["remote", "set-url", "origin", join(r.origin, "..", "missing.git")]);
+    r.lines.length = 0;
+    tick(r, T0 + 2 * HOUR);
+    expect(r.g().state.tagProposal.ship).toEqual(ship);
+    expect(r.lines).toHaveLength(1);
   });
 
   /** A mailbox seam over a real mailbox folder in R's temp dir; the posts it saw. */
@@ -399,6 +461,7 @@ describe("answerStep", () => {
   it("an open proposal a hand-cut tag passed is dismissed and cleared", () => {
     const r = proposed();
     r.git(T0, ["tag", "v0.1.1"]);
+    r.git(T0, ["push", "-q", "--no-verify", "origin", "v0.1.1"]);
     tick(r, T0);
     expect(getAsk(r.p.asks, r.id).doneAt).toBeTruthy();
     expect(r.g().state.tagProposal).toBeUndefined();
