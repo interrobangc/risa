@@ -332,8 +332,9 @@ function newestRanPid(dir, name) {
 /**
  * Stops a side session whatever its stage (RISA-2178); returns a line per thing stopped
  * or left. A live record: `stopSession` (end-session.sh, RISA_END_WAIT the given endWait: STOP_END_WAIT,
- * or CLEAN_END_WAIT for a session whose result is in). A
- * start claim held by a live wrapper with no live record: the wrapper, only when its pid
+ * or CLEAN_END_WAIT for a session whose result is in). A record no longer live: nothing,
+ * its wrapper records the end (RISA-2256). No record, a
+ * start claim held by a live wrapper: the wrapper, only when its pid
  * runs `session.sh <name>`, else it is left alone; neither: the newest launcher stamp's pid
  * (`.ran`), only while it runs the launcher or `session.sh <name>`. A wrapper or launcher
  * so found gets TERM with every process under it, KILL after TERM_TO_KILL_MS, and then a
@@ -357,7 +358,17 @@ export function stopSide(record, env, endWait = STOP_END_WAIT) {
     }
   };
   const end = () => stopSession(record, { ...env, RISA_END_WAIT: endWait }) || `ended ${name}`;
-  if (liveRecord()) return [end()];
+  /** @type {any} */ let written = null;
+  try {
+    written = S.readRecord(dir, name);
+  } catch {
+    // unreadable: as none
+  }
+  if (written && S.recordLive(written)) return [end()];
+  // A record written but no longer live: its claude has exited and its wrapper is recording
+  // the end (session.sh); a stop of that wrapper would cut the write, and the record would
+  // never read ended (RISA-2256: `risa job stop`'s second stopSide, after the runner's).
+  if (written) return [];
   /** TERM PID and all under it, KILL what is left, then end a record that showed. @param {number} pid @param {string} what */
   const stopTree = (pid, what) => {
     const table = S.processTable();
