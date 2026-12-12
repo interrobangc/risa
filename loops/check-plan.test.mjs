@@ -45,14 +45,15 @@ const withLists = checkPlanFor({
   },
 });
 
-/** The fixture project's plan, its tier data with `extra` merged in, in a temp root. */
-const fixtureWith = (/** @type {object} */ extra) => {
+/** The fixture project's plan, its tier data with `extra` and its rules with `rules` merged in, in a temp root. */
+const fixtureWith = (/** @type {object} */ extra, /** @type {object} */ rules = {}) => {
   const from = join(HERE, "fixture-project");
   const project = loadConfig({ path: join(from, CONFIG_NAME) });
   const dir = tempDir("check-plan-tooling-");
   try {
     const { tierData, checkPlanRules } = project.config.paths;
-    copyFileSync(join(from, checkPlanRules), join(dir, checkPlanRules));
+    const own = JSON.parse(readFileSync(join(from, checkPlanRules), "utf8"));
+    writeFileSync(join(dir, checkPlanRules), JSON.stringify({ ...own, ...rules }));
     const tiers = JSON.parse(readFileSync(join(from, tierData), "utf8"));
     writeFileSync(join(dir, tierData), JSON.stringify({ ...tiers, ...extra }));
     return checkPlanFor({ ...project, root: dir });
@@ -488,6 +489,20 @@ describe("proposeTier on a package.json's contents", () => {
       it("a config change that leaves risaVersion stays project config only", () => {
         const other = [[CONFIG_NAME, { base: cfg("0.7.0"), head: cfg("0.7.0", "renamed") }]];
         expect(propose(withPin, other)).toEqual({ tier: "none", reason: "project config only" });
+      });
+
+      it("is a floor: a byPath rule above it still wins", () => {
+        const rules = JSON.parse(
+          readFileSync(join(HERE, "fixture-project", "check-plan-rules.json"), "utf8"),
+        );
+        const ruled = fixtureWith(
+          { pinTier: "unit" },
+          { byPath: [{ match: "^risa\\.json$", tier: "integration", why: "the config" }, ...rules.byPath] },
+        );
+        expect(propose(ruled, configMove)).toEqual({
+          tier: "integration",
+          reason: `the config (${CONFIG_NAME})`,
+        });
       });
 
       it("absent, both pin moves propose none as before", () => {
