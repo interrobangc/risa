@@ -1,12 +1,17 @@
 // `dispatch --pause` and `--resume` (loops/dispatch/pause-command.ts) over temp checkouts and an
 // in-memory hub call, and the lift of a pause that waits for an item (drain.ts holdStep) on the
-// same. Projects, machines and items are fictional.
+// same; and the command as a child process against a hub of the file's own. Projects, machines and
+// items are fictional.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { lastResume } from "../sessions/coordinator.mjs";
 import { HubDown } from "../store/hub-db.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { holdStep } from "./drain.ts";
 import { parse } from "./main.ts";
 import { pauseCommand } from "./pause-command.ts";
@@ -244,6 +249,54 @@ it("with no hub configured, pauses this project as before and refuses another", 
   expect(run({ hub: undefined, resume: true }).code).toBe(0);
   expect(copy()).toBeNull();
 });
+
+it("with no hub configured, never lifts a pause that came from the hub", () => {
+  const hubs = { at: AT, why: "release freeze", by: "bo", machine: "pantry", hub: true };
+  setCopy(hubs);
+  // A pause given over it is dropped by the first resume, the hub's kept by both.
+  expect(run({ hub: undefined, pause: "oven" }).code).toBe(0);
+  for (let i = 0; i < 2; i++) {
+    expect(run({ hub: undefined, resume: true })).toMatchObject({
+      code: 1,
+      text: expect.stringContaining("no hub configured"),
+    });
+    expect(copy()).toEqual(hubs);
+  }
+});
+
+it(
+  "as a child process, pauses and resumes another project on a real hub",
+  async () => {
+    const { url, drop } = await freshHub(join(root, "hub"));
+    onTestFinished(drop);
+    const child = { ...env, RISA_HUB_URL: url };
+    runGroup("git", ["init", "-q", join(root, "bakery")]);
+    const call = (/** @type {string} */ op, /** @type {any} */ a) =>
+      hubCall(op, a, { env: { ...process.env, RISA_HUB_URL: url } });
+    const digest = rows.get("digest orchard").record;
+    call("records.put", { kind: "digest", key: "orchard", record: digest, at: AT });
+    const mark = { project: "orchard", machine: "pantry", at: AT };
+    call("records.put", { kind: "dispatch-pause", key: "orchard/pantry", record: mark, at: AT });
+    const onRealHub = () =>
+      call("records.list", { kind: "dispatch-pause" }).find((/** @type {any} */ r) => r.key === "orchard")
+        ?.record;
+    const dispatch = (/** @type {string[]} */ ...args) => {
+      const r = runGroup("node", [fileURLToPath(new URL("../dispatch.mjs", import.meta.url)), ...args], {
+        cwd: join(root, "bakery"),
+        env: child,
+        encoding: "utf8",
+      });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+    const paused = dispatch("--pause", "frost", "--project", "orchard");
+    expect(paused.status, paused.out).toBe(0);
+    expect(onRealHub()).toMatchObject({ why: "frost", by: "coordinator", machine: "galley" });
+    const resumed = dispatch("--resume", "--project", "orchard");
+    expect(resumed.status, resumed.out).toBe(0);
+    expect(onRealHub()).toBeUndefined();
+  },
+  scaledWait(BASE.hookTimeout),
+);
 
 it("parses --project with --pause or --resume only, another project's --until left as typed", () => {
   expect(() => parse(["--project", "cellar"])).toThrow("--project goes with");
