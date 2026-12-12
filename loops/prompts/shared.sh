@@ -114,10 +114,14 @@ role_file() {
 # doc.mjs reads them) has its own, which replace the generic list, so the line points
 # there instead of naming the generic ones (RISA-1324).
 fix_topics_rule() {
+  fix_topics_section
+  fragment fix-topics
+}
+# fix_topics_section → the section alone, for a prompt whose markdown prints the rule.
+fix_topics_section() {
   if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
   fi
-  fragment fix-topics
 }
 # in_main NAME → the tool's command NAME, run on the main checkout from anywhere
 # (the inbox agent works outside the repository): a pnpm script through -C, any
