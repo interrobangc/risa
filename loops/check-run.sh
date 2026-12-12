@@ -60,9 +60,12 @@
 # limit), the failed test files and the flaky ones (comma-separated), and the
 # limit that stopped it (budget or silence; none for a check that ended), the
 # time gate's verdict and the step times (`<step>:<seconds>`, comma-separated,
-# in the order they ran; a step run twice is summed). The command reports the
-# step, the failed and flaky files and the step times in the directory named by
-# RISA_CHECK_STATE: `step`, `failed`, `flaky`, `times` (`<seconds> <step>`
+# in the order they ran; a step run twice is summed), and the failed test files
+# that only timed out (comma-separated; RISA-3217): the command's own list (the
+# tooling step's), else read from the Vitest output of the step that failed
+# (checks/timed-out.ts), which then names the failed files too. The command reports
+# the step, the failed and flaky files and the step times in the directory named by
+# RISA_CHECK_STATE: `step`, `failed`, `flaky`, `timed-out`, `times` (`<seconds> <step>`
 # lines), and `slowest` (`<seconds> <file>` lines, its test steps' slowest files).
 #
 # The time gate (time-gate.mjs, the gates' data in the tier data): a quick or
@@ -84,7 +87,8 @@
 # themselves (signal.mjs), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
 # A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
-# Sonnet slice's second real failure its last line says to hand off with `rerun on opus`.
+# Sonnet slice's second real failure its last line says to hand off with `rerun on opus`,
+# or, when a failure that only timed out passes alone, to hand off as usual (RISA-3217).
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -269,7 +273,11 @@ steps_file=$state/steps; : > "$steps_file"
   END { for (i = 0; i < n; i++) print s[o[i]], o[i] }' "$state/times" > "$steps_file"
 step_times=$(awk '{ printf "%s%s:%s", (NR > 1 ? "," : ""), $2, $1 }' "$steps_file")
 list() { [[ -f $1 ]] && sort -u "$1" | paste -sd, - ; }
-failed="" flaky=""
+failed="" flaky="" timed_out=""
+if [[ -z $breach ]] && ((code)); then
+  node "$here/checks/timed-out.ts" --out "$out" --state "$state" || echo "The check couldn't tell which failed test files only timed out." >&2
+  timed_out=$(list "$state/timed-out")
+fi
 if [[ -n $breach ]]; then failed=""; elif ((code)); then failed=$(list "$state/failed"); else step=""; fi
 flaky=$(list "$state/flaky")
 read -r crun call < "$counts" 2>/dev/null || true; rm -f "$counts"
@@ -300,16 +308,17 @@ if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
 fi
 rm -rf "$state"
 clean() { printf '%s' "$1" | tr '\t\n' '  '; }
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \
-  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" >> "$log"
+  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
 node "$here/check-times.mjs" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \
   > /dev/null 2>&1 || true
 # A failed hand-off check of a Sonnet slice: at its second real failure, the last line
-# tells the slice to hand off for its Opus rerun (sessions/slice-failures.ts; RISA-2117).
+# tells the slice to hand off for its Opus rerun, or as usual when a failure only timed
+# out and passes alone, at most 8 minutes more (sessions/slice-failures.ts; RISA-2117, RISA-3217).
 if [[ $why == "slice hand-off" ]] && ((code != 0)); then
   node "$here/sessions/slice-failures.ts" after-check "$top" --log "$log" || true
 fi

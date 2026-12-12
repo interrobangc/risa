@@ -170,6 +170,21 @@ describe("check-run.sh failure fields", () => {
     });
   });
 
+  it("logs the files Vitest names and those that only timed out, for the affected-tests command's text (RISA-3217)", () => {
+    const printed = join(root, "vitest-out");
+    writeFileSync(
+      printed,
+      " FAIL  |unit| a.test.ts > waits\nError: Test timed out in 20000ms.\n\n" +
+        " FAIL  |unit| b.test.ts > adds\nAssertionError: expected 1 to be 2\n\n Test Files  2 failed | 3 passed (5)\n",
+    );
+    const failing = `echo unit > ${inState("step")}; echo "vitest related --run" > ${inState("failed")}; cat "${printed}"; exit 1`;
+    expect(run("slice", "timed out", failing).status).toBe(1);
+    expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
+      failedFiles: ["a.test.ts", "b.test.ts"],
+      timedOutFiles: ["a.test.ts"],
+    });
+  });
+
   it("still parses a line from before the fields", () => {
     const old = ["2026-11-21T12:00:00Z", "wt", "prd/x", "full", "why", "60", "1", "1", "1", "", "", "0"];
     const { runs, skipped } = parseLog(old.join("\t"));
@@ -594,7 +609,7 @@ describe("check-run.sh load reading", () => {
     const added = readFileSync(logFile, "utf8").split("\n").slice(before, -1);
     expect(added).toHaveLength(1);
     const fields = added[0].split("\t");
-    expect(fields).toHaveLength(18);
+    expect(fields).toHaveLength(19);
     expect(fields[11]).toBe("0");
     expect(fields[6]).toBe("0.58");
     expect(fields[7]).toBe("0.58");
