@@ -41,6 +41,7 @@
     "dispatch -> cost": 10,
     "dispatch -> fleet": 19,
     "dispatch -> landing": 24,
+    "dispatch -> prompts": 2,
     "dispatch -> sessions": 43,
     "dispatch -> store": 27,
     "fleet -> asks": 5,
