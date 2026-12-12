@@ -171,7 +171,7 @@ else {
 
 describe("the orchestrator's rerun rule", () => {
   it("runs --redo check-failed-twice for a `rerun on opus` hand-off", () => {
-    const text = readFileSync(new URL("../prompts/orchestrator.sh", import.meta.url), "utf8");
-    expect(text).toMatch(/rerun on opus[^\n]*slice \$topic <n> --redo check-failed-twice/);
+    const text = readFileSync(new URL("../prompts/orchestrator.md", import.meta.url), "utf8");
+    expect(text).toMatch(/rerun on opus[^\n]*slice \{\{topic\}\} <n> --redo check-failed-twice/);
   });
 });
