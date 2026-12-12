@@ -1,6 +1,6 @@
 # The skeptics' briefs
 
-What a fresh skeptic is told: each part of a brief that the skeptics module (`loops/asks/skeptics.mjs`)
+What a fresh skeptic is told: each part of a brief that the skeptics' briefs module (`loops/asks/skeptic-briefs.ts`)
 builds is a fragment here (prompt-text.ts documents the marks). Code fills in what it works out
 (the rules read from docs, the evidence, the card, the hints) and joins the parts in order with
 the blank lines between them. What stands between two parts is never printed. Every part may use

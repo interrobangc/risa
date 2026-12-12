@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // skeptic | prompt skeptic: the skeptic's command line (the store, the
-// checker and the brief are skeptics.mjs).
+// checker are skeptics.mjs, the brief skeptic-briefs.ts).
 //
 //   record --kind ask|land|plan|stall|hard|code --verdict <v> --why "<one line>"
 //          [--option <the decided option>]                  decide
@@ -56,17 +56,14 @@ import {
   codeBriefBase,
   codeBriefRefusal,
   codeRoundRefusal,
-  codeSlices,
   blockerLines,
-  briefParts,
   formatRecords,
-  joinParts,
   listRecords,
   parseFindings,
-  planChecklist,
   readRules,
   recordVerdict,
 } from "./skeptics.mjs";
+import { briefParts, codeSlices, joinParts, planChecklist } from "./skeptic-briefs.ts";
 import type { Finding } from "./skeptics.mjs";
 
 const fail: (msg: string) => never = ((msg: string) => {
