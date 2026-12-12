@@ -79,7 +79,7 @@ describe("the stuck decision", () => {
         200,
         {
           ppid: 100,
-          args: `/bin/zsh -c source /s/snap.sh && eval 'for n in 1 2 3; do risa slice x \"$n\"; done' < /dev/null`,
+          args: `/bin/zsh -c source /s/snap.sh && eval 'for n in 1 2 3; do risa slice x \\"$n\\"; done' < /dev/null`,
         },
       ],
       [201, { ppid: 200, args: "node /r/bin/risa slice x 2" }],
