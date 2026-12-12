@@ -94,10 +94,10 @@ export function usage(n: Names): string {
                               on the main checkout re-execs it between ticks. Every exit logs why and marks
                               .dispatch.json stopped; status reads a gone pid with no mark as dead (a crash)
     dispatch --once|--dry-run one tick; --dry-run only shows the next action and every reason
-    dispatch --pause [<why>]|--resume [--project <name>]   the brakes, from any shell; a pause holds on every
-                              machine that runs the project, this one or <name> (the hold flag is the row's:
+    dispatch --pause [<why>]|--resume|--stop   the brakes, from any shell; a pause holds on every machine that runs
+                              the project; --pause and --resume take --project <name> for another project
+                              (the hold flag is the row's:
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
-    dispatch --stop           stop the dispatcher here
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
                               in a background tab, keeping its --every and keep-alive state; none running: starts one
     lander state <topic> [--json]   a lander wave (code steps a fix topic's wave): its state, each slice, each open
