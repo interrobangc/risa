@@ -79,7 +79,8 @@ const bases = new Map<string, Base>();
 /** The trunk of REPO's project (branches.trunk), "main" when no config loads. */
 const trunkOf = (repo: string): string => {
   try {
-    return loadConfig({ path: configIn(repo) ?? undefined }).config.branches.trunk;
+    const path = configIn(repo); // the repo's own, never the environment's
+    return path ? loadConfig({ path }).config.branches.trunk : "main";
   } catch (e) {
     console.error(`silent-catch: no config for ${repo}, trunk taken as main: ${(e as Error).message}`);
     return "main";
