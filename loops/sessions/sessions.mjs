@@ -636,21 +636,21 @@ export function processesOf(pids, now = Date.now(), ps = runPs, maxPid = platfor
 }
 
 /**
- * A lookup of PIDS's processes: processesOf's one ps call, else, when it fails, processOf on
- * each pid asked, WARN told once (a fallback leaves a trace).
+ * A lookup of PIDS's processes: processesOf's one ps call, else, when it fails, PROBE
+ * (processOf) on each pid asked, WARN told once (a fallback leaves a trace).
  * @param {number[]} pids @param {number} [now]
- * @param {{ batch?: typeof processesOf, warn?: (line: string) => void }} [deps]
+ * @param {{ batch?: typeof processesOf, probe?: typeof processOf, warn?: (line: string) => void }} [deps]
  * @returns {(pid: number) => { startedMs: number } | null}
  */
 export function processLookup(
   pids,
   now = Date.now(),
-  { batch = processesOf, warn = (l) => console.error(l) } = {},
+  { batch = processesOf, probe = processOf, warn = (l) => console.error(l) } = {},
 ) {
   const procs = batch(pids, now);
   if (procs) return (pid) => procs.get(Number(pid)) ?? null;
   warn(`sessions: one ps for ${pids.length} pids failed: each probed alone`);
-  return (pid) => processOf(pid, now);
+  return (pid) => probe(pid, now);
 }
 
 /** The name claude's processes show (the host layer's). */

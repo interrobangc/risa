@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup } from "../loops/test-support/test-temp.mjs";
-import { put, refused } from "./backlog-queue.mjs";
+import { markRefused, put, putResult, refused } from "./backlog-queue.mjs";
 import {
   DAY,
   QUEUE_MODULE,
@@ -272,10 +272,11 @@ describe("draining", () => {
       writeFileSync(lock, `${holder.pid}\n`);
       const old = new Date(Date.now() - 120_000);
       utimesSync(lock, old, old);
-      // One command waits its full lock wait: the order of filing is the hub-down case's.
-      expect((await backlog(["note", "B-1", "first"])).out).toBe(
-        "queued f1: note B-1 first (another filing is running; filed with the next)",
-      );
+      // One command waits its full lock wait (a short one here): the order of filing is the
+      // hub-down case's.
+      expect(
+        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "2000" } })).out,
+      ).toBe("queued f1: note B-1 first (another filing is running; filed with the next)");
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
       holder.stopGroup();
@@ -372,6 +373,35 @@ describe("a refused entry whose command ran it elsewhere", () => {
         expect({ status: r.status, out: r.out }).toEqual({ status: 0, out: "noted B-1" });
       expect(entryFiles()).toEqual([]);
       expect(toldOnHub()).toEqual([]);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "a command whose entry another drain refused tells nobody from its own drain, before it takes the outcome",
+    async () => {
+      mkdirSync(side.queue, { recursive: true });
+      const holder = spawnGroup("sleep", ["300"]);
+      writeFileSync(join(side.queue, ".draining"), `${holder.pid}\n`);
+      // An entry already waits: the command loads its sender, as one started second does.
+      put(side.queue, entry(["note", "B-1", "queued before"]));
+      const run = backlog(["set", "B-2", "prd=gone"]);
+      for (let i = 0; i < 600 && entryFiles().length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+      expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
+      // Another command's drain ran it while this one waited: refused, the outcome left for it.
+      markRefused(side.queue, 2, "no PRD gone", T0 * 1000);
+      putResult(side.queue, 2, { error: "no PRD gone" });
+      const ended = new Promise((done) => holder.on("exit", done));
+      holder.stopGroup();
+      await ended;
+      const r = await run;
+      expect({ status: r.status, err: r.err }).toMatchObject({
+        status: 1,
+        err: expect.stringMatching(/gone/),
+      });
+      expect(toldOnHub()).toEqual([]);
+      expect(entryFiles()).toEqual([]);
+      expect(notesOf("B-1")).toContain("queued before");
     },
     scaledWait(120_000),
   );

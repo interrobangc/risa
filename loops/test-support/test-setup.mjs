@@ -8,11 +8,14 @@
 // machine's own ~/.claude.json, so no test reads the developer's plan or trusted folders
 // (RISA_CLAUDE_CONFIG: a path that never exists); the inbox store (RISA_INBOX_STORE) is a
 // temp folder of this process's own (test-temp.mjs tempDir, swept once the process is
-// gone), never the machine's ~/.risa/inbox-store (RISA-2184); and a session's variables
-// are gone. A test that wants another config, a machine config or its own store sets its own.
+// gone), never the machine's ~/.risa/inbox-store (RISA-2184); the test home (RISA_TEST_HOME)
+// is another such folder, so a send's outbox and the hub outage files land there while HOME
+// is still the account's (RISA-1863, RISA-2220); and a session's, a job's and git's
+// repository variables are gone (RISA-3564, RISA-3572). A test that wants another config, a
+// machine config or its own store sets its own.
 import { hermeticEnv } from "./test-env.mjs";
 import { tempDir } from "./test-temp.mjs";
 
-const env = hermeticEnv(process.env, { inboxStore: tempDir("inbox-store-") });
+const env = hermeticEnv(process.env, { inboxStore: tempDir("inbox-store-"), home: tempDir("test-home-") });
 for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
 Object.assign(process.env, env);
