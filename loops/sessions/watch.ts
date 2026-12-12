@@ -135,6 +135,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, write
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
+import { passProbe } from "./live-pass.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
 import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
@@ -963,7 +964,8 @@ export function checkedHeadOf(dir: string) {
  * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
  * too, is not live, its pid running or not: a session the daemon dropped can leave its
  * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * DAEMON and LIVE stand in for daemonPid and recordLive (tests).
+ * PROBE is the pass's process probe (live-pass.ts); DAEMON and LIVE stand in for daemonPid and
+ * recordLive (tests).
  */
 export function sessionLive(
   record: Record<string, any> | null | undefined,
@@ -971,10 +973,12 @@ export function sessionLive(
     now = Date.now(),
     daemon = daemonPid,
     live = recordLive,
+    probe,
   }: {
     now?: number;
+    probe?: ReturnType<typeof passProbe>;
     daemon?: (record: any, opts?: { since?: number }) => { state: string };
-    live?: (record: any, opts?: { now?: number }) => boolean;
+    live?: (record: any, opts?: { now?: number; probe?: ReturnType<typeof passProbe> }) => boolean;
   } = {},
 ) {
   if (!record?.pid) return false;
@@ -982,7 +986,7 @@ export function sessionLive(
     const since = freshSince(record);
     if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
   }
-  return live(record, { now });
+  return live(record, { now, probe });
 }
 
 /**
@@ -1006,10 +1010,12 @@ export function reading({
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
   const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
-  const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
+  const read = readRecords(sessionsDir);
+  const probe = passProbe(read, now);
+  const records = read.map(({ name, record }: any) => ({
     name,
     record,
-    live: sessionLive(record, { now }),
+    live: sessionLive(record, { now, probe }),
     rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
