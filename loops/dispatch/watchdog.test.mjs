@@ -16,6 +16,11 @@ import {
   pathsOf,
   signalIntent,
 } from "./watchdog.ts";
+import { followers, projectOf, readPause, setPause } from "./dispatch-pause.ts";
+import { lastResume } from "../sessions/coordinator.mjs";
+import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -503,6 +508,68 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(recovers()).toEqual([]);
     rmSync(join(loops, ".stay-down.json"));
     rmSync(join(loops, ".dispatch.lock"));
+  });
+
+  describe("the project's pause on the hub (RISA-3491)", () => {
+    const AT = iso(NOW - 60 * MIN);
+    const PAUSE = { at: AT, why: "release freeze", by: "bo", machine: "pantry" };
+    const project = projectOf() ?? "";
+    let hubEnv, opts;
+    let dropHub = async () => {};
+    const setCopy = (paused) => writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    const copy = () => JSON.parse(readFileSync(join(loops, ".dispatch.json"), "utf8")).paused;
+    beforeAll(async () => {
+      const hub = await freshHub(join(root, "hub"));
+      dropHub = hub.drop;
+      // A home of its own: the hub's down state is kept there, and no tender is started.
+      hubEnv = { HOME: join(root, "home"), RISA_HUB_URL: hub.url, RISA_STATE_TENDER: "off" };
+      opts = {
+        hub: (op, args) => hubCall(op, args, { env: { ...process.env, ...hubEnv } }),
+        log: () => {},
+        dir: join(root, "cache"),
+      };
+    }, scaledWait(BASE.hookTimeout));
+    afterAll(() => dropHub());
+    beforeEach(() => {
+      clock(0);
+      rmSync(join(loops, ".watchdog.json"), { force: true });
+      writeFileSync(join(loops, ".dispatch.lock"), `${DEAD_PID}\n`);
+      return () => {
+        for (const f of [".dispatch.lock", ".dispatch.json", ".dispatch.log"])
+          rmSync(join(loops, f), { force: true });
+      };
+    });
+
+    it("recovers a dead dispatcher whose pause was lifted on another machine, the resume in its log", () => {
+      setCopy({ ...PAUSE, hub: true });
+      expect(JSON.parse(run(["--dry-run", "--json"], hubEnv).stdout).action).toBe("nothing");
+      expect(copy()).toMatchObject(PAUSE); // a dry run follows nothing
+      run([], hubEnv);
+      expect(recovers()).toEqual(["--unattended report=on"]);
+      expect(copy()).toBeNull();
+      expect(lastResume(join(loops, ".dispatch.log"))).toBe(NOW);
+    });
+
+    it("with the hub down, leaves a paused one alone", () => {
+      setCopy({ ...PAUSE, hub: true });
+      const r = run([], {
+        ...hubEnv,
+        HOME: join(root, "home-down"),
+        RISA_HUB_URL: "postgres://nobody@127.0.0.1:1/none",
+      });
+      expect(r.stdout).toContain("nothing: the dispatcher is paused (release freeze)");
+      expect(recovers()).toEqual([]);
+      expect(copy()).toMatchObject(PAUSE);
+    });
+
+    it("leaves one paused on the hub alone down, and marks no follower", () => {
+      setPause(project, PAUSE, opts);
+      const r = run([], hubEnv);
+      expect(r.stdout).toContain("nothing: the dispatcher is paused (release freeze)");
+      expect(recovers()).toEqual([]);
+      expect(readPause(project, opts)).toMatchObject(PAUSE);
+      expect(followers(project, opts)).toEqual([]);
+    });
   });
 
   it("a state file it can't parse leaves a line saying so (RISA-2817)", () => {
