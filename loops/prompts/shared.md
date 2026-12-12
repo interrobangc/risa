@@ -214,3 +214,9 @@ Start by reconciling _Status_ with git (above), then summarise it and the backlo
 {{fragment peer-fall}}
 for {{peer_name}}, `{{peer_backlog}} inbox add <type> <text>` in `{{peer_main}}`
 {{/fragment}}
+
+## Are you free
+
+{{fragment free-ask}}
+whether the user is free to answer them now: on yes, relay them at once; on no, at the next pause (_The go-between_, below)
+{{/fragment}}
