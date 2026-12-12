@@ -484,7 +484,11 @@ async function ask(argv: string[]) {
   // A live tender takes the dispatcher's stall questions first (asks.mjs heldForTender),
   // filed for the go-between, live or not, for when it hands one over or its window ends.
   const open = kind === "question" && !opts.decided;
-  const sessions = open ? gatherSessions(dir) : [];
+  // Only the go-between's and the tender's records decide the push: a pass over every record
+  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422).
+  const sessions = open
+    ? gatherSessions(dir, ["backlog", ...(session === TENDER_ASKER ? ["tender"] : [])])
+    : [];
   const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
   const relayed = open && (tender || goBetweenLive({ sessions }));
   const record = createAsk(dir, {
@@ -585,13 +589,15 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
 }
 
 /**
- * The session records of DIR's sessions folder (factsPaths), each with its liveness; none
- * when the folder can't be read.
+ * The session records of DIR's sessions folder (factsPaths), each with its liveness, only
+ * those named in NAMES when given; none when the folder can't be read.
  */
-function gatherSessions(dir: string): SessionFact[] {
+function gatherSessions(dir: string, names?: string[]): SessionFact[] {
   const now = Date.now();
   try {
-    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir);
+    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir).filter(
+      ({ name }: { name: string }) => !names || names.includes(name),
+    );
     // One ps for every record's pid (RISA-2985).
     const probe = passProbe(records, now);
     return records.map(({ name, record }) => ({
@@ -736,7 +742,7 @@ async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenLive({ sessions: gatherSessions(dir) }) ? "live" : "none");
+    console.log(goBetweenLive({ sessions: gatherSessions(dir, ["backlog"]) }) ? "live" : "none");
     return;
   }
   if (opts.watch) return watch(dir);
