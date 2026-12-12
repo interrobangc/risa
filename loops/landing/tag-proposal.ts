@@ -407,6 +407,7 @@ function tagged(git: Git, version: string): boolean | "unknown" {
   try {
     git(["remote", "get-url", "origin"]);
   } catch {
+    // fallback: no origin remote, so the local tags are the record
     hasOrigin = false;
   }
   if (hasOrigin) {
@@ -415,6 +416,7 @@ function tagged(git: Git, version: string): boolean | "unknown" {
         .split("\n")
         .map((l) => (l.split("\t")[1] ?? "").replace(/^refs\/tags\//, "").replace(/\^\{\}$/, ""));
     } catch {
+      // fallback: unread origin; the caller says so in one line and keeps the ship
       return "unknown";
     }
   } else refs = git(["tag", "--list", "v*"]).split("\n");
