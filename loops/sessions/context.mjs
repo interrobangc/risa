@@ -108,6 +108,8 @@ import { defaultDir, processTable, readRecord, readRecords, recordLive } from ".
 import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
 import { age, tenderLive } from "../asks.mjs";
 import {
+  ASK_AGAIN_MS,
+  MessageError,
   REPORT_MIN,
   backlogMailbox,
   dealtWith,
@@ -115,6 +117,7 @@ import {
   isShownTo,
   leftToTender,
   listMessages,
+  lookLater,
   mailDue,
   mailboxDir,
   markShown,
@@ -762,7 +765,9 @@ export function sizeNote(
 // list costs a hub call: it is made only with mail due (mailDue: the pickup's note against this
 // session's cursor), after the checks that need no mail (is this session its reader now), each
 // call within hubLimit's time. The cursor moves (dealtWith) only once nothing listed waits for
-// this session any more; a hub that can't serve gives no mail and moves nothing. A missing or
+// this session any more; a hub that can't serve gives no mail and moves nothing. A done mark that
+// didn't reach the hub is tried again ASK_AGAIN_MS later, whatever the note says by then (a shown
+// message is no longer in it). A failure here is one stderr line (say), never the call's. A missing or
 // stale note starts one pickup in the background (startPass); its mail shows at a later call.
 
 /** How many waiting messages one call adds. */
@@ -1034,7 +1039,13 @@ function startPass(
   child.unref();
 }
 
-/** Mark M of DIR done; false: the hub can't serve, so it isn't yet. */
+/** Say on stderr, in one line (context-link.sh shows it), that WHAT failed with E. */
+const say = (/** @type {string} */ what, /** @type {unknown} */ e) =>
+  void process.stderr.write(
+    `context: ${what}: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}\n`,
+  );
+
+/** Mark M of DIR done; false: the mark failed, which is said, so it isn't yet. */
 function finish(
   /** @type {string} */ dir,
   /** @type {any} */ m,
@@ -1044,41 +1055,67 @@ function finish(
   try {
     markDone(dir, m.id, now, limit());
   } catch (e) {
-    if (e?.name === "HubDown") return false;
-    /* another reader finished it */
+    // A MessageError: another reader finished it.
+    if (e instanceof MessageError) return true;
+    say(`${m.id} of ${dir} wasn't marked done`, e);
+    return false;
   }
   return true;
+}
+
+/** Run WRITE, which records what this session has dealt with in DIR: failed, it is said, and the mail is still shown. */
+function recording(/** @type {string} */ dir, /** @type {() => void} */ write) {
+  try {
+    write();
+  } catch (e) {
+    // fallback: with nothing recorded the next call asks the hub again
+    say(`what this session has dealt with in ${dir} wasn't recorded, so each call asks the hub`, e);
+  }
 }
 
 /**
  * DIR's messages waiting for this session (those UNSEEN holds for), or null: none, or READS says
  * another reader takes them. `settle` records them dealt with, to call once all are, with the time
- * (ms) to look again for any left to another; a folder of files records nothing. In a moved
+ * (ms) to look again for any left to another; `retry` records instead that a done mark failed, to
+ * look again in ASK_AGAIN_MS (or at once, with MORE waiting). A folder of files records nothing. In a moved
  * checkout the hub is asked only with mail due, and only when READS holds. With DONE (the
  * backlog's folder) one shown to WHO whose done mark didn't reach the hub is marked again.
  * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} now @param {HubLimit} limit
  * @param {{ unseen: (m: any) => boolean, reads?: () => boolean, done?: boolean }} rule
- * @returns {{ waiting: any[], settle: (again?: number | null) => void } | null}
+ * @returns {{ waiting: any[], settle: (again?: number | null) => void, retry: (more: boolean) => void } | null}
  */
 function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = false }) {
   const moved = movedBox(dir) !== null;
   if (moved && !(mailDue(dir, who, now) && reads())) return null;
   // Read before the list: a later note may name mail the list doesn't hold.
   const noted = moved ? notedLast(dir) : 0;
-  const listed = listMessages(dir, { now }, limit());
+  /** @type {any[]} */
+  let listed;
+  try {
+    listed = listMessages(dir, { now }, limit());
+  } catch (e) {
+    recording(dir, () => lookLater(dir, who, now));
+    throw e;
+  }
   const last = Math.max(noted, ...listed.map((m) => Number(String(m.id).slice(1))));
-  const settle = (/** @type {number | null} */ again = null) => {
-    if (moved) dealtWith(dir, who, { last, again }, now);
-  };
   const waiting = listed.filter((m) => isMail(m) && unseen(m));
   const left = moved && done && who ? listed.filter((m) => isShownTo(m, who)) : [];
   const finished = left.every((m) => finish(dir, m, now, limit));
+  const record = (/** @type {{ last: number, again: number | null }} */ upTo) => {
+    if (moved) recording(dir, () => dealtWith(dir, who, upTo, now));
+  };
+  // From 0 with more waiting: any number the note still names is due at the next call.
+  const retry = (/** @type {boolean} */ more) => record({ last: more ? 0 : last, again: now + ASK_AGAIN_MS });
+  const settle = (/** @type {number | null} */ again = null) =>
+    finished ? record({ last, again }) : retry(false);
+  // At once: another reader may take all that waits, and then nothing more is recorded.
+  if (!finished) retry(waiting.length > 0);
   if (!waiting.length) {
     if (finished) settle();
     return null;
   }
   if (!moved && !reads()) return null;
-  return { waiting, settle };
+  return { waiting, settle, retry };
 }
 
 /** The mailbox reader's messages not yet shown to WHO (isShownTo, as `messages --wait` reads: a project message shown to one session still reaches the other, RISA-1670; WHO null: the undelivered), its first few and how many more, or null. */
@@ -1138,7 +1175,9 @@ function waitingMessages(
       isWait: localWaitOf(main, env),
       settle: () => mail.settle(again),
     };
-  } catch {
+  } catch (e) {
+    // fallback: no mail at this call; what can't be read stays for a later one
+    say("the project's mail wasn't read", e);
     return null;
   }
 }
@@ -1157,7 +1196,7 @@ function backlogFolderMessages(
     const dir = backlogMailbox(main);
     const mail = mailFor(dir, who, now, limit, { unseen: (m) => !m.deliveredAt, done: true });
     if (!mail) return null;
-    const { waiting, settle } = mail;
+    const { waiting, settle, retry } = mail;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
@@ -1165,9 +1204,12 @@ function backlogFolderMessages(
       key: readConsoleKey(env),
       isWait: localWaitOf(main, env),
       settle,
+      retry,
       done: true,
     };
-  } catch {
+  } catch (e) {
+    // fallback: no mail at this call; what can't be read stays for a later one
+    say("the backlog's own mail wasn't read", e);
     return null;
   }
 }
@@ -1203,7 +1245,9 @@ function ownSessionMessages(
       settle,
       session: true,
     };
-  } catch {
+  } catch (e) {
+    // fallback: no mail at this call; what can't be read stays for a later one
+    say(`${name}'s own mail wasn't read`, e);
     return null;
   }
 }
@@ -1253,9 +1297,9 @@ export function messagesWaitUnder(pid, table = processTable) {
 
 /**
  * The records of MAIL this call is to show, and whether each was stamped shown to WHO: those the
- * stamp took (another reader may have the rest). A hub that stops serving between the list and
- * the stamp's answer may have made the stamp, and a stamped message is never listed as waiting
- * again: all are shown now, perhaps once more at a later call, rather than never.
+ * stamp took (another reader may have the rest). A hub call that fails, however, may have made the
+ * stamp, and a stamped message is never listed as waiting again: it is said, and all are shown now,
+ * perhaps once more at a later call, rather than never.
  */
 function stampMail(
   /** @type {{ dir: string, list: any[] }} */ mail,
@@ -1268,14 +1312,15 @@ function stampMail(
     const stamped = new Set(markShown(mail.dir, mail.list, who, now, limit()).map((m) => m.id));
     return { list: mail.list.filter((m) => stamped.has(m.id)), sure: true };
   } catch (e) {
-    if (e?.name !== "HubDown") throw e;
+    if (!movedBox(mail.dir)) throw e;
+    say(`whether the mail shown from ${mail.dir} was stamped shown isn't known`, e);
     return { list: mail.list, sure: false };
   }
 }
 
-/** Stamp the messages delivered and shown to WHO (stampMail; and done, for the backlog's folder), and settle the mailbox when none is left waiting; the note for those this call shows and what it tells (noteGroups), or null. */
+/** Stamp the messages delivered and shown to WHO (stampMail; and done, for the backlog's folder), and settle the mailbox when none is left waiting, or record the retry of a done mark that failed; the note for those this call shows and what it tells (noteGroups), or null. */
 function deliverMessages(
-  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, settle: () => void, session?: boolean, done?: boolean } | null} */ mail,
+  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, settle: () => void, retry?: (more: boolean) => void, session?: boolean, done?: boolean } | null} */ mail,
   /** @type {number} */ now,
   /** @type {{ session: string, started: string } | null} */ who,
   /** @type {HubLimit} */ limit,
@@ -1289,14 +1334,11 @@ function deliverMessages(
       ? sessionNote(list, mail.more, now, mail.key, mail.isWait)
       : messagesNote(list, mail.more, now, mail.key, mail.isWait, Boolean(mail.done));
     const finished = !mail.done || list.map((m) => finish(mail.dir, m, now, limit)).every(Boolean);
-    if (sure && finished && mail.more <= 0 && list.length === mail.list.length)
-      try {
-        mail.settle();
-      } catch {
-        // fallback: stamped mail is always shown; with nothing recorded the next call looks again
-      }
+    if (!finished) mail.retry?.(mail.more > 0);
+    else if (sure && mail.more <= 0 && list.length === mail.list.length) mail.settle();
     return { note, groups };
-  } catch {
+  } catch (e) {
+    say(`the mail waiting in ${mail.dir} wasn't shown`, e);
     return null;
   }
 }

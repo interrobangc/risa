@@ -5,13 +5,14 @@
 // connection. Each test has a project, checkout and hub state folder (HOME) of its own.
 // Projects, machines and sessions are fictional.
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { publicKeyOf, signEnvelope } from "../envelope.mjs";
 import { HOMES_FILE } from "../home.mjs";
 import {
+  ASK_AGAIN_MS,
   NOTE_STALE_MS,
   ON_HUB,
   REPORT_MIN,
@@ -89,6 +90,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.mocked(process.stderr.write).mockRestore?.();
   vi.mocked(hubCall).mockReset().mockImplementation(realCall);
 });
 
@@ -122,6 +124,21 @@ function calls() {
   const ops = vi.mocked(hubCall).mock.calls.map(([op]) => op);
   vi.mocked(hubCall).mockClear();
   return ops;
+}
+/** Have the hook's hub calls OP throw E, the first TIMES of them; its others reach the hub. */
+function failing(/** @type {string} */ op, /** @type {Error} */ e, times = Infinity) {
+  let left = times;
+  vi.mocked(hubCall).mockImplementation((called, ...rest) => {
+    if (called === op && left-- > 0) throw e;
+    return realCall(called, ...rest);
+  });
+}
+/** Keep what is written to stderr: a function giving the lines since it was last asked. */
+function stderr() {
+  /** @type {string[]} */
+  const lines = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((line) => lines.push(String(line)) > 0);
+  return () => lines.splice(0);
 }
 /** File RECORDS in the box NAME. */
 async function fileRecords(/** @type {string} */ name, /** @type {any[]} */ ...records) {
@@ -195,20 +212,47 @@ describe("the hook in a moved checkout", () => {
     expect(told("backlog")).toEqual(["m1"]);
   });
 
-  it("shows the backlog's own message and marks it done, again if that didn't reach the hub", async () => {
+  it("marks the backlog's own message done, again after a minute if that didn't reach the hub", async () => {
     record("backlog", "backlog");
     await file("backlog", "one");
-    vi.mocked(hubCall).mockImplementation((op, ...rest) => {
-      if (op === "mailbox.done") throw new HubDown("the fictional hub stopped answering");
-      return realCall(op, ...rest);
-    });
     expect(told("backlog")).toEqual(["m1"]);
-    expect((await open("backlog")).map((m) => m.id)).toEqual(["m1"]);
-    vi.mocked(hubCall).mockImplementation(realCall);
-    expect(told("backlog")).toEqual([]);
     expect(await open("backlog")).toEqual([]);
+    expect(told("backlog")).toEqual([]);
     await file("backlog", "two");
+    const said = stderr();
+    failing("mailbox.done", new HubDown("the fictional hub stopped answering"));
     expect(told("backlog")).toEqual(["m2"]);
+    expect(said()).toEqual([expect.stringMatching(/^context: m2 of .* stopped answering\n$/)]);
+    // The pickup's next note no longer names m2: it was shown.
+    const [first, second] = [Date.now() + ASK_AGAIN_MS, Date.now() + 2 * ASK_AGAIN_MS + MIN];
+    await note();
+    calls();
+    expect(told("backlog")).toEqual([]);
+    expect(calls()).toEqual([]);
+    failing("mailbox.list", new HubDown("the fictional hub is still away"));
+    await note(first + MIN / 2);
+    expect(told("backlog", first + 1000)).toEqual([]);
+    expect(told("backlog", first + 2000)).toEqual([]);
+    expect(calls().filter((op) => op === "mailbox.list")).toHaveLength(1);
+    vi.mocked(hubCall).mockImplementation(realCall);
+    await note(second);
+    expect(told("backlog", second)).toEqual([]);
+    expect(await open("backlog")).toEqual([]);
+    calls();
+    expect(told("backlog", second + 1000)).toEqual([]);
+    expect(calls()).toEqual([]);
+  });
+
+  it("takes no failed done mark for another reader's, nor holds back the mail after it", async () => {
+    record("backlog", "backlog");
+    await file("backlog", "one", "two", "three", "four");
+    const said = stderr();
+    failing("mailbox.done", new Error("the fictional connection dropped"), 1);
+    expect(turn("backlog")).toMatchObject({ peers: ["m1", "m2", "m3"], more: 1 });
+    expect(said()).toEqual([expect.stringMatching(/^context: m1 of .* connection dropped\n$/)]);
+    expect((await open("backlog")).map((m) => m.id)).toEqual(["m1", "m4"]);
+    await note();
+    expect(told("backlog")).toEqual(["m4"]);
     expect(await open("backlog")).toEqual([]);
   });
 
@@ -265,17 +309,42 @@ describe("the hook in a moved checkout", () => {
     expect(told("prd-tarts")).toEqual(["m1"]);
   });
 
-  it("shows mail whose stamp reached a hub that then didn't answer, and not again", async () => {
-    record("prd-tarts", "prd");
-    await file("prd-tarts", "one");
-    vi.mocked(hubCall).mockImplementation((op, ...rest) => {
-      const r = realCall(op, ...rest);
-      if (op === "mailbox.shown") throw new HubDown("the fictional hub took too long");
-      return r;
-    });
-    expect(told("prd-tarts")).toEqual(["m1"]);
-    vi.mocked(hubCall).mockImplementation(realCall);
-    expect(told("prd-tarts")).toEqual([]);
+  it.each([new HubDown("the fictional hub took too long"), new Error("the fictional connection dropped")])(
+    "shows mail whose stamp reached a hub that then didn't answer, and not again: %s",
+    async (lost) => {
+      record("prd-tarts", "prd");
+      await file("prd-tarts", "one");
+      const said = stderr();
+      vi.mocked(hubCall).mockImplementation((op, ...rest) => {
+        const r = realCall(op, ...rest);
+        if (op === "mailbox.shown") throw lost;
+        return r;
+      });
+      expect(told("prd-tarts")).toEqual(["m1"]);
+      expect(said()).toEqual([expect.stringContaining(lost.message)]);
+      vi.mocked(hubCall).mockImplementation(realCall);
+      expect(told("prd-tarts")).toEqual([]);
+    },
+  );
+
+  it("says why mail can't be listed, or what was dealt with can't be recorded, and still shows it", async () => {
+    for (const [name, kind] of [
+      ["coordinator", "coordinator"],
+      ["prd-tarts", "prd"],
+    ]) {
+      record(name, kind);
+      await file(name === "coordinator" ? "" : name, "one");
+      const said = stderr();
+      failing("mailbox.list", new Error("the fictional query failed"), 1);
+      expect(told(name)).toEqual([]);
+      expect(said()).toEqual([expect.stringMatching(/^context: .*the fictional query failed\n$/)]);
+      mkdirSync(join(box, ".seen"), { recursive: true });
+      chmodSync(join(box, ".seen"), 0o555);
+      expect(told(name)).toEqual(["m1"]);
+      expect(told(name)).toEqual([]);
+      expect(said()).toEqual(Array(2).fill(expect.stringMatching(/^context: .* wasn't recorded/)));
+      chmodSync(join(box, ".seen"), 0o755);
+    }
   });
 
   it("leaves a session's own mail to its running wait, and asks no more once the wait took it", async () => {
