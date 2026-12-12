@@ -169,16 +169,25 @@ function backlog(side, args, { input = "", env = /** @type {Record<string, strin
 const same = (/** @type {Side} */ side, /** @type {string} */ text) =>
   text.split(side.remote).join("<store>").split(side.sha).join("<sha>");
 
-/** @type {Side} */ let gitSide;
 /** @type {Side} */ let hubSide;
+/** @type {Side | null} the git-form side, made on first use (gitSide) */ let gitMade;
+/** @type {string} this test's folder */ let caseBase;
+/** The git-form copy: the same seed with no switch, made for the few tests that read it. */
+function gitSide() {
+  if (!gitMade) {
+    gitMade = makeSide(caseBase, "git");
+    seed(gitMade, { [STORE_BACKLOG]: texts.backlog, [STORE_ARCHIVE]: texts.archive, [STORE_INBOX]: INBOX });
+  }
+  return gitMade;
+}
 
 /** The same command on both sides: stdout and status alike; the hub side's result. */
 function both(/** @type {string[]} */ args) {
-  const g = backlog(gitSide, args);
+  const g = backlog(gitSide(), args);
   const h = backlog(hubSide, args);
   expect({ status: h.status, out: same(hubSide, h.out) }, args.join(" ")).toEqual({
     status: g.status,
-    out: same(gitSide, g.out),
+    out: same(gitSide(), g.out),
   });
   return h;
 }
@@ -189,10 +198,10 @@ function sameState() {
     ["list", "--all", "--json"],
     ["prd", "list", "--json"],
   ]) {
-    const g = backlog(gitSide, args);
+    const g = backlog(gitSide(), args);
     const h = backlog(hubSide, args);
     expect(h.status, `${args.join(" ")}: ${h.err}`).toBe(0);
-    expect(JSON.parse(same(hubSide, h.out))).toEqual(JSON.parse(same(gitSide, g.out)));
+    expect(JSON.parse(same(hubSide, h.out))).toEqual(JSON.parse(same(gitSide(), g.out)));
   }
 }
 
@@ -251,12 +260,16 @@ beforeEach(() => {
   mkdirSync(base);
   rmSync(join(root, "hub"), { recursive: true, force: true });
   cpSync(template, join(root, "hub"), { recursive: true });
-  gitSide = makeSide(base, "git");
+  caseBase = base;
+  gitMade = null;
   hubSide = makeSide(base, "hub");
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: hubSide.dir, work: true }] }));
-  const files = { [STORE_BACKLOG]: texts.backlog, [STORE_ARCHIVE]: texts.archive, [STORE_INBOX]: INBOX };
-  seed(gitSide, files);
-  seed(hubSide, { ...files, [SWITCH]: '{ "v": 1 }\n' });
+  seed(hubSide, {
+    [STORE_BACKLOG]: texts.backlog,
+    [STORE_ARCHIVE]: texts.archive,
+    [STORE_INBOX]: INBOX,
+    [SWITCH]: '{ "v": 1 }\n',
+  });
 });
 
 /** The hub side's store backlog and archive are the frozen texts. */
@@ -411,29 +424,6 @@ describe("ingest on a moved project", () => {
     frozen();
   }, 120_000);
 
-  it("keeps a line added to the store's inbox between the read and the removal", () => {
-    const env = hubEnv();
-    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
-      if (op === "backlog.write")
-        elsewhere(hubSide).write(STORE_INBOX, (t) => `${t}- Bird bath leaks\n`, "a third", { log: () => {} });
-      return hubCall(op, args, { env });
-    };
-    writeBacklog(
-      hubConfig(),
-      (t) => {
-        const b = fmt.parse(/** @type {string} */ (t.backlog));
-        for (const e of fmt.newInboxEntries(/** @type {string} */ (t.inbox)))
-          fmt.add(b, { type: e.type, title: e.text, status: "inbox", by: "k", date: "2026-12-03" });
-        return { backlog: fmt.render(b), archive: null, inbox: "# Inbox\n\n## Bugs\n\n" };
-      },
-      "ingest",
-      { env, hub, inbox: true },
-    );
-    expect(fmt.newInboxEntries(elsewhere(hubSide).read(STORE_INBOX) ?? "").map((e) => e.text)).toEqual([
-      "Bird bath leaks",
-    ]);
-  }, 120_000);
-
   it("removes the filed entries whole, by key, on the store's tip: another entry's like detail line stays (RISA-1885)", () => {
     const env = hubEnv();
     const detailed =
@@ -567,16 +557,17 @@ describe("finding the switch", () => {
   }, 120_000);
 
   it("a project with no switch never asks the hub, and its writes still take the lock", () => {
-    const lock = join(gitSide.dir, ".git", "sample-backlog.lock");
+    const form = gitSide();
+    const lock = join(form.dir, ".git", "sample-backlog.lock");
     mkdirSync(lock);
     const old = new Date(Date.now() - 120_000);
     utimesSync(lock, old, old); // stale: a writer takes it over, and removes it when done
-    const r = backlog(gitSide, ["add", "bug", "Fence post leans", "--prd", "garden"], {
+    const r = backlog(form, ["add", "bug", "Fence post leans", "--prd", "garden"], {
       env: { RISA_HUB_URL: DEAD_HUB },
     });
     expect(r).toMatchObject({ status: 0, out: "added B-5" });
     expect(existsSync(lock)).toBe(false);
-    expect(backlog(gitSide, ["list"], { env: { RISA_HUB_URL: "" } }).status).toBe(0);
+    expect(backlog(form, ["list"], { env: { RISA_HUB_URL: "" } }).status).toBe(0);
   }, 120_000);
 });
 

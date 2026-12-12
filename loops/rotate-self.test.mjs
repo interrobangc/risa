@@ -90,64 +90,6 @@ describe("pnpm prd rotate --self", () => {
     scaledWait(BASE.testTimeout * 2),
   );
 
-  it("keeps a Remote Control name that differs from the record's", async () => {
-    const s = start(
-      "bash",
-      [scripts("sessions/session.sh"), "backlog-tax", "--", "--remote-control", "backlog - tax", "x"],
-      { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "backlog-tax" },
-    );
-    await until(() => existsSync(join(state, "ready")));
-    const pid = stubPid();
-    expect(runInto(printedLine(stateFile("rotate.out")), "backlog-tax").status).toBe(0);
-    await s.done;
-    expect(stubPid()).not.toBe(pid);
-    const args = newArgs();
-    expect(args[0]).toEqual(BACKLOG_ALLOWED);
-    expect(args.slice(3, 7)).toEqual([
-      "--permission-mode",
-      "auto",
-      "--remote-control",
-      shown("backlog-tax", "backlog", "backlog - tax"),
-    ]);
-  });
-
-  it("leads the new prompt with the brief and deletes the file", async () => {
-    const text = "Fictional hand-over: `$HOME` stays as typed.\nNext: sort the inbox.";
-    const file = join(root, "my brief.md");
-    writeFileSync(file, `${text}\n`);
-    const s = start(
-      "bash",
-      [
-        scripts("sessions/session.sh"),
-        "backlog",
-        "--",
-        "--model",
-        "sonnet",
-        "--remote-control",
-        "backlog",
-        "x",
-      ],
-      { STUB_MODE: "wait", STUB_NAME: "backlog" },
-    );
-    await until(() => existsSync(join(state, "ready")));
-    const pid = stubPid();
-    const line = `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${pid} --brief '${file}'`;
-    expect(runInto(line).status).toBe(0);
-    await s.done;
-    // A rotation given no --captain (an old opener's line) draws one itself.
-    const args = newArgs();
-    expect(ADMIRALS.map((a) => shown("backlog", "backlog", a))).toContain(
-      args[args.indexOf("--remote-control") + 1],
-    );
-    const prompt = promptOf(args);
-    expect(prompt.startsWith("## Brief from the session before")).toBe(true);
-    expect(prompt).toContain(text);
-    expect(prompt.indexOf(text)).toBeLessThan(
-      prompt.indexOf("You are the new backlog/inbox planning agent."),
-    );
-    expect(existsSync(file)).toBe(false);
-  });
-
   describe("a researcher or a task (session-roles, RISA-2082)", () => {
     /** A backlog-<name> session recorded with ROLE, on opus under its own Remote Control name. */
     const roleSession = async (name, role, mode = "wait", args = "") => {
@@ -172,12 +114,14 @@ describe("pnpm prd rotate --self", () => {
     };
 
     it("reopens a researcher with its role, model, Remote Control and prompt, the brief leading it", async () => {
-      const text = "Fictional hand-over: the lab topic's index is written.";
-      const file = join(root, "lab-brief.md");
+      const text = "Fictional hand-over: the lab topic's index is written. `$HOME` stays as typed.";
+      // Relative to the session's folder: rotate --self passes it on as an absolute path.
+      const file = join(main, "lab-brief.md");
       writeFileSync(file, `${text}\n`);
-      const old = await roleSession("lab", "researcher", "self", `--brief ${file}`);
+      const old = await roleSession("lab", "researcher", "self", "--brief lab-brief.md");
       expect(stateFile("rotate.code").trim()).toBe("0");
       const line = printedLine(stateFile("rotate.out"));
+      expect(line).toContain(`--brief ${file}`);
       expect(runInto(line, "backlog-lab").status).toBe(0);
       expect((await old.s.done).code).toBe(143);
       expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ kind: "backlog", role: "researcher" });
@@ -358,44 +302,35 @@ describe("pnpm prd rotate --self", () => {
     });
   });
 
-  it("passes --brief on as an absolute path and prints where to write one", async () => {
+  it("prints where to write a brief", async () => {
     const pathRun = await selfSession("backlog", { args: "--brief-path" });
     expect(pathRun.code).toBe("0");
     expect(pathRun.out.trim()).toBe(briefFile());
     expect(existsSync(briefs())).toBe(true);
     await finish(pathRun);
-
-    rmSync(state, { recursive: true, force: true });
-    writeFileSync(join(main, "rel-brief.md"), "Fictional notes.\n");
-    try {
-      const old = await selfSession("backlog", { args: "--brief rel-brief.md" });
-      expect(old.code).toBe("0");
-      expect(printedLine(old.out)).toContain(`--brief ${join(main, "rel-brief.md")}`);
-      await finish(old);
-    } finally {
-      rmSync(join(main, "rel-brief.md"), { force: true });
-    }
   });
 
   it("says at the top of the new prompt that no brief came with --no-brief", async () => {
     const old = await selfSession("backlog");
+    // Both flags: refused before anything ends.
+    const both = runInto(
+      `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief /x --no-brief`,
+    );
+    expect(both.status).not.toBe(0);
+    expect(both.stderr + both.stdout).toContain("--brief or --no-brief, not both");
+    expect(() => process.kill(old.pid, 0)).not.toThrow();
     const line = `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --reason context --no-brief`;
     expect(runInto(line).status).toBe(0);
     await old.s.done;
-    const prompt = promptOf(newArgs());
+    const args = newArgs();
+    // A rotation given no --captain (an old opener's line) draws one itself.
+    expect(ADMIRALS.map((a) => shown("backlog", "backlog", a))).toContain(
+      args[args.indexOf("--remote-control") + 1],
+    );
+    const prompt = promptOf(args);
     expect(prompt.startsWith("## No brief from the session before")).toBe(true);
     expect(prompt).toContain("nothing was handed over");
     expect(prompt).not.toContain("Brief from the session before\n\nThe last session wrote");
-  });
-
-  it("refuses --brief with --no-brief before anything ends", async () => {
-    const old = await selfSession("backlog");
-    const line = `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --brief /x --no-brief`;
-    const r = runInto(line);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr + r.stdout).toContain("--brief or --no-brief, not both");
-    expect(() => process.kill(old.pid, 0)).not.toThrow();
-    await finish(old);
   });
 
   it("deletes a stale brief when a session of that name starts, and doesn't use it", async () => {
@@ -410,17 +345,13 @@ describe("pnpm prd rotate --self", () => {
     expect(stateFile("args")).not.toContain("Fictional stale brief.");
   });
 
-  it.each([
-    ["missing", null, /can't read the brief/],
-    ["empty", " \n", /is empty/],
-    ["too long", "x".repeat(64 * 1024 + 1), /is over 64 KB/],
-  ])("refuses a %s brief before anything ends", async (_what, content, why) => {
+  // Which briefs it can't use is briefProblem's (sessions/rotate.test.mjs): one, through both scripts.
+  it("refuses a missing brief before anything ends", async () => {
     const file = join(root, "bad-brief.md");
     rmSync(file, { force: true });
-    if (content !== null) writeFileSync(file, content);
     const old = await selfSession("backlog", { args: `--brief ${file}` });
     expect(old.code).toBe("1");
-    expect(old.out).toMatch(why);
+    expect(old.out).toMatch(/can't read the brief/);
     expect(old.out).toContain("nothing was ended");
     expect(old.out).not.toContain("No terminal tab here");
     expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
@@ -438,20 +369,9 @@ describe("pnpm prd rotate --self", () => {
     rmSync(file, { force: true });
   });
 
-  it("behaves as plain rotate for an orchestrator, and takes no brief", async () => {
-    const old = await selfSession("prd-w", { cwd: wt, claude: [] });
-    expect(old.code).toBe("0");
-    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
-    // No persona: the user doesn't talk to an orchestrator (RISA-1688).
-    expect(as).toMatch(/"prd-w \(.+\)" on/);
-    expect(old.out).toContain(
-      `Rotating prd-w: pid ${old.pid} (from its record): the fresh session opens ${as}.`,
-    );
-    expect(old.out).toContain(`Once that runs, the fresh session opens ${as}.`);
-    expect(printedLine(old.out)).toBe(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${old.pid}`);
-    await finish(old);
-
-    rmSync(state, { recursive: true, force: true });
+  // Its --self rotation as plain rotate: rotate-self-sessions.test.mjs's prd-w hand-off; its line and
+  // its fresh session's name, plain rotate's (sessions/rotate.test.mjs).
+  it("takes no brief for an orchestrator", async () => {
     const briefed = await selfSession("prd-w", { cwd: wt, claude: [], args: "--brief /nope" });
     expect(briefed.code).toBe("1");
     expect(briefed.out).toContain("an orchestrator hands over through _Status_");

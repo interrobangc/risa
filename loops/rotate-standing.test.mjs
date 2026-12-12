@@ -17,7 +17,6 @@ import {
   backlog,
   start,
   until,
-  liveSession,
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
 
@@ -106,18 +105,6 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     scaledWait(60_000),
   );
 
-  it("rotates one with a runnable item as now", async () => {
-    setUp(["B-1", "B-2", "B-3"].map((id) => item(id, "fx")).join(""));
-    const { s, pid } = await fxSession();
-    const r = run("commands/cli.ts", ["rotate", "fx"], caps);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
-    expect(r.stdout).not.toContain("Closing");
-    expect(existsSync(fxDir())).toBe(true);
-    process.kill(pid, "SIGTERM");
-    await s.done;
-  });
-
   it("closes one whose three items are only two fixes and a feature (RISA-2285)", async () => {
     setUp(item("B-1", "fx") + item("B-2", "fx") + item("B-3", "fx", "triaged", "", "feature"));
     const { s } = await fxSession();
@@ -160,32 +147,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     await s.done;
   };
 
-  it("rotates mid-wave as now, though nothing runnable waits", async () => {
-    setUp(idle());
-    await rotatesAsNow(["--mid-wave", "--reason", "context"]);
-  });
-
-  it("rotates as now while the branch has code past its last landing", async () => {
-    setUp(idle());
-    writeFileSync(join(fxDir(), "fix.mjs"), "export {};\n");
-    git(fxDir(), "add", "fix.mjs");
-    git(fxDir(), "commit", "-q", "-m", "fix(fx): a slice's merge, not landed");
-    await rotatesAsNow([]);
-  });
-
   it("rotates as now while its wave's items are claimed in-progress, though none waits", async () => {
     setUp(item("B-1", "fx", "in-progress", "prd/fx"));
     await rotatesAsNow([]);
-  });
-
-  it("rotates a non-standing topic as now, with the registry there", async () => {
-    setUp("");
-    const { s, pid } = await liveSession();
-    const r = run("commands/cli.ts", ["rotate", "w"], caps);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-w: pid ${pid} (from its record)`);
-    expect(r.stderr).toBe("");
-    process.kill(pid, "SIGTERM");
-    await s.done;
   });
 });

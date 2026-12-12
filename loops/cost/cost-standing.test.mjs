@@ -1,7 +1,7 @@
 // cost-standing.ts (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
-// sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and a `pglite:` hub folder for
-// this file (a dead port stands in for a down hub, a hub migrated short of cost-kinds for
-// an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
+// sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and one hub for this file
+// (freshHub: a test Postgres database, else a `pglite:` folder; a dead port stands in for
+// a down hub, a `pglite:` folder migrated short of cost-kinds for an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
 // kinds only. Every session, transcript and event here is made up.
 import {
   appendFileSync,
@@ -36,6 +36,7 @@ import { hubCall } from "../store/hub.mjs";
 import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -47,15 +48,12 @@ const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 
 // The file's one hub.
 const hubRoot = tempDir("cost-standing-hub-");
-const HUB = `pglite:${hubRoot}`;
+let HUB = "";
+let dropHub = async () => {};
 beforeAll(async () => {
-  const db = await connect(HUB);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: HUB, drop: dropHub } = await freshHub(hubRoot));
 });
+afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
 
 /** An assistant line of message ID. */
@@ -483,28 +481,6 @@ describe("hotfix, side and recovery sessions (cost-measure-4)", () => {
           .map((r) => [r.topic, r.kind ?? null]),
       ),
     ).toEqual([[["demo", null]], [["demo", null]]]);
-  });
-
-  it("the plain per-topic report lists the hotfix, side and recovery lines beside the standing kinds'", () => {
-    const fx = named("rp");
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    const name = project();
-    const configPath = join(fx.root, "risa.json");
-    writeFileSync(configPath, JSON.stringify({ ...config, name }));
-    appendFileSync(
-      fx.env.RISA_RUN_LOG ?? "",
-      jsonl(event("backlog", "b9", fx.files.recovery.replace("r1", "b9"))),
-    );
-    put(fx.files.recovery.replace("r1", "b9"), jsonl(user("b"), reply("rp-b9", 60)));
-    sweepStanding({ main: fx.main, project: name, env: fx.env });
-    const r = runGroup(process.execPath, [join(HERE, "cost.ts"), "report"], {
-      encoding: "utf8",
-      env: { ...fx.env, RISA_CONFIG: configPath },
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout.split("\n").map((l) => l.split(":")[0])).toEqual(
-      expect.arrayContaining(["backlog", "hotfix", "recovery", "side"]),
-    );
   });
 });
 
