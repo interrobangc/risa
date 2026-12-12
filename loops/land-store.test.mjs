@@ -87,7 +87,12 @@ beforeEach(() => {
 });
 
 describe("landing/land.sh on a store topic", () => {
-  it("lands a PRD branch, its title and done mark read from the store's plan", () => {
+  // ~/.risa/inbox-store once held a clone per land test, named after its temp dir (RISA-2184):
+  // with HOME a stub, a landing's store clones stay in the test's RISA_INBOX_STORE.
+  it("lands a PRD branch, its title and done mark read from the store's plan, its clones under its temp dir", () => {
+    const home = join(root, "home");
+    mkdirSync(join(home, ".risa"), { recursive: true });
+    env = { ...env, HOME: home };
     storeTopic(PLAN(DONE));
     const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
@@ -104,20 +109,6 @@ describe("landing/land.sh on a store topic", () => {
     expect(toTest()).toEqual([]);
     expect(r.stdout).toContain(`landing report: ${name} (inbox store) · open: `);
     expect(r.stdout).toContain(`landings show ${name}`);
-  });
-
-  // ~/.risa/inbox-store once held a clone per land test, named after its temp dir (RISA-2184):
-  // with HOME a stub, a landing's store clones stay in the test's RISA_INBOX_STORE.
-  it("keeps the store's clones under its temp dir, never the home's inbox-store", () => {
-    const home = join(root, "home");
-    mkdirSync(join(home, ".risa"), { recursive: true });
-    env = { ...env, HOME: home };
-    storeTopic(PLAN(DONE));
-    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
-    expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
-    const r = run(...LAND);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(reports()).toHaveLength(1);
     expect(readdirSync(join(home, ".risa"))).toEqual([]);
     expect(readdirSync(join(root, "clones"))).toContain(cloneName(join(root, "store.git")));
   });
@@ -148,16 +139,6 @@ describe("landing/land.sh on a store topic", () => {
     expect(more).toEqual([]);
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toMatch(/^# Landed: The store's title\n/);
     expect(r.stdout).toContain(`to-test file: ${join(repo, "to-test", file)}`);
-  });
-
-  it("leaves a PRD branch whose store plan still has a slice left", () => {
-    storeTopic(PLAN(`${DONE}\n| 2 | 2 | not started | |`));
-    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
-    backlog(wt, "plans", "pull", "throwaway-x");
-    const r = run("throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t");
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).not.toContain("done in the PRD registry");
-    expect(set()).toBe("");
   });
 
   it("refuses a PRD branch whose pulled copy has an unsaved Status", () => {

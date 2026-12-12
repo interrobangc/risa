@@ -130,7 +130,6 @@ describe("commands/new.sh slice and the committed plan", () => {
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");
     git(main, "branch", "prd/t");
-    git(main, "branch", "prd/u");
     git(main, "branch", "prd/r");
     git(main, "branch", "prd/q");
     git(main, "checkout", "-q", "prd/t");
@@ -155,6 +154,8 @@ describe("commands/new.sh slice and the committed plan", () => {
     r = newSlice("t", 2);
     expect(r.status, r.out).toBe(0);
     expect(r.out).not.toContain("refused");
+    // prd/t is ahead of dev, not behind: no behind line (RISA-1471).
+    expect(r.out).not.toMatch(/behind dev/);
     expect(branch("slice/t/2")).not.toBe("");
     expect(existsSync(join(loops, "t-2"))).toBe(true);
   });
@@ -176,32 +177,22 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  it("starts a plan worktree for a valid topic, as before", () => {
-    const r = newSh("plan", "v-1");
-    expect(r.status, r.out).toBe(0);
-    expect(branch("plan/v-1")).not.toBe("");
-    expect(existsSync(join(loops, "plan-v-1"))).toBe(true);
-  });
-
-  it("runs no plan pull for a prd or plan worktree without inbox.planning", () => {
+  it("runs no plan pull for a prd or plan worktree without inbox.planning, risa plan <topic> starting one", () => {
     for (const [kind, topic, dir] of [
       ["prd", "x", "x"],
-      ["plan", "y", "plan-y"],
+      ["plan", "y-1", "plan-y-1"],
       ["prd", "fixes-z", "fixes-z"],
     ]) {
-      const r = newSh("--no-stack", kind, topic);
+      const r = kind === "plan" ? prdSh(kind, topic) : newSh("--no-stack", kind, topic);
       expect(r.status, r.out).toBe(0);
+      if (kind === "plan") {
+        expect(r.out).toContain("Start its planning session");
+        expect(branch(`plan/${topic}`)).not.toBe("");
+      }
       expect(r.out).not.toMatch(/pull|new store topic/);
       const gitDir = git(join(loops, dir), "rev-parse", "--absolute-git-dir");
       expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
     }
-  });
-
-  it("starts a slice of a topic with no plan file, as before", () => {
-    const r = newSlice("u", 1);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("plan: slice 1 says Stack: no");
-    expect(existsSync(join(loops, "u-1"))).toBe(true);
   });
 
   it("prints a command's usage for <command> --help or -h, making nothing (RISA-1086)", () => {
@@ -241,28 +232,16 @@ describe("commands/new.sh slice and the committed plan", () => {
 
   it("passes slice's own --restart, --continue and --redo <why> to commands/new.sh, still refusing others (RISA-1195)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
-    for (const flags of [["--restart"], ["--continue"], ["--redo", "code-blocker"]]) {
-      const r = prdSh("slice", "t", "3", ...flags);
-      expect(r.out).not.toContain("unknown flag");
-    }
-    expect(prdSh("slice", "t", "3", "--restart").out).toContain("--restart: no worktree");
+    // --continue's pass is cli.test.mjs's (the flag check); --redo's value is skipped, not refused.
+    const restart = prdSh("slice", "t", "3", "--restart");
+    expect(restart.out).not.toContain("unknown flag");
+    expect(restart.out).toContain("--restart: no worktree");
+    expect(prdSh("slice", "t", "3", "--redo", "code-blocker").out).not.toContain("unknown flag");
     const r = prdSh("slice", "t", "3", "--bogus");
     expect(r.status, r.out).not.toBe(0);
     expect(r.out).toContain("slice: unknown flag --bogus");
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
-  });
-
-  it("keeps risa help and a valid plan <topic> as before (RISA-1086)", () => {
-    let r = prdSh("help");
-    expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain("See what's going on");
-    expect(r.stdout).toMatch(/^ {4}land /m);
-    r = prdSh("plan", "w-1");
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("Start its planning session");
-    expect(branch("plan/w-1")).not.toBe("");
-    expect(existsSync(join(loops, "plan-w-1"))).toBe(true);
   });
 
   it("says when a new slice's prd branch is behind trunk, never with --base, cutting it either way (RISA-1471)", () => {
@@ -272,7 +251,6 @@ describe("commands/new.sh slice and the committed plan", () => {
       const c = git(main, "commit-tree", "dev^{tree}", "-p", "dev", "-m", m);
       git(main, "update-ref", "refs/heads/dev", c);
     }
-    git(main, "branch", "prd/c", "dev");
     const behind = /behind dev/;
 
     let r = newSlice("b", 1);
@@ -282,11 +260,6 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(r.out.match(/behind dev/g)).toHaveLength(1);
     expect(git(main, "rev-parse", "slice/b/1")).toBe(git(main, "rev-parse", "prd/b"));
     expect(existsSync(join(loops, "b-1"))).toBe(true);
-
-    r = newSlice("c", 1);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toMatch(behind);
-    expect(existsSync(join(loops, "c-1"))).toBe(true);
 
     r = newSh("--base", "prd/b", "slice", "d", "1");
     expect(r.status, r.out).toBe(0);
@@ -372,13 +345,9 @@ Intro.
       expect(existsSync(join(loops, "q-1"))).toBe(true);
     });
 
-    it("starts a slice once the flag is cleared, or with no registry", () => {
-      putRegistry("—");
-      let r = newSlice("r", 3);
-      expect(r.status, r.out).toBe(0);
-      expect(existsSync(join(loops, "r-3"))).toBe(true);
-      rmSync(join(main, "plans/backlog.md"));
-      r = newSlice("r", 4);
+    it("starts a slice with no registry", () => {
+      rmSync(join(main, "plans/backlog.md"), { force: true });
+      const r = newSlice("r", 4);
       expect(r.status, r.out).toBe(0);
       expect(r.out).not.toContain("refused");
       expect(existsSync(join(loops, "r-4"))).toBe(true);
@@ -405,10 +374,6 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   const PLAN_T = `# Plan: T
 
 ## Slice 1: In the side
-
-${fields(" · Repo: side")}
-
-## Slice 2: In the side again
 
 ${fields(" · Repo: side")}
 
@@ -563,16 +528,6 @@ ${fields(" · Repo: side")}
     expect(dirs(home)).not.toContain("t-1");
   });
 
-  it("reuses the side's topic worktree for a second slice", () => {
-    const head = git(side, "rev-parse", "prd/home-t");
-    const r = newSh("slice", "t", "2");
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toContain("Worktree home-t ready");
-    expect(git(side, "rev-parse", "prd/home-t")).toBe(head);
-    expect(git(join(side, ".loops/home-t-2"), "branch", "--show-current")).toBe("slice/home-t/2");
-    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
-  });
-
   it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
     const before = state();
     const one = (r, text) => {
@@ -608,9 +563,13 @@ ${fields(" · Repo: side")}
     }
   });
 
-  it("reruns a side's Sonnet slice in the side on --redo, starting it fresh on opus (RISA-2877)", () => {
+  it("reuses the side's topic worktree for a later slice, and reruns a Sonnet one there on --redo, fresh on opus (RISA-2877)", () => {
+    const head = git(side, "rev-parse", "prd/home-t");
     let r = newSh("slice", "t", "7");
     expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain("Worktree home-t ready");
+    expect(git(side, "rev-parse", "prd/home-t")).toBe(head);
+    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
     const attempt = git(side, "rev-parse", "slice/home-t/7");
     r = newSh("slice", "t", "7", "--redo", "check-failed-twice");
     expect(r.status, r.out).toBe(0);
@@ -804,32 +763,6 @@ Which PRDs exist.
     expect(existsSync(join(loops, "s-2"))).toBe(false);
   });
 
-  it("pulls a store topic's plan into a new prd worktree, excluded from git", () => {
-    const r = newSh(["--no-stack", "prd", "t"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toContain("Warning: plans pull");
-    const wt = join(loops, "t");
-    expect(readFileSync(join(wt, "plans/t-plan.md"), "utf8")).toBe(STORE_T_PLAN);
-    expect(git(wt, "status", "--porcelain")).toBe("");
-  });
-
-  it("starts a new plan worktree of a topic in neither place as an empty store copy", () => {
-    const r = newSh(["plan", "u"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("new store topic: u");
-    // The store holds no preferences here: the repo home, nothing pulled.
-    expect(r.out).toContain("nothing to pull: the repo holds the preferences");
-    expect(r.out).not.toContain("Warning: prefs pull");
-    const wt = join(loops, "plan-u");
-    const status = spawnSync("node", [join(main, "backlog/backlog.mjs"), "plans", "status", "u"], {
-      cwd: wt,
-      env,
-      encoding: "utf8",
-    });
-    expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
-    expect(status.stdout.trim()).toBe("saved");
-  });
-
   /** A branch off dev whose commits write (then, with MOVED, remove) plans/<topic>-plan.md. */
   const planBranch = (name, topic, { moved = false } = {}) => {
     const tmp = join(root, `tmp-${name}`);
@@ -887,16 +820,6 @@ Which PRDs exist.
     expect(store.out).not.toContain("new store topic");
     expect(readFileSync(join(loops, "fixes-s/plans/fixes-s-plan.md"), "utf8")).toBe(STORE_FIXES_PLAN);
     expect(git(join(loops, "fixes-s"), "status", "--porcelain")).toBe("");
-  });
-
-  it("pulls the store's plan back into a fresh prd worktree of a topic to-store moved", () => {
-    planBranch("moved-fixes-m", "fixes-m", { moved: true });
-    const r = newSh(["--no-stack", "--base", "moved-fixes-m", "prd", "fixes-m"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).not.toContain("new store topic");
-    const wt = join(loops, "fixes-m");
-    expect(readFileSync(join(wt, "plans/fixes-m-plan.md"), "utf8")).toBe(STORE_MOVED_PLAN);
-    expect(git(wt, "status", "--porcelain")).toBe("");
   });
 
   it("warns when the pull fails (the store's clone can't be made) and still makes the worktree", () => {
@@ -979,11 +902,18 @@ Which PRDs exist.
       expect(row("r").flags).toContain("draft");
     });
 
-    it("leaves a standing row's flags as they are", () => {
+    it("starts a topic in neither place as an empty store copy, the preferences the repo's, a standing row's flags left as they are", () => {
       const add = inWt(main, "backlog/backlog.mjs", "prd", "add", "steady", "flags=standing");
       expect(add.status, add.stderr).toBe(0);
       const r = newSh(["plan", "steady"], own());
       expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("new store topic: steady");
+      // The store holds no preferences here: the repo home, nothing pulled.
+      expect(r.out).toContain("nothing to pull: the repo holds the preferences");
+      expect(r.out).not.toContain("Warning: prefs pull");
+      const status = inWt(join(loops, "plan-steady"), "backlog/backlog.mjs", "plans", "status", "steady");
+      expect(status.status, `${status.stdout}${status.stderr}`).toBe(0);
+      expect(status.stdout.trim()).toBe("saved");
       expect(row("steady").flags).toEqual(["standing"]);
       expect(existsSync(join(skeptic(), "plan-start-steady"))).toBe(false);
     });

@@ -7,8 +7,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createAsk, toPush } from "./asks/asks.mjs";
-import { recordVerdict } from "./asks/skeptics.mjs";
+import { createAsk, toPush } from "./asks.mjs";
+import { recordVerdict } from "./skeptics.mjs";
 import {
   T0,
   askFile,
@@ -22,7 +22,7 @@ import {
   scripts,
   sessions,
   useDispatchRepo,
-} from "./dispatch/dispatch-fixture.mjs";
+} from "../dispatch/dispatch-fixture.mjs";
 
 const HEADLESS_LINE = "Headless session: the dispatcher pushes this question; nothing to send.";
 

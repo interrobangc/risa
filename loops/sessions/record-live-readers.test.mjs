@@ -6,11 +6,11 @@
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectSessionTmp } from "./commands/tidy-cli.mjs";
-import { runningLanes } from "./fleet/fleet-machine.mjs";
-import { liveSessions } from "./asks/message-pickup.mjs";
-import { processOf, writeRecord } from "./sessions/sessions.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { collectSessionTmp } from "../commands/tidy-cli.mjs";
+import { runningLanes } from "../fleet/fleet-machine.mjs";
+import { liveSessions } from "../asks/message-pickup.mjs";
+import { processOf, writeRecord } from "./sessions.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 afterEach(() => vi.unstubAllEnvs());
 

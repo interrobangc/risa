@@ -1,13 +1,13 @@
-// landing/land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
+// ./land.sh's CI gate, its dev brake and its refusals before the CI wait (land-gate.test.mjs
 // has the rest of the gate): the shared helpers are test-support/land-gate-fixture.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { brakeNotice } from "../ci/blame.mjs";
-import { createNotice } from "./asks/notices.mjs";
-import { root, repo, config, git, commit, usePreparedLandRepo } from "./test-support/land-fixture.mjs";
+import { brakeNotice } from "../../ci/blame.mjs";
+import { createNotice } from "../asks/notices.mjs";
+import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
 import {
   TEST,
   failing,
@@ -17,9 +17,9 @@ import {
   gateHelpers,
   gateTip,
   prepareGateRepo,
-} from "./test-support/land-gate-fixture.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { spawnGroup } from "./test-support/test-temp.mjs";
+} from "../test-support/land-gate-fixture.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 
 usePreparedLandRepo(prepareGateRepo);
 

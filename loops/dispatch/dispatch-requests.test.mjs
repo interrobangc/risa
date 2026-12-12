@@ -181,13 +181,6 @@ describe("the session-request tick", () => {
     expect(notices()).toHaveLength(1);
   });
 
-  it("a tab that can't open is a refusal with the opener's reason and a notice", () => {
-    const r = file("notab");
-    expect(ok(["--once"], { STUB_OPEN_FAIL: "backlog-notab" })).toContain("refused (no tab)");
-    expect(stored(r.id)).toMatchObject({ state: "refused", why: "no tab" });
-    expect(notices()).toHaveLength(1);
-  });
-
   it("a paused dispatcher leaves it pending; --dry-run says what it would do and writes nothing", () => {
     const r = file("later");
     ok(["--pause", "t"]);

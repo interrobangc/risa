@@ -1,8 +1,8 @@
 // The dispatcher's hub outage check and the asks queue's drain (fleet-state-3-2 slice 5,
 // RISA-1460, RISA-1826), through `tick` in this process over dispatch-fixture.mjs's repo: the
 // check's lines (a fake check, or the copy's own with a fake probe), the fixture's own home,
-// and a marked checkout's queued asks filed before the gather. One `pglite:` hub, migrated and
-// closed in beforeAll, reached through hubCall's child; the copy's store calls it through
+// and a marked checkout's queued asks filed before the gather. One hub (freshHub: a test Postgres
+// database, else a `pglite:` folder), reached through hubCall's child; the copy's store calls it through
 // storeHooks.hub. Projects, machines and asks are fictional.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,30 +22,29 @@ import {
   setRows,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { connect, migrate } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-// Each hub call is a child opening the PGlite folder (about a second, more under load).
+// Each hub call is a child: on the test Postgres a fraction of a second, opening a PGlite folder
+// (no test Postgres) about a second, more under load.
 const CASE_MS = 240_000;
 
 const root = realpathSync(tempDir("dispatch-outage-check-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
 
+let dropHub = async () => {};
+
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
 }, 120_000);
-afterAll(() => removeTemp(root));
+afterAll(async () => {
+  await dropHub();
+  removeTemp(root);
+});
 
 useDispatchRepo();
 

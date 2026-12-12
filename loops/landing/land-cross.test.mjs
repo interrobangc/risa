@@ -10,10 +10,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { loadConfig } from "./config/config.mjs";
-import { homeGate } from "./landing/cross-gate.ts";
-import { recordVerdict } from "./asks/skeptics.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { loadConfig } from "../config/config.mjs";
+import { homeGate, run as gateRun } from "./cross-gate.ts";
+import { recordVerdict } from "../asks/skeptics.mjs";
 import {
   root,
   repo,
@@ -24,7 +24,7 @@ import {
   branch,
   GH_CI,
   useLandRepo,
-} from "./test-support/land-fixture.mjs";
+} from "../test-support/land-fixture.mjs";
 
 useLandRepo();
 
@@ -74,6 +74,17 @@ const commitIn = (dir, files, msg = "work") => {
 
 const out = (/** @type {{ stdout: string, stderr: string }} */ r) => r.stdout + r.stderr;
 const passed = (/** @type {{ stdout: string }} */ r) => r.stdout.includes("every refusal passed");
+/**
+ * The gates in process, as land.sh runs them (`cross-gate.ts check`) for prd/throwaway-x:
+ * its output and exit code. Each refusal and pass below that one landing already
+ * proves through land.sh's wiring runs here.
+ * @param {Record<string, string>} extra
+ */
+const gate = (extra) =>
+  gateRun(["check", "--branch", "prd/throwaway-x", "--main", repo], {
+    env: { ...process.env, ...extra },
+    cwd: repo,
+  });
 
 // What the force path reads before the gates: no CI verdicts, no brake, no notices.
 const ciEnv = () => {
@@ -132,10 +143,10 @@ Stack: no · Reads: none · Tests: unit · Repo: side
 
   it("refuses while the side's branch lags its trunk: sync there", () => {
     commitIn(side, { "trunk.txt": "t" }, "trunk moves");
-    const r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`land: side side (${wt}) lags its trunk main:`);
-    expect(r.stderr).toContain("bin/risa sync`");
+    const r = gate(env);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`land: side side (${wt}) lags its trunk main:`);
+    expect(r.out).toContain("bin/risa sync`");
   });
 
   it("refuses while the side's worktree is dirty", () => {
@@ -148,11 +159,14 @@ Stack: no · Reads: none · Tests: unit · Repo: side
 
   it("refuses a side this machine doesn't list, and a side with no branch yet", () => {
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [] }));
-    expect(land().stderr).toContain(`lists no repo named "side"`);
+    expect(gate(env)).toMatchObject({ code: 1, out: expect.stringContaining(`lists no repo named "side"`) });
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: side, work: true }] }));
     gitIn(side, "worktree", "remove", "--force", wt);
     gitIn(side, "branch", "-D", sideBranch);
-    expect(land().stderr).toContain(`has no branch ${sideBranch}: start its slices`);
+    expect(gate(env)).toMatchObject({
+      code: 1,
+      out: expect.stringContaining(`has no branch ${sideBranch}: start its slices`),
+    });
   });
 
   describe("with no branch in the side", () => {
@@ -224,9 +238,9 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
     commit({ "plans/throwaway-x-plan.md": `${plan}\n${table}` }, "states");
     git("checkout", "-q", "dev");
     writeFileSync(join(wt, "side.txt"), "changed");
-    const r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("has uncommitted changes");
+    const r = gate(env);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("has uncommitted changes");
   });
 
   it("--force with a skeptic's go keeps the gate; --force --by-user skips it, and says so", () => {
@@ -277,46 +291,43 @@ describe("the side gate", () => {
   });
 
   it("refuses before the home's landing, then on a tag that lacks it, then on a release not installed; then passes", () => {
-    let r = land();
+    const r = land();
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(
       `land: prd/throwaway-x is a side of throwaway's x, and main there holds no landing of prd/x: land the home first`,
     );
 
+    // The rest in process: the landing above proves land.sh's wiring of a side's refusal.
+    const env = ciEnv();
     gitIn(home, "merge", "-q", "--no-ff", "-m", "land x", "prd/x");
     const landing = gitIn(home, "rev-parse", "main").slice(0, 8);
-    r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(
-      `its risaVersion 0.1.0 (v0.1.0) doesn't contain the home's landing ${landing}`,
-    );
+    let g = gate(env);
+    expect(g.code).toBe(1);
+    expect(g.out).toContain(`its risaVersion 0.1.0 (v0.1.0) doesn't contain the home's landing ${landing}`);
 
     pin("0.2.0");
-    expect(land().stderr).toContain("its risaVersion 0.2.0 has no tag v0.2.0");
+    expect(gate(env).out).toContain("its risaVersion 0.2.0 has no tag v0.2.0");
     gitIn(home, "tag", "v0.2.0");
-    r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(
+    g = gate(env);
+    expect(g.code).toBe(1);
+    expect(g.out).toContain(
       `its risaVersion 0.2.0 isn't installed (${join(root, "releases", "v0.2.0")}): \`risa install 0.2.0\``,
     );
 
     mkdirSync(join(root, "releases", "v0.2.0"), { recursive: true });
-    r = land();
-    expect(r.status, out(r)).toBe(0);
-    expect(passed(r)).toBe(true);
+    expect(gate(env)).toEqual({ out: "", code: 0 });
   });
 });
 
 describe("a branch with no side and no marker", () => {
   it("passes the gate untouched, also in the tool's own repo", () => {
     branch({ "README.md": "plain" });
-    let r = landWith(ciEnv());
+    const r = landWith(ciEnv());
     expect(r.status, out(r)).toBe(0);
     expect(out(r)).not.toMatch(/cross|side/);
+    // The tool's own repo in process: the landing above proves land.sh prints a pass's notes alone.
     const raw = JSON.parse(readFileSync(config, "utf8"));
     writeFileSync(config, JSON.stringify({ ...raw, tool: { ...raw.tool, self: true } }, null, 2));
-    r = landWith(ciEnv());
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).not.toMatch(/cross|side/);
+    expect(gate(ciEnv())).toEqual({ out: "", code: 0 });
   });
 });

@@ -11,12 +11,12 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadConfig } from "./config/config.mjs";
-import { fileCall } from "./landing/land-queue-file.ts";
-import { storeNameOf } from "./fleet/peers.mjs";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { recordVerdict } from "./asks/skeptics.mjs";
-import { runGroup } from "./test-support/test-temp.mjs";
+import { loadConfig } from "../config/config.mjs";
+import { fileCall } from "./land-queue-file.ts";
+import { storeNameOf } from "../fleet/peers.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { recordVerdict } from "../asks/skeptics.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import {
   root,
   repo,
@@ -26,7 +26,7 @@ import {
   commit,
   GH_CI,
   usePreparedLandRepo,
-} from "./test-support/land-fixture.mjs";
+} from "../test-support/land-fixture.mjs";
 
 // What every case starts from, made once for the file: the stubs, and the shared file
 // committed and pushed to origin's dev.
@@ -453,7 +453,7 @@ describe("landing/land.sh in the landing queue: local landings", () => {
     spawnSync("git", ["init", "-q", "--bare", store]);
     const cfg = JSON.parse(readFileSync(config, "utf8"));
     writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
-    const REAL = new URL("../backlog/backlog.mjs", import.meta.url).pathname;
+    const REAL = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
     commit(
       {
         "backlog/backlog.mjs": `import { spawnSync } from "node:child_process";
