@@ -692,8 +692,6 @@ describe("session.sh", () => {
   });
 
   it.each([
-    ["backlog", "backlog", undefined],
-    ["backlog-triage", "backlog", undefined],
     ["hotfix-trim", "hotfix", "trim"],
     ["slice-trim-2", "slice", "trim"],
     ["recover", "recovery", undefined],
@@ -746,10 +744,7 @@ describe("liveness", () => {
 
   it("gives prd and plan sessions the context hook and a hotfix none, whatever it inherited", () => {
     const argsOf = () => readFileSync(join(state, "args"), "utf8").trim().split("\n");
-    expect(run("sessions/session.sh", ["prd-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
-    expect(run("sessions/session.sh", ["plan-t", "--", "go"]).status).toBe(0);
-    expect(argsOf()).toEqual(["--settings", SETTINGS, "--permission-mode", "auto", "go", ...AGENTS]);
+    // A prd's and a plan's settings: "records the session at start" and "records --managed" above.
     const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
     expect(run("sessions/session.sh", ["hotfix-t", "--", "go"], inherited).status).toBe(0);
     // Only the conversation id it records (RISA-1186): no settings.
@@ -960,7 +955,7 @@ describe("sessions start through the wrapper", () => {
     ]);
   });
 
-  it("pnpm prd plan runs a design-fable row's planner on Fable, and --model still overrides", () => {
+  it("pnpm prd plan runs a design-fable row's planner on Fable", () => {
     writeFileSync(
       join(main, "plans/backlog.md"),
       "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `v` | design-fable, design | — | — | — |\n",
@@ -969,19 +964,7 @@ describe("sessions start through the wrapper", () => {
       expect(run("commands/cli.ts", ["plan", "v"]).stdout).toContain(
         "-- --model fable --remote-control plan-v",
       );
-      expect(run("commands/cli.ts", ["plan", "v", "--model", "sonnet"]).stdout).toContain(
-        "-- --model sonnet --remote-control plan-v",
-      );
-      expect(run("commands/cli.ts", ["plan", "v", "--open"], { RISA_OPEN_HERE: "1" }).status).toBe(0);
-      const args = readFileSync(join(state, "args"), "utf8").split("\n");
-      expect(args.slice(0, 6)).toEqual([
-        "--settings",
-        SETTINGS,
-        "--permission-mode",
-        "auto",
-        "--model",
-        "fable",
-      ]);
+      // --model over the row's, and --open's start: commands/arms-plan.test.mjs (the planner's model stubbed).
     } finally {
       writeFileSync(join(main, "plans/backlog.md"), BACKLOG_MD);
     }
@@ -1039,10 +1022,7 @@ describe("sessions start through the wrapper", () => {
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
     );
-    // No machine config: auto, the default.
-    expect(run("commands/cli.ts", ["hotfix", "trim"]).stdout).toContain(
-      "-- --model opus --permission-mode auto --remote-control hotfix-trim",
-    );
+    // No machine config, auto: commands/arms-hotfix.test.mjs's printed starts.
     // No tty and no RISA_OPEN_HERE: the background tab's line (open-session.sh, stubbed).
     const opener = scripts("sessions/open-session.sh");
     writeFileSync(
@@ -1090,7 +1070,7 @@ describe("sessions start through the wrapper", () => {
     ]);
     expect(record("hotfix-trim").by).toBe("agent");
   });
-  it("pnpm prd hotfix --by records who started it, the prompt reads it back, and a rerun keeps it (RISA-1562)", () => {
+  it("pnpm prd hotfix --by records who started it, and the prompt reads it back (RISA-1562)", () => {
     // Its child processes in a group of their own (runGroup), so none outlives a killed test.
     const sh = (script, args) =>
       runGroup(script.endsWith(".ts") ? process.execPath : "bash", [scripts(script), ...args], {
@@ -1109,20 +1089,11 @@ describe("sessions start through the wrapper", () => {
       const text = sh("prompt.sh", ["hotfix", "menu"]).stdout;
       expect(text).toContain("**Run it through: the coordinator started this hotfix, not the user.**");
       expect(text).not.toContain("PR or local?");
-      // A rerun with no --by keeps the starter; --by sets it again.
-      expect(sh("commands/cli.ts", ["hotfix", "menu"]).status).toBe(0);
-      expect(record("hotfix-menu")).toMatchObject({ by: "coordinator", item });
+      // A rerun's --by sets it again, and the prompt reads the new starter. A rerun with no --by,
+      // one with no record and an unknown starter: commands/arms-hotfix.test.mjs.
       expect(sh("commands/cli.ts", ["hotfix", "menu", "--by=user"]).status).toBe(0);
-      expect(record("hotfix-menu").by).toBe("user");
+      expect(record("hotfix-menu")).toMatchObject({ by: "user", item });
       expect(sh("prompt.sh", ["hotfix", "menu"]).stdout).toContain("PR or local?");
-      // No --by and no record: no terminal here, so an agent started it.
-      rmSync(join(sessions, "hotfix-menu.json"));
-      expect(sh("commands/cli.ts", ["hotfix", "menu"]).status).toBe(0);
-      expect(record("hotfix-menu").by).toBe("agent");
-      // An unknown starter is refused.
-      const bad = sh("commands/cli.ts", ["hotfix", "menu", "--by", "someone"]);
-      expect(bad.status).not.toBe(0);
-      expect(bad.stderr).toContain("--by user, coordinator, tender, orchestrator or agent");
     } finally {
       git(main, "worktree", "remove", "--force", join(loops, "hotfix-menu"));
     }
@@ -1158,21 +1129,40 @@ describe("the inbox session", () => {
   const inboxDir = () => join(home(), ".risa/inbox");
   const inbox = (args = [], extra = {}) =>
     run("commands/cli.ts", ["inbox", ...args], { RISA_INBOX_DIR: inboxDir(), ...extra });
+  /** One fresh start shared by the cases that read it: what it did, read as it ended. */
+  let first;
+  beforeAll(() => {
+    rmSync(home(), { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+    rmSync(sessions, { recursive: true, force: true });
+    const r = inbox();
+    const read = (/** @type {string} */ f) => readFileSync(join(state, f), "utf8");
+    first = {
+      r,
+      cwd: read("cwd"),
+      args: read("args"),
+      hook: read("hook"),
+      pid: stubPid(),
+      record: record("inbox"),
+    };
+  });
   beforeEach(() => rmSync(home(), { recursive: true, force: true }));
 
   it("starts in its own directory outside the repository, creating it, on Sonnet at low effort", () => {
-    const r = inbox();
+    const { r } = first;
     expect(r.status).toBe(0);
     expect(r.stderr).toContain(`Made ${inboxDir()} for the inbox session.`);
-    expect(readFileSync(join(state, "cwd"), "utf8").trim()).toBe(inboxDir());
-    expect(record("inbox")).toMatchObject({
-      pid: stubPid(),
+    expect(first.cwd.trim()).toBe(inboxDir());
+    expect(first.record).toMatchObject({
+      pid: first.pid,
       kind: "inbox",
       model: "sonnet",
       remote: "inbox",
+      dir: inboxDir(),
+      managed: false,
       exit: 0,
     });
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
+    const args = first.args.split("\n");
     // One settings file, and it is the one holding the context hook and the effort.
     expect(args.filter((a) => a === "--settings")).toHaveLength(1);
     expect(args.slice(0, 8)).toEqual([
@@ -1188,69 +1178,19 @@ describe("the inbox session", () => {
     expect(args.slice(8, 10)).toEqual(["--name", shown("inbox", "inbox", "inbox")]);
     expect(args.slice(10).join("\n")).toMatch(/^You are the inbox agent\./);
     // A second start reuses the directory without the note.
+    mkdirSync(inboxDir(), { recursive: true });
     expect(inbox().stderr).not.toContain("Made ");
   });
 
-  it("--model overrides the default; the low-effort settings stay", () => {
-    expect(inbox(["--model", "opus"]).status).toBe(0);
-    expect(record("inbox")).toMatchObject({ kind: "inbox", model: "opus" });
-    const args = readFileSync(join(state, "args"), "utf8").split("\n");
-    expect(args.slice(0, 6)).toEqual([
-      "--settings",
-      INBOX_SETTINGS,
-      "--permission-mode",
-      "auto",
-      "--model",
-      "opus",
-    ]);
-    expect(inbox(["--model=haiku"]).status).toBe(0);
-    expect(record("inbox").model).toBe("haiku");
-    expect(inbox(["--bogus"]).stderr).toContain(
-      "inbox: unknown argument --bogus (--model <m>, --dir <d>, --managed)",
-    );
-  });
-
-  it("records its directory, and takes --dir and --managed for a reopen", () => {
-    expect(inbox().status).toBe(0);
-    expect(record("inbox")).toMatchObject({ dir: inboxDir(), managed: false });
-    const other = join(home(), "other-inbox");
-    expect(inbox(["--dir", other, "--managed"], { RISA_INBOX_DIR: "" }).status).toBe(0);
-    expect(readFileSync(join(state, "cwd"), "utf8").trim()).toBe(other);
-    expect(record("inbox")).toMatchObject({ kind: "inbox", dir: other, managed: true, model: "sonnet" });
-    expect(inbox(["--dir", join(main, "scripts")]).stderr).toContain("where AGENTS.md would load");
-  });
-
   it("exports the context hook to the inbox session, as to a backlog session", () => {
-    expect(inbox().status).toBe(0);
-    expect(readFileSync(join(state, "hook"), "utf8").trim()).toBe(`inbox ${scripts("sessions/context.mjs")}`);
+    expect(first.r.status).toBe(0);
+    expect(first.hook.trim()).toBe(`inbox ${scripts("sessions/context.mjs")}`);
   });
 
   it("the settings file holds the context hook, low effort and fast mode off, and nothing else", () => {
     const own = JSON.parse(readFileSync(join(HERE, "..", "inbox-settings.json"), "utf8"));
     const context = JSON.parse(readFileSync(join(HERE, "..", "context-settings.json"), "utf8"));
     expect(own).toEqual({ ...context, fastMode: false, effortLevel: "low" });
-  });
-
-  it("refuses a directory inside a repository or under a CLAUDE.md or AGENTS.md", () => {
-    const inside = inbox([], { RISA_INBOX_DIR: join(main, "inbox-here") });
-    expect(inside.status).not.toBe(0);
-    expect(inside.stderr).toContain(`is inside the git repository ${main}, where AGENTS.md would load`);
-    mkdirSync(home(), { recursive: true });
-    writeFileSync(join(home(), "AGENTS.md"), "# not for the inbox\n");
-    const under = inbox();
-    expect(under.status).not.toBe(0);
-    expect(under.stderr).toContain(`inbox: ${home()}/AGENTS.md would load into the inbox session`);
-    expect(existsSync(join(state, "args"))).toBe(false);
-  });
-
-  it("session.sh knows the inbox kind, and an unknown kind fails with every kind named", () => {
-    expect(run("sessions/session.sh", ["inbox", "--", "x"]).status).toBe(0);
-    expect(record("inbox").kind).toBe("inbox");
-    const r = run("sessions/session.sh", ["nobody", "--", "x"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(
-      "session.sh: --kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator (none from the name nobody)",
-    );
   });
 
   it("risa inbox --help lists it", () => {

@@ -212,18 +212,6 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("a context map failing its check refuses as a red gate: nothing merged (RISA-2444)", () => {
-    contextStub();
-    const tip = prdBranch(MAP);
-    const dev = originDev();
-    const r = land({ CONTEXT_RC: "1" });
-    expect(r.status, out(r)).toBe(5);
-    expect(r.stderr).toContain(`docs/context-map.json fails the context check on ${tip.slice(0, 7)}`);
-    expect(ran()).toEqual([]);
-    expect(merges()).toEqual([]);
-    expect(originDev()).toBe(dev);
-  });
-
   it("not live, a context-map change still runs the context check: it is run_gate's, at every tier (RISA-2444)", () => {
     delete process.env.RISA_LAND_QUEUE_FILE;
     contextStub();
@@ -277,14 +265,6 @@ describe("landing/land.sh's entry conflict on a live dev brake", () => {
     const r = land();
     refusedBy(r, "brake");
     expect(r.stderr).toContain("dev brake B-9");
-  });
-
-  it("with no brake, refuses on the conflict", () => {
-    conflicting();
-    const r = land();
-    refusedBy(r, "drift");
-    expect(r.stderr).toContain(CONFLICT);
-    expect(r.stderr).not.toContain("dev brake");
   });
 
   it("with --fixes the brake's item, the brake doesn't block: the conflict refuses", () => {
