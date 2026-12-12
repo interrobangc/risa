@@ -89,7 +89,7 @@ function readEnv(pid: number, command: string): Record<string, string> | null {
     });
     return envFromPs(out, command);
   } catch {
-    // unreadable (gone, or another user's): the caller skips it and names it
+    // fallback: unreadable (gone, or another user's); the caller skips it and names it
     return null;
   }
 }
@@ -99,7 +99,7 @@ const isAlive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    // EPERM: it runs, as another user
+    // fallback: EPERM means it runs, as another user
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
@@ -141,7 +141,7 @@ export function runStop(
       deps.kill(w.pid, "SIGTERM");
     } catch (e) {
       const why = (e as NodeJS.ErrnoException).code;
-      // ESRCH: it ended on its own meanwhile
+      // fallback: ESRCH means it ended on its own meanwhile
       if (why !== "ESRCH") {
         deps.err(`messages: ${w.pid} not stopped: ${why ?? String(e)}`);
         code = 1;
