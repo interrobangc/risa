@@ -68,3 +68,43 @@ The wave's landing was refused (the cause and its line are in the state). Fix wh
 {{fragment exception-unrecognised}}
 A step ended in a way the lander doesn't know (its evidence is in the state). Find what happened and put the wave back on its path. {{> exception-end}}
 {{/fragment}}
+
+The lander's diff review (lander-review.ts's `reviewPrompt`). `id` and `title` are on when the
+item has one; `notes` when it has note lines, each given as a bullet; `criteria` when the plan
+names acceptance criteria.
+
+{{fragment review}}
+Review the diff of slice {{n}} of {{topic}} before the lander merges it (Codex has no credits).
+
+The item: {{#id}}{{id}}{{/id}}{{^id}}(no id){{/id}}: {{#title}}{{title}}{{/title}}{{^title}}(no title){{/title}}
+{{#notes}}
+Its notes:
+{{notes}}
+{{/notes}}
+
+{{#criteria}}
+The slice's acceptance criteria:
+{{criteria}}
+{{/criteria}}
+{{^criteria}}
+The plan names no acceptance criteria for it.
+{{/criteria}}
+
+The diff: `{{diff}}`
+
+Answer three questions, reading only the diff and the files it touches:
+1. Does the diff do what the item asks, and nothing else?
+2. Is there an obvious bug?
+3. Is the regression test there?
+
+Change nothing. End by running exactly one:
+`risa lander review {{topic}} {{n}} --head {{head}} --verdict pass|send-back --why "<at most {{why_max}} characters>"`
+pass when all three hold; send-back otherwise, the why naming what fails.
+{{/fragment}}
+
+The prompt of the one-shot helper that pushes a notice (base.ts's `helperPrompt`). `line` is the
+notice, quoted.
+
+{{fragment helper}}
+You are a one-shot helper for the dispatcher. Do exactly two things and nothing else: call the PushNotification tool once with this text: {{line}}. Then run `{{prd}} end` in Bash (it ends this session and closes its tab).
+{{/fragment}}
