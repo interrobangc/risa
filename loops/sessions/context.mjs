@@ -84,7 +84,7 @@
 // (soft), RISA_CONTEXT_URGENT_LIMIT (urgent, kept between soft and hard), RISA_CONTEXT_HARD_LIMIT
 // (hard, never below soft) and RISA_CONTEXT_REMIND_MIN (10) are for orchestrators, planners,
 // backlog, inbox, tender and coordinator sessions; a subagent's limits are constants.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import {
   closeSync,
@@ -110,14 +110,21 @@ import { age, tenderLive } from "../asks.mjs";
 import {
   REPORT_MIN,
   backlogMailbox,
+  dealtWith,
   isReport,
   isShownTo,
   leftToTender,
   listMessages,
+  mailDue,
+  mailboxDir,
   markShown,
   markDone,
+  movedBox,
+  notedLast,
   ownMailbox,
+  passDue,
   readConsoleKey,
+  reportWindowEnd,
   sessionMailbox,
   speakerOf,
 } from "../messages.mjs";
@@ -750,9 +757,32 @@ export function sizeNote(
 // `node …/message.mjs messages … --wait` among the record pid's descendants, one ps read,
 // taken only with mail waiting), the hook leaves the mail to the wait, printing and
 // stamping nothing; a ps read that fails counts as no wait. A subagent's call never gets any.
+//
+// In a moved checkout (direct-messaging-3; messages.mjs movedBox) a mailbox is the hub's, and a
+// list costs a hub call: it is made only with mail due (mailDue: the pickup's note against this
+// session's cursor), after the checks that need no mail (is this session its reader now), each
+// call within hubLimit's time. The cursor moves (dealtWith) only once nothing listed waits for
+// this session any more; a hub that can't serve gives no mail and moves nothing. A missing or
+// stale note starts one pickup in the background (startPass); its mail shows at a later call.
 
 /** How many waiting messages one call adds. */
 export const MESSAGES_PER_CALL = 3;
+
+/** How long one hub call of a hook may take, and all of one turn's together. */
+const HUB_CALL_MS = 5000;
+const HUB_TURN_MS = 7000;
+
+/**
+ * The time limit of each hub call of one hook turn, from now: HUB_CALL_MS, within HUB_TURN_MS for
+ * all, so a slow hub never has the hook killed at its 10 s (context-settings.json) with mail
+ * stamped shown and not yet printed.
+ * @typedef {() => { timeoutMs: number }} HubLimit
+ * @returns {HubLimit}
+ */
+function hubLimit() {
+  const end = Date.now() + HUB_TURN_MS;
+  return () => ({ timeoutMs: Math.max(1, Math.min(HUB_CALL_MS, end - Date.now())) });
+}
 
 /** No message is a wait's (a note given no reader). @param {any} _m */
 const noWait = (_m) => false;
@@ -988,6 +1018,69 @@ function tenderLiveAt(/** @type {string} */ sessions, /** @type {number} */ now)
   }
 }
 
+/**
+ * Start one pickup for MAIN in the background when it has moved and its note is missing or stale
+ * (messages.mjs passDue: at most one a minute), so mail arrives with the dispatcher stopped.
+ */
+function startPass(
+  /** @type {string} */ main,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  /** @type {number} */ now,
+) {
+  if (!passDue(mailboxDir(main), now)) return;
+  const args = [join(HERE, "..", "message-pickup.mjs"), "pass", "--main", main];
+  const child = spawn(process.execPath, args, { cwd: main, detached: true, stdio: "ignore", env });
+  child.on("error", (e) => void process.stderr.write(`context: no pickup was started: ${e.message}\n`));
+  child.unref();
+}
+
+/** Mark M of DIR done; false: the hub can't serve, so it isn't yet. */
+function finish(
+  /** @type {string} */ dir,
+  /** @type {any} */ m,
+  /** @type {number} */ now,
+  /** @type {HubLimit} */ limit,
+) {
+  try {
+    markDone(dir, m.id, now, limit());
+  } catch (e) {
+    if (e?.name === "HubDown") return false;
+    /* another reader finished it */
+  }
+  return true;
+}
+
+/**
+ * DIR's messages waiting for this session (those UNSEEN holds for), or null: none, or READS says
+ * another reader takes them. `settle` records them dealt with, to call once all are, with the time
+ * (ms) to look again for any left to another; a folder of files records nothing. In a moved
+ * checkout the hub is asked only with mail due, and only when READS holds. With DONE (the
+ * backlog's folder) one shown to WHO whose done mark didn't reach the hub is marked again.
+ * @param {string} dir @param {{ session: string, started: string } | null} who @param {number} now @param {HubLimit} limit
+ * @param {{ unseen: (m: any) => boolean, reads?: () => boolean, done?: boolean }} rule
+ * @returns {{ waiting: any[], settle: (again?: number | null) => void } | null}
+ */
+function mailFor(dir, who, now, limit, { unseen, reads = () => true, done = false }) {
+  const moved = movedBox(dir) !== null;
+  if (moved && !(mailDue(dir, who, now) && reads())) return null;
+  // Read before the list: a later note may name mail the list doesn't hold.
+  const noted = moved ? notedLast(dir) : 0;
+  const listed = listMessages(dir, { now }, limit());
+  const last = Math.max(noted, ...listed.map((m) => Number(String(m.id).slice(1))));
+  const settle = (/** @type {number | null} */ again = null) => {
+    if (moved) dealtWith(dir, who, { last, again }, now);
+  };
+  const waiting = listed.filter((m) => isMail(m) && unseen(m));
+  const left = moved && done && who ? listed.filter((m) => isShownTo(m, who)) : [];
+  const finished = left.every((m) => finish(dir, m, now, limit));
+  if (!waiting.length) {
+    if (finished) settle();
+    return null;
+  }
+  if (!moved && !reads()) return null;
+  return { waiting, settle };
+}
+
 /** The mailbox reader's messages not yet shown to WHO (isShownTo, as `messages --wait` reads: a project message shown to one session still reaches the other, RISA-1670; WHO null: the undelivered), its first few and how many more, or null. */
 function waitingMessages(
   /** @type {any} */ session,
@@ -995,36 +1088,55 @@ function waitingMessages(
   /** @type {string} */ sessions,
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who = null,
-  /** @type {number} */ pid = 0,
+  /** @type {{ session: string, started: string } | null} */ who,
+  /** @type {number} */ pid,
+  /** @type {HubLimit} */ limit,
 ) {
   const backlog = session.kind === "backlog" && name === "backlog";
   const coordinator = session.kind === "coordinator" && name === "coordinator";
-  if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now, pid);
+  // The sessions folder is <main>/.loops/.sessions.
+  const main = dirname(dirname(sessions));
+  try {
+    startPass(main, env, now);
+  } catch (e) {
+    // fallback: a pickup that can't be started never keeps this call from the mail already here
+    process.stderr.write(`context: no pickup was started: ${e instanceof Error ? e.message : String(e)}\n`);
+  }
+  if (!backlog && !coordinator) return ownSessionMessages(name, sessions, env, now, pid, who, limit);
   if (backlog) {
-    const own = backlogFolderMessages(sessions, env, now);
+    const own = backlogFolderMessages(sessions, env, now, who, limit);
     if (own) return own;
   }
   try {
-    // The sessions folder is <main>/.loops/.sessions.
-    const dir = ownMailbox(dirname(dirname(sessions)), env);
-    let waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !isShownTo(m, who));
-    if (!waiting.length) return null;
-    // One reader: the coordinator while it is live, else the backlog session.
-    if (coordinatorLiveAt(sessions, now) !== coordinator) return null;
+    const dir = ownMailbox(main, env);
+    const mail = mailFor(dir, who, now, limit, {
+      unseen: (m) => !isShownTo(m, who),
+      // One reader: the coordinator while it is live, else the backlog session.
+      reads: () => coordinatorLiveAt(sessions, now) === coordinator,
+    });
+    if (!mail) return null;
+    let { waiting } = mail;
+    /** @type {number | null} */
+    let again = null;
     // The coordinator leaves the reports the tender holds (the tender read only with one waiting).
     if (coordinator && waiting.some((m) => !m.doneAt && isReport(m.text)) && tenderLiveAt(sessions, now)) {
       const min = reportMinOf(env);
       const live = { coordinator: true, tender: true };
-      waiting = waiting.filter((m) => !leftToTender(m, live, now, min));
-      if (!waiting.length) return null;
+      const held = waiting.filter((m) => leftToTender(m, live, now, min));
+      if (held.length) again = Math.min(...held.map((m) => reportWindowEnd(m, min)));
+      waiting = waiting.filter((m) => !held.includes(m));
+      if (!waiting.length) {
+        mail.settle(again);
+        return null;
+      }
     }
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
       more: waiting.length - MESSAGES_PER_CALL,
       key: readConsoleKey(env),
-      isWait: localWaitOf(dirname(dirname(sessions)), env),
+      isWait: localWaitOf(main, env),
+      settle: () => mail.settle(again),
     };
   } catch {
     return null;
@@ -1036,19 +1148,23 @@ function backlogFolderMessages(
   /** @type {string} */ sessions,
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
+  /** @type {{ session: string, started: string } | null} */ who,
+  /** @type {HubLimit} */ limit,
 ) {
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const main = dirname(dirname(sessions));
     const dir = backlogMailbox(main);
-    const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
-    if (!waiting.length) return null;
+    const mail = mailFor(dir, who, now, limit, { unseen: (m) => !m.deliveredAt, done: true });
+    if (!mail) return null;
+    const { waiting, settle } = mail;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
       more: waiting.length - MESSAGES_PER_CALL,
       key: readConsoleKey(env),
       isWait: localWaitOf(main, env),
+      settle,
       done: true,
     };
   } catch {
@@ -1063,22 +1179,28 @@ function ownSessionMessages(
   /** @type {NodeJS.ProcessEnv} */ env,
   /** @type {number} */ now,
   /** @type {number} */ pid,
+  /** @type {{ session: string, started: string } | null} */ who,
+  /** @type {HubLimit} */ limit,
 ) {
   // The project's mailbox has its own readers (above).
   if (name === "backlog") return null;
   try {
     // The sessions folder is <main>/.loops/.sessions.
     const dir = sessionMailbox(dirname(dirname(sessions)), name, env);
-    const waiting = listMessages(dir, { now }).filter((m) => isMail(m) && !m.deliveredAt);
-    if (!waiting.length) return null;
-    // The session's own wait takes them (RISA-2493): one reader.
-    if (messagesWaitUnder(pid)) return null;
+    const mail = mailFor(dir, who, now, limit, {
+      unseen: (m) => !m.deliveredAt,
+      // The session's own wait takes them (RISA-2493): one reader.
+      reads: () => !messagesWaitUnder(pid),
+    });
+    if (!mail) return null;
+    const { waiting, settle } = mail;
     return {
       dir,
       list: waiting.slice(0, MESSAGES_PER_CALL),
       more: waiting.length - MESSAGES_PER_CALL,
       key: readConsoleKey(env),
       isWait: localWaitOf(dirname(dirname(sessions)), env),
+      settle,
       session: true,
     };
   } catch {
@@ -1129,36 +1251,51 @@ export function messagesWaitUnder(pid, table = processTable) {
   return false;
 }
 
-/** Stamp the messages delivered and shown to WHO (markShown; and done, for the backlog's folder); the note for those this call stamped (another reader may have) and what it tells (noteGroups), or null. */
-function deliverMessages(
-  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, session?: boolean, done?: boolean } | null} */ mail,
+/**
+ * The records of MAIL this call is to show, and whether each was stamped shown to WHO: those the
+ * stamp took (another reader may have the rest). A hub that stops serving between the list and
+ * the stamp's answer may have made the stamp, and a stamped message is never listed as waiting
+ * again: all are shown now, perhaps once more at a later call, rather than never.
+ */
+function stampMail(
+  /** @type {{ dir: string, list: any[] }} */ mail,
   /** @type {number} */ now,
-  /** @type {{ session: string, started: string } | null} */ who = null,
+  /** @type {{ session: string, started: string } | null} */ who,
+  /** @type {HubLimit} */ limit,
+) {
+  try {
+    // The records as listed: one another reader stamped since is left (RISA-2424).
+    const stamped = new Set(markShown(mail.dir, mail.list, who, now, limit()).map((m) => m.id));
+    return { list: mail.list.filter((m) => stamped.has(m.id)), sure: true };
+  } catch (e) {
+    if (e?.name !== "HubDown") throw e;
+    return { list: mail.list, sure: false };
+  }
+}
+
+/** Stamp the messages delivered and shown to WHO (stampMail; and done, for the backlog's folder), and settle the mailbox when none is left waiting; the note for those this call shows and what it tells (noteGroups), or null. */
+function deliverMessages(
+  /** @type {{ dir: string, list: any[], more: number, key: Buffer | null, isWait: (m: any) => boolean, settle: () => void, session?: boolean, done?: boolean } | null} */ mail,
+  /** @type {number} */ now,
+  /** @type {{ session: string, started: string } | null} */ who,
+  /** @type {HubLimit} */ limit,
 ) {
   if (!mail) return null;
   try {
-    const stamped = new Set(
-      // The records as listed: one another reader stamped since is left (RISA-2424).
-      markShown(mail.dir, mail.list, who, now).map((m) => m.id),
-    );
-    const list = mail.list.filter((m) => stamped.has(m.id));
+    const { list, sure } = stampMail(mail, now, who, limit);
     if (!list.length) return null;
     const groups = noteGroups(list, mail.more, mail.key, mail.isWait, Boolean(mail.session));
-    if (!mail.done)
-      return {
-        note: mail.session
-          ? sessionNote(list, mail.more, now, mail.key, mail.isWait)
-          : messagesNote(list, mail.more, now, mail.key, mail.isWait),
-        groups,
-      };
-    for (const m of list) {
+    const note = mail.session
+      ? sessionNote(list, mail.more, now, mail.key, mail.isWait)
+      : messagesNote(list, mail.more, now, mail.key, mail.isWait, Boolean(mail.done));
+    const finished = !mail.done || list.map((m) => finish(mail.dir, m, now, limit)).every(Boolean);
+    if (sure && finished && mail.more <= 0 && list.length === mail.list.length)
       try {
-        markDone(mail.dir, m.id, now);
+        mail.settle();
       } catch {
-        /* another reader finished it */
+        // fallback: stamped mail is always shown; with nothing recorded the next call looks again
       }
-    }
-    return { note: messagesNote(list, mail.more, now, mail.key, mail.isWait, true), groups };
+    return { note, groups };
   } catch {
     return null;
   }
@@ -1214,7 +1351,8 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   // Messages, for the mailbox reader's own call; they never wait on the size step.
   // Shown to this session as a watch's are (messages.mjs markShown): its re-armed watch skips them.
   const who = typeof session.started === "string" ? { session: name, started: session.started } : null;
-  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid);
+  const limit = hubLimit();
+  const mail = c.agent ? null : waitingMessages(session, name, sessions, env, now, who, pid, limit);
   /** @type {{ message: string | null, reason: Reason | null }} */
   let size = { message: null, reason: null };
   try {
@@ -1222,7 +1360,7 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   } catch (e) {
     if (!mail) throw e;
   }
-  const note = deliverMessages(mail, now, who);
+  const note = deliverMessages(mail, now, who, limit);
   const choice = { told: size.reason, toldMail: note?.groups ?? null };
   const additionalContext = [size.message, note?.note].filter(Boolean).join("\n\n");
   if (!additionalContext) return { ...choice, output: "" };
