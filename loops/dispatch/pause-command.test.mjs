@@ -10,6 +10,7 @@ import { lastResume } from "../sessions/coordinator.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { holdStep } from "./drain.ts";
 import { parse } from "./main.ts";
@@ -263,35 +264,39 @@ it("with no hub configured, never lifts a pause that came from the hub", () => {
   }
 });
 
-it("as a child process, pauses and resumes another project on a real hub", async () => {
-  const { url, drop } = await freshHub(join(root, "hub"));
-  onTestFinished(drop);
-  const child = { ...env, RISA_HUB_URL: url };
-  runGroup("git", ["init", "-q", join(root, "bakery")]);
-  const call = (/** @type {string} */ op, /** @type {any} */ a) =>
-    hubCall(op, a, { env: { ...process.env, RISA_HUB_URL: url } });
-  const digest = rows.get("digest orchard").record;
-  call("records.put", { kind: "digest", key: "orchard", record: digest, at: AT });
-  const mark = { project: "orchard", machine: "pantry", at: AT };
-  call("records.put", { kind: "dispatch-pause", key: "orchard/pantry", record: mark, at: AT });
-  const onRealHub = () =>
-    call("records.list", { kind: "dispatch-pause" }).find((/** @type {any} */ r) => r.key === "orchard")
-      ?.record;
-  const dispatch = (/** @type {string[]} */ ...args) => {
-    const r = runGroup("node", [fileURLToPath(new URL("../dispatch.mjs", import.meta.url)), ...args], {
-      cwd: join(root, "bakery"),
-      env: child,
-      encoding: "utf8",
-    });
-    return { status: r.status, out: `${r.stdout}${r.stderr}` };
-  };
-  const paused = dispatch("--pause", "frost", "--project", "orchard");
-  expect(paused.status, paused.out).toBe(0);
-  expect(onRealHub()).toMatchObject({ why: "frost", by: "coordinator", machine: "galley" });
-  const resumed = dispatch("--resume", "--project", "orchard");
-  expect(resumed.status, resumed.out).toBe(0);
-  expect(onRealHub()).toBeUndefined();
-}, 120_000);
+it(
+  "as a child process, pauses and resumes another project on a real hub",
+  async () => {
+    const { url, drop } = await freshHub(join(root, "hub"));
+    onTestFinished(drop);
+    const child = { ...env, RISA_HUB_URL: url };
+    runGroup("git", ["init", "-q", join(root, "bakery")]);
+    const call = (/** @type {string} */ op, /** @type {any} */ a) =>
+      hubCall(op, a, { env: { ...process.env, RISA_HUB_URL: url } });
+    const digest = rows.get("digest orchard").record;
+    call("records.put", { kind: "digest", key: "orchard", record: digest, at: AT });
+    const mark = { project: "orchard", machine: "pantry", at: AT };
+    call("records.put", { kind: "dispatch-pause", key: "orchard/pantry", record: mark, at: AT });
+    const onRealHub = () =>
+      call("records.list", { kind: "dispatch-pause" }).find((/** @type {any} */ r) => r.key === "orchard")
+        ?.record;
+    const dispatch = (/** @type {string[]} */ ...args) => {
+      const r = runGroup("node", [fileURLToPath(new URL("../dispatch.mjs", import.meta.url)), ...args], {
+        cwd: join(root, "bakery"),
+        env: child,
+        encoding: "utf8",
+      });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+    const paused = dispatch("--pause", "frost", "--project", "orchard");
+    expect(paused.status, paused.out).toBe(0);
+    expect(onRealHub()).toMatchObject({ why: "frost", by: "coordinator", machine: "galley" });
+    const resumed = dispatch("--resume", "--project", "orchard");
+    expect(resumed.status, resumed.out).toBe(0);
+    expect(onRealHub()).toBeUndefined();
+  },
+  scaledWait(BASE.hookTimeout),
+);
 
 it("parses --project with --pause or --resume only, another project's --until left as typed", () => {
   expect(() => parse(["--project", "cellar"])).toThrow("--project goes with");
