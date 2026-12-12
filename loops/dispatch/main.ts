@@ -1,4 +1,4 @@
-// loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 19.
+// loops/dispatch/main.ts (moved from loops/dispatch.mjs): flags, start lines and the main function; --help prints lines 2 to 33.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
 // (dispatch-pick.mjs) for one action and does it, then logs the action and
@@ -13,6 +13,8 @@
 //                                           logs `pause lifted: <id> is in v<x>` and files a
 //                                           report; a down hub keeps the pause (dispatch/dispatch-hold.ts)
 //   dispatch --resume              undo --pause
+//                                           (--pause and --resume take --project <name>: another
+//                                           project, by its digest on the hub; pause-command.ts)
 //   dispatch --stop                end the running dispatcher (TERM; waits
 //                                           RISA_DISPATCH_STOP_SECS, 10, for it to go)
 //   dispatch --restart [--every <s>] stop it as --stop does, then start one through the tool's
@@ -282,7 +284,6 @@
 // `fleet: would place …` and writes no claim. RISA_FLEET_PLACEMENT=off: none.
 import { spawnSync } from "node:child_process";
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -300,6 +301,7 @@ import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
 import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
+import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../notices.mjs";
 import { canOpenTabs, tabsHost } from "../host.mjs";
 import { pinWarningAt } from "../landing/pin.mjs";
@@ -320,12 +322,14 @@ import {
   everyOf,
   firstLine,
   lockHolder,
+  logEntry,
   newMail,
   pathsOf,
   prdCapOf,
   readState,
   releaseLock,
   runLoop,
+  stamp,
   stopHolder,
   takeLock,
   undeliveredIds,
@@ -339,8 +343,6 @@ import { dropIntent, keepIntent, signalIntent } from "./watchdog.ts";
 
 // ---- the command line ------------------------------------------------------------
 
-const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-
 export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null = null) {
   const o: {
     every: number;
@@ -350,6 +352,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     pause: string | null;
     until: string | null;
     resume: boolean;
+    project: string | null;
     stop: boolean;
     restart: boolean;
     everySet: boolean;
@@ -370,6 +373,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     pause: null,
     until: null,
     resume: false,
+    project: null,
     stop: false,
     restart: false,
     everySet: false,
@@ -393,14 +397,15 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     else if (a === "--json") o.json = true;
     else if (a === "--pause") o.pause = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
     else if (a === "--until") {
-      const id = untilId(argv[i + 1], ids ?? undefined);
-      if (!id) throw new Error("--until takes an item id (RISA-n)");
-      o.until = id;
-      i++;
+      // Its shape is checked below, once a --project after it has been read.
+      o.until = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
       // `--pause --until RISA-n <why>`: the why may follow the id.
       if (argv[i + 1] && !argv[i + 1].startsWith("--") && o.pause === "") o.pause = argv[++i];
     } else if (a === "--resume") o.resume = true;
-    else if (a === "--stop") o.stop = true;
+    else if (a === "--project") {
+      o.project = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "";
+      if (!o.project) throw new Error("--project takes a project's name");
+    } else if (a === "--stop") o.stop = true;
     else if (a === "--restart") o.restart = true;
     else if (a === "--restarted") o.restarted = argv[++i] ?? "";
     // (internal: the stopped one's pid, passed by --restart: its keep-alive stops are kept)
@@ -435,9 +440,17 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     else if (a === "-h" || a === "--help") o.help = true;
     else
       throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>], --resume, --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
+        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>] [--project <name>], --resume [--project <name>], --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
       );
   }
+  // Another project's ids are pauseCommand's to check: left as typed.
+  if (o.until !== null && (o.project === null || !o.until)) {
+    const id = untilId(o.until, ids ?? undefined);
+    if (!id) throw new Error("--until takes an item id (RISA-n)");
+    o.until = id;
+  }
+  if (o.project !== null && o.pause === null && !o.resume)
+    throw new Error("--project goes with --pause or --resume");
   if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
   if (o.json && !o.once && !o.dryRun) throw new Error("--json goes with --once or --dry-run");
   if ((o.by !== null || o.why !== null) && o.waveGo === null)
@@ -495,7 +508,7 @@ async function main() {
     const text = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
     console.log(
       text
-        .slice(1, 19)
+        .slice(1, 33)
         .map((l: string) => l.replace(/^\/\/ ?/, ""))
         .join("\n"),
     );
@@ -507,13 +520,7 @@ async function main() {
     process.exit(1);
   }
   const p = pathsOf(project.main);
-  const log = (lines: string[], now: number) => {
-    mkdirSync(p.loops, { recursive: true });
-    appendFileSync(
-      p.log,
-      lines.map((l, i) => (i ? (l.startsWith("  ") ? l : `  ${l}`) : `${stamp(now)} ${l}`)).join("\n") + "\n",
-    );
-  };
+  const log = (lines: string[], now: number) => logEntry(p, lines, now);
 
   if (o.cap !== null) {
     const now = nowOf();
@@ -602,26 +609,9 @@ async function main() {
   }
   if (o.pause !== null || o.resume) {
     if (o.pause !== null && o.resume) throw new Error("--pause or --resume, not both");
-    const now = nowOf();
-    updateState(p.state, (s) => {
-      s.paused =
-        o.pause !== null
-          ? {
-              at: stamp(now),
-              why: o.pause || (o.until ? `until ${o.until} ships` : "paused by hand"),
-              ...(o.until ? { until: o.until } : {}),
-            }
-          : null;
-    });
-    const line =
-      o.pause !== null
-        ? `paused${o.until ? ` until ${o.until} ships` : ""}${o.pause ? `: ${o.pause}` : ""}`
-        : "resumed";
-    log([line], now);
-    const holder = lockHolder(p.lock);
-    console.log(
-      `Dispatcher ${line}${holder ? ` (pid ${holder} reads it on its next tick)` : " (none is running)"}.`,
-    );
+    const { code, lines } = pauseCommand({ ...o, main: p.main, now: nowOf() });
+    (code ? console.error : console.log)(lines.join("\n"));
+    process.exitCode = code;
     return;
   }
   if (o.stop) {
