@@ -134,8 +134,9 @@
 # count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
 # The hook, or a changed script no test names: the repo's tracked test files; but a
-# slice check's hook on a slice branch with no tooling step picks its own tests, so
-# the project's unit tier by ci/test-times.json, else no count (RISA-2799).
+# slice check's hook on a slice branch picks its own tests, so the project's unit
+# tier by ci/test-times.json, else no count (RISA-2799), plus, with a tooling step,
+# the files of its testProjects.tooling projects (RISA-3489).
 # RISA_CHECK_FILES_LIST (RISA-2688): a file --files writes the counted test files'
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
@@ -619,6 +620,15 @@ say_script_capped() {
   [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
   echo "The $script_capped tests running the script(s) the slice changed pass the cap of $script_cap (RISA_SCRIPT_TESTS_CAP), and the Check field names the slice's own tests: the unit step leaves them to the wave's CI run."
 }
+# tooling_tests: the test files of the config's testProjects.tooling projects,
+# by Vitest's list, one per line (none configured: none); false when it fails.
+tooling_tests() {
+  local p listed args=()
+  while IFS= read -r p; do [[ -z $p ]] || args+=(--project "$p"); done <<< "$(config_get testProjects.tooling 2>/dev/null)"
+  ((${#args[@]})) || return 0
+  listed=$(cd "$top" && node_modules/.bin/vitest list --filesOnly "${args[@]}" 2>/dev/null) || return 1
+  sed -E 's/^\[[^]]*\] //' <<< "$listed" | { grep -E '\.(test|spec)\.' || true; }
+}
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
 count_files() {
@@ -649,7 +659,7 @@ count_files() {
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     fi
-  elif [[ $mode == slice && $tooling == 0 && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
+  elif [[ $mode == slice && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
     # A quick check on a slice branch whose check is the hook (no affectedTests,
     # or a Check field with no testFile): the hook picks and runs its own tests
     # (Caretook's runs every unit test), so the diff's test files are no count of
@@ -657,10 +667,14 @@ count_files() {
     # (1150, browser tests too) is none either. The count is the project's unit
     # tier, the test files ci/test-times.json times (browser tests left out);
     # with no readable table, unknown. The list file's sibling `.hook` tells
-    # check-run.sh to say the hook picks its own tests in the list's place. The
-    # tooling step's whole suite (TOOLING not 0) still counts every file, as below.
+    # check-run.sh to say the hook picks its own tests in the list's place. With
+    # a tooling step (TOOLING not 0), its projects' files are counted too.
     [[ -z ${RISA_CHECK_FILES_LIST:-} ]] || : > "$RISA_CHECK_FILES_LIST.hook"
     list=$(unit_tier) || return 1
+    if [[ $tooling != 0 ]]; then
+      own=$(tooling_tests) || return 1
+      list=$({ echo "$list"; echo "$own"; } | sort -u)
+    fi
   else
     list=$(all_tests)
   fi
