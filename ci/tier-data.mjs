@@ -22,6 +22,9 @@
 //                   higher than it; the last proposes the PRD's whole diff
 //   toolingTier     optional: the tier a tooling file proposes (one of tiers), given as
 //                   TOOLING_TIER (null when absent: tooling proposes none)
+//   pinTier         optional: the tier a Risa pin move proposes (one of tiers; RISA-2889):
+//                   the config's risaVersion, the risa dependency or its lock entries,
+//                   given as PIN_TIER (null when absent: a pin move proposes none)
 //   gates           optional: the time gates' data, given as GATES with every
 //                   default filled in; its shape, defaults and checks are
 //                   loops/time-gate.mjs's (its header), re-exported here
@@ -51,7 +54,7 @@ const KEYS = [
   "refPrefix",
 ];
 /** The keys a tier data file may leave out. */
-const OPTIONAL = ["gates", "trunkTier", "waveTier", "toolingTier"];
+const OPTIONAL = ["gates", "trunkTier", "waveTier", "toolingTier", "pinTier"];
 
 // The time gates' data: the time gate's own (it imports nothing of Risa's, so a
 // project can vendor it), re-exported for the core's importers.
@@ -140,7 +143,7 @@ export function tierDataProblems(data) {
     if (k in d && !(isText(d[k]) && !d[k].includes("*"))) problems.push(`${k}: must be a path`);
   if ("refPrefix" in d && !(typeof d.refPrefix === "string" && /^[\w.-]+(\/[\w.-]+)*\/$/.test(d.refPrefix)))
     problems.push("refPrefix: must be a ref prefix ending in a slash (`ci/`)");
-  for (const k of ["trunkTier", "waveTier", "toolingTier"])
+  for (const k of ["trunkTier", "waveTier", "toolingTier", "pinTier"])
     if (k in d && !(isName(d[k]) && isTier(d[k]) && tiers)) problems.push(`${k}: must be one of the tiers`);
   problems.push(...gatesProblems(d.gates));
   return problems;
@@ -199,6 +202,8 @@ export function tiersFrom(data, source = "the tier data") {
     WAVE_TIER: /** @type {string | null} */ (d.waveTier ?? null),
     /** The tier a tooling file proposes, or null (tooling proposes none). */
     TOOLING_TIER: /** @type {string | null} */ (d.toolingTier ?? null),
+    /** The tier a Risa pin move proposes, or null (it proposes none). */
+    PIN_TIER: /** @type {string | null} */ (d.pinTier ?? null),
     /** The file list a narrowed run's throwaway commit adds, at the repo root. */
     NARROWED_FILE: /** @type {string} */ (d.narrowedFile),
     /** The marker of a proof run's throwaway commit: its check fails once. */
