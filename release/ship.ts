@@ -163,6 +163,7 @@ import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
 import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.mjs";
+import { codeRead, fragmentText } from "../loops/prompts/prompt-text.ts";
 
 export { compareVersions };
 
@@ -496,26 +497,26 @@ const LIST_LINE = /^\s*(?:[-*+]|\d+\.)\s+\S/;
  * or command-changing commits), then the others, each from its commit's own text. Pure.
  */
 export function draftPrompt(commits: { subject: string; body?: string }[], since: string) {
+  const source = codeRead("release");
   const listed = commits
     .map((c, i) => {
       const body = (c.body ?? "").trim();
-      return `--- commit ${i + 1}\n${c.subject.trim()}${body ? `\n\n${body}` : ""}`;
+      const values = new Map([
+        ["n", String(i + 1)],
+        ["subject", c.subject.trim()],
+        ["body", body],
+      ]);
+      return fragmentText("commit", source, { values, on: new Set(body ? ["body"] : []) });
     })
     .join("\n\n");
-  return [
-    `Write the changelog entries for the next release of this tool from the ${commits.length} commit${commits.length === 1 ? "" : "s"} since ${since}, given below newest first (subject, then body).`,
-    "",
-    "Reply with the entries alone, in Markdown, nothing before or after them:",
-    `- first \`${ACT_ON}\`: the changes a project using the tool may need to act on: every breaking commit (a \`!\` before the subject's colon, or \`BREAKING CHANGE:\` in its body) and every commit changing a config key, a command, its flags or its output; each line says what a project does (a config key, a command, or "A project does nothing");`,
-    `- then \`${OTHER}\`: the rest worth a reader's notice;`,
-    "- leave out a subsection with no line, and commits with nothing for a reader (`chore`, `test`, `ci`, `style`, `docs(release)`);",
-    '- one list line per change: `- **A short title:** what changed, then the ids in the subjects in parentheses, e.g. "(RISA-12)"`; commits on one change share a line;',
-    "- take each line from its commit's subject and body only: never invent work, a reason or an effect the commit doesn't state;",
-    "- no `#` or `##` heading, no preamble, no closing remark.",
-    "",
-    listed,
-    "",
-  ].join("\n");
+  const values = new Map([
+    ["count", String(commits.length)],
+    ["since", since],
+    ["act_on", ACT_ON],
+    ["other", OTHER],
+    ["listed", listed],
+  ]);
+  return fragmentText("draft", source, { values, on: new Set(commits.length === 1 ? [] : ["several"]) });
 }
 
 /**
