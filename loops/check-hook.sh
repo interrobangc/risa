@@ -274,7 +274,7 @@ static_check() {
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 script_cap="" script_capped=0 moved_to="" bound_off=0 moves_err=/dev/null
+own_changed=0 script_cap="" script_capped=0 moves_err=/dev/null
 # moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
 moves_why() {
   local why
@@ -298,27 +298,19 @@ changed_files() {
     [[ $own == "$diff" ]] || own_changed=1
     diff=$own
   fi
-  # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it (not
-  # a test) leave the list, so it reaches the moved file's own tests and its importers';
-  # the wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
-  # The moved files' new paths, which over_cap's bound leaves whole (RISA-2597):
-  # unreadable or none, the list as it is and no bound (`bound_off`), said on stderr
-  # (RISA-2628: an empty list bounded a pure move unsaid).
+  # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it
+  # leave the list, tests too but those named like a moved file (RISA-3535), so it reaches the
+  # moved file's own tests and its importers', bounded as any changed file's (over_cap); the
+  # wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
   # The module's own error line goes into the hook's, so one failure says so once (RISA-2640).
   if [[ -n $diff ]]; then
     moves_err=$(mktemp "${TMPDIR:-/tmp}/risa-moves.XXXXXX") || moves_err=/dev/null
     if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err"); then
       echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
-      if ! moved_to=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" --targets <<< "$diff" 2> "$moves_err") || [[ -z $moved_to ]]; then
-        echo "The slice check couldn't read the moved files' new paths (importer-tests.mjs --moves --targets failed or named none$(moves_why)), so it runs the tests of every changed file, none left past the bound (RISA_IMPORTER_BOUND)." >&2
-        moved_to="" bound_off=1
-      else
-        moved_to=$(paste -sd' ' - <<< "$moved_to")
-        own_changed=1
-        ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
-        diff=$own
-      fi
+      own_changed=1
+      ((plan_files)) || echo "The slice moves files: the check leaves out the $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | awk 'NF { n++ } END { print n + 0 }') file(s) whose changes only move a file or follow a move, and runs the moved files' own tests and their importers', bounded as any changed file's (RISA_IMPORTER_BOUND)."
+      diff=$own
     fi
     [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
   fi
@@ -519,8 +511,7 @@ related_tests() {
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
 # past the bound, so a file within it keeps its whole reach and each test left out is
 # named. A selection within the bound starts no node (no file can pass it); a failing
-# importer-tests.mjs says so and runs the whole list; `bound_off` (no moved paths read)
-# sets the bound to the cap.
+# importer-tests.mjs says so and runs the whole list.
 over_cap() {
   local importers f kept=() out skipped named_kept named_skipped drop
   importer_count=0 importers_kept=0 named_count=0 bounded=()
@@ -528,12 +519,11 @@ over_cap() {
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   bound=${RISA_IMPORTER_BOUND:-12}
   [[ $bound =~ ^[0-9]+$ ]] || bound=12
-  ((!bound_off)) || bound=$cap
   affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap || affected_count > bound)) || return 1
   if ! out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
-    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}" --exempt "$moved_to"); then
+    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}"); then
     echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all $affected_count of them." >&2
     return 2
   fi
