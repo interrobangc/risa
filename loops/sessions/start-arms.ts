@@ -204,7 +204,7 @@ const inbox: Command = (_word, args, h, start) => {
   // record, name and prompt are the same whichever project runs this. RISA_INBOX_FROM marks
   // the hop, so it is made once; an inherited RISA_SESSIONS_DIR moves to the keeper's (RISA-1072).
   if (!env.RISA_INBOX_FROM && getValue(h.config, "inbox.repo").value !== undefined) {
-    const keeper = nodeChild("home.mjs", ["inbox-repo"], h.dir, env);
+    const keeper = nodeChild("fleet/home.mjs", ["inbox-repo"], h.dir, env);
     if (keeper.status !== 0) return refuse("inbox: no repo in the machine config has an inbox group");
     const home = keeper.out;
     if (home !== "" && realDir(home) !== realDir(h.main) && realDir(home) !== "") {

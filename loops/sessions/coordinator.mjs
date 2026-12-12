@@ -31,7 +31,7 @@ import { hubCall } from "../store/hub.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../machine.mjs";
-import { storeNameOf } from "../peers.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
 import { readRecords, recordLive } from "./sessions.mjs";
 import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "./coordinator-live.mjs";
 

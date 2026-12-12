@@ -145,8 +145,8 @@ import { backlogText } from "../backlog/backlog-home.mjs";
 import { parseRegistry } from "../backlog/registry.mjs";
 import { age, tenderLive } from "./asks.mjs";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
-import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
-import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./fleet/home.mjs";
+import { ClaimsError, claimsNow, stale } from "./fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import { defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
 import { HUB_VAR, MachineConfigError } from "./machine.mjs";
@@ -176,7 +176,7 @@ import {
 } from "./messages.mjs";
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, put } from "./outbox.mjs";
-import { repoPeers, storeNameOf } from "./peers.mjs";
+import { repoPeers, storeNameOf } from "./fleet/peers.mjs";
 import {
   SESSION_NAME_RULE,
   liveState,

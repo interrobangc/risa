@@ -44,7 +44,7 @@ const GIT_TIMEOUT_MS = 120_000;
 const TOPIC_FILE = new RegExp(`^(.+)-(${PLAN_KINDS.join("|")})\\.md$`);
 
 /**
- * @typedef {import("../loops/fleet-claims.mjs").Claims} Claims
+ * @typedef {import("../loops/fleet/fleet-claims.mjs").Claims} Claims
  * @typedef {import("./registry.mjs").Row} Row
  * @typedef {import("./plan-home.mjs").PlanKind} PlanKind
  * @typedef {{

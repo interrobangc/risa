@@ -106,8 +106,8 @@ const toolOf = (/** @type {Case} */ c, /** @type {Project} */ f) => (c.tool ? c.
 
 /** The stubs over TOOL's loops/, with home.mjs, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
-  copyLoops(tool, { roots: ["loops/home.mjs", "loops/commands/commands.ts"], extra: [] });
-  copyBacklog(tool, { roots: ["loops/home.mjs"], cli: false });
+  copyLoops(tool, { roots: ["loops/fleet/home.mjs", "loops/commands/commands.ts"], extra: [] });
+  copyBacklog(tool, { roots: ["loops/fleet/home.mjs"], cli: false });
   const put = (/** @type {string} */ rel, /** @type {string} */ text) => {
     mkdirSync(join(tool, "loops", rel, ".."), { recursive: true });
     writeFileSync(join(tool, "loops", rel), text, { mode: 0o755 });

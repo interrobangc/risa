@@ -24,7 +24,7 @@ import { basename, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "../config.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../machine.mjs";
-import { storeNameOf } from "../peers.mjs";
+import { storeNameOf } from "../fleet/peers.mjs";
 
 /**
  * @typedef {{ project: string, main: string, ready: boolean, why: string[] }} Readiness

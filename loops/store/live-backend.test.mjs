@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
-import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet-claims.mjs";
+import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import {
@@ -258,11 +258,11 @@ describe("without node_modules", () => {
       for (const m of text.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/gms))
         copy(resolve(dirname(file), m[1]));
     };
-    copy(join(repo, "loops/fleet-claims.mjs"));
+    copy(join(repo, "loops/fleet/fleet-claims.mjs"));
     expect([...seen].map((f) => relative(repo, f))).toContain("loops/store/live-backend.mjs");
     const claims = JSON.stringify({ v: 1, claims: [{ ...OVEN, machine: "galley", state: "running" }] });
     const code = `
-      const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet-claims.mjs"))});
+      const { claimsNow } = await import(${JSON.stringify(join(bare, "loops/fleet/fleet-claims.mjs"))});
       const files = { ${JSON.stringify(CLAIMS_FILE)}: ${JSON.stringify(claims)} };
       const got = claimsNow({ store: { read: (f) => files[f] ?? null }, hub: () => { throw new Error("hub"); } });
       console.log(JSON.stringify(got));`;

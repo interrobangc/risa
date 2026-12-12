@@ -19,7 +19,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { StoreError, findStoreRepo, storeFor } from "../../backlog/inbox-store.mjs";
 import { checkoutRoot, loadConfig } from "../config.mjs";
-import { machineName } from "../home.mjs";
+import { machineName } from "../fleet/home.mjs";
 import { MachineConfigError, configFor, mainOf } from "../machine.mjs";
 
 /** The store folder holding the notes. */

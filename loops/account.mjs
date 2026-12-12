@@ -303,7 +303,7 @@ export function usableTarget({ accounts, current, drains, state, now }) {
  * newest machine record's entry for NAME in FLEET when that record is newer than the local
  * reading (or the local one knows nothing) and its reset hasn't passed. Pure.
  * @param {string} name @param {any} reading
- * @param {Record<string, import("./fleet-machine.mjs").MachineRecord>} fleet @param {number} now
+ * @param {Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>} fleet @param {number} now
  * @returns {{ percent: number | null, stalled: boolean, from: string | null }} from: the
  *   machine whose record gave it, null for the local reading
  */
@@ -347,8 +347,8 @@ function headroomReading(name, reading, fleet, now) {
  * with no reading sorts after every known one; a tie keeps the config's order. Null with
  * no accounts, or when every one is passed over.
  * @param {{ accounts: Account[], readings?: Record<string, any>,
- *   fleet?: Record<string, import("./fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("./fleet-budget.mjs").Budgets | null,
+ *   fleet?: Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("./fleet/fleet-budget.mjs").Budgets | null,
  *   lanesByAccount?: Record<string, number>,
  *   drains?: Record<string, number | AccountDrain | undefined>, now: number }} facts
  * @returns {{ account: Account, why: string } | null}
@@ -406,8 +406,8 @@ export function headroomAccount({
  * targets to that one: a lane on it already, or with it unusable, stays. Unset, as above. A
  * lane with no record account, or one not listed, is left as it is. Pure.
  * @param {{ lanes: { name: string, account?: unknown }[], accounts: Account[],
- *   readings?: Record<string, any>, fleet?: Record<string, import("./fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("./fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
+ *   readings?: Record<string, any>, fleet?: Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("./fleet/fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
  *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number,
  *   onto?: string }} facts
  * @returns {{ changes: { name: string, from: string, account: string, accountAt: string }[],
