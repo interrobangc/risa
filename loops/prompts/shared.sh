@@ -162,6 +162,7 @@ fill topic "${2:-<topic>}"
 #   in-context     the agents doc is loaded already (backlog, hotfix, orchestrator, plan,
 #                  researcher, task)
 #   cd-there       work only in your worktree (hotfix, slice)
+#   inbox-project  one project's row in the inbox's list, filled per row (inbox)
 #   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
 #   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
 #                  needs skeptic_rule and topic filled
@@ -210,7 +211,7 @@ for rule_var in "${rule_vars[@]}"; do IFS= read -r -d '' "$rule_var"; done < <(
 )
 [[ -z $prefs_doc ]] || prefs_line=$'\n'"$prefs_line"
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
-# task.sh): FILE's text under a heading, read as the backlog's --brief is (a
+# task.sh), which their prompts print first through role-brief: FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.
 role_brief() {
   local text
@@ -220,8 +221,6 @@ role_brief() {
   ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" || switch brief-quotes-user
   fill brief_role "$1"
   fill brief_text "$text"
-  fragment role-brief
-  echo
 }
 # Every fault and inefficiency goes to the backlog through prd report (report.mjs).
 # report_rule [command] → the line, then tmp_rule's; with a command (the inbox's, run in the main
