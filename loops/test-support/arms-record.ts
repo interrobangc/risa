@@ -1,6 +1,7 @@
 // arms-record.ts: the harness of the records of serve, dev-sync (commands/arms-checkout.test.mjs) and
 // check (commands/arms-check.test.mjs), ddd-command-router-1-3-2 slice 1. A case runs through both doors,
-// bin/risa and the front door (`node loops/commands/cli.ts`), each in a fresh temp project of its own
+// bin/risa and the front door (`node loops/commands/cli.ts`), or, when it says so (frontOnly), through
+// the front door alone, each in a fresh temp project of its own
 // (dev-sync moves the trunk, check writes its record): a git repo with the sample config (with a
 // serve and a migrationsBehind hook), a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch with a commit of its own, and a slice's worktree .loops/t-1 on its branch with one more.
@@ -211,6 +212,8 @@ export interface Case {
   tty?: boolean;
   /** each [text, marker]: the number or word TEXT reads MARKER in the block (read at the run) */
   marks?: () => [string, string][];
+  /** run through the front door alone, where another test proves the two doors alike (default: both) */
+  frontOnly?: boolean;
 }
 
 const GIT_CONFIG = [
@@ -571,11 +574,16 @@ async function caseRun(group: string, c: Case, door: string): Promise<{ block: s
   }
 }
 
-/** Runs each [group, case] through both doors, POOL at once: bin/risa's runs, in order, and what differed. */
+/**
+ * Runs each [group, case] through its doors (both, or the front door alone: frontOnly), POOL at
+ * once: bin/risa's runs (a frontOnly case's one run), in order, and what differed.
+ */
 async function both(
   cases: [string, Case][],
 ): Promise<{ runs: { block: string; seen: Seen }[]; differ: string[] }> {
-  const jobs = cases.flatMap(([g, c], i) => ["risa", "cli.ts"].map((door) => ({ i, g, c, door })));
+  const jobs = cases.flatMap(([g, c], i) =>
+    (c.frontOnly ? ["cli.ts"] : ["risa", "cli.ts"]).map((door) => ({ i, g, c, door })),
+  );
   const got: Record<string, { block: string; seen: Seen }>[] = cases.map(() => ({}));
   let next = 0;
   const worker = async () => {
@@ -586,12 +594,12 @@ async function both(
   };
   await Promise.all(Array.from({ length: POOL }, worker));
   const differ = got
-    .filter((b) => b.risa.block !== b["cli.ts"].block)
+    .filter((b) => b.risa && b.risa.block !== b["cli.ts"].block)
     .map((b) => `bin/risa:\n${b.risa.block}\ncli.ts:\n${b["cli.ts"].block}`);
-  return { runs: got.map((b) => b.risa), differ };
+  return { runs: got.map((b) => b.risa ?? b["cli.ts"]), differ };
 }
 
-/** Runs each [group, case] through both doors, POOL at once: bin/risa's runs as data, in order, and what differed. */
+/** Runs each [group, case] through its doors, POOL at once: bin/risa's runs (a frontOnly case's one run) as data, in order, and what differed. */
 export async function runs(cases: [string, Case][]): Promise<{ seen: Seen[]; differ: string[] }> {
   const got = await both(cases);
   return { seen: got.runs.map((r) => r.seen), differ: got.differ };

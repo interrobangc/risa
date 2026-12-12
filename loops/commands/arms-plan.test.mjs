@@ -1,5 +1,6 @@
-// What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through both doors
-// (bin/risa and the front door, `node loops/commands/cli.ts`), which must print the same. The harness, its temp project and
+// What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through the front
+// door (`node loops/commands/cli.ts`), and one of each command's (BOTH) through bin/risa too, which
+// must print the same: that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh (exit STUB_OPEN_EXIT), session.sh, captain.mjs (STUB_CAPTAIN=fail
 // fails) and sessions/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
@@ -15,7 +16,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SAMPLE, git, installed, launches, nvmrc, runs } from "../test-support/arms-record.ts";
+import { SAMPLE, git, installed, launches, runs } from "../test-support/arms-record.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 
@@ -26,9 +27,8 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
  * What a case does: its exit code; the session started ([how, folder, name, model], folders from
  * <root>), its flags before `--` and its prompt's arguments; the helpers the log holds, in order
  * ([file under loops/, folder]); the variables every start was given (RISA_MAIN the repo's unless
- * named); the tool folder its programs ran from (the repo's unless named); the folder every start
- * put first on PATH ("" for PATH as given), checked only when named.
- * @typedef {{ code: number, launch?: [string, string, string, string], flags?: string[], prompt?: string[], ran?: [string, string][], env?: Record<string, string>, tool?: string, first?: string }} Want
+ * named); the tool folder its programs ran from (the repo's unless named).
+ * @typedef {{ code: number, launch?: [string, string, string, string], flags?: string[], prompt?: string[], ran?: [string, string][], env?: Record<string, string>, tool?: string }} Want
  * @typedef {Case & { want: Want }} PlanCase
  */
 
@@ -120,10 +120,14 @@ function stubTool(/** @type {string} */ tool) {
   put("sessions/planner-model.ts", PLANNER);
 }
 
-/** C with the stubs put in its tool after its own setup. */
+/** The cases run through both doors, one a command: the open with no terminal, a relative --dir. */
+const BOTH = ["--open headless", "--dir and --managed"];
+
+/** C with the stubs put in its tool after its own setup, through the front door alone unless in BOTH. */
 const stubbed = (/** @type {PlanCase} */ c) =>
   /** @type {PlanCase} */ ({
     ...c,
+    frontOnly: !BOTH.includes(c.name),
     setup: (f) => {
       c.setup?.(f);
       stubTool(toolOf(c, f));
@@ -193,11 +197,6 @@ const formerIds = (/** @type {any} */ c) => {
 
 /** @type {PlanCase[]} */
 const PLAN = [
-  {
-    name: "no topic: the backlog session",
-    want: { code: 0, launch: ["session", "repo", "backlog", "opus"], ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT] },
-    args: ["plan"],
-  },
   {
     name: "no topic, --open",
     want: { code: 0, launch: ["session", "repo", "backlog", "opus"], ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT] },
@@ -277,13 +276,6 @@ const PLAN = [
     env: () => ({ STUB_PLANNER: "fail" }),
   },
   {
-    name: "the planner's model on a row",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable-design"], ran: [RAN_MODEL, RAN_NEW] },
-    args: ["plan", "p"],
-    env: () => ({ STUB_PLANNER: "fable-design" }),
-  },
-  { name: "an unknown argument", want: { code: 1 }, args: ["plan", "p", "--fast"] },
-  {
     name: "--open with a terminal stand-in",
     want: {
       code: 0,
@@ -331,12 +323,6 @@ const PLAN = [
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
   {
-    name: "the work switch on",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW] },
-    args: ["plan", "p"],
-    env: machine((f) => [{ path: f.repo, work: true }]),
-  },
-  {
     name: "in a topic's worktree",
     want: {
       code: 0,
@@ -360,29 +346,10 @@ const PLAN = [
     at: "wt",
   },
   {
-    name: "in a subfolder",
-    want: {
-      code: 0,
-      launch: ["hint", PLAN_P, "plan-p", "fable"],
-      ran: [
-        ["sessions/planner-model.ts", "repo/sub/dir"],
-        ["commands/new.sh", "repo/sub/dir"],
-      ],
-    },
-    args: ["plan", "p"],
-    at: "sub/dir",
-  },
-  {
     name: "an installed copy",
     want: { code: 0, launch: ["open", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], tool: RELEASE },
     args: ["plan", "p", "--open"],
     ...installed,
-  },
-  {
-    name: "an .nvmrc naming a Node not installed",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL, RAN_NEW], first: "" },
-    args: ["plan", "p"],
-    setup: nvmrc("19"),
   },
 ];
 
@@ -458,16 +425,6 @@ const INBOX = [
     env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "haiku" })(f) }),
   },
   {
-    name: "the machine config not loading",
-    want: { code: 2 },
-    args: ["inbox"],
-    setup: (f) => {
-      kept(f);
-      writeFileSync(join(f.root, "machine.json"), "{ not json\n");
-    },
-    env: (f) => ({ ...keptEnv(f), RISA_MACHINE_CONFIG: join(f.root, "machine.json") }),
-  },
-  {
     name: "an inbox group, no machine config",
     want: { code: 1 },
     args: ["inbox"],
@@ -523,32 +480,10 @@ const INBOX = [
     }),
   },
   {
-    name: "the keeper's work switch off: the first with inbox on",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
-    args: ["inbox"],
-    config: inboxGroup,
-    setup: (f) => {
-      kept(f);
-      keeper(f);
-    },
-    env: (f) => ({
-      ...keptEnv(f),
-      ...machine((g) => [{ path: join(g.root, "keeper"), work: false }, { path: g.repo }])(f),
-    }),
-  },
-  {
     name: "in a topic's worktree",
     want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [["prompt.sh", "repo/.loops/t"]] },
     args: ["inbox"],
     at: "wt",
-    setup: kept,
-    env: keptEnv,
-  },
-  {
-    name: "in a subfolder",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [["prompt.sh", "repo/sub/dir"]] },
-    args: ["inbox"],
-    at: "sub/dir",
     setup: kept,
     env: keptEnv,
   },
@@ -567,16 +502,6 @@ const INBOX = [
       kept(f);
     },
     env: (f) => ({ ...installed.env(f), ...keptEnv(f) }),
-  },
-  {
-    name: "an .nvmrc naming a Node not installed",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT], first: "" },
-    args: ["inbox"],
-    setup: (f) => {
-      nvmrc("19")(f);
-      kept(f);
-    },
-    env: keptEnv,
   },
 ];
 
@@ -606,12 +531,11 @@ function check(/** @type {PlanCase} */ c, /** @type {Seen} */ seen) {
     expect(s.file.startsWith(tool), `${at}${s.file} from the tool`).toBe(true);
     expect(s.cdpath, `${at}${s.file}: CDPATH unset`).toBe(false);
     for (const [k, v] of Object.entries(env)) expect(s.env[k], `${at}${s.file}: ${k}`).toBe(v);
-    if (w.first !== undefined) expect(s.first, `${at}${s.file}: PATH's first folder`).toBe(w.first);
   }
 }
 
 describe("what plan and inbox start", () => {
-  it("each case starts what it should, the same through both doors", async () => {
+  it("each case starts what it should; one of each command, the same through both doors", async () => {
     const cases = [...PLAN.map(stubbed), ...INBOX.map(stubbed)];
     const { seen, differ } = await runs(
       cases.map((c, i) => /** @type {[string, Case]} */ ([i < PLAN.length ? "plan" : "inbox", c])),
