@@ -51,7 +51,7 @@ import {
   runsScript,
   startsCommand,
 } from "./check-plan.mjs";
-import { isPromptText } from "./checks/doc-files.ts";
+import { isPromptText } from "./package-diff.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
 import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-tests.mjs";
@@ -135,7 +135,7 @@ const configTests = (f, tests, modules) => [
  * too (check-plan.mjs's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
- * RISA-2405); a prompt's words (checks/doc-files.ts's isPromptText, RISA-2659) the guard tests
+ * RISA-2405); a prompt's words (package-diff.mjs's isPromptText, RISA-2659) the guard tests
  * alone; docs (other Markdown and docs/context-map.json, isDocsFile, RISA-2444) none: the
  * static step's context check reads the map. A deleted
  * module or script goes the same way, its importers still naming it, and a deleted test

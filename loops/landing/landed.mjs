@@ -15,7 +15,7 @@
 //     landing: `merged` (the trunk has all of it), `unlanded` (no landing),
 //     `empty` (commits whose diff is nothing), `plan` (only its own plan file:
 //     the status after the landing, dropped), `docs` (Markdown only: landed by
-//     rm), `code` (anything else, a prompt's words included (checks/doc-files.ts's
+//     rm), `code` (anything else, a prompt's words included (package-diff.mjs's
 //     isMarkdownDoc, RISA-3559): the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
@@ -83,7 +83,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isMarkdownDoc } from "../checks/doc-files.ts";
+import { isMarkdownDoc } from "../package-diff.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
 import { mergedSlices, revertedSlices } from "../skeptics.mjs";
