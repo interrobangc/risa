@@ -115,21 +115,6 @@ describe("cappedImporters past the bound (RISA-2597)", () => {
     expect(r.tests).toEqual(expect.arrayContaining(["src/f.test.mjs", "src/g.test.mjs"]));
     expect(r.tests).toHaveLength(5);
   });
-
-  it("leaves a pure move's new path whole", () => {
-    expect(cappedImporters(["src/hub.mjs"], HUB, 40, 3, SECONDS, ["src/hub.mjs"])).toEqual({
-      tests: [
-        "src/a.test.mjs",
-        "src/b.test.mjs",
-        "src/c.test.mjs",
-        "src/d.test.mjs",
-        "src/e.test.mjs",
-        "src/hub.test.mjs",
-      ],
-      dropped: 0,
-      skipped: [],
-    });
-  });
 });
 
 // RISA-2628: few.mjs reaches m and both through mid.mjs; hub.mjs reaches v and both through via.mjs.
@@ -146,7 +131,7 @@ const REACH = [
 
 describe("the bound per file (RISA-2628)", () => {
   it("names every test a bounded file reaches past the bound, and none a file within it reaches", () => {
-    expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], REACH, 40, 3, SECONDS, [], MODULES)).toEqual({
+    expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], REACH, 40, 3, SECONDS, MODULES)).toEqual({
       tests: ["src/b.test.mjs", "src/d.test.mjs", "src/f.test.mjs", "src/g.test.mjs", "src/hub.test.mjs"],
       dropped: 0,
       skipped: ["src/a.test.mjs", "src/c.test.mjs", "src/e.test.mjs", "src/v.test.mjs"],
@@ -192,7 +177,7 @@ function hubRepo(times) {
   git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
   const run = (/** @type {string[]} */ args, /** @type {string} */ input) =>
     runGroup(process.execPath, [CLI, "--repo", repo, ...args], { input, encoding: "utf8", limit: 30 });
-  return { git, run };
+  return { git, run, repo };
 }
 
 describe("the CLI", () => {
@@ -214,8 +199,8 @@ describe("the CLI", () => {
     expect(r.stdout.trim()).toBe("loops/dispatch.test.mjs");
   });
 
-  it("bounds by the repo's test times and lists a pure move's new path (RISA-2597)", () => {
-    const { git, run } = hubRepo(JSON.stringify({ files: SECONDS }));
+  it("bounds by the repo's test times (RISA-2597)", () => {
+    const { run } = hubRepo(JSON.stringify({ files: SECONDS }));
     const bounded = run(
       ["--cap", "40", "--bound", "3", "--named", "src/a.test.mjs src/hub.test.mjs"],
       "src/hub.mjs\n",
@@ -228,11 +213,38 @@ describe("the CLI", () => {
       "src/a.test.mjs src/hub.test.mjs",
       "",
     ]);
+  });
+
+  it("bounds a pure move's 30 test followers as any changed file's importers, its own test and a test changing more staying (RISA-3535)", () => {
+    const { git, run, repo } = hubRepo(JSON.stringify({ files: {} }));
+    const followers = Array.from({ length: 30 }, (_, i) => `src/t${String(i).padStart(2, "0")}.test.mjs`);
+    const move = (/** @type {string} */ extra) => `import { h } from "./lib/hub.mjs";\n${extra}`;
+    for (const t of followers) writeFileSync(join(repo, t), 'import { h } from "./hub.mjs";\n');
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "followers");
     git("checkout", "-qb", "move");
-    git("mv", "src/hub.mjs", "src/core.mjs");
+    mkdirSync(join(repo, "src/lib"));
+    git("mv", "src/hub.mjs", "src/lib/hub.mjs");
+    for (const t of [...followers, ...HUB.filter((h) => h.text.includes("hub")).map((h) => h.file)])
+      writeFileSync(join(repo, t), move(""));
+    writeFileSync(join(repo, "src/a.test.mjs"), move("h();\n"));
+    git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "move");
-    const targets = run(["--moves", "main", "--targets"], "src/core.mjs\nsrc/hub.mjs\n");
-    expect(targets.stdout.trim()).toBe("src/core.mjs");
+    const changed = runGroup("git", ["-C", repo, "diff", "--name-only", "--no-renames", "main...HEAD"], {
+      encoding: "utf8",
+      limit: 30,
+    }).stdout;
+    const moves = run(["--moves", "main"], changed);
+    expect(moves.status, moves.stderr).toBe(0);
+    const own = moves.stdout.trim().split("\n");
+    expect(own).toEqual(["src/a.test.mjs", "src/hub.test.mjs", "src/lib/hub.mjs"]);
+    const bounded = run(["--cap", "40", "--bound", "3"], `${own.join("\n")}\n`);
+    expect(bounded.status, bounded.stderr).toBe(0);
+    const [kept, , skipped] = bounded.stdout.split("\n").map((l) => l.split(" ").filter(Boolean));
+    expect(kept).toHaveLength(3);
+    expect([...(kept ?? []), ...(skipped ?? [])].sort()).toEqual(
+      [...followers, ...["b", "c", "d", "e"].map((n) => `src/${n}.test.mjs`)].sort(),
+    );
   });
 
   it.each([

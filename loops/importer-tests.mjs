@@ -20,6 +20,9 @@
 // path change; a path is a token with a slash or a file's extension, never a dotted call.
 // The check (check-hook.sh's unit step, check-tooling.mjs's diff) drops a pure move's old
 // path and every follower that isn't a test (movedChanges); the wave's CI run runs the rest.
+// The unit step (--moves, RISA-3535) drops a test follower too, but one named like a moved
+// file (old or new path): a move of config.mjs in 302 files ran each test whose only change
+// followed it (405 files, 1200 s). A test changing a line beyond a path stays a changed test.
 // Plain JavaScript: check-hook.sh starts it from a project's node_modules.
 //
 // A bound (RISA-2597): a content change to a widely imported module (loops/asks/asks.mjs, 33
@@ -27,7 +30,7 @@
 // (check-hook.sh: 12, RISA_IMPORTER_BOUND), a changed file keeps its own tests (named like
 // it: loops/asks/asks.test.mjs) and the cheapest of the rest by ci/test-times.json (boundTests),
 // up to the bound; the check names the rest, which the wave's CI run runs. A pure move's
-// new path (--moves BASE --targets lists them) is exempt: a move runs as slice 102 had it.
+// new path is bounded as any changed file (RISA-3535: its exemption ran every importer).
 //
 // Per file (RISA-2628): a bounded file's tests past the bound are its importers past it and
 // every test reaching it only through other modules (reachTests, read from the tracked
@@ -46,11 +49,10 @@
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
 //     the tests past the bound (a bounded file's importers and the tests reaching it
 //     through other modules, none a file within the bound reaches), and two more: the tests of --named (those
-//     naming a changed script) within the bound and past it; --exempt "FILES" (a pure
-//     move's new paths) are not bounded, nor --named while any is
-//      node importer-tests.mjs [--repo DIR] --moves BASE [--targets] < changed-files
-//   → the changed files less those BASE...HEAD's moves drop, one a line, as given
-//     (--targets: the pure moves' new paths instead); exit 2 when git can't read the diff
+//     naming a changed script) within the bound and past it
+//      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
+//   → the changed files less those BASE...HEAD's moves drop (test followers too), one a
+//     line, as given; exit 2 when git can't read the diff
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -159,21 +161,12 @@ export function importerTests(changed, tests) {
  * @param {number} cap
  * @param {number} [bound]
  * @param {Record<string, number>} [seconds]
- * @param {string[]} [exempt] files never bounded (a pure move's new paths)
  * @param {{ file: string, text: string }[]} [modules] every non-test module and its text, for
  *   the tests reaching a file through others (reachTests); none: its importers alone
  * @returns {{ tests: string[], dropped: number, skipped: string[] }} the kept tests, sorted,
  *   how many tests only a dropped file's importers named, and those past the bound
  */
-export function cappedImporters(
-  changed,
-  tests,
-  cap,
-  bound = Infinity,
-  seconds = {},
-  exempt = [],
-  modules = [],
-) {
+export function cappedImporters(changed, tests, cap, bound = Infinity, seconds = {}, modules = []) {
   const own = new Set(changed);
   const kept = new Set();
   const gone = new Set();
@@ -183,7 +176,7 @@ export function cappedImporters(
     const hits = importerTests([f], tests).filter((t) => !own.has(t));
     if (hits.length > cap) for (const h of hits) gone.add(h);
     else {
-      const b = boundTests([f], hits, exempt.includes(f) ? Infinity : bound, seconds);
+      const b = boundTests([f], hits, bound, seconds);
       for (const h of b.kept) kept.add(h);
       const reach = reachTests(f, tests, modules).filter((t) => !own.has(t));
       if (b.skipped.length)
@@ -366,11 +359,14 @@ export function movesOf(diffs) {
 
 /**
  * CHANGED (a diff's files, read with no rename detection) less what MOVES drops: each pure
- * move's old path and each follower that isn't a test file.
- * @param {string[]} changed @param {Moves} moves @returns {string[]}
+ * move's old path and each follower that isn't a test file; with TESTS (the unit step's,
+ * RISA-3535) each test follower too, but one named like a moved file's old or new path.
+ * @param {string[]} changed @param {Moves} moves @param {boolean} [tests] @returns {string[]}
  */
-export function movedChanges(changed, { moved, followers }) {
-  const drop = new Set([...moved.map((m) => m.from), ...followers.filter((f) => !TEST_FILE.test(f))]);
+export function movedChanges(changed, { moved, followers }, tests = false) {
+  const own = new Set(moved.flatMap((m) => [fileStem(m.from), fileStem(m.to)]));
+  const dropped = (/** @type {string} */ f) => !TEST_FILE.test(f) || (tests && !own.has(testStem(f)));
+  const drop = new Set([...moved.map((m) => m.from), ...followers.filter(dropped)]);
   return changed.filter((f) => !drop.has(f));
 }
 
@@ -446,9 +442,9 @@ export function repoMoves(root, base, changed) {
  * The CLI: importerTests (cappedImporters with CAP, and BOUND) on the repo's tracked test
  * files, read once each; NAMED (tests naming a changed script) bounded too.
  * @param {string} repo @param {string[]} changed @param {number | null} cap
- * @param {number | null} bound @param {string[]} named @param {string[]} exempt
+ * @param {number | null} bound @param {string[]} named
  */
-function cli(repo, changed, cap, bound, named, exempt) {
+function cli(repo, changed, cap, bound, named) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`importer-tests: can't list the test files in ${repo} (${ls.stderr.trim()})`);
@@ -474,8 +470,8 @@ function cli(repo, changed, cap, bound, named, exempt) {
   }
   const seconds = testSeconds(repo);
   const modules = read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)));
-  const r = cappedImporters(changed, tests, cap, bound, seconds, exempt, modules);
-  const n = boundNamed(changed, named, tests, exempt.length ? Infinity : bound, seconds);
+  const r = cappedImporters(changed, tests, cap, bound, seconds, modules);
+  const n = boundNamed(changed, named, tests, bound, seconds);
   console.log([r.tests, [r.dropped], r.skipped, n.kept, n.skipped].map((l) => l.join(" ")).join("\n"));
 }
 
@@ -488,25 +484,18 @@ if (isMain(import.meta.url)) {
   let bound = null;
   /** @type {string[]} */
   let named = [];
-  /** @type {string[]} */
-  let exempt = [];
-  let targets = false;
   /** @type {string | null} */
   let moves = null;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
-    if (args[i] === "--targets") {
-      targets = true;
-      i--;
-    } else if (args[i] === "--repo" && v) repo = v;
+    if (args[i] === "--repo" && v) repo = v;
     else if (args[i] === "--cap" && v && /^\d+$/.test(v)) cap = Number(v);
     else if (args[i] === "--bound" && v && /^\d+$/.test(v)) bound = Number(v);
     else if (args[i] === "--named" && v !== undefined) named = v.split(" ").filter(Boolean);
-    else if (args[i] === "--exempt" && v !== undefined) exempt = v.split(" ").filter(Boolean);
     else if (args[i] === "--moves" && v) moves = v;
     else {
       console.error(
-        'usage: importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"] [--exempt "FILES"]] | --moves BASE [--targets]] < changed-files',
+        'usage: importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]] | --moves BASE] < changed-files',
       );
       process.exit(2);
     }
@@ -520,10 +509,10 @@ if (isMain(import.meta.url)) {
       console.error(`importer-tests: can't read the moves of ${repo}'s diff against ${moves}`);
       process.exit(2);
     }
-    const kept = targets ? found.moved.map((m) => m.to) : movedChanges(changed, found);
+    const kept = movedChanges(changed, found, true);
     if (kept.length) console.log(kept.join("\n"));
   } else if (bound !== null && cap === null) {
     console.error("importer-tests: --bound needs --cap");
     process.exit(2);
-  } else cli(repo, changed, cap, bound, named, exempt);
+  } else cli(repo, changed, cap, bound, named);
 }

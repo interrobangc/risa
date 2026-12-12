@@ -1055,9 +1055,12 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
 describe("a slice check's importer bound, per file, through the hook (RISA-2640)", () => {
   // The slice changes src/wide.mjs, whose own test and four others reach it (w4 through
   // src/wmid.mjs), past a bound of 2, and src/narrow.mjs, which n1 imports and n2 reaches
-  // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs. The repo's
-  // loops/importer-tests.mjs runs the real module, made to fail on $STUB_FAIL's read:
-  // `moves` and `targets` hand it a ref git can't read, `bound` a cap it refuses.
+  // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs, slice 3 src/mod.mjs,
+  // which its own test and 20 others import. The repo's loops/importer-tests.mjs runs the
+  // real module, made to fail on $STUB_FAIL's read: `moves` hands it a ref git can't read,
+  // `bound` a cap it refuses.
+  const MOVED = Array.from({ length: 20 }, (_, i) => `src/m${String(i).padStart(2, "0")}.test.mjs`);
+  const MOD_TESTS = ["src/mod.test.mjs", ...MOVED];
   const PLAN =
     "# T plan\n\n## Slice 1: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 2: two modules and a move\n\nStack: no · Reads: a · Tests: unit\n";
@@ -1069,7 +1072,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "if (isMain(import.meta.url)) {",
     "  const args = process.argv.slice(2);",
     "  const fail = process.env.STUB_FAIL;",
-    '  const mode = args.includes("--targets") ? "targets" : args.includes("--moves") ? "moves" : args.includes("--bound") ? "bound" : "";',
+    '  const mode = args.includes("--moves") ? "moves" : args.includes("--bound") ? "bound" : "";',
     "  if (fail && fail === mode) {",
     '    const at = args.indexOf(mode === "bound" ? "--cap" : "--moves");',
     '    args[at + 1] = mode === "bound" ? "x" : "no-such-ref";',
@@ -1116,6 +1119,8 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
         "src/w4.test.mjs": 'import { wide } from "./wmid.mjs";\n',
         "src/n1.test.mjs": 'import { narrow } from "./narrow.mjs";\n',
         "src/n2.test.mjs": 'import { narrow } from "./nmid.mjs";\n',
+        "src/mod.mjs": "export const mod = 1;\n",
+        ...Object.fromEntries(MOD_TESTS.map((t) => [t, 'import { mod } from "./mod.mjs";\n'])),
       },
     });
     const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
@@ -1139,6 +1144,11 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     mkdirSync(join(dir, "src/lib"));
     git("mv", "src/solo.mjs", "src/lib/solo.mjs");
     git("commit", "-qm", "a move");
+    git("checkout", "-q", "-B", "part/t/3", base);
+    mkdirSync(join(dir, "src/lib"));
+    git("mv", "src/mod.mjs", "src/lib/mod.mjs");
+    for (const t of MOD_TESTS) writeFileSync(join(dir, t), 'import { mod } from "./lib/mod.mjs";\n');
+    git("commit", "-qam", "a widely imported move");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -1173,13 +1183,14 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     }
   });
 
-  it("selects the full set with the bound off, when the moved files' new paths can't be read", () => {
-    const r = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "targets" });
+  it("runs a widely imported move's own test and at most the bound of its 20 test followers, naming the rest (RISA-3535)", () => {
+    const extra = { STUB_LIST: MOD_TESTS.join(",") };
+    const r = on("part/t/3", ["slice", base, "0"], extra);
     expect(r.status, r.err).toBe(0);
-    expect(why(r.err)).toHaveLength(1);
-    expect(left(r.out)).toEqual([]);
-    expect(r.affected).toEqual(FULL);
-    expect(on("part/t/2", ["--files", "slice", base, "0"], { STUB_FAIL: "targets" }).count).toBe(LIST.length);
+    expect(r.affected).toContain("src/mod.test.mjs");
+    expect(r.affected).toHaveLength(3);
+    expect([...(r.affected ?? []), ...left(r.out)].sort()).toEqual([...MOD_TESTS].sort());
+    expect(on("part/t/3", ["--files", "slice", base, "0"], extra).count).toBe(3);
   });
 
   it("falls back to the full list when the moves read or the bound fails, saying why (the moves once)", () => {
