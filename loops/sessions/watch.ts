@@ -133,7 +133,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../metrics.mjs";
-import { daemonPid, isHeadless, readRecords, recordLive } from "./sessions.mjs";
+import { daemonPid, freshSince, isHeadless, readRecords, recordLive } from "./sessions.mjs";
 import { isShownTo, listMessages, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -935,7 +935,7 @@ export function sessionLive(
 ) {
   if (!record?.pid) return false;
   if (isHeadless(record) && record.bgId && !record.ended) {
-    const since = Date.now();
+    const since = freshSince(record);
     if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
   }
   return live(record, { now });

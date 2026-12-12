@@ -83,6 +83,9 @@ mark_self() {
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
   node "$bin/sessions/sessions.mjs" live "$1" > /dev/null 2>&1 || {
+    # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
+    node "$bin/sessions/sessions.mjs" mark-dead "$1" ||
+      echo "warning: couldn't record $1's end" >&2
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
     exit 0
