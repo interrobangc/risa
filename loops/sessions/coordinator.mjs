@@ -38,9 +38,14 @@ import { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn } from "
 // The live test lives in coordinator-live.mjs (sessions.mjs alone), for the hook to load.
 export { COORDINATOR, backlogLiveIn, coordinatorLive, coordinatorLiveIn };
 
+/** dispatch/dispatch-pause.ts's line, spelled out: what the shell scripts start reaches no .ts. */
+const HUB_RESUMED = "resumed (the hub's pause is lifted)";
+
 /**
- * The time (ms) of the last `<stamp> resumed` line in the dispatcher log at LOG (dispatch/main.ts
- * writes it on `dispatch --resume`); null with none or no log. Reads only.
+ * The time (ms) of the last resume in the dispatcher log at LOG: `<stamp> resumed` (written on
+ * `dispatch --resume`), or the line of a tick that found the hub's pause lifted
+ * (dispatch/dispatch-pause.ts HUB_RESUMED), first in its entry or indented under it, at the
+ * entry's stamp; null with none or no log. Reads only.
  * @param {string} log
  */
 export function lastResume(log) {
@@ -51,9 +56,12 @@ export function lastResume(log) {
     return null; // no log: no resume
   }
   let at = null;
-  for (const m of text.matchAll(/^(\S+) resumed$/gm)) {
-    const t = Date.parse(m[1]);
-    if (!Number.isNaN(t)) at = t;
+  let entry = NaN; // the stamp of the entry a line is in
+  for (const line of text.split("\n")) {
+    const [, stamp, said] = /^(\S*) +(.*)$/.exec(line) ?? [];
+    if (stamp) entry = Date.parse(stamp);
+    const resumed = said === HUB_RESUMED || (stamp && said === "resumed");
+    if (resumed && !Number.isNaN(entry)) at = entry;
   }
   return at;
 }
