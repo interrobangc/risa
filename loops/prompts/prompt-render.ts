@@ -1,5 +1,5 @@
-// Every prompt kind and flag (prompt.sh and its parts in prompts/), rendered on a
-// project config into one text. A throwaway
+// Every prompt kind and flag (prompt.sh, its parts in prompts/ and their words in
+// prompts/*.md), rendered on a project config into one text. A throwaway
 // repo on the config (sample-project/repo.mjs's makeRepo), with the plans the cases read,
 // runs each case and the outputs are joined, each under its `===== <args> (exit n)`
 // line. A render is the prompt alone: stdout. What a case writes to stderr (a usage

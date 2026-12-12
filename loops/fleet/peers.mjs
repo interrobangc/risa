@@ -18,7 +18,7 @@
 //                               tabs), <store> `store` or `-`; warnings on stderr; exit 0
 //                               (2 on a usage error)
 //
-// The backlog prompt (prompts/backlog.sh) renders its peer rule from these lines.
+// The backlog prompt (prompts/backlog.md) renders its peer rule from these lines.
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

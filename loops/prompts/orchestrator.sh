@@ -32,7 +32,6 @@ standing_row="" code_model=opus
 [[ ! $lander_row =~ \"flags\":\[[^]]*\"(code-skeptic-fable|skeptic-fable|design-fable)\" ]] || code_model=fable
 [[ $topic != fixes-* ]] || section fixes-topic
 prefs_section
-[[ -z $prefs_line ]] || switch prefs-line
 fix_topics_section
 [[ -z $store_topic ]] || switch store-topic
 [[ -z $doc_budget_cmd ]] || switch doc-budget
@@ -54,6 +53,5 @@ else
   section attended
   [[ -n $resume ]] || section ask-first
 fi
-fill skeptic_rule "$skeptic_rule"
 fill code_model "$code_model"
 print_prompt orchestrator

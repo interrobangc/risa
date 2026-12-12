@@ -30,7 +30,6 @@ if config_get roles.hotfix.replacement >/dev/null 2>&1; then
   section replaced
 fi
 prefs_section
-[[ -z $prefs_line ]] || switch prefs-line
 [[ -z $fix ]] || {
   section fix
   fill fix "$fix"

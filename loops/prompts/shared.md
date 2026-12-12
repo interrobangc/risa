@@ -51,7 +51,7 @@ Then run the `{{prd}} job wait <id>` line it prints in the background (`run_in_b
 {{/fragment}}
 
 {{fragment ask-live}}
-On `live` (the backlog session relays every question to the user), use no AskUserQuestion: {{skeptic_rule}} Each question the skeptic leaves to the user is its own `{{prd}} ask --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one.
+On `live` (the backlog session relays every question to the user), use no AskUserQuestion: {{> skeptic}} Each question the skeptic leaves to the user is its own `{{prd}} ask --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --skeptic <id> --recommend <a> --defaults` (or `--waits`, below), which prints its id; send the PushNotification only for the push line it prints, if it printed one.
 {{/fragment}}
 
 ## Matching a report

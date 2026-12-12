@@ -36,23 +36,15 @@
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
-# Where each part lives: this file only picks the kind's part and sources it,
-# so open just the one you change. The words are Markdown beside the scripts, filled by
-# prompts/prompt-text.ts (its header documents the {{…}} marks): where a kind has a
-# prompts/<kind>.md, that file is all it says, and its script only works out the values and
-# the sections.
+# Where each part lives: the words are Markdown, prompts/<kind>.md (skeptic's aside), filled by
+# prompts/prompt-text.ts, whose header documents the {{…}} marks. This file only picks the
+# kind's script and sources it, which works out the values and the sections and nothing else,
+# so open the .md to read or change what a prompt says.
 #   prompts/shared.md        the rules several prompts print, each written once
 #   prompts/shared.sh        fill, switch, section, print_prompt and fragment (how a script
-#                            fills and prints its words), and the shared rules by their bash
-#                            names: default_rule (orchestrator, plan, coordinator), skeptic_rule (those
-#                            and tender), bye_line (orchestrator, plan, hotfix, backlog, recover), report_rule
-#                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender, hotfix: RISA-1457),
-#                            watches_line (the exit path's waits, RISA-1708), tmp_rule
-#                            (report_rule's second line, and the backlog's: RISA-2522),
-#                            override_rule and role_brief (researcher, task),
-#                            ask_format_rule (backlog, task, researcher, coordinator, an ask-first hotfix)
-#   prompts/backlog.sh       backlog and its --guide (and each task's part)
+#                            fills and prints its words), the values every prompt may print,
+#                            why each shared rule exists, and the waits at the end of a prompt
+#   prompts/backlog.sh       backlog (backlog.md) and its --guide (backlog-guide.md)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
 #   prompts/tidy.sh          tidy

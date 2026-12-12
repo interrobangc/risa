@@ -1,11 +1,6 @@
 # shellcheck shell=bash
-# prompts/shared.sh: the rules and helpers several prompts share, sourced by
-# prompt.sh for every kind. default_rule and skeptic_rule go into the
-# unattended prompts (run-through orchestrators, --auto planners); bye_line
-# <role doc> is every session's 'bye' line; report_rule is every kind's but the
-# backlog's (the receiver) and the skeptic's (a fresh read); sendmessage_fallback
-# goes into each role that SendMessages a project session (orchestrator,
-# coordinator, backlog, tender).
+# prompts/shared.sh: the helpers and values several prompts share, sourced by
+# prompt.sh for every kind. The rules they print are in prompts/shared.md.
 #
 # The names every prompt prints come from the project config (risa.json), so no
 # prompt names a project's files or commands itself: what the tool's own commands
@@ -109,16 +104,10 @@ role_file() {
       fragment role-file-fallback
     }
 }
-# fix_topics_rule → the fix topics a triage line names after "A small fix is
-# `prd=fixes-<cat>` (never `quick-fixes`): " (the backlog guide's and the orchestrator
-# brief's). A project whose backlog additions have a "## Fix topics" section (read as
-# doc.mjs reads them) has its own, which replace the generic list, so the line points
+# fix_topics_section → the section fix-topics-own, for a prompt whose markdown prints the fix
+# topics rule. A project whose backlog additions have a "## Fix topics" section (read as
+# doc.mjs reads them) has its own, which replace the generic list, so the rule points
 # there instead of naming the generic ones (RISA-1324).
-fix_topics_rule() {
-  fix_topics_section
-  fragment fix-topics
-}
-# fix_topics_section → the section alone, for a prompt whose markdown prints the rule.
 fix_topics_section() {
   if RISA_CONFIG=${config_at:-${RISA_CONFIG:-}} node "$loops_lib_dir/prompts/doc.mjs" --additions-section backlog "Fix topics" >/dev/null 2>&1; then
     section fix-topics-own
@@ -146,28 +135,35 @@ prefs_source=prefs-doc
 prefs_read_section() {
   if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
 }
-# prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
-# prefs-store when it names `prefs show`; none with no line.
+# prefs_section → the sections of the bullet pointing the hotfix and the orchestrator at the
+# preferences (RISA-1679): prefs-line, and prefs-doc, or prefs-store when it names
+# `prefs show`; none with no preferences doc configured.
 prefs_section() {
-  [[ -z $prefs_line ]] || section "$prefs_source"
+  [[ -n $prefs_doc ]] || return 0
+  section "$prefs_source"
+  switch prefs-line
 }
-# What silence means for an unattended session's question (run-through orchestrators, --auto planners).
-# The skeptic every unattended question goes past first.
-# Its topic is the prompt's own second argument, else <topic> (the coordinator and the
-# tender replace it with their name).
+# Why the rules of shared.md exist, and who prints them. default and skeptic go into the
+# unattended prompts (run-through orchestrators, --auto planners): what silence means for
+# a question, and the skeptic it goes past first. The skeptic's topic is the prompt's own
+# second argument, else <topic> (the coordinator and the tender replace it with their name).
 fill topic "${2:-<topic>}"
 # A headless session's EnterWorktree call can hang with no output (a 0-byte job log
 # for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
-# prompts, which name a worktree, forbid both.
+# prompts, which name a worktree, forbid both (worktree).
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
-# prd message (message.mjs), whose mailbox keeps it until that session reads it.
-# The orchestrator's, the coordinator's, the backlog's and the tender's prompts carry it.
-# The mail an addressed session gets (direct-messaging): the orchestrator's, the
-# hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
-# the coordinator and a headless slice (sessions/slice-session.ts) word their own.
-# The other rules several prompts share, printed by each script through fragment:
-#   bye-clean      what 'bye' does once clean (the researcher's, the task's, bye_line's)
+# prd message (message.mjs), whose mailbox keeps it until that session reads it
+# (message-fallback: the orchestrator's, the coordinator's, the backlog's, the tender's and the
+# hotfix's prompts).
+# mail, the mail an addressed session gets (direct-messaging): the orchestrator's, the
+# hotfix's, the task's, the recovery's and the cleanup's briefs. The backlog, the
+# coordinator and a headless slice (sessions/slice-session.ts) word their own.
+# The other rules several prompts share:
+#   bye            a message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after
+#                  the role doc's own checks, which the script names in bye_checks and switches
+#                  with section bye (orchestrator, plan, hotfix, backlog, recover)
+#   bye-clean      what 'bye' does once clean (the researcher's, the task's, bye's)
 #   bye-report     the tender's and the coordinator's whole 'bye' line
 #   in-context     the agents doc is loaded already (backlog, hotfix, orchestrator, plan,
 #                  researcher, task)
@@ -175,56 +171,29 @@ fill topic "${2:-<topic>}"
 #   inbox-project  one project's row in the inbox's list, filled per row (inbox)
 #   job-wait-line  the wait a declared watch prints (backlog, orchestrator)
 #   ask-live       asking while attended and a go-between is live (orchestrator, plan); it
-#                  needs skeptic_rule and topic filled
+#                  needs topic filled
 #   to-slice       how a fix request reaches a slice's agent: a subagent has no mailbox, a
 #                  headless slice has (orchestrator)
 #   continue-wait  a --continue prompt takes a slice slot first and waits for one while the
 #                  machine's are full (RISA-2912; orchestrator)
 #   start-resumed  how an orchestrator that took over starts, run-through or attended
 #   signal-keep, report-how, upstream-filed, report-other   filing a report (backlog, coordinator, tender)
-# Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
+# report and temp-files: every kind's prompt but the backlog's (the receiver) and the
+# skeptic's (a fresh read) says how to report a fault or inefficiency to the backlog (risa
+# report, report.mjs; RISA-1289), then the temp files line; the backlog's carries the latter
+# too. Temp files (RISA-2522): session.sh points TMPDIR and Claude Code's scratchpad at the
 # session's own folder under ~/.risa/tmp, the one the Claude settings allow (README,
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.
-# report_rule prints it as its second line, and the backlog's prompt carries it too, so
-# every session's prompt does.
-# A message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after the role doc's own checks;
-# its section is bye.
-bye_line() {
-  section bye
-  fill prd "$prd_cmd"
-  fill bye_checks "$1"
-  fragment bye
-}
-# The override rule (session-roles): a session the user tells to do one of the
-# backlog session's jobs talks it over first, so the owner can push back. The
-# researcher's, the task's and both hotfixes' prompts carry it.
-# The ask format (session-roles, RISA-2095): how a session the user talks to puts a
-# question to them. Only the interactive roles' prompts carry it (backlog, task,
-# researcher, coordinator, an ask-first hotfix); the roles that file asks for a
-# relayer (planner, orchestrator, slice, tender, a run-through hotfix) don't. Its
-# text lives only in shared.md, so a change reaches every interactive role at once. The
-# explanation is its own message (RISA-2222): the dialog covers the text above it,
-# so the ask that ends the reply stands alone.
-# The rules above that bash holds under a name, all from one node call, since a node start
-# for each made every prompt slow; slice 11 deletes this call with those names. rule_vars[n]
-# gets the fragment rule_names[n], its last newlines dropped, as `$(fragment …)` would give
-# it. They are read from a process substitution, since bash keeps no zero byte in a `$(…)`,
-# which also keeps prefs-read's sections from reaching the prompt's own. A fault ends
-# prompt.sh as fragment's does: the read finds no rule and stops the script.
-# prefs_line is the bullet pointing the hotfix and the orchestrator at the preferences
-# (RISA-1679), with a newline before it; none with no preferences doc configured.
-rule_vars=(prefs_read default_rule skeptic_rule no_enter_worktree sendmessage_fallback mail_line tmp_rule override_rule ask_format_rule)
-rule_names=prefs-read,default,skeptic,worktree,message-fallback,mail,temp-files,override,ask-format
-prefs_line=""
-if [[ -n $prefs_doc ]]; then
-  rule_vars+=(prefs_line)
-  rule_names+=,prefs-line
-fi
-for rule_var in "${rule_vars[@]}"; do IFS= read -r -d '' "$rule_var"; done < <(
-  prefs_read_section
-  prompt_text fragments "$rule_names"
-)
-[[ -z $prefs_doc ]] || prefs_line=$'\n'"$prefs_line"
+# override (session-roles): a session the user tells to do one of the backlog session's jobs
+# talks it over first, so the owner can push back (the researcher's, the task's and both
+# hotfixes' prompts).
+# ask-format (session-roles, RISA-2095): how a session the user talks to puts a question to
+# them. Only the interactive roles' prompts carry it (backlog, task, researcher,
+# coordinator, an ask-first hotfix); the roles that file asks for a relayer (planner,
+# orchestrator, slice, tender, a run-through hotfix) don't. Its text lives only in
+# shared.md, so a change reaches every interactive role at once. The explanation is its
+# own message (RISA-2222): the dialog covers the text above it, so the ask that ends the
+# reply stands alone.
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh), which their prompts print first through role-brief: FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.
@@ -236,14 +205,6 @@ role_brief() {
   ! grep -Eq '^#{2,3} From the user[[:space:]]*$' <<<"$text" || switch brief-quotes-user
   fill brief_role "$1"
   fill brief_text "$text"
-}
-# Every fault and inefficiency goes to the backlog through prd report (report.mjs).
-# report_rule [command] → the line, then tmp_rule's; with a command (the inbox's, run in the main
-# checkout) it names that one.
-report_rule() {
-  fill report_cmd "${1:-$prd_cmd}"
-  fragment report
-  echo "$tmp_rule"
 }
 # watches_line SESSION → the live waits that will tell SESSION (dispatch/job-watch.ts told,
 # RISA-1708): one bullet naming each, with the `job wait` to run in the background for

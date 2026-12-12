@@ -693,7 +693,7 @@ describe("plan and backlog", () => {
         .map((l) => l.slice(3).trim()),
     );
     // Not the handbook's: the plan's own sections, AGENTS.md's index, and bye_line's
-    // shared _Bye_ (a bold item in a handbook, never a heading).
+    // shared _Bye_ rule (a bold item in a handbook, never a heading).
     const notHandbook = new Set(["Status", "Decisions", "Hand-over", "Area index", "Bye"]);
     for (const args of [PLAN_ARGS, PLAN_AUTO_ARGS]) {
       const { out } = rendered(args);
