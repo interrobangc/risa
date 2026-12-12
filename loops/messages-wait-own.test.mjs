@@ -142,6 +142,46 @@ syncBuiltinESMExports();
     }
   });
 
+  it("ended by SIGTERM, says so and exits 143, its unprinted mail left for the next wait", () => {
+    const s = setup();
+    const backlog = liveProcess();
+    try {
+      s.write("backlog", "backlog", backlog.pid);
+      const log = join(s.root, ".loops", ".sessions", "backlog.log");
+      writeFileSync(log, "started\n");
+      // With no folder watch, the wait sleeps its 60 s interval after its first pass: the
+      // message comes then, the signal in the same turn, so it is here before the handler runs.
+      const preload = join(s.root, "file-then-term.mjs");
+      writeFileSync(
+        preload,
+        `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { createMessage } from ${JSON.stringify(MESSAGES)};
+let armed = false;
+fs.watch = () => {
+  if (!armed) setTimeout(() => {
+    createMessage(${JSON.stringify(s.own)}, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "just in time" });
+    process.kill(process.pid, "SIGTERM");
+  }, 0);
+  armed = true;
+  return { on() {}, close() {} };
+};
+syncBuiltinESMExports();
+`,
+      );
+      const ended = s.run(["--wait"], [`--import=${pathToFileURL(preload).href}`]);
+      expect([ended.status, ended.stdout]).toEqual([143, ""]);
+      expect(ended.stderr).toMatch(
+        /^messages: .*SIGTERM at \d{4}-\S+Z \(pid \d+, parent pid \d+, session backlog\).*messages --wait\)\n$/,
+      );
+      expect(readFileSync(log, "utf8")).toBe(`started\n${ended.stderr}`);
+      expect(listMessages(s.own)[0].deliveredAt).toBeNull();
+      expect(s.run(["--wait"]).stdout).toMatch(/just in time$/m);
+    } finally {
+      backlog.stop();
+    }
+  });
+
   it("the listing shows its own folder's undone message and --done marks it there", () => {
     const s = setup();
     s.send(s.own, "a peer's word");
