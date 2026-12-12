@@ -65,7 +65,7 @@
 # A headless slice (RISA-912: rotate --self from its own session, run detached)
 # needs its live headless record of kind slice at that pid. Step 2 is the
 # headless stop as above; step 3 is `sessions/slice-session.ts start <topic> <n>
-# --continue [--brief <file>]` in its worktree: a fresh headless session, the
+# --continue --rotation [--brief <file>]` in its worktree: a fresh headless session, the
 # brief leading its prompt (deleted once it started). A start that fails clears
 # rotating and leaves its reason in the refusal file, as a refusal before step 1
 # does, and keeps the brief: `risa slice <topic> <n> --restart` starts it again.
@@ -206,7 +206,9 @@ if alive "$old"; then
   fi
   for ((i = 0; i < 50; i++)); do alive "$old" || break; sleep 0.2; done
   if alive "$old"; then
-    [[ $kind == slice ]] && die "rotate-into: pid $old is still running; $name is left marked rotating (${prd_cmd} slice $topic $slice_n --restart starts it again)"
+    # This rotation is over: marked still, the --restart it names would wait out the grace (RISA-3511).
+    [[ $kind != slice ]] || sessions set "$name" rotating= >/dev/null 2>&1 || true
+    [[ $kind == slice ]] && die "rotate-into: pid $old is still running; no fresh session was started (${prd_cmd} slice $topic $slice_n --restart starts it again)"
     die "rotate-into: pid $old is still running; $name is left marked rotating (${prd_cmd} open ${topic:-$name} starts it fresh)"
   fi
 fi
@@ -245,7 +247,7 @@ if [[ $kind == slice ]]; then
   stored=""
   [[ -z $brief ]] || ! (cd "$main" && put_brief) || stored=1
   code=0
-  out=$(node "$bin/sessions/slice-session.ts" start "$topic" "$slice_n" --continue ${brief:+--brief "$brief"} 2>&1) || code=$?
+  out=$(node "$bin/sessions/slice-session.ts" start "$topic" "$slice_n" --continue --rotation ${brief:+--brief "$brief"} 2>&1) || code=$?
   [[ -z $out ]] || echo "$out"
   if ((code == 0)); then
     [[ -z $brief ]] || rm -f "$brief"

@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.mjs";
+import { claimPending, processOf } from "./sessions/sessions.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
@@ -94,7 +95,8 @@ beforeAll(() => {
   for (const f of readdirSync(here).filter((f) => f.endsWith(".json")))
     copyFileSync(join(here, f), scripts(f));
   // The stub prompt.sh: which prompt the launcher asked for.
-  writeFileSync(scripts("prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
+  // ON_PROMPT runs while the prompt is built (the real one waits there for a slice slot).
+  writeFileSync(scripts("prompt.sh"), '#!/usr/bin/env bash\neval "${ON_PROMPT:-}"\necho "PROMPT $*"\n');
   const machine = join(root, "machine-slice.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
   git(main, "worktree", "add", "-q", "-b", "slice/w/2", dir, "prd/w");
@@ -177,6 +179,78 @@ const briefFile = () => {
   writeFileSync(f, "Fictional brief: the watch test is left.\n");
   return f;
 };
+
+describe("a restart beside a rotation (RISA-3511)", () => {
+  const launcher = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+    run("sessions/slice-session.ts", args, { ...slEnv, ...extra }, dir);
+  const writeRec = (/** @type {Record<string, unknown>} */ fields) =>
+    writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify({ ...readRec(), ...fields }));
+  const starts = () => calls().filter((c) => c[0] === "--bg" || c[0] === "stop");
+  const ago = (/** @type {number} */ min) => new Date(Date.now() - min * 60_000).toISOString();
+
+  it("leaves a successor that came up while it waited alone, the record still naming it", () => {
+    const pid = oldSession();
+    const successor = readRec();
+    const at = join(root, "successor.json");
+    writeFileSync(at, JSON.stringify(successor));
+    // As the restart begins, the record names the predecessor, ended.
+    writeRec({ bgId: "0ld", sessionId: "0ld-session", ended: ago(6) });
+    const r = launcher(["restart", "w", "2"], {
+      ON_PROMPT: `cp "${at}" "${join(sessions, `${NAME}.json`)}"`,
+    });
+    expect(r.status, r.stdout + r.stderr).toBe(3);
+    expect(r.stdout).toContain(`nothing started: ${NAME} is already live (session ${BG}, pid ${pid}`);
+    expect(calls().some((c) => c[0] === "--bg")).toBe(false);
+    expect(readRec()).toEqual(successor);
+    expect(alive(pid)).toBe(true);
+  });
+
+  it("stops and restarts the session live as the command began, never one that came up since", () => {
+    const pid = oldSession();
+    const r = launcher(["restart", "w", "2", "--was", ""]);
+    expect(r.status, r.stdout + r.stderr).toBe(3);
+    expect(starts()).toEqual([]);
+    expect(alive(pid)).toBe(true);
+    const was = launcher(["holder", "w", "2"]).stdout.trim();
+    expect(was).toBe(BG);
+    const again = launcher(["restart", "w", "2", "--was", was]);
+    expect(again.status, again.stdout + again.stderr).toBe(0);
+    expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
+    expect(readRec().pid).not.toBe(pid);
+  });
+
+  it("leaves a rotation within the grace alone, and starts past it", () => {
+    oldSession();
+    writeRec({ ended: ago(1), rotating: true, rotatingAt: ago(1) });
+    for (const args of [
+      ["restart", "w", "2"],
+      ["start", "w", "2", "--continue"],
+    ]) {
+      const r = launcher(args);
+      expect(r.status, r.stdout + r.stderr).toBe(3);
+      expect(r.stdout).toContain(`nothing started: ${NAME} is being rotated`);
+    }
+    expect(starts()).toEqual([]);
+    writeRec({ rotatingAt: ago(6) });
+    const r = launcher(["restart", "w", "2"]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(readRec()).toMatchObject({ headless: "true" });
+    expect(readRec()).not.toHaveProperty("rotatingAt");
+  });
+
+  it("the start claim, the last look before a launch, refuses a session older than its wrapper", () => {
+    oldSession();
+    // A wrapper begun after that session started: only an `alone` claim sees it.
+    const wrapper = 424_242;
+    const procOf = (/** @type {number} */ p, /** @type {number} */ now) =>
+      p === wrapper ? { startedMs: Date.now() + 5000 } : processOf(p, now);
+    const claim = (/** @type {"start" | undefined} */ alone) =>
+      claimPending(sessions, NAME, wrapper, procOf, Date.now(), alone);
+    expect(claim("start")).toMatchObject({ why: expect.stringContaining(BG) });
+    expect(existsSync(join(sessions, `${NAME}.pending`))).toBe(false);
+    expect(claim(undefined)).toEqual({ ok: true });
+  });
+});
 
 describe("rotate --self from a headless slice", () => {
   it("stops the session, then starts a fresh headless one from --continue with the brief first", async () => {

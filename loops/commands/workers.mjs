@@ -16,8 +16,8 @@
 //
 // A headless slice (RISA-912): a slice worktree `<topic>-<n>` whose session record
 // `slice-<topic>-<n>` was written by session.sh --headless has `headless: { name,
-// live, ended }`. While that record is live the session's own heartbeat (agent
-// null) is the slice's agent, so it is never unknown; and since a session's Stop
+// live, ended, rotating }` (rotating: its given record says so, the watch's). While that
+// record is live the session's own heartbeat (agent null) is the slice's agent, so it is never unknown; and since a session's Stop
 // is every turn's end, not the slice's, it is stopped only once the record has
 // `ended`.
 //
@@ -239,7 +239,7 @@ const notACommand = (/** @type {string} */ command) => {
  *   leases: ReturnType<typeof readLeases>,
  *   processes: ReturnType<typeof processCwds>,
  *   self?: number[],
- *   records?: { name: string, record: Record<string, any>, live: boolean }[],
+ *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[],
  *   now: number,
  * }} gathered `self`: this reader's pid and its ancestors, never counted; `records`:
  *   the session records, each with whether it is live
@@ -288,7 +288,12 @@ export function factsOf({ worktrees, heartbeats, leases, processes, self = [], r
     const rec = isSlice ? records.find((r) => r.name === `slice-${w.name}`) : undefined;
     const headless =
       rec && isHeadless(rec.record)
-        ? { name: rec.name, live: Boolean(rec.live), ended: rec.record.ended ?? null }
+        ? {
+            name: rec.name,
+            live: Boolean(rec.live),
+            ended: rec.record.ended ?? null,
+            rotating: Boolean(rec.rotating),
+          }
         : null;
     return {
       name: w.name,
@@ -330,7 +335,7 @@ export function selfOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid
  * Every worker's facts, gathered.
  * @param {{ loops: string, sessionsDir: string, leaseRoot?: string, browserRoot?: string,
  *   live?: (session: string, pid: number) => boolean, processes?: ReturnType<typeof processCwds>,
- *   records?: { name: string, record: Record<string, any>, live: boolean }[], now?: number }} where
+ *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[], now?: number }} where
  *   `live`: whether a heartbeat's session is the live one (default: all); `records`: the
  *   session records with whether each is live (default: none, so no slice is headless)
  */

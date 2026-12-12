@@ -57,7 +57,7 @@ import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-t
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-support/test-limits.mjs";
-import { PROGRESS, streamed, unhandledError } from "./tooling-run.mjs";
+import { PROGRESS, streamed, unhandledError, vitestTimeouts } from "./tooling-run.mjs";
 
 export {
   commandFiles,
@@ -402,7 +402,8 @@ export function projectFiles({ root, projects, files, vitest }) {
  * passes the step and names them as flakes. No rerun after an unhandled error (no
  * file owns it) or past `rerunMax` failed files. With a state directory, writes
  * `step` (tooling) and adds to `failed` and `flaky`, as the project's check does,
- * and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
+ * to `timed-out` (the failed files that only timed out, in the rerun too when there
+ * was one: tooling-run.mjs, RISA-3217) and to `times` (`<seconds> tooling`, the rerun included) and `slowest` (the
  * first run's ten slowest files, `<seconds> <file>` lines). With `files`, only
  * those files of the projects (none of them there: nothing runs, and it passes);
  * with `ran` too, those files already passed on their own: the projects' own
@@ -508,9 +509,11 @@ export async function toolingStep({
       record("failed", failed);
       return run.code;
     }
+    const slow = vitestTimeouts(run.out)?.timedOut ?? [];
     if (failed.length > rerunMax) {
       console.log(`tooling: ${failed.length} files failed, so no rerun`);
       record("failed", failed);
+      record("timed-out", slow);
       return run.code;
     }
     console.log(`tooling: rerunning the ${failed.length} failed file(s) alone: ${failed.join(" ")}`);
@@ -542,6 +545,11 @@ export async function toolingStep({
     const named = reported(again);
     const still = named.length ? named : failed;
     record("failed", still);
+    const stillSlow = vitestTimeouts(rerun.out)?.timedOut ?? [];
+    record(
+      "timed-out",
+      still.filter((f) => slow.includes(f) && stillSlow.includes(f)),
+    );
     record(
       "flaky",
       failed.filter((f) => !still.includes(f)),

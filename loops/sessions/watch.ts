@@ -85,6 +85,8 @@
 // live it reads as before. A headless slice whose session is gone (record ended, or its
 // host gone) with no final hand-off of HEAD is one too, with no check record needed, with
 // or without commits (RISA-2752, RISA-2417): it no longer reads stopped with no action.
+// One whose record is marked rotating within the grace (sessions.mjs rotatingNow, RISA-3511)
+// is ok, with no action but its hand-off: its fresh session is on its way.
 //
 // Never acted on: a worker running a command or holding or queuing for a lease;
 // a slice _Status_ marks handed off or merged; a stopped or unknown agent (shown
@@ -133,7 +135,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
-import { daemonPid, freshSince, isHeadless, readRecords, recordLive } from "./sessions.mjs";
+import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -328,6 +330,8 @@ export function watchFacts({
       headless: own ? { name: own, restart: restartLine(topic, n) } : null,
       ended:
         f.headless && !f.headless.live ? { name: f.headless.name, restart: restartLine(topic, n) } : null,
+      // Marked rotating within the grace: its fresh session is on its way (RISA-3511).
+      rotating: Boolean(f.headless?.rotating),
       handoff: h,
       handoffMissing: handoffMissing
         ? {
@@ -415,7 +419,8 @@ export function decide({
     const first = ms(w.firstAt);
     const progress = Math.max(eff(w.lastProgressAt) ?? 0, first ?? 0) || null;
     let s: { state: string; since: number | null; reason: string };
-    if (w.handoffMissing)
+    if (w.rotating) s = { state: "ok", since: null, reason: "rotating into a fresh session" };
+    else if (w.handoffMissing)
       s = {
         state: "handoff-missing",
         since: null,
@@ -523,6 +528,8 @@ export function decide({
           raisedUnread: true,
         };
     }
+
+    if (w.rotating) return result("none");
 
     // A handed-off headless slice idle with a message unread past the unread age (RISA-3078):
     // merged, a re-send or a fix round's interim stop alike; only a hand-off raised above is first.
@@ -1001,6 +1008,7 @@ export function reading({
     name,
     record,
     live: sessionLive(record, { now }),
+    rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
   const facts = workerFacts({

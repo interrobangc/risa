@@ -68,12 +68,16 @@
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
-//   node sessions.mjs claim <name> <pid>      the start claim (RISA-1961): wrapper PID
+//   node sessions.mjs claim <name> <pid> [--alone start|rotation]
+//                                             the start claim (RISA-1961): wrapper PID
 //                                             (session.sh's own) takes <name>.pending,
 //                                             before its slow steps; exit 3, naming
 //                                             the other pid, when another live wrapper
 //                                             holds it or a live record started since
-//                                             PID did (a second start lost the race)
+//                                             PID did (a second start lost the race);
+//                                             with --alone also for any live session or
+//                                             rotation under way, saying which (startHolder;
+//                                             `rotation`: the rotation's own start)
 //   node sessions.mjs release <name> <pid>    drops the claim while PID holds it
 //   node sessions.mjs pending <name>          the pid of a live wrapper still starting
 //                                             NAME (exit 1: none)
@@ -92,6 +96,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -106,6 +111,9 @@ export const START_SLACK_MS = 60_000;
 /** How long an opened session has to be confirmed started (a request's window from its openingAt; a side job's start grace). */
 export const START_CONFIRM_MS = 3 * 60_000;
 
+/** A record marked `rotating` this recently is being rotated, not dead. */
+export const ROTATING_GRACE_MS = 5 * 60_000;
+
 /** ps's etime ([[dd-]hh:]mm:ss) in seconds, or null when it doesn't parse. */
 export function parseEtime(/** @type {string} */ s) {
   const m = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/.exec(s ?? "");
@@ -116,7 +124,7 @@ export function parseEtime(/** @type {string} */ s) {
 
 /**
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
- *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, ended?: string, exit?: number,
+ *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, rotatingAt?: string, ended?: string, exit?: number,
  *   bye?: string, removing?: string, persona?: string, role?: string, session?: string, release?: string, by?: string,
  *   lander?: string, landerBack?: number }} SessionRecord
  */
@@ -726,10 +734,57 @@ export function pendingPid(
 }
 
 /**
+ * Whether RECORD (NAME's, in DIR) is marked rotating within ROTATING_GRACE_MS: its rotatingAt,
+ * else the file's mtime (a marking from before writeRecord stamped it); neither read: just now.
+ */
+export function rotatingNow(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {SessionRecord | null | undefined} */ record,
+  now = Date.now(),
+) {
+  if (!record?.rotating) return false;
+  let at = Date.parse(record.rotatingAt ?? "");
+  if (Number.isNaN(at))
+    try {
+      at = statSync(fileOf(dir, name)).mtimeMs;
+    } catch {
+      return true; // fallback: the record went since its read
+    }
+  return now - at < ROTATING_GRACE_MS;
+}
+
+/** Which session RECORD names, the same one across a daemon restart (which changes its pid). */
+export const sessionIdOf = (/** @type {Record<string, any> | null | undefined} */ record) =>
+  String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
+
+/**
+ * What holds NAME now, in words, so that a start of it must start nothing (RISA-3511), or null:
+ * a rotation under way (rotatingNow; not asked for the ROTATION's own start), a live session
+ * (one that can't be read counts as live), or a wrapper other than PID still starting one.
+ * @returns {string | null}
+ */
+export function startHolder(
+  /** @type {string} */ dir,
+  /** @type {string} */ name,
+  /** @type {{ rotation?: boolean, pid?: number }} */ { rotation = false, pid } = {},
+) {
+  const record = readRecord(dir, name);
+  if (!rotation && rotatingNow(dir, name, record))
+    return `${name} is being rotated (${record?.rotatingAt ? `since ${record.rotatingAt}, ` : ""}session ${sessionIdOf(record)}): its fresh session takes over`;
+  if (recordLive(record))
+    return `${name} is already live (session ${sessionIdOf(record)}, pid ${record?.pid}, started ${record?.started})`;
+  const starting = pendingPid(dir, name);
+  return starting !== null && starting !== pid ? `${name} is already starting (pid ${starting})` : null;
+}
+
+/**
  * Claims NAME's start for wrapper PID: {ok: true}, or {held: pid} when another live wrapper
  * holds the claim, or when NAME's record is live with a session started since PID began (both
  * wrappers stalled before the claim, and the other got through first). A dead claim is taken over.
- * @returns {{ ok: true } | { held: number }}
+ * ALONE (RISA-3511) also refuses while NAME has any other holder (startHolder, its words as
+ * `why`), whenever it started: `rotation` is the rotation's own start, `start` any other.
+ * @returns {{ ok: true } | { held: number, why?: string }}
  */
 export function claimPending(
   /** @type {string} */ dir,
@@ -737,6 +792,7 @@ export function claimPending(
   /** @type {number} */ pid,
   procOf = processOf,
   now = Date.now(),
+  /** @type {"start" | "rotation" | undefined} */ alone = undefined,
 ) {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
@@ -745,6 +801,11 @@ export function claimPending(
   const startedMs = own ? own.startedMs : now;
   const got = takeClaim(dir, name, pid, startedMs, procOf, now);
   if ("held" in got) return got;
+  const why = alone ? startHolder(dir, name, { rotation: alone === "rotation", pid }) : null;
+  if (why) {
+    releasePending(dir, name, pid);
+    return { held: readRecord(dir, name)?.pid ?? 0, why };
+  }
   // Checked with the claim held: a wrapper that ran ahead writes its record before it drops its
   // claim, so once this one holds the claim, a session that started meanwhile is on record.
   const r = readRecord(dir, name);
@@ -945,6 +1006,7 @@ export function liveDirRefusal(
 
 /**
  * Merges FIELDS into NAME's record (undefined removes a key), written atomically.
+ * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace.
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session).
  */
@@ -960,6 +1022,7 @@ export function writeRecord(
   const current = readRecord(dir, name);
   if (ifPid !== undefined && current?.pid !== ifPid) return null;
   const next = { ...(current ?? {}), ...fields };
+  if ("rotating" in fields) next.rotatingAt = fields.rotating ? new Date().toISOString() : undefined;
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;
@@ -1119,13 +1182,23 @@ if (isMain(import.meta.url)) {
       }
       case "claim":
       case "release": {
-        const [name, p] = args;
+        const [name, p, flag, alone] = args;
         const pid = Number(p);
         if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.mjs ${cmd} <name> <pid>`, 2);
+        if (flag !== undefined && (flag !== "--alone" || (alone !== "start" && alone !== "rotation")))
+          fail("usage: sessions.mjs claim <name> <pid> [--alone start|rotation]", 2);
         if (cmd === "release") releasePending(dir, name, pid);
         else {
-          const c = claimPending(dir, name, pid);
-          if ("held" in c) fail(String(c.held), 3);
+          const c = claimPending(
+            dir,
+            name,
+            pid,
+            processOf,
+            Date.now(),
+            /** @type {"start" | "rotation" | undefined} */ (alone),
+          );
+          if ("held" in c)
+            fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);
         }
         break;
       }

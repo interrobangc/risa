@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.mjs";
 import { holdLifts, untilId } from "./dispatch-hold.ts";
 import { parse } from "../dispatch.mjs";
-import { lastResume } from "../sessions/coordinator.mjs";
+import { HUB_RESUMED, lastResume } from "../sessions/coordinator.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
@@ -112,6 +112,7 @@ const memoryHub = () => {
         out = a.kind === "dispatch-pause" ? [...rows].map(([key, record]) => ({ key, record })) : [];
       else if (!was) out = { deleted: null };
       else if (a.notAfter && was.at > a.notAfter) out = { deleted: null, newer: was.at };
+      else if (a.ifAt && was.at !== a.ifAt) out = { deleted: null };
       else {
         rows.delete(a.key);
         out = { deleted: was.at };
@@ -295,6 +296,20 @@ describe("syncPause", () => {
       expect([hub.rows.has("bakery"), copy()]).toEqual([false, null]);
     });
 
+    it("a resume leaves another machine's older endless pause, put over the one sent (RISA-3530)", () => {
+      setCopy({ ...UNSENT, until: "BAK-4" });
+      hub.after = (op) => {
+        if (op !== "records.put") return;
+        hub.after = () => {};
+        hub.rows.set("bakery", ROW);
+        setCopy(null);
+      };
+      sync();
+      expect(hub.rows.get("bakery")).toEqual(ROW);
+      sync();
+      expect(copy()).toEqual(FROM_ROW);
+    });
+
     it("a dropped outage pause puts the hub's own row back", () => {
       const row = { ...ROW, until: "BAK-4" };
       const kept = { ...FROM_ROW, until: "BAK-4" };
@@ -446,7 +461,7 @@ describe("the tick lifts the pause when its item ships", () => {
     hub.rows.clear();
     const { action, lines } = await tickWith(() => [], hub.call);
     expect(action, lines).toBe("start");
-    expect(lines).toContain("resumed (the hub's pause is lifted)");
+    expect(lines).toContain(HUB_RESUMED);
   }, 60_000);
 
   it("keeps a hub's pause when no hub is configured to lift it on", async () => {

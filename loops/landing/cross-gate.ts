@@ -11,6 +11,13 @@
 //     PR, whose CI runs its tests. Otherwise one line naming the side and the
 //     step to run there with the home's Risa command (`<home topic
 //     worktree>/bin/risa`).
+//     A side with no branch passes an early landing of the home (RISA-3498: a side
+//     slice waiting on a release of the home's earlier waves can't start before they
+//     land), with a note naming it and its waiting slices: every slice of it has a
+//     _Status_ row that reads not started (NOT_STARTED) and no slice branch there, and
+//     a slice of the home's own still has to land after this landing (landed.mjs's
+//     slicesAfter). Any other state, a missing row
+//     or no table is refused, and so is the home's last landing.
 //   - sideGate({ sideMain, branch, releasesDir }): a side's branch, one with a
 //     marker. The home's trunk holds the topic's last landing (landed.mjs's
 //     lastLanding on the home's prd/ branch); the side's `risaVersion` at the
@@ -20,15 +27,15 @@
 //     ~/.risa/releases, RISA_RELEASES_DIR for tests). Otherwise one line naming
 //     what's missing: land the home first, ship a release, bump `risaVersion`,
 //     `risa install <x>`.
-//   Each returns null (passes) or the refusal line. A branch with no sides and no
-//   marker passes both untouched. Both only read: the cross module and landed.mjs
-//   are read, never changed.
+//   homeGate returns { refusal, notes }, sideGate its refusal: the refusal line, or
+//   null (passes). A branch with no sides and no marker passes both untouched. Both
+//   only read: the cross module and landed.mjs are read, never changed.
 //
 //   node landing/cross-gate.ts check --branch <b> [--main <main checkout>]
 //       the gates for the repo whose config this process loads (RISA_CONFIG, as
-//       land.sh's lib.sh sets it): exit 0, or 1 with the refusal on stdout; 2 on
-//       a usage error or a config that doesn't load. --main defaults to the
-//       current checkout's main one.
+//       land.sh's lib.sh sets it): exit 0, with any notes on stdout (land.sh prints
+//       them), or 1 with the refusal alone on stdout; 2 on a usage error or a
+//       config that doesn't load. --main defaults to the current checkout's main one.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -36,8 +43,8 @@ import { dirname, join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.mjs";
 import { configFor } from "../config/machine.mjs";
-import { CrossError, markerFor, projectNamed, sideNames, sideRepos } from "./cross.ts";
-import { lastLanding } from "./landed.mjs";
+import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos } from "./cross.ts";
+import { lastLanding, sliceStates, slicesAfter } from "./landed.mjs";
 import { planText as planOf } from "../../backlog/plan-home.mjs";
 
 /** git in REPO: its trimmed output, or null when it fails. */
@@ -63,9 +70,46 @@ const configAt = (main: string, env: Record<string, string | undefined>) =>
 /** The home's Risa command, from its topic worktree. */
 export const homeRisa = (homeMain: string, topic: string) => join(homeMain, ".loops", topic, "bin", "risa");
 
+/** A _Status_ State of a slice that never started; any other, unknown ones too, isn't. */
+const NOT_STARTED = /^(not started|to ?do|to start|planned|pending|blocked|waiting|waits)\b/i;
+
 /**
- * The home gate: null, or the refusal line. HOMECONFIG: the home's config
- * (default: its main checkout's).
+ * Side NAME's slices when, with no branch there, it may wait for a later landing of the
+ * home (the header's homeGate); null when it may not.
+ */
+function waitingSlices({
+  homeMain,
+  homeConfig,
+  topic,
+  planText,
+  name,
+  started,
+}: {
+  homeMain: string;
+  homeConfig: Record<string, any>;
+  topic: string;
+  planText: string;
+  name: string;
+  /** Whether slice N has a branch in the side. */
+  started: (n: number) => boolean;
+}): number[] | null {
+  const rows = sliceStates(planText) ?? [];
+  const slices = sliceRepos(planText);
+  const waiting = slices.filter((s) => s.repo === name).map((s) => s.n);
+  const unstarted = (n: number) => {
+    const states = rows.filter((r) => Number(r.slice) === n).map((r) => r.state);
+    return states.length > 0 && states.every((s) => NOT_STARTED.test(s)) && !started(n);
+  };
+  if (!waiting.every(unstarted)) return null;
+  const kinds = branchKinds(homeConfig);
+  const own = new Set(slices.filter((s) => !s.repo).map((s) => s.n));
+  const later = slicesAfter(homeMain, kinds.branch("prd", topic), kinds.trunk, planText);
+  return later.some((n) => own.has(n)) ? waiting : null;
+}
+
+/**
+ * The home gate: its refusal line, or null with the notes of a pass (a side that
+ * waits). HOMECONFIG: the home's config (default: its main checkout's).
  */
 export function homeGate({
   homeMain,
@@ -79,34 +123,49 @@ export function homeGate({
   planText: string;
   homeConfig?: Record<string, any>;
   env?: Record<string, string | undefined>;
-}): string | null {
+}): { refusal: string | null; notes: string[] } {
+  const no = (refusal: string) => ({ refusal, notes: [] });
+  const notes: string[] = [];
   let sides;
   try {
     sides = sideRepos(planText ?? "");
   } catch (e) {
-    if (e instanceof CrossError) return `land: the plan's sides don't read: ${e.message}`;
+    if (e instanceof CrossError) return no(`land: the plan's sides don't read: ${e.message}`);
     throw e;
   }
-  if (!sides.length) return null;
+  if (!sides.length) return { refusal: null, notes };
   const home = homeConfig ?? configAt(homeMain, env);
   const risa = homeRisa(homeMain, topic);
   for (const name of sides) {
     const p = projectNamed(name, { env, who: "land" });
-    if (!p.ok) return (p as { ok: false; refusal: string }).refusal;
+    if (!p.ok) return no((p as { ok: false; refusal: string }).refusal);
     const names = sideNames(home.name, topic, p.config);
     const trunk = branchKinds(p.config).trunk;
     const wt = join(p.main, names.worktree);
     const at = `side ${name} (${wt})`;
-    if (!hasBranch(p.main, names.prd))
-      return `land: ${at} has no branch ${names.prd}: start its slices (\`${risa} slice ${topic} <n>\`), then sync there`;
+    if (!hasBranch(p.main, names.prd)) {
+      const started = (n: number) => hasBranch(p.main, names.slice(n));
+      const waiting = waitingSlices({ homeMain, homeConfig: home, topic, planText, name, started });
+      if (waiting) {
+        notes.push(
+          `cross-repo gate: side ${name} waits for a later landing (not started: slice ${waiting.join(", ")})`,
+        );
+        continue;
+      }
+      return no(
+        `land: ${at} has no branch ${names.prd}: start its slices (\`${risa} slice ${topic} <n>\`), then sync there`,
+      );
+    }
     if (!existsSync(wt) || git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]) !== names.prd)
-      return `land: ${at} isn't a worktree on ${names.prd}: put its topic worktree back, then \`${risa} sync\` there`;
+      return no(
+        `land: ${at} isn't a worktree on ${names.prd}: put its topic worktree back, then \`${risa} sync\` there`,
+      );
     if (git(wt, ["status", "--porcelain"]))
-      return `land: ${at} has uncommitted changes: commit them, then \`${risa} sync\` there`;
+      return no(`land: ${at} has uncommitted changes: commit them, then \`${risa} sync\` there`);
     if (!gitOk(p.main, ["merge-base", "--is-ancestor", trunk, names.prd]))
-      return `land: ${at} lags its trunk ${trunk}: \`${risa} sync\` there`;
+      return no(`land: ${at} lags its trunk ${trunk}: \`${risa} sync\` there`);
   }
-  return null;
+  return { refusal: null, notes };
 }
 
 /** The `risaVersion` in a branch's config file at its tip, or null. */
@@ -200,14 +259,15 @@ export function run(
   const main = opts.main || mainOf(cwd);
   const kinds = branchKinds(config);
   let line = null;
+  let notes: string[] = [];
   const topic = kinds.nameOf(opts.branch, "prd");
   if (config.tool?.self === true && topic) {
     // The branch's plan, or the store's copy for a store topic (the plan's home).
     const planText = planOf(config, main, topic, "plan", { ref: opts.branch, env }) ?? "";
-    line = homeGate({ homeMain: main, topic, planText, homeConfig: config, env });
+    ({ refusal: line, notes } = homeGate({ homeMain: main, topic, planText, homeConfig: config, env }));
   }
   line ??= sideGate({ sideMain: main, branch: opts.branch, sideConfig: config, env });
-  return line ? { out: `${line}\n`, code: 1 } : { out: "", code: 0 };
+  return line ? { out: `${line}\n`, code: 1 } : { out: notes.map((n) => `${n}\n`).join(""), code: 0 };
 }
 
 if (isMain(import.meta.url)) {

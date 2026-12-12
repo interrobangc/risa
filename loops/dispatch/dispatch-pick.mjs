@@ -116,13 +116,12 @@ import { NEVER_HOT, branchKinds, liveHot, toolCmd } from "../config/config.mjs";
 import { WORK_VAR } from "../config/machine.mjs";
 import { URGENT_TOPIC, hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.mjs";
 import { DEFAULT_WAVE_MIN, goText } from "./wave-min.mjs";
+import { ROTATING_GRACE_MS } from "../sessions/sessions.mjs";
 
-export { URGENT_TOPIC };
+export { ROTATING_GRACE_MS, URGENT_TOPIC };
 
 /** A managed session that died is reopened this many times; the next death is an ask. */
 export const MAX_REOPENS = 2;
-/** A record marked `rotating` this recently is being rotated, not dead. */
-export const ROTATING_GRACE_MS = 5 * 60_000;
 /** The `session` of the asks the dispatcher files itself. */
 export const DISPATCH_SESSION = "dispatch";
 /** The `session` of the keep-alive's own question (keep-alive.mjs): no topic's question, never a reopen one. */

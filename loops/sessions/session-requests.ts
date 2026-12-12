@@ -53,13 +53,13 @@ import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { CAPTAINS, CAPTAIN_SESSION } from "./captain.mjs";
 import { COORDINATOR } from "./coordinator-live.mjs";
-import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { MACHINE_TAG, PERSONA_TAG, START_GRACE_MS, workOffWhy } from "../dispatch/keep-alive.mjs";
 import { MAX_TEXT, oneLine, raiseSeq, readSeq } from "../notices.mjs";
 import { CLAUDE } from "../config/host.mjs";
 import {
   ancestorClaude,
   claudeName,
+  ROTATING_GRACE_MS,
   START_CONFIRM_MS,
   processTable,
   readRecord,

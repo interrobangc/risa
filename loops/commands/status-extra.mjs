@@ -44,6 +44,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { pauseText } from "../dispatch/dispatch-pause.ts";
 import { isStuck, pidAlive, staleLimitS, tickAgeS } from "../dispatch/dispatch-tick.ts";
 import { age, awaitsAnswer, decidedForYou, listAsks, shorten, span } from "../asks.mjs";
 import { contextDirOf, limitsFor, liveSizes, sizeNote, sizeRecord } from "../sessions/context.mjs";
@@ -144,8 +145,8 @@ export function lockPid(/** @type {string} */ lock) {
  * The dispatcher's part: its state from its lock (a live pid: running; a gone
  * one: dead, no clean stop; none: stopped) and its stop mark (a gone pid with its
  * mark, or none with any: stopped, why and how long ago; RISA-1037), its
- * code (current or stale against targetOf's folder) and its state file (paused and
- * why), its log's last entry (the last logged change) and its last tick's time.
+ * code (current or stale against targetOf's folder) and its state file (paused, by whom,
+ * on which machine and why), its log's last entry (the last logged change) and its last tick's time.
  * @param {{ main?: string, lock: string, state: string, log: string }} files
  * @param {{ now?: number, holder?: (lock: string) => number | null,
  *   target?: (code: import("../dispatch.mjs").DispatchState["code"]) => string,
@@ -173,8 +174,8 @@ export function dispatcherPart(
   const markAge =
     marked && !Number.isNaN(Date.parse(marked.stoppedAt)) ? `, ${age(marked.stoppedAt, now)} ago` : "";
   const paused = st.paused;
-  const since = paused?.at && !Number.isNaN(Date.parse(paused.at)) ? `, ${age(paused.at, now)} ago` : "";
-  const why = paused ? `paused${since}: ${paused.why || "by hand"}` : "";
+  const since = paused?.at && !Number.isNaN(Date.parse(paused.at)) ? age(paused.at, now) : null;
+  const why = paused ? pauseText(paused, since) : "";
   const root = pid && st.code?.pid === pid ? target(st.code) : STATUS_ROOT;
   const code = pid ? codePart(st.code, pid, st.code?.pid === pid ? current(root) : null, root) : "";
   // The tick's own heartbeat; a state an older release wrote has only the stuck watch's.

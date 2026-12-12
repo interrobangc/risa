@@ -4,7 +4,7 @@
 //   readPause(project)                     the row keyed `project`, or null; a malformed row throws
 //   setPause(project, pause, { ifAt })     puts the row, its time `pause.at`; given IFAT only over the
 //                                          row of that time (null: over none); whether it did
-//   liftPause(project, { notAfter })       deletes it: "lifted", "newer" (a later row kept), "none"
+//   liftPause(project, { notAfter, ifAt }) deletes it: "lifted", "newer" (a later row kept), "none"
 //   markFollower(project, machine, at)     the mark `<project>/<machine>`: a dispatcher reads the pause
 //   followers(project)                     the machines with a mark
 //   standing(row, unsent)                  which pause stands (pure)
@@ -63,13 +63,16 @@ export function setPause(
   return putHubRecord({ kind: KIND, key: project, record, at: pause.at, ...opts }).written;
 }
 
-/** Delete the project's pause, only a pause no later than NOTAFTER when given. */
+/**
+ * Delete the project's pause: given NOTAFTER only one no later, given IFAT only the one of exactly
+ * that time ("none" where another stands).
+ */
 export function liftPause(
   project: string,
-  { notAfter }: { notAfter?: string } = {},
+  { notAfter, ifAt }: { notAfter?: string; ifAt?: string } = {},
   opts: HubOpts = {},
 ): "lifted" | "newer" | "none" {
-  const r = deleteHubRecord({ kind: KIND, key: project, notAfter, ...opts });
+  const r = deleteHubRecord({ kind: KIND, key: project, notAfter, ifAt, ...opts });
   if (r.deleted) return "lifted";
   return r.newer ? "newer" : "none";
 }
@@ -228,13 +231,15 @@ export function syncPause({
   function unsend(now: Copy | null): string[] {
     // It is the copy by now (the watchdog's run), or a newer unsent pause is: the next run decides.
     if (now && (!now.hub || now.pending || now.at === sent!.at)) return [];
-    const overSent = { ...hubOpts, ifAt: sent!.at }; // never over a row another machine wrote since
+    // Only ever the row sent: never over, or off, a row another machine wrote since, older or newer.
+    const ifAt = sent!.at;
+    const overSent = { ...hubOpts, ifAt };
     try {
       if (now && now.at !== copy!.at)
         setPause(project!, pauseOf(now), overSent); // a newer pause, sent by the command
       else if (now && row)
         setPause(project!, row, overSent); // the hub's own, put back
-      else liftPause(project!, { notAfter: sent!.at }, hubOpts);
+      else liftPause(project!, { ifAt }, hubOpts);
       return [];
     } catch (e) {
       return [
