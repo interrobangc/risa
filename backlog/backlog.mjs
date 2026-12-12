@@ -288,7 +288,7 @@ const unblocking =
   process.argv[2] === "unblock"
     ? {
         ...(await import("./unblock.mjs")),
-        fleetOf: (await import("../loops/fleet/fleet.mjs")).fleetOf,
+        fleetOf: (await import("../loops/fleet/peers.mjs")).fleetOf,
         send: (await import("../loops/asks/message.mjs")).send,
         storeNameOf: (await import("../loops/fleet/peers.mjs")).storeNameOf,
       }

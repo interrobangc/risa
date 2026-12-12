@@ -351,7 +351,7 @@ export function runClaude(prompt, { env = process.env, main, model = MODEL }) {
 /**
  * The brief: written now when one is due, else the stored one. Returns its text (null: none),
  * whether it wrote, the leading line, and ok (false: a failure; the text is the stored one).
- * @param {{ fleet: import("./fleet.mjs").Fleet, main: string, env?: Record<string, string | undefined>,
+ * @param {{ fleet: import("./peers.mjs").Fleet, main: string, env?: Record<string, string | undefined>,
  *   now?: number, force?: boolean, run: (prompt: string) => string,
  *   drain?: { state: string, why: string } }} opts drain: the account's drain state (by
  *   default writerDrain's)
