@@ -716,6 +716,7 @@ export function main(argv) {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
+  /** @returns {never} */
   const usage = () => {
     console.error(
       "usage: machine.mjs check | repo --cwd <dir> | permission-mode | inbox-model | work --main <main> [--who <cmd>]",
