@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CONFIG_NAME, configProblems } from "../config/config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
-import { EXCEPTIONS, STUCK_MS, WAKE_CAP, landRefusal } from "./lander-exceptions.ts";
+import { EXCEPTIONS, STUCK_MS, WAKE_CAP, exceptionBrief, landRefusal } from "./lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";
 import {
   LockBusy,
@@ -255,7 +255,7 @@ describe("each case of the exception list is raised", () => {
       "unrecognised",
     ];
     expect(Object.keys(EXCEPTIONS).sort()).toEqual([...cases].sort());
-    for (const c of cases) expect(EXCEPTIONS[c].brief.length).toBeGreaterThan(20);
+    for (const c of cases) expect(exceptionBrief(c).length).toBeGreaterThan(20);
   });
 });
 

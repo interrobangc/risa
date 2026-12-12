@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchKinds, configPath, loadConfig } from "../config/config.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { HubDown } from "../store/hub-db.mjs";
 import { LINES_KEPT } from "./lander-plan.ts";
 import { LockBusy, OtherMachine, ownWave, readBack, readWave, withLock, writeWave } from "./lander-store.ts";
@@ -90,27 +91,31 @@ export function reviewPrompt({
   diff: string;
 }) {
   const notes = (item.notes ?? []).filter(Boolean);
-  return [
-    `Review the diff of slice ${n} of ${topic} before the lander merges it (Codex has no credits).`,
-    "",
-    `The item: ${item.id ?? "(no id)"}: ${item.title ?? "(no title)"}`,
-    ...(notes.length ? ["Its notes:", ...notes.map((l) => (l.startsWith("- ") ? l : `- ${l}`))] : []),
-    "",
-    criteria
-      ? `The slice's acceptance criteria:\n${criteria}`
-      : "The plan names no acceptance criteria for it.",
-    "",
-    `The diff: \`${diff}\``,
-    "",
-    "Answer three questions, reading only the diff and the files it touches:",
-    "1. Does the diff do what the item asks, and nothing else?",
-    "2. Is there an obvious bug?",
-    "3. Is the regression test there?",
-    "",
-    "Change nothing. End by running exactly one:",
-    `\`risa lander review ${topic} ${n} --head ${head} --verdict pass|send-back --why "<at most ${WHY_MAX} characters>"\``,
-    "pass when all three hold; send-back otherwise, the why naming what fails.",
-  ].join("\n");
+  const values = new Map([
+    ["topic", topic],
+    ["n", String(n)],
+    ["head", head],
+    ["diff", diff],
+    ["why_max", String(WHY_MAX)],
+  ]);
+  const on = new Set<string>();
+  if (item.id != null) {
+    values.set("id", item.id);
+    on.add("id");
+  }
+  if (item.title != null) {
+    values.set("title", item.title);
+    on.add("title");
+  }
+  if (notes.length) {
+    values.set("notes", notes.map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n"));
+    on.add("notes");
+  }
+  if (criteria) {
+    values.set("criteria", criteria);
+    on.add("criteria");
+  }
+  return fragmentText("review", codeRead("dispatch"), { values, on });
 }
 
 /** The item's note lines from `risa backlog show <id>` (its `- ` lines), at most 20. */

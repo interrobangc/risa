@@ -20,8 +20,8 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { agentPrompt } from "./job-agent-prompt.ts";
 import {
-  agentPrompt,
   CLEAN_END_WAIT,
   isResult,
   parseAgentArgs,
@@ -45,6 +45,7 @@ const HERE = new URL(".", import.meta.url).pathname;
 const SCRIPTS = {
   roots: [
     "loops/dispatch/job.mjs",
+    "loops/dispatch/job-agent-prompt.ts",
     "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
     "loops/config/account.mjs",
@@ -138,6 +139,13 @@ describe("tabLine", () => {
     );
     expect(tabLine({ ...o, machineConfig: "" })).toContain("RISA_MACHINE_CONFIG='' ");
     expect(tabLine(o)).not.toContain("RISA_MACHINE_CONFIG");
+  });
+
+  it("preloads the type hook for the prompt's start from a node_modules install only", () => {
+    expect(tabLine({ ...o, loops: "/p/node_modules/risa/loops" })).toContain(
+      "node --import '/p/node_modules/risa/loops/commands/ts-hook.mjs' '/p/node_modules/risa/loops/dispatch/job-agent-prompt.ts' prompt",
+    );
+    expect(tabLine(o)).not.toContain("--import");
   });
 
   it("goes by its label to the outside, keeping side-<id> as session.sh's name (RISA-2206)", () => {

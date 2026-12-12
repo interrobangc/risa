@@ -30,11 +30,11 @@
 //     session: { live, started, rotating }, watch: { action, since }, limitMark } }.
 import {
   CODEX_WAITS,
-  EXCEPTIONS,
   ROTATING_GRACE_MS,
   STUCK_MS,
   WAKE_CAP,
   WAKE_TRIES,
+  exceptionBrief,
   landRefusal,
 } from "./lander-exceptions.ts";
 
@@ -416,7 +416,7 @@ function exceptionSteps(wave: Wave, facts: Facts) {
       exception: ex.id,
       case: ex.case,
       slice: ex.slice,
-      brief: EXCEPTIONS[ex.case]?.brief ?? EXCEPTIONS.unrecognised.brief,
+      brief: exceptionBrief(ex.case),
       ...(answered ? { answered, answer: facts.asks[answered].answer ?? null } : {}),
     });
   }

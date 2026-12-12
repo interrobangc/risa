@@ -102,6 +102,7 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
 import { isHeadless } from "./headless.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.mjs";
 import { plannerModelFor } from "./planner-model.ts";
 import { orchestratorModel } from "../dispatch/lander-model.ts";
@@ -199,19 +200,22 @@ export function inboxUntrusted(
 /**
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
- * closed tab), which also names whatever it was waiting on as stale. Pure.
+ * closed tab), which also names whatever it was waiting on as stale. The words are
+ * prompts/code-read/lines.md's, read when called.
  */
 export function carryOnPrompt(
   kind: "prd" | "plan" | "hotfix",
   topic: string,
   { usageLimit = true }: { usageLimit?: boolean } = {},
 ) {
-  const head = usageLimit
-    ? "This session stopped on a usage limit, and the limit has now reset."
-    : "This session was reopened after it stopped (a restart, a crash or a closed tab). Any background command, job or notification from before is stale: do not wait on it.";
-  if (kind === "plan")
-    return `${head} Check what you had written against git (git status, git log), then carry on with the plan for ${topic} where you left off.`;
-  return `${head} If \`${toolCmd.prd} land\` was cut off, run \`${toolCmd.prd} land --resume <branch>\` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of ${branchKinds().branch("prd", topic)}, merges already in), respawn any slice agents that stopped (\`${toolCmd.prd} prompt slice ${topic} <n> --continue\`; a headless slice: \`${toolCmd.prd} slice ${topic} <n> --restart\`, no agent spawned), and carry on in your recorded landing mode.`;
+  return fragmentText("carry-on", codeRead("lines"), {
+    values: new Map([
+      ["topic", topic],
+      ["prd", toolCmd.prd],
+      ["branch", branchKinds().branch("prd", topic)],
+    ]),
+    on: new Set([...(usageLimit ? ["usage"] : []), ...(kind === "plan" ? ["plan"] : [])]),
+  });
 }
 
 /** Whether RECORD is a headless session's: headless.mjs's, the one copy (RISA-3103). */

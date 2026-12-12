@@ -72,6 +72,7 @@ import {
 import { backlogIds, loadConfig, storeNameOf } from "../config/config.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
 import { pinRequestName } from "./pin-bump.ts";
@@ -358,32 +359,12 @@ export const shipRequestName = (version: string) => pinRequestName(version).repl
  */
 export function shipBrief(version: string, ids: string[], answered: string | null = null) {
   const day = answered ? String(answered).slice(0, 10) : null;
-  return [
-    `# Ship Risa v${version}`,
-    "",
-    `The tag proposal (asks topic \`${TAG_TOPIC}\`) asked to tag the fixes ${ids.join(", ")};`,
-    "on the user's yes the coordinator opened this task (or, with none live, the dispatcher).",
-    "",
-    "## From the user",
-    "",
-    `> Tag v${version}${day ? ` (the user's answer, ${day})` : " (the user's answer)"}`,
-    "",
-    `Ship Risa v${version} now, unattended; this yes is the user's word to ship:`,
-    "",
-    "1. Work in the main checkout, never a worktree, with `main` up to date (`git pull --ff-only`).",
-    "2. Re-derive the version: if a commit since the newest `v*` tag is breaking (`!` or",
-    `   \`BREAKING CHANGE:\`), ship the next minor (the next major from 1.0) instead of ${version},`,
-    "   and say so in your report.",
-    `3. \`risa ship ${version} --by user\` (or the re-derived version). It drafts an empty`,
-    "   _Unreleased_ from the commits since the last tag.",
-    "4. On a refusal or a failure, follow `risa doc ship` (a rerun resumes). Anything that",
-    "   doesn't clear by its steps, or any question, goes to the coordinator (with",
-    "   `coordinator: none`, a `risa ask`): stop and wait for its answer; never edit a file.",
-    '5. Report the outcome (`risa ask --topic ship --report "…"`), quoting the drafted',
-    "   _Unreleased_ lines of the release's CHANGELOG.md: the yes tags them unread, and a wrong",
-    "   line is fixed in the next release. Then `risa bye`.",
-    "",
-  ].join("\n");
+  const values = new Map(Object.entries({ version, topic: TAG_TOPIC, ids: ids.join(", "), day: day ?? "" }));
+  const text = fragmentText("ship-brief", codeRead("landing"), {
+    values,
+    on: new Set(day ? ["answered"] : []),
+  });
+  return `${text}\n`;
 }
 
 /** The ship brief's file for VERSION, kept beside the dispatcher's state FILE until the ship clears. */
