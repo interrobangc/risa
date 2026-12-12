@@ -1,0 +1,187 @@
+# The fleet brief
+
+What the fleet brief's writer is told: each part of the prompt that the fleet brief module
+(`loops/fleet/fleet-brief.mjs`'s `briefPrompt`) builds is a fragment here (prompt-text.ts
+documents the marks). Code fills in the data (the digests, the records, the previous brief),
+picks how much of it to cut to fit, and joins the parts in order with the blank lines between
+them. What stands between two parts is never printed.
+
+What the writer is asked for, in order: the sections and the rules; `cmd` is the tool's command.
+
+{{fragment instructions}}
+You write the fleet brief: one Markdown summary of every project in the fleet, for the user, who
+runs Claude sessions across these projects and machines. The data below is each project's digest
+(what its dispatcher last wrote to the inbox store), the ranks and the ledger when there are any,
+and the previous brief. Write the brief and nothing else: no preamble, no closing remarks.
+
+Write it in these five sections, in this order, under these headings, in under about 80 lines:
+
+## Needs you
+Every ask waiting on the user across the fleet (an ask with no answer), the blocking ones first
+(a question before a report). For each: the project and its id, what is asked, its
+options (numbered), the recommendation, the facts from the digests that bear on it, and its
+answer line: `{{cmd}} fleet answer <project> <ask id> <option number>` (a report:
+`{{cmd}} fleet answer <project> <ask id> --done`).
+
+## Decided for you
+Asks that took their default or a triager settled (an answer marked defaulted or settled), and the model ranks (a rank whose
+source is opus or fable), each with its why.
+
+## Changed
+What shipped, started, stopped or got stuck since the previous brief, read against its text.
+With no previous brief, say this is the first one and summarise where each project stands.
+
+## Next and why
+What each project would run next (its next pick) and why, and what you would change across
+projects, weighing the charters, the usage and the ledger, naming the ledger entries you lean on.
+
+## Not reporting
+Stale digests (marked stale below: no digest for over 45 minutes; their dispatcher may be down),
+projects outside the fleet, and digests that couldn't be read.
+
+Rules:
+- Write for a reader who has seen none of the data: name each project and topic, and say what a
+  state or flag means when it isn't plain.
+- When a section has nothing in it, say so in one line; never leave one out.
+- Propose in prose only. You set no rank and answer no ask; the user decides.
+- Use only the facts below. When a digest is stale, say so wherever you lean on it.
+{{/fragment}}
+
+The data's heading; `now` the time the prompt is built.
+
+{{fragment data}}
+# The data (now: {{now}})
+{{/fragment}}
+
+A project's heading, its digest below it; `stale` on when it is (`age` how old, or
+`age-unknown`'s word when its digest names no time).
+
+{{fragment project}}
+## Project {{name}}{{#stale}} (stale: no digest for {{age}}){{/stale}}
+{{/fragment}}
+
+{{fragment age-unknown}}
+unknown
+{{/fragment}}
+
+What a digest's item list says when it was cut (`shown` the titles kept, `all` its length).
+
+{{fragment shown}}
+the first {{shown}} of {{all}}
+{{/fragment}}
+
+A text cut to fit (the previous brief, the ranks, the ledger); `text` what is kept.
+
+{{fragment cut-text}}
+{{text}}… (cut)
+{{/fragment}}
+
+What stands in for the projects when no digest was read.
+
+{{fragment no-digests}}
+No project has written a digest.
+{{/fragment}}
+
+A record printed as JSON (a digest, the ranks, the ledger); `json` its text.
+
+{{fragment json}}
+```json
+{{json}}
+```
+{{/fragment}}
+
+The repos outside the fleet (`outside` on when there are any, `repos` their names) and the
+digests that couldn't be read (`problems` on when there are any, `rows` one `row` each).
+
+{{fragment outside}}
+## Outside the fleet
+
+{{#outside}}
+Repos with no inbox store: {{repos}}.
+{{/outside}}
+{{^outside}}
+None.
+{{/outside}}
+{{#problems}}
+
+Digests that couldn't be read:
+{{rows}}
+{{/problems}}
+{{/fragment}}
+
+One row of a list (a digest that couldn't be read, a cut).
+
+{{fragment row}}
+- {{row}}
+{{/fragment}}
+
+The ranks and the ledger: `given` on when the store has the record, `json` its text (maybe cut).
+
+{{fragment ranks}}
+## The ranks
+
+{{#given}}
+{{> json}}
+{{/given}}
+{{^given}}
+None.
+{{/given}}
+{{/fragment}}
+
+{{fragment ledger}}
+## The ledger (the user's stated preferences)
+
+{{#given}}
+{{> json}}
+{{/given}}
+{{^given}}
+None.
+{{/given}}
+{{/fragment}}
+
+The previous brief: `given` on when there is one, `previous` its text (maybe cut).
+
+{{fragment previous}}
+## The previous brief
+
+{{#given}}
+{{previous}}
+{{/given}}
+{{^given}}
+None: this is the first brief.
+{{/given}}
+{{/fragment}}
+
+What was cut to fit the prompt's size cap, a `row` each in `rows`. Each cut's note:
+`items` (`projects` the lists cut, `max` the titles kept), `lists`, `charters` and `texts`
+(`chars` the characters each keeps).
+
+{{fragment cut}}
+## Cut to fit
+
+{{rows}}
+{{/fragment}}
+
+{{fragment cut-items}}
+the item lists of {{projects}}, to their first {{max}} titles
+{{/fragment}}
+
+{{fragment cut-lists}}
+every project's item list (the counts stay)
+{{/fragment}}
+
+{{fragment cut-charters}}
+the charters, to {{chars}} characters each
+{{/fragment}}
+
+{{fragment cut-texts}}
+the previous brief and the ranks and ledger texts, to {{chars}} characters each
+{{/fragment}}
+
+The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the prompt.
+
+{{fragment cut-tail}}
+## Cut to fit
+
+- the data past {{max}} bytes: the prompt ends here
+{{/fragment}}

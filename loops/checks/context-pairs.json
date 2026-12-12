@@ -47,6 +47,7 @@
     "fleet -> config": 20,
     "fleet -> cost": 2,
     "fleet -> dispatch": 8,
+    "fleet -> prompts": 1,
     "fleet -> sessions": 8,
     "fleet -> store": 22,
     "landing -> asks": 18,

@@ -33,6 +33,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { span } from "../asks/asks.mjs";
 import { toolCmd } from "../config/config.mjs";
 import { drainDecision, drainSettings, planOf, probeAllowed } from "../dispatch/drain-core.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { askTextOf } from "./fleet-digest.mjs";
 import { machineName } from "./home.mjs";
 import { claudeAccount, claudeBin, claudeChoiceFor, claudeEnv, dropsFor } from "../config/host.mjs";
@@ -168,45 +169,22 @@ export function briefDue(stored, basis, { force = false } = {}) {
 
 const bytes = (/** @type {string} */ s) => Buffer.byteLength(s);
 
+/**
+ * A part of the fleet brief's prompt (loops/prompts/code-read/fleet.md), read when called: VALUES
+ * filled in, the sections named in ON printed.
+ * @param {string} name @param {Record<string, string | number>} [values] @param {string[]} [on]
+ */
+const part = (name, values = {}, on = []) =>
+  fragmentText(name, codeRead("fleet"), {
+    values: new Map(Object.entries(values).map(([k, v]) => [k, String(v)])),
+    on: new Set(on),
+  });
+
+/** Rows of a list, one `row` part each. @param {string[]} rows */
+const rowsOf = (rows) => rows.map((row) => part("row", { row })).join("\n");
+
 /** What the writer is asked for, in order: the sections and the rules. */
-const instructions = (
-  /** @type {string} */ cmd,
-) => `You write the fleet brief: one Markdown summary of every project in the fleet, for the user, who
-runs Claude sessions across these projects and machines. The data below is each project's digest
-(what its dispatcher last wrote to the inbox store), the ranks and the ledger when there are any,
-and the previous brief. Write the brief and nothing else: no preamble, no closing remarks.
-
-Write it in these five sections, in this order, under these headings, in under about 80 lines:
-
-## Needs you
-Every ask waiting on the user across the fleet (an ask with no answer), the blocking ones first
-(a question before a report). For each: the project and its id, what is asked, its
-options (numbered), the recommendation, the facts from the digests that bear on it, and its
-answer line: \`${cmd} fleet answer <project> <ask id> <option number>\` (a report:
-\`${cmd} fleet answer <project> <ask id> --done\`).
-
-## Decided for you
-Asks that took their default or a triager settled (an answer marked defaulted or settled), and the model ranks (a rank whose
-source is opus or fable), each with its why.
-
-## Changed
-What shipped, started, stopped or got stuck since the previous brief, read against its text.
-With no previous brief, say this is the first one and summarise where each project stands.
-
-## Next and why
-What each project would run next (its next pick) and why, and what you would change across
-projects, weighing the charters, the usage and the ledger, naming the ledger entries you lean on.
-
-## Not reporting
-Stale digests (marked stale below: no digest for over 45 minutes; their dispatcher may be down),
-projects outside the fleet, and digests that couldn't be read.
-
-Rules:
-- Write for a reader who has seen none of the data: name each project and topic, and say what a
-  state or flag means when it isn't plain.
-- When a section has nothing in it, say so in one line; never leave one out.
-- Propose in prose only. You set no rank and answer no ask; the user decides.
-- Use only the facts below. When a digest is stale, say so wherever you lean on it.`;
+const instructions = (/** @type {string} */ cmd) => part("instructions", { cmd });
 
 /** Each digest for the prompt, its item list cut to LIMIT (null: none) and its charter to CHARTER. */
 const digestFor = (
@@ -224,20 +202,22 @@ const digestFor = (
       : d.charter;
   return {
     ...d,
-    age: age === null ? "unknown" : span(age),
+    age: age === null ? part("age-unknown") : span(age),
     stale: age === null || age > STALE_MS,
     asks: (d.asks ?? []).map((a) => (a.textCut ? { ...a, text: askTextOf(a, d.machine) } : a)),
     items: {
       counts: d.items?.counts ?? {},
       list: shown,
-      ...(shown.length < list.length ? { shown: `the first ${shown.length} of ${list.length}` } : {}),
+      ...(shown.length < list.length
+        ? { shown: part("shown", { shown: shown.length, all: list.length }) }
+        : {}),
     },
     charter,
   };
 };
 
 const cutText = (/** @type {string | null} */ t, /** @type {number | null} */ n) =>
-  t === null || n === null || t.length <= n ? t : `${t.slice(0, n)}… (cut)`;
+  t === null || n === null || t.length <= n ? t : part("cut-text", { text: t.slice(0, n) });
 
 /**
  * The writer's prompt. Pure. Each project's item list is cut to its first 40 titles; past
@@ -257,73 +237,61 @@ export function briefPrompt({
 }) {
   const names = Object.keys(digests).sort();
   const cmd = toolCmd.prd;
-  /** The levels, mildest first: each one a cut and its note. */
+  /** The levels, mildest first: each one a cut and its note's part. */
   const levels = [
     { items: PROMPT_ITEMS, charter: null, text: null, note: null },
-    { items: null, charter: null, text: null, note: "every project's item list (the counts stay)" },
-    { items: null, charter: 1000, text: null, note: "the charters, to 1,000 characters each" },
-    {
-      items: null,
-      charter: 1000,
-      text: 8000,
-      note: "the previous brief and the ranks and ledger texts, to 8,000 characters each",
-    },
+    { items: null, charter: null, text: null, note: "cut-lists" },
+    { items: null, charter: 1000, text: null, note: "cut-charters" },
+    { items: null, charter: 1000, text: 8000, note: "cut-texts" },
   ];
+  /** A level's note: its part, with the characters it keeps. @param {typeof levels[number]} lim */
+  const noteOf = (lim) =>
+    lim.note &&
+    part(lim.note, {
+      chars: (lim.note === "cut-texts" ? lim.text : lim.charter)?.toLocaleString("en-US") ?? "",
+    });
   const build = (/** @type {typeof levels[number]} */ lim, /** @type {string[]} */ cut) => {
-    const parts = [instructions(cmd), "", `# The data (now: ${new Date(now).toISOString()})`, ""];
+    const parts = [instructions(cmd), "", part("data", { now: new Date(now).toISOString() }), ""];
     for (const n of names) {
       const d = digestFor(digests[n], now, lim);
-      parts.push(`## Project ${n}${d.stale ? ` (stale: no digest for ${d.age})` : ""}`, "");
-      parts.push("```json", JSON.stringify(d, null, 2), "```", "");
+      parts.push(part("project", { name: n, age: d.age }, d.stale ? ["stale"] : []), "");
+      parts.push(part("json", { json: JSON.stringify(d, null, 2) }), "");
     }
-    if (!names.length) parts.push("No project has written a digest.", "");
+    if (!names.length) parts.push(part("no-digests"), "");
     parts.push(
-      "## Outside the fleet",
-      "",
-      outside.length ? `Repos with no inbox store: ${outside.join(", ")}.` : "None.",
-      ...(problems.length ? ["", "Digests that couldn't be read:", ...problems.map((p) => `- ${p}`)] : []),
+      part("outside", { repos: outside.join(", "), rows: rowsOf(problems) }, [
+        ...(outside.length ? ["outside"] : []),
+        ...(problems.length ? ["problems"] : []),
+      ]),
       "",
     );
-    const ranks = cutText(ranksText, lim.text);
-    const ledger = cutText(ledgerText, lim.text);
-    parts.push(
-      "## The ranks",
-      "",
-      ranks === null ? "None." : ["```json", ranks.trimEnd(), "```"].join("\n"),
-      "",
-    );
-    parts.push(
-      "## The ledger (the user's stated preferences)",
-      "",
-      ledger === null ? "None." : ["```json", ledger.trimEnd(), "```"].join("\n"),
-      "",
-    );
+    /** A record's part: given when TEXT is, its JSON trimmed. @param {string} name @param {string | null} text */
+    const record = (name, text) =>
+      part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
+    parts.push(record("ranks", cutText(ranksText, lim.text)), "");
+    parts.push(record("ledger", cutText(ledgerText, lim.text)), "");
     const prev = cutText(previous, lim.text);
-    parts.push(
-      "## The previous brief",
-      "",
-      prev === null ? "None: this is the first brief." : prev.trimEnd(),
-      "",
-    );
+    parts.push(part("previous", { previous: prev?.trimEnd() ?? "" }, prev === null ? [] : ["given"]), "");
     const listCut = names.filter((n) => (digests[n].items?.list?.length ?? 0) > PROMPT_ITEMS);
     const notes = [
       ...(lim.items !== null && listCut.length
-        ? [`the item lists of ${listCut.join(", ")}, to their first ${PROMPT_ITEMS} titles`]
+        ? [part("cut-items", { projects: listCut.join(", "), max: PROMPT_ITEMS })]
         : []),
       ...cut,
     ];
-    if (notes.length) parts.push("## Cut to fit", "", ...notes.map((c) => `- ${c}`), "");
+    if (notes.length) parts.push(part("cut", { rows: rowsOf(notes) }), "");
     return parts.join("\n");
   };
   /** @type {string[]} */
   const cut = [];
   let text = "";
   for (const lim of levels) {
-    if (lim.note) cut.push(lim.note);
+    const note = noteOf(lim);
+    if (note) cut.push(note);
     text = build(lim, cut);
     if (bytes(text) <= PROMPT_MAX_BYTES) return text;
   }
-  const tail = `\n\n## Cut to fit\n\n- the data past ${PROMPT_MAX_BYTES} bytes: the prompt ends here\n`;
+  const tail = `\n\n${part("cut-tail", { max: PROMPT_MAX_BYTES })}\n`;
   let end = PROMPT_MAX_BYTES - bytes(tail);
   while (bytes(text.slice(0, end)) > PROMPT_MAX_BYTES - bytes(tail)) end -= 1024;
   return `${text.slice(0, end)}${tail}`;
