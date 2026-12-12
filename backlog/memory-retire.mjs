@@ -5,9 +5,17 @@
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
-import { inboxStore } from "../loops/config/config.mjs";
 import { machineName } from "../loops/fleet/home.mjs";
-import { INDEX, copiesIn, memoryDir, readLocal, sync } from "./memory-copy.mjs";
+import {
+  INDEX,
+  copiesIn,
+  memoryDir,
+  parseStore,
+  readLocal,
+  safeOnly,
+  storeOf,
+  sync,
+} from "./memory-copy.mjs";
 import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.mjs";
 import { prefsHome } from "./prefs-home.mjs";
 import { storeFor } from "./inbox-store.mjs";
@@ -28,27 +36,8 @@ export const GUIDE_COMMAND = "risa prompt backlog --guide memory";
 class Refusal extends Error {}
 
 const sha = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
-/** A name a memory folder may hold, as the memory copy has it. */
-const safeName = (/** @type {string} */ name) =>
-  /\.md$/.test(name) && !/[/\\\0]/.test(name) && name !== "." && name !== "..";
-
-/** The project's memory file in the store, as the memory copy names it, or null: no store. */
-function memoryAt(/** @type {Record<string, any>} */ config) {
-  const s = inboxStore(config);
-  if (!s) return null;
-  return { repo: s.repo, file: `${s.file.replace(/\.md$/, "")}/memory.json` };
-}
-
-/** The memory file's files a folder may hold; throws on a file that isn't one. @param {string | null} text @returns {Files} */
-function memoryFiles(text) {
-  if (text === null || !text.trim()) return {};
-  const raw = JSON.parse(text);
-  if (!raw || typeof raw !== "object" || (raw.files && typeof raw.files !== "object"))
-    throw new Error("the store's memory.json is not a memory file");
-  return Object.fromEntries(
-    Object.entries(raw.files ?? {}).filter(([name, t]) => safeName(name) && typeof t === "string"),
-  );
-}
+/** The memory file's files a folder may hold, as the memory copy reads them; throws on a file that isn't one. @param {string | null} text @returns {Files} */
+const memoryFiles = (text) => safeOnly(parseStore(text));
 
 /** FILES' names to the sha256 of each text, keys sorted. @param {Files} files */
 const hashes = (files) =>
@@ -92,7 +81,7 @@ export function retire(
   { env = process.env, configDir, now = () => new Date(), log, sleep } = {},
 ) {
   const marker = markerAt(config);
-  const memory = memoryAt(config);
+  const memory = storeOf(config);
   if (!marker || !memory) return refused("no store: auto memory stays as it is");
   let home;
   try {
@@ -132,7 +121,14 @@ export function retire(
     commit = storeFor(marker.repo, { env }).writeFiles(
       [marker.file, memory.file],
       (texts) => {
-        const copies = copiesIn(memoryFiles(texts[memory.file] ?? null));
+        /** @type {Files} */
+        let tip;
+        try {
+          tip = memoryFiles(texts[memory.file] ?? null);
+        } catch (e) {
+          throw new Refusal(`the store's memory.json is not a memory file (${errorText(e)})`);
+        }
+        const copies = copiesIn(tip);
         if (copies.length) throw new Refusal(`conflict copies are open: ${copies.join(", ")}`);
         before = liveMarker(texts[marker.file] ?? null);
         if (before && sameMap(before.files ?? {}, files)) return { [marker.file]: null, [memory.file]: null };
@@ -144,7 +140,7 @@ export function retire(
     );
   } catch (e) {
     if (e instanceof Refusal) return refused(e.message);
-    return refused(`the store can't be reached: ${errorText(e)}`);
+    return refused(`the store write failed: ${errorText(e)}`);
   }
   const names = Object.keys(files);
   if (!commit)
@@ -203,7 +199,7 @@ export function undo(config, { env = process.env, now = () => new Date(), log } 
  */
 export function memoryNotice(config, { env = process.env } = {}) {
   try {
-    const at = memoryAt(config);
+    const at = storeOf(config);
     if (!at) return null;
     const files = memoryFiles(storeFor(at.repo, { env }).read(at.file, { fetch: false }));
     const marker = memoryRetired(config, { env });

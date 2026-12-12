@@ -74,7 +74,7 @@
     "sessions -> store": 16,
     "store -> asks": 3,
     "store -> checks": 3,
-    "store -> config": 38,
+    "store -> config": 37,
     "store -> cost": 1,
     "store -> dispatch": 2,
     "store -> fleet": 25,
