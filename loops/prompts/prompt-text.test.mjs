@@ -152,7 +152,7 @@ describe("from a prompt's script", () => {
   });
 });
 
-describe("a faulty shared rule makes prompt.sh exit 1, though bash drops a $(…)'s exit code", () => {
+describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though bash drops a $(…)'s exit code", () => {
   /** @type {string} */ let root;
   beforeAll(() => {
     root = tempDir("prompt-fault-");
@@ -177,8 +177,9 @@ describe("a faulty shared rule makes prompt.sh exit 1, though bash drops a $(…
       encoding: "utf8",
       env: { ...process.env, RISA_CONFIG: "", RISA_MACHINE_CONFIG: "" },
     });
-    expect({ code: r.status, err: String(r.stderr) }).toEqual({
+    expect({ code: r.status, out: String(r.stdout), err: String(r.stderr) }).toEqual({
       code: 1,
+      out: "",
       err: "prompt: loops/prompts/shared.md:1: no shared rule is called cake\n",
     });
   });

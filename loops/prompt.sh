@@ -103,9 +103,17 @@ case $kind in
   orchestrator) watch_session=prd-${2:-} ;;
   plan) watch_session=plan-${2:-} ;;
 esac
+# What the parts print is held until flavor_end has read prompt_fault (prompts/shared.sh
+# prompt_text), so a prompt missing a rule never reaches stdout: the openers pass
+# "$(prompt.sh …)" as an argument, where bash drops the exit code. On a fault stdout stays
+# empty and the exit code is 1; a refusal keeps what it printed and its own code. The held
+# text is a file with no name from the next line on (3 is the real stdout, 4 reads the file),
+# so it ends with the process, however that ends, and is no other prompt's.
+held=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
+exec 3>&1 4<"$held" >"$held"
+rm -f "$held"
 flavor_end() {
   local rc=$? line=""
-  # A shared rule that failed inside a `$(…)` (prompts/shared.sh prompt_text), before here or here.
   ((rc)) || rc=${prompt_fault:-0}
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
@@ -114,7 +122,10 @@ flavor_end() {
     line=$(node "$(dirname "$0")/prompts/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
     [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
-  ((rc)) || rc=${prompt_fault:-0}
+  exec >&3
+  # Read again: the lines above print shared rules too.
+  ((${prompt_fault:-0} == 0)) || exit 1
+  cat <&4
   exit "$rc"
 }
 trap flavor_end EXIT
@@ -127,7 +138,8 @@ case $kind in
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
-  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" ;;
+  # exec skips the exit path, so the brief goes to the real stdout itself.
+  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" >&3 3>&- 4<&- ;;
 esac
 topic=${2:?topic}
 items=${*:3}
