@@ -10,8 +10,9 @@
 //   putHubRecord({ kind, key, record, at, ifAt? })  replaces KIND's row KEY, given IFAT only where the
 //                                             row's at is still that (null: no row); returns { written }
 //   listHubRecords({ kind })                  KIND's rows, by key: [{ key, record }]
-//   deleteHubRecord({ kind, key, notAfter? }) deletes KIND's row KEY (records.delete, only where
-//                                             its at is no later than NOTAFTER); returns { deleted, newer? }
+//   deleteHubRecord({ kind, key, notAfter?, ifAt? })  deletes KIND's row KEY (records.delete, only where
+//                                             its at is no later than NOTAFTER, or exactly IFAT);
+//                                             returns { deleted, newer? }
 //
 // OPTS inject the hub call, the logger, the cache folder (viaHub's state), the clock and the
 // env; callers pass none.
@@ -68,19 +69,21 @@ export function listHubRecords({
 }
 
 /**
- * Delete KIND's row KEY on the hub, given NOTAFTER only where its time is no later (the hub's
- * records.delete). Returns `{ deleted: <its at> | null }`, and `newer` for a row kept so.
+ * Delete KIND's row KEY on the hub, given NOTAFTER only where its time is no later, given IFAT only
+ * where it is exactly that (the hub's records.delete). Returns `{ deleted: <its at> | null }`, and
+ * `newer` for a row NOTAFTER kept.
  * Throws HubDown when the hub can't serve it.
  */
 export function deleteHubRecord({
   kind,
   key,
   notAfter,
+  ifAt,
   ...opts
-}: { kind: string; key: string; notAfter?: string } & HubKindOpts): {
+}: { kind: string; key: string; notAfter?: string; ifAt?: string } & HubKindOpts): {
   deleted: string | null;
   newer?: string;
 } {
   const hub = opts.hub ?? defaultHub(opts.env);
-  return onHub(() => hub("records.delete", { kind, key, notAfter }), kind, opts);
+  return onHub(() => hub("records.delete", { kind, key, notAfter, ifAt }), kind, opts);
 }

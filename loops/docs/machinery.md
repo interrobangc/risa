@@ -8,7 +8,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause --until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub; `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
 - **Draft rows:** no start, no finish ask; `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
 - **Asks waits:** hub notices (60 s). **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
@@ -19,7 +19,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1; `--no-pin`: no pin. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`; `commands/arms-checkout.ts` runs lib.sh; `test-support/arms-record.ts` pins). Dispatcher calls: `frontDoor`; login job: `bin/risa --no-pin watchdog`. `--help`/`-h` before `--`: help, exit 0, no config.
+`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa --no-pin watchdog`.
 
 ## The load gate
 
@@ -35,7 +35,7 @@ Session scripts: `loops/sessions/` (`bin`: `loops/`), commands: `loops/commands/
 
 ### Allowed commands
 
-`context-settings.json` (and inbox's) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog` (else auto mode stalls), headless too.
+`context-settings.json` (and inbox's) allows `Bash(risa <sub>:*)` for `rm`, `land`, `end`, `rotate`, `backlog`, headless too.
 
 ## Worktrees and leases
 
