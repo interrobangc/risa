@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.20.6
+
 ### Changes a project may need to act on
 
 - **Empty Check files now fail the slice check:** a Check file that holds no test fails the slice check, and the failure names the file. A project adds a test to any Check file that holds none. (RISA-3471)
