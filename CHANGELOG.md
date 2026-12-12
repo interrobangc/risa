@@ -4,6 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Empty Check files now fail the slice check:** a Check file that holds no test fails the slice check, and the failure names the file. A project adds a test to any Check file that holds none. (RISA-3471)
+- **Empty held follow-on can be closed:** an empty held follow-on can be closed with flags=done. A project uses flags=done to close one. (RISA-3485)
+- **Swallowed failures are now reported or marked:** the dispatcher's tick says what it couldn't read. The hub drill, the setup, the nightly dump, the password rotation, the db commands and cutover report their swallowed failures. The outage notice, status trim and two small commands report or mark their catches. A project does nothing. (RISA-3432)
+
+### Other changes
+
+- **Full wait for defaulting questions:** a defaulting question gives its full wait from when the user is first told. (RISA-3479)
+
 ## v0.20.5
 
 ### Changes a project may need to act on
