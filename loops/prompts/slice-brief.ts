@@ -236,8 +236,8 @@ type Row = { id: string; notes: string; title: string };
 /** A topic item to choose from: its id, and its title when the list gave one. */
 export type Item = { id: string; title: string };
 
-/** The topic's open rows ({ id, notes, title }); [] for text that isn't the list, telling `warn` why. */
-function openRows(json: string, warn: (cause: string) => void): Row[] {
+/** The topic's list's entries; [] for text that isn't the list, telling `warn` why. */
+function listed(json: string, warn: (cause: string) => void): any[] {
   let list: unknown;
   try {
     list = JSON.parse(json);
@@ -250,7 +250,12 @@ function openRows(json: string, warn: (cause: string) => void): Row[] {
     warn("its JSON isn't a list");
     return [];
   }
-  return list
+  return list;
+}
+
+/** The topic's open rows ({ id, notes, title }); [] for text that isn't the list, telling `warn` why. */
+function openRows(json: string, warn: (cause: string) => void): Row[] {
+  return listed(json, warn)
     .filter((i) => i?.id && !NOT_BUILDING.has(i.status))
     .map((i) => ({
       id: String(i.id),
@@ -279,14 +284,13 @@ export function topicRows(json: string, warn: (cause: string) => void = () => {}
  * isn't the list.
  */
 export function topicAll(json: string) {
-  let list: unknown;
-  try {
-    list = JSON.parse(json);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter((i) => i?.id && i.status !== "dropped").map((i) => String(i.id)))];
+  return [
+    ...new Set(
+      listed(json, () => {})
+        .filter((i) => i?.id && i.status !== "dropped")
+        .map((i) => String(i.id)),
+    ),
+  ];
 }
 
 /**
