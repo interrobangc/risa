@@ -477,7 +477,7 @@ describe("job steps", () => {
 });
 
 describe("dispatcherRunning", () => {
-  it("is false with its why for no lock, a dead pid, stopped, paused and stuck; true otherwise", () => {
+  it("is false with its why for no lock, a dead pid, stopped and stuck; true otherwise, paused too", () => {
     const loopsDir = testTempDir("lander-dispatch-");
     const now = Date.now();
     // The lock as the dispatcher writes it: its bare pid (m1021: read as the tender's JSON, a
@@ -494,7 +494,8 @@ describe("dispatcherRunning", () => {
     state({ lastTickAt: now, stopped: { pid: process.pid, why: "by hand" } });
     expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/stopped/) });
     state({ lastTickAt: now, paused: { at: iso(now), why: "the user's break" } });
-    expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/paused \(the user's break\)/) });
+    // A paused dispatcher still steps waves (RISA-2305).
+    expect(at()).toMatchObject({ running: true });
     state({ lastTickAt: now - 3_600_000 });
     expect(at()).toMatchObject({ running: false, why: expect.stringMatching(/not ticking/) });
     state({ lastTickAt: now });

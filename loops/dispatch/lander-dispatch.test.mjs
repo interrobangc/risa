@@ -1,6 +1,6 @@
 // The dispatcher and the lander (fix-lander slice 8, RISA-2064): rule 2's lander cases in the
 // pick, the opener's fresh start for a marked record, the lander tick's session mark by marker,
-// and the dispatcher's lander tick (after the job tick; never paused, never in the outage tick;
+// and the dispatcher's lander tick (after the job tick; paused or not, RISA-2305; never in the outage tick;
 // a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.ts
 // and, for a wave stepped after `risa lander start`, the real one on a PGlite hub. All
 // fictional: a bakery project, topic `crust`, machine oven-a.
@@ -428,7 +428,7 @@ function lostJob(/** @type {string} */ dir) {
 }
 
 describe("the dispatcher's lander tick", () => {
-  it("runs once after the job tick and logs its line; not on a paused tick", async () => {
+  it("runs once after the job tick and logs its line; a paused tick too", async () => {
     useStub();
     const jobs = join(hubRoot, "jobs-proof");
     lostJob(jobs);
@@ -440,8 +440,9 @@ describe("the dispatcher's lander tick", () => {
     expect(landerAt).toBeGreaterThan(jobAt);
 
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), paused: { why: "baking" } }));
-    await tick();
-    expect(calls("lander")).toHaveLength(1);
+    const paused = await tick();
+    expect(calls("lander")).toEqual(["tick --drain normal", "tick --drain normal"]);
+    expect(paused.lines).toContain("lander: lander crust: stepped");
   }, 60_000);
 
   it("the outage tick doesn't run it, and still drains jobs", async () => {
