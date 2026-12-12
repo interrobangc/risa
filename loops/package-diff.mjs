@@ -38,14 +38,8 @@ const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependenc
  * @param {boolean} [risaVersion] blank the `risa` dependency's version too
  */
 function withoutScripts(text, risaVersion = false) {
-  if (typeof text !== "string") return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const parsed = objectOf(text);
+  if (parsed === null) return null;
   delete parsed.scripts;
   if (risaVersion)
     for (const field of DEPENDENCY_FIELDS) {

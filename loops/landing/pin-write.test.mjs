@@ -1,13 +1,12 @@
 // `risa pin` (loops/landing/pin-write.ts, RISA-1673): a temp project with an injected git
 // (`ls-remote` answering a fictional origin's tags) and pnpm (writing the lockfile a test
 // gives it). The project, its owner/repo and every commit are fictional.
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { pinWrite } from "./pin-write.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ORIGIN = "https://example.com/acme/tool.git";
 const TAG_SHA = "1111111111111111111111111111111111111111";
@@ -156,7 +155,7 @@ describe("risa pin and the types link (RISA-2901)", () => {
       if (hasTypes) writeFileSync(join(releases, v, "types", "hub-read.d.mts"), "export {};\n");
     }
     const p = project({ "risa.json": config(), ".gitignore": "/.risa-types\n" }, null, home);
-    execFileSync("git", ["init", "-q", p.cwd]);
+    expect(runGroup("git", ["init", "-q", p.cwd]).status).toBe(0);
     symlinkSync(join(releases, "v0.1.0", "types"), join(p.cwd, ".risa-types"));
     return { ...p, releases };
   };
