@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitFloorLine } from "../config/machine.mjs";
 import { localTestPgUrl } from "./test-db.mjs";
+import { dropCallerRepoVars } from "./test-env.mjs";
 
 /** The folder every test run's temp files go under, in the OS temp folder. */
 export const NOINDEX_TEMP = "risa-tests.noindex";
@@ -44,6 +45,9 @@ export function noindexTemp(env = process.env, base = tmpdir()) {
 }
 
 export default async function setup() {
+  // No git repository or job variable reaches a worker or anything the setup runs: under
+  // `git bisect run` or a hook, a fixture's git would write the caller's repo (RISA-3564).
+  dropCallerRepoVars(process.env);
   checkGit();
   noindexTemp();
   // The real-Postgres tests' server: this worktree's database on Risa's test Postgres

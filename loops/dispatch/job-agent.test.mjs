@@ -12,6 +12,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -265,6 +266,19 @@ describe("risa job agent", () => {
     // claude, which ends with it; and a detacher that prints the pid it started.
     mkdirSync(join(root, "fake"));
     writeFileSync(join(root, "fake/session.sh"), '"$FAKE_CLAUDE" & wait\n');
+    // A fake wrapper that writes its claude's record, and records its end 2 s after it exits
+    // (session.sh's end write, slow under load).
+    mkdirSync(join(root, "fake-slow"));
+    writeFileSync(
+      join(root, "fake-slow/session.sh"),
+      `f=$RISA_SESSIONS_DIR/$1.json
+"$FAKE_CLAUDE" & c=$!
+at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+printf '{"pid":%s,"kind":"side","started":"%s"}' "$c" "$at" > "$f"
+wait "$c"; sleep 2
+printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f"
+`,
+    );
     writeFileSync(
       join(root, "fake/detach.js"),
       'const c = require("child_process").spawn(process.argv[2], process.argv.slice(3), { detached: true, stdio: "ignore" });\nc.unref();\nconsole.log(c.pid);\n',
@@ -275,6 +289,15 @@ describe("risa job agent", () => {
     tmux = join(root, "tmux-stub");
     writeFileSync(tmux, TMUX);
     chmodSync(tmux, 0o755);
+    // A ps that fails (exit 2, as a ps that can't fork or is killed) while its case's
+    // STUB_STATE holds ps-fails, else runs the machine's.
+    const realPs = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
+    mkdirSync(join(root, "ps-bin"));
+    writeFileSync(
+      join(root, "ps-bin/ps"),
+      `#!/bin/sh\n[ -e "$STUB_STATE/ps-fails" ] && exit 2\nexec ${realPs} "$@"\n`,
+    );
+    chmodSync(join(root, "ps-bin/ps"), 0o755);
     baseEnv = {
       ...process.env,
       RISA_CLAUDE_BIN: stub,
@@ -544,6 +567,18 @@ describe("risa job agent", () => {
     expect(alive(pid)).toBe(false);
   });
 
+  it("keeps a running agent job running through ps reads that fail, never failing it as ended (RISA-2138)", async () => {
+    const c = setup({}, { PATH: `${join(root, "ps-bin")}:${baseEnv.PATH}` });
+    const id = await c.startAgent();
+    const fails = join(String(c.env.STUB_STATE), "ps-fails");
+    writeFileSync(fails, "");
+    // Twenty polls and more (RISA_JOB_POLL_MS 50), each reading the session through ps.
+    await new Promise((r) => setTimeout(r, 1000));
+    rmSync(fails);
+    expect(c.job(id).state).toBe("running");
+    expect(c.cli(["stop", id]).out).toContain(`job ${id}: stopped`);
+  });
+
   it("opens the side session in the caller's CLAUDE_CONFIG_DIR on a machine with accounts", async () => {
     const folder = join(root, "claude-caller");
     mkdirSync(folder, { recursive: true });
@@ -618,6 +653,18 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
     );
     await stateIs(c, id, "done");
     await until(() => !alive(wrapper));
+  });
+
+  it("leaves a session whose claude has exited to its wrapper, which records the end (RISA-2256)", async () => {
+    const c = fakeCase(`wrapper > "$RISA_SESSIONS_DIR/$name.$$-1.ran"; echo "opener: done"; exit 0`, {
+      FAKE_SESSION: join(root, "fake-slow/session.sh"),
+    });
+    const id = await startFake(c);
+    await until(() => c.session(id));
+    process.kill(c.session(id).pid, "SIGKILL");
+    // The runner fails it and stops its side, the wrapper still writing the end.
+    await stateIs(c, id, "failed");
+    await until(() => c.session(id).ended);
   });
 
   it("fails a job whose session never writes a record once the start grace is out", async () => {

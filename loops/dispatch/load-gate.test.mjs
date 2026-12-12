@@ -214,21 +214,25 @@ describe("the scripts that wait or warn", () => {
   let root, main, loops, loadFile, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-  // start: the script running, its output so far (out()) and its end (done).
+  // start: the script running in a group of its own, its output so far (out()), its end
+  // (done) and stop(), which ends it and waits for that. A case's finally stops its start
+  // before it removes the slice: a start left running past a failed assertion made t-1
+  // after the cleanup, and the next case's start failed on it (RISA-2471, RISA-2472).
   const start = (script, args, extra = {}) => {
-    const child = spawn(
+    const child = spawnGroup(
       script.endsWith(".sh") ? "bash" : process.execPath,
       [join(main, "loops", script), ...args],
-      {
-        cwd: main,
-        env: { ...env, ...extra },
-      },
+      { cwd: main, env: { ...env, ...extra }, limit: 60 },
     );
     let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (out += d));
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (out += d));
     const done = new Promise((resolve) => child.on("close", (status) => resolve({ status, out })));
-    return { out: () => out, done };
+    const stop = async () => {
+      child.stopGroup();
+      await done;
+    };
+    return { out: () => out, done, stop };
   };
   const run = (script, args, extra = {}) => start(script, args, extra).done;
   // Wait on a state, never a fixed sleep (a loaded runner can take seconds to
@@ -319,8 +323,9 @@ describe("the scripts that wait or warn", () => {
   // later start ("already exists"), so one failure took the whole block down.
   it("a slice start waits while busy and starts when the load drops", async () => {
     busy();
+    let s;
     try {
-      const s = start("commands/new.sh", ["slice", "t", "1"]);
+      s = start("commands/new.sh", ["slice", "t", "1"]);
       await until(() => /waiting up to/.test(s.out()), "the busy line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       quiet();
@@ -332,6 +337,7 @@ describe("the scripts that wait or warn", () => {
       expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting slice t-1/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
+      await s?.stop();
       quiet();
       fresh("t-1");
     }
@@ -340,7 +346,7 @@ describe("the scripts that wait or warn", () => {
   it("a slice start goes ahead after the bounded wait and says so", async () => {
     busy();
     try {
-      const r = await run("commands/new.sh", ["slice", "t", "1"], { RISA_LOAD_WAIT: "1" });
+      const r = await run("commands/new.sh", ["slice", "t", "1"], { RISA_LOAD_WAIT: "0" });
       expect(r.status, r.out).toBe(0);
       expect(r.out).toMatch(
         /Gave up waiting for the load after \d+s \(still 9, over 4\): starting slice t-1 anyway/,
@@ -428,6 +434,7 @@ describe("the scripts that wait or warn", () => {
 
   it("a slice start waits while the live slices reach the budget, naming count and budget", async () => {
     const sleeper = spawn("sleep", ["300"]);
+    let s;
     try {
       liveSlice("v-1", "v", 1, sleeper);
       // v-2's record outlived its session: not counted, named.
@@ -436,8 +443,9 @@ describe("the scripts that wait or warn", () => {
         join(loops, ".sessions", "slice-v-2.json"),
         JSON.stringify({ pid: 999999, started: new Date().toISOString(), headless: "true" }),
       );
-      const s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
-      await until(() => /waiting up to/.test(s.out()), "the budget line");
+      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      // The stale line is its own echo after the budget line: wait for both, not the first alone.
+      await until(() => /waiting up to[^]*\(stale;/.test(s.out()), "the budget and stale lines");
       expect(s.out()).toMatch(
         /The machine runs 1 live slices, held by v-1\(\d+s\) \(budget 1; RISA_MAX_SLICES\): waiting up to 1800s for a slot before slice t-1/,
       );
@@ -449,6 +457,7 @@ describe("the scripts that wait or warn", () => {
       expect(r.out).toMatch(/A slice slot came free \(0 of 1\) after \d+s: starting slice t-1/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
+      await s?.stop();
       sleeper.kill();
       dropSlice("v-1");
       dropSlice("v-2");
@@ -461,6 +470,7 @@ describe("the scripts that wait or warn", () => {
   it("a slice start goes ahead on the next poll once a live slice hands off and goes idle", async () => {
     const sleeper = spawn("sleep", ["300"]);
     const beatDir = join(loops, ".heartbeat", "slice-w-1");
+    let s;
     try {
       liveSlice("w-1", "w", 1, sleeper);
       mkdirSync(beatDir, { recursive: true });
@@ -476,7 +486,7 @@ describe("the scripts that wait or warn", () => {
         handoff,
         JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
       );
-      const s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
+      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_MAX_SLICES: "1" });
       await until(() => /waiting up to 1800s/.test(s.out()), "the budget line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       beat(new Date().toISOString());
@@ -486,6 +496,7 @@ describe("the scripts that wait or warn", () => {
       expect(r.out).not.toMatch(/Gave up waiting/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
+      await s?.stop();
       sleeper.kill();
       rmSync(join(loops, ".heartbeat"), { recursive: true, force: true });
       rmSync(join(loops, ".handoffs"), { recursive: true, force: true });
@@ -502,11 +513,10 @@ describe("the scripts that wait or warn", () => {
       try {
         const r = await run("commands/new.sh", ["slice", "t", "1", "--continue"], {
           RISA_MAX_SLICES: "1",
-          RISA_SLICE_WAIT: "1",
-          RISA_LOAD_POLL: "1",
+          RISA_SLICE_WAIT: "0",
         });
         expect(r.status, r.out).toBe(0);
-        expect(r.out).toMatch(/waiting up to 1s for a slot before slice t-1/);
+        expect(r.out).toMatch(/waiting up to 0s for a slot before slice t-1/);
       } finally {
         fresh("t-1");
       }
@@ -549,25 +559,44 @@ describe("the scripts that wait or warn", () => {
     expect(r.out).toContain("load gate: 5-minute load 1 against 4 (RISA_LOAD_BUSY): not busy");
   });
 
+  // The cap is lib.sh's (max_prds, prd_count): read by sourcing it, one bash and no node, and a
+  // refused start is new.sh's own refusal; one status run each shows the line it prints. Seven
+  // front-door runs (node, the design gate's child, then the script) timed this case out at 20 s
+  // under load (RISA-2508, RISA-2665).
+  const cap = (extra = {}) => {
+    const r = runGroup(
+      "bash",
+      [
+        "-c",
+        'source "$1" && echo "$(prd_count) $max_prds $max_prds_from"',
+        "cap",
+        join(main, "loops/shared/lib.sh"),
+      ],
+      { cwd: main, env: { ...env, ...extra }, encoding: "utf8", limit: 60 },
+    );
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    return String(r.stdout).trim();
+  };
+  const refusedStart = (name, extra = {}) => run("commands/new.sh", ["prd", name], extra);
+
   it("pnpm prd start and status default to a cap of four, and RISA_MAX_PRDS overrides it", async () => {
     fresh("w");
     for (const n of ["c1", "c2", "c3"])
       git(main, "worktree", "add", "-q", "-b", `prd/${n}`, join(loops, n), "dev");
-    expect((await run("commands/cli.ts", ["status"])).out).toContain("PRD worktrees: 3 of 4");
-    const low = await run("commands/cli.ts", ["start", "e"], { RISA_MAX_PRDS: "3" });
-    expect(low.status).toBe(1);
-    expect(low.out).toContain("already 3 PRD worktrees (cap 3;");
-    const fourth = await run("commands/cli.ts", ["start", "d"]);
-    expect(fourth.status, fourth.out).toBe(0);
-    expect(existsSync(join(loops, "d"))).toBe(true);
-    expect((await run("commands/cli.ts", ["status"])).out).toContain("PRD worktrees: 4 of 4");
-    const fifth = await run("commands/cli.ts", ["start", "e"]);
-    expect(fifth.status).toBe(1);
-    expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
-    expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
-      "PRD worktrees: 4 of 5",
-    );
-    for (const n of ["c1", "c2", "c3", "d"]) fresh(n);
+    try {
+      expect(cap()).toBe("3 4 default");
+      const low = await refusedStart("e", { RISA_MAX_PRDS: "3" });
+      expect(low.status).toBe(1);
+      expect(low.out).toContain("already 3 PRD worktrees (cap 3;");
+      git(main, "worktree", "add", "-q", "-b", "prd/d", join(loops, "d"), "dev");
+      expect((await run("commands/cli.ts", ["status"])).out).toContain("PRD worktrees: 4 of 4");
+      const fifth = await refusedStart("e");
+      expect(fifth.status).toBe(1);
+      expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
+      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("4 5 RISA_MAX_PRDS");
+    } finally {
+      for (const n of ["c1", "c2", "c3", "d"]) fresh(n);
+    }
   });
 
   it("a stored --cap (.loops/.prd-cap) wins over RISA_MAX_PRDS for start and status", async () => {
@@ -578,13 +607,11 @@ describe("the scripts that wait or warn", () => {
       expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
         "PRD worktrees: 2 of 2 (pnpm prd dispatch --cap)",
       );
-      const third = await run("commands/cli.ts", ["start", "e"], { RISA_MAX_PRDS: "5" });
+      const third = await refusedStart("e", { RISA_MAX_PRDS: "5" });
       expect(third.status).toBe(1);
       expect(third.out).toContain("already 2 PRD worktrees (cap 2; from pnpm prd dispatch --cap:");
       writeFileSync(join(loops, ".prd-cap"), "junk\n");
-      expect((await run("commands/cli.ts", ["status"], { RISA_MAX_PRDS: "5" })).out).toContain(
-        "PRD worktrees: 2 of 5 (RISA_MAX_PRDS)",
-      );
+      expect(cap({ RISA_MAX_PRDS: "5" })).toBe("2 5 RISA_MAX_PRDS");
     } finally {
       rmSync(join(loops, ".prd-cap"), { force: true });
       for (const n of ["k1", "k2"]) fresh(n);

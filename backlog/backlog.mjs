@@ -2639,10 +2639,15 @@ function six(cmd, pos, opts, say) {
 
 /** The commands that queue on a moved project. */
 const SIX = new Set(["add", "set", "note", "claim", "release", "done"]);
+/** A number of ms from the environment variable NAME, else FALLBACK (tests set a loaded runner's). */
+const msFromEnv = (/** @type {string} */ name, /** @type {number} */ fallback) => {
+  const v = Number(process.env[name]);
+  return process.env[name] && Number.isFinite(v) && v > 0 ? v : fallback;
+};
 /** A drain stops after this long, leaving the rest to the next command. */
-const DRAIN_BUDGET_MS = 20_000;
+const DRAIN_BUDGET_MS = msFromEnv("RISA_BACKLOG_DRAIN_BUDGET_MS", 20_000);
 /** One of the six waits this long for another command's drain. */
-const SIX_LOCK_WAIT_MS = 10_000;
+const SIX_LOCK_WAIT_MS = msFromEnv("RISA_BACKLOG_QUEUE_WAIT_MS", 10_000);
 /** The commit a `done` resolved (its first run, which only checks its arguments). @type {string | null} */
 let doneCommit = null;
 
@@ -2683,11 +2688,10 @@ class FiledEarlier extends Error {}
 function tellRefused() {
   const q = /** @type {NonNullable<typeof queueing>} */ (queueing);
   // One whose command still runs is its to report (it takes the outcome); told once it's gone.
+  // This command's own counts: its drain runs before it takes the outcome another left it.
   const untold = q
     .refused(QUEUE_DIR)
-    .filter(
-      (e) => e.told === false && !(Number.isSafeInteger(e.pid) && e.pid !== process.pid && q.alive(e.pid)),
-    );
+    .filter((e) => e.told === false && !(Number.isSafeInteger(e.pid) && q.alive(e.pid)));
   if (!untold.length || !sender) return;
   const text = `backlog: queued while the hub was down, then refused: ${untold
     .map((e) => `f${e.n} ${e.argv.join(" ")} (${e.refused})`)
