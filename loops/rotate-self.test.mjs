@@ -492,6 +492,20 @@ describe("pnpm prd rotate --self", () => {
     expect(r.stderr).toMatch(/this shell isn't under a claude process/);
   });
 
+  it("refuses on a slice branch, whose shell carries its orchestrator's session", async () => {
+    const dir = join(loops, "w-9");
+    git(main, "worktree", "add", "-q", "-b", "slice/w/9", dir, "prd/w");
+    try {
+      const old = await selfSession("prd-w", { cwd: dir, claude: [] });
+      expect(old.code).toBe("1");
+      expect(old.out).toContain("refused on a slice branch");
+      await finish(old);
+    } finally {
+      git(main, "worktree", "remove", "--force", dir);
+      git(main, "branch", "-D", "slice/w/9");
+    }
+  });
+
   it("refuses the brief flags without --self, and a pid that isn't the live backlog session", async () => {
     expect(run("commands/cli.ts", ["rotate", "w", "--brief", "x"]).stderr).toContain("go with --self");
     const r = runInto(`cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog 999999`);
