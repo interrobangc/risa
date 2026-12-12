@@ -108,16 +108,23 @@ esac
 # prompt_text writes one to descriptor 5), so a prompt missing a rule never reaches stdout:
 # the openers pass "$(prompt.sh …)" as an argument, where bash drops the exit code. On a
 # fault stdout stays empty and the exit code is 1; a refusal keeps what it printed and its
-# own code. The held text and the fault's file have no name from the rm on (3 is the real
+# own code. The held text and the fault's pipe have no name from the rm on (3 is the real
 # stdout, 4 reads the held text), so they end with the process, however that ends, and are
-# no other prompt's.
+# no other prompt's. A pipe, not a file: a byte goes into it on a full disk too (RISA-3563).
 held=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
-fault=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
-exec 3>&1 4<"$held" 5>"$fault" >"$held"
-rm -f "$held" "$fault"
+mkfifo "$held.fault"
+exec 3>&1 4<"$held" 5<>"$held.fault" >"$held"
+rm -f "$held" "$held.fault"
+# no_fault → whether descriptor 5 holds no fault: it writes a byte of its own and reads the
+# first one there, so it never waits. A descriptor it can't write to could have lost a
+# fault, so that counts as one.
+no_fault() {
+  local first=""
+  { printf . >&5; } 2>/dev/null && IFS= read -r -n 1 -u 5 first && [[ $first == . ]]
+}
 flavor_end() {
   local rc=$? line=""
-  [[ ! -s /dev/fd/5 ]] || rc=1
+  no_fault || exit 1
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
   fi
@@ -127,7 +134,7 @@ flavor_end() {
   fi
   exec >&3
   # Read again: the lines above print shared rules too.
-  [[ ! -s /dev/fd/5 ]] || exit 1
+  no_fault || exit 1
   cat <&4
   exit "$rc"
 }

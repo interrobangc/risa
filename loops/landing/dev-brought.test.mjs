@@ -130,6 +130,19 @@ describe("devBrought", () => {
     expect(devBrought(repo, "dev", "branch")).toMatchObject({ drift: true, shared: [], refusal: null });
   });
 
+  // RISA-3555: a prompt's words are the code its script was.
+  it.each(["loops/prompts/tidy.sh", "loops/prompts/tidy.md"])("needs a sync for %s on both sides", (file) => {
+    on("branch");
+    commit(file);
+    on("dev");
+    commit(file);
+    expect(devBrought(repo, "dev", "branch")).toMatchObject({
+      shared: [file],
+      sharedMarkdown: [],
+      refusal: `dev changed ${file}, which the branch touches`,
+    });
+  });
+
   // RISA-1482: the landing's report names what the merge took.
   it("names Markdown both sides changed in sharedMarkdown, not shared", () => {
     on("branch");
