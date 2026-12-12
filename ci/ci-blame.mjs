@@ -316,7 +316,7 @@ function narrowedOnTip(io, { devSha, trunk, plan }) {
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const r of ours) {
-    const verdict = readVerdict(io, r.databaseId);
+    const verdict = readVerdict(io, r.databaseId, undefined);
     if (verdict?.narrowed && devResultUsable(verdict, devSha, plan)) return { verdict, run: r };
   }
   return null;
