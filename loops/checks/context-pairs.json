@@ -50,7 +50,7 @@
     "fleet -> sessions": 8,
     "fleet -> store": 22,
     "landing -> asks": 18,
-    "landing -> checks": 9,
+    "landing -> checks": 10,
     "landing -> config": 46,
     "landing -> cost": 1,
     "landing -> dispatch": 11,

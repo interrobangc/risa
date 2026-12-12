@@ -74,7 +74,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
+import { isMarkdownDoc, readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.mjs";
 import { landingsOf, slicesLeft } from "./landing/landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
@@ -479,19 +479,8 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 /**
- * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
- * from and tests read, where a mistyped mark stops every session of its kind from opening.
- * @param {string} file
- */
-export const isPromptText = (file) => /^loops\/prompts\/[^/]+\.md$/.test(file);
-/**
- * Whether a changed file is Markdown that is no code: any but a prompt's words (isPromptText).
- * @param {string} file
- */
-export const isMarkdownDoc = (file) => file.endsWith(".md") && !isPromptText(file);
-/**
- * Whether a changed file is documentation to the test gates: such Markdown (isMarkdownDoc),
- * or the context map.
+ * Whether a changed file is documentation to the test gates: Markdown but a prompt's
+ * words (package-diff.mjs), or the context map.
  * @param {string} file
  */
 export const isDocsFile = (file) => isMarkdownDoc(file) || file === CONTEXT_MAP;
