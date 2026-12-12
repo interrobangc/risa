@@ -142,8 +142,18 @@ describe("retire", () => {
     expect(commits()).toBe(before);
     rmSync(storeRemote, { recursive: true });
     expect(retireOn("alpha").status).toBe("refused");
-    sh("git", ["init", "-q", "--bare", "-b", BRANCH, storeRemote]);
-    expect(commits()).toBe(0);
+  });
+
+  it("refuses when the marker's write fails after a sync that worked", () => {
+    shared("a");
+    const before = commits();
+    // The store takes fetches but refuses every push; the sync has nothing to send.
+    writeFileSync(join(storeRemote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const r = retireOn("alpha");
+    expect(r.status).toBe("refused");
+    expect(r.why).toMatch(/write failed/);
+    expect(commits()).toBe(before);
+    expect(other().read(MARKER)).toBeNull();
   });
 
   it("refuses while a conflict copy is open, naming it, even one pushed after the last fetch", () => {
