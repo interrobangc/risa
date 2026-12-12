@@ -160,3 +160,25 @@ the {{role}} role's additions file
 {{fragment wait-row}}
   - `{{wait_cond}}`{{#wait-note}} ({{wait_note}}){{/wait-note}}: `{{prd}} job wait {{wait_id}}`
 {{/fragment}}
+
+## The topic's PRD
+
+{{fragment prd-read}}
+{{plans_dir}}/{{topic}}-prd.md and 
+{{/fragment}}
+
+{{fragment no-prd}}
+ (there's no {{plans_dir}}/{{topic}}-prd.md: the plan is the whole spec)
+{{/fragment}}
+
+## A fixes topic
+
+{{fragment fixes-topic}}
+ **This is a fixes topic:** before each wave, append one slice per waiting item (`{{backlog}} list`, status triaged, prd={{topic}}) to {{plans_dir}}/{{topic}}-plan.md (numbered on from `{{prd}} status-trim {{topic}} --next`, counting history), each with `Reads: {{plans_dir}}/fixes-rules.md`. Its _Status_ slice table keeps its header and separator with no slice in flight (note an idle hand-over beside them). Leave for a later wave any fix that would touch a running topic's hot files (`{{backlog}} prd list`). Any other item left unsliced never stays triaged (it restarts the topic, RISA-2759): set it `status=blocked --note "<what unblocks it>"`, or name it in a declared wait if `{{prd}} job watch` sees its release; drop a declined one: `status=dropped --note "<why>"`. Then set the slices' path prefixes as your row's hot files: `{{backlog}} prd set {{topic}} hot=<path prefixes>`.
+{{/fragment}}
+
+## A store topic
+
+{{fragment store-topic}}
+- **This is a store topic:** {{plans_dir}}/{{topic}}-prd.md, {{plans_dir}}/{{topic}}-plan.md and {{plans_dir}}/{{topic}}-history.md in this worktree are the inbox store's copies, excluded from git. Wherever this prompt says to commit them (_Status_, `status-trim`'s files, appended slices, "both files"), run `{{backlog}} plans save {{topic}} -m "<subject>"` instead; {{#store-planner}}this checkout is detached at {{trunk}}, with no branch: make one (`git switch -c {{plan_prefix}}{{topic}}`) only to change area docs, and `land {{plan_prefix}}{{topic}}` (below) finishes the plan.{{/store-planner}}{{^store-planner}}`land` of a plan branch with nothing committed lands nothing.{{/store-planner}}
+{{/fragment}}
