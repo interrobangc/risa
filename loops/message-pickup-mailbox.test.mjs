@@ -206,25 +206,29 @@ describe("a moved checkout's outbox", () => {
     expect(await mail("slice-tarts-1")).toEqual(["m1 the oven is free"]);
   });
 
-  it("is drained by an away machine's watcher", async () => {
-    withStore("beta");
-    put(message("the oven is free", { machine: "alpha" }), { dir: join(main, "home", ".risa", "outbox") });
-    const lock = join(main, ".loops", ".dispatch.lock");
-    writeFileSync(lock, `${process.pid}\n`);
-    const term = process.listeners("SIGTERM");
-    const exits = process.listeners("exit");
-    // The watcher's connection is the file's own; closing it must not close that.
-    const opened = async () => ({ ...db, end: async () => {} });
-    const running = watch({ main, env, connect: opened, hub, away: true });
-    try {
-      const by = Date.now() + scaledWait(5000);
-      while (!(await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
-      expect(await untaken()).toEqual(["the oven is free"]);
-    } finally {
-      unlinkSync(lock);
-      await running;
-      for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
-      for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
-    }
-  }, scaledWait(30_000));
+  it(
+    "is drained by an away machine's watcher",
+    async () => {
+      withStore("beta");
+      put(message("the oven is free", { machine: "alpha" }), { dir: join(main, "home", ".risa", "outbox") });
+      const lock = join(main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      // The watcher's connection is the file's own; closing it must not close that.
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({ main, env, connect: opened, hub, away: true });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while (!(await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+        expect(await untaken()).toEqual(["the oven is free"]);
+      } finally {
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
 });
