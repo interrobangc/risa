@@ -473,6 +473,7 @@ export function createMessage(
  * The undone messages, oldest first; deletes the files done over 5 days ago. With `done`,
  * the done ones still kept too (a wake's look across both backlog folders: job-watch.ts tell).
  * @param {string} dir @param {{ now?: number, done?: boolean }} [opts] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
 export function listMessages(dir, { now, done = false } = {}, hubOpts) {
   const moved = movedBox(dir);
@@ -573,6 +574,7 @@ function stampListed(dir, listed, now, skip, change) {
  * (a claim per stamp: of two readers crossing, one stamps; stampListed). An entry may be
  * the record as its caller listed it: one stamped since is left.
  * @param {string} dir @param {(string | any)[]} ids @param {number} [now] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
 export function markDelivered(dir, ids, now = Date.now(), hubOpts) {
   const moved = movedBox(dir);
@@ -630,6 +632,7 @@ export const isShownTo = (m, who) =>
  * session's) is still stamped (RISA-1942). WHO null: markDelivered's rule.
  * @param {string} dir @param {(string | any)[]} ids @param {{ session: string, started: string } | null} who
  * @param {number} [now] @param {HubOpts} [hubOpts]
+ * @returns {any[]}
  */
 export function markShown(dir, ids, who, now = Date.now(), hubOpts) {
   if (!who) return markDelivered(dir, ids, now, hubOpts);
