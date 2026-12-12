@@ -738,7 +738,10 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     await until(() => slices.every((p) => p.err.includes("Expected wait")));
     const land = check("landing", order, { ...extra, [PRIORITY_VAR]: "1" });
     await until(() => land.err.includes("waiting as a landing's check"));
-    for (const h of held) h.child.stdin.end();
+    // One slot freed at a time: two at once let a slice's command start beside the landing's and race its line.
+    held[0].child.stdin.end();
+    await until(() => existsSync(order) && readFileSync(order, "utf8").length > 0);
+    held[1].child.stdin.end();
     const codes = await Promise.all([...slices, land].map((p) => p.exit));
     expect(codes.every((c) => c === 0)).toBe(true);
     for (const p of [...slices, land]) {
