@@ -168,6 +168,13 @@ describe("a faulty shared rule makes prompt.sh print nothing and exit 1, though 
       'rows=$(for r in cake temp-files; do fragment $r || true; done)\necho "$rows"\nexit 0\n',
     ],
     ["in a fill", 'fill rows "$(fragment cake)"\nexit 0\n'],
+    // RISA-3563: the fault's byte has nowhere to go. No file can grow (as on a full disk), or
+    // descriptor 5 is closed.
+    [
+      "with no room for a file to grow",
+      'echo a\ntrap "" XFSZ\nulimit -f 0\nfill rows "$(fragment cake)"\nexit 0\n',
+    ],
+    ["with descriptor 5 closed", 'echo a\nexec 5>&-\nfill rows "$(fragment cake)"\nexit 0\n'],
     // The exit path prints rules of its own (the live waits), after the prompt's exit 0.
     ["on the exit path", 'watch_session=s\nwatches_line() { echo "$(fragment cake)"; }\nexit 0\n'],
   ])("%s", (_, script) => {

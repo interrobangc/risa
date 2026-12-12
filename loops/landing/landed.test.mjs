@@ -117,6 +117,18 @@ describe("landedTopics, the dispatcher's guard", () => {
     });
   });
 
+  // RISA-3559: the words of a prompt are work, landed or not; a doc beside them isn't.
+  it("reads a prompt's Markdown as code, past the landing and in it", () => {
+    const words = { "loops/prompts/tidy.md": "Tidy.\n" };
+    const noTable = { "plans/worded-plan.md": "# Plan\n\n## Status\n\nAll in.\n" };
+    const worded = landed("worded", { ...words, ...noTable });
+    onBranch("prd/worded", { "docs/worded.md": "# Worded\n" });
+    expect(landedTopics(repo, ["worded"], "dev")).toEqual({ worded: { sha: worded } });
+    onBranch("prd/worded", { "loops/prompts/tidy.md": "Tidy up.\n" }, "fix: words");
+    expect(tailOf(repo, "prd/worded", "dev", "worded").kind).toBe("code");
+    expect(landedTopics(repo, ["worded"], "dev")).toEqual({});
+  });
+
   // RISA-1197: med-intervals landed every wave, then its orchestrator committed a
   // docs-only close-out ("Topic closed" in _Status_) and the dispatcher restarted it.
   it("names a topic whose docs-only close-out dropped its slice table or kept it all merged", () => {

@@ -40,8 +40,9 @@ section() {
 # zero byte after each value, so one with any character passes whole). A fault makes
 # prompt.sh print nothing and exit 1 wherever the call is: bash drops the exit code of a
 # `$(…)` in a heredoc, in an argument or in a loop that goes on, so the failing call writes a
-# byte to descriptor 5, which every subshell shares. prompt.sh opens it on an empty file, holds
-# what the parts print until its exit path, and checks there whether anything was written. Not
+# byte to descriptor 5, which every subshell shares. prompt.sh opens it on a pipe, which takes
+# the byte on a full disk too, holds what the parts print until its exit path, and checks
+# there whether anything was written, or could not have been. Not
 # a signal to the script's shell: one sent from a `$(…)` can leave bash 5.0 waiting on that
 # substitution after it is gone, for as long as the shell has any other child.
 prompt_text() {
