@@ -1,0 +1,302 @@
+// `dispatch --pause` and `--resume` (loops/dispatch/pause-command.ts) over temp checkouts and an
+// in-memory hub call, and the lift of a pause that waits for an item (drain.ts holdStep) on the
+// same. Projects, machines and items are fictional.
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { lastResume } from "../sessions/coordinator.mjs";
+import { HubDown } from "../store/hub-db.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { holdStep } from "./drain.ts";
+import { parse } from "./main.ts";
+import { pauseCommand } from "./pause-command.ts";
+import { pathsOf } from "./state.ts";
+
+const NOW = Date.parse("2026-12-01T09:00:00Z");
+const AT = new Date(NOW).toISOString();
+const LATER = "2026-12-01T10:00:00.000Z";
+
+/** @type {string} */ let root;
+/** @type {NodeJS.ProcessEnv} */ let env;
+/** The hub's rows, `<kind> <key>` to { record, at }. @type {Map<string, any>} */ let rows;
+let down = false;
+
+const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+  if (down) throw new HubDown("unplugged");
+  const id = `${a.kind} ${a.key}`;
+  if (op === "records.put") return void rows.set(id, { record: a.record, at: a.at });
+  if (op === "records.list")
+    return [...rows]
+      .filter(([k]) => k.startsWith(`${a.kind} `))
+      .map(([k, v]) => ({ key: k.slice(a.kind.length + 1), record: v.record }));
+  const row = rows.get(id);
+  if (!row) return { deleted: null };
+  if (a.notAfter && Date.parse(row.at) > Date.parse(a.notAfter)) return { deleted: null, newer: row.at };
+  rows.delete(id);
+  return { deleted: row.at };
+};
+
+/** A checkout of project NAME, its ids' prefix PREFIX; its path. */
+const checkout = (/** @type {string} */ name, /** @type {string} */ prefix) => {
+  const dir = join(root, name);
+  mkdirSync(join(dir, ".loops"), { recursive: true });
+  const base = JSON.parse(readFileSync(new URL("../../risa.json", import.meta.url), "utf8"));
+  delete base.inbox;
+  writeFileSync(
+    join(dir, "risa.json"),
+    JSON.stringify({ ...base, name, backlog: { ...base.backlog, idPrefix: prefix } }),
+  );
+  return dir;
+};
+const stateFile = (/** @type {string} */ name) => join(root, name, ".loops", ".dispatch.json");
+const copy = (name = "bakery") =>
+  existsSync(stateFile(name)) ? JSON.parse(readFileSync(stateFile(name), "utf8")).paused : undefined;
+const setCopy = (/** @type {any} */ paused) => writeFileSync(stateFile("bakery"), JSON.stringify({ paused }));
+const onHub = (name = "bakery") => rows.get(`dispatch-pause ${name}`)?.record;
+const follow = (/** @type {string} */ name, /** @type {string} */ machine) =>
+  rows.set(`dispatch-pause ${name}/${machine}`, { record: { project: name, machine, at: AT }, at: AT });
+
+/** The command in bakery's checkout on the machine galley. */
+const run = (/** @type {Partial<Parameters<typeof pauseCommand>[0]>} */ o) => {
+  // A folder each: viaHub's quiet period after a down hub never hides the next call.
+  const r = pauseCommand({
+    main: join(root, "bakery"),
+    env,
+    now: NOW,
+    hub,
+    log: () => {},
+    dir: testTempDir("pause-hub-"),
+    ...o,
+  });
+  return { code: r.code, text: r.lines.join("\n") };
+};
+
+beforeEach(() => {
+  root = testTempDir("pause-command-");
+  rows = new Map();
+  down = false;
+  const here = [checkout("bakery", "BAK"), checkout("cellar", "CEL")];
+  writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: here.map((path) => ({ path })) }));
+  env = {
+    PATH: process.env.PATH,
+    HOME: root,
+    RISA_CONFIG: join(root, "bakery", "risa.json"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_MACHINE_NAME: "galley",
+    RISA_HUB_URL: "",
+    RISA_SESSION_NAME: "coordinator",
+  };
+  // bakery and cellar run here; orchard only on the machine pantry.
+  for (const [project, prefix, machine] of [
+    ["bakery", "BAK", "galley"],
+    ["cellar", "CEL", "galley"],
+    ["orchard", "ORC", "pantry"],
+  ])
+    rows.set(`digest ${project}`, {
+      record: { project, machine, release: "0.9.0", running: "0.9.1", items: { prefix } },
+      at: AT,
+    });
+});
+
+describe("with the hub up", () => {
+  it("pauses and resumes a project with no checkout here", () => {
+    follow("orchard", "pantry");
+    expect(run({ pause: "frost", project: "orchard" })).toMatchObject({
+      code: 0,
+      text: expect.stringMatching(/^Dispatcher paused for orchard: frost/),
+    });
+    expect(onHub("orchard")).toEqual({
+      project: "orchard",
+      at: AT,
+      why: "frost",
+      by: "coordinator",
+      machine: "galley",
+    });
+    expect(copy()).toBeUndefined();
+    expect(run({ resume: true, project: "orchard" }).code).toBe(0);
+    expect(onHub("orchard")).toBeUndefined();
+  });
+
+  it("writes the checkout's copy after the hub, and a resume clears both and an outage's pause", () => {
+    expect(run({ pause: "flour", project: "cellar" }).code).toBe(0);
+    expect(copy("cellar")).toMatchObject({
+      at: AT,
+      why: "flour",
+      by: "coordinator",
+      machine: "galley",
+      hub: true,
+    });
+    expect(copy()).toBeUndefined();
+
+    run({ pause: "oven" });
+    setCopy({ ...copy(), pending: { at: AT, why: "brake" } });
+    expect(run({ resume: true })).toMatchObject({
+      code: 0,
+      text: expect.stringMatching(/^Dispatcher resumed/),
+    });
+    expect([onHub(), copy()]).toEqual([undefined, null]);
+    expect(lastResume(join(root, "bakery", ".loops", ".dispatch.log"))).toBe(NOW);
+  });
+
+  it("refuses an unknown project, writing nothing", () => {
+    const before = rows.size;
+    const r = run({ pause: "x", project: "attic" });
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("bakery, cellar, orchard");
+    expect(rows.size).toBe(before);
+  });
+
+  it("exits 1, the row written, when the digest's machine has no follower mark", () => {
+    const r = run({ pause: "frost", project: "orchard" });
+    expect(r.code).toBe(1);
+    expect(r.text.split("\n").at(-1)).toBe(
+      "orchard's dispatcher on pantry (release 0.9.1) hasn't shown it reads the hub's pause: run this on pantry too",
+    );
+    expect(onHub("orchard")).toMatchObject({ why: "frost" });
+  });
+
+  it("names another machine that only lists the project, and exits 0", () => {
+    for (const machine of ["galley", "larder", "scullery"])
+      rows.set(`machine ${machine}`, { record: { machine, projects: [{ project: "bakery" }] }, at: AT });
+    follow("bakery", "scullery");
+    const r = run({ pause: "oven" });
+    expect(r.code).toBe(0);
+    expect(r.text).toContain("larder");
+    expect(r.text).not.toMatch(/scullery|galley/);
+  });
+
+  it("exits 1 when the hub goes after the pause is on it", () => {
+    const r = run({
+      pause: "oven",
+      hub: (/** @type {string} */ op, /** @type {any} */ a) => {
+        const out = hub(op, a);
+        if (op === "records.put") down = true;
+        return out;
+      },
+    });
+    expect(r.code).toBe(1);
+    expect(copy()).toMatchObject({ why: "oven", hub: true });
+  });
+
+  it("takes another project's own item id in --until, never this one's", () => {
+    follow("orchard", "pantry");
+    expect(run({ pause: "", until: "BAK-4", project: "orchard" }).code).toBe(1);
+    expect(onHub("orchard")).toBeUndefined();
+    expect(run({ pause: "", until: "orc-4", project: "orchard" }).code).toBe(0);
+    expect(onHub("orchard")).toMatchObject({ until: "ORC-4", why: "until ORC-4 ships" });
+  });
+});
+
+describe("with the hub down", () => {
+  beforeEach(() => void (down = true));
+
+  it("keeps this project's pause here, unsent, and says who doesn't see it", () => {
+    const r = run({ pause: "oven" });
+    expect(r).toMatchObject({
+      code: 0,
+      text: expect.stringContaining("another machine doesn't see this pause"),
+    });
+    expect(copy()).toEqual({ at: AT, why: "oven", by: "coordinator", machine: "galley" });
+  });
+
+  it("pauses another project only where its dispatcher runs here", () => {
+    expect(run({ pause: "flour", project: "cellar" })).toMatchObject({
+      code: 1,
+      text: expect.stringContaining("hub"),
+    });
+    expect(copy("cellar")).toBeUndefined();
+    expect(run({ pause: "frost", project: "orchard" }).code).toBe(1);
+
+    writeFileSync(join(root, "cellar", ".loops", ".dispatch.lock"), `${process.pid}\n`);
+    expect(run({ pause: "", until: "BAK-4", project: "cellar" }).code).toBe(1);
+    expect(copy("cellar")).toBeUndefined();
+    expect(run({ pause: "", until: "CEL-4", project: "cellar" }).code).toBe(0);
+    expect(copy("cellar")).toMatchObject({ until: "CEL-4" });
+    expect(copy("cellar").hub).toBeUndefined();
+  });
+
+  it("lifts an unsent pause, and refuses with none here", () => {
+    run({ pause: "oven" });
+    expect(run({ resume: true }).code).toBe(0);
+    expect(copy()).toBeNull();
+    expect(run({ resume: true }).code).toBe(1);
+    expect(run({ resume: true, project: "orchard" }).code).toBe(1);
+  });
+
+  it("keeps a pause beside the hub's, which a resume leaves after dropping only that one", () => {
+    const hubs = { at: AT, why: "release freeze", by: "bo", machine: "pantry", hub: true };
+    setCopy(hubs);
+    expect(run({ pause: "oven" }).code).toBe(0);
+    expect(copy()).toEqual({ ...hubs, pending: { at: AT, why: "oven", by: "coordinator" } });
+    for (let i = 0; i < 2; i++) {
+      const r = run({ resume: true });
+      expect(r).toMatchObject({ code: 1, text: expect.stringContaining("release freeze") });
+      expect(copy()).toEqual(hubs);
+    }
+    expect(lastResume(join(root, "bakery", ".loops", ".dispatch.log"))).toBeNull();
+  });
+});
+
+it("with no hub configured, pauses this project as before and refuses another", () => {
+  expect(run({ hub: undefined, pause: "oven" }).code).toBe(0);
+  expect(copy()).toEqual({ at: AT, why: "oven" });
+  expect(run({ hub: undefined, pause: "flour", project: "cellar" }).code).toBe(1);
+  expect(run({ hub: undefined, resume: true }).code).toBe(0);
+  expect(copy()).toBeNull();
+});
+
+it("parses --project with --pause or --resume only, another project's --until left as typed", () => {
+  expect(() => parse(["--project", "cellar"])).toThrow("--project goes with");
+  expect(() => parse(["--resume", "--project"])).toThrow("--project takes");
+  expect(parse(["--resume", "--project", "cellar"])).toMatchObject({ resume: true, project: "cellar" });
+  expect(parse(["--pause", "--until", "CEL-4", "flour", "--project", "cellar"])).toMatchObject({
+    pause: "flour",
+    until: "CEL-4",
+    project: "cellar",
+  });
+});
+
+describe("a hub pause that waits for an item", () => {
+  const PAUSED = { at: AT, why: "until BAK-4 ships", until: "BAK-4", hub: true };
+  const release = { project: "bakery", version: "1.2.0", commit: "c0ffee", items: ["BAK-4"] };
+  /** The tick's step over the copy; its lines, its view of the pause and the reports filed. */
+  const step = (copied = /** @type {any} */ (PAUSED)) => {
+    setCopy(copied);
+    const p = pathsOf(join(root, "bakery"), env);
+    const g = /** @type {any} */ ({ state: { paused: copied }, facts: { paused: true } });
+    /** @type {string[]} */ const lines = [];
+    holdStep(p, g, { env, out: (l) => lines.push(l), list: () => [/** @type {any} */ (release)], hub });
+    const reports = existsSync(p.asks) ? readdirSync(p.asks).filter((f) => f.endsWith(".json")).length : 0;
+    return { text: lines.join("\n"), paused: g.facts.paused, reports };
+  };
+
+  it("lifts it on the hub and files one report", () => {
+    rows.set("dispatch-pause bakery", { record: PAUSED, at: AT });
+    expect(step()).toMatchObject({ paused: false, reports: 1 });
+    expect([onHub(), copy()]).toEqual([undefined, null]);
+  });
+
+  it("keeps it under a newer row, filing none", () => {
+    rows.set("dispatch-pause bakery", { record: { at: LATER, why: "freeze" }, at: LATER });
+    expect(step()).toMatchObject({ paused: true, reports: 0 });
+    expect(onHub()).toMatchObject({ why: "freeze" });
+    expect(copy()).toEqual(PAUSED);
+  });
+
+  it("clears the copy when the row is already gone, filing none", () => {
+    expect(step()).toMatchObject({ paused: false, reports: 0 });
+    expect(copy()).toBeNull();
+  });
+
+  it("keeps it when the hub is down", () => {
+    down = true;
+    expect(step()).toMatchObject({ paused: true, reports: 0, text: expect.stringMatching(/^pause kept:/) });
+    expect(copy()).toEqual(PAUSED);
+  });
+
+  it("leaves an outage's pause standing as the copy, unsent", () => {
+    const pending = { at: LATER, why: "oven", by: "coordinator" };
+    expect(step({ ...PAUSED, pending })).toMatchObject({ paused: true });
+    expect(copy()).toEqual({ ...pending, machine: "galley" });
+  });
+});

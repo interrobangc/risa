@@ -3,6 +3,7 @@
 // takeover.
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -245,6 +246,18 @@ export function updateState(file: string, fn: (s: DispatchState) => void) {
   writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`);
   renameSync(tmp, file);
   return s;
+}
+
+/** NOW as the log's and the state's time: ISO to the second. */
+export const stamp = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+
+/** Adds one entry to the dispatch log: NOW and its first line, the rest indented under it. */
+export function logEntry({ loops, log }: { loops: string; log: string }, lines: string[], now: number) {
+  mkdirSync(loops, { recursive: true });
+  appendFileSync(
+    log,
+    lines.map((l, i) => (i ? (l.startsWith("  ") ? l : `  ${l}`) : `${stamp(now)} ${l}`)).join("\n") + "\n",
+  );
 }
 
 /** Counts one restart of TOPIC's planner in S (dispatch-pick.mjs rules 2 and 6). */

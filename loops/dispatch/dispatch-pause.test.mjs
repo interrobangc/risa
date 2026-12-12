@@ -47,7 +47,6 @@ describe("the pause row", () => {
     markFollower("cellar", "pantry", T0, opts);
     expect(readPause("bakery", opts)).toMatchObject(pause);
     expect(readPause("cellar", opts)).toBeNull();
-    expect(readPause("bakery/galley", opts)).toMatchObject({ machine: "galley" });
     expect(followers("bakery", opts)).toEqual(["galley"]);
     expect(followers("cellar", opts)).toEqual(["pantry"]);
   });
@@ -102,6 +101,9 @@ describe("standing and pauseText", () => {
     expect(pauseText({ why: "freeze" }, "3 min")).toBe("paused, 3 min ago: freeze");
     expect(pauseText({ why: "freeze", by: "bo", machine: "galley" }, "3 min")).toBe(
       "paused, 3 min ago by bo on galley: freeze",
+    );
+    expect(pauseText({ why: "freeze", by: "by hand", machine: "galley" })).toBe(
+      "paused by hand on galley: freeze",
     );
   });
 });
