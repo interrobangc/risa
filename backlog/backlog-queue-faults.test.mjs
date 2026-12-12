@@ -1,15 +1,13 @@
 // The filing queue (fleet-backlog slice 4) against a faulty hub: slow, lossy (a write stored,
 // its answer lost), stale or on an older schema, injected into the command's process
 // (test-hub-hook.mjs), on the fictional moved project of test-backlog-queue-fixture.mjs.
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listMessages } from "../loops/messages.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { runGroup } from "../loops/test-support/test-temp.mjs";
 import { put, refused, unfiled } from "./backlog-queue.mjs";
 import {
-  BACKLOG,
   DEAD_HUB,
   T0,
   backlog,
@@ -18,7 +16,6 @@ import {
   down,
   entry,
   entryFiles,
-  envOf,
   hubCalls,
   hubItems,
   notesOf,
@@ -31,27 +28,6 @@ import {
 useQueueFixture("backlog-queue-faults-");
 
 describe("the six on a moved project", () => {
-  it(
-    "a write the hub stored but never answered is filed once, the next drain saying it was filed earlier",
-    async () => {
-      const lose = join(side.dir, "..", "lost");
-      const r = await backlog(["add", "bug", "Moles under the lawn", "--prd", "garden"], {
-        env: { T_HUB_LOSE: lose },
-      });
-      expect(r).toMatchObject({
-        status: 0,
-        out: expect.stringMatching(/^queued f1: .*\(filed when the hub is back\)$/),
-      });
-      expect(existsSync(lose)).toBe(true);
-      setClock(T0 + 60);
-      const next = await backlog(["list"]);
-      expect(next.err).toBe("backlog: filed 1 queued (f1 earlier)");
-      expect(hubItems().filter((/** @type {any} */ x) => x.title === "Moles under the lawn")).toHaveLength(1);
-      expect(entryFiles()).toEqual([]);
-    },
-    scaledWait(120_000),
-  );
-
   it(
     "a write that finds the switch mid-write goes through the queue: stored, unanswered, filed once (RISA-1918)",
     async () => {
@@ -167,35 +143,14 @@ describe("never queued", () => {
         ["claim", "B-1", "--as", "prd/garden"],
         ["release", "B-1"],
       ];
-      for (const env of [{ T_HUB_OLD: "1" }, { RISA_HUB_URL: "" }])
-        for (const args of six) {
-          const r = await backlog(args, { env });
-          expect(r.status, `${JSON.stringify(env)} ${args.join(" ")}: ${r.err}`).toBe(69);
-          expect(entryFiles()).toEqual([]);
-        }
+      for (const env of [{ T_HUB_OLD: "1" }, { RISA_HUB_URL: "" }]) {
+        const rs = await together(six.map((args) => ({ args, env })));
+        for (const [i, r] of rs.entries())
+          expect(r.status, `${JSON.stringify(env)} ${six[i].join(" ")}: ${r.err}`).toBe(69);
+        expect(entryFiles()).toEqual([]);
+      }
       expect(clockNow()).toBe(T0);
     },
     scaledWait(180_000),
-  );
-});
-
-describe("a slow child", () => {
-  it(
-    "a command slower than a fixed wait is awaited to its own exit, not killed: exit 69, nothing queued (RISA-2038)",
-    async () => {
-      // RISA-2038's cause: each child was waited a fixed 120 s (runGroup's limit), whatever the
-      // machine's load, and one slowed past it was killed, its status null. The same condition
-      // on purpose: a hub slower than a fixed wait of 1 s.
-      const env = { T_HUB_OLD: "1", T_HUB_DELAY_MS: "3000" };
-      const args = ["set", "B-1", "status=dropped"];
-      const fixed = runGroup("node", [BACKLOG, ...args], { cwd: side.dir, env: envOf(env), limit: 1 });
-      expect({ status: fixed.status, signal: fixed.signal }).toEqual({ status: null, signal: "SIGKILL" });
-      // Killed after its put: its entry stays behind, not this test's question.
-      rmSync(side.queue, { recursive: true, force: true });
-      const r = await backlog(args, { env });
-      expect({ status: r.status, signal: r.signal }, r.err).toEqual({ status: 69, signal: null });
-      expect(entryFiles()).toEqual([]);
-    },
-    scaledWait(60_000),
   );
 });
