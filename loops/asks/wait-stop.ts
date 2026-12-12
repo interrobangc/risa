@@ -4,8 +4,10 @@
 // in a process of its own, as it runs mailbox-move.ts.
 //
 // Without --orphans it stops the caller session's own waits: those whose environment's
-// RISA_SESSION_NAME is the caller's (and whose RISA_SESSION_PID, when both are set, is the
-// caller's). With --orphans it stops the waits no session holds: those whose parent, or whose
+// RISA_SESSION_NAME is the caller's, whose project is the caller's (projectOf: its
+// RISA_SESSIONS_DIR, else its RISA_MAIN's records folder; a wait with neither is never taken,
+// as two projects' headless sessions share names and carry no RISA_SESSION_PID), and whose
+// RISA_SESSION_PID, when both are set, is the caller's. With --orphans it stops the waits no session holds: those whose parent, or whose
 // parent shell's parent, is pid 1, or whose RISA_SESSION_PID names a dead pid (the waits from
 // releases before v0.18, which never ended with their session). Each is sent SIGTERM (the
 // wait's endOnSignal exits 143); one whose environment can't be read is skipped and named.
@@ -13,6 +15,7 @@
 //   node wait-stop.ts [--orphans]
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { join, resolve } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
 export type PsRow = { pid: number; ppid: number; command: string; env?: Record<string, string> };
@@ -20,6 +23,7 @@ export type StopFacts = {
   self: number[];
   session: string | null;
   sessionPid: number | null;
+  project: string | null;
   alive: (pid: number) => boolean;
   parentOf: (pid: number) => number | null;
   orphans?: boolean;
@@ -36,15 +40,24 @@ const pidOf = (v: string | undefined): number | null => {
   return v && Number.isInteger(n) && n > 0 ? n : null;
 };
 
+/** A process's project (ENV's sessions folder: RISA_SESSIONS_DIR, else RISA_MAIN's), null with neither. */
+export const projectOf = (env: Record<string, string | undefined>): string | null =>
+  env.RISA_SESSIONS_DIR
+    ? resolve(env.RISA_SESSIONS_DIR)
+    : env.RISA_MAIN
+      ? resolve(join(env.RISA_MAIN, ".loops", ".sessions"))
+      : null;
+
 /** The waits of WAITS (each with its env) to stop, by FACTS (see the header). */
 export function toStop(waits: PsRow[], facts: StopFacts): PsRow[] {
-  const { self, session, sessionPid, alive, parentOf, orphans } = facts;
+  const { self, session, sessionPid, project, alive, parentOf, orphans } = facts;
   return waits.filter((w) => {
     if (self.includes(w.pid)) return false;
     const env = w.env ?? {};
     const pid = pidOf(env.RISA_SESSION_PID);
     if (orphans) return w.ppid === 1 || parentOf(w.ppid) === 1 || (pid !== null && !alive(pid));
     if (!session || env.RISA_SESSION_NAME !== session) return false;
+    if (!project || projectOf(env) !== project) return false;
     return pid === null || sessionPid === null || pid === sessionPid;
   });
 }
@@ -115,12 +128,24 @@ export type StopDeps = {
 
 /** Runs the stop for OPTS over DEPS; its exit code (0 with nothing to stop). */
 export function runStop(
-  opts: { orphans: boolean; session: string | null; sessionPid: number | null; self: number[] },
+  opts: {
+    orphans: boolean;
+    session: string | null;
+    sessionPid: number | null;
+    project: string | null;
+    self: number[];
+  },
   deps: StopDeps,
 ): number {
   if (!opts.orphans && !opts.session) {
     deps.err(
       "messages: --stop stops your session's waits, and this shell has no RISA_SESSION_NAME (--orphans: the ones no session holds)",
+    );
+    return 1;
+  }
+  if (!opts.orphans && !opts.project) {
+    deps.err(
+      "messages: --stop stops your session's waits, and this shell names no project (RISA_SESSIONS_DIR or RISA_MAIN)",
     );
     return 1;
   }
@@ -167,6 +192,7 @@ if (isMain(import.meta.url)) {
       orphans: argv.includes("--orphans"),
       session: env.RISA_SESSION_NAME || null,
       sessionPid: pidOf(env.RISA_SESSION_PID),
+      project: projectOf(env),
       self: [process.pid, process.ppid],
     },
     {

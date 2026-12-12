@@ -2,7 +2,7 @@
 // command line, never a substring), which waits a stop takes (the caller session's, or the
 // orphans), and the runner over stub ps and kill.
 import { describe, expect, it } from "vitest";
-import { runStop, toStop, waitProcesses } from "./wait-stop.ts";
+import { projectOf, runStop, toStop, waitProcesses } from "./wait-stop.ts";
 
 const row = (pid, ppid, command, env) => ({ pid, ppid, command, env });
 
@@ -34,14 +34,16 @@ describe("toStop", () => {
     self: [999],
     session: "slice-sample-1",
     sessionPid: 500,
+    project: "/p/sample/.loops/.sessions",
     alive: (pid) => live.has(pid),
     parentOf: (pid) => parents.get(pid) ?? null,
   };
+  const mine = { RISA_SESSIONS_DIR: "/p/sample/.loops/.sessions" };
   const waits = [
-    row(10, 800, WAIT, { RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "500" }),
-    row(11, 800, WAIT, { RISA_SESSION_NAME: "slice-sample-1" }),
-    row(12, 800, WAIT, { RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "600" }),
-    row(999, 800, WAIT, { RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "500" }),
+    row(10, 800, WAIT, { ...mine, RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "500" }),
+    row(11, 800, WAIT, { ...mine, RISA_SESSION_NAME: "slice-sample-1" }),
+    row(12, 800, WAIT, { ...mine, RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "600" }),
+    row(999, 800, WAIT, { ...mine, RISA_SESSION_NAME: "slice-sample-1", RISA_SESSION_PID: "500" }),
     row(20, 1, WAIT, {}),
     row(21, 700, WAIT, { RISA_SESSION_NAME: "orchestrator-sample" }),
     row(22, 800, WAIT, { RISA_SESSION_NAME: "gone", RISA_SESSION_PID: "4242" }),
@@ -50,6 +52,29 @@ describe("toStop", () => {
 
   it("takes only the caller session's own waits, never another live session's or the caller's pid", () => {
     expect(toStop(waits, facts).map((w) => w.pid)).toEqual([10, 11]);
+  });
+
+  it("takes a same-named headless wait only from the caller's project, never one with no project", () => {
+    const headless = [
+      row(30, 800, WAIT, { RISA_SESSION_NAME: "prd-fixes", RISA_SESSION_PID: "", ...mine }),
+      row(31, 800, WAIT, {
+        RISA_SESSION_NAME: "prd-fixes",
+        RISA_SESSION_PID: "",
+        RISA_SESSIONS_DIR: "/p/other/.loops/.sessions",
+      }),
+      row(32, 800, WAIT, { RISA_SESSION_NAME: "prd-fixes", RISA_SESSION_PID: "" }),
+      row(33, 800, WAIT, { RISA_SESSION_NAME: "prd-fixes", RISA_MAIN: "/p/sample/" }),
+      row(34, 800, WAIT, { RISA_SESSION_NAME: "prd-fixes", RISA_MAIN: "/p/other" }),
+    ];
+    const pick = toStop(headless, { ...facts, session: "prd-fixes", sessionPid: null });
+    expect(pick.map((w) => w.pid)).toEqual([30, 33]);
+    expect(toStop(headless, { ...facts, session: "prd-fixes", sessionPid: null, project: null })).toEqual([]);
+  });
+
+  it("reads a project from RISA_SESSIONS_DIR, else RISA_MAIN's records folder, else none", () => {
+    expect(projectOf({ RISA_SESSIONS_DIR: "/p/a/.sessions/", RISA_MAIN: "/p/b" })).toBe("/p/a/.sessions");
+    expect(projectOf({ RISA_MAIN: "/p/b" })).toBe("/p/b/.loops/.sessions");
+    expect(projectOf({ RISA_SESSIONS_DIR: "", RISA_MAIN: "" })).toBeNull();
   });
 
   it("with orphans takes the waits under pid 1, under a shell under pid 1 or of a dead session", () => {
@@ -70,7 +95,7 @@ describe("runStop", () => {
     const out = [];
     const err = [];
     const code = runStop(
-      { session: null, sessionPid: null, self: [], ...opts },
+      { session: null, sessionPid: null, project: null, self: [], ...opts },
       {
         ps: () => ps,
         env: (pid) => envs[pid] ?? null,
@@ -93,10 +118,17 @@ describe("runStop", () => {
 
   it("exits 0 with nothing to stop", () => {
     const r = run(
-      { session: "slice-sample-1", sessionPid: 300 },
+      { session: "slice-sample-1", sessionPid: 300, project: "/p/sample/.loops/.sessions" },
       { 40: {}, 41: {}, 42: { RISA_SESSION_PID: "300" } },
     );
     expect(r.code).toBe(0);
+    expect(r.killed).toEqual([]);
+  });
+
+  it("refuses the own-waits stop from a shell that names no project", () => {
+    const r = run({ session: "slice-sample-1" }, {});
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("no project");
     expect(r.killed).toEqual([]);
   });
 });
