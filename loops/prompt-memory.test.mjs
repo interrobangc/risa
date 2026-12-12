@@ -3,7 +3,6 @@
 // project with a temp bare repo as its private store. The clones are the test's own
 // (RISA_INBOX_STORE), never ~/.risa.
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,7 +13,7 @@ import { writePrefs } from "../backlog/prefs-home.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { renderSections } from "./prompts/prompt-render.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -33,7 +32,8 @@ const sha = (/** @type {string} */ t) => createHash("sha256").update(t).digest("
 beforeEach(() => {
   root = realpathSync(tempDir("prompt-memory-"));
   const remote = join(root, "store.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", BRANCH, remote]);
+  const init = runGroup("git", ["init", "-q", "--bare", "-b", BRANCH, remote], { encoding: "utf8" });
+  expect(init.status, String(init.stderr)).toBe(0);
   const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   configPath = join(root, "risa.json");
   writeFileSync(configPath, JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }));
