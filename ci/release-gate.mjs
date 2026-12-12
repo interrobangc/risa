@@ -10,7 +10,7 @@
 // A verdict only ever speaks for its own commit: one for another commit, a narrowed run
 // or a proof run writes nothing, and a run that doesn't pass leaves an override on its
 // commit standing. Second-zone failures are filed and never change the status. No command here edits a ruleset, or opens or merges a PR. Exit 6 is a refusal.
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import { REFUSED, Refusal, isAncestor, refuse, short } from "./candidate.mjs";
 import { releasePasses } from "./gate.mjs";
 

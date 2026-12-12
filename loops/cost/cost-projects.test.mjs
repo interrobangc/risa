@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { report } from "./cost.ts";
-import { projectFolder } from "../host.mjs";
+import { projectFolder } from "../config/host.mjs";
 import { connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";

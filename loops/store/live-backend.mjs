@@ -24,7 +24,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.mjs";
 import { hubCall } from "./hub.mjs";
-import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../machine.mjs";
+import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.mjs";
 
 /** The marker's store name. */
 export const MARKER_FILE = "fleet-live.json";

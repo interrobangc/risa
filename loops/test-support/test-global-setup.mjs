@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitFloorLine } from "../machine.mjs";
+import { gitFloorLine } from "../config/machine.mjs";
 import { localTestPgUrl } from "./test-db.mjs";
 
 /** The folder every test run's temp files go under, in the OS temp folder. */

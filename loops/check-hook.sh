@@ -161,7 +161,7 @@ slice_get() {
   [[ $branch == "$slice_prefix"*/* ]] || return 1
   rest=${branch#"$slice_prefix"}
   plans=$(config_get paths.plans) || return 1
-  node "$here/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
+  node "$here/prompts/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
 }
 # slice_field_raw → the slice's Check field as written (empty for none), as slice_get.
 slice_field_raw() { slice_get check; }

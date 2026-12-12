@@ -22,10 +22,11 @@ export const refused = (path: string): boolean =>
 
 /**
  * The .mjs modules added under loops/ between BASE and HEAD, in git's order. A rename
- * (git's -M) is an existing file, not a new one.
+ * (git's -M) is an existing file, not a new one; so is a module moved with a short door
+ * left at its old path, which git sees only when -B first splits the rewritten old file.
  */
 export function newMjsModules({ repo, base, head }: { repo: string; base: string; head: string }): string[] {
-  const out = git(repo, ["diff", "--name-only", "-z", "-M", "--diff-filter=A", base, head]);
+  const out = git(repo, ["diff", "--name-only", "-z", "-B", "-M", "--diff-filter=A", base, head]);
   return out.split("\0").filter(refused);
 }
 

@@ -6,8 +6,8 @@
 // out, each with its reason.
 import { skepticBrief } from "../skeptics.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
-import { briefPrompt } from "../fleet-brief.mjs";
-import { promptLines } from "../fleet.mjs";
+import { briefPrompt } from "../fleet/fleet-brief.mjs";
+import { promptLines } from "../fleet/fleet.mjs";
 import { EXCEPTIONS } from "../dispatch/lander-exceptions.ts";
 import { wakePrompt } from "../dispatch/lander-wake.ts";
 import { reviewPrompt } from "../dispatch/lander-review.ts";

@@ -16,10 +16,10 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config.mjs";
-import { machineName } from "./home.mjs";
+import { ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config/config.mjs";
+import { machineName } from "./fleet/home.mjs";
 import { compareVersions, versionParts } from "./landing/link-check.mjs";
-import { HUB_VAR, MachineConfigError } from "./machine.mjs";
+import { HUB_VAR, MachineConfigError } from "./config/machine.mjs";
 import {
   keepNote,
   liveHolder,

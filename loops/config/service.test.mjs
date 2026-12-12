@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { serviceHost } from "../host.mjs";
+import { serviceHost } from "./host.mjs";
 import { copyOf } from "./service-config.ts";
 import { ROOT, remove, restart, servicePath, stop, unitDrift, unitFor } from "./service.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";

@@ -4,7 +4,7 @@ import * as reg from "./registry.mjs";
 import { dueCheckpoints } from "../loops/store/checkpoint-due.ts";
 import { hotCollision } from "../loops/dispatch/dispatch-pick.mjs";
 import { MAP_PATH as mapPath } from "../loops/context-map.mjs";
-import { MAP_PATH, NEVER_HOT } from "../loops/config.mjs";
+import { MAP_PATH, NEVER_HOT } from "../loops/config/config.mjs";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [

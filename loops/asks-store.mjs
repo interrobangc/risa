@@ -53,7 +53,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.mjs";
-import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config.mjs";
+import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "./config/config.mjs";
 import { hubCall } from "./store/hub.mjs";
 import { defaultHub, hubEnv, thisMachine } from "./store/live-backend.mjs";
 

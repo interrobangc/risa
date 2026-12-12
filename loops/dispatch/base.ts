@@ -10,10 +10,10 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REOPEN_OPTIONS } from "./dispatch-pick.mjs";
-import { MACHINE_DIR } from "../machine.mjs";
-import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../host.mjs";
+import { MACHINE_DIR } from "../config/machine.mjs";
+import { claudeBin, claudeChoiceFor, claudeEnvPrefix } from "../config/host.mjs";
 import { pinTarget } from "../landing/pin.mjs";
-import { toolCmd } from "../config.mjs";
+import { toolCmd } from "../config/config.mjs";
 import { scriptLoops } from "../sessions/release-script.ts";
 
 /** The loops folder (this file is one folder deeper, in loops/dispatch/). */

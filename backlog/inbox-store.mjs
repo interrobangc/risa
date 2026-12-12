@@ -60,11 +60,11 @@ import {
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn, inboxStore, loadConfig } from "../loops/config.mjs";
+import { configIn, inboxStore, loadConfig } from "../loops/config/config.mjs";
 // A cycle (backlog-home.mjs uses storeFor): neither reads the other as it loads, and a
 // dynamic import here would deadlock on this file's top-level await.
 import { archiveText, backlogText } from "./backlog-home.mjs";
-import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/machine.mjs";
+import { HUB_VAR, MACHINE_DIR, MachineConfigError, loadMachineConfig } from "../loops/config/machine.mjs";
 import { withLock } from "./lock.mjs";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */

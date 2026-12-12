@@ -42,7 +42,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { branchKinds } from "../config.mjs";
+import { branchKinds } from "../config/config.mjs";
 import { parseLog } from "../check-times.mjs";
 import { redoModel } from "./slice-redo.ts";
 

@@ -66,7 +66,7 @@ describe("sourcing lib.sh", () => {
       'printf "%s\\n" "$_config"; echo "trunk=$trunk name=$project_name"; config_get name',
     );
     expect(read.node).toEqual([]);
-    const dump = execFileSync(process.execPath, [join(main, "loops/config.mjs"), "dump"], {
+    const dump = execFileSync(process.execPath, [join(main, "loops/config/config.mjs"), "dump"], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json") },

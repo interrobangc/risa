@@ -17,7 +17,7 @@ import { prdOf } from "./check-times.mjs";
 import { worktreeKind } from "./dispatch/dispatch-pick.mjs";
 import { parentOf } from "./commands/inventory-facts.mjs";
 import { classify } from "./commands/inventory.mjs";
-import { branchKind } from "./metrics.mjs";
+import { branchKind } from "./cost/metrics.mjs";
 import { sessionOfBranch } from "./dispatch/resume-decision.ts";
 import { topicOfBranch } from "./landing/run-log.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
@@ -93,7 +93,7 @@ describe("the bash scripts, on the sample project's prefixes", () => {
 
   it("the sample repo has the scripts, not their tests", () => {
     expect(existsSync(join(main, "loops/shared/lib.sh"))).toBe(true);
-    expect(existsSync(join(main, "loops/config.test.mjs"))).toBe(false);
+    expect(existsSync(join(main, "loops/config/config.test.mjs"))).toBe(false);
   });
 
   it("pr takes the PRD and hotfix kinds and refuses a draft by their prefixes", () => {

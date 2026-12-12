@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
-import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./account.mjs";
+import { clearLaneAccounts, handOffLine, laneAccountStep, unpinFolders } from "./config/account.mjs";
 import { hookDecision, swapNotice } from "./sessions/context.mjs";
-import { claudeChoiceFor } from "./host.mjs";
+import { claudeChoiceFor } from "./config/host.mjs";
 import { processOf } from "./sessions/sessions.mjs";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -431,7 +431,7 @@ describe("a swap unpins the lanes of every repo on the machine (unpinFolders, RI
     { name: "personal", dir: "/acct/personal" },
     { name: "work", dir: "/acct/work" },
   ];
-  const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
+  const ACCOUNT = new URL("./config/account.mjs", import.meta.url).pathname;
 
   it("unpins each listed repo's lanes, keeps a pinned repo's stamp, and skips one with no records' folder", () => {
     const root = testTempDir("lane-account-machine-");

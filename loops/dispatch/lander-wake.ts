@@ -18,8 +18,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { currentAccountOf } from "../account.mjs";
-import { configPath, loadConfig } from "../config.mjs";
+import { currentAccountOf } from "../config/account.mjs";
+import { configPath, loadConfig } from "../config/config.mjs";
 import { EXCEPTIONS } from "./lander-exceptions.ts";
 import { applyResult, writeStatusRows } from "./lander-plan.ts";
 import {
@@ -32,7 +32,7 @@ import {
   withLock,
   writeWave,
 } from "./lander-store.ts";
-import { loadMachineConfig } from "../machine.mjs";
+import { loadMachineConfig } from "../config/machine.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */

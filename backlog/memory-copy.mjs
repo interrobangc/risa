@@ -21,9 +21,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { inboxStore } from "../loops/config.mjs";
-import { machineName } from "../loops/home.mjs";
-import { claudeProjects, projectFolder } from "../loops/host.mjs";
+import { inboxStore } from "../loops/config/config.mjs";
+import { machineName } from "../loops/fleet/home.mjs";
+import { claudeProjects, projectFolder } from "../loops/config/host.mjs";
 import { BacklogError } from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
 

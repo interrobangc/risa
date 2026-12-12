@@ -49,10 +49,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config.mjs";
-import { DocError, roleDoc, sectionOf } from "./doc.mjs";
+import { configIn, liveHot, loadConfig, planningStore, toolCmd } from "./config/config.mjs";
+import { DocError, roleDoc, sectionOf } from "./prompts/doc.mjs";
 import { cardSection, readCard } from "./card-section.mjs";
-import { sliceFields, sliceSections } from "./slice-fields.mjs";
+import { sliceFields, sliceSections } from "./prompts/slice-fields.mjs";
 
 /** The hash a design go is bound to (registry.mjs's planHash, without loading the config it reads). @param {string} text */
 export const planHash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);

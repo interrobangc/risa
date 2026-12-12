@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { sharedNames } from "./config.mjs";
+import { sharedNames } from "./config/config.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { root, repo, git, commit, landWith, branch } from "./test-support/land-fixture.mjs";
 import {

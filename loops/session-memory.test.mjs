@@ -21,7 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { BRANCH, storeFor } from "../backlog/inbox-store.mjs";
 import { sync } from "../backlog/memory-copy.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { projectFolder } from "./host.mjs";
+import { projectFolder } from "./config/host.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";

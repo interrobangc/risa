@@ -8,7 +8,7 @@
 // the store module's StoreError. The store module (backlog/inbox-store.mjs) alone runs
 // git there, used as it is: a drop writes the file empty, never removes it.
 //
-// CLI, run from the project's checkout (its config, loops/config.mjs):
+// CLI, run from the project's checkout (its config, loops/config/config.mjs):
 //   node loops/store/brief-home.ts put <session> --file <f> [--timeout <s>]
 //   node loops/store/brief-home.ts get <session> --out <f> [--timeout <s>]
 //   node loops/store/brief-home.ts drop <session> [--timeout <s>]
@@ -23,8 +23,8 @@ import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { StoreError, storeFor } from "../../backlog/inbox-store.mjs";
-import { ConfigError, inboxStore, loadConfig } from "../config.mjs";
-import { machineName } from "../home.mjs";
+import { ConfigError, inboxStore, loadConfig } from "../config/config.mjs";
+import { machineName } from "../fleet/home.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** A brief older than this reads as none and is dropped. */

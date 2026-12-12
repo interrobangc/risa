@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 
 const CLI = new URL("./backlog.mjs", import.meta.url).pathname;
 const run = promisify(execFile);

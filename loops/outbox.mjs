@@ -30,9 +30,9 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config/config.mjs";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig } from "./config/machine.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import {
   MessageError,
@@ -246,7 +246,7 @@ const remove = (dir, id) => gone(join(dir, fileOf(id)));
 
 /**
  * The main checkout of the project whose store name is PROJECT on this machine: the machine
- * config's repo whose config names it (the checkouts the peers list gives, loops/peers.mjs,
+ * config's repo whose config names it (the checkouts the peers list gives, loops/fleet/peers.mjs,
  * the asking repo's own included), else null. A repo whose config won't load is passed over.
  * @param {string} project @param {NodeJS.ProcessEnv} [env]
  * @returns {string | null}

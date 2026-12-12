@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { headingsOf } from "../doc.mjs";
+import { headingsOf } from "../prompts/doc.mjs";
 
 const DOCS = "loops/docs";
 

@@ -28,8 +28,8 @@
 // - A hub that can't answer (HubDown, HubOld) while live: enter, place, commit, leave and
 //   list throw QueueDown, its message the landing fence's wording for a hub that can't be
 //   asked.
-import { loadConfig } from "../config.mjs";
-import { targetOf } from "../fleet-digest.mjs";
+import { loadConfig } from "../config/config.mjs";
+import { targetOf } from "../fleet/fleet-digest.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { fileCall } from "./land-queue-file.ts";
 import { keepMs } from "./land-queue.ts";

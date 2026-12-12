@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { versionBelow } from "../store/hub-db.mjs";
 import { hubEnv } from "../store/live-backend.mjs";
-import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../machine.mjs";
+import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../config/machine.mjs";
 import { LOCK_FILE, LOG_FILE, lockHolder, releaseOf } from "./state-tender.ts";
 
 /** How long an older tender gets to remove its lock after SIGTERM. */

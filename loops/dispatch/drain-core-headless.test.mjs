@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { END_WAIT_MS, LIMITED_ERROR, SWAP_ERROR, limitActions, swapActions } from "./drain-core.mjs";
-import { sessionSettings } from "../host.mjs";
+import { sessionSettings } from "../config/host.mjs";
 import { resumeDecision } from "./resume-decision.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 

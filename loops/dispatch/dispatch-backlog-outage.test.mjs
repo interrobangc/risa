@@ -24,7 +24,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { digestOf } from "../fleet-digest.mjs";
+import { digestOf } from "../fleet/fleet-digest.mjs";
 
 // The in-process readers' backlog home: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
@@ -232,7 +232,7 @@ describe("the in-process readers on an unreadable backlog", () => {
   it("the asks' tidy names no done or settled topic, and the done topics count none from the archive", async () => {
     home.down = true;
     const { tidyFacts } = await import("../asks.mjs");
-    const { loadConfig } = await import("../config.mjs");
+    const { loadConfig } = await import("../config/config.mjs");
     const facts = await tidyFacts(main, { config: loadConfig().config });
     expect([...facts.doneTopics]).toEqual([]);
     expect([...facts.settledTopics]).toEqual([]);

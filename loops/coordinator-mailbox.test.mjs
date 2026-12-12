@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./home.mjs";
+import { HOMES_FILE } from "./fleet/home.mjs";
 import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";

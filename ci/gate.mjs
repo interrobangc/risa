@@ -1,7 +1,7 @@
 // The landing gate's decision: what a verdict means for this branch at this tier.
 // Pure: `ci gate` (ci.mjs) finds the verdict, runs blame when it's needed, and
 // acts on what this returns. The code is the verdict kind's exit code, 0 to land.
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import { label } from "./blame.mjs";
 import { kindOf } from "./ci-io.mjs";
 import { proposedTiers, tierRank } from "../loops/check-plan.mjs";

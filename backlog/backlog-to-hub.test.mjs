@@ -9,7 +9,7 @@ import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, wri
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";

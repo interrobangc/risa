@@ -46,10 +46,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jobToolOf, where } from "../dispatch/autostart.ts";
 import { lockHolder } from "../dispatch.mjs";
-import { claudeName as hostClaudeName, serviceHost } from "../host.mjs";
+import { claudeName as hostClaudeName, serviceHost } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { machineBusy } from "./machine-busy.mjs";
-import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../machine.mjs";
+import { loadMachineConfig, machineConfigPath, MachineConfigError } from "../config/machine.mjs";
 import { servicesHere } from "../config/service-cli.ts";
 import { servicesPath } from "../config/service-config.ts";
 import { stateOf } from "../config/service-state.ts";
@@ -69,7 +69,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { configIn } from "../config.mjs";
+import { configIn } from "../config/config.mjs";
 import { editJsonFile, projectName, workspaceRoot } from "./workspace-steps.ts";
 
 /** This release's root: the folder the running command comes from. */

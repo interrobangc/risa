@@ -13,7 +13,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest as checkDigest } from "../checks/check-digest.ts";
-import { configPath, loadConfig } from "../config.mjs";
+import { configPath, loadConfig } from "../config/config.mjs";
 import { readBack, readWave } from "./lander-store.ts";
 import { dispatcherRunning, gatherFacts } from "./lander.ts";
 

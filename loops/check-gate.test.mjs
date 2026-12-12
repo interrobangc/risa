@@ -5,7 +5,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
-import { sharedNames } from "./config.mjs";
+import { sharedNames } from "./config/config.mjs";
 import { ROOT } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -35,7 +35,7 @@ beforeEach(() => {
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
   mkdirSync(join(repo, "loops"), { recursive: true });
-  copyLoops(repo, { roots: ["loops/config.mjs"], extra: ["shared/lib.sh"] });
+  copyLoops(repo, { roots: ["loops/config/config.mjs"], extra: ["shared/lib.sh"] });
   commit({ "web/a.ts": "1", "README.md": "r" }, "base");
   git("checkout", "-qb", "feature");
 });

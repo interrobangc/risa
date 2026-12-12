@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach } from "vitest";
 
 import { parseQuarantine } from "../../ci/ci-lists.mjs";
-import { backlogIds, loadConfig } from "../config.mjs";
+import { backlogIds, loadConfig } from "../config/config.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 

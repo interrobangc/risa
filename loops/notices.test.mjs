@@ -27,7 +27,7 @@ import {
   statusPart,
   withdrawNotice,
 } from "./notices.mjs";
-import { toolCmd } from "./config.mjs";
+import { toolCmd } from "./config/config.mjs";
 import "./test-support/config-fixture.mjs";
 import { removeTemp, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 

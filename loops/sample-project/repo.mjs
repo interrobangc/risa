@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "../config/config.mjs";
 
 const LOOPS = fileURLToPath(new URL("..", import.meta.url));
 

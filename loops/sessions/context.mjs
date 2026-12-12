@@ -103,9 +103,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
-import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../host.mjs";
+import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { age, tenderLive } from "../asks.mjs";
 import {
   ASK_AGAIN_MS,
@@ -1453,7 +1453,7 @@ function killDenial(raw) {
   if (typeof command !== "string") return "";
   let why;
   try {
-    why = execFileSync(process.execPath, [join(HERE, "..", "kill-guard.ts")], {
+    why = execFileSync(process.execPath, [join(HERE, "kill-guard.ts")], {
       input: command,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
@@ -1569,7 +1569,7 @@ export function storeTopic(topic, env = process.env) {
         code,
         // The topic first: a module path there would run config.mjs's own command (isMain).
         topic,
-        join(here, "..", "config.mjs"),
+        join(here, "..", "config", "config.mjs"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
@@ -1603,10 +1603,15 @@ export function swapNotice(session, name, sessions, env, inbox = "") {
   try {
     // Loaded when first used, as host.mjs does: a copy of the scripts without them (a
     // test's) has no accounts.
-    /** @type {typeof import("../account.mjs")} */
-    const { accountStatePath, currentAccountOf, handOffLine, readAccountState } = require("../account.mjs");
-    /** @type {typeof import("../machine.mjs")} */
-    const { accountsOf, loadMachineConfig } = require("../machine.mjs");
+    /** @type {typeof import("../config/account.mjs")} */
+    const {
+      accountStatePath,
+      currentAccountOf,
+      handOffLine,
+      readAccountState,
+    } = require("../config/account.mjs");
+    /** @type {typeof import("../config/machine.mjs")} */
+    const { accountsOf, loadMachineConfig } = require("../config/machine.mjs");
     const machine = loadMachineConfig({ env });
     const accounts = accountsOf(machine);
     // A record's own account (the lane's, RISA-1194) is the one it opens on, told once per

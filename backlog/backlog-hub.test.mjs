@@ -20,7 +20,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { loadConfig } from "../loops/config.mjs";
+import { loadConfig } from "../loops/config/config.mjs";
 import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";

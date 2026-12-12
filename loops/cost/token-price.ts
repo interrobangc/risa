@@ -19,7 +19,7 @@
 // ratio of its own.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { claudeProjects } from "../host.mjs";
+import { claudeProjects } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One model's prices: US dollars per million tokens, by kind. */

@@ -9,7 +9,7 @@
 // reads the last fetched copy; a store it can't fetch and has no fetched copy of is an
 // error (a StoreError naming the store), never an empty folder. Each write is one
 // store commit.
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { StoreError, storeFor } from "./inbox-store.mjs";
 
 /** A report's name (no `.md`): `<YYYY-MM-DD>-<HHMM>-<topic slug>`, the slug maybe `-<n>`. */

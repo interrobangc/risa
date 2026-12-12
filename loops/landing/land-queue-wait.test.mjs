@@ -8,7 +8,7 @@ import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { loadConfig } from "../config.mjs";
+import { loadConfig } from "../config/config.mjs";
 import { HubDown, connect, migrate } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { LEASE_MS } from "./land-queue.ts";

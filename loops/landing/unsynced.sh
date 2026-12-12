@@ -197,7 +197,7 @@ unsynced_dev_brake() {
 # none of its SHAs on SHA is false: the brake stands.
 unsynced_brake_fixed() {
   local items id commit config one fixed shas
-  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../config.mjs"
+  config="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/../config/config.mjs"
   items=$(cd "$main" && backlog_run list --all --json 2>/dev/null) || return 1
   while IFS= read -r id; do
     [[ -n $id ]] || continue

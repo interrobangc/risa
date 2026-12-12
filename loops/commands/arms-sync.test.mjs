@@ -76,12 +76,12 @@ function installTool(/** @type {string} */ dir) {
     roots: [
       "loops/commands/cli.ts",
       "loops/commands/launch.ts",
-      "loops/machine.mjs",
-      "loops/config.mjs",
-      "loops/host.mjs",
+      "loops/config/machine.mjs",
+      "loops/config/config.mjs",
+      "loops/config/host.mjs",
       "loops/landing/dev-brought.ts",
       "loops/landing/sync-changelog.mjs",
-      "loops/types-link.mjs",
+      "loops/config/types-link.mjs",
     ],
     extra: ["shared/lib.sh", "landing/unsynced.sh", "backlog-config.sh"],
   });

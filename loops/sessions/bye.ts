@@ -74,7 +74,7 @@ import {
   recordLive,
   writeRecord,
 } from "./sessions.mjs";
-import { branchKinds, loadConfig, toolCmd } from "../config.mjs";
+import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 
 /**
  * A shell running the session's context hook: one naming Risa's hook scripts

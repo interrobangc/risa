@@ -17,7 +17,7 @@
 //   the whole text, or with a command its lines (commandUsage).
 import { writeSync } from "node:fs";
 import type { Command } from "./commands.ts";
-import { getValue } from "../config.mjs";
+import { getValue } from "../config/config.mjs";
 import type { Here } from "./here.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type Route, routes } from "./routes.ts";

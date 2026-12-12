@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { HOMES_FILE } from "./home.mjs";
+import { HOMES_FILE } from "./fleet/home.mjs";
 import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
 import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.mjs";
 import { put } from "./outbox.mjs";

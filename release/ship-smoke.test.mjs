@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "../loops/home.mjs";
+import { HOMES_FILE } from "../loops/fleet/home.mjs";
 import { MAX_QUEUED } from "../loops/messages.mjs";
 import { entries, outboxDir, put } from "../loops/outbox.mjs";
 import { MARKER_FILE, markerText } from "../loops/store/live-backend.mjs";

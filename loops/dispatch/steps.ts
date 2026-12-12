@@ -26,7 +26,7 @@ import { standingIdleWhy } from "../landing/land-idle.ts";
 import { briefProblem } from "../sessions/rotate.ts";
 import { START_GRACE_MS, TENDER_KIND, COORDINATOR_KIND, keepAnswerAction } from "./keep-alive.mjs";
 import { createNotice } from "../notices.mjs";
-import { claudeName } from "../host.mjs";
+import { claudeName } from "../config/host.mjs";
 import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   applyWatch,
@@ -43,7 +43,7 @@ import {
 } from "../sessions/session-requests.ts";
 import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { landerWork } from "./lander-store.ts";
-import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config.mjs";
+import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
 import { send } from "../message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";

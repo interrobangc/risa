@@ -30,12 +30,12 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./shared/is-main.mjs";
 import { AskError, age, createAsk } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config.mjs";
-import { machineName } from "./home.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./machine.mjs";
+import { CONFIG_NAME, ConfigError, checkoutRoot, configIn, loadConfig, toolCmd } from "./config/config.mjs";
+import { machineName } from "./fleet/home.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf } from "./config/machine.mjs";
 import { send } from "./message.mjs";
 import { MessageError } from "./messages.mjs";
-import { storeNameOf } from "./peers.mjs";
+import { storeNameOf } from "./fleet/peers.mjs";
 import { appendEvent } from "./landing/run-log.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 

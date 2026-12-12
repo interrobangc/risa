@@ -27,8 +27,8 @@ import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } 
 import { findingKey } from "./filing.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
-import { backlogIds } from "../loops/config.mjs";
-import { docBudgetHook } from "../loops/hooks.mjs";
+import { backlogIds } from "../loops/config/config.mjs";
+import { docBudgetHook } from "../loops/config/hooks.mjs";
 
 // The made-up files sit in the sample project's folders: the check plan reads its rules there.
 const CONFIG_DIR = tempDir("ci-config-");

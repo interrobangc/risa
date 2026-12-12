@@ -9,7 +9,7 @@
 // rc/*. Any other PR into staging (a held dev PR, a fork's rc/ branch) isn't one, and
 // these commands never close or edit a PR. Everything runs on plumbing or a temporary
 // worktree, so the caller's checkout stays as it is. Exit 6 is a refusal.
-import { toolCmd } from "../loops/config.mjs";
+import { toolCmd } from "../loops/config/config.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -8,7 +8,7 @@
 //                                 its current one), or null when it isn't one
 //
 // Both are pure; the tick in loops/dispatch.mjs reads the releases and acts.
-import { backlogIds } from "../config.mjs";
+import { backlogIds } from "../config/config.mjs";
 import { releaseCarrying } from "../landing/releases.ts";
 import type { Release } from "../landing/releases.ts";
 

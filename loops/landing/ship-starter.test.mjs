@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { backlogIds, loadConfig } from "../config.mjs";
+import { backlogIds, loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { itemsBetween } from "./releases.ts";
 import { lastShip } from "./ship.ts";
@@ -270,8 +270,8 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       roots: [
         "loops/commands/cli.ts",
         "loops/sessions/sessions.mjs",
-        "loops/machine.mjs",
-        "loops/config.mjs",
+        "loops/config/machine.mjs",
+        "loops/config/config.mjs",
       ],
       extra: ["shared/lib.sh", "backlog-config.sh"],
     });

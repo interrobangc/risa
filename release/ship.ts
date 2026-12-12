@@ -130,7 +130,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_WAIT_MIN, EXIT, realIo } from "../ci/ci-io.mjs";
 import { commitRuns, listRuns, requestRun } from "../ci/ci-runs.mjs";
 import { ciTiers } from "../ci/tier-data.mjs";
-import { ConfigError, configIn, loadConfig } from "../loops/config.mjs";
+import { ConfigError, configIn, loadConfig } from "../loops/config/config.mjs";
 import { StoreError } from "../backlog/inbox-store.mjs";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { maskUrl, storePins } from "../loops/store/db-cli.ts";
@@ -146,9 +146,9 @@ import {
   queueLive,
 } from "../loops/landing/land-queue-wait.ts";
 import { thisMachine } from "../loops/store/live-backend.mjs";
-import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/machine.mjs";
+import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.mjs";
 import { gather, send } from "../loops/message.mjs";
-import { storeNameOf } from "../loops/peers.mjs";
+import { storeNameOf } from "../loops/fleet/peers.mjs";
 import { MessageError } from "../loops/messages.mjs";
 import {
   binLink,
@@ -160,7 +160,7 @@ import {
 } from "../loops/landing/link-check.mjs";
 import { autostartScript, optionalPeers } from "../loops/landing/install.mjs";
 import { probeAllowed } from "../loops/dispatch/drain-core.mjs";
-import { runClaude, writerDrain } from "../loops/fleet-brief.mjs";
+import { runClaude, writerDrain } from "../loops/fleet/fleet-brief.mjs";
 import { MAX_WRITE_PASSES, prettierFormat } from "../loops/checks/format-check.ts";
 import { applyInMerge, splitChangelog } from "../loops/landing/sync-changelog.mjs";
 
@@ -1213,7 +1213,7 @@ const real = (p: string) => {
 };
 
 /**
- * An account link note (loops/account-links.mjs's rowLine for an `unknown` entry): install
+ * An account link note (loops/config/account-links.mjs's rowLine for an `unknown` entry): install
  * prints one per stray entry, and they would push a failed step's cause out of its tail
  * (RISA-1534).
  */
@@ -1228,7 +1228,7 @@ const tail = (r: { stdout?: string | null; stderr?: string | null }) => {
 
 /**
  * The machine check's exit when its only problems are this machine's account links
- * (loops/machine.mjs's ACCOUNT_LINKS_EXIT): a user's account folders, not the release's
+ * (loops/config/machine.mjs's ACCOUNT_LINKS_EXIT): a user's account folders, not the release's
  * fault, so a smoke step that ends on it notes each problem and passes (RISA-1521).
  */
 const ACCOUNT_LINKS_EXIT = 3;
@@ -1322,7 +1322,7 @@ export async function migrateHub(
   version: string,
   deps: {
     env?: Record<string, string | undefined>;
-    machine?: import("../loops/machine.mjs").Machine | null;
+    machine?: import("../loops/config/machine.mjs").Machine | null;
     run?: (
       cmd: string,
       args: string[],

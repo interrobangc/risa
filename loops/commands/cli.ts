@@ -73,7 +73,7 @@ const { findRoute, helpAsked, parseRecord, setDefaults, unknownLine } = await im
 const { HereError, LOOPS_DIR, goneCwd, here, hereSession, nodeDir } = await import("./here.ts");
 /** The help text (commands/usage.ts), loaded only for a line that prints it: most commands never do (RISA-2585). */
 const helpText = () => import("./usage.ts");
-const { onPath } = await import("../host.mjs");
+const { onPath } = await import("../config/host.mjs");
 
 /** Ends the command: TEXT as one line on stderr, exit CODE. */
 function fail(text: string, code: number): never {

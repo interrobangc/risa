@@ -295,7 +295,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MACHINE_DIR } from "../machine.mjs";
+import { MACHINE_DIR } from "../config/machine.mjs";
 import { allowableTopic, readAllowance } from "./drain-core.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
 import { GO_BY, MAX_WAVE_MIN, goText, spendGo, storeWaveMin, waveMinOf, writeGo } from "./wave-min.mjs";
@@ -303,10 +303,10 @@ import { clearKeepStops } from "./keep-alive.mjs";
 import { untilId } from "./dispatch-hold.ts";
 import { pauseCommand } from "./pause-command.ts";
 import { createNotice } from "../notices.mjs";
-import { canOpenTabs, tabsHost } from "../host.mjs";
+import { canOpenTabs, tabsHost } from "../config/host.mjs";
 import { pinWarningAt } from "../landing/pin.mjs";
-import { branchKinds, toolCmd } from "../config.mjs";
-import type { backlogIds } from "../config.mjs";
+import { branchKinds, toolCmd } from "../config/config.mjs";
+import type { backlogIds } from "../config/config.mjs";
 import {
   CODE_AT_START,
   HERE,

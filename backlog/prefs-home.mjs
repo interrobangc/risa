@@ -8,7 +8,7 @@
 // (a StoreError naming the store), never an empty store.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { planningStore } from "../loops/config.mjs";
+import { planningStore } from "../loops/config/config.mjs";
 import { storeFor } from "./inbox-store.mjs";
 
 /** The doc's name in the planning store's folder. */

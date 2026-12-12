@@ -8,7 +8,7 @@ import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.mjs";
 import { sessionPidFor } from "./sessions/heartbeat.mjs";
-import { runStatusLine } from "./usage.mjs";
+import { runStatusLine } from "./cost/usage.mjs";
 
 const PID = 99_999_998;
 const SESSION_ID = "0f1e2d3c-0000-4000-8000-00000000fic1";

@@ -27,9 +27,13 @@ beforeAll(() => {
   root = realpathSync(tempDir("tender-prompt-"));
   main = join(root, "main");
   copyLoops(main, {
-    roots: ["config.mjs", "landing/cross.ts", "machine.mjs", "flavor.mjs", "doc.mjs"].map(
-      (f) => `loops/${f}`,
-    ),
+    roots: [
+      "config/config.mjs",
+      "landing/cross.ts",
+      "config/machine.mjs",
+      "prompts/flavor.mjs",
+      "prompts/doc.mjs",
+    ].map((f) => `loops/${f}`),
     extra: ["prompt.sh", "shared/lib.sh"],
   });
   cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });

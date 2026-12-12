@@ -16,15 +16,15 @@ import {
   machineRecordOf,
   machineStep,
   machinesNow,
-} from "../fleet-machine.mjs";
-import { machineFiles } from "../fleet.mjs";
+} from "../fleet/fleet-machine.mjs";
+import { machineFiles } from "../fleet/fleet.mjs";
 import { HubDown, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
-const FLEET = fileURLToPath(new URL("../fleet.mjs", import.meta.url));
+const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const IDENTITY = {

@@ -23,10 +23,10 @@ import {
   getValue,
   loadConfig,
   ownConfigElsewhere,
-} from "../config.mjs";
-import { nvmNode, onPath } from "../host.mjs";
+} from "../config/config.mjs";
+import { nvmNode, onPath } from "../config/host.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../machine.mjs";
+import { MachineConfigError, configFor, loadMachineConfig, mainOf, repoEntry } from "../config/machine.mjs";
 
 /** An environment: process.env's shape. */
 export type Env = Record<string, string | undefined>;

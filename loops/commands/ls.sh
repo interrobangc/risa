@@ -175,7 +175,7 @@ holds=$(held_prds) || holds=""
 extra=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} node "$(dirname "$0")/status-extra.mjs" 2>/dev/null || true)
 [[ -z $extra ]] || printf '\n%s\n' "${extra%$'\n'}"
 # The usage limits (usage.mjs status): one line, unknown when no session has read them lately.
-usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../usage.mjs" status 2>/dev/null || true)
+usage=$(RISA_USAGE_DIR=${RISA_USAGE_DIR:-$loops/.usage} node "$(dirname "$0")/../cost/usage.mjs" status 2>/dev/null || true)
 [[ -z $usage ]] || printf '\n%s\n' "$usage"
 # The live notices' count (asks/notice.ts status): nothing when there are none.
 notices=$(RISA_NOTICES_DIR=${RISA_NOTICES_DIR:-$loops/.notices} node "$(dirname "$0")/../asks/notice.ts" status 2>/dev/null || true)

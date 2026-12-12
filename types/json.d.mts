@@ -94,7 +94,7 @@ export interface AskRow {
 
 /**
  * A project's digest, as `risa fleet --json <project>` prints it: what the project's home
- * dispatcher last wrote to the inbox store (loops/fleet-digest.mjs). Each project's own
+ * dispatcher last wrote to the inbox store (loops/fleet/fleet-digest.mjs). Each project's own
  * pinned release writes its digest, so beyond the core (`v`, `project`, `machine`, `at`)
  * every field is optional, and so is each nested field a later release added or the 64 KB
  * cut may drop (a cut ask keeps `id`, `kind`, `topic`, `askedAt` and an empty `text`).

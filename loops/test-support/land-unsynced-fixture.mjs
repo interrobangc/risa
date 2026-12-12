@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { beforeEach, expect, vi } from "vitest";
 
-import { sharedNames } from "../config.mjs";
+import { sharedNames } from "../config/config.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
 import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
 

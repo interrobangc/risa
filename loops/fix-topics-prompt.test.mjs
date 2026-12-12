@@ -71,9 +71,9 @@ function project({ own, additions = ADDITIONS }) {
   mkdirSync(join(main, "plans"), { recursive: true });
   copyLoops(main, {
     roots: [
-      "loops/config.mjs",
-      "loops/doc.mjs",
-      "loops/slice-fields.mjs",
+      "loops/config/config.mjs",
+      "loops/prompts/doc.mjs",
+      "loops/prompts/slice-fields.mjs",
       "loops/prompts/slice-brief.ts",
       "loops/landing/cross.ts",
     ],

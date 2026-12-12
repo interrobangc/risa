@@ -69,7 +69,7 @@ import {
   dismissAsk as dismissAskDefault,
   getAsk as getAskDefault,
 } from "../asks.mjs";
-import { backlogIds, loadConfig, storeNameOf } from "../config.mjs";
+import { backlogIds, loadConfig, storeNameOf } from "../config/config.mjs";
 import { coordinatorLiveIn } from "../sessions/coordinator-live.mjs";
 import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";

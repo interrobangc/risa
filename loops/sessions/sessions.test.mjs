@@ -18,8 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../config.mjs";
-import { namesOf } from "../flavor.mjs";
+import { loadConfig } from "../config/config.mjs";
+import { namesOf } from "../prompts/flavor.mjs";
 import { displayName } from "./session-names.mjs";
 import {
   ancestorClaude,
@@ -438,9 +438,9 @@ beforeAll(() => {
       "message-pickup.mjs",
       "sessions/session-names.mjs",
       "sessions/captain.mjs",
-      "host.mjs",
-      "machine.mjs",
-      "config.mjs",
+      "config/host.mjs",
+      "config/machine.mjs",
+      "config/config.mjs",
       "sessions/planner-model.ts",
     ].map((f) => `loops/${f}`),
     extra: [
