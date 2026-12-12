@@ -1,9 +1,9 @@
 // The watch module (job-watch.ts) alone: parsing, the role table, the declared record,
 // the poll with injected readers and clock, the told-once tell into temp mailboxes, and
 // the live/untold/told rules. Nothing here starts a runner.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { newRecord, readRecord, writeRecord } from "./job.mjs";
 import {
   declare,
@@ -17,8 +17,10 @@ import {
   untold,
   waitMessage,
 } from "./job-watch.ts";
-import { backlogMailbox, listMessages, mailboxDir, markDone } from "../messages.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../messages.mjs";
+import { connect } from "../store/hub-db.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";
@@ -253,6 +255,76 @@ describe("tell", () => {
       expect(all(mailboxDir(main))).toEqual([]);
       expect(readRecord(dir, "w1").watch.toldAt).toBeTruthy();
     });
+  });
+});
+
+describe("tell in a moved checkout", () => {
+  // Nothing listens on port 1.
+  const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
+  /** @type {{ url: string, drop: () => Promise<void> }} */ let hub;
+  /** @type {string} */ let hubRoot;
+  beforeAll(async () => {
+    hubRoot = tempDir("risa-watch-hub-");
+    hub = await freshHub(join(hubRoot, "hub"));
+  });
+  afterAll(async () => {
+    await hub?.drop();
+    removeTemp(hubRoot);
+  });
+
+  /** A moved checkout of PROJECT with a finished wait, and the env its tell runs in. */
+  const moved = (
+    /** @type {string} */ project,
+    /** @type {string[]} */ args,
+    /** @type {string} */ url,
+    /** @type {any} */ fields = {},
+  ) => {
+    const root = testTempDir("risa-watch-moved-");
+    const main = join(root, "main");
+    const dir = join(main, ".loops", ".jobs");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(mailboxDir(main), { recursive: true });
+    writeFileSync(join(mailboxDir(main), ON_HUB), JSON.stringify({ v: 1, project, machine: "box" }));
+    writeRecord(dir, watchRecord(args, { state: "done", exit: 0, watch: { result: "ok" }, ...fields }, main));
+    const env = {
+      ...process.env,
+      HOME: join(root, "home"),
+      RISA_MACHINE_NAME: "box",
+      RISA_MACHINE_KEY: join(root, "box.key"),
+      RISA_HUB_URL: url,
+    };
+    return { main, dir, opts: { dir, project, machine: "box", env } };
+  };
+  const unstamp = (/** @type {string} */ dir) => {
+    const r = readRecord(dir, "w1");
+    writeRecord(dir, { ...r, watch: { ...r.watch, toldAt: undefined } });
+  };
+
+  it("run twice leaves one hub row for its session, and no file", async () => {
+    const { main, dir, opts } = moved("studio", CMD, hub.url);
+    tell("w1", opts);
+    unstamp(dir);
+    tell("w1", opts);
+    const db = await connect(hub.url);
+    try {
+      const found = await db.query("select record from messages where to_project = $1", ["studio"]);
+      expect(
+        found.map((r) => (typeof r.record === "string" ? JSON.parse(r.record) : r.record)),
+      ).toMatchObject([{ session: "prd-sample", via: "wait" }]);
+    } finally {
+      await db.end();
+    }
+    expect(
+      readdirSync(join(main, ".loops"), { recursive: true }).filter((f) => /m\d+\.json$/.test(String(f))),
+    ).toEqual([]);
+  });
+
+  it("queues a backlog-owned wake while the hub is down, and stamps the wait told", () => {
+    const { dir, opts } = moved("bakery", ["--for", "time:+5m", "--tell", "backlog"], DEAD, {
+      owner: "backlog",
+    });
+    expect(tell("w1", opts)).toMatchObject({ to: "backlog", queued: true });
+    expect(readRecord(dir, "w1").watch.toldAt).toBeTruthy();
   });
 });
 
