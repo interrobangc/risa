@@ -36,17 +36,15 @@
 #   prompt.sh skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design row, else Opus)
 #   prompt.sh skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file>   a topic wave's code review
 #
-# Where each part lives: this file only picks the kind's part and sources it,
-# so open just the one you change.
-#   prompts/shared.sh        default_rule (orchestrator, plan, coordinator), skeptic_rule (those
-#                            and tender), bye_line (orchestrator, plan, hotfix, backlog, recover), report_rule
-#                            (every kind's prompt but backlog and skeptic: risa report, RISA-1289),
-#                            sendmessage_fallback (orchestrator, coordinator, backlog, tender, hotfix: RISA-1457),
-#                            watches_line (the exit path's waits, RISA-1708), tmp_rule
-#                            (report_rule's second line, and the backlog's: RISA-2522),
-#                            override_rule and role_brief (researcher, task),
-#                            ask_format_rule (backlog, task, researcher, coordinator, an ask-first hotfix)
-#   prompts/backlog.sh       backlog and its --guide (and each task's part)
+# Where each part lives: the words are Markdown, prompts/<kind>.md (skeptic's aside), filled by
+# prompts/prompt-text.ts, whose header documents the {{…}} marks. This file only picks the
+# kind's script and sources it, which works out the values and the sections and nothing else,
+# so open the .md to read or change what a prompt says.
+#   prompts/shared.md        the rules several prompts print, each written once
+#   prompts/shared.sh        fill, switch, section, print_prompt and fragment (how a script
+#                            fills and prints its words), the values every prompt may print,
+#                            why each shared rule exists, and the waits at the end of a prompt
+#   prompts/backlog.sh       backlog (backlog.md) and its --guide (backlog-guide.md)
 #   prompts/inbox.sh         inbox
 #   prompts/recover.sh       recover
 #   prompts/tidy.sh          tidy
@@ -55,7 +53,8 @@
 #   prompts/hotfix.sh        hotfix
 #   prompts/researcher.sh    researcher
 #   prompts/task.sh          task
-#   prompts/topic.sh         the topic's PRD and fixes lines (orchestrator, plan, slice)
+#   prompts/topic.sh         this worktree's top, whether the topic has a PRD, and whether it is a
+#                            store topic (orchestrator, plan, slice)
 #   prompts/orchestrator.sh  orchestrator, with --auto and --resume
 #   prompts/plan.sh          plan, with --auto and B-n ids
 #   prompts/slice.sh         slice, with --continue
@@ -97,8 +96,27 @@ case $kind in
   orchestrator) watch_session=prd-${2:-} ;;
   plan) watch_session=plan-${2:-} ;;
 esac
+# What the parts print is held until flavor_end has checked for a fault (prompts/shared.sh
+# prompt_text writes one to descriptor 5), so a prompt missing a rule never reaches stdout:
+# the openers pass "$(prompt.sh …)" as an argument, where bash drops the exit code. On a
+# fault stdout stays empty and the exit code is 1; a refusal keeps what it printed and its
+# own code. The held text and the fault's pipe have no name from the rm on (3 is the real
+# stdout, 4 reads the held text), so they end with the process, however that ends, and are
+# no other prompt's. A pipe, not a file: a byte goes into it on a full disk too (RISA-3563).
+held=$(mktemp "${TMPDIR:-/tmp}/risa-prompt.XXXXXX")
+mkfifo "$held.fault"
+exec 3>&1 4<"$held" 5<>"$held.fault" >"$held"
+rm -f "$held" "$held.fault"
+# no_fault → whether descriptor 5 holds no fault: it writes a byte of its own and reads the
+# first one there, so it never waits. A descriptor it can't write to could have lost a
+# fault, so that counts as one.
+no_fault() {
+  local first=""
+  { printf . >&5; } 2>/dev/null && IFS= read -r -n 1 -u 5 first && [[ $first == . ]]
+}
 flavor_end() {
   local rc=$? line=""
+  no_fault || exit 1
   if ((rc == 0)) && [[ -n $watch_session ]] && declare -F watches_line >/dev/null; then
     watches_line "$watch_session" || true
   fi
@@ -106,6 +124,10 @@ flavor_end() {
     line=$(node "$(dirname "$0")/prompts/flavor.mjs" line "$flavor_role" "$flavor_name" 2>/dev/null) || line=""
     [[ -z $line ]] || { section flavor; printf '%s\n' "$line"; }
   fi
+  exec >&3
+  # Read again: the lines above print shared rules too.
+  no_fault || exit 1
+  cat <&4
   exit "$rc"
 }
 trap flavor_end EXIT
@@ -118,7 +140,8 @@ case $kind in
     # shellcheck disable=SC1090
     source "$prompts/$kind.sh"
     ;;
-  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" ;;
+  # exec skips the exit path, so the brief goes to the real stdout itself.
+  skeptic) exec node "$(dirname "$0")/asks/skeptic.ts" brief "${@:2}" >&3 3>&- 4<&- 5>&- ;;
 esac
 topic=${2:?topic}
 items=${*:3}

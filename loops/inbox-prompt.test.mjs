@@ -1,4 +1,4 @@
-// The inbox session's prompt (prompt.sh inbox, prompts/inbox.sh) with an inbox store:
+// The inbox session's prompt (prompt.sh inbox, prompts/inbox.md) with an inbox store:
 // one session for every project, listing the store's projects, routing each idea to
 // one and writing through the store CLI by its absolute path. Without a store it is
 // the trunk inbox's prompt: its sections (prompts/prompt-render.ts's renderSections), not the

@@ -37,9 +37,9 @@ const LAUNCHER = new URL("./slice-session.ts", import.meta.url).pathname;
 
 const TIP = "a".repeat(40);
 
-/** The prompt kinds' parts (loops/prompts/), which prompt.sh sources. */
+/** The prompt kinds' parts (loops/prompts/): the scripts prompt.sh sources and the words they print. */
 const PROMPTS = readdirSync(new URL("../prompts", import.meta.url))
-  .filter((f) => f.endsWith(".sh"))
+  .filter((f) => /\.(md|sh)$/.test(f))
   .map((f) => `prompts/${f}`);
 
 /** A code review with blockers for topic t, recorded in DIR. */

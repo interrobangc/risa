@@ -167,6 +167,15 @@ describe("Risa's own rules", () => {
     });
   });
 
+  it("a prompt's words ask for the tier its script does (RISA-2659)", () => {
+    const { tier } = risa.proposeTier(["loops/prompts/tidy.sh"]);
+    expect(tier).toBe("unit");
+    expect(risa.proposeTier(["loops/prompts/tidy.md"]).tier).toBe(tier);
+    expect(risa.keepsVerdict(["loops/prompts/tidy.md"])).toBe(false);
+    for (const doc of ["loops/docs/planner.md", "plans/x-plan.md", "docs/context-map.json"])
+      expect(risa.proposeTier([doc]).tier).toBe("none");
+  });
+
   it("the context map is docs: it asks for none and keeps a verdict (RISA-2444)", () => {
     expect(risa.proposeTier(["docs/context-map.json", "loops/docs/loop.md"])).toEqual({
       tier: "none",

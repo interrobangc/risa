@@ -418,8 +418,8 @@ describe("commands/new.sh slice --redo", () => {
   });
 
   it("the orchestrator prompt has the code record's --redo lines run as printed", () => {
-    expect(readFileSync(join(HERE, "prompts/orchestrator.sh"), "utf8")).toMatch(
-      /slice … --redo\\` line the record prints, run as printed/,
+    expect(readFileSync(join(HERE, "prompts/orchestrator.md"), "utf8")).toMatch(
+      /slice … --redo` line the record prints, run as printed/,
     );
   });
 });

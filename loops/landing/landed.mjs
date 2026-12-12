@@ -15,7 +15,8 @@
 //     landing: `merged` (the trunk has all of it), `unlanded` (no landing),
 //     `empty` (commits whose diff is nothing), `plan` (only its own plan file:
 //     the status after the landing, dropped), `docs` (Markdown only: landed by
-//     rm), `code` (anything else: the topic isn't finished).
+//     rm), `code` (anything else, a prompt's words included (package-diff.mjs's
+//     isMarkdownDoc, RISA-3559): the topic isn't finished).
 //   - landedTopics(repo, topics, trunk): for the dispatcher's guard, the topics
 //     whose last landing is in the trunk, with nothing but docs past it and no
 //     slice left in the branch's plan (with inbox.planning, the plan's home's: `backlog
@@ -82,6 +83,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isMarkdownDoc } from "../package-diff.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
 import { mergedSlices, revertedSlices } from "../skeptics.mjs";
@@ -237,7 +239,7 @@ export function tailOf(repo, branch, trunk, topic, t = trunkFacts(repo, trunk)) 
     ? "empty"
     : files.every((f) => f === `plans/${topic}-plan.md`)
       ? "plan"
-      : files.every((f) => f.endsWith(".md"))
+      : files.every(isMarkdownDoc)
         ? "docs"
         : "code";
   return { kind, landing, commits, files };
@@ -245,7 +247,7 @@ export function tailOf(repo, branch, trunk, topic, t = trunkFacts(repo, trunk)) 
 
 /**
  * Whether any landing of the branch brought the trunk something other than
- * Markdown: its work, not just its plan.
+ * Markdown (isMarkdownDoc): its work, not just its plan.
  * @param {string} repo @param {string} branch @param {ReturnType<typeof trunkFacts>} t
  */
 function landedCode(repo, branch, t) {
@@ -254,7 +256,7 @@ function landedCode(repo, branch, t) {
     (parts) =>
       parts.slice(2).some((p) => own.has(p)) &&
       lines(tryGit(repo, ["diff", "--name-only", "--no-renames", `${parts[0]}^1`, parts[0], "--"])).some(
-        (f) => !f.endsWith(".md"),
+        (f) => !isMarkdownDoc(f),
       ),
   );
 }

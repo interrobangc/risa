@@ -4,3 +4,5 @@ ci/verdict.fixtures/
 # Written by the backlog tool (risa backlog) on every change; formatting it would churn its diffs.
 plans/backlog.md
 plans/backlog-archive.md
+# A session reads these as they are (RISA-2659): the formatter would rewrap lists round their {{#…}} marks and change its words.
+loops/prompts/*.md

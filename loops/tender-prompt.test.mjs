@@ -1,4 +1,4 @@
-// The tender's prompt (prompt.sh tender, prompts/tender.sh) against a throwaway repo
+// The tender's prompt (prompt.sh tender, prompts/tender.md) against a throwaway repo
 // with the scripts copied in, on the fixture project's config (RISA_CONFIG, from the
 // test setup, and a copy setting tool.self): its watch, each step and its mark, the
 // report per act, the clerk's steps and the filing rule, the priorities, the never

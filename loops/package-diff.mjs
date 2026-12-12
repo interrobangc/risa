@@ -3,9 +3,24 @@
 // (check-areas.mjs). Anything this can't prove is scripts-only still forces them.
 // A Risa pin bump is tooling too (RISA-1914): a package.json whose only other change
 // is the `risa` dependency's version, and a pnpm-lock.yaml changing only risa's entries.
+// Also which changed Markdown is code (isPromptText, isMarkdownDoc): one rule for the check
+// plan, the tooling tests and the landing. This module imports none of Risa's and is plain
+// JavaScript, so a copy without ci/ loads it, and so does Node under node_modules.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+/**
+ * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
+ * from and tests read, where a mistyped mark stops every session of its kind from opening.
+ * @param {string} file
+ */
+export const isPromptText = (file) => /^loops\/prompts\/[^/]+\.md$/.test(file);
+/**
+ * Whether a changed file is Markdown that is no code: any but a prompt's words.
+ * @param {string} file
+ */
+export const isMarkdownDoc = (file) => file.endsWith(".md") && !isPromptText(file);
 
 export const PACKAGE_JSON = /(^|\/)package\.json$/;
 export const PNPM_LOCK = /(^|\/)pnpm-lock\.yaml$/;

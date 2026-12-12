@@ -1,5 +1,5 @@
-// The researcher's and the task's prompts (prompt.sh researcher|task, prompts/researcher.sh
-// and task.sh; session-roles, RISA-2082), rendered through prompts/prompt-render.ts on the
+// The researcher's and the task's prompts (prompt.sh researcher|task, prompts/researcher.md
+// and task.md; session-roles, RISA-2082), rendered through prompts/prompt-render.ts on the
 // sample project: what each must name, the flavor line only on the researcher's, the
 // brief's _From the user_ lines quoted, and the refusals (an empty brief; a task
 // without one).
@@ -39,7 +39,7 @@ beforeAll(() => {
 afterAll(() => removeTemp(dir));
 
 // The ask format (RISA-2095): only the roles the user talks to carry it, and its text
-// lives only in shared.sh, so a change reaches each of them.
+// lives only in shared.md, so a change reaches each of them.
 const ASK_FORMAT = "**The ask format:** before each question to the user";
 describe("the ask format rule", () => {
   /** @type {Map<string, string>} */
@@ -80,12 +80,12 @@ describe("the ask format rule", () => {
     }
   });
 
-  it("has its text only in shared.sh", () => {
+  it("has its text only in shared.md", () => {
     const prompts = import.meta.dirname;
     const holders = readdirSync(prompts).filter(
       (f) => !f.endsWith(".test.mjs") && readFileSync(join(prompts, f), "utf8").includes("The ask format:"),
     );
-    expect(holders).toEqual(["shared.sh"]);
+    expect(holders).toEqual(["shared.md"]);
   });
 });
 

@@ -202,19 +202,18 @@ slice_check() {
   [[ -n $files ]] && echo "$files"
 }
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
-# slice_own_changes) are some files and all Markdown (RISA-2949): the tests read
-# no Markdown (AGENTS.md), so the check counts and runs no test file whatever the
-# Check field names, and takes no check lease (lease.sh, RISA-2939). A docs slice
+# slice_own_changes) are some files and all docs (RISA-2949): no test reads those
+# (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the
+# check counts and runs no test file whatever the Check field names, and takes no check lease (lease.sh, RISA-2939). A docs slice
 # whose Check named test files still queued for a lease (m2030).
 md_only() {
-  local diff f
+  local diff
   [[ $mode == slice ]] || return 1
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
   diff=$(slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null) || return 1
   [[ -n $diff ]] || return 1
-  while IFS= read -r f; do
-    [[ -z $f || $f == *.md ]] || return 1
-  done <<< "$diff"
+  diff=$(node "$here/check-plan.mjs" --not-docs <<< "$diff" 2> /dev/null) || return 1
+  [[ -z $diff ]]
 }
 # prd_quick: whether this is a quick check on a branch under the prd prefix
 # (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
@@ -720,7 +719,7 @@ fi
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"
   if names_files "${entries[@]}" && md_only; then
-    echo "The slice changes only Markdown, which no test reads: the slice check runs the project's check without its tests, and none of the Check field's ${entries[*]} (RISA-2949)."
+    echo "The slice changes only docs, which no test reads: the slice check runs the project's check without its tests, and none of the Check field's ${entries[*]} (RISA-2949)."
     narrow=1 unit=(true) failed=()
   elif names_files "${entries[@]}"; then
     narrow=1 own_files=("${entries[@]}")

@@ -1,5 +1,5 @@
 // The orchestrator's blocked-by-another-PRD wait is declared (RISA-2293): its bullet
-// (prompts/orchestrator.sh) names a `job watch --for commit:` telling this topic's
+// (prompts/orchestrator.md) names a `job watch --for commit:` telling this topic's
 // orchestrator, never a hand-written wait. Rendered on a throwaway sample repo.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
