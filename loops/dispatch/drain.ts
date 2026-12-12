@@ -31,8 +31,8 @@ import type { gather } from "./facts.ts";
 import type { Drain, SwapState } from "./drain-core.mjs";
 import type { MachineAccount } from "../machine.mjs";
 import type { Release } from "../landing/releases.ts";
-import type * as AccountModule from "../account.mjs";
-import type { AccountDrain } from "../account.mjs";
+import type * as AccountModule from "../config/account.mjs";
+import type { AccountDrain } from "../config/account.mjs";
 
 // ---- the drain -------------------------------------------------------------------
 
@@ -80,7 +80,7 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
   if (!accounts.length) return own;
   let mod: typeof AccountModule;
   try {
-    mod = requireHere("./account.mjs");
+    mod = requireHere("./config/account.mjs");
   } catch (e) {
     // fallback: a copy of loops/ without account.mjs has no accounts
     if ((e as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND")
@@ -108,7 +108,7 @@ export function accountsNow(env: NodeJS.ProcessEnv): AccountsNow {
  */
 export function accountStateAt(env: NodeJS.ProcessEnv): string | number | null {
   try {
-    const mod: typeof AccountModule = requireHere("./account.mjs");
+    const mod: typeof AccountModule = requireHere("./config/account.mjs");
     return mod.readAccountState(mod.accountStatePath(env))?.at ?? null;
   } catch (e) {
     // fallback: a copy of loops/ without account.mjs has no state

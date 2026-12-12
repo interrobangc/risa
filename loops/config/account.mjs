@@ -61,19 +61,19 @@ import {
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { branchKinds, toolCmd } from "./config.mjs";
-import { isMain } from "./shared/is-main.mjs";
-import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "./machine.mjs";
+import { branchKinds, toolCmd } from "../config.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { MACHINE_DIR, MachineConfigError, accountsOf, loadMachineConfig } from "../machine.mjs";
 
 const require = createRequire(import.meta.url);
-/** @returns {typeof import("./host.mjs")} the host layer, loaded when first used */
-const hostLayer = () => require("./host.mjs");
+/** @returns {typeof import("../host.mjs")} the host layer, loaded when first used */
+const hostLayer = () => require("../host.mjs");
 
 /** The state file's name, beside the machine config. */
 export const ACCOUNT_STATE_NAME = "account.json";
 
 /**
- * @typedef {import("./machine.mjs").MachineAccount} Account
+ * @typedef {import("../machine.mjs").MachineAccount} Account
  * @typedef {{ account: string, from?: string | null, at?: string, why?: string, auto?: boolean,
  *   resetsAt?: string | number | null, left?: Record<string, string | number | null> }} AccountState
  *   left: each account an automatic swap left, by name, with its reset (autoSwapState)
@@ -183,7 +183,7 @@ export const currentAccount = (accounts, state) =>
 
 /**
  * The current account of MACHINE, its state file read now (host.mjs claudeChoiceFor's).
- * @param {import("./machine.mjs").Machine | null} machine
+ * @param {import("../machine.mjs").Machine | null} machine
  */
 export const currentAccountOf = (machine, env = process.env) =>
   currentAccount(accountsOf(machine), readAccountState(accountStatePath(env)));
@@ -303,7 +303,7 @@ export function usableTarget({ accounts, current, drains, state, now }) {
  * newest machine record's entry for NAME in FLEET when that record is newer than the local
  * reading (or the local one knows nothing) and its reset hasn't passed. Pure.
  * @param {string} name @param {any} reading
- * @param {Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>} fleet @param {number} now
+ * @param {Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>} fleet @param {number} now
  * @returns {{ percent: number | null, stalled: boolean, from: string | null }} from: the
  *   machine whose record gave it, null for the local reading
  */
@@ -347,8 +347,8 @@ function headroomReading(name, reading, fleet, now) {
  * with no reading sorts after every known one; a tie keeps the config's order. Null with
  * no accounts, or when every one is passed over.
  * @param {{ accounts: Account[], readings?: Record<string, any>,
- *   fleet?: Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("./fleet/fleet-budget.mjs").Budgets | null,
+ *   fleet?: Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("../fleet/fleet-budget.mjs").Budgets | null,
  *   lanesByAccount?: Record<string, number>,
  *   drains?: Record<string, number | AccountDrain | undefined>, now: number }} facts
  * @returns {{ account: Account, why: string } | null}
@@ -406,8 +406,8 @@ export function headroomAccount({
  * targets to that one: a lane on it already, or with it unusable, stays. Unset, as above. A
  * lane with no record account, or one not listed, is left as it is. Pure.
  * @param {{ lanes: { name: string, account?: unknown }[], accounts: Account[],
- *   readings?: Record<string, any>, fleet?: Record<string, import("./fleet/fleet-machine.mjs").MachineRecord>,
- *   budgets?: import("./fleet/fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
+ *   readings?: Record<string, any>, fleet?: Record<string, import("../fleet/fleet-machine.mjs").MachineRecord>,
+ *   budgets?: import("../fleet/fleet-budget.mjs").Budgets | null, lanesByAccount?: Record<string, number>,
  *   drains?: Record<string, number | AccountDrain | undefined>, swapLine: number, now: number,
  *   onto?: string }} facts
  * @returns {{ changes: { name: string, from: string, account: string, accountAt: string }[],
@@ -569,7 +569,7 @@ export function handOffLine(kind, topic, from, to, { inbox, lane = false, store 
  * `status`'s facts: each account, the current one, and the repos pinned to a folder. An
  * account's drain line is the one the gates enforce (DRAINSETTINGS with ENV and its plan:
  * RISA_USAGE_DRAIN over the plan's, capped at the stop line), and `drainWhy` names it.
- * @param {{ machine: import("./machine.mjs").Machine | null, env?: Record<string, string | undefined>,
+ * @param {{ machine: import("../machine.mjs").Machine | null, env?: Record<string, string | undefined>,
  *   usage: (account: string | null) => any,
  *   planOf: (account: string | null) => { key: string, label: string } | null,
  *   drainSettings: (env: Record<string, string | undefined>, plan: { key: string, label: string } | null) =>
@@ -643,7 +643,7 @@ export function statusText(s, usageLine) {
  * `setup <name>`: link the backup's missing shared entries and print every row that
  * isn't already linked; exit 2 on a refusal (no accounts, an unknown name, the main
  * account, a backup folder that isn't there).
- * @param {import("./machine.mjs").Machine | null} machine @param {string} name
+ * @param {import("../machine.mjs").Machine | null} machine @param {string} name
  */
 async function setupAccount(machine, name) {
   const { applyLinks, backupPlan, rowLine } = await import("./account-links.mjs");
@@ -722,7 +722,7 @@ export function useText(from, to) {
  * liveDirRefusal reads) only a listed repo inside its temp dir (RISA_TEST_TEMP, else the OS one) joins; RISA_SESSIONS_DIR,
  * which every Risa session exports (session.sh), changes nothing here. Each `{ repo, dir }`, REPO the listed path (null for this
  * repo's folder when the machine config doesn't list it). Pure but for the folders' existence.
- * @param {{ dir: string, machine: import("./machine.mjs").Machine | null,
+ * @param {{ dir: string, machine: import("../machine.mjs").Machine | null,
  *   dirOf: (main: string) => string, env?: Record<string, string | undefined>, tmp?: string }} facts
  * @returns {{ repo: string | null, dir: string }[]}
  */
@@ -764,13 +764,13 @@ export function unpinFolders({
  * `.loops/.sessions` (sessions.mjs liveDirRefusal) is refused, each folder checked before any
  * is cleared: nothing is cleared, the refusal goes to stderr and the exit is 1, so a test that
  * forgets RISA_SESSIONS_DIR fails rather than unpinning live lanes.
- * @param {string} account @param {string} at @param {import("./machine.mjs").Machine | null} machine
+ * @param {string} account @param {string} at @param {import("../machine.mjs").Machine | null} machine
  */
 async function unpinLanes(account, at, machine) {
   let folders;
   let refusals;
   try {
-    const sessions = await import("./sessions/sessions.mjs");
+    const sessions = await import("../sessions/sessions.mjs");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
     refusals = folders.map((f) => sessions.liveDirRefusal(f.dir)).filter(Boolean);
   } catch {
@@ -841,7 +841,7 @@ async function main() {
     await unpinLanes(r.account.name, /** @type {string} */ (r.state.at), machine);
     return;
   }
-  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("./cost/usage.mjs");
+  const { readUsage, statusLine, staleMsOf, usageDirOf } = await import("../cost/usage.mjs");
   const now = Date.now();
   const dir = usageDirOf();
   if (verb === "swap") {
@@ -868,12 +868,12 @@ async function main() {
     const why = swap.why ?? "by hand";
     const at = new Date(now).toISOString();
     writeAccountState(file, { account: r.account.name, from: current.name, at, why, auto: false });
-    const { swapGraceMs } = await import("./dispatch/drain-core.mjs");
+    const { swapGraceMs } = await import("../dispatch/drain-core.mjs");
     process.stdout.write(swapText(current, r.account, why, { graceMin: swapGraceMs() / 60_000 }));
     await unpinLanes(r.account.name, at, machine);
     return;
   }
-  const { planOf, drainSettings } = await import("./dispatch/drain-core.mjs");
+  const { planOf, drainSettings } = await import("../dispatch/drain-core.mjs");
   const s = accountStatus({
     machine,
     usage: (account) => readUsage(dir, { now, account }),

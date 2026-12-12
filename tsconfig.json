@@ -65,7 +65,7 @@
     "ci/ci-io.mjs",
     "ci/ci-runs.mjs",
     "ci/release-gate.mjs",
-    "loops/account.mjs",
+    "loops/config/account.mjs",
     "loops/asks.mjs",
     "loops/check-budget.mjs",
     "loops/check-plan.mjs",

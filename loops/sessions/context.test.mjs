@@ -38,7 +38,7 @@ import {
   sessionMailbox,
 } from "../messages.mjs";
 import { toolCmd } from "../config.mjs";
-import { handOffLine } from "../account.mjs";
+import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.mjs";
 import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";

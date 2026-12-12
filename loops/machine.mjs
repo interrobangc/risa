@@ -730,7 +730,7 @@ if (isMain()) {
     const m = loadOrExit();
     // A backup account's links (account-links.mjs, loaded here: it imports this module).
     if (accountsOf(m).length)
-      void import("./account-links.mjs").then(({ linkProblems }) => {
+      void import("./config/account-links.mjs").then(({ linkProblems }) => {
         const { problems, notes } = linkProblems(m);
         for (const n of notes) console.log(`note: ${n}`);
         for (const p of problems) console.error(p);

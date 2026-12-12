@@ -762,7 +762,7 @@ export function claudeChoiceFor({ main, role, session, env = process.env } = {})
   const machineMod = sibling("./machine.mjs");
   const machine = machineMod ? machineMod.loadMachineConfig({ env }) : null;
   const entry = main && machineMod ? machineMod.repoEntry(machine, main) : null;
-  const account = machine ? sibling("./account.mjs")?.currentAccountOf(machine, env) : null;
+  const account = machine ? sibling("./config/account.mjs")?.currentAccountOf(machine, env) : null;
   const own = machine && session ? sessionAccount(main, session, machineMod.accountsOf(machine), env) : null;
   let project;
   try {

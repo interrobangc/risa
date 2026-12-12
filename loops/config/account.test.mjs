@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import "./test-support/config-fixture.mjs";
+import "../test-support/config-fixture.mjs";
 import {
   accountStatePath,
   SWAP_PERCENT,
@@ -24,9 +24,9 @@ import {
   useText,
   writeAccountState,
 } from "./account.mjs";
-import { toolCmd } from "./config.mjs";
-import { drainSettings } from "./dispatch/drain-core.mjs";
-import { tempDir, testTempDir } from "./test-support/test-temp.mjs";
+import { toolCmd } from "../config.mjs";
+import { drainSettings } from "../dispatch/drain-core.mjs";
+import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const ACCOUNT = new URL("./account.mjs", import.meta.url).pathname;
 const ACCOUNTS = [
@@ -532,7 +532,7 @@ describe("risa account status", () => {
   });
 
   it("is routed from risa account, with a usage line", () => {
-    const front = new URL("./commands/cli.ts", import.meta.url).pathname;
+    const front = new URL("../commands/cli.ts", import.meta.url).pathname;
     const help = spawnSync(process.execPath, [front, "account", "--help"], { encoding: "utf8" });
     expect(help.stdout).toMatch(/^ {4}account \[status\] \[--json\] /m);
   });

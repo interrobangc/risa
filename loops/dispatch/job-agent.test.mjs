@@ -47,7 +47,7 @@ const SCRIPTS = {
     "loops/dispatch/job.mjs",
     "loops/sessions/headless.mjs",
     "loops/sessions/session-names.mjs",
-    "loops/account.mjs",
+    "loops/config/account.mjs",
     "loops/machine.mjs",
     "loops/message-pickup.mjs",
   ],

@@ -24,8 +24,6 @@
   "ci/promote.mjs": 1,
   "ci/release-gate.mjs": 1,
   "ci/write-verdict.mjs": 1,
-  "loops/account-links.mjs": 1,
-  "loops/account.mjs": 4,
   "loops/asks-store.mjs": 2,
   "loops/asks.mjs": 3,
   "loops/asks/ask.ts": 7,
@@ -52,6 +50,8 @@
   "loops/commands/status-extra.mjs": 4,
   "loops/commands/tidy-cli.mjs": 17,
   "loops/commands/workers.mjs": 11,
+  "loops/config/account-links.mjs": 1,
+  "loops/config/account.mjs": 4,
   "loops/config/service-backoff.ts": 2,
   "loops/config/service-config.ts": 1,
   "loops/config/service-landed.ts": 1,
@@ -60,6 +60,7 @@
   "loops/config/service-state.ts": 1,
   "loops/config/service.ts": 1,
   "loops/config/setup.ts": 2,
+  "loops/config/types-link.mjs": 4,
   "loops/cost/cost-standing.ts": 12,
   "loops/cost/cost.ts": 10,
   "loops/cost/escapes.mjs": 1,
@@ -171,6 +172,5 @@
   "loops/test-support/test-temp.mjs": 2,
   "loops/time-gate.mjs": 1,
   "loops/tooling-run.mjs": 2,
-  "loops/types-link.mjs": 4,
   "release/ship.ts": 3
 }

@@ -441,7 +441,7 @@ has_hook() { config_get "hooks.$1" >/dev/null 2>&1; }
 # silent, with no hook. HEAD is read in the main checkout: a worktree's caller
 # passes a commit, not `HEAD`.
 doc_budget_hook() {
-  HOOKS_MJS="$loops_lib_dir/hooks.mjs" node --input-type=module -e '
+  HOOKS_MJS="$loops_lib_dir/config/hooks.mjs" node --input-type=module -e '
     const [trunk, head, repo] = process.argv.slice(1);
     let r;
     try {
@@ -1726,5 +1726,5 @@ _move_trunk() {
 relink_types() {
   [[ -n ${2:-} && $(git -C "$1" rev-parse HEAD 2>/dev/null) != "$2" ]] || return 0
   [[ -L $1/.risa-types ]] || grep -qsE '^[[:space:]]*/?\.risa-types/?[[:space:]]*$' "$1/.gitignore" || return 0
-  node "$loops_lib_dir/types-link.mjs" moved "$1" "$2" || true
+  node "$loops_lib_dir/config/types-link.mjs" moved "$1" "$2" || true
 }

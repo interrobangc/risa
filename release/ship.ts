@@ -1213,7 +1213,7 @@ const real = (p: string) => {
 };
 
 /**
- * An account link note (loops/account-links.mjs's rowLine for an `unknown` entry): install
+ * An account link note (loops/config/account-links.mjs's rowLine for an `unknown` entry): install
  * prints one per stray entry, and they would push a failed step's cause out of its tail
  * (RISA-1534).
  */

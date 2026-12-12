@@ -147,7 +147,7 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
       const { accountsOf, loadMachineConfig } = await import("../machine.mjs");
       const machine = loadMachineConfig({ env });
       acct = accountsOf(machine).length
-        ? (await import("../account.mjs")).currentAccountOf(machine, env)
+        ? (await import("../config/account.mjs")).currentAccountOf(machine, env)
         : null;
     } catch (e) {
       console.error(`lander-review: the account lookup failed: ${(e as Error).message}`);

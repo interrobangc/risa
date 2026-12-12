@@ -58,7 +58,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { headingsOf } from "../prompts/doc.mjs";
-import { docBudgetHook } from "../hooks.mjs";
+import { docBudgetHook } from "../config/hooks.mjs";
 import { loadPrettier } from "../check-plan-format.mjs";
 
 /** Past this many bytes, a plan's _Status_ draws a warning. */

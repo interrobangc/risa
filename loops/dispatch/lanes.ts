@@ -22,7 +22,7 @@ import type { AccountsNow } from "./drain.ts";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { Claims, Offer } from "../fleet/fleet-claims.mjs";
 import type { MachineAccount } from "../machine.mjs";
-import type * as AccountModule from "../account.mjs";
+import type * as AccountModule from "../config/account.mjs";
 
 // ---- the digest ------------------------------------------------------------------
 
@@ -210,7 +210,7 @@ function accountFactsOf(
   const m = loadMachineConfig({ env });
   const accounts = accountsOf(m);
   if (!accounts.length) return null;
-  const mod: typeof AccountModule = requireHere("./account.mjs");
+  const mod: typeof AccountModule = requireHere("./config/account.mjs");
   const dirs = [...new Set([p.usage, ...(m?.repos ?? []).map((r) => join(r.path, ".loops", ".usage"))])];
   const all = dirs.flatMap((d) => (d ? readReadings(d) : []));
   const staleMs = staleMsOf(env);

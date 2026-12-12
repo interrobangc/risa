@@ -61,7 +61,7 @@ import {
   recordLive,
 } from "../sessions/sessions.mjs";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
-import { factList, runHook } from "../hooks.mjs";
+import { factList, runHook } from "../config/hooks.mjs";
 import { branchKinds, configIn, loadConfig, planningStore, toolCmd } from "../config.mjs";
 import { gh as hostGh } from "../host.mjs";
 import { ageOf, jobsDir, runnerAlive } from "../dispatch/job.mjs";
