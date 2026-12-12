@@ -37,3 +37,11 @@ What a slice agent without a tab gets after its prompt (slice-session.ts's `head
 - Your orchestrator reads that hand-off from a file and messages you with `risa message <project> --to <your session>` (SendMessage only as the faster path within one account). Keep one `risa messages --wait` running in the background (`run_in_background`) and start it again after each message; answer one with `risa message --reply <id> "<text>"`, as you would a subagent's.
 - Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.
 {{/fragment}}
+
+What a reopened planner or orchestrator is told first (open-session.ts's `carryOnPrompt`):
+after a usage limit (`usage`), else after any other reopen; a planner's (`plan`), else an
+orchestrator's or a hotfix's.
+
+{{fragment carry-on}}
+{{#usage}}This session stopped on a usage limit, and the limit has now reset.{{/usage}}{{^usage}}This session was reopened after it stopped (a restart, a crash or a closed tab). Any background command, job or notification from before is stale: do not wait on it.{{/usage}} {{#plan}}Check what you had written against git (git status, git log), then carry on with the plan for {{topic}} where you left off.{{/plan}}{{^plan}}If `{{prd}} land` was cut off, run `{{prd}} land --resume <branch>` first. Reconcile your plan's _Status_ with git (slice worktrees, slice branches ahead of {{branch}}, merges already in), respawn any slice agents that stopped (`{{prd}} prompt slice {{topic}} <n> --continue`; a headless slice: `{{prd}} slice {{topic}} <n> --restart`, no agent spawned), and carry on in your recorded landing mode.{{/plan}}
+{{/fragment}}
