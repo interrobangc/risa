@@ -160,3 +160,9 @@ the {{role}} role's additions file
 {{fragment wait-row}}
   - `{{wait_cond}}`{{#wait-note}} ({{wait_note}}){{/wait-note}}: `{{prd}} job wait {{wait_id}}`
 {{/fragment}}
+
+## An inbox project
+
+{{fragment inbox-project}}
+- `{{inbox_project}}`{{#other-name}} (the {{other_name}} project){{/other-name}}{{#checkout}}, its checkout on this machine at {{checkout_path}}{{/checkout}}{{^checkout}}, no checkout on this machine{{/checkout}}
+{{/fragment}}
