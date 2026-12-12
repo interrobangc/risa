@@ -129,7 +129,7 @@ the preferences{{#prefs-store}} (`{{backlog}} prefs show`){{/prefs-store}}{{#pre
 ## The preferences line
 
 {{fragment prefs-line}}
-- Read {{prefs_read}} for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it.
+- Read {{> prefs-read}} for the user's standing orders: they bind you, including pushing back on a faulty or dangerous order before acting on it.
 {{/fragment}}
 
 ## Fix topics

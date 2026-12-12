@@ -128,53 +128,34 @@ in_main() {
   if [[ $c == "pnpm "* ]]; then echo "pnpm -s -C $main ${c#pnpm }"; else echo "cd $main && $c"; fi
 }
 
-# The rules below are fragments of shared.md, set here under their bash names, after the
-# fills they print.
 # prefs_read → how a prompt names the preferences (the user's standing orders): the
 # doc, or with inbox.planning on the command that prints them (the store may hold
 # them, backlog/prefs-home.mjs). The tender, the coordinator, the hotfix and the
-# orchestrator use it; the planner and the backlog word theirs their own way. Its
-# sections are switched inside `$(…)`, so they don't reach the prompt's own.
+# orchestrator use it; the planner and the backlog word theirs their own way.
 prefs_store=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || prefs_store=1
 prefs_source=prefs-doc
 [[ -z $prefs_store ]] || prefs_source=prefs-store
-prefs_read=$(
-  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
-  fragment prefs-read
-)
-# prefs_line → the bullet pointing the hotfix and the orchestrator at them (RISA-1679),
-# with a newline before it; none with no preferences doc configured.
-prefs_line=""
-if [[ -n $prefs_doc ]]; then
-  fill prefs_read "$prefs_read"
-  prefs_line=$'\n'"$(fragment prefs-line)"
-fi
 # prefs_section → the section for prefs_line, where a prompt prints it: prefs-doc, or
 # prefs-store when it names `prefs show`; none with no line.
 prefs_section() {
   [[ -z $prefs_line ]] || section "$prefs_source"
 }
 # What silence means for an unattended session's question (run-through orchestrators, --auto planners).
-default_rule=$(fragment default)
 # The skeptic every unattended question goes past first.
 # Its topic is the prompt's own second argument, else <topic> (the coordinator and the
 # tender replace it with their name).
 fill topic "${2:-<topic>}"
-skeptic_rule=$(fragment skeptic)
 # A headless session's EnterWorktree call can hang with no output (a 0-byte job log
 # for over an hour), and so can a bare cd (RISA-1830); the plan, slice and orchestrator
 # prompts, which name a worktree, forbid both.
-no_enter_worktree=$(fragment worktree)
 # A SendMessage to a project session can fail upstream (HTTP 409 "session is not
 # active" for one ListAgents shows live, RISA-1457): the text goes again through
 # prd message (message.mjs), whose mailbox keeps it until that session reads it.
 # The orchestrator's, the coordinator's, the backlog's and the tender's prompts carry it.
-sendmessage_fallback=$(fragment message-fallback)
 # The mail an addressed session gets (direct-messaging): the orchestrator's, the
 # hotfix's, the task's, the recovery's and the cleanup's briefs carry it. The backlog,
 # the coordinator and a headless slice (sessions/slice-session.ts) word their own.
-mail_line=$(fragment mail)
 # The other rules several prompts share, printed by each script through fragment:
 #   bye-clean      what 'bye' does once clean (the researcher's, the task's, bye_line's)
 #   bye-report     the tender's and the coordinator's whole 'bye' line
@@ -190,7 +171,6 @@ mail_line=$(fragment mail)
 # _Session temp files_); a write to /tmp waits on a prompt no one sees, all night.
 # report_rule prints it as its second line, and the backlog's prompt carries it too, so
 # every session's prompt does.
-tmp_rule=$(fragment temp-files)
 # A message of just "bye" (prd bye, sessions/bye.ts): the hand-over check, after the role doc's own checks;
 # its section is bye.
 bye_line() {
@@ -202,7 +182,6 @@ bye_line() {
 # The override rule (session-roles): a session the user tells to do one of the
 # backlog session's jobs talks it over first, so the owner can push back. The
 # researcher's, the task's and both hotfixes' prompts carry it.
-override_rule=$(fragment override)
 # The ask format (session-roles, RISA-2095): how a session the user talks to puts a
 # question to them. Only the interactive roles' prompts carry it (backlog, task,
 # researcher, coordinator, an ask-first hotfix); the roles that file asks for a
@@ -210,7 +189,26 @@ override_rule=$(fragment override)
 # text lives only in shared.md, so a change reaches every interactive role at once. The
 # explanation is its own message (RISA-2222): the dialog covers the text above it,
 # so the ask that ends the reply stands alone.
-ask_format_rule=$(fragment ask-format)
+# The rules above that bash holds under a name, all from one node call, since a node start
+# for each made every prompt slow; slice 11 deletes this call with those names. rule_vars[n]
+# gets the fragment rule_names[n], its last newlines dropped, as `$(fragment …)` would give
+# it. They are read from a process substitution, since bash keeps no zero byte in a `$(…)`,
+# which also keeps prefs-read's sections from reaching the prompt's own. A fault ends
+# prompt.sh as fragment's does: the read finds no rule and stops the script.
+# prefs_line is the bullet pointing the hotfix and the orchestrator at the preferences
+# (RISA-1679), with a newline before it; none with no preferences doc configured.
+rule_vars=(prefs_read default_rule skeptic_rule no_enter_worktree sendmessage_fallback mail_line tmp_rule override_rule ask_format_rule)
+rule_names=prefs-read,default,skeptic,worktree,message-fallback,mail,temp-files,override,ask-format
+prefs_line=""
+if [[ -n $prefs_doc ]]; then
+  rule_vars+=(prefs_line)
+  rule_names+=,prefs-line
+fi
+for rule_var in "${rule_vars[@]}"; do IFS= read -r -d '' "$rule_var"; done < <(
+  if [[ -n $prefs_store ]]; then switch prefs-store; elif [[ -n $prefs_doc ]]; then switch prefs-doc; fi
+  prompt_text fragments "$rule_names"
+)
+[[ -z $prefs_doc ]] || prefs_line=$'\n'"$prefs_line"
 # role_brief ROLE FILE → the researcher's and the task's brief (prompts/researcher.sh,
 # task.sh): FILE's text under a heading, read as the backlog's --brief is (a
 # `## From the user` heading quotes the user); it dies on an unreadable or empty one.
