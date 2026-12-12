@@ -43,7 +43,7 @@
 //
 // Every row the hub's pickup drops (a bad check above, or entryStep's 24 h drop of a name no
 // machine took: both by `messages.drop`, with its reason) makes a drop notice to its sender
-// (messages.mjs dropNotice, direct-messaging slice 9): signed into the outbox (message.mjs
+// (messages.mjs dropNotice, direct-messaging slice 9): signed into the outbox (outbox.mjs
 // queueSigned) before its drop is made, so a failure between them loses no notice
 // (RISA-2474), then the outbox drained after the taken stamp. A repeat keeps the notice's id
 // (`<id>-dropped`), which the hub keeps once; a dropped notice only logs.
@@ -62,7 +62,8 @@
 //
 // A moved checkout (direct-messaging-3; messages.mjs movedBox) has its mailboxes on the hub: the
 // rows to copy are filed there by one `mailbox.file`, which stamps them taken in the same
-// transaction, and no file is written. After each pickup there the note is written from
+// transaction, and no file is written. Before that it sweeps the open message files there (the
+// move's, mailbox-move.ts, or one an older process left) onto the hub (sweepFiles). After each pickup there the note is written from
 // `mailbox.summary` (messages.mjs writeNote; only here, so under the watcher's lock); with the
 // hub down the old note's boxes get a new time, as this pickup is what retries. Its outbox
 // drains with every pickup, the away watcher's and a pass's too, so what an outage queued waits
@@ -112,17 +113,20 @@ import {
   checkText,
   createMessage,
   dropNotice,
+  localId,
   mailboxDir,
   markReadSent,
   movedBox,
   ownMailbox,
   readNote,
   sessionMailbox,
+  setAside,
+  undoneFiles,
   unsentReads,
+  writeMarker,
   writeNote,
 } from "./messages.mjs";
-import { queueSigned } from "./message.mjs";
-import { OUTBOX, drain } from "./outbox.mjs";
+import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
 import { readRecords, recordLive } from "./sessions/sessions.mjs";
 
 /** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
@@ -427,9 +431,89 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
   const via = (/** @type {string} */ op, /** @type {any} */ args) =>
     viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   const moved = movedBox(mailboxDir(main));
-  const picked = pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved });
-  if (!moved || dryRun) return picked;
-  return after(picked, (r) => after(keepNote(moved, via, now), () => r));
+  const pick = () => pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved });
+  if (!moved || dryRun) return pick();
+  return chain(
+    sweepFiles({ main, via, out }),
+    // Not swept, the floors may not be up: a row filed now could take an old message's number.
+    (s) => (s.down ? { ...NONE, hubDown: true } : pick()),
+    (r) => after(keepNote(moved, via, now), () => r),
+  );
+}
+
+/** A pickup that took nothing. @type {PickupResult} */
+const NONE = { delivered: [], already: [], removed: [], dropped: [], commit: null };
+
+/** The files sweepFiles has said it leaves, each once a process: every pickup finds them again. @type {Set<string>} */
+const saidLeft = new Set();
+
+/**
+ * The open message files of the moved checkout MAIN (mailboxesOf) put on the hub by one
+ * `mailbox.move`, each then renamed `m<N>.json.moved`; done files stay. The first time, each
+ * mailbox's highest number goes up with them as its floor, so no old `m<N>` is given again, and the
+ * marker then says so. A file's hub id is its `hubId`, else localId over its `storeId` or its
+ * console message's id (as localRecord's, so one told just before the move and tried again after it
+ * is one row), else over its box, number and time. A crash before the renames repeats harmlessly.
+ * Run only under the watcher's lock. MOVED names the files renamed, LEFT those that stay, each with
+ * why: the hub holds its id under another project (RISA-3496), or it holds no message. DOWN: the
+ * hub can't serve, nothing moved. VIA as keepNote's.
+ * @param {{ main: string, via: (op: string, args: any) => any, out?: (line: string) => void }} opts
+ * @returns {SweepResult | Promise<SweepResult>}
+ * @typedef {{ moved: { box: string, id: string }[], left: { box: string, id: string, why: string }[],
+ *   down?: true }} SweepResult
+ */
+export function sweepFiles({ main, via, out = () => {} }) {
+  const at = movedBox(mailboxDir(main));
+  if (!at) return { moved: [], left: [] };
+  const boxes = mailboxesOf(main, {}).map((dir) => ({
+    dir,
+    box: movedBox(dir)?.box ?? "",
+    ...undoneFiles(dir),
+  }));
+  /** @type {SweepResult["left"]} */
+  const left = [];
+  const leave = (/** @type {string} */ dir, /** @type {SweepResult["left"][number]} */ file) => {
+    left.push(file);
+    const key = join(dir, file.id);
+    if (!saidLeft.has(key)) out(`pickup: ${key} is not moved to the hub: ${file.why}`);
+    saidLeft.add(key);
+  };
+  for (const { dir, box, bad } of boxes)
+    for (const id of bad) leave(dir, { box, id, why: "it holds no message" });
+  const ids = new Set();
+  const files = boxes.flatMap(({ dir, box, open }) =>
+    open.map((record) => {
+      const own = record.storeId || record.console?.id;
+      let id = record.hubId != null ? String(record.hubId) : own && localId(at, own);
+      // One id in two mailboxes is two messages: the second goes up under its own place's.
+      if (!id || ids.has(id)) id = localId(at, `${box}-${record.id}-${record.sentAt}`);
+      ids.add(id);
+      return { dir, entry: { id, box, record } };
+    }),
+  );
+  if (!files.length && at.floors) return { moved: [], left };
+  const floors = Object.fromEntries(boxes.filter((b) => b.last > 0).map((b) => [b.box, b.last]));
+  const { project, machine } = at;
+  const entries = files.map((f) => f.entry);
+  return after(via("mailbox.move", { project, machine, entries, ...(at.floors ? {} : { floors }) }), (r) => {
+    if (r.down) return { moved: [], left, down: true };
+    if (!at.floors) writeMarker(at.root, { ...at, floors: true });
+    const untaken = new Set(r.result.untaken);
+    /** @type {SweepResult["moved"]} */
+    const moved = [];
+    for (const { dir, entry } of files) {
+      const { id: hubId, box, record } = entry;
+      if (untaken.has(hubId)) {
+        const why = `the hub holds its id (${hubId}) under another project`;
+        leave(dir, { box, id: record.id, why });
+        continue;
+      }
+      setAside(dir, record.id);
+      moved.push({ box, id: record.id });
+    }
+    if (moved.length) out(`pickup: moved ${moved.length} open message files to the hub`);
+    return { moved, left };
+  });
 }
 
 /**
@@ -439,7 +523,7 @@ export function pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, 
  * @param {{ project: string, machine: string, root: string }} at
  * @param {(op: string, args: any) => any} via @param {number} [now]
  */
-const keepNote = ({ project, machine, root }, via, now) =>
+export const keepNote = ({ project, machine, root }, via, now) =>
   after(via("mailbox.summary", { project, machine }), (r) => {
     const boxes = r.down ? readNote(root)?.boxes : r.result;
     if (boxes) writeNote(root, boxes, now ?? Date.now());
@@ -457,10 +541,8 @@ const keepNote = ({ project, machine, root }, via, now) =>
 function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, home, moved }) {
   const at = now ?? Date.now();
   const machine = machineName(/** @type {NodeJS.ProcessEnv} */ (env));
-  /** @type {PickupResult} */
-  const none = { delivered: [], already: [], removed: [], dropped: [], commit: null };
   return after(via("messages.untaken", { project }), (r) => {
-    if (r.down) return { ...none, hubDown: true };
+    if (r.down) return { ...NONE, hubDown: true };
     const rows = Array.isArray(r.result?.records) ? r.result.records : [];
     const imported = new Set(Array.isArray(r.result?.imported) ? r.result.imported : []);
     const records = rows.filter((/** @type {any} */ m) => {
@@ -473,7 +555,7 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
     ];
     const keyed = machines.length ? via("keys.get", { machines }) : { down: false, result: { keys: {} } };
     return after(keyed, (k) => {
-      if (k.down) return { ...none, hubDown: true };
+      if (k.down) return { ...NONE, hubDown: true };
       const firstSeen = firstSight(records, { imported, dir, now: at, dryRun, out });
       const checks = checkRows(records, { imported, keys: k.result?.keys ?? {}, now: at, firstSeen });
       /** @type {Map<string, boolean>} */
@@ -507,7 +589,7 @@ function pickRows({ main, project, dryRun, out, env, call, dir, via, live, now, 
         verified,
       });
       /** @type {PickupResult} */
-      const result = { ...none, delivered: s.delivered, already: s.already };
+      const result = { ...NONE, delivered: s.delivered, already: s.already };
       if (dryRun) return result;
       const byId = new Map(good.map((m) => [m.id, m]));
       /** Each drop: the row and its reason, the check's first, then entryStep's. */
@@ -619,7 +701,7 @@ function firstSight(rows, { imported, dir, now, dryRun, out }) {
 }
 
 /**
- * NOTICES (the pickup's drop notices) signed into this machine's outbox (message.mjs
+ * NOTICES (the pickup's drop notices) signed into this machine's outbox (outbox.mjs
  * queueSigned; its folder `outbox` under STATEDIR), undrained. One that can't be queued (a
  * refused key) is a line, never a failed pickup: its drop stands.
  * @param {any[]} notices
@@ -873,7 +955,7 @@ export function takeWatchLock(lock) {
   return false;
 }
 
-const releaseWatchLock = (/** @type {string} */ lock) => {
+export const releaseWatchLock = (/** @type {string} */ lock) => {
   try {
     if (Number(readFileSync(lock, "utf8").trim()) === process.pid) unlinkSync(lock);
   } catch {

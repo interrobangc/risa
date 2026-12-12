@@ -27,11 +27,12 @@
 //
 // The id is the one loops/messages.mjs newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config.mjs";
-import { cacheDir, defaultHub, defaultLog, viaHub } from "./store/live-backend.mjs";
-import { MachineConfigError, loadMachineConfig } from "./machine.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig } from "./machine.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import {
   MessageError,
@@ -117,6 +118,129 @@ export function entries({ dir = outboxDir() } = {}) {
   return list.sort((a, b) => at(a) - at(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** The marker beside the machine key: what the hub was last seen to hold. @param {string} path */
+const publishedMarker = (path) => `${path}.published`;
+
+/**
+ * How long a publish vouches for the hub still holding the key, in ms: a hub rebuilt at the
+ * same URL, or a `risa db keys --replace`, is seen by the first signed send past it (well under
+ * the pickup's KEY_WAIT_MS, so a row sent before that republish still waits for its key).
+ */
+export const PUBLISH_CHECK_MS = 60 * 60_000;
+
+/** TEXT's fingerprint: the first 16 hex of its SHA-256 (the hub URL carries its password). @param {string} text */
+const fingerprint = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+/**
+ * What a publish vouches for (RISA-2434): the hub (its URL's fingerprint), the machine's name and the key's
+ * fingerprint, so a changed hub, a renamed machine or a new key republishes.
+ * @param {{ publicKey: string }} key @param {string} machine @param {Record<string, string | undefined>} env
+ */
+const publishedFor = (key, machine, env) => ({
+  hub: fingerprint(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? ""),
+  machine,
+  key: fingerprint(key.publicKey),
+});
+
+/**
+ * Whether MARKER's text vouches for WANT at NOW: the same hub, machine and key, published
+ * under PUBLISH_CHECK_MS ago. An unreadable or old-form marker (the bare key) vouches for nothing.
+ * @param {string | null} text @param {ReturnType<typeof publishedFor>} want @param {number} now
+ */
+function vouches(text, want, now) {
+  let held;
+  try {
+    held = JSON.parse(text ?? "");
+  } catch {
+    // fallback: no marker, or the old form (the bare key): it vouches for nothing, so the key is published
+    return false;
+  }
+  return (
+    held?.hub === want.hub &&
+    held?.machine === want.machine &&
+    held?.key === want.key &&
+    typeof held?.at === "number" &&
+    now - held.at >= 0 &&
+    now - held.at < PUBLISH_CHECK_MS
+  );
+}
+
+/**
+ * Publishes KEY's public key for MACHINE to the hub (keys.publish) unless the marker file
+ * beside the key vouches the hub holds it (vouches: the same hub, machine and key, checked
+ * within PUBLISH_CHECK_MS; RISA-2434: a marker of the key alone went stale on a hub rebuild,
+ * a hub URL change, a machine rename or a key replaced on the hub, and sends were signed under
+ * a key the hub didn't hold). The hub down: not marked, so a later send publishes it. A
+ * different key already on the hub: a MessageError naming it (replacing takes the user's word).
+ * A hub call that returns a promise (the pickup's) makes the result one.
+ * @param {{ publicKey: string, path: string }} key @param {string} machine
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   dir: string, now: number, env: Record<string, string | undefined> }} opts
+ * @returns {void | Promise<void>}
+ */
+export function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
+  const marker = publishedMarker(key.path);
+  let held = null;
+  try {
+    held = readFileSync(marker, "utf8");
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
+  }
+  const want = publishedFor(key, machine, env);
+  if (vouches(held, want, now)) return;
+  const call = hub ?? defaultHub(env);
+  const refused = (/** @type {unknown} */ e) =>
+    new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
+      cause: e,
+    });
+  const mark = (/** @type {{ down: boolean }} */ r) => {
+    if (!r.down) writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
+  };
+  let r;
+  try {
+    r = viaHub(() => call("keys.publish", { machine, publicKey: key.publicKey }), {
+      log,
+      dir,
+      now,
+      kind: "messages",
+    });
+  } catch (e) {
+    throw refused(e);
+  }
+  if (typeof (/** @type {any} */ (r)?.then) === "function")
+    return Promise.resolve(r).then(mark, (e) => {
+      throw refused(e);
+    });
+  mark(r);
+}
+
+/**
+ * Signs RECORDS by this machine's key (envelope.mjs; the key published first, once) and puts
+ * each in the outbox, undrained: a drop notice from the pickup (message-pickup.mjs). Every
+ * record is from this machine (`from.machine`). Returns the outbox folder, or a promise of it
+ * when the hub call returns one. A refused key throws (or rejects with) a MessageError.
+ * @param {any[]} records
+ * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
+ *   outbox?: string, stateDir?: string, now?: number, env?: Record<string, string | undefined> }} opts
+ * @returns {string | Promise<string>}
+ */
+export function queueSigned(records, { outbox, stateDir, now = Date.now(), env = process.env, ...opts }) {
+  const dir = outbox ?? outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
+  if (!records.length) return dir;
+  const key = machineKey(/** @type {NodeJS.ProcessEnv} */ (env));
+  const putAll = () => {
+    for (const r of records) put(signEnvelope(r, key.privateKey), { dir });
+    return dir;
+  };
+  const published = publishKey(key, records[0].from.machine, {
+    ...opts,
+    dir: stateDir ?? dirname(dir),
+    now,
+    env,
+  });
+  return published ? published.then(putAll) : putAll();
+}
+
 /** Remove ID's entry. @param {string} dir @param {string} id */
 const remove = (dir, id) => gone(join(dir, fileOf(id)));
 
@@ -146,12 +270,15 @@ export function checkoutHere(project, env = process.env) {
  * (sessionMailbox; none, or `coordinator`: the project mailbox). No checkout here, a session
  * name the mailbox refuses or a record naming no sender: one LOG line saying no notice is
  * filed. A dropped notice makes none (dropNotice logs). In a moved checkout (movedBox) it is put
- * in the outbox OUTBOX, signed, and the next drain sends it: this runs inside a drain, before R
+ * in the outbox OUTBOX, signed, this machine's key published first (queueSigned: RISA-3525, a hub
+ * lacking the key dropped the notice), and the next drain sends it: this runs inside a drain, before R
  * is removed, so draining here would expire R again without end.
- * @param {any} r @param {string} reason @param {{ outbox: string, log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
+ * @param {any} r @param {string} reason @param {{ outbox: string, stateDir: string, hub: (op: string, args?: any) => any,
+ *   log: (line: string) => void, now: number, env: NodeJS.ProcessEnv,
  *   checkoutOf: (project: string, env: NodeJS.ProcessEnv) => string | null }} opts
+ * @returns {void | Promise<void>}
  */
-function fileExpiryNotice(r, reason, { outbox, log, now, env, checkoutOf }) {
+function fileExpiryNotice(r, reason, { outbox, stateDir, hub, log, now, env, checkoutOf }) {
   if (typeof r.from?.project !== "string" || typeof r.from?.machine !== "string") {
     log(`fleet: no notice for message ${r.id}: its record names no sender`);
     return;
@@ -170,6 +297,10 @@ function fileExpiryNotice(r, reason, { outbox, log, now, env, checkoutOf }) {
     log(`fleet: no notice for message ${r.id}: ${notice.to} has no checkout on this machine`);
     return;
   }
+  const failed = (/** @type {unknown} */ e) => {
+    if (!(e instanceof MessageError)) throw e;
+    log(`fleet: no notice for message ${r.id}: ${e.message}`);
+  };
   try {
     // An empty env: `coordinator`'s folder is that project's mailbox, never RISA_MESSAGES_DIR.
     const box = notice.session ? sessionMailbox(main, notice.session, {}) : mailboxDir(main);
@@ -183,12 +314,14 @@ function fileExpiryNotice(r, reason, { outbox, log, now, env, checkoutOf }) {
       inReplyTo: notice.inReplyTo,
       now,
     };
-    if (movedBox(box))
-      put(signEnvelope(localRecord(box, message), machineKey(env).privateKey), { dir: outbox });
-    else createMessage(box, message);
+    if (!movedBox(box)) {
+      createMessage(box, message);
+      return;
+    }
+    const queued = queueSigned([localRecord(box, message)], { hub, log, outbox, stateDir, now, env });
+    if (typeof queued !== "string") return queued.then(() => {}, failed);
   } catch (e) {
-    if (!(e instanceof MessageError)) throw e;
-    log(`fleet: no notice for message ${r.id}: ${e.message}`);
+    failed(e);
   }
 }
 
@@ -225,31 +358,35 @@ export function drain({
   if (!live.length && !stale.length) return { sent: true };
   // An entry stamped `syncedAt` reached the hub: its row may be taken and deleted since.
   const unstamped = stale.filter((s) => !s.syncedAt);
+  const call = hub ?? defaultHub(env);
+  const state = stateDir ?? dirname(box);
   /**
    * Remove the stale entries: quietly those stamped synced and those the hub holds (HELD);
    * the rest each with its notice: unconfirmed when the hub ANSWERED (it may have taken and
-   * deleted the row), dropped unsent when it is down (HELD empty).
+   * deleted the row), dropped unsent when it is down (HELD empty). A promise when a notice's
+   * hub call returns one.
    */
   const expire = (/** @type {Set<string>} */ held, /** @type {boolean} */ answered) => {
-    for (const r of stale) {
-      if (!r.syncedAt && !held.has(r.id)) {
-        fileExpiryNotice(r, answered ? EXPIRY.unconfirmed : EXPIRY.dropped, {
-          outbox: box,
-          log,
-          now,
-          env,
-          checkoutOf,
-        });
-        log(
-          answered
-            ? `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt} as far as this machine knows, and the hub doesn't hold it: removed from the outbox, unconfirmed (it may have been delivered)`
-            : `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
-        );
-      }
+    const drop = (/** @type {any} */ r) => {
+      log(
+        answered
+          ? `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt} as far as this machine knows, and the hub doesn't hold it: removed from the outbox, unconfirmed (it may have been delivered)`
+          : `fleet: message ${r.id} to ${r.to} was not sent within 7 days of ${r.sentAt}: dropped from the outbox, unsent`,
+      );
       remove(box, r.id);
-    }
+    };
+    const one = (/** @type {any} */ r) => {
+      if (r.syncedAt || held.has(r.id)) return remove(box, r.id);
+      const reason = answered ? EXPIRY.unconfirmed : EXPIRY.dropped;
+      const opts = { outbox: box, stateDir: state, hub: call, log, now, env, checkoutOf };
+      const filed = fileExpiryNotice(r, reason, opts);
+      return filed ? filed.then(() => drop(r)) : drop(r);
+    };
+    /** @type {Promise<void> | void} */
+    let last;
+    for (const r of stale) last = last ? last.then(() => one(r)) : one(r);
+    return last;
   };
-  const call = hub ?? defaultHub(env);
   const r = viaHub(
     () =>
       call("messages.sync", {
@@ -259,13 +396,16 @@ export function drain({
       }),
     {
       log,
-      dir: stateDir ?? dirname(box),
+      dir: state,
       now,
       kind: "messages",
     },
   );
   const done = (/** @type {{ down: boolean, result?: any, change?: string }} */ r) => {
-    expire(new Set(r.down ? [] : (r.result?.held ?? [])), !r.down);
+    const expired = expire(new Set(r.down ? [] : (r.result?.held ?? [])), !r.down);
+    return expired ? expired.then(() => settle(r)) : settle(r);
+  };
+  const settle = (/** @type {{ down: boolean, result?: any, change?: string }} */ r) => {
     if (r.down) return /** @type {DrainResult} */ ({ sent: false, down: true });
     const taken = new Set(r.result?.taken ?? []);
     const accepted = new Set(r.result?.accepted ?? []);

@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A checkout's mail can live on the hub:** `risa messages --move` (`--dry-run` counts) moves a checkout's open messages to the hub, where its mailboxes are from then on. A project runs it once in each checkout, after `risa db migrate` and once its sessions and dispatcher run this release; until then mail stays in files. (RISA-1525)
+
 ## v0.20.7
 
 ### Changes a project may need to act on

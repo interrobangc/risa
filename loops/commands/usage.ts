@@ -422,6 +422,8 @@ export function usage(n: Names): string {
     messages --done <id>      mark one done
     messages --held [--json]  the reports the tender holds, marking nothing; --json: each one's id, from, sentAt,
                               ageSec, holder (tender) and handOverAt (when it becomes the coordinator's), [] for none
+    messages --move [--dry-run]   this checkout's mailboxes to the hub, once (again: the files written since);
+                              refused with the reasons; --dry-run only counts the open messages
     messages --wait           block until an undelivered message is here, print them, mark them delivered, exit 0
                               (the main backlog session keeps it running in the background)
 

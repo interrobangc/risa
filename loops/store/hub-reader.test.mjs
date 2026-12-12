@@ -7,7 +7,16 @@ import { connect, migrate } from "./hub-db.mjs";
 import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
-const VIEWS = ["claims", "messages", "digests", "machines", "answers", "sessions", "accounts"];
+const VIEWS = [
+  "claims",
+  "messages",
+  "digests",
+  "machines",
+  "answers",
+  "sessions",
+  "accounts",
+  "console_sends",
+];
 const OWNER = "fleet";
 
 /** The statements as one script, the way psql takes them on standard input. */

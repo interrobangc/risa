@@ -31,6 +31,9 @@
 //   messages --held [--json]                      the reports the tender holds (marking
 //                                                 nothing); --json: id, from, sentAt,
 //                                                 ageSec, holder, handOverAt each, [] for none
+//   messages --move [--dry-run]                   this checkout's mailboxes to the hub, once
+//                                                 (mailbox-move.ts, in a process of its own:
+//                                                 no .ts module is imported here)
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
@@ -147,10 +150,10 @@
 // is no longer the tender's. It never lists the project's while another session is its reader.
 // With the hub down it goes on, saying so once, and lists again at its next poll; the listing,
 // `--held`, `--done` and `--reply` exit 1 saying mail can't be read.
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, watch, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMain } from "./shared/is-main.mjs";
 import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
 import { backlogText } from "../backlog/backlog-home.mjs";
@@ -160,8 +163,8 @@ import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } f
 import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./home.mjs";
 import { ClaimsError, claimsNow, stale } from "./fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { defaultHub, defaultLog, hubEnv, unserved, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError } from "./machine.mjs";
+import { defaultHub, defaultLog, unserved, viaHub } from "./store/live-backend.mjs";
+import { MachineConfigError } from "./machine.mjs";
 import {
   MAX_TEXT,
   checkText,
@@ -190,7 +193,7 @@ import {
   speakerOf,
 } from "./messages.mjs";
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
-import { drain, entries, outboxDir, put } from "./outbox.mjs";
+import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "./peers.mjs";
 import {
   SESSION_NAME_RULE,
@@ -686,129 +689,6 @@ export function storeNameFor(named, { self, configName, peers }) {
   if (named === self || peers.some((p) => p.name === named)) return named;
   if (named === configName) return self;
   return peers.find((p) => p.configName === named)?.name ?? named;
-}
-
-/** The marker beside the machine key: what the hub was last seen to hold. @param {string} path */
-const publishedMarker = (path) => `${path}.published`;
-
-/**
- * How long a publish vouches for the hub still holding the key, in ms: a hub rebuilt at the
- * same URL, or a `risa db keys --replace`, is seen by the first signed send past it (well under
- * the pickup's KEY_WAIT_MS, so a row sent before that republish still waits for its key).
- */
-export const PUBLISH_CHECK_MS = 60 * 60_000;
-
-/** TEXT's fingerprint: the first 16 hex of its SHA-256 (the hub URL carries its password). @param {string} text */
-const fingerprint = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
-
-/**
- * What a publish vouches for (RISA-2434): the hub (its URL's fingerprint), the machine's name and the key's
- * fingerprint, so a changed hub, a renamed machine or a new key republishes.
- * @param {{ publicKey: string }} key @param {string} machine @param {Record<string, string | undefined>} env
- */
-const publishedFor = (key, machine, env) => ({
-  hub: fingerprint(hubEnv(/** @type {NodeJS.ProcessEnv} */ (env))[HUB_VAR] ?? ""),
-  machine,
-  key: fingerprint(key.publicKey),
-});
-
-/**
- * Whether MARKER's text vouches for WANT at NOW: the same hub, machine and key, published
- * under PUBLISH_CHECK_MS ago. An unreadable or old-form marker (the bare key) vouches for nothing.
- * @param {string | null} text @param {ReturnType<typeof publishedFor>} want @param {number} now
- */
-function vouches(text, want, now) {
-  let held;
-  try {
-    held = JSON.parse(text ?? "");
-  } catch {
-    // fallback: no marker, or the old form (the bare key): it vouches for nothing, so the key is published
-    return false;
-  }
-  return (
-    held?.hub === want.hub &&
-    held?.machine === want.machine &&
-    held?.key === want.key &&
-    typeof held?.at === "number" &&
-    now - held.at >= 0 &&
-    now - held.at < PUBLISH_CHECK_MS
-  );
-}
-
-/**
- * Publishes KEY's public key for MACHINE to the hub (keys.publish) unless the marker file
- * beside the key vouches the hub holds it (vouches: the same hub, machine and key, checked
- * within PUBLISH_CHECK_MS; RISA-2434: a marker of the key alone went stale on a hub rebuild,
- * a hub URL change, a machine rename or a key replaced on the hub, and sends were signed under
- * a key the hub didn't hold). The hub down: not marked, so a later send publishes it. A
- * different key already on the hub: a MessageError naming it (replacing takes the user's word).
- * A hub call that returns a promise (the pickup's) makes the result one.
- * @param {{ publicKey: string, path: string }} key @param {string} machine
- * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   dir: string, now: number, env: Record<string, string | undefined> }} opts
- * @returns {void | Promise<void>}
- */
-function publishKey(key, machine, { hub, log = defaultLog, dir, now, env }) {
-  const marker = publishedMarker(key.path);
-  let held = null;
-  try {
-    held = readFileSync(marker, "utf8");
-  } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
-  }
-  const want = publishedFor(key, machine, env);
-  if (vouches(held, want, now)) return;
-  const call = hub ?? defaultHub(env);
-  const refused = (/** @type {unknown} */ e) =>
-    new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
-      cause: e,
-    });
-  const mark = (/** @type {{ down: boolean }} */ r) => {
-    if (!r.down) writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
-  };
-  let r;
-  try {
-    r = viaHub(() => call("keys.publish", { machine, publicKey: key.publicKey }), {
-      log,
-      dir,
-      now,
-      kind: "messages",
-    });
-  } catch (e) {
-    throw refused(e);
-  }
-  if (typeof (/** @type {any} */ (r)?.then) === "function")
-    return Promise.resolve(r).then(mark, (e) => {
-      throw refused(e);
-    });
-  mark(r);
-}
-
-/**
- * Signs RECORDS by this machine's key (envelope.mjs; the key published first, once) and puts
- * each in the outbox, undrained: a drop notice from the pickup (message-pickup.mjs). Every
- * record is from this machine (`from.machine`). Returns the outbox folder, or a promise of it
- * when the hub call returns one. A refused key throws (or rejects with) a MessageError.
- * @param {any[]} records
- * @param {{ hub?: (op: string, args?: any) => any, log?: (line: string) => void,
- *   outbox?: string, stateDir?: string, now?: number, env?: Record<string, string | undefined> }} opts
- * @returns {string | Promise<string>}
- */
-export function queueSigned(records, { outbox, stateDir, now = Date.now(), env = process.env, ...opts }) {
-  const dir = outbox ?? outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
-  if (!records.length) return dir;
-  const key = machineKey(/** @type {NodeJS.ProcessEnv} */ (env));
-  const putAll = () => {
-    for (const r of records) put(signEnvelope(r, key.privateKey), { dir });
-    return dir;
-  };
-  const published = publishKey(key, records[0].from.machine, {
-    ...opts,
-    dir: stateDir ?? dirname(dir),
-    now,
-    env,
-  });
-  return published ? published.then(putAll) : putAll();
 }
 
 /**
@@ -1956,8 +1836,17 @@ export function takeOwn(own, now = Date.now(), unsure = new Set()) {
 }
 
 async function messages(argv, main) {
-  const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait", "held"]);
+  const { opts, rest } = parse(argv, ["done", "main"], ["json", "wait", "held", "move", "dry-run"]);
   if (rest.length) fail(`messages: unexpected ${rest.join(" ")}`);
+  if (opts.move || opts["dry-run"]) {
+    if (!opts.move || opts.done != null || opts.json || opts.wait || opts.held)
+      fail(`usage: ${toolCmd.prd} messages --move [--dry-run]`);
+    const script = join(dirname(fileURLToPath(import.meta.url)), "mailbox-move.ts");
+    const args = [script, "--main", main, ...(opts["dry-run"] ? ["--dry-run"] : [])];
+    const r = spawnSync(process.execPath, args, { stdio: "inherit" });
+    if (r.error) throw r.error;
+    process.exit(r.status ?? 1);
+  }
   if (opts.held && (opts.wait || opts.done != null))
     fail(`usage: ${toolCmd.prd} messages --held [--json] (not with --wait or --done)`);
   const { dir, name, who } = readerOf(main, process.env);
