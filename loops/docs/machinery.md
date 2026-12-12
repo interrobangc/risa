@@ -8,7 +8,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub; `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub (a pause stops starts, plans and reopens; a lander's wave and the kept sessions go on); `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
 - **Draft rows:** no start, no finish ask; `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
 - **Asks waits:** hub notices (60 s). **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
