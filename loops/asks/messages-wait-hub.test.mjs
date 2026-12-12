@@ -24,7 +24,7 @@ const wire = vi.hoisted(() => ({
   /** An operation whose answer is lost once it is done, once. @type {string | null} */ lose: null,
   /** How often each operation is still to fail with a plain error. @type {Record<string, number>} */ fail: {},
 }));
-vi.mock("./store/hub.mjs", async (original) => {
+vi.mock("../store/hub.mjs", async (original) => {
   const real = /** @type {typeof import("../store/hub.mjs")} */ (await original());
   /** @type {typeof real.hubCall} */
   const hubCall = (op, args, opts) => {
