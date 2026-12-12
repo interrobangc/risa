@@ -2,7 +2,6 @@
 release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub one short of the queue's migration from the release worktree, then merges back	RISA-1745
 loops/dispatch/job-tick.test.mjs	risa job --at and tick re-arms nothing while the command's group lives, and reports it once	RISA-1849
 loops/commands/status-extra.test.mjs	the bound on each part (RISA-1031) skips a part whose probe blocks behind a dead dispatcher's leftovers, and says so	RISA-2021
-loops/landing/workspace.test.mjs	the blockers names each thing that runs, with its command, and nothing when nothing runs	RISA-2377
 loops/sessions/rotate-into.test.mjs	rotate-into.sh carries run-through over from the record, or from _Status_	RISA-2485
 loops/rotate-self.test.mjs	pnpm prd rotate --self a planner (RISA-1395) leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends	RISA-2510
 loops/commands/recover-down.test.mjs	down and recover with the dispatcher down records that the dispatcher ran, and stops it	RISA-2600
