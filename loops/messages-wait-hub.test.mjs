@@ -146,6 +146,19 @@ describe("messages --wait in a moved checkout", () => {
     expect(printed[2]).toMatch(/^m2 .*butter too$/);
   });
 
+  it("takes mail moved in from a file under a number lower than the last it dealt with", async () => {
+    const record = { id: "m2", from: FROM, to: project, text: "from a file", sentAt: ANNA.started };
+    const entries = [{ id: `${project}-old`, box: "", record }];
+    realCall("mailbox.move", { project, machine: "alpha", floors: { "": 9 }, entries: [] });
+    note();
+    const move = () => {
+      realCall("mailbox.move", { project, machine: "alpha", entries });
+      note();
+    };
+    await wait(box, { 3: move });
+    expect(printed).toEqual([expect.stringMatching(/^m2 .*from a file$/)]);
+  });
+
   it("rides out a hub that is down, saying so once, and prints the mail after", async () => {
     file("", "late flour");
     wire.down = true;
@@ -269,16 +282,19 @@ describe("the commands in a moved checkout", () => {
         limit: 60,
       });
       let out = "";
+      let err = "";
       child.stdout?.on("data", (d) => void (out += d));
-      child.stderr?.on("data", (d) => void (out += d));
-      return new Promise((resolve) => child.on("close", () => resolve(out)));
+      child.stderr?.on("data", (d) => void (err += d));
+      return new Promise((resolve) => child.on("close", (code) => resolve({ code, out, err })));
     };
     const waits = [start(), start()];
     file("prd-tarts", "first tray");
     await Promise.race(waits);
     // The other has had its turn at the first once it ends on the second.
     file("prd-tarts", "second tray");
-    const out = (await Promise.all(waits)).join("");
+    const ended = await Promise.all(waits);
+    expect(ended).toEqual(ended.map(({ out }) => ({ code: 0, out, err: "" })));
+    const out = ended.map((e) => e.out).join("");
     expect(out.match(/first tray/g)).toHaveLength(1);
     expect(out.match(/second tray/g)).toHaveLength(1);
   });
