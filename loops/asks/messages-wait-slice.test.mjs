@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");

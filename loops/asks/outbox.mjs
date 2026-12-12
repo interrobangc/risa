@@ -25,14 +25,14 @@
 // down), or { sent: false, down: true } when the hub can't serve (a promise of it when the
 // hub call returns one).
 //
-// The id is the one loops/messages.mjs newStoreId gives: the file's name, the hub row's key
+// The id is the one loops/asks/messages.mjs newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "./config/config.mjs";
-import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "./store/live-backend.mjs";
-import { HUB_VAR, MachineConfigError, loadMachineConfig } from "./config/machine.mjs";
+import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.mjs";
+import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.mjs";
+import { HUB_VAR, MachineConfigError, loadMachineConfig } from "../config/machine.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
 import {
   MessageError,

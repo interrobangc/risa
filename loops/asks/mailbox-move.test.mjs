@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tell } from "../dispatch/job-watch.ts";
 import { moveLines, moveMail } from "./mailbox-move.ts";
-import { pickup, watchLockOf } from "../message-pickup.mjs";
-import { consoleTo, send } from "../message.mjs";
+import { pickup, watchLockOf } from "./message-pickup.mjs";
+import { consoleTo, send } from "./message.mjs";
 import {
   ON_HUB,
   backlogMailbox,
@@ -22,7 +22,7 @@ import {
   markShown,
   readNote,
   sessionMailbox,
-} from "../messages.mjs";
+} from "./messages.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -181,7 +181,7 @@ describe("risa messages --move", () => {
     const holder = spawnGroup("sleep", ["600"], { stdio: "ignore" });
     try {
       writeFileSync(watchLockOf(main), `${holder.pid}\n`);
-      const args = `node ${join(LOOPS, "message-pickup.mjs")} watch --main ${main}`;
+      const args = `node ${join(LOOPS, "asks", "message-pickup.mjs")} watch --main ${main}`;
       const table = () => new Map([[Number(holder.pid), { ppid: 1, args }]]);
       const late = await move({ table, waitMs: 50 });
       expect(late).toMatchObject({ moved: 0, left: ["m1 of the project's mailbox"] });
@@ -270,7 +270,7 @@ describe("a move refused", () => {
         live();
         const shell = { ppid: process.pid, args: "bash" };
         const stray = { ppid: 1, args: wait(OLD) };
-        const mine = { ppid: 101, args: wait(LOOPS) };
+        const mine = { ppid: 101, args: wait(join(LOOPS, "asks")) };
         const old = { ppid: 101, args: wait(OLD) };
         return {
           table: () =>

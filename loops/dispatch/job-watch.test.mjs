@@ -17,7 +17,7 @@ import {
   untold,
   waitMessage,
 } from "./job-watch.ts";
-import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../messages.mjs";
+import { ON_HUB, backlogMailbox, listMessages, mailboxDir, markDone } from "../asks/messages.mjs";
 import { connect } from "../store/hub-db.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";

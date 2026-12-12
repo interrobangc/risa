@@ -138,7 +138,7 @@ import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
 import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
-import { isShownTo, listMessages, mayHold, sessionMailbox } from "../messages.mjs";
+import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
 import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs";

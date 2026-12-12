@@ -1,14 +1,14 @@
-// The outbox's 7-day expiry with the hub's answer in hand (loops/outbox.mjs drain, RISA-2479):
+// The outbox's 7-day expiry with the hub's answer in hand (loops/asks/outbox.mjs drain, RISA-2479):
 // a stale unstamped entry an answering hub doesn't hold may have been taken and deleted after a
 // lost sync ack, so its notice says unconfirmed; with the hub down it says dropped, unsent. The
 // hub here is a function answering `messages.sync`; the sample checkout is fictional.
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HubDown } from "./store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { RISA_SENDER, listMessages, sessionMailbox } from "./messages.mjs";
 import { EXPIRY, KEEP_MS, drain, entries, put } from "./outbox.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 let n = 0;
 const stale = (/** @type {Record<string, any>} */ over = {}) => ({

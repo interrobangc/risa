@@ -58,7 +58,7 @@ import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, parseMarker } from "./live-backend.mjs";
 import { configFor, loadMachineConfig } from "../config/machine.mjs";
-import { entries, outboxDir } from "../outbox.mjs";
+import { entries, outboxDir } from "../asks/outbox.mjs";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.mjs";
 import { TTL_SEC, tenderFacts } from "../fleet/state-tender.ts";
 

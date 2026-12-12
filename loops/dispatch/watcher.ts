@@ -98,7 +98,13 @@ export type Watcher = {
 export const realWatcher: Watcher = {
   spawn: (main, env, { away = false } = {}) => {
     const { RISA_MESSAGES_DIR: _dir, ...rest } = env;
-    const args = [join(HERE, "message-pickup.mjs"), "watch", "--main", main, ...(away ? ["--away"] : [])];
+    const args = [
+      join(HERE, "..", "asks", "message-pickup.mjs"),
+      "watch",
+      "--main",
+      main,
+      ...(away ? ["--away"] : []),
+    ];
     const child = spawn(process.execPath, args, {
       cwd: main,
       detached: true,

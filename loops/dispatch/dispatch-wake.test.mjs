@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
-import { createMessage, mailboxDir, markDelivered } from "../messages.mjs";
+import { createMessage, mailboxDir, markDelivered } from "../asks/messages.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const STOP = new Error("stop");

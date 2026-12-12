@@ -366,7 +366,7 @@ describe("session.sh --headless", () => {
       probe,
       `import { writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { waitedSessionLive } from ${JSON.stringify(join(HERE, "message.mjs"))};
+import { waitedSessionLive } from ${JSON.stringify(join(HERE, "asks", "message.mjs"))};
 const env = process.env, S = env.STUB_STATE;
 const record = join(env.RISA_SESSIONS_DIR, env.RISA_SESSION_NAME + ".json");
 const before = existsSync(record);

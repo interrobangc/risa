@@ -7,18 +7,18 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.mjs";
-import { HOMES_FILE } from "./fleet/home.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
 import { SESSION_KEEP_MS, pickup, pickupPass, watch } from "./message-pickup.mjs";
 import { NOTE, ON_HUB, SEEN_KEEP_MS, mailboxDir, readNote, writeNote } from "./messages.mjs";
 import { put } from "./outbox.mjs";
-import { HubDown, connect } from "./store/hub-db.mjs";
-import { OPS } from "./store/hub-ops.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { freshHub } from "./test-support/test-hub.ts";
-import { scaledWait } from "./test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { HubDown, connect } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Fleet Test",

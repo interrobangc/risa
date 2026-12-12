@@ -44,7 +44,7 @@ import {
 import { processOf, processTable, readPending, readRecords, recordLive } from "../sessions/sessions.mjs";
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
-import { send } from "../message.mjs";
+import { send } from "../asks/message.mjs";
 import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";

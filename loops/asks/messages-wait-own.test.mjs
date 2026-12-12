@@ -11,15 +11,15 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { storeFor } from "../backlog/inbox-store.mjs";
-import { HOMES_FILE } from "./fleet/home.mjs";
+import { storeFor } from "../../backlog/inbox-store.mjs";
+import { HOMES_FILE } from "../fleet/home.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
-import { MARKER_FILE, markerText } from "./store/live-backend.mjs";
+import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { readerOf, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox } from "./messages.mjs";
-import { processOf } from "./sessions/sessions.mjs";
-import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
-import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { processOf } from "../sessions/sessions.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");

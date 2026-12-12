@@ -10,7 +10,7 @@ import { ROTATING_GRACE_MS } from "../dispatch/dispatch-pick.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { requestStep } from "../dispatch/steps.ts";
 import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.mjs";
-import { entries, outboxDir } from "../outbox.mjs";
+import { entries, outboxDir } from "../asks/outbox.mjs";
 import {
   KEEP_SETTLED_MS,
   backlogRemoteOf,

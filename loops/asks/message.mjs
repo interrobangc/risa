@@ -156,17 +156,17 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, watch } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./shared/is-main.mjs";
-import { StoreError, findStoreRepo, storeFor, storeProjects } from "../backlog/inbox-store.mjs";
-import { backlogText } from "../backlog/backlog-home.mjs";
-import { parseRegistry } from "../backlog/registry.mjs";
-import { age, tenderLive } from "./asks.mjs";
-import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "./config/config.mjs";
-import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "./fleet/home.mjs";
-import { ClaimsError, claimsNow, stale } from "./fleet/fleet-claims.mjs";
+import { isMain } from "../shared/is-main.mjs";
+import { StoreError, findStoreRepo, storeFor, storeProjects } from "../../backlog/inbox-store.mjs";
+import { backlogText } from "../../backlog/backlog-home.mjs";
+import { parseRegistry } from "../../backlog/registry.mjs";
+import { age, tenderLive } from "../asks.mjs";
+import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, toolCmd } from "../config/config.mjs";
+import { HOMES_FILE, INBOX_HOME, homesOf, machineName } from "../fleet/home.mjs";
+import { ClaimsError, claimsNow, stale } from "../fleet/fleet-claims.mjs";
 import { machineKey, signEnvelope } from "./envelope.mjs";
-import { defaultHub, defaultLog, unserved, viaHub } from "./store/live-backend.mjs";
-import { MachineConfigError } from "./config/machine.mjs";
+import { defaultHub, defaultLog, unserved, viaHub } from "../store/live-backend.mjs";
+import { MachineConfigError } from "../config/machine.mjs";
 import {
   MAX_TEXT,
   checkText,
@@ -197,7 +197,7 @@ import {
 } from "./messages.mjs";
 import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
-import { repoPeers, storeNameOf } from "./fleet/peers.mjs";
+import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
 import {
   SESSION_NAME_RULE,
   liveState,
@@ -207,9 +207,9 @@ import {
   readRecord,
   readRecordStrict,
   readRecords,
-} from "./sessions/sessions.mjs";
-import { backlogLiveIn, coordinatorLiveIn } from "./sessions/coordinator.mjs";
-import { daemonPid, isHeadless, launchInFlight, restartLine } from "./sessions/headless.mjs";
+} from "../sessions/sessions.mjs";
+import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
+import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -578,7 +578,7 @@ function backlogOwned(sessions, env) {
  * name: it is sent as that project's store name (RISA-1815, RISA-2429; storeNameFor). TO (`--to`; checkTo) addresses a session in it, kept as the
  * record's `session` for the pickup. RESOLVE (the CLI's `--to`) reads TO by resolveTo first on a local route
  * (`orchestrator:<topic>` on any). With no TO, the project's mailbox as before. Every send is a
- * signed envelope through the outbox (loops/outbox.mjs): put, then drained; the hub down, it
+ * signed envelope through the outbox (loops/asks/outbox.mjs): put, then drained; the hub down, it
  * stays queued there. HUB, LOG, OUTBOX (the folder), STATEDIR and NOW
  * inject the drain's hub call, logger, folders and clock, as the claims' wrappers do.
  * @param {{ main: string, project: string, text: string, session?: string | null,
@@ -1905,7 +1905,7 @@ async function messages(argv, main) {
   if (opts.move || opts["dry-run"]) {
     if (!opts.move || opts.done != null || opts.json || opts.wait || opts.held)
       fail(`usage: ${toolCmd.prd} messages --move [--dry-run]`);
-    const script = join(dirname(fileURLToPath(import.meta.url)), "asks", "mailbox-move.ts");
+    const script = join(dirname(fileURLToPath(import.meta.url)), "mailbox-move.ts");
     const args = [script, "--main", main, ...(opts["dry-run"] ? ["--dry-run"] : [])];
     const r = spawnSync(process.execPath, args, { stdio: "inherit" });
     if (r.error) throw r.error;
