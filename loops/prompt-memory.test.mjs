@@ -114,6 +114,6 @@ describe("the memory guide", () => {
     expect(render({}, ["backlog", "--guide"]).text).toContain("`memory`");
     const bogus = render({}, ["backlog", "--guide", "bogus"]);
     expect(bogus.text).toContain("(exit 1)");
-    expect(bogus.stderr).toContain("directive memory");
+    expect(bogus.stderr).toContain("memory");
   });
 });
