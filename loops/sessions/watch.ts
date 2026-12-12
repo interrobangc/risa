@@ -934,21 +934,20 @@ export function sliceMergedAt(dir: string, topic: string) {
 /**
  * DIR's HEAD and the commit its passing check record names (the first word of the
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
- * unreadable (RISA-2557).
+ * unreadable (RISA-2557). One git call (RISA-3417).
  */
 export function checkedHeadOf(dir: string) {
-  const git = (args: string[]) => {
-    try {
-      return execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const head = git(["rev-parse", "HEAD"]);
-  const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+  let head: string | null = null;
+  let gitDir: string | null = null;
+  try {
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "HEAD", "--absolute-git-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    [head = null, gitDir = null] = out.trim().split("\n");
+  } catch {
+    /* no commit, or no repo: neither known */
+  }
   let checked = null;
   try {
     const marker = gitDir ? readdirSync(gitDir).find((f: string) => f.endsWith("-checked")) : undefined;
@@ -1006,6 +1005,7 @@ export function reading({
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
+  const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
   const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
     name,
     record,
@@ -1021,6 +1021,10 @@ export function reading({
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
+    // Its own topic's worktrees alone, the orchestrator's with no git (RISA-3417): watchFacts
+    // reads no other, and only the orchestrator's heartbeats from its own.
+    only: (name: string) => name === topic || ownSlice.test(name),
+    progress: (name: string) => name !== topic,
   });
   let plan = {};
   try {
