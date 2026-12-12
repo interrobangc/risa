@@ -3,9 +3,9 @@
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { toolingStep } from "../check-tooling.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
-import { vitestTimeouts } from "../tooling-run.mjs";
+import { toolingStep } from "./check-tooling.mjs";
+import { tempDir } from "./test-support/test-temp.mjs";
+import { vitestTimeouts } from "./tooling-run.mjs";
 
 const timeout = (kind = "Test") =>
   `Error: ${kind} timed out in 100ms.\nIf this is a long-running ${kind.toLowerCase()}, pass a timeout value as the last argument or configure it globally with "${kind.toLowerCase()}Timeout".\n ❯ loops/a.test.mjs:3:1\n      3| it("one", hang, 100);\n       | ^\n`;
