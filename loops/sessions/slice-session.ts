@@ -249,7 +249,7 @@ const lastLine = (out: string) =>
 
 /** The plans folder, relative to a checkout (`paths.plans`, read from DIR). */
 function plansFolder(dir: string) {
-  const got = spawnSync("node", [join(HERE, "..", "config", "config/config.mjs"), "get", "paths.plans"], {
+  const got = spawnSync("node", [join(HERE, "..", "config", "config.mjs"), "get", "paths.plans"], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

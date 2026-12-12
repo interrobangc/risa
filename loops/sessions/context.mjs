@@ -1366,7 +1366,7 @@ export function storeTopic(topic, env = process.env) {
         code,
         // The topic first: a module path there would run config.mjs's own command (isMain).
         topic,
-        join(here, "..", "config", "config/config.mjs"),
+        join(here, "..", "config", "config.mjs"),
         homeMod,
       ],
       { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15_000 },
