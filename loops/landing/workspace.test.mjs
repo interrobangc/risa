@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { processTable } from "../sessions/sessions.mjs";
@@ -272,6 +272,21 @@ describe("the other mentions", () => {
     expect(otherMentions(plan, f.env).sort()).toEqual(
       [join(f.h, ".risa", "ports.json"), settings, local].sort(),
     );
+  });
+});
+
+describe("a read that fails", () => {
+  it("says so for an unreadable services file and finishes the move as before", () => {
+    const f = home();
+    mkdirSync(f.env.RISA_SERVICES_CONFIG ?? "");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(main(["migrate"], { env: f.env, out: () => {}, err: () => {}, readers: quiet })).toBe(0);
+      expect(spy.mock.calls.flat().join("\n")).toContain("workspace: can't read the services file");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(existsSync(join(f.root, "acme"))).toBe(true);
   });
 });
 
