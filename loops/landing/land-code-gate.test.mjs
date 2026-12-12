@@ -18,6 +18,14 @@ import {
 } from "../test-support/land-fixture.mjs";
 import { codeGo } from "./land-skeptic.ts";
 import { FIX_FIRST, recordVerdict } from "../asks/skeptics.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+
+// Each landing is land.sh end to end: some 40 node and git children, 3-5 s on a quiet
+// machine and four or five times that under a load of 20, with no fixed wait to cut
+// (RISA-2271, RISA-3135). A case with two landings, or one past the queue's sync, gets
+// twice the default, scaled for the load; the case that lands through the merge, three.
+const TWO_LANDINGS = { timeout: scaledWait(2 * BASE.testTimeout) };
+const FULL_LANDING = { timeout: scaledWait(3 * BASE.testTimeout) };
 
 // Every case's start, made once per file: the stub runs and the branch with its own change.
 usePreparedLandRepo(() => {
@@ -93,7 +101,7 @@ const syncWithDev = () => {
 };
 
 describe("land's code-review gate on a topic wave", () => {
-  it("refuses with no code record, and with blockers, naming round 1 then round 2", () => {
+  it("refuses with no code record, and with blockers, naming round 1 then round 2", TWO_LANDINGS, () => {
     let r = landOn();
     refused(r);
     expect(r.stderr).toContain("--round 1");
@@ -103,7 +111,7 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.stderr).toContain("found blockers");
   });
 
-  it("carries a go over a trunk merge, and not over a code commit", () => {
+  it("carries a go over a trunk merge, and not over a code commit", TWO_LANDINGS, () => {
     const reviewed = tipOf();
     record("go", reviewed);
     syncWithDev();
@@ -118,25 +126,29 @@ describe("land's code-review gate on a topic wave", () => {
     expect(r.stderr).toContain("--round 1");
   });
 
-  it("carries a go over a ci/test-times.json refresh, and not when it changes another file too (RISA-2392)", () => {
-    const reviewed = tipOf();
-    record("go", reviewed);
-    git("checkout", "-q", BRANCH);
-    commit({ "ci/test-times.json": '{"files":{}}\n' }, "refresh the durations table");
-    git("checkout", "-q", "dev");
-    // The gate passes; the fixture's components verdict doesn't cover a ci/ change's full tier.
-    let r = landOn();
-    expect(r.stdout, out(r)).toContain(
-      `carried from ${reviewed.slice(0, 7)}: only trunk merges, docs and a ci/test-times.json refresh since`,
-    );
-    expect(r.stderr).not.toContain("prompt skeptic code");
-    git("checkout", "-q", BRANCH);
-    git("reset", "-q", "--hard", reviewed);
-    commit({ "ci/test-times.json": '{"files":{}}\n', "web/c.ts": "1" }, "refresh and more");
-    git("checkout", "-q", "dev");
-    r = landOn();
-    refused(r);
-  });
+  it(
+    "carries a go over a ci/test-times.json refresh, and not when it changes another file too (RISA-2392)",
+    TWO_LANDINGS,
+    () => {
+      const reviewed = tipOf();
+      record("go", reviewed);
+      git("checkout", "-q", BRANCH);
+      commit({ "ci/test-times.json": '{"files":{}}\n' }, "refresh the durations table");
+      git("checkout", "-q", "dev");
+      // The gate passes; the fixture's components verdict doesn't cover a ci/ change's full tier.
+      let r = landOn();
+      expect(r.stdout, out(r)).toContain(
+        `carried from ${reviewed.slice(0, 7)}: only trunk merges, docs and a ci/test-times.json refresh since`,
+      );
+      expect(r.stderr).not.toContain("prompt skeptic code");
+      git("checkout", "-q", BRANCH);
+      git("reset", "-q", "--hard", reviewed);
+      commit({ "ci/test-times.json": '{"files":{}}\n', "web/c.ts": "1" }, "refresh and more");
+      git("checkout", "-q", "dev");
+      r = landOn();
+      refused(r);
+    },
+  );
 
   // RISA-2707, RISA-2711, RISA-2780: the go passed on the pre-sync tip, and a clean sync
   // that changes the topic's hunks stales it: land refuses at queue entry, before the
@@ -183,7 +195,7 @@ describe("land's code-review gate on a topic wave", () => {
     expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
   });
 
-  it("joins the queue and lands when the sync carries the go", () => {
+  it("joins the queue and lands when the sync carries the go", FULL_LANDING, () => {
     // Dev's change is outside the PR's hunk context: the go carries to the synced tip.
     const { reviewed, env } = hunkCase(10);
     // Past the seam: the landing merges, so a failure after the head's code gate fails here.
@@ -325,25 +337,29 @@ process.exit(Number(process.env.STUB_RC));
     it.each([
       [2, true],
       [1, false],
-    ])("the queue entry's carry, exit %i: a crash names its stderr, a no-go doesn't", (rc, crash) => {
-      const { env } = hunkCase(3);
-      stub(tipOf());
-      const r = landOn([], { ...env, STUB_RC: String(rc) });
-      expect(r.status, out(r)).not.toBe(0);
-      if (crash) {
-        expect(r.stderr).toContain(
-          `the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit 2: the stub's no-go; stderr: ${CRASH})`,
-        );
-        expect(r.stderr).not.toContain("won't carry");
-        expect(r.stderr).not.toContain("refused");
-      } else {
-        expect(r.stderr).toContain(
-          "its code review won't carry to the synced tip: the stub's no-go once synced",
-        );
-        expect(r.stderr).toContain(WARNING);
-        expect(r.stderr).not.toContain("stderr: ");
-      }
-    });
+    ])(
+      "the queue entry's carry, exit %i: a crash names its stderr, a no-go doesn't",
+      TWO_LANDINGS,
+      (rc, crash) => {
+        const { env } = hunkCase(3);
+        stub(tipOf());
+        const r = landOn([], { ...env, STUB_RC: String(rc) });
+        expect(r.status, out(r)).not.toBe(0);
+        if (crash) {
+          expect(r.stderr).toContain(
+            `the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit 2: the stub's no-go; stderr: ${CRASH})`,
+          );
+          expect(r.stderr).not.toContain("won't carry");
+          expect(r.stderr).not.toContain("refused");
+        } else {
+          expect(r.stderr).toContain(
+            "its code review won't carry to the synced tip: the stub's no-go once synced",
+          );
+          expect(r.stderr).toContain(WARNING);
+          expect(r.stderr).not.toContain("stderr: ");
+        }
+      },
+    );
   });
 
   it("keeps Codex as a standing row's gate", () => {
@@ -395,7 +411,7 @@ process.exit(Number(process.env.STUB_RC));
     expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
   });
 
-  it("refuses a --local landing with no record, and lands one on a go", () => {
+  it("refuses a --local landing with no record, and lands one on a go", TWO_LANDINGS, () => {
     const dev = git("rev-parse", "dev");
     refused(landOn(["--local"]));
     expect(git("rev-parse", "dev")).toBe(dev);

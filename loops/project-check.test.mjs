@@ -5,10 +5,19 @@
 // The planning store's preferences doc: a temp bare repo stands in for the store, its
 // clones in the test's own folder (RISA_INBOX_STORE), so nothing reads ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../backlog/inbox-store.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { projectProblems, sharedNameProblems } from "./project-check.mjs";
@@ -23,16 +32,36 @@ const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const FIXTURE_PROJECT = fileURLToPath(new URL("./fixture-project/risa.json", import.meta.url));
 const TIERS = JSON.parse(readFileSync(join(SAMPLE_CONFIG, "../tools/tiers.json"), "utf8"));
 
+// The sample repo every case starts from, made once: makeRepo copies all of loops/ and
+// commits it, which made each case's repo take a second or more and the file's cleanup
+// remove thousands of files (RISA-2271). A case's repo copies its data files, links
+// loops/ to the base's (the CLI runs the copy there) and gets a git dir of its own
+// (lib.sh's shared names read it); none of the checks reads a commit.
+let base = "";
+beforeAll(() => {
+  base = join(tmp, "base");
+  makeRepo(base, { files: sampleData() });
+});
+
 /**
  * A sample repo with the check's data, changed: files added or replaced (null: left out).
  * @param {Record<string, string | null>} [change]
  */
 const repo = (change = {}) => {
   const main = mkdtempSync(join(tmp, "repo-"));
-  const files = Object.fromEntries(
-    Object.entries({ ...sampleData(), ...change }).filter(([, text]) => text !== null),
-  );
-  makeRepo(main, { files: /** @type {Record<string, string>} */ (files) });
+  cpSync(base, main, {
+    recursive: true,
+    filter: (src) => src !== join(base, "loops") && src !== join(base, ".git"),
+  });
+  symlinkSync(join(base, "loops"), join(main, "loops"));
+  for (const [path, text] of Object.entries(change)) {
+    if (text === null) rmSync(join(main, path), { force: true });
+    else {
+      mkdirSync(dirname(join(main, path)), { recursive: true });
+      writeFileSync(join(main, path), text);
+    }
+  }
+  execFileSync("git", ["init", "-q", main]);
   return main;
 };
 const problems = (/** @type {string} */ main) =>
@@ -213,11 +242,16 @@ describe("the project-data check's shared names", () => {
 describe("project-check.mjs", () => {
   const { RISA_CONFIG: _, ...env } = process.env;
   const cli = (/** @type {string} */ main) =>
-    spawnSync(process.execPath, [join(main, "loops/project-check.mjs")], {
-      cwd: main,
-      encoding: "utf8",
-      env,
-    });
+    // loops/ is a link to the base's: the script runs as the repo's own, finding its config.
+    spawnSync(
+      process.execPath,
+      ["--preserve-symlinks", "--preserve-symlinks-main", join(main, "loops/project-check.mjs")],
+      {
+        cwd: main,
+        encoding: "utf8",
+        env,
+      },
+    );
 
   it("prints ok and exits 0 on the repo's own config, else the lines, a count and exit 1", () => {
     const good = cli(repo());
