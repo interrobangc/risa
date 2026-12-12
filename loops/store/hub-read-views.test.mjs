@@ -91,6 +91,21 @@ const GOLDEN = {
     ["sent_at", TIME],
     ["record", JSONB],
   ],
+  console_sends: [
+    ["id", TEXT],
+    ["seq", "bigint"],
+    ["project", TEXT],
+    ["box", TEXT],
+    ["num", "integer"],
+    ["console_id", TEXT],
+    ["console_to", TEXT],
+    ["console_sent_at", TEXT],
+    ["text", TEXT],
+    ["sent_at", TIME],
+    ["shown_at", TIME],
+    ["done_at", TIME],
+    ["dropped_at", TIME],
+  ],
   digests: [
     ["project", TEXT],
     ["machine", TEXT],
@@ -471,6 +486,58 @@ describe("the read views", () => {
     expect(got[0].card).toBe(true);
     expect(Array.isArray(got[0].options)).toBe(true);
     expect(got[0].needs_user_at).toBeTruthy();
+  });
+
+  it("console_sends reads a console message filed, shown and done, and no other, through the reader", async () => {
+    const signed = { id: "c-7", to: "pantry", sentAt: T0, sig: "ab" };
+    const from = { project: "console", machine: "deck", session: "console" };
+    const msg = (id, to, extra = {}) => ({ id, from, to, text: `about ${id}`, sentAt: T0, ...extra });
+    const via = { via: "console", console: signed };
+    await OPS["messages.sync"](db, {
+      entries: [
+        msg("cs-done", "pantry", via),
+        msg("cs-unfiled", "pantry", via),
+        msg("cs-session", "pantry", { session: "pantry-baker" }),
+        msg("cs-console", "console", via),
+      ],
+    });
+    const box = (id) => ({ id, box: "pantry-baker", verified: true });
+    await OPS["mailbox.file"](db, {
+      project: "pantry",
+      machine: "galley",
+      entries: [box("cs-done"), box("cs-session")],
+    });
+    await OPS["mailbox.shown"](db, {
+      project: "pantry",
+      machine: "galley",
+      box: "pantry-baker",
+      entries: [{ num: 1 }],
+      who: { session: "pantry-baker", started: T0 },
+      now: T0,
+    });
+    await OPS["mailbox.done"](db, {
+      project: "pantry",
+      machine: "galley",
+      box: "pantry-baker",
+      num: 1,
+      now: T1,
+    });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text)).console_sends();
+    expect(got.map((r) => r.id)).toEqual(["cs-done"]);
+    expect(got[0]).toMatchObject({
+      project: "pantry",
+      box: "pantry-baker",
+      num: 1,
+      console_id: "c-7",
+      console_to: "pantry",
+      console_sent_at: T0,
+      text: "about cs-done",
+      dropped_at: null,
+    });
+    expect(iso(got[0].sent_at)).toBe(T0);
+    expect(iso(got[0].shown_at)).toBeTruthy();
+    expect(iso(got[0].done_at)).toBe(T1);
   });
 
   it("adds nothing to public", async () => {
