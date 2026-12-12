@@ -180,6 +180,11 @@
 //                                            files match the base (start: and it was read under ten
 //                                            minutes ago); --quiet prints only a failure
 //   backlog memory status [--config-dir D]   what a sync would do, and the conflict copies open
+//   backlog memory retire [--config-dir D] [--undo]   retires the project's auto memory for every
+//                                            machine (backlog/memory-retire.mjs): a full sync, then
+//                                            the marker in the store; --undo turns it back; exit 2:
+//                                            refused, nothing written
+//   backlog memory notice   the backlog prompt's line (entries to move, or late ones) or nothing; exit 0
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/registry.mjs):
 //   backlog prd list [--json] [--fetch] [--pending|--all]   each topic with its worked-out state (not
@@ -283,6 +288,7 @@ const planCopy = process.argv[2] === "plans" ? await import("./plan-copy.mjs") :
 const prefsCopy = process.argv[2] === "prefs" ? await import("./prefs-copy.mjs") : null;
 // Loaded only for the memory commands.
 const memoryCopy = process.argv[2] === "memory" ? await import("./memory-copy.mjs") : null;
+const memoryRetire = process.argv[2] === "memory" ? await import("./memory-retire.mjs") : null;
 // Loaded only for unblock: the pass, the fleet's digest reader and the message sender.
 const unblocking =
   process.argv[2] === "unblock"
@@ -413,6 +419,7 @@ function parseArgs(argv) {
         "pending",
         "quiet",
         "notes",
+        "undo",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -2286,7 +2293,7 @@ function prefs(pos, opts) {
   if (r.code) process.exitCode = r.code;
 }
 
-/** `memory sync|status`: the project's Claude memory through its store (memory-copy.mjs). */
+/** `memory sync|status|retire|notice`: the project's Claude memory through its store (memory-copy.mjs, memory-retire.mjs). */
 function memory(pos, opts) {
   const c = /** @type {NonNullable<typeof memoryCopy>} */ (memoryCopy);
   const [sub] = pos;
@@ -2294,13 +2301,25 @@ function memory(pos, opts) {
   const when = opts.when;
   if (when !== undefined && when !== "start" && when !== "end")
     throw new fmt.BacklogError(`--when takes start or end, not "${when}"`);
+  const m = /** @type {NonNullable<typeof memoryRetire>} */ (memoryRetire);
+  if (sub === "notice") {
+    const line = m.memoryNotice(config);
+    if (line) console.log(line);
+    return;
+  }
+  if (sub === "retire") {
+    const done = opts.undo ? m.undo(config) : m.retire(config, mainCheckout, how);
+    for (const line of done.lines) (done.status === "refused" ? console.error : console.log)(line);
+    if (done.status === "refused") process.exitCode = 2;
+    return;
+  }
   const r =
     sub === "sync"
       ? c.sync(config, mainCheckout, { ...how, ...(when ? { when } : {}) })
       : sub === "status"
         ? c.status(config, mainCheckout, how)
         : null;
-  if (!r) throw new fmt.BacklogError(`unknown memory command "${sub ?? ""}" (sync, status)`);
+  if (!r) throw new fmt.BacklogError(`unknown memory command "${sub ?? ""}" (sync, status, retire, notice)`);
   // A skipped sync (busy) is the one line --quiet still prints.
   if (opts.quiet && r.status !== "busy") return;
   for (const line of r.lines) console.log(line);
