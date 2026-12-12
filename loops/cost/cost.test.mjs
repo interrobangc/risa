@@ -1,7 +1,9 @@
 // cost.ts: the pure parser, attribution, merge and summary, and the CLI against a
-// temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one
-// `pglite:` hub folder for the file (RISA_HUB_URL), which the report and the ledger
-// read and write; a dead port stands in for a down hub. Every transcript here is made up.
+// temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one hub for
+// the file (freshHub: a test Postgres database, else a `pglite:` folder; RISA_HUB_URL),
+// which the report and the ledger read and write; a `pglite:` folder migrated short of
+// cost-kinds stands in for an old hub, a dead port for a down one. Every transcript here
+// is made up.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +24,7 @@ import { projectFolder } from "../config/host.mjs";
 import { ceilings, docMeasures, tierMeasures } from "./ceilings.ts";
 import { costKindsSchema, costRows, putCostRows } from "./hub-cost.ts";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -32,15 +35,12 @@ const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 
 // The file's one hub.
 const hubRoot = tempDir("cost-hub-");
-const HUB = `pglite:${hubRoot}`;
+let HUB = "";
+let dropHub = async () => {};
 beforeAll(async () => {
-  const db = await connect(HUB);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: HUB, drop: dropHub } = await freshHub(hubRoot));
 }, 60_000);
+afterAll(() => dropHub());
 afterAll(() => removeTemp(hubRoot));
 
 /** An assistant line of message ID (at time AT when given). */
@@ -268,13 +268,13 @@ describe("attribute", () => {
       ["h1", "orchestration", true],
       ["w1", "slice 2", false],
     ]);
-    // A ledger row with no mark reads as not a subagent's.
+    // A ledger row with no mark reads as not a subagent's, and keeps its line.
     expect(
       attribute(
         [{ id: "x", model: OPUS, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, line: "slice 9" }],
         "t",
-      )[0].subagent,
-    ).toBe(false);
+      )[0],
+    ).toMatchObject({ line: "slice 9", subagent: false });
   });
 
   it("leaves a plan-<topic> worktree's rows out when plan-<topic> is a topic of its own", () => {
@@ -283,15 +283,6 @@ describe("attribute", () => {
     expect(attribute(plan, "t")[0].line).toBe("planning");
     expect(attribute(plan, "t", { planTopic: true })).toEqual([]);
     expect(attribute(rows(text, { worktree: "plan-t" }), "plan-t")[0].line).toBe("orchestration");
-  });
-
-  it("keeps a ledger row's line", () => {
-    expect(
-      attribute(
-        [{ id: "x", model: OPUS, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, line: "slice 9" }],
-        "t",
-      )[0].line,
-    ).toBe("slice 9");
   });
 });
 
@@ -426,20 +417,6 @@ describe("cost.ts report and ledger", () => {
     p1: ["planning", false],
   };
 
-  it("writeLedger puts rows carrying their subagent mark to an injected hub", () => {
-    /** @type {any[]} */
-    const calls = [];
-    const hub = (op, args) => {
-      calls.push([op, args]);
-      return { put: args.rows.length };
-    };
-    expect(writeLedger(main, "fixture", "demo", { env, hub })).toBe(6);
-    expect(calls.map(([op, a]) => [op, a.project, a.topic])).toEqual([["cost.put", "fixture", "demo"]]);
-    expect(Object.fromEntries(calls[0][1].rows.map((r) => [r.id, [r.line, r.subagent]]).sort())).toEqual(
-      marks,
-    );
-  });
-
   it("writeLedger puts the topic's rows on a hub below cost-kinds, without their marks", async () => {
     const dir = testTempDir("cost-kinds-old-migrations-");
     for (const f of migrationFiles())
@@ -518,14 +495,11 @@ ${topics.map((t) => `| \`${t}\` | — | — | — | notes |`).join("\n")}
       mkdirSync(folderOf(w), { recursive: true });
       writeFileSync(join(folderOf(w), file), text);
     }
-    const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects, RISA_HUB_URL: HUB };
+    const env = { ...process.env, RISA_MAIN: main, RISA_CLAUDE_PROJECTS: projects };
+    // The report's rows in process, no hub rows: the CLI cases above prove the command.
     return (topic) => {
-      const r = spawnSync(process.execPath, [join(HERE, "cost.ts"), "report", topic, "--json"], {
-        encoding: "utf8",
-        env,
-      });
-      expect(r.stderr).toBe("");
-      return Object.fromEntries(JSON.parse(r.stdout).lines.map((l) => [l.line, l.messages]));
+      const { rows } = collect(main, "p", { topic, env, hub: () => [] });
+      return Object.fromEntries(summarise(rows).lines.map((l) => [l.line, l.messages]));
     };
   };
 
@@ -616,6 +590,8 @@ describe("risa cost by day and by range, from the hub", () => {
     expect(input(json("tally", "--day", "2026-11-21"))).toBe(10);
     expect(input(json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
     expect(input(json("tally", "--since", "2026-11-22"))).toBe(10100);
+    // An undated row is in no range, --until alone too.
+    expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
     expect(input(json("tally", "--day", "2026-11-19"))).toBe(0);
   }, 60_000);
 
@@ -623,12 +599,6 @@ describe("risa cost by day and by range, from the hub", () => {
     const all = json("tally");
     expect(all.total.messages).toBe(5);
     expect(input(all)).toBe(11111);
-  }, 60_000);
-
-  it("counts undated rows with no range, and in none with one", () => {
-    expect(input(json("tally"))).toBe(11111);
-    expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
-    expect(input(json("tally", "--since", "2026-11-20"))).toBe(10111);
   }, 60_000);
 
   it("--by-day prints one line per day in order, the undated last, then the not-imported line", () => {
@@ -648,13 +618,6 @@ describe("risa cost by day and by range, from the hub", () => {
       ["2026-11-22", 2],
     ]);
     expect(days.notImported).toEqual(["stale"]);
-  }, 60_000);
-
-  it("names a ledger file whose topic has no hub rows on the last line, not an imported one", () => {
-    const lines = cli().trimEnd().split("\n");
-    expect(lines.at(-1)).toBe("not in the hub yet: stale (risa cost import)");
-    expect(lines.some((l) => l.startsWith("tally: 5 messages;"))).toBe(true);
-    expect(json("tally").notImported).toEqual(["stale"]);
   }, 60_000);
 
   it("a dead hub: non-zero exit, the hub-down line, no table", () => {

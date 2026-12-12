@@ -1,6 +1,6 @@
 // cost.ts's dated transcript rows and `report import` (cost-measure slice 2): the parser
 // keeps each message's time and 1-hour cache write, and the import puts the ledger files'
-// rows on a PGlite hub (one `pglite:` folder for this file), dated from the transcripts
+// rows on the file's hub (freshHub: a test Postgres database, else a `pglite:` folder), dated from the transcripts
 // still on disk, leaving the files as they were; a dead port stands in for a down hub.
 // Projects, topics, transcripts and ledgers are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { attribute, mergeRows, parseTranscript } from "./cost.ts";
 import { projectFolder } from "../config/host.mjs";
 import { costRows } from "./hub-cost.ts";
-import { connect, migrate } from "../store/hub-db.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -83,10 +83,12 @@ describe("risa cost import", () => {
   const root = tempDir("cost-import-");
   const main = join(root, "main.repo");
   const projects = join(root, "projects");
-  const hub = join(root, "hub");
+  let hub = "";
+  let dropHub = async () => {};
   const ledgers = join(main, ".loops/.cost");
   /** @type {NodeJS.ProcessEnv} */
   let env;
+  afterAll(() => dropHub());
   afterAll(() => removeTemp(root));
 
   const cli = (/** @type {NodeJS.ProcessEnv} */ e) =>
@@ -97,14 +99,8 @@ describe("risa cost import", () => {
   const files = () => ["tea.json", "coffee.json"].map((f) => readFileSync(join(ledgers, f)));
 
   beforeAll(async () => {
-    mkdirSync(hub, { recursive: true });
+    ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
     mkdirSync(ledgers, { recursive: true });
-    const db = await connect(`pglite:${hub}`);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
     // tea: three rows, two still in its orchestrator's and slice 1's transcripts.
     writeFileSync(
       join(ledgers, "tea.json"),
@@ -130,7 +126,7 @@ describe("risa cost import", () => {
       ...process.env,
       RISA_MAIN: main,
       RISA_CLAUDE_PROJECTS: projects,
-      RISA_HUB_URL: `pglite:${hub}`,
+      RISA_HUB_URL: hub,
       HOME: root,
     };
   }, 60_000);

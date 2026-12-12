@@ -1,5 +1,6 @@
 // `risa cost` fails loudly on a model id the price table lacks (RISA-1899): unpricedModels,
-// and the report CLI over a `pglite:` hub's rows in the sample project's temp repo
+// and the report CLI over the rows of a hub (freshHub: a test Postgres database, else a
+// `pglite:` folder) in the sample project's temp repo
 // (RISA_CONFIG, RISA_MAIN, an empty projects folder, HOME the temp root). Every row here
 // is made up.
 import { spawnSync } from "node:child_process";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.mjs";
 import { putCostRows } from "./hub-cost.ts";
-import { connect, migrate } from "../store/hub-db.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { unpricedModels } from "./token-price.ts";
@@ -51,13 +52,13 @@ describe("risa cost report on an unpriced model", () => {
   const root = tempDir("cost-unpriced-");
   const main = join(root, "main.repo");
   const projects = join(root, "projects");
-  const HUB = `pglite:${join(root, "hub")}`;
+  let dropHub = async () => {};
   const env = {
     ...process.env,
     RISA_MAIN: main,
     RISA_CONFIG: join(main, "risa.json"),
     RISA_CLAUDE_PROJECTS: projects,
-    RISA_HUB_URL: HUB,
+    RISA_HUB_URL: "",
     HOME: root,
   };
   const run = (/** @type {string[]} */ args) =>
@@ -73,16 +74,12 @@ describe("risa cost report on an unpriced model", () => {
       files: { ...sampleData(), "work/backlog.md": items("Backlog"), "work/archive.md": items("Archive") },
     });
     mkdirSync(projects, { recursive: true });
-    const db = await connect(HUB);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
+    ({ url: env.RISA_HUB_URL, drop: dropHub } = await freshHub(join(root, "hub")));
     const project = loadConfig({ path: env.RISA_CONFIG }).config.name;
     putCostRows(project, "priced", [row("p1", "claude-opus-5-5")], { env });
     putCostRows(project, "mixed", [row("m1", "claude-opus-5-5"), row("m2", "claude-zephyr-9")], { env });
   }, 60_000);
+  afterAll(() => dropHub());
   afterAll(() => removeTemp(root));
 
   it("prints the report, then the unpriced line on stderr, and exits 1", () => {
