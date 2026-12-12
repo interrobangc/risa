@@ -55,7 +55,7 @@ beforeAll(async () => {
   writeFileSync(join(root, "alpha.key"), pem, { mode: 0o600 });
   for (const [machine, key] of Object.entries(KEYS))
     await OPS["keys.publish"](db, { machine, publicKey: publicKeyOf(key) });
-}, 60_000);
+}, scaledWait(60_000));
 afterAll(async () => {
   await db?.end();
   await fresh?.drop();
@@ -226,5 +226,5 @@ describe("a moved checkout's outbox", () => {
       for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
       for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
     }
-  }, 30_000);
+  }, scaledWait(30_000));
 });
