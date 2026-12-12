@@ -109,13 +109,8 @@ if [[ -n $continuing ]]; then
   [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
     echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 fi
-# The slice's section and what it needs from the plan and PRD; empty when the
-# plan has no such slice, and then the agent reads the files.
-prd_file=""
-[[ ! -f $here/$plans_dir/$topic-prd.md ]] || {
-  prd_file=$here/$plans_dir/$topic-prd.md
-  switch prd-read
-}
+# The slice's section and what it needs from the plan and PRD (prd_file, topic.sh's); empty
+# when the plan has no such slice, and then the agent reads the files.
 # Both slice-brief.ts calls read the ids with the config this prompt reads (config_at),
 # the project's whose plan it is, never the tool's own (RISA-3202).
 config_where || true

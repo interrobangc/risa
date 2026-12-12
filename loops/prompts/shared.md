@@ -188,3 +188,19 @@ the {{role}} role's additions file
 {{fragment store-topic}}
 - **This is a store topic:** {{plans_dir}}/{{topic}}-prd.md, {{plans_dir}}/{{topic}}-plan.md and {{plans_dir}}/{{topic}}-history.md in this worktree are the inbox store's copies, excluded from git. Wherever this prompt says to commit them (_Status_, `status-trim`'s files, appended slices, "both files"), run `{{backlog}} plans save {{topic}} -m "<subject>"` instead; {{#store-planner}}this checkout is detached at {{trunk}}, with no branch: make one (`git switch -c {{plan_prefix}}{{topic}}`) only to change area docs, and `land {{plan_prefix}}{{topic}}` (below) finishes the plan.{{/store-planner}}{{^store-planner}}`land` of a plan branch with nothing committed lands nothing.{{/store-planner}}
 {{/fragment}}
+
+## A slice's agent
+
+{{fragment to-slice}}
+SendMessage to a subagent; a headless slice: `{{prd}} message {{project}} --to slice-{{topic}}-<n> "<text>"`, and when its session has ended, as a headless one does after its hand-off, then `{{prd}} slice {{topic}} <n> --restart`, which reads its mailbox first
+{{/fragment}}
+
+{{fragment continue-wait}}
+When `{{prd}} prompt slice {{topic}} <n> --continue` says it waits for a slice slot, run it again with `run_in_background` and spawn from its output once its notification comes.
+{{/fragment}}
+
+## Taking over
+
+{{fragment start-resumed}}
+Start by reconciling _Status_ with git (above), then summarise it and the backlog items for "{{topic}}", and carry on: respawn the in-flight slices, merge what's handed off, then start the next ready wave.
+{{/fragment}}
