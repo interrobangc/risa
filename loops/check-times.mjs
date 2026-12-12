@@ -5,14 +5,15 @@
 // line, judging that line even when another check's follows it). Pure
 // functions, plus a small CLI at the bottom.
 //
-// A line has eighteen tab-separated fields: start, worktree, branch, mode,
+// A line has nineteen tab-separated fields: start, worktree, branch, mode,
 // reason, seconds, load at start, load at end, exit code, test files run, test
 // files in all, the seconds the check waited for the load (the load gate), the
 // step that failed, the failed test files and the flaky ones (comma-separated),
 // the limit that stopped it (`budget` or `silence`; empty when none did), the
 // time gate's verdict (`ok`, `warn`, `fail` or `unjudged`; empty when it judged
-// nothing) and the step times (`<step>:<seconds>`, comma-separated, in order).
-// Older lines have nine to seventeen, and none of what they lack.
+// nothing), the step times (`<step>:<seconds>`, comma-separated, in order) and the
+// failed test files that only timed out (comma-separated, RISA-3217).
+// Older lines have nine to eighteen, and none of what they lack.
 import { existsSync, readFileSync } from "node:fs";
 import { branchKinds } from "./config.mjs";
 import { isMain } from "./shared/is-main.mjs";
@@ -20,7 +21,7 @@ import { isMain } from "./shared/is-main.mjs";
 /** @typedef {{ start: string, worktree: string, branch: string, mode: string, reason: string, seconds: number,
  *   loadStart: number | null, loadEnd: number | null, exit: number, filesRun: number | null, filesAll: number | null,
  *   loadWaited: number | null, failedStep: string, failedFiles: string[], flakyFiles: string[], breach: string,
- *   verdict: string, stepTimes: { step: string, seconds: number }[] }} Run */
+ *   verdict: string, stepTimes: { step: string, seconds: number }[], timedOutFiles: string[] }} Run */
 
 const names = (s) => (s ? s.split(",").filter(Boolean) : []);
 const num = (s) => (s !== undefined && s !== "" && Number.isFinite(Number(s)) ? Number(s) : null);
@@ -70,6 +71,7 @@ export function parseLog(text) {
       breach: f[15] ?? "",
       verdict: f[16] ?? "",
       stepTimes: stepTimes(f[17]),
+      timedOutFiles: names(f[18]),
     });
   }
   return { runs, skipped };

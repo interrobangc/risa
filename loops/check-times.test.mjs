@@ -101,6 +101,15 @@ describe("check log summary", () => {
     expect(runs[0]).toMatchObject({ seconds: 300, exit: 0, breach: "", verdict: "", stepTimes: [] });
   });
 
+  it("parses the files that only timed out, none on an eighteen-field line (RISA-3217)", () => {
+    const fields = [...line("2026-12-11T10:00:00Z", "slice/x/2", "slice", 300, 1).split("\t")];
+    fields.push("0", "unit", "a.test.ts,b.test.ts", "", "", "", "unit:290");
+    expect(fields).toHaveLength(18);
+    const { runs, skipped } = parseLog(`${fields.join("\t")}\n${[...fields, "b.test.ts"].join("\t")}`);
+    expect(skipped).toBe(0);
+    expect(runs.map((r) => r.timedOutFiles)).toEqual([[], ["b.test.ts"]]);
+  });
+
   it("counts failures by step and the most-failed files", () => {
     const failed = (step, files, exit = 1) =>
       [...line("2026-11-22T10:00:00Z", "prd/x", "quick", 60, exit).split("\t"), "0", step, files, ""].join(

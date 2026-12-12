@@ -1,16 +1,24 @@
 // The second real check failure (slice-failures.ts, RISA-2117): which failed hand-off
 // checks count, when the check runner prints the rerun line, and the orchestrator's rule
-// for a `rerun on opus` hand-off.
-import { readFileSync, writeFileSync } from "node:fs";
+// for a `rerun on opus` hand-off; and a failure that only timed out, judged by a run
+// alone (RISA-3217), a stub vitest in the worktree standing in for it.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../check-times.mjs";
 import { isFinal } from "./slice-handoff.mjs";
-import { afterCheck, realFailures, RERUN_LINE, rerunHandoff } from "./slice-failures.ts";
+import {
+  afterCheck,
+  aloneRunner,
+  realFailures,
+  RERUN_LINE,
+  rerunHandoff,
+  TIMED_OUT_LINE,
+} from "./slice-failures.ts";
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-/** One check log line: the eighteen fields, these overriding a failed hand-off run of t-2. */
+/** One check log line: the nineteen fields, these overriding a failed hand-off run of t-2. */
 const line = (o = {}) => {
   const f = {
     start: "2026-12-08T10:00:00Z",
@@ -31,6 +39,7 @@ const line = (o = {}) => {
     breach: "",
     verdict: "",
     times: "unit:80",
+    timedOut: "",
     ...o,
   };
   return Object.values(f).join("\t");
@@ -84,6 +93,79 @@ describe("after-check", () => {
     const rerun = setup([line(), line()]);
     await recordRedo(rerun.main, "t", 2, "check-failed-twice", { env: rerun.env, rows: [] });
     expect(await afterCheck({ ...rerun, branch: "slice/t/2", model })).toBeNull();
+  });
+});
+
+describe("after-check on failures that only timed out (RISA-3217)", () => {
+  // A vitest whose slow*.test.mjs pass, skipped.test.mjs runs no test, stuck.test.mjs never
+  // ends and any other file fails; it logs each file it runs with the load it was given.
+  const STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const file = process.argv.slice(2).find((a) => a.endsWith(".test.mjs"));
+fs.appendFileSync("runs", file + " " + process.env.RISA_TEST_LOAD + "\\n");
+const out = process.argv.find((a) => a.startsWith("--outputFile.json=")).split("=")[1];
+const ok = /^(slow|skipped)/.test(file);
+const tests = [{ status: file.startsWith("skipped") ? "skipped" : ok ? "passed" : "failed" }];
+const report = { testResults: [{ name: process.cwd() + "/" + file, status: ok ? "passed" : "failed", assertionResults: tests }] };
+if (file.startsWith("stuck")) setInterval(() => {}, 1000);
+else {
+  fs.writeFileSync(out, JSON.stringify(report));
+  process.exit(ok ? 0 : 1);
+}
+`;
+  const setup = (lines) => {
+    const main = tempDir("slice-timed-out-");
+    const worktree = join(main, ".loops", "t-2");
+    const bin = join(worktree, "node_modules/.bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "vitest"), STUB);
+    chmodSync(join(bin, "vitest"), 0o755);
+    for (const f of ["slow", "slow-b", "hang", "skipped", "stuck"])
+      writeFileSync(join(worktree, `${f}.test.mjs`), "");
+    const log = join(main, "check.log");
+    writeFileSync(log, `${lines.join("\n")}\n`);
+    const ran = () =>
+      existsSync(join(worktree, "runs"))
+        ? readFileSync(join(worktree, "runs"), "utf8").trimEnd().split("\n")
+        : [];
+    const said = () =>
+      afterCheck({
+        ...{ main, worktree, log, branch: "slice/t/2", model: () => "sonnet" },
+        env: { PATH: process.env.PATH, RISA_WATCH_DIR: "" },
+      });
+    return { worktree, ran, said };
+  };
+  const slow = (...files) => line({ failed: files.join(","), timedOut: files.join(",") });
+
+  it("says to hand off as usual when both pass alone, each file run once under the longest limits", async () => {
+    const t = setup([slow("slow.test.mjs"), slow("slow.test.mjs", "slow-b.test.mjs")]);
+    expect(await t.said()).toBe(TIMED_OUT_LINE(["slow.test.mjs", "slow-b.test.mjs"]));
+    expect(t.ran()).toEqual(["slow.test.mjs 45", "slow-b.test.mjs 45"]);
+  });
+
+  it("gives the rerun line when one fails alone too, or runs no test there", async () => {
+    expect(await setup([line(), slow("slow.test.mjs", "hang.test.mjs")]).said()).toBe(RERUN_LINE(2));
+    expect(await setup([line(), slow("skipped.test.mjs")]).said()).toBe(RERUN_LINE(2));
+  });
+
+  it("counts a file still running at the ceiling, and runs none past it", () => {
+    const t = setup([]);
+    const alone = aloneRunner(t.worktree, { limit: 1500 });
+    expect(alone("stuck.test.mjs")).toBe(false);
+    expect(alone("slow.test.mjs")).toBe(false);
+    expect(t.ran().filter((l) => l.startsWith("slow"))).toEqual([]);
+  });
+
+  it("counts a timeout beside an ordinary failed file, and a line from before the field, running nothing", async () => {
+    const mixed = line({ failed: "slow.test.mjs,a.test.mjs", timedOut: "slow.test.mjs" });
+    const old = line({ failed: "slow.test.mjs" }).split("\t").slice(0, 18).join("\t");
+    const t = setup([mixed, old]);
+    expect(await t.said()).toBe(RERUN_LINE(2));
+    expect(t.ran()).toEqual([]);
+  });
+
+  it("prints nothing when this check failed otherwise after an excused timeout", async () => {
+    expect(await setup([slow("slow.test.mjs"), line()]).said()).toBeNull();
   });
 });
 
