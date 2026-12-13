@@ -1,6 +1,6 @@
 // sessions/rotate-into.sh, the line the opener prints, against test-support/rotate-fixture.mjs's
 // throwaway repo and stub claude.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import {
   shown,
   git,
@@ -232,7 +232,8 @@ describe("rotate-into.sh", () => {
   // RISA-3646: a rotation's successor waited in its --continue prompt for a slot, the budget full
   // of others, though its predecessor held one until the rotation ended it.
   describe("a slice rotation's slot", () => {
-    // A stub claude: --bg starts a sleeping process as the session, agents lists them, stop ends one.
+    // A stub claude: --bg starts a sleeping process as the session (in the caller's process group,
+    // which runGroup kills when it returns), agents lists them, stop ends one.
     const CLAUDE = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const S = process.env.SLICE_STATE, a = process.argv.slice(2);
@@ -242,7 +243,7 @@ const rows = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8
 const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
 if (a[0] === "--bg") {
   const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "slice";
-  const p = cp.spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", S], { detached: true, stdio: "ignore" });
+  const p = cp.spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", S], { stdio: "ignore" });
   p.unref();
   console.log("backgrounded · " + id + " · " + name);
   fs.writeFileSync(file, JSON.stringify([...rows(), { pid: p.pid, id, cwd: process.cwd(), kind: "background",
@@ -261,7 +262,6 @@ if (a[0] === "--bg") {
     /** @type {string} */ let slState;
     /** @type {string} */ let queue;
     /** @type {NodeJS.ProcessEnv} */ let slEnv;
-    /** @type {number[]} */ const pids = [];
 
     beforeAll(() => {
       dir = join(loops, "w-2");
@@ -309,14 +309,6 @@ if (a[0] === "--bg") {
       git(main, "branch", "-D", "slice/w/2");
     });
     afterEach(() => {
-      const rows = join(slState, "rows.json");
-      if (existsSync(rows)) for (const r of JSON.parse(readFileSync(rows, "utf8"))) pids.push(r.pid);
-      for (const pid of pids.splice(0))
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // gone already
-        }
       rmSync(slState, { recursive: true, force: true });
       rmSync(queue, { recursive: true, force: true });
     });
@@ -326,21 +318,30 @@ if (a[0] === "--bg") {
       claimSlot(queue, join(loops, "x-9"), () => ({ state: "ok", budget: 1, held: [] }));
       return [slicePath(join(loops, "x-9"))];
     };
+    /** A script of the fixture's, in a process group runGroup kills when it returns. */
+    const runIn = (
+      /** @type {string} */ script,
+      /** @type {string[]} */ args,
+      /** @type {Record<string, string>} */ extra = {},
+      cwd = main,
+    ) =>
+      runGroup(script.endsWith(".ts") ? process.execPath : "bash", [scripts(script), ...args], {
+        cwd,
+        encoding: "utf8",
+        env: { ...env, ...slEnv, ...extra },
+      });
     /** The claims in force once a claim's reading has dropped the spent ones. */
     const claimsNow = () => {
-      run(
-        "dispatch/slice-budget.ts",
-        ["--main", main, "--claim", join(loops, "x-9"), "--state", queue],
-        slEnv,
-      );
+      runIn("dispatch/slice-budget.ts", ["--main", main, "--claim", join(loops, "x-9"), "--state", queue]);
       return readClaims(queue).map((c) => c.path);
     };
     /** The old session: a sleeping process, its stub row, and its live headless record. */
     const oldSession = () => {
       mkdirSync(slState, { recursive: true });
-      const p = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", slState], { stdio: "ignore" });
+      const p = spawnGroup(process.execPath, ["-e", "setTimeout(() => {}, 120000)", slState], {
+        stdio: "ignore",
+      });
       const pid = /** @type {number} */ (p.pid);
-      pids.push(pid);
       writeFileSync(join(slState, "rows.json"), JSON.stringify([{ pid, id: BG, sessionId: `${BG}-0000` }]));
       mkdirSync(sessions, { recursive: true });
       writeFileSync(
@@ -364,7 +365,7 @@ if (a[0] === "--bg") {
       const others = fillBudget();
       const old = oldSession();
       expect(claimsNow()).toEqual(others);
-      const r = run("sessions/rotate-into.sh", [NAME, String(old)], slEnv);
+      const r = runIn("sessions/rotate-into.sh", [NAME, String(old)]);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain(`started headless: ${NAME}`);
       expect(r.stdout + r.stderr).not.toMatch(/slice slot/);
@@ -373,12 +374,26 @@ if (a[0] === "--bg") {
       expect(claimsNow()).toEqual(others);
     });
 
+    // Codex on PR #885: the claim can wait on the slot lock past rotate --self's own wait, so the
+    // waiter is read after it, and a refusal gives the claim back.
+    it("gives the claim back when the rotate --self that asked is gone", () => {
+      const others = fillBudget();
+      const old = oldSession();
+      const dead = /** @type {number} */ (runGroup("true").pid);
+      const r = runIn("sessions/rotate-into.sh", [NAME, String(old), "--waiter", String(dead)]);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+      expect(record(NAME)).toMatchObject({ pid: old });
+      expect(record(NAME)).not.toHaveProperty("rotating");
+      expect(readClaims(queue).map((c) => c.path)).toEqual(others);
+    });
+
     it("a plain --continue with no claim still waits for a slot", () => {
       fillBudget();
-      const r = run(
+      const r = runIn(
         "sessions/slice-session.ts",
         ["start", "w", "2", "--continue"],
-        { ...slEnv, RISA_SLICE_WAIT: "1" },
+        { RISA_SLICE_WAIT: "1" },
         dir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);

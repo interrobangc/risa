@@ -170,18 +170,11 @@ wrapped=""
 
 # Gone, or a zombie waiting for its parent.
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
-# The rotate --self that asked is gone (RISA-2216): its session carries on, so this run must not
-# end it minutes later. A refusal like the others, but exit 0: this tab has nothing left to do.
-if [[ -n $waiter ]] && ! alive "$waiter"; then
-  why="rotate-into: the rotate --self that asked (pid $waiter) has stopped; nothing was ended"
-  { mkdir -p "$RISA_SESSIONS_DIR" && printf '%s\t%s\n' "$old" "$why" >"$refused"; } 2>/dev/null || true
-  echo "$why" >&2
-  exit 0
-fi
 # A slice's successor starts on its predecessor's slot (RISA-3646): the slot is claimed for the
 # slice's worktree while the old session still holds it (dispatch/slice-budget.ts --claim, the
 # queue folder prompts/slice.sh reads), so the --continue prompt finds the claim in force and
 # waits for none; the successor's start spends it. A claim not taken says so: the prompt waits.
+# Taken before the waiter's check below: the slot lock can hold it past rotate --self's own wait.
 slot_queue="" slot_path=""
 release_slot() {
   [[ -z $slot_path ]] || node "$bin/dispatch/slice-budget.ts" --release "$slot_path" --state "$slot_queue" >/dev/null 2>&1 || true
@@ -199,6 +192,15 @@ if [[ $kind == slice ]]; then
       slot_path=""
       ;;
   esac
+fi
+# The rotate --self that asked is gone (RISA-2216): its session carries on, so this run must not
+# end it minutes later. A refusal like the others, but exit 0: this tab has nothing left to do.
+if [[ -n $waiter ]] && ! alive "$waiter"; then
+  why="rotate-into: the rotate --self that asked (pid $waiter) has stopped; nothing was ended"
+  release_slot
+  { mkdir -p "$RISA_SESSIONS_DIR" && printf '%s\t%s\n' "$old" "$why" >"$refused"; } 2>/dev/null || true
+  echo "$why" >&2
+  exit 0
 fi
 if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
