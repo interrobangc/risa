@@ -1,8 +1,8 @@
 // check-hook.sh's cap on the affected tests (RISA_AFFECTED_CAP): what a check past it keeps,
 // fills and names as left to CI.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
@@ -109,38 +109,35 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("checkout", "-q", branch);
     return hook(args, { STUB_LIST: LIST, ...extra }, cap, cap);
   };
-  // A run over the cap: the files it gives the affected tests and the capped mark
-  // `check` records as `--capped`, which land won't read (RISA-2174); with `count`,
-  // its --files count too.
-  const capped = (branch, cap, count = false) => {
+  // One hook run of BRANCH at CAP (the default, 40, with none): the files it gives the affected
+  // tests and the capped mark `check` records as `--capped`, which land won't read (RISA-2174).
+  // A case runs the hook once, a run being 2 s and more on a busy machine (RISA-3773); which
+  // importers and which nearest tests a check keeps are importer-tests.mjs's and
+  // checks/fill-tests.ts's rules, tested beside them.
+  const capped = (/** @type {string} */ branch, /** @type {string | undefined} */ max = undefined) => {
     const mark = join(root, "capped");
     rmSync(mark, { force: true });
-    const r = on(branch, ["slice", base, "0"], { RISA_AFFECTED_CAP: cap, RISA_CHECK_CAPPED: mark });
+    const r = on(branch, ["slice", base, "0"], {
+      RISA_CHECK_CAPPED: mark,
+      ...(max ? { RISA_AFFECTED_CAP: max } : {}),
+    });
     expect(r.status, r.err).toBe(0);
-    const run = { affected: r.affected, capped: existsSync(mark) };
-    if (!count) return run;
-    return { ...run, count: on(branch, ["--files", "slice", base, "0"], { RISA_AFFECTED_CAP: cap }).count };
+    return { affected: r.affected, capped: existsSync(mark) };
   };
+  const FULL = ["src/hub.mjs", "src/new.test.mjs"];
 
   it("runs only the changed tests and the direct importers' tests over the cap, and marks the run capped", () => {
     const files = ["src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
-    expect(capped("part/t/4", "3", true)).toEqual({ affected: files, count: 3, capped: true });
-    // A run at the cap runs the full list, and leaves no mark.
-    expect(capped("part/t/4", "5", true)).toEqual({
-      affected: ["src/hub.mjs", "src/new.test.mjs"],
-      count: 5,
-      capped: false,
-    });
+    expect(capped("part/t/4", "3")).toEqual({ affected: files, capped: true });
   });
 
-  it("drops the direct importers' tests when they alone pass the cap (RISA-1576)", () => {
-    expect(capped("part/t/4", "1", true)).toEqual({ affected: ["src/new.test.mjs"], count: 1, capped: true });
-    expect(capped("part/t/3", "1").affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
-    expect(capped("part/t/4", "2").affected).toEqual([
-      "src/new.test.mjs",
-      "src/hub.test.mjs",
-      "src/user.test.mjs",
-    ]);
+  it("runs the full list at the cap, and leaves no mark", () => {
+    expect(capped("part/t/4", "5")).toEqual({ affected: FULL, capped: false });
+  });
+
+  it("drops the direct importers' tests when they alone pass the cap, the Check files staying (RISA-1576)", () => {
+    const files = ["src/c.test.mjs", "src/new.test.mjs"];
+    expect(capped("part/t/3", "1")).toEqual({ affected: files, capped: true });
   });
 
   it("keeps the importers of a less imported module, dropping a widely imported one's (RISA-2433)", () => {
@@ -154,52 +151,67 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     return list.split(",").filter((f) => told.includes(f));
   };
 
-  it("fills the places left under the cap with the nearest, then cheapest, and names every test left out (RISA-3746)", () => {
-    const [able, cheap, deep, direct, z] = ["able", "cheap", "deep", "direct", "z"].map(
-      (n) => `src/${n}.test.mjs`,
-    );
-    const STUB_LIST = [able, cheap, deep, direct, z].join(",");
-    const run = (/** @type {string} */ max, /** @type {string} */ bound) => {
-      const extra = { STUB_LIST, RISA_AFFECTED_CAP: max, RISA_IMPORTER_BOUND: bound };
-      const r = on("part/t/9", ["slice", base, "0"], extra);
-      expect(r.status, r.err).toBe(0);
-      const { count } = on("part/t/9", ["--files", "slice", base, "0"], extra);
-      return { affected: r.affected, left: leaves(r.out, STUB_LIST), count };
-    };
-    expect(run("2", "12")).toEqual({ affected: [direct, cheap], left: [able, deep, z], count: 2 });
-    expect(run("3", "12")).toEqual({ affected: [direct, able, cheap], left: [deep, z], count: 3 });
-    // The bound holds: core.mjs's importer and one more, though a place is left.
-    expect(run("3", "2")).toEqual({ affected: [direct, cheap], left: [able, deep, z], count: 2 });
+  // Slice 9's affected tests, and its environment at the cap MAX and the importer bound BOUND.
+  const [ABLE, CHEAP, DEEP, DIRECT, Z] = ["able", "cheap", "deep", "direct", "z"].map(
+    (n) => `src/${n}.test.mjs`,
+  );
+  const NEAR = [ABLE, CHEAP, DEEP, DIRECT, Z].join(",");
+  const near = (/** @type {string} */ max, /** @type {string} */ bound) => ({
+    STUB_LIST: NEAR,
+    RISA_AFFECTED_CAP: max,
+    RISA_IMPORTER_BOUND: bound,
   });
 
-  it("names 20 of a long list of tests left out, the whole list in a file under .loops/, and fills no place from a widely imported module's other tests (RISA-3746, RISA-1576)", () => {
-    const many = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`).join(",");
-    const list = join(cap, ".loops/.check-left-out.txt");
+  // A place is left under the cap in each: the first fills it and no more, and the second leaves
+  // it, the bound holding core.mjs to its importer and one more.
+  it.each([
+    ["fills the place left under the cap", "2", "12"],
+    ["fills no place past the importer bound", "3", "2"],
+  ])("%s, and names every test left out (RISA-3746)", (_what, max, bound) => {
+    const r = on("part/t/9", ["slice", base, "0"], near(max, bound));
+    expect(r.status, r.err).toBe(0);
+    expect(r.affected).toEqual([DIRECT, CHEAP]);
+    expect(leaves(r.out, NEAR)).toEqual([ABLE, DEEP, Z]);
+  });
+
+  describe("the tests left out of a widely imported module's change (RISA-3746)", () => {
+    const MANY = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`).join(",");
+    const LOOPS = () => join(cap, ".loops");
+    const file = () => join(LOOPS(), ".check-left-out.txt");
     const run = (/** @type {string} */ STUB_LIST) => {
       const r = on("part/t/10", ["slice", base, "0"], { STUB_LIST, RISA_AFFECTED_CAP: "1" });
       expect(r.status, r.err).toBe(0);
       // What a passing slice check shows of the hook's output (check-run.sh).
       return { ...r, noted: leaves(readFileSync(join(state, "notes"), "utf8"), STUB_LIST).length };
     };
-    // No folder can be made at .loops: the check still passes.
-    rmSync(join(cap, ".loops"), { recursive: true, force: true });
-    writeFileSync(join(cap, ".loops"), "");
-    expect(run(many).noted).toBe(20);
-    rmSync(join(cap, ".loops"));
-    expect(run(many).noted).toBe(20);
-    expect(readFileSync(list, "utf8").trim().split("\n").sort()).toEqual(many.split(",").sort());
-    // A short list prints whole, and an earlier run's file goes.
-    const short = run(LIST);
-    expect(short.noted).toBe(5);
-    expect(existsSync(list)).toBe(false);
-    // A place is left, and none of a widely imported module's other tests fills it (RISA-1576).
-    expect(short.affected).toBeNull();
-    expect(leaves(short.out, LIST)).toEqual(LIST.split(","));
+    beforeEach(() => rmSync(LOOPS(), { recursive: true, force: true }));
+    afterAll(() => rmSync(LOOPS(), { recursive: true, force: true }));
+
+    it("names 20 of a long list, the whole list in a file under .loops/", () => {
+      expect(run(MANY).noted).toBe(20);
+      expect(readFileSync(file(), "utf8").trim().split("\n").sort()).toEqual(MANY.split(",").sort());
+    });
+
+    it("passes and names 20 when no folder can be made at .loops", () => {
+      writeFileSync(LOOPS(), "");
+      expect(run(MANY).noted).toBe(20);
+    });
+
+    it("names a short list whole, drops an earlier run's file, and fills no place from the module's other tests (RISA-1576)", () => {
+      mkdirSync(LOOPS());
+      writeFileSync(file(), "src/earlier.test.mjs\n");
+      const r = run(LIST);
+      expect(r.noted).toBe(5);
+      expect(existsSync(file())).toBe(false);
+      // A place is left, and none of a widely imported module's other tests fills it.
+      expect(r.affected).toBeNull();
+      expect(leaves(r.out, LIST)).toEqual(LIST.split(","));
+    });
   });
 
   it("adds the Check files over the cap", () => {
     const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
-    expect(capped("part/t/3", "3", true)).toEqual({ affected: files, count: 4, capped: true });
+    expect(capped("part/t/3", "3")).toEqual({ affected: files, capped: true });
   });
 
   it("names every test starting a command by the front door for a change to the route table (RISA-1940)", () => {
@@ -210,32 +222,41 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", () => {
-    expect(capped("part/t/7", "1", true)).toEqual({
-      affected: ["src/c.test.mjs", "src/new.test.mjs"],
-      count: 2,
-      capped: true,
-    });
-    // Fewer than the cap: they run, as before.
+    const files = ["src/c.test.mjs", "src/new.test.mjs"];
+    expect(capped("part/t/7", "1")).toEqual({ affected: files, capped: true });
+  });
+
+  it("runs the tests naming a changed script, fewer than the cap, beside the Check file and the new test", () => {
     expect(capped("part/t/7", "2").affected).toEqual([
       "src/c.test.mjs",
       "loops/sample-run.test.mjs",
       "loops/stack-run.test.mjs",
       "src/new.test.mjs",
     ]);
-    // No Check field: only the changed tests, none here, so no test runs.
+  });
+
+  it("runs no test with those naming a changed script dropped, no Check field and no changed test", () => {
     expect(capped("part/t/6", "1").affected).toBeNull();
   });
 
-  it("runs the full list as now under the cap, the default 40 or a higher RISA_AFFECTED_CAP", () => {
-    // RISA_AFFECTED_CAP at the list's size: the case above
-    const r = on("part/t/4", ["slice", base, "0"]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.affected).toEqual(["src/hub.mjs", "src/new.test.mjs"]);
-    expect(on("part/t/3", ["slice", base, "0"]).affected).toEqual([
-      "src/c.test.mjs",
-      "src/hub.mjs",
-      "src/new.test.mjs",
-    ]);
+  it("runs the full list as now under the default cap, 40", () => {
+    expect(capped("part/t/4").affected).toEqual(FULL);
+  });
+
+  it("runs the Check files with the full list under the default cap", () => {
+    expect(capped("part/t/3").affected).toEqual(["src/c.test.mjs", ...FULL]);
+  });
+
+  // --files' count is what the check runs: the full list at the cap, and over it the kept files,
+  // the places filled, the Check files, and no test naming a script once those pass the cap.
+  it.each([
+    ["the full list at the cap", "part/t/4", { RISA_AFFECTED_CAP: "5" }, 5],
+    ["the changed tests alone, their importers dropped", "part/t/4", { RISA_AFFECTED_CAP: "1" }, 1],
+    ["the places filled over the cap", "part/t/9", near("3", "12"), 3],
+    ["the Check files over the cap", "part/t/3", { RISA_AFFECTED_CAP: "3" }, 4],
+    ["no dropped test naming a script", "part/t/7", { RISA_AFFECTED_CAP: "1" }, 2],
+  ])("--files counts %s", (_what, branch, extra, count) => {
+    expect(on(branch, ["--files", "slice", base, "0"], extra).count).toBe(count);
   });
 
   it("runs an affectedTests that isn't vitest related as now, whatever the cap", () => {

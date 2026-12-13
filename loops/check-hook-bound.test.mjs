@@ -141,14 +141,27 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
   const why = (/** @type {string} */ err) =>
     err.split("\n").filter((l) => named(l).includes("importer-tests.mjs"));
 
-  it("within the cap, keeps the file under the bound whole and names every test it drops", () => {
-    for (const branch of ["part/t/1", "part/t/2"]) {
+  // A case runs the hook once, a run being 2 s and more on a busy machine (RISA-3773).
+  it.each([
+    ["two modules' change", "part/t/1"],
+    ["the change and a move", "part/t/2"],
+  ])(
+    "within the cap, keeps the file under the bound whole and names every test it drops: %s",
+    (_what, branch) => {
       const r = on(branch, ["slice", base, "0"]);
       expect(r.status, r.err).toBe(0);
       expect(r.affected).toEqual(NARROWED);
       expect(left(r.out)).toEqual(PAST);
-      expect(on(branch, ["--files", "slice", base, "0"]).count).toBe(4);
-    }
+    },
+  );
+
+  // Slice 2 holds slice 1's change, so its count proves both.
+  it.each([
+    ["the files kept within the bound, a move beside them", "part/t/2", LIST, 4],
+    ["a widely imported move's own test and followers (RISA-3535)", "part/t/3", MOD_TESTS, 3],
+  ])("--files counts %s", (_what, branch, list, count) => {
+    const r = on(branch, ["--files", "slice", base, "0"], { STUB_LIST: list.join(",") });
+    expect(r.count).toBe(count);
   });
 
   it("keeps the guard tests a change selects though `named` passes the bound (RISA-2131)", () => {
@@ -164,18 +177,20 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     expect(r.affected).toContain("src/mod.test.mjs");
     expect(r.affected).toHaveLength(3);
     expect([...(r.affected ?? []), ...left(r.out)].sort()).toEqual([...MOD_TESTS].sort());
-    expect(on("part/t/3", ["--files", "slice", base, "0"], extra).count).toBe(3);
   });
 
-  it("falls back to the full list when the moves read or the bound fails, saying why (the moves once)", () => {
-    const moves = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "moves", RISA_IMPORTER_BOUND: "40" });
-    expect(moves.status, moves.err).toBe(0);
-    expect(why(moves.err)).toHaveLength(1);
-    expect(moves.affected).toEqual(FULL);
-    const bound = on("part/t/1", ["slice", base, "0"], { STUB_FAIL: "bound" });
-    expect(bound.status, bound.err).toBe(0);
-    expect(why(bound.err)).not.toEqual([]);
-    expect(left(bound.out)).toEqual([]);
-    expect(bound.affected).toEqual(["src/narrow.mjs", "src/wide.mjs"]);
+  it("falls back to the full list when the moves read fails, saying why once", () => {
+    const r = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "moves", RISA_IMPORTER_BOUND: "40" });
+    expect(r.status, r.err).toBe(0);
+    expect(why(r.err)).toHaveLength(1);
+    expect(r.affected).toEqual(FULL);
+  });
+
+  it("falls back to the full list when the bound fails, saying why", () => {
+    const r = on("part/t/1", ["slice", base, "0"], { STUB_FAIL: "bound" });
+    expect(r.status, r.err).toBe(0);
+    expect(why(r.err)).not.toEqual([]);
+    expect(left(r.out)).toEqual([]);
+    expect(r.affected).toEqual(["src/narrow.mjs", "src/wide.mjs"]);
   });
 });
