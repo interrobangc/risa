@@ -8,7 +8,10 @@
 //                                                 addresses backlog, coordinator or a
 //                                                 session (send's); orchestrator:<topic>
 //                                                 or a bare registry topic is prd-<topic>,
-//                                                 an unknown name refused (resolveTo)
+//                                                 an unknown name refused (resolveTo); a
+//                                                 live headless slice sitting idle is sent
+//                                                 to, and stderr says nothing reads it until
+//                                                 it is woken (RISA-3762)
 //   message --reply <id> [--box project|own] "<text>"
 //                                                 answer one message of the caller's mailbox
 //                                                 (done ones too): to its sender's address,
@@ -222,6 +225,7 @@ import {
 } from "../sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
+import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -492,6 +496,8 @@ export class EndedSliceError extends MessageError {
  * registryTopics' way, by its own config; a read error thrown, for resolveTo to name), and
  * ENDED: a headless slice record's restart command (`<tool> slice <topic> <n> --restart`)
  * while that record isn't live (its `ended` set or its pid gone: the watch's reading), else null.
+ * IDLE (RISA-3762): a live headless slice record's idle start (sliceIdle) and its restart
+ * command, else null.
  * @param {string} main @param {boolean} own @param {Record<string, string | undefined>} env
  */
 function addressFacts(main, own, env) {
@@ -505,10 +511,18 @@ function addressFacts(main, own, env) {
     live: recordLive(record, { now, probe }),
   }));
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
-  const ended = (/** @type {string} */ name) => {
-    const r = records.find((x) => x.name === name && !x.live);
+  const headlessSlice = (/** @type {string} */ name, /** @type {boolean} */ live) => {
+    const r = records.find((x) => x.name === name && x.live === live);
     const m = /^slice-(.+)-(\d+)$/.exec(name);
-    return r && isHeadless(r.record) && m ? restartLine(r.record.topic || m[1], m[2]) : null;
+    return r && isHeadless(r.record) && m
+      ? { record: r.record, restart: restartLine(r.record.topic || m[1], m[2]) }
+      : null;
+  };
+  const ended = (/** @type {string} */ name) => headlessSlice(name, false)?.restart ?? null;
+  const idle = (/** @type {string} */ name) => {
+    const s = headlessSlice(name, true);
+    const quiet = s && sliceIdle(sessions, name, s.record);
+    return quiet ? { since: quiet.since, restart: s.restart } : null;
   };
   const topics = () => {
     const { config } = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env });
@@ -516,7 +530,33 @@ function addressFacts(main, own, env) {
     const reg = text === null ? null : parseRegistry(text);
     return new Set(reg?.format === "new" ? reg.rows.map((r) => r.topic) : []);
   };
-  return { live, topics, ended };
+  return { live, topics, ended, idle };
+}
+
+/**
+ * Whether the live session NAME (its RECORD in SESSIONS) sits idle (RISA-3762): its own
+ * heartbeat record (heartbeat.mjs, under its record's pid) reads `idle` by activity.ts
+ * activityOf's rule (read here, as no .ts module is imported here) with no call (a Bash
+ * command, an ask), no background command (a `messages --wait` among them) and no subagent in
+ * flight: its idle start, SINCE (`stoppedAt`, else `firstAt`). No heartbeat, an unreadable one
+ * or one under another pid: null, never guessed idle.
+ * @param {string} sessions @param {string} name @param {any} record
+ * @returns {{ since: string } | null}
+ */
+export function sliceIdle(sessions, name, record) {
+  const pid = Number(record?.pid);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  const beat = readHeartbeats(heartbeatDirOf(sessions), (s, p) => s === name && Number(p) === pid).find(
+    (r) => !r.agent,
+  );
+  if (!beat) return null;
+  const some = (/** @type {unknown} */ map) =>
+    !!map && typeof map === "object" && Object.values(map).some((v) => v && typeof v === "object");
+  if (some(beat.running) || some(beat.background) || some(beat.subagents) || beat.waitingAt) return null;
+  const busy = Date.parse(beat.busyAt);
+  if (!Number.isNaN(busy) && (beat.stoppedAt == null || busy > Date.parse(beat.stoppedAt))) return null;
+  const since = beat.stoppedAt ?? beat.firstAt;
+  return typeof since === "string" && since ? { since } : null;
 }
 
 /**
@@ -617,9 +657,12 @@ export function send(args) {
 /**
  * send's work, its LINE beside where it went: ROUTE `outbox` (a signed envelope for the hub),
  * HOME, the recipient's home machine (null with none yet), and QUEUED, true when it waits in
- * the outbox for a hub that can't serve (RISA-2879).
+ * the outbox for a hub that can't serve (RISA-2879). WARNING (RISA-3762): a RESOLVE'd TO that is
+ * a live headless slice sitting idle (addressFacts' idle) is sent to as any, and named here:
+ * nothing reads its mailbox until it is woken; else null.
  * @param {Parameters<typeof send>[0]} args
- * @returns {{ line: string, route: "outbox", home: string | null, queued: boolean }}
+ * @returns {{ line: string, route: "outbox", home: string | null, queued: boolean,
+ *   warning: string | null }}
  */
 export function sendResult({
   main,
@@ -637,10 +680,13 @@ export function sendResult({
   const { facts, project, route } = sendFacts(main, named, env);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: facts.self, machine: facts.machine, session };
+  /** @type {string | null} */
+  let warning = null;
   if (resolve && to != null && route.kind === "local") {
+    const address = addressFacts(route.main, project === facts.self, env);
     try {
       to = resolveTo(to, {
-        ...addressFacts(route.main, project === facts.self, env),
+        ...address,
         elsewhere: (name) =>
           liveElsewhere(name, project, facts, {
             env,
@@ -666,6 +712,9 @@ export function sendResult({
         `not delivered: ${e.session}'s session has ended; ${m.id} ${kept}, read once it restarts: ${e.restart}`,
       );
     }
+    const quiet = address.idle(to);
+    if (quiet)
+      warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
   }
   // Every send is a signed envelope through the outbox. The pickup files it by its `session`
   // (a coordinator's or a backlog-owned sender's note to its own project: `backlog`).
@@ -683,7 +732,7 @@ export function sendResult({
   };
   const home = route.kind === "store" ? route.home : (facts.homes[project]?.machine ?? null);
   const { line, queued } = sendViaHub(message, home, { ...hubOpts, now, env });
-  return { line, route: "outbox", home, queued };
+  return { line, route: "outbox", home, queued, warning };
 }
 
 /**
@@ -2167,9 +2216,16 @@ async function message(argv, main) {
   if (rest.length !== 2)
     fail(`usage: ${toolCmd.prd} message <project> "<text>" [--to <session>] (quote the text)`);
   const [project, text] = rest;
-  console.log(
-    send({ main, project, text, session, to: cliTo(project, text, opts.to), resolve: opts.to != null }),
-  );
+  const { line, warning } = sendResult({
+    main,
+    project,
+    text,
+    session,
+    to: cliTo(project, text, opts.to),
+    resolve: opts.to != null,
+  });
+  console.log(line);
+  if (warning) console.error(warning);
 }
 
 if (isMain(import.meta.url)) {

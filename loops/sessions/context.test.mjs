@@ -1669,6 +1669,13 @@ describe("runHook's kill guard", () => {
     ]).toEqual(["", "", ""]);
   });
 
+  // RISA-3452: a Bash call's stdin is never closed, so a cat with no file waits forever.
+  it("denies a PreToolUse Bash cat with no file and leaves a cat of a file", () => {
+    const out = JSON.parse(call("PreToolUse", "Bash", "cat >> /dev/null"));
+    expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(call("PreToolUse", "Bash", "cat plan.md")).toBe("");
+  });
+
   // RISA-1619: the Agent tool runs no shell, so a `$(cat …)` prompt reaches the agent as text.
   const agent = (event, tool, prompt) =>
     runHook(JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: { prompt } }), env, NOW);

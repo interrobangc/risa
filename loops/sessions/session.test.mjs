@@ -456,6 +456,22 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 });
 
+describe("session.sh's empty prompt (RISA-3557)", () => {
+  it("refuses an empty or blank claude arg, naming the session, with no record and no launch", () => {
+    for (const prompt of ["", " \n\t"]) {
+      const r = runGroup(
+        "bash",
+        [join(tool, "loops/sessions/session.sh"), "side-quay", "--kind", "side", "--", prompt],
+        { cwd: project, encoding: "utf8", env },
+      );
+      expect(r.status, JSON.stringify(prompt)).not.toBe(0);
+      expect(r.stderr).toContain("side-quay was given an empty argument");
+      expect(existsSync(join(state, "args"))).toBe(false);
+      expect(existsSync(join(project, ".loops/.sessions/side-quay.json"))).toBe(false);
+    }
+  });
+});
+
 describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
   const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
   /** A machine config pinning the project to ACCT, a caller on its own account, and a fresh worktree. */
