@@ -22,6 +22,7 @@ import {
 } from "./fleet-records.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const root = realpathSync(tempDir("fleet-prompt-"));
@@ -124,7 +125,7 @@ const machineConfig = (/** @type {string} */ file, /** @type {string[]} */ repos
   return path;
 };
 const clones = join(root, "clones");
-const env = {
+const env = childEnv({
   PATH: process.env.PATH ?? "",
   HOME: join(root, "home"),
   ...IDENTITY,
@@ -132,7 +133,7 @@ const env = {
   RISA_MACHINE_NAME: "mac-a",
   RISA_MACHINE_CONFIG: machineConfig("machine.json", [bakery, orchard]),
   RISA_INBOX_STORE: clones,
-};
+});
 // The render reads the last fetched copy: fetch it once, as the message watcher would.
 storeFor(remote, { env }).names();
 storeFor(empty.remote, { env }).names();
