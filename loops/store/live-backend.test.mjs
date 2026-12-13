@@ -1,21 +1,21 @@
 // The switch (loops/store/live-backend.mjs) and the claims routed on it (fleet-claims.mjs): a
-// temp bare repo standing in for the inbox store, a `pglite:` hub folder reached through
-// hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
+// temp bare repo standing in for the inbox store, a hub (freshHub: a test Postgres database,
+// else a `pglite:` folder) reached through hubCall's child, and the degraded mode against a hub that doesn't answer. Temp HOMEs and
 // cache folders; never ~/.risa. All projects, machines and topics are fictional.
 //
 // Where the time goes (RISA-1465): each hub call is a child that starts PGlite (about
 // 0.7 s), and a new PGlite folder's first open about 1.5 s more. So the hub's schema is
-// made once (a template folder each test copies), the hub tests share one marker store
+// made once (a template hub each test copies), the hub tests share one marker store
 // (none of them writes it), and a test seeds the rows it only needs as setup in this
 // process rather than through a child.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { CLAIMS_FILE, claimIn, claimsNow, dropIn, landIn, renewIn } from "../fleet/fleet-claims.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import {
   FIRST_MARKER_RELEASE,
@@ -27,6 +27,7 @@ import {
   parseMarker,
   saveClaims,
 } from "./live-backend.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -60,22 +61,26 @@ function storeWith(/** @type {string | null} */ marker) {
   return { store, head };
 }
 
-/** The template hub folder, migrated to the release's schema once (hubTemplate). */
-const TEMPLATE = join(root, "hub-template");
+/** The template hub's URL, migrated to the release's schema once (hubTemplate); every hub's drop, run after all. */
+let TEMPLATE = "";
+/** @type {(() => Promise<void>)[]} */
+const drops = [];
+afterAll(async () => {
+  for (const drop of drops.reverse()) await drop();
+});
 async function hubTemplate() {
-  const db = await connect(`pglite:${TEMPLATE}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  const { url, drop } = await freshHub(join(root, "hub-template"));
+  TEMPLATE = url;
+  drops.push(drop);
 }
 
-/** A fresh pglite hub folder at the release's schema (the template's copy); its URL. */
-function hubUrl() {
-  const folder = join(testTempDir("live-backend-hub-"), "db");
-  cpSync(TEMPLATE, folder, { recursive: true });
-  return `pglite:${folder}`;
+/** A fresh hub at the release's schema (the template's copy); its URL. */
+async function hubUrl() {
+  const { url, drop } = await freshHub(join(testTempDir("live-backend-hub-"), "db"), undefined, {
+    template: TEMPLATE,
+  });
+  drops.push(drop);
+  return url;
 }
 
 /** Claim each [topic, machine] at T0 in the hub at URL, directly. @param {string} url @param {[string, string][]} claims */
@@ -169,7 +174,7 @@ describe("with claims in the marker", () => {
   });
 
   it("the wrappers change the hub's rows, the store's file stays untouched, and claimsNow reads the hub", async () => {
-    const url = hubUrl();
+    const url = await hubUrl();
     const { store, head } = marked;
     const before = head();
     const opts = { env: envFor(url), dir: cache(), log: () => {} };
@@ -190,7 +195,7 @@ describe("with claims in the marker", () => {
   });
 
   it("with the hub unreachable: nothing written, only this machine's cached claims, one line each way", async () => {
-    const url = hubUrl();
+    const url = await hubUrl();
     const { store } = marked;
     await seed(url, [
       [OVEN.topic, "galley"],
