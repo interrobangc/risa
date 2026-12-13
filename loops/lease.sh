@@ -144,8 +144,10 @@ lease_t0=""
 # shellcheck source=shared/lib.sh
 if ! declare -F _mkdir_excl >/dev/null; then
   lib_base_only=1
-  source "$(dirname "${BASH_SOURCE[0]}")/shared/lib.sh"
-  unset lib_base_only
+  # This file's folder by its name (no dirname start, RISA-3616).
+  if [[ ${BASH_SOURCE[0]} == */* ]]; then _lsrc=${BASH_SOURCE[0]%/*}; else _lsrc=.; fi
+  source "${_lsrc:-/}/shared/lib.sh"
+  unset lib_base_only _lsrc
 fi
 
 # The lease this process holds (lease_take sets them; lease_release clears them).
@@ -461,7 +463,7 @@ lease_here_to() {
   local _ltop
   if [[ $lease_here_at != "$PWD" ]]; then
     lease_here_at=$PWD
-    if _ltop=$(git rev-parse --show-toplevel 2>/dev/null); then
+    if git_top_to _ltop "$PWD"; then
       if [[ $_ltop == "$main" ]]; then lease_here_v=main; else lease_here_v=${_ltop##*/}; fi
     else
       lease_here_v=${PWD##*/}

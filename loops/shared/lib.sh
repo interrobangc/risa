@@ -8,7 +8,95 @@
 # relative `cd` prints the folder it found, so $(cd … && pwd) would read it
 # twice: every script sources this first, so it goes here.
 unset CDPATH
-loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Worked out in the shell itself (RISA-3616: a lease take and release forked a
+# dozen subshells in this file's top before any lease work): the folder above the
+# source's, by its name; a path with a `.`, `..` or `//` left in it, or one that
+# isn't there (a gone current directory), takes the $(cd … && pwd) as before.
+loops_lib_dir=${BASH_SOURCE[0]}
+if [[ $loops_lib_dir == */* ]]; then loops_lib_dir=${loops_lib_dir%/*}; else loops_lib_dir=.; fi
+while [[ $loops_lib_dir == ./* ]]; do loops_lib_dir=${loops_lib_dir#./}; done
+if [[ $loops_lib_dir == . ]]; then
+  loops_lib_dir=$PWD
+elif [[ -n $loops_lib_dir && $loops_lib_dir != /* ]]; then
+  loops_lib_dir=$PWD/$loops_lib_dir
+fi
+loops_lib_dir=${loops_lib_dir%/*}
+case $loops_lib_dir/ in
+  */./* | */../* | *//*) loops_lib_dir="" ;;
+esac
+if [[ -z $loops_lib_dir || ! -d $loops_lib_dir ]]; then
+  loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+fi
+
+# git_top_to VAR DIR → sets VAR to the top of the checkout DIR is in, as `git -C
+# DIR rev-parse --show-toplevel` prints it; git_main_to VAR DIR → to its main
+# checkout, the first line of `git -C DIR worktree list --porcelain`; both false,
+# VAR empty, where git says nothing. Found by reading .git (a folder, or a
+# worktree's file and its commondir) in the shell, so a lease take starts no git
+# for them (RISA-3616); git answers whenever the shell can't vouch for the same
+# path: a symlink on the way (git prints the real path), a path inside .git, a
+# .git of another shape (a submodule's, a bare main), a folder someone else owns
+# (git's safe.directory), or a GIT_* variable that moves the repo.
+_git_walk() {
+  local at=$1 g=""
+  _git_at="" _git_gd=""
+  [[ -z ${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-}${GIT_CEILING_DIRECTORIES:-} ]] || return 1
+  [[ $at == /* ]] || at=$PWD/$at
+  [[ $at == / ]] || at=${at%/}
+  [[ -d $at && $at/ != */.git/* ]] && _git_real "$at" || return 1
+  while [[ -n $at && ! -e $at/.git ]]; do at=${at%/*}; done
+  [[ -n $at && -O $at ]] || return 1
+  if [[ -d $at/.git ]]; then
+    g=$at/.git
+  elif [[ -f $at/.git ]]; then
+    IFS= read -r g < "$at/.git" || true
+    [[ $g == "gitdir: /"* ]] || return 1
+    g=${g#gitdir: }
+  fi
+  [[ -n $g && -f $g/HEAD ]] || return 1
+  _git_at=$at _git_gd=$g
+}
+# _git_real PATH → whether PATH is a plain absolute path with no symlink on it
+# (realpath gives it back as it is).
+_git_real() {
+  local up=$1
+  [[ $up == /* ]] || return 1
+  case $up/ in */./* | */../* | *//*) return 1 ;; esac
+  while [[ -n $up ]]; do
+    [[ ! -L $up ]] || return 1
+    up=${up%/*}
+  done
+}
+git_top_to() {
+  printf -v "$1" '%s' ""
+  if _git_walk "$2"; then
+    printf -v "$1" '%s' "$_git_at"
+    return 0
+  fi
+  local _gt_t
+  _gt_t=$(git -C "$2" rev-parse --show-toplevel 2> /dev/null) || return 1
+  printf -v "$1" '%s' "$_gt_t"
+}
+git_main_to() {
+  printf -v "$1" '%s' ""
+  local _gm_c="" _gm_m=""
+  if _git_walk "$2"; then
+    if [[ $_git_gd == "$_git_at/.git" ]]; then
+      _gm_m=$_git_at
+    elif [[ -f $_git_gd/commondir ]]; then
+      IFS= read -r _gm_c < "$_git_gd/commondir" || true
+      # A worktree's commondir is ../.. (its folder in the main's .git/worktrees).
+      [[ $_gm_c != ../.. ]] || _gm_c=${_git_gd%/*/*}
+      [[ $_gm_c != /*/.git || ! -d $_gm_c ]] || _gm_m=${_gm_c%/.git}
+      [[ -z $_gm_m ]] || _git_real "$_gm_m" || _gm_m=""
+    fi
+  fi
+  if [[ -z $_gm_m ]]; then
+    _gm_m=$(git -C "$2" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
+  fi
+  printf -v "$1" '%s' "$_gm_m"
+  [[ -n $_gm_m ]]
+}
 
 # A shell left in a folder that's gone (RISA-1200: a worktree `rm` removed): git
 # finds no repo there and Node can't start in it (process.cwd() throws), so the
@@ -38,13 +126,19 @@ machine_file=${RISA_MACHINE_CONFIG-$HOME/.risa/machine.json}
 # own; when it can't be made, every read starts Node as before.
 #   cache_get KEY FILE SCRIPT → sets cache_out to the answer; false on a miss
 #   cache_put KEY TEXT OUT → stores OUT for KEY, TEXT the file's text it came from
+# An entry's file is named by KEY's hash (djb2, 32 bits, and KEY's length), worked
+# out in the shell (RISA-3616: a cksum start for each read); the entry's own first
+# line is its key, so two keys of one hash only miss.
 cache_file() {
-  local d=${TMPDIR:-/tmp} h
+  local LC_ALL=C d=${TMPDIR:-/tmp} h=5381 i c
   d=${d%/}/risa-cache-$UID
   [[ -d $d ]] || mkdir -m 700 "$d" 2> /dev/null || [[ -d $d ]] || return 1
   [[ -O $d && -w $d ]] || return 1
-  h=$(cksum <<< "$1") || return 1
-  cache_at=$d/${h// /-}
+  for ((i = 0; i < ${#1}; i++)); do
+    printf -v c '%d' "'${1:i:1}"
+    h=$(((h * 33 + (c & 255)) & 4294967295))
+  done
+  cache_at=$d/k-$h-${#1}
 }
 cache_get() {
   local LC_ALL=C all text n f
@@ -84,8 +178,14 @@ config_in() {
 
 # installed → whether this file is an installed copy (config.mjs's `installed`: a
 # path under node_modules, or a folder in $HOME/.risa/releases).
+# Compared as folders (-ef) where no symlink is on loops/'s path, so it starts no
+# subshell (RISA-3616); else by pwd -P, as before.
 installed() {
   [[ /$loops_lib_dir/ == */node_modules/* ]] && return 0
+  if _git_real "$loops_lib_dir"; then
+    [[ ${loops_lib_dir%/*/*} -ef ${HOME:-}/.risa/releases ]]
+    return
+  fi
   local tool releases
   releases=$(cd "${HOME:-}/.risa/releases" 2> /dev/null && pwd -P) || return 1
   tool=$(cd "$loops_lib_dir/.." && pwd -P)
@@ -96,17 +196,26 @@ installed() {
 # the main checkout and the config; 1: not listed; 2: a machine config that doesn't
 # load). Whether a main checkout is listed comes from the cache while the machine
 # config is unchanged; the config beside it (machine.mjs configFor) is found here.
+# machine_repo_to CWD → the same, its lines in machine_repo_out (no subshell:
+# find_repo's own call, RISA-3616).
 machine_repo() {
+  local rc=0
+  machine_repo_to "$1" || rc=$?
+  [[ -z $machine_repo_out ]] || echo "$machine_repo_out"
+  return "$rc"
+}
+machine_repo_to() {
   local cwd=$1 m top key out rc=0 before
-  m=$(git -C "$cwd" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
+  machine_repo_out=""
+  git_main_to m "$cwd" || m=""
   key="machine-repo $loops_lib_dir $machine_file $m"
   if cache_get "$key" "$machine_file" "$loops_lib_dir/config/machine.mjs"; then
     [[ $cache_out == listed ]] || return 1
-    top=$(git -C "$cwd" rev-parse --show-toplevel 2> /dev/null) || top=$m
+    git_top_to top "$cwd" || top=$m
     # The checkout's own config, else the main checkout's; both forms in the one
     # it reads goes to Node, which names them.
     if config_in "$top" && { [[ -n $config_in_file ]] || config_in "$m"; }; then
-      printf '%s\n%s\n' "$m" "${config_in_file:-$m/risa.json}"
+      machine_repo_out=$m$'\n'${config_in_file:-$m/risa.json}
       return 0
     fi
   fi
@@ -120,7 +229,7 @@ machine_repo() {
       1) cache_put "$key" "$before" unlisted ;;
     esac
   fi
-  [[ -z $out ]] || echo "$out"
+  machine_repo_out=$out
   return "$rc"
 }
 
@@ -145,11 +254,13 @@ machine_repo() {
 # cd'ing its hand-off tab there, so no fresh session came (RISA-1178).
 find_repo() {
   local from=${1:-} listed="" rc=0 listed_config="" cwd=$PWD pinned=""
-  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
+  if [[ -z $from && -n ${RISA_MAIN:-} && -d $RISA_MAIN ]] && ! _git_walk "$PWD" \
+    && ! git -C "$PWD" rev-parse --git-dir > /dev/null 2>&1; then
     cwd=$RISA_MAIN pinned=$RISA_MAIN
   fi
   if [[ -z $from && -n $machine_file && -f $machine_file ]]; then
-    listed=$(machine_repo "$cwd") || rc=$?
+    machine_repo_to "$cwd" || rc=$?
+    listed=$machine_repo_out
     case $rc in
       0) { read -r from; read -r listed_config; } <<< "$listed" ;;
       1) ;;
@@ -174,7 +285,7 @@ find_repo() {
       [[ -n $listed_config || ! -f $c ]] || listed_config=$c
     done
   fi
-  main=$(git -C "${from:-$loops_lib_dir}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  git_main_to main "${from:-$loops_lib_dir}" || true
   loops=$main/.loops
   # RISA_MAIN: the repo for the Node parts this command runs, which can't see the
   # machine config's choice (the tool lives outside the project).
@@ -189,13 +300,14 @@ find_repo() {
   # own, that one is found instead (config.mjs ownConfigElsewhere, the same rule),
   # before any command, check or hook runs; a pin (no mark) stays.
   if [[ -z ${1:-} && -n ${RISA_CONFIG:-} && ${RISA_CONFIG} == "${RISA_CONFIG_FOUND:-}" ]]; then
+    # The current directory by its name when no symlink is on it (pwd -P's answer
+    # then), and the two compared as folders (-ef): no subshell (RISA-3616).
     local top owner
-    top=$(pwd -P)
+    if _git_real "$PWD"; then top=$PWD; else top=$(pwd -P); fi
     while [[ -n $top && ! -e $top/.git ]]; do top=${top%/*}; done
     owner=${RISA_CONFIG%/*}
     [[ ${owner##*/} != .risa ]] || owner=${owner%/*}
-    owner=$(cd "$owner" 2> /dev/null && pwd -P) || owner=""
-    if [[ -n $top && $owner != "$top" ]] && config_in "$top" && [[ -n $config_in_file ]]; then
+    if [[ -n $top ]] && ! [[ $owner -ef $top ]] && config_in "$top" && [[ -n $config_in_file ]]; then
       export RISA_CONFIG=$config_in_file RISA_CONFIG_FOUND=$config_in_file
     fi
   fi
