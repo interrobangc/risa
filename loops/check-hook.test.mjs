@@ -963,7 +963,9 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 6: the route table\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
-    "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n";
+    "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 9: a module two others pass on\n\nStack: no · Reads: a · Tests: unit\n\n" +
+    "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n";
   const STUB_RELATED = [
     "#!/bin/sh",
     'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
@@ -994,6 +996,17 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
         "loops/stack-run.test.mjs":
           'spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "stack", "up"]);\n',
         "loops/commands/routes.ts": "export const ROUTES = [];\n",
+        // RISA-3746: able and cheap reach core.mjs through one module, deep through two.
+        "src/core.mjs": "export const core = 1;\n",
+        "src/one.mjs": 'export { core } from "./core.mjs";\n',
+        "src/two.mjs": 'export { core } from "./one.mjs";\n',
+        "src/direct.test.mjs": 'import { core } from "./core.mjs";\n',
+        "src/cheap.test.mjs": 'import { core } from "./one.mjs";\n',
+        "src/able.test.mjs": 'import { core } from "./one.mjs";\n',
+        "src/deep.test.mjs": 'import { core } from "./two.mjs";\n',
+        "ci/test-times.json": JSON.stringify({
+          files: { "src/able.test.mjs": 9, "src/cheap.test.mjs": 5, "src/deep.test.mjs": 1 },
+        }),
       },
     });
     const cfg = JSON.parse(readFileSync(join(cap, "risa.json"), "utf8"));
@@ -1025,6 +1038,15 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     git("checkout", "-q", "-B", "part/t/8", "part/t/4");
     writeFileSync(join(cap, "src/mid.mjs"), 'export { hub as mid } from "./hub.mjs";\n');
     git("commit", "-qam", "part/t/8");
+    // RISA-3746: slice 9 changes core.mjs alone, slice 10 hub.mjs alone.
+    for (const [n, name] of [
+      [9, "core"],
+      [10, "hub"],
+    ]) {
+      git("checkout", "-q", "-B", `part/t/${n}`, base);
+      writeFileSync(join(cap, `src/${name}.mjs`), `export const ${name} = 2;\n`);
+      git("commit", "-qam", `part/t/${n}`);
+    }
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -1066,6 +1088,59 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
 
   it("keeps the importers of a less imported module, dropping a widely imported one's (RISA-2433)", () => {
     expect(capped("part/t/8", "1").affected).toEqual(["src/new.test.mjs", "src/far.test.mjs"]);
+  });
+
+  // The affected tests a run names as left to CI: those of `list` its own lines hold.
+  const leaves = (/** @type {string} */ out, /** @type {string} */ list) => {
+    const lines = out.split("\n").filter((l) => !l.startsWith("affected:"));
+    const told = named(lines.join("\n"));
+    return list.split(",").filter((f) => told.includes(f));
+  };
+
+  it("fills the places left under the cap with the nearest, then cheapest, and names every test left out (RISA-3746)", () => {
+    const [able, cheap, deep, direct, z] = ["able", "cheap", "deep", "direct", "z"].map(
+      (n) => `src/${n}.test.mjs`,
+    );
+    const STUB_LIST = [able, cheap, deep, direct, z].join(",");
+    const run = (/** @type {string} */ max, /** @type {string} */ bound) => {
+      const extra = { STUB_LIST, RISA_AFFECTED_CAP: max, RISA_IMPORTER_BOUND: bound };
+      const r = on("part/t/9", ["slice", base, "0"], extra);
+      expect(r.status, r.err).toBe(0);
+      const { count } = on("part/t/9", ["--files", "slice", base, "0"], extra);
+      return { affected: r.affected, left: leaves(r.out, STUB_LIST), count };
+    };
+    expect(run("2", "12")).toEqual({ affected: [direct, cheap], left: [able, deep, z], count: 2 });
+    expect(run("3", "12")).toEqual({ affected: [direct, able, cheap], left: [deep, z], count: 3 });
+    // The bound holds: core.mjs's importer and one more, though a place is left.
+    expect(run("3", "2")).toEqual({ affected: [direct, cheap], left: [able, deep, z], count: 2 });
+  });
+
+  it("fills no place from a widely imported module's other tests, naming them (RISA-3746, RISA-1576)", () => {
+    const r = on("part/t/10", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(r.affected).toBeNull();
+    expect(leaves(r.out, LIST)).toEqual(LIST.split(","));
+  });
+
+  it("names 20 of a long list of tests left out, the whole list in a file under .loops/ (RISA-3746)", () => {
+    const many = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`).join(",");
+    const list = join(cap, ".loops/.check-left-out.txt");
+    const run = (/** @type {string} */ STUB_LIST) => {
+      const r = on("part/t/10", ["slice", base, "0"], { STUB_LIST, RISA_AFFECTED_CAP: "1" });
+      expect(r.status, r.err).toBe(0);
+      // What a passing slice check shows of the hook's output (check-run.sh).
+      return leaves(readFileSync(join(state, "notes"), "utf8"), STUB_LIST).length;
+    };
+    // No folder can be made at .loops: the check still passes.
+    rmSync(join(cap, ".loops"), { recursive: true, force: true });
+    writeFileSync(join(cap, ".loops"), "");
+    expect(run(many)).toBe(20);
+    rmSync(join(cap, ".loops"));
+    expect(run(many)).toBe(20);
+    expect(readFileSync(list, "utf8").trim().split("\n").sort()).toEqual(many.split(",").sort());
+    // A short list prints whole, and an earlier run's file goes.
+    expect(run(LIST)).toBe(5);
+    expect(existsSync(list)).toBe(false);
   });
 
   it("adds the Check files over the cap", () => {

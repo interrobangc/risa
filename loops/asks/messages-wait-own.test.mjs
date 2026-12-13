@@ -4,7 +4,8 @@
 // with none it reads both. Its listing and `--done` read the own folder too. Each run is a
 // child (runGroup) on a temp main checkout, mailbox and sessions folder; the live
 // coordinator is a sleeping child under its record. No sleeps: a preload files the own
-// message once the wait has watched the folder, after its first pass. A send is the signed
+// message once the wait has watched the folder, after its first pass, and gives the watch's
+// notice itself (standInWatch). A send is the signed
 // envelope in the machine's outbox (the project's inbox store has `messages` on the hub, none
 // reachable); the waits read mailboxes, so each send is then filed as the pickup files it.
 import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -32,9 +33,6 @@ const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
 const PID = 99_999_999;
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
-// A send or a pickup with no hub reachable says so once on stderr; everything else there is a fault.
-const quiet = (/** @type {string} */ stderr) =>
-  unnoticed(stderr).replace(/^messages: the pickup pass couldn't reach the hub: .*\n/m, "");
 const from = { project: "harbor", machine: "test-machine", session: null };
 
 /** A temp main checkout, its records (a backlog one), mailbox and own folder, and the env. */
@@ -72,33 +70,22 @@ function setup() {
 }
 
 /**
- * A preload's source that runs LIVE (JS with `fs` and `dir` in scope, after IMPORTS) once the
- * wait's watch on DIR is live: a probe file is written in DIR until the watch reports it. On
- * macOS a folder's watch starts a moment after fs.watch returns and a change before then is
- * lost, so mail filed at the call could sit past a wait that polls once a minute (RISA-3740).
- * @param {string} dir @param {string} live @param {string} [imports]
+ * A preload's source whose fs.watch gives no notice but the test's: the turn after the wait
+ * watches DIR, its first pass made, it runs ARMED (JS after IMPORTS, with `dir` and `notice`,
+ * the watch's listener, in scope). macOS under load delivers a live watch's notice seconds
+ * late or never, and these waits poll once a minute (RISA-3744); the real watch's wake is
+ * message-wait-watch.test.mjs's.
+ * @param {string} dir @param {string} armed @param {string} imports
  */
-function onWatchLive(dir, live, imports = "") {
+function standInWatch(dir, armed, imports) {
   return `import fs from "node:fs";
-import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 ${imports}
-const real = fs.watch;
-fs.watch = (dir, ...rest) => {
-  const w = real(dir, ...rest);
-  if (dir === ${JSON.stringify(dir)}) {
-    const probe = join(dir, ".watch-probe");
-    let n = 0;
-    const timer = setInterval(() => fs.writeFileSync(probe, String(++n)), 20).unref();
-    w.on("change", (_, name) => {
-      if (n < 0 || name !== ".watch-probe") return;
-      n = -1;
-      clearInterval(timer);
-      fs.rmSync(probe, { force: true });
-      ${live}
-    });
-  }
-  return w;
+fs.watch = (dir, notice) => {
+  if (dir === ${JSON.stringify(dir)}) setTimeout(() => {
+    ${armed}
+  }, 0);
+  return { on() {}, close() {} };
 };
 syncBuiltinESMExports();
 `;
@@ -125,14 +112,14 @@ describe("the backlog session's wait on its own folder", () => {
       s.write("coordinator", "coordinator", live.pid);
       s.write("backlog", "backlog", backlog.pid);
       s.send(s.box, "for the coordinator");
-      // Files the own message once the own folder's watch is live: the wait has read both
-      // folders once by then and is waiting.
+      // Files the own message once the own folder is watched: the wait has read both folders
+      // once by then and is waiting.
       const preload = join(s.root, "file-own.mjs");
       writeFileSync(
         preload,
-        onWatchLive(
+        standInWatch(
           s.own,
-          `createMessage(dir, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" });`,
+          `createMessage(dir, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "for the backlog" }); notice();`,
           `import { createMessage } from ${JSON.stringify(MESSAGES)};`,
         ),
       );
@@ -421,6 +408,9 @@ function sample() {
     RISA_SESSIONS_DIR: sessions,
     RISA_MESSAGES_POLL_MS: "60000",
     RISA_HUB_URL: DEAD,
+    // No pickup pass: each wait's first would sleep 7 s in its retries of the dead hub (RISA-3446)
+    // before it watches, and the tests file what a pickup would (RISA-3744).
+    RISA_MESSAGES_WATCH: "off",
     RISA_MACHINE_KEY: join(root, "test-machine.key"),
   };
   // This test's own process stands in for both sessions' pids.
@@ -440,7 +430,7 @@ function sample() {
       limit: 30,
       env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
     });
-    expect(quiet(r.stderr)).toBe("");
+    expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     // Signed in the outbox, addressed to the resolved session; then filed as the pickup does.
     const sent = entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
@@ -467,13 +457,15 @@ describe("an orchestrator's wait begun before its record", () => {
     const { who } = readerOf(s.main, s.env);
     expect(who).toBeNull();
     const live = waitedSessionLive(s.main, s.env, { session: ORCH });
+    // The sends block this process, so the first poll comes after them all.
+    const env = { ...s.env, RISA_MESSAGES_POLL_MS: "10" };
     let passes = 0;
     const printed = [];
     const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(String(line)));
     try {
       // Its fourth pass gives up: a wait that skips the mail ends rather than hangs.
       const counted = Object.assign(() => ++passes < 4 && !!live?.(), { who: () => live?.who() ?? null });
-      const wait = waitForMessages(box, s.env, s.main, null, null, who, null, ORCH, counted);
+      const wait = waitForMessages(box, env, s.main, null, null, who, null, ORCH, counted);
       s.landed();
       s.send("orchestrator:documents", "may slice 1 split the page?");
       // An earlier session of the orchestrator's name stamped it shown to itself (delivered).
@@ -498,8 +490,8 @@ describe("an orchestrator's wait begun before its record", () => {
 // mail, stamping it shown, and printed it where no one reads; the session's next wait skipped
 // it as shown. The orchestrator's record is live (this test's pid); each wait is the CLI run
 // by a shell. Each step waits on its event, no clock of its own (RISA-3740): a preload
-// connects to this test once the wait's watch on its mailbox is live, and the connection
-// closes as the wait's process ends.
+// connects to this test once the wait watches its mailbox, a byte sent back is the watch's
+// notice, and the connection closes as the wait's process ends.
 describe("an orchestrator's wait whose shell is gone", () => {
   /** S's orchestrator `messages --wait` run by a bash, once it watches its mailbox. */
   async function shellWait(s) {
@@ -514,9 +506,9 @@ describe("an orchestrator's wait whose shell is gone", () => {
     const preload = join(root, "mark-watch.mjs");
     writeFileSync(
       preload,
-      onWatchLive(
+      standInWatch(
         box,
-        `net.connect(${port}, "127.0.0.1").on("error", () => {}).unref();`,
+        `net.connect(${port}, "127.0.0.1").on("error", () => {}).on("data", () => notice()).unref();`,
         `import net from "node:net";`,
       ),
     );
@@ -544,8 +536,9 @@ describe("an orchestrator's wait whose shell is gone", () => {
       }),
     ]);
     const gone = new Promise((r) => socket.on("close", r));
-    socket.resume();
-    return { shell, exited, gone, out, box };
+    socket.on("error", () => {}).resume();
+    const notify = () => void socket.write("!");
+    return { shell, exited, gone, notify, out, box };
   }
 
   it("takes what is sent --to orchestrator:<topic> after it began", async () => {
@@ -553,6 +546,7 @@ describe("an orchestrator's wait whose shell is gone", () => {
     s.landed();
     const w = await shellWait(s);
     s.send("orchestrator:documents", "may slice 3 split the filter?");
+    w.notify();
     await w.exited;
     expect(readFileSync(w.out, "utf8")).toMatch(/may slice 3 split the filter\?\nexit 0\n$/);
   });
@@ -564,6 +558,7 @@ describe("an orchestrator's wait whose shell is gone", () => {
     process.kill(/** @type {number} */ (w.shell.pid), "SIGKILL");
     await w.exited;
     s.send("orchestrator:documents", "slice 5 is blocked");
+    w.notify();
     await w.gone;
     expect(listMessages(w.box).map((m) => m.deliveredAt)).toEqual([null]);
     const next = runGroup("node", [CLI, "messages", "--wait", "--main", s.main], {
@@ -571,7 +566,7 @@ describe("an orchestrator's wait whose shell is gone", () => {
       limit: 30,
       env: s.env,
     });
-    expect(quiet(next.stderr)).toBe("");
+    expect(unnoticed(next.stderr)).toBe("");
     expect(next.status).toBe(0);
     expect(next.stdout).toMatch(/slice 5 is blocked$/m);
   });
