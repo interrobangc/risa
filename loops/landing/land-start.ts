@@ -67,6 +67,6 @@ if (isMain(import.meta.url)) {
           resume: values.resume ?? false,
         })
       : null;
-  if (!lines) process.exit(2);
-  process.stdout.write(lines.map((l) => `${l}\n`).join(""));
+  if (lines) process.stdout.write(lines.map((l) => `${l}\n`).join(""));
+  else process.exitCode = 2;
 }

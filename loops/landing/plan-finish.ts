@@ -153,7 +153,7 @@ export function finishPlan({
   if (!row && !branch)
     return { ok: false, code: "no-row", reason: `${topic} has no registry row and no plan branch` };
   const leakJudged = Boolean(branch && planningStore(config) && home() === "store");
-  if (leakJudged) {
+  if (branch && leakJudged) {
     const leaked = plansLeak(repo, trunk, branch, config.paths.plans);
     if (leaked.length)
       return {
