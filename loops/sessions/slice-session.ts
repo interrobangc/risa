@@ -409,7 +409,9 @@ function start(
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
     {
       cwd: w.worktree,
-      env: fromRedo ? { ...process.env, RISA_REDO_BRIEF_LED: "1" } : process.env,
+      // RISA_SLICE_HEADLESS: the prompt's check waits in the background on 75, as a headless
+      // session is woken by the notification; a subagent's turn ending would end it (RISA-3695).
+      env: { ...process.env, RISA_SLICE_HEADLESS: "1", ...(fromRedo ? { RISA_REDO_BRIEF_LED: "1" } : {}) },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     },
