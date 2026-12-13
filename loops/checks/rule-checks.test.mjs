@@ -235,7 +235,7 @@ describe("nodeModulesTs", () => {
     expect(direct[0].why).toContain(join("loops", "child.ts"));
   });
 
-  it("follows a new URL() start, not one from a module naming ts-hook.mjs", () => {
+  it("follows a new URL() start", () => {
     const files = {
       ...LINT,
       "loops/a.mjs": 'const OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));',
@@ -243,8 +243,42 @@ describe("nodeModulesTs", () => {
       "loops/x.ts": TS,
     };
     expect(nodeModulesTs(repo(files), RUN).map((f) => f.path)).toEqual(["./loops/a.mjs"]);
-    const hooked = `const HOOK = "../commands/ts-hook.mjs";\n${files["loops/a.mjs"]}`;
-    expect(nodeModulesTs(repo({ ...files, "loops/a.mjs": hooked }), RUN)).toEqual([]);
+  });
+
+  // RISA-3723: a start is skipped as hooked by its own statement, not by its file naming the hook.
+  it("walks an unhooked start beside a hooked one, skipping only starts after the hook", () => {
+    const child = { "loops/child.mjs": 'import "./x.ts";', "loops/x.ts": TS };
+    const guard = (a) => nodeModulesTs(repo({ ...LINT, ...child, "loops/a.mjs": a }), RUN);
+    const hooked = 'spawnSync(node, [...TS_HOOK_ARGS, join(HERE, "child.mjs")]);';
+    const both = guard(`${hooked}\nspawnSync(node, [join(HERE, "child.mjs")]);`);
+    expect(both.map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    expect(both[0].why).toContain(join("loops", "child.mjs"));
+    expect(both[0].why).toContain(join("loops", "x.ts"));
+    expect(guard(hooked)).toEqual([]);
+    const viaConst =
+      'const CHILD = join(HERE, "child.mjs");\nrun(cond ? ["--import", TS_HOOK, CHILD] : [CHILD]);';
+    expect(guard(viaConst)).toEqual([]);
+    const afterImport =
+      'await import(new URL("./ts-hook.mjs", import.meta.url).href);\nconst u = new URL("./child.mjs", import.meta.url);';
+    expect(guard(afterImport)).toEqual([]);
+    expect(guard('env.HOOK = join(HERE, "child.mjs"); // session.sh preloads ts-hook.mjs')).toEqual([]);
+  });
+
+  // RISA-2615: lib.sh's hook block preloads ts-hook.mjs for every node the scripts start.
+  it("lets a shell start reach a .ts only while lib.sh holds the hook block, still naming a missing one", () => {
+    const files = {
+      "loops/run.sh": 'node "$here/s.mjs"\n',
+      "loops/s.mjs": 'import "./x.ts";',
+      "loops/x.ts": TS,
+    };
+    const block = 'export NODE_OPTIONS="--import \\"$root/loops/commands/ts-hook.mjs\\""\n';
+    expect(nodeModulesTs(repo(files), RUN).map((f) => f.path)).toEqual(["./loops/s.mjs"]);
+    expect(nodeModulesTs(repo({ ...files, "loops/shared/lib.sh": block }), RUN)).toEqual([]);
+    const gone = nodeModulesTs(
+      repo({ "loops/run.sh": 'node "$here/gone.mjs"\n', "loops/shared/lib.sh": block }),
+      RUN,
+    );
+    expect(lines(gone)).toEqual(["node-modules-ts: ./loops/gone.mjs: is missing"]);
   });
 
   it('makes a $(cd "$here" && pwd)/ start a root, its .ts reach failing', () => {

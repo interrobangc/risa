@@ -234,7 +234,7 @@ export function settingsFor(kind, base, env) {
   const baseEnv = base && typeof base.env === "object" && base.env ? base.env : {};
   const own = ownStopHook(kind);
   if (!own) return { ...(base ?? {}), env: { ...baseEnv, ...block } };
-  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts");
+  if (kind === "slice") block.RISA_CONTEXT_HOOK = join(HERE, "slice-context.ts"); // session.sh preloads ts-hook.mjs
   const hooks = /** @type {Record<string, unknown[]>} */ (
     base && typeof base.hooks === "object" && base.hooks ? base.hooks : {}
   );
