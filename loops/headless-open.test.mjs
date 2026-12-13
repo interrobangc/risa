@@ -250,7 +250,7 @@ beforeAll(() => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, LOOPS_COPY);
   cpSync(join(HERE, "prompts"), join(tool, "loops/prompts"), { recursive: true });
-  mkdirSync(join(tool, "backlog"));
+  mkdirSync(join(tool, "backlog"), { recursive: true });
   copyBacklog(tool, { cli: false });
   writeFileSync(join(tool, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "resume prompt: $*"\n');
   chmodSync(join(tool, "loops/prompt.sh"), 0o755);
