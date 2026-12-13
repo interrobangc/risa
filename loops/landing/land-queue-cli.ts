@@ -86,7 +86,10 @@ function readKeep(file: string, branch: string) {
     return k?.branch === branch && typeof k.since === "string" && typeof k.until === "string"
       ? { since: k.since, until: k.until }
       : null;
-  } catch {
+  } catch (e) {
+    // No mark kept is the common case.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`land-queue-cli: kept place unread: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
