@@ -302,35 +302,38 @@ export function noRowLines(items: { id: string; status: string; prd?: string }[]
     .map((i) => `no row: ${i.id} waits on ${i.prd}`);
 }
 
+/** An open item as the tick's backlog read lists it (`prd list --json --items`): an in-progress one with its notes. */
+export type TickItem = { id: string; status: string; prd?: string; notes?: string };
+
 /**
  * The urgent topic's triaged and in-progress items, an in-progress one with its notes (a hotfix's
- * claim, urgent-hotfix.mjs), when ROWS has its row and it isn't done; else undefined (the pick
- * reads the row's waiting ids then), as when the backlog doesn't list.
+ * claim, urgent-hotfix.mjs), from ITEMS (the tick's one backlog read, RISA-3725), when ROWS has
+ * its row and it isn't done; else undefined (the pick reads the row's waiting ids then), as when
+ * the backlog's items weren't read. Pure.
  */
 export function urgentItemsOf(
-  main: string,
   rows: { topic: string; state: string }[],
+  items: TickItem[] | undefined,
 ): UrgentItem[] | undefined {
   const row = rows.find((r) => r.topic === URGENT_TOPIC);
-  if (!row || row.state === "done") return undefined;
-  const listed = backlog(main, ["list", "--json", "--prd", URGENT_TOPIC]);
-  if (!listed.ok) return undefined;
-  let items: { id: string; status: string; prd?: string }[];
-  try {
-    items = JSON.parse(listed.out);
-  } catch (e) {
-    console.error(`warning: facts: reading the urgent items failed: ${(e as Error).message}`);
-    return undefined;
-  }
+  if (!row || row.state === "done" || !items) return undefined;
   return items
     .filter((i) => i.prd === URGENT_TOPIC && (i.status === "triaged" || i.status === "in-progress"))
-    .map((i) => {
-      if (i.status !== "in-progress") return { id: i.id, status: i.status };
-      const shown = backlog(main, ["show", i.id]);
-      // Its notes follow the first blank line; unreadable, none (so no claim of a hotfix).
-      const notes = shown.ok ? shown.out.split("\n\n").slice(1).join("\n\n") : "";
-      return { id: i.id, status: i.status, notes };
-    });
+    .map((i) =>
+      i.status === "in-progress"
+        ? { id: i.id, status: i.status, notes: i.notes ?? "" }
+        : { id: i.id, status: i.status },
+    );
+}
+
+/**
+ * The tick's one backlog read's output (`prd list --json --items`, RISA-3725): its rows, its open
+ * items and the blocked count; a plain array (an older backlog command) is the rows alone.
+ */
+export function backlogReadOf(text: string): { rows: any[]; items?: TickItem[]; blocked?: number } {
+  const read = JSON.parse(text);
+  if (Array.isArray(read)) return { rows: read };
+  return { rows: read.rows, items: read.items, blocked: read.blocked };
 }
 
 /** The backlog command's exit for a moved project whose hub is down, too old or not configured (backlog.mjs). */
@@ -361,16 +364,20 @@ export function gather(
   { asks = true, backlog: readBacklog = true } = {},
 ) {
   let rows: any[] = [];
+  // The open items and the blocked count, from the same read; unread: undefined.
+  let items: TickItem[] | undefined;
+  let blocked: number | undefined;
   if (readBacklog) {
     // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
-    const listed = backlog(p.main, ["prd", "list", "--json", "--fetch"]);
+    // --items: the items in the same child, not a list and a show each (RISA-3725).
+    const listed = backlog(p.main, ["prd", "list", "--json", "--fetch", "--items"]);
     if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
     // A timeout too: never read as an empty registry, which could start or close work.
     if (!listed.ok)
       throw new Error(
         `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
       );
-    rows = JSON.parse(listed.out);
+    ({ rows, items, blocked } = backlogReadOf(listed.out));
   }
   // readRecords drops the unreadable (null) ones.
   const found = readRecords(p.sessions) as { name: string; record: Record<string, any> }[];
@@ -432,6 +439,10 @@ export function gather(
     gate,
     // The tick's one process table, read when a step first asks, again after one ends a session (tickProcesses).
     processes: tickProcesses(),
+    // The backlog read's open items and blocked count (RISA-3725): the dry run's no-row lines
+    // and the unblock pass read them; undefined, unread.
+    items,
+    blocked,
     standing: memory.runs,
     facts: {
       parked: memory.parked,
@@ -474,7 +485,7 @@ export function gather(
         fixesMin: waveMinOf(p.waveMin, env).min,
       },
       waveGo: readGoes(p.waveGo),
-      urgentItems: readBacklog ? urgentItemsOf(p.main, rows) : undefined,
+      urgentItems: urgentItemsOf(rows, items),
       now: nowOf(env),
       // The work switch (machine.mjs): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),

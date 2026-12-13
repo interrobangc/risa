@@ -1,8 +1,11 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
+import { calls, ok, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+
+useDispatchRepo();
 
 /** Run SCRIPT under sh in a group of its own, its "$1" a file; resolves to the pid it writes there. */
 async function pidFrom(script) {
@@ -46,5 +49,41 @@ describe("pidAlive", () => {
       process.env.PATH = path;
     });
     expect(pidAlive(pid)).toBe(false);
+  });
+});
+
+describe("a tick's node children (RISA-3725)", () => {
+  it("with a hotfix's claim pending, reads the backlog in one child and starts at most half as many", () => {
+    // A `node` first on the tick's PATH: each child the tick starts as `node <file>` is a line.
+    const node = join(root, "bin", "node");
+    writeFileSync(
+      node,
+      `#!/bin/sh\nprintf '%s\\n' "$1" >> "$STUB_STATE/node.calls"\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(node, 0o755);
+    onTestFinished(() => rmSync(node, { force: true }));
+    // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick reopens,
+    // which it knows only from the item's notes.
+    const items = join(root, "items-claim.json");
+    writeFileSync(
+      items,
+      JSON.stringify([
+        {
+          id: "RISA-5",
+          type: "bug",
+          status: "in-progress",
+          prd: "fixes-urgent",
+          notes: "- Hotfix hotfix-urgent-5 opened by the coordinator",
+        },
+      ]),
+    );
+    setRows([{ topic: "fixes-urgent", state: "idle", flags: ["standing"] }]);
+    const out = ok(["--once"], { STUB_ITEMS: items });
+    expect(out).toContain("hotfix-urgent-5 for RISA-5");
+    const children = calls("node").filter((f) => !f.endsWith("/dispatch.mjs"));
+    // Before: prd list, the urgent list, a show for the claim's notes, unblock, the job tick
+    // and the hotfix's open (6); now the one backlog read and the open.
+    expect(children.length).toBeLessThanOrEqual(3);
+    expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toHaveLength(1);
   });
 });
