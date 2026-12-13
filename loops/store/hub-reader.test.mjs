@@ -1,11 +1,13 @@
-// The reader role's SQL (hub-readonly, loops/store/hub-reader.ts) on one PGlite folder for the
-// file, migrated from the release's own migrations by a fictional hub role `fleet`, as the
-// real hub is; the statements then run as the server's owner, as `risa db reader` runs them.
+// The reader role's SQL (hub-readonly, loops/store/hub-reader.ts) on one in-memory PGlite for
+// the describe, migrated from the release's own migrations by a fictional hub role `fleet`, as
+// the real hub is; the statements then run as the server's owner, as `risa db reader` runs them.
+// PGlite, not the test Postgres (freshHub): a role is the whole server's, so copies of this file
+// on one server would share `fleet_read`. In memory, not a folder: a folder's initdb writes and
+// its close take about a second more of the hook's boot (RISA-2290).
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./hub-db.mjs";
 import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const VIEWS = [
   "claims",
@@ -62,11 +64,8 @@ async function snapshot(db) {
 describe("the reader role", () => {
   /** @type {any} */
   let db;
-  /** @type {string} */
-  let folder;
   beforeAll(async () => {
-    folder = tempDir("hub-reader-");
-    db = await connect(`pglite:${folder}`);
+    db = await connect("pglite:");
     // The hub's own role: no superuser, owns what it migrates.
     await db.exec(`create role ${OWNER} login;
       grant create on database "${(await db.query("select current_database() as d"))[0].d}" to ${OWNER};
@@ -76,7 +75,6 @@ describe("the reader role", () => {
   });
   afterAll(async () => {
     await db?.end();
-    removeTemp(folder);
   });
 
   it("the schema's owner is the role that migrated", async () => {
@@ -175,8 +173,18 @@ describe("the reader role", () => {
 });
 
 describe("readerState", () => {
+  // One PGlite for both cases (a boot is most of each); each drops what it made.
+  /** @type {any} */
+  let mem;
+  beforeAll(async () => {
+    mem = await connect("pglite:");
+  });
+  afterAll(async () => {
+    await mem?.end();
+  });
+  const clear = () => mem.exec(`drop schema if exists ${READER} cascade; drop role if exists ${READER}`);
+
   it("no schema, the schema without the role, the role without the grant, and all three", async () => {
-    const mem = await connect("pglite:");
     try {
       expect(await readerState(mem)).toEqual({ schema: false, role: false, usable: false });
       expect(await schemaOwner(mem)).toBeNull();
@@ -187,17 +195,16 @@ describe("readerState", () => {
       await mem.exec(`grant usage on schema ${READER} to ${READER}`);
       expect(await readerState(mem)).toEqual({ schema: true, role: true, usable: true });
     } finally {
-      await mem.end();
+      await clear();
     }
   });
 
   it("the role alone, with no schema, is not usable", async () => {
-    const mem = await connect("pglite:");
     try {
       await mem.exec(`create role ${READER}`);
       expect(await readerState(mem)).toEqual({ schema: false, role: true, usable: false });
     } finally {
-      await mem.end();
+      await clear();
     }
   });
 });

@@ -13,7 +13,14 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { GH_CI, landSlots, landTemplate } from "./land-fixture.mjs";
+import { BASE, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+
+// A case's limit, for its describe: a case is one land.sh end to end, about 55 node and 100
+// git starts in a row with no fixed wait between them (traced, RISA-2241), 13-18 s alone at a
+// load near 15, so the base 20 s timed out three copies at once at a load of 18 (8 of 39
+// cases at 29.5 s). Three times the base, scaled for the load, as land-code-gate's full landing.
+export const GATE_LANDING = { timeout: scaledWait(3 * BASE.testTimeout) };
 
 export const TEST = "web/x.test.ts";
 export const failing = { job: "unit", file: TEST, name: "fails" };

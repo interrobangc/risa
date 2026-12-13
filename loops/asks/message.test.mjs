@@ -33,6 +33,8 @@ const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");
 // Nothing listens on port 1.
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
+// N as a number of its own, never digits inside a word or a temp path (RISA-3642).
+const alone = (/** @type {number} */ n) => new RegExp(`(?<![\\w/.-])${n}(?![\\w/.-])`);
 /** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
 const unnoticed = (/** @type {string} */ stderr) =>
   stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
@@ -487,8 +489,8 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       const before = queuedTo(to).length;
       const r = run(sender, ["message", to, long, "--to", "coordinator"]);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain(String(MAX_TEXT + 1));
-      expect(r.stderr).toContain(String(MAX_TEXT));
+      expect(r.stderr).toMatch(alone(MAX_TEXT + 1));
+      expect(r.stderr).toMatch(alone(MAX_TEXT));
       expect(queuedTo(to)).toHaveLength(before);
     }
   });
@@ -1081,7 +1083,7 @@ describe("message --to (direct-messaging)", () => {
   it("the message help names --to and the text limit", () => {
     const help = commandUsage(DEFAULT_NAMES, "message");
     expect(help).toContain("--to");
-    expect(help).toContain(String(MAX_TEXT));
+    expect(help).toMatch(alone(MAX_TEXT));
   });
 });
 

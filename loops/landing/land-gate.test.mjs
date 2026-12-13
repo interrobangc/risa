@@ -5,13 +5,20 @@ import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
-import { TEST, failing, failed, out, useGateRepos } from "../test-support/land-gate-fixture.mjs";
+import {
+  GATE_LANDING,
+  TEST,
+  failing,
+  failed,
+  out,
+  useGateRepos,
+} from "../test-support/land-gate-fixture.mjs";
 import { recordVerdict } from "../asks/skeptics.mjs";
 
 const gate = useGateRepos();
 const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
 
-describe.concurrent("landing/land.sh's CI gate", () => {
+describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
   it("green lands, and the report names the tier and the proposal", async ({ expect, onTestFinished }) => {
     const g = gate({ onTestFinished });
     const r = await g.land(g.on(g.verdict("green")));
