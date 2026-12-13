@@ -157,6 +157,15 @@ function release(res: Reservation): void {
  * claimed once its session opens; the reservation goes on every return and refusal but the session's start,
  * which claims first.
  */
+/**
+ * Who started a hotfix given no --by: the user only from a terminal (stdin and stdout both TTYs)
+ * outside a Claude session (CLAUDECODE unset, workspace.ts's and service-cli.ts's test), else an
+ * agent, whose start runs through (RISA-2446).
+ */
+export function defaultStarter(stdinTTY: boolean, stdoutTTY: boolean, env: Env): "user" | "agent" {
+  return stdinTTY && stdoutTTY && !env.CLAUDECODE ? "user" : "agent";
+}
+
 const hotfix: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   const res: Reservation = { path: "" };
@@ -310,9 +319,10 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   }
   // Who started it (RISA-1562), in its session record, which its prompt and landing/land.sh read: a
   // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
-  // start records user from a terminal the user drives, agent otherwise, and a rerun keeps it.
+  // start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
+  // RISA-2446), and a rerun keeps it.
   if (!by && sessions(["get", session, "by"]).out === "")
-    by = process.stdin.isTTY && process.stdout.isTTY ? "user" : "agent";
+    by = defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
   if (by && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
     die(`hotfix: couldn't record who started ${session}`);
   // Its item, in its record too. With no item given or restored, an agent-started hotfix (by
