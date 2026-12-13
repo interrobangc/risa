@@ -1,8 +1,9 @@
-// rule-checks.ts: the runtime-dependency and tests-beside checks (RISA-2332).
+// rule-checks.ts: the runtime-dependency and tests-beside checks (RISA-2332), and the raw-child
+// ratchet (RISA-3662).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runtimeDeps, testsBeside } from "./rule-checks.ts";
+import { rawChild, rawChildCount, runtimeDeps, testsBeside } from "./rule-checks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A temp folder holding FILES (path to text). */
@@ -52,6 +53,79 @@ describe("testsBeside", () => {
         "a/apart.test.mjs": 'import "../x.mjs";\nimport "./sub/x.mjs";\nread("gone.sh", "apart.test.mjs");\n',
       }),
     ).toEqual(["a/apart.test.mjs"]);
+  });
+});
+
+// Built, so this file's own fixtures read as no import of it.
+const CP = ["child", "process"].join("_");
+
+describe("rawChildCount", () => {
+  it("counts the starters whatever the import binds them to, not a marked call nor another function", () => {
+    const text = [
+      `import { execFileSync as run, spawn } from "node:${CP}";`,
+      `import * as cp from "${CP}";`,
+      `const { spawnSync: sync } = await import("node:${CP}");`,
+      'run("git", ["status"]);',
+      "spawn('a'); cp.execSync('b');",
+      'sync("c");',
+      `require("node:${CP}").fork("d");`,
+      'run("git", ["log"]); // raw-child: the timing under test',
+      "other.spawn('e'); execFileSync('f');",
+    ].join("\n");
+    expect(rawChildCount(text)).toBe(5);
+  });
+});
+
+describe("rawChild", () => {
+  const RAW = `import { execFileSync } from "node:${CP}";\nexecFileSync("git", ["status"]);\n`;
+  const git = (repo, ...args) => runGroup("git", args, { cwd: repo, encoding: "utf8" });
+
+  /** A repo whose main holds BASE (path to text), on a branch that writes HEAD over it. */
+  const branched = (base, head) => {
+    const repo = folder(base);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "add", ".");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "base");
+    git(repo, "checkout", "-qb", "work");
+    for (const [path, text] of Object.entries(head)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    return { repo, files: [...new Set([...Object.keys(base), ...Object.keys(head)])] };
+  };
+
+  it("fails a new test file with a raw call, not one calling only runGroup nor a test-support file", () => {
+    const { repo, files } = branched(
+      { "a/kept.test.mjs": "" },
+      {
+        "a/new.test.mjs": RAW,
+        "a/group.test.mjs": 'import { runGroup } from "../t.mjs";\nrunGroup("git", ["status"]);\n',
+        "loops/test-support/helper.test.mjs": RAW,
+      },
+    );
+    const { failures, skipped } = rawChild(repo, files);
+    expect(skipped).toBe(false);
+    expect(failures.map((f) => f.path)).toEqual(["a/new.test.mjs"]);
+    expect(failures[0].why).toContain("runGroup");
+  });
+
+  it("passes a changed file held at its base count and fails one rising past it, naming both counts", () => {
+    const { repo, files } = branched(
+      { "a/same.test.mjs": RAW, "a/more.test.mjs": RAW },
+      {
+        "a/same.test.mjs": `${RAW}// edited\n`,
+        "a/more.test.mjs": `${RAW}execFileSync("git", ["log"]);\n`,
+      },
+    );
+    const { failures } = rawChild(repo, files);
+    expect(failures.map((f) => f.path)).toEqual(["a/more.test.mjs"]);
+    expect(failures[0].why).toMatch(/\b2\b.*\b1\b/);
+  });
+
+  it("doesn't count a marked call", () => {
+    const marked = `${RAW}execFileSync("git", ["log"]); // raw-child: the exit code under test\n`;
+    const { repo, files } = branched({ "a/x.test.mjs": RAW }, { "a/x.test.mjs": marked });
+    expect(rawChild(repo, files).failures).toEqual([]);
   });
 });
 

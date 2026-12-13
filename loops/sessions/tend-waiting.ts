@@ -65,8 +65,11 @@ export function waitingSessions(
     let records: { name: string; record: any }[];
     try {
       records = readRecords(sessionsDir);
-    } catch {
-      return []; // an unreadable sessions folder: none live, as tend's other facts read it
+    } catch (e) {
+      // No sessions folder is normal.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`tend-waiting: can't read the sessions folder: ${(e as Error).message}`);
+      return []; // none live, as tend's other facts read it
     }
     const probe = (pid: number, at: number) => {
       const p = proc(pid, at);

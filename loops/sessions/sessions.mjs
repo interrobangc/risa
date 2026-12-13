@@ -307,13 +307,14 @@ export function cwdOf(/** @type {number} */ pid) {
     try {
       return realpathSync(p);
     } catch {
+      // fallback: a cwd that no longer resolves (deleted) stands as lsof gave it
       return p;
     }
   };
   try {
     return realpathSync(`/proc/${pid}/cwd`);
   } catch {
-    // Not Linux: lsof.
+    // fallback: not Linux (no /proc), or the process is gone: lsof answers
   }
   try {
     const out = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
@@ -322,7 +323,10 @@ export function cwdOf(/** @type {number} */ pid) {
     });
     const line = out.split("\n").find((l) => l.startsWith("n"));
     return line ? real(line.slice(1)) : null;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    // lsof's exit 1 is a gone process (or one it may not read): anything else is a failed read.
+    if (err?.status !== 1) console.error(`sessions: reading pid ${pid}'s directory failed: ${err?.message}`);
     return null;
   }
 }
@@ -725,7 +729,9 @@ export function readRecord(/** @type {string} */ dir, /** @type {string} */ name
   fileOf(dir, name);
   try {
     return readRecordStrict(dir, name);
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT") console.error(`sessions: reading ${name}'s record failed: ${err?.message}`);
     return null;
   }
 }
@@ -747,7 +753,10 @@ export function readPending(/** @type {string} */ dir, /** @type {string} */ nam
   try {
     const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
     return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT")
+      console.error(`sessions: reading ${name}'s start claim failed: ${err?.message}`);
     return null;
   }
 }
@@ -865,12 +874,13 @@ function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text,
   try {
     renameSync(guard, aside);
   } catch {
-    return; // gone: another wrapper dropped it
+    // fallback: gone: another wrapper dropped it
+    return;
   }
   try {
     if (readFileSync(aside, "utf8") !== text) linkSync(aside, guard);
   } catch {
-    /* a newer guard is in place already */
+    // fallback: a newer guard is in place already
   } finally {
     unlinkSync(aside);
   }
@@ -945,7 +955,7 @@ function takeClaim(
       text = readFileSync(guard, "utf8");
       holder = JSON.parse(text);
     } catch {
-      /* gone, or not yet written */
+      // fallback: gone, or not yet written
     }
     if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
       dropStaleGuard(guard, text, pid);
@@ -966,7 +976,10 @@ export function releasePending(
   try {
     unlinkSync(pendingFileOf(dir, name));
     return true;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT")
+      console.error(`sessions: dropping ${name}'s start claim failed: ${err?.message}`);
     return false;
   }
 }

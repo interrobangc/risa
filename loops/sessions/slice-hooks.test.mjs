@@ -219,6 +219,15 @@ describe("slice-handoff.mjs", () => {
     expect(readHandoff(root, "demo", 2)).toMatchObject({ final: true });
   });
 
+  it("says on stderr when the hand-off file won't parse and still exits 0 (RISA-3613)", () => {
+    const file = handoffPath(root, "demo", 2);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "{torn");
+    const r = stop();
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain("slice-handoff:");
+  });
+
   it("exits 0 on malformed input and writes nothing", () => {
     const r = run(HANDOFF_HOOK, "{not json");
     expect(r.status).toBe(0);

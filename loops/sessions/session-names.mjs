@@ -146,8 +146,12 @@ export function startNamed({ name, kind, remote, project, role }) {
   if (kind === "hotfix") {
     try {
       by = readRecord(defaultDir(), name)?.by ?? null;
-    } catch {
-      // no records folder: read as the user's
+    } catch (e) {
+      // No records folder: read as the user's.
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+        console.error(
+          `session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`,
+        );
     }
   }
   return startName({ name, kind, remote, project, by, role: role || null }, machineFlavor());
@@ -157,6 +161,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path to resolve: not run as the script
     return false;
   }
 };

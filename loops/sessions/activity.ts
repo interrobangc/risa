@@ -223,7 +223,7 @@ export function cli(args: string[], env = process.env, cwd = process.cwd()) {
   try {
     jobs = jobsDirOf(env, cwd);
   } catch {
-    /* no git checkout and no RISA_JOBS_DIR: no jobs */
+    // fallback: no git checkout and no RISA_JOBS_DIR: no jobs
   }
   const rows = activityRows(defaultDir(), { jobsDir: jobs, session });
   if (json) console.log(JSON.stringify(rows));
