@@ -1190,18 +1190,27 @@ load_gate() {
 # waiting (RISA-1022); unread from the start goes ahead. Sets load_waited to
 # the seconds waited. RISA_LOAD_GATE=off or RISA_LEASES=off waits for
 # nothing. Always returns 0.
+#
+# The trend (RISA-3314): the wait only pays while the load falls; a load the
+# sessions themselves hold up never does, and waiting it out only delays them.
+# So each RISA_LOAD_TREND seconds (150) of the wait is judged at its end: the
+# 5-minute load must be under its reading at the window's start and the
+# 1-minute load (load_gate_1m) under the 5-minute one. Either not, it goes
+# ahead at once and says the load isn't falling; both, a new window starts.
 load_waited=0
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
-  local bl="" bthr=""
+  local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now
   load_waited=0
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
+  [[ $trend =~ ^[0-9]+$ && $trend -gt 0 ]] || trend=150
   t0=$(date +%s)
   while read -r state l thr _c <<< "$(load_gate)"; [[ $state == busy || ($state == unread && -n $said) ]]; do
     # An unread poll keeps the last busy reading for the messages.
     if [[ $state == busy ]]; then bl=$l bthr=$thr; else l=$bl thr=$bthr; fi
-    load_waited=$(($(date +%s) - t0))
+    now=$(date +%s)
+    load_waited=$((now - t0))
     if [[ -z $said ]]; then
       echo "The machine is busy (5-minute load $l, over $thr): waiting up to ${max}s before $what (RISA_LOAD_WAIT)…"
       said=1
@@ -1209,6 +1218,18 @@ load_gate_wait() {
     if ((load_waited >= max)); then
       echo "Gave up waiting for the load after ${load_waited}s (still $l, over $thr): starting $what anyway."
       return 0
+    fi
+    if [[ $state == busy ]]; then
+      if [[ -z $w0 ]]; then
+        w0=$now wl=$l
+      elif ((now - w0 >= trend)); then
+        m1=$(load_gate_1m)
+        if ! load_lt "$l" "$wl" || { [[ -n $m1 ]] && ! load_lt "$m1" "$l"; }; then
+          echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND)."
+          return 0
+        fi
+        w0=$now wl=$l
+      fi
     fi
     sleep "$poll"
     # A caller's step on each poll (commands/new.sh: its slot claim's progress, RISA-2913).
@@ -1218,6 +1239,25 @@ load_gate_wait() {
   [[ -n $said ]] || return 0
   load_waited=$(($(date +%s) - t0))
   echo "The load dropped to $l (threshold $thr) after ${load_waited}s: starting $what."
+  return 0
+}
+
+# load_lt A B → true when the load A is under B (decimal numbers).
+load_lt() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 < b + 0) }'; }
+
+# load_gate_1m → the 1-minute load, read where the gate reads (RISA_LOAD_FILE's
+# first of three numbers, else load_avg's); nothing when there is none (one
+# number alone in the file is the 5-minute load).
+load_gate_1m() {
+  local a _b
+  if [[ -n ${RISA_LOAD_FILE:-} ]]; then
+    read -r a _b _ 2> /dev/null < "$RISA_LOAD_FILE" || true
+    a=${a//[\{\},]/}
+    [[ -n $_b ]] || a=""
+  else
+    read -r a _ <<< "$(load_avg)"
+  fi
+  [[ $a =~ ^[0-9]+([.][0-9]+)?$ ]] && echo "$a"
   return 0
 }
 

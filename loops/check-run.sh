@@ -3,7 +3,8 @@
 # append one tab-separated line to the check log, pass or fail, then exit with
 # COMMAND's status. prd.sh check runs it inside the check lease, so the seconds
 # leave out the wait for a lease. First it waits while the machine is busy (the
-# load gate: load_gate_wait in lib.sh, at most RISA_LOAD_WAIT, 600 s, then
+# load gate: load_gate_wait in lib.sh, at most RISA_LOAD_WAIT, 600 s, less once
+# the load isn't falling (RISA_LOAD_TREND), then
 # it goes ahead and says so); the seconds leave that out too, and the log
 # records it. A check whose lease take queued (RISA_LEASE_QUEUED=1, lease.sh
 # run) skips it: it took a slot another check freed, adding no load, and a
