@@ -131,6 +131,7 @@ function stateIn(body) {
   try {
     return JSON.parse(STATE_LINE.exec(body ?? "")?.[1] ?? "null")?.code_review ?? null;
   } catch {
+    // fallback: a torn state line reads as none
     return null;
   }
 }
@@ -316,6 +317,7 @@ export function mapOn(repo, trunk) {
     execFileSync("git", ["-C", repo, "cat-file", "-e", `${trunk}:${CONTEXT_MAP}`], { stdio: "ignore" });
     return true;
   } catch {
+    // fallback: no such object, so the trunk has no context map
     return false;
   }
 }
@@ -451,6 +453,7 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
     try {
       return git("rev-parse", "-q", "--verify", `${rev}:${file}`);
     } catch {
+      // fallback: no such object at this rev
       return "";
     }
   };
@@ -465,6 +468,7 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
     try {
       return run(["show", `${rev}:${CHANGELOG}`]);
     } catch {
+      // fallback: no such object at this rev
       return "";
     }
   };
@@ -517,6 +521,7 @@ function carryCheck(
       run(args);
       return true;
     } catch {
+      // fallback: a probe; false is its normal answer
       return false;
     }
   };
@@ -688,6 +693,7 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
     try {
       git("merge-base", "--is-ancestor", reviewedSha, headSha);
     } catch {
+      // fallback: the refusal returned here reports it
       return `the head doesn't build on ${short(reviewedSha)}`;
     }
     const other = git("diff", "--name-only", "--no-renames", "-z", reviewedSha, headSha)
@@ -697,6 +703,7 @@ export function docsRefusal(repo, docs, reviewedSha, headSha) {
       return `${other[0]}${other.length > 1 ? ` and ${other.length - 1} more` : ""} changed since, not only docs`;
     return null;
   } catch {
+    // fallback: the refusal returned here reports it
     return "git couldn't compare the commits";
   }
 }
