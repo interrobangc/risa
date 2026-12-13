@@ -207,6 +207,65 @@ describe("nodeModulesTs", () => {
     expect(stale.map((f) => f.path)).toEqual(["loops/run.sh"]);
     expect(stale[0].why).toContain("stale");
   });
+
+  // RISA-2654: a module a guarded root starts by a built path is walked too.
+  const EXPORT_A = '{"exports":{"./loops/a.mjs":"./loops/a.mjs"}}';
+  const LINT = { "loops/run.sh": 'node "$here/tooling-lint.mjs"\n', "package.json": EXPORT_A };
+  const TS = "export const t: number = 1;";
+
+  it("fails a root starting a module by join() that reaches a .ts, or starting a .ts itself", () => {
+    const spawn = (name) => `spawnSync(process.execPath, [join(HERE, "${name}")]);`;
+    const viaChild = nodeModulesTs(
+      repo({
+        ...LINT,
+        "loops/a.mjs": spawn("child.mjs"),
+        "loops/child.mjs": 'import "./x.ts";',
+        "loops/x.ts": TS,
+      }),
+      RUN,
+    );
+    expect(viaChild.map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    expect(viaChild[0].why).toContain(join("loops", "child.mjs"));
+    expect(viaChild[0].why).toContain(join("loops", "x.ts"));
+    const direct = nodeModulesTs(
+      repo({ ...LINT, "loops/a.mjs": spawn("child.ts"), "loops/child.ts": TS }),
+      RUN,
+    );
+    expect(direct.map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    expect(direct[0].why).toContain(join("loops", "child.ts"));
+  });
+
+  it("follows a new URL() start, not one from a module naming ts-hook.mjs", () => {
+    const files = {
+      ...LINT,
+      "loops/a.mjs": 'const OPS = fileURLToPath(new URL("./hub-ops.mjs", import.meta.url));',
+      "loops/hub-ops.mjs": 'import "./x.ts";',
+      "loops/x.ts": TS,
+    };
+    expect(nodeModulesTs(repo(files), RUN).map((f) => f.path)).toEqual(["./loops/a.mjs"]);
+    const hooked = `const HOOK = "../commands/ts-hook.mjs";\n${files["loops/a.mjs"]}`;
+    expect(nodeModulesTs(repo({ ...files, "loops/a.mjs": hooked }), RUN)).toEqual([]);
+  });
+
+  it('makes a $(cd "$here" && pwd)/ start a root, its .ts reach failing', () => {
+    const text = 'since="--x $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"\n';
+    expect(scriptStarts(text, "here")).toEqual(["./loops/changed-list.mjs"]);
+    const dir = repo({
+      "loops/run.sh": text,
+      "loops/changed-list.mjs": 'import "./x.ts";',
+      "loops/x.ts": TS,
+    });
+    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./loops/changed-list.mjs"]);
+  });
+
+  it("ends on a start cycle and reports no start missing on disk", () => {
+    const dir = repo({
+      ...LINT,
+      "loops/a.mjs": 'run(join(HERE, "b.mjs")); run(join(HERE, "gone.ts"));',
+      "loops/b.mjs": 'run(resolve(HERE, "sub", "..", "a.mjs"));',
+    });
+    expect(nodeModulesTs(dir, RUN)).toEqual([]);
+  });
 });
 
 describe("the CLI", () => {

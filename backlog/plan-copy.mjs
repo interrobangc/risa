@@ -57,8 +57,11 @@ const blob = (text) => {
 const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const fileName = (/** @type {string} */ topic, /** @type {PlanKind} */ kind) => `${topic}-${kind}.md`;
-/** The worktree's copy of the KIND file. */
-const localPath = (config, dir, topic, kind) => join(dir, config.paths.plans, fileName(topic, kind));
+/**
+ * The worktree's copy of the KIND file.
+ * @param {Record<string, any>} config @param {string} dir @param {string} topic @param {PlanKind} kind
+ */
+export const localPath = (config, dir, topic, kind) => join(dir, config.paths.plans, fileName(topic, kind));
 const readLocal = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 const basePath = (dir, topic) =>
   resolve(dir, git(dir, ["rev-parse", "--git-path", `risa-plans/${topic}.base`]));

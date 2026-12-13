@@ -5,6 +5,7 @@ import { decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "
 
 const failing = { job: "unit", file: "a.test.ts", name: "fails" };
 const placed = { ...failing, key: "k", brake: false };
+const retryCmd = "pnpm prd ci run unit --ref b --wait";
 const split = (over = {}) => ({ dev: [], branch: [], unknown: [], ...over });
 const decide = (verdict, over = {}) =>
   decideGate({ verdict: { ranTier: "unit", ...verdict }, tier: "unit", branch: "b", touched: [], ...over });
@@ -44,6 +45,17 @@ describe("decideGate", () => {
     const out = decide(verdict, { touched: ["a.test.ts"] });
     expect(out).toMatchObject({ land: false, code: 2 });
     expect(out.lines.join("\n")).toContain("a.test.ts: x");
+    expect(out.lines.join("\n")).toContain(retryCmd);
+  });
+
+  it("a flake verdict in a touched file refuses with the fresh-run command; outside them it lands with none", () => {
+    const flaky = [{ file: "a.test.ts", name: "x" }];
+    const own = decide({ kind: "flake", flaky }, { touched: ["a.test.ts"] });
+    expect(own).toMatchObject({ land: false, code: 2 });
+    expect(own.lines.join("\n")).toContain(retryCmd);
+    const other = decide({ kind: "flake", flaky }, { touched: ["b.test.ts"] });
+    expect(other).toMatchObject({ land: true, code: 0 });
+    expect(other.lines.join("\n")).not.toContain(retryCmd);
   });
 
   it.each([
@@ -62,6 +74,7 @@ describe("decideGate", () => {
     ];
     const out = decide({ kind: "green", time: { jobs: ["test"], breaches } });
     expect(out).toMatchObject({ land: true, code: 0, fileFlakes: false });
+    expect(out.lines.join("\n")).not.toContain(retryCmd);
     expect(out.lines.slice(1).map((l) => [l.includes("core:unit"), l.includes("core:tooling")])).toEqual([
       [true, false],
       [false, true],
@@ -80,7 +93,9 @@ describe("decideGate", () => {
   it("file lands when every failure is dev's, and files its flakes", () => {
     const blamed = { code: 0, split: split({ dev: [placed] }), ids: new Map([["k", "B-7"]]) };
     const flaky = [{ file: "other.test.ts", name: "x" }];
-    expect(decide({ kind: "file", flaky }, { blamed })).toMatchObject({ land: true, fileFlakes: true });
+    const out = decide({ kind: "file", flaky }, { blamed });
+    expect(out).toMatchObject({ land: true, code: 0, fileFlakes: true });
+    expect(out.lines.join("\n")).not.toContain(retryCmd);
   });
 
   it("file refuses naming the branch's failures", () => {
@@ -88,6 +103,7 @@ describe("decideGate", () => {
     const out = decide({ kind: "file" }, { blamed });
     expect(out).toMatchObject({ land: false, code: 2 });
     expect(out.lines.join("\n")).toContain("a.test.ts: fails");
+    expect(out.lines.join("\n")).toContain(retryCmd);
   });
 
   it("blame's unknown is a refusal, never dev's", () => {
