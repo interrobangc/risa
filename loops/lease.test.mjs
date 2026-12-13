@@ -444,7 +444,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
       "[[ -f $p/name && -z $lease_unleased ]] || exit 10; " +
       '[[ -z $(ls -A "${p%/*}/.unleased" 2>/dev/null) ]] || exit 11; ' +
       "lease_release; [[ ! -e $p ]] || exit 12";
-    const r = spawnSync("bash", ["-c", script, "drop", LEASE_SH], {
+    const r = runGroup("bash", ["-c", script, "drop", LEASE_SH], {
       env: { ...env, RISA_BROWSER_LEASES: leases },
       encoding: "utf8",
     });

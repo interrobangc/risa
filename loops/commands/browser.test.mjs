@@ -23,7 +23,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The repo's own copy (makeRepo's), so it reads the sample's config.
 let BROWSER;
@@ -666,17 +666,11 @@ describe("a run not yet holding its lease", SLOW, () => {
     JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree }) + "\n";
   // waitFor(worktree, extra) → `lease.sh wait browser` on the repo's copy, its output and exit.
   const waitFor = (worktree, extra) => {
-    const child = spawn(
+    const child = spawnGroup(
       "bash",
       [join(repo, "loops/lease.sh"), "wait", "browser", "--worktree", worktree, "--timeout", "60"],
-      {
-        cwd: repo,
-        env: { ...env, ...extra },
-        detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+      { cwd: repo, env: { ...env, ...extra }, stdio: ["ignore", "pipe", "pipe"] },
     );
-    groups.add(child.pid);
     const w = { child, out: "" };
     child.stdout.setEncoding("utf8").on("data", (d) => (w.out += d));
     child.stderr.setEncoding("utf8").on("data", (d) => (w.out += d));
