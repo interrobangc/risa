@@ -13,6 +13,16 @@ import { SkepticError } from "./skeptics.mjs";
 const NO_HUB =
   "`risa` reads of the hub aren't available in this run: the evidence holds what they would give.";
 
+/** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
+const PARENT_SESSION = [
+  "RISA_SESSION",
+  "RISA_SESSION_NAME",
+  "RISA_SESSION_PID",
+  "RISA_SESSION_ID",
+  "RISA_JOB_ID",
+  "RISA_CONTEXT_HOOK",
+];
+
 const machineHere = () => {
   try {
     return loadMachineConfig();
@@ -56,8 +66,9 @@ export function runSkeptic({
       lastMessage,
       machine,
     });
-    // The child is no Risa session: its hooks must not report as the one that runs it.
-    const { RISA_SESSION: _, ...env } = process.env;
+    // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
+    const env = { ...process.env };
+    for (const name of PARENT_SESSION) delete env[name];
     const r = spawnSync(bin!, args, {
       cwd,
       env,

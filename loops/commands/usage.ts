@@ -308,8 +308,9 @@ export function usage(n: Names): string {
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
-    job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"   side work as a side session
-                              (side-<id>, default opus) in a tab with Remote Control, under a runner; prints the
+    job agent [--label L] [--model M] [--role <role>] [--then "<cmd>"] -- "<prompt>"   side work as a side
+                              session (side-<id>, default opus; --role skeptic, review or planner: the CLI and model
+                              the machine's agents key gives it) in a tab with Remote Control, under a runner; prints the
                               id: its final message reaches the log (job wait <id>). The machine config's
                               headless ignores side
     job tick [--drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone and a lost --rearm

@@ -12,10 +12,11 @@ import * as reviewSeam from "./lander-review.ts";
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const SCRIPT = fileURLToPath(new URL("./job-agent.mjs", import.meta.url));
+const JOB = fileURLToPath(new URL("./job.mjs", import.meta.url));
 const CODEX = { cli: "codex", model: "gpt-test" };
 const ID = "j-1";
 // Records its argv and pid, writes FAKE_LAST (when set) as the last message, then holds
-// (a child beside it, as a command Codex runs) or exits FAKE_EXIT.
+// (a child beside it, as a command Codex runs) or exits FAKE_EXIT, 30 lines and FAKE_ERR on stderr.
 const FAKE = `#!/usr/bin/env bash
 printf '%s\\0' "$@" > "$FAKE_STATE/args"
 while (($#)); do [[ $1 != --output-last-message ]] || out=$2; shift; done
@@ -26,6 +27,7 @@ if [[ -n \${FAKE_HOLD:-} ]]; then
   echo "$$ $!" > "$FAKE_STATE/pids"
   while :; do sleep 0.1; done
 fi
+[[ -z \${FAKE_ERR:-} ]] || { printf 'step %s.\\n' {1..30}; echo "$FAKE_ERR"; } >&2
 exit "\${FAKE_EXIT:-0}"
 `;
 
@@ -132,9 +134,9 @@ describe("codex-run", () => {
     expect(args.at(-1)).toContain(`Job result: ${ID}`);
   });
 
-  it("lets a job in a worktree write the main checkout's .loops, and a planner its .git too", () => {
-    const s = setup({ FAKE_LAST: `Job result: ${ID}` });
-    const main = join(s.root, "main");
+  /** A repo under ROOT with a worktree in its .loops. @param {string} root */
+  const repo = (root) => {
+    const main = join(root, "main");
     const tree = join(main, ".loops", "crust-1");
     const git = (/** @type {string[]} */ ...args) =>
       expect(runShort("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]).status).toBe(
@@ -143,15 +145,71 @@ describe("codex-run", () => {
     git("init", "-q", "-b", "main", main);
     git("-C", main, "commit", "-q", "--allow-empty", "-m", "start");
     git("-C", main, "worktree", "add", "-q", "--detach", tree);
-    const added = (/** @type {string} */ role) => {
-      s.record({ role, cwd: tree });
+    return { main, tree };
+  };
+
+  it("lets a review in a worktree write the main checkout's .lander alone, a planner its .loops and .git", () => {
+    const s = setup({ FAKE_LAST: `Job result: ${ID}` });
+    const { main, tree } = repo(s.root);
+    const added = (/** @type {string} */ role, /** @type {string} */ cwd) => {
+      s.record({ role, cwd });
       // Run from elsewhere: the folders come from the job's cwd.
       expect(run(s).status).toBe(0);
       return s.args().filter((_, i, all) => all[i - 1] === "--add-dir");
     };
-    const review = [join(s.root, ".risa"), join(main, ".loops")];
-    expect(added("review")).toEqual(review);
-    expect(added("planner")).toEqual([...review, join(main, ".git")]);
+    const home = join(s.root, ".risa");
+    expect(added("review", tree)).toEqual([home, join(main, ".loops", ".lander")]);
+    expect(added("planner", main)).toEqual([home, join(main, ".loops"), join(main, ".git")]);
+  });
+
+  it("refuses a planner job in a worktree, and starts it from the main checkout or on Claude", () => {
+    const s = setup({});
+    const { main, tree } = repo(s.root);
+    const claude = join(s.root, "claude.json");
+    writeFileSync(claude, JSON.stringify({ repos: [] }));
+    // A tmux that opens nothing: a started job's runner ends by itself, failed.
+    const tmux = join(s.root, "bin", "tmux");
+    writeFileSync(tmux, "#!/bin/sh\nexit 1\n");
+    chmodSync(tmux, 0o755);
+    const env = {
+      ...s.env,
+      RISA_HOST_TABS: "tmux",
+      RISA_TMUX: tmux,
+      RISA_SESSIONS_DIR: join(s.root, "sessions"),
+      RISA_SIGNAL: "off",
+    };
+    const job = (/** @type {string[]} */ args, /** @type {string} */ cwd, extra = {}) => {
+      const r = runGroup(process.execPath, [JOB, ...args], {
+        cwd,
+        env: { ...env, ...extra },
+        encoding: "utf8",
+      });
+      return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
+    };
+    const plan = ["agent", "--planner", "card", "--", "Plan it."];
+    const refused = job(plan, tree);
+    expect(refused.status).toBe(1);
+    expect(refused.out).toBe("");
+    expect(refused.err).toMatch(/from a worktree: start it from the main checkout/);
+    expect(refused.err).toContain(main);
+    for (const [cwd, extra] of /** @type {const} */ ([
+      [main, {}],
+      [tree, { RISA_MACHINE_CONFIG: claude }],
+    ])) {
+      const started = job(plan, cwd, extra);
+      expect(started.status, started.err).toBe(0);
+      expect(job(["wait", started.out], cwd, extra).out).toMatch(/didn't open in a tab/);
+    }
+  });
+
+  it("keeps the end of a failed run's stderr in the result, and passes all of it on", () => {
+    const s = setup({ FAKE_EXIT: "3", FAKE_ERR: "stream error: model overloaded" });
+    const r = run(s);
+    expect(r.status).toBe(1);
+    expect(isFailedResult(s.result())).toBe(true);
+    expect(s.result()).toContain("step 30.\nstream error: model overloaded");
+    expect(s.result()).not.toContain("step 1.");
+    expect(String(r.stderr)).toContain("step 1.");
   });
 
   it.each([
