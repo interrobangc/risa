@@ -1,7 +1,6 @@
 // session.sh --plain: the args after -- are the whole command, run as the recorded
 // session with nothing of claude's added, and ended by the job stop's path. Against a
 // throwaway repo, a stub claude and a fake command that records its argv.
-import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +8,7 @@ import { stopSide } from "../dispatch/job-agent.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -33,7 +32,7 @@ beforeEach(() => {
   const claude = join(root, "claude-stub");
   const machine = join(root, "machine.json");
   mkdirSync(state);
-  execFileSync("git", ["init", "-q", "-b", "main", project]);
+  runShort("git", ["init", "-q", "-b", "main", project]);
   const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   writeFileSync(join(project, "risa.json"), JSON.stringify({ ...config, name: "project" }));
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: join(root, "acct") }] }));
