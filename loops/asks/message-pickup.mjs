@@ -88,7 +88,7 @@
 // the homes file names this machine, else away) and drains the outbox first in a moved checkout,
 // never in another. A store it can't
 // reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr. Its hub calls
-// try a failed connect again twice, 2 and 5 s later (landing/hub-retry.ts, RISA-3446), so one
+// try a failed connect again twice, 2 and 5 s later (store/hub-db.mjs withRetry, RISA-3446), so one
 // failed connect never marks the hub down for the machine; after a `hubDown` pass the wait's
 // next pass comes PICKUP_DOWN_SEC later, not PICKUP_SEC (nextPassSec).
 import {
@@ -107,9 +107,8 @@ import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "../fleet/home.mjs";
-import { connect as connectHub } from "../store/hub-db.mjs";
+import { connect as connectHub, withRetry } from "../store/hub-db.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { withRetry } from "../landing/hub-retry.ts";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
 import {
@@ -1070,9 +1069,9 @@ export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
  * outbox drained first, so one pass sends what an outage queued and files it. Its lines go to ERR:
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
  * returning the result, or null for a failure. HUB and STATEDIR as pickup's; each hub call is
- * tried again on a failed connect (RETRY: hub-retry.ts's options, for tests).
+ * tried again on a failed connect (RETRY: withRetry's options, for tests).
  * @param {{ main: string, env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
- *   stateDir?: string, err?: (line: string) => void, retry?: import("../landing/hub-retry.ts").RetryOpts }} opts
+ *   stateDir?: string, err?: (line: string) => void, retry?: import("../store/hub-db.mjs").RetryOpts }} opts
  * @returns {Promise<PickupResult | null>}
  */
 export async function pickupPass({
