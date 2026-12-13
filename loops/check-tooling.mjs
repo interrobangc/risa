@@ -129,7 +129,7 @@ export const CONFIG_CAP = 12;
 /**
  * A config file's readers: the tests importing it or naming its path, and those importing
  * a module naming it (dataTests), but this module, which names them to select for them:
- * its importers (loops/check-hook.test.mjs, 80 s) read no config.
+ * its importers (loops/check-hook.test.mjs, a slow one) read no config.
  * @param {string} f
  * @param {{ file: string, text: string }[]} tests
  * @param {{ file: string, text: string }[]} modules
