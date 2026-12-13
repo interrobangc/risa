@@ -1,7 +1,6 @@
-// sessions/live-pass.ts: one ps for a pass over the session records, over a stub ps.
+// sessions.mjs's passProbe: one ps for a pass over the session records, over a stub ps.
 import { describe, expect, it } from "vitest";
-import { passProbe } from "./live-pass.ts";
-import { liveState } from "./sessions.mjs";
+import { liveState, passProbe } from "./sessions.mjs";
 
 const NOW = Date.parse("2026-01-02T00:00:00Z");
 // Each record started when the stub's processes did: a minute before NOW.

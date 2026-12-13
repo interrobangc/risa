@@ -106,8 +106,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../asks/messages.mjs";
-import { passProbe } from "./live-pass.ts";
-import { liveState, readRecords } from "./sessions.mjs";
+import { liveState, readRecords, passProbe } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";

@@ -141,10 +141,17 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, write
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
-import { passProbe } from "./live-pass.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
-import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
+import {
+  daemonPid,
+  freshSince,
+  isHeadless,
+  readRecords,
+  recordLive,
+  rotatingNow,
+  passProbe,
+} from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -970,7 +977,7 @@ export function checkedHeadOf(dir: string) {
  * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
  * too, is not live, its pid running or not: a session the daemon dropped can leave its
  * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * PROBE is the pass's process probe (live-pass.ts); DAEMON and LIVE stand in for daemonPid and
+ * PROBE is the pass's process probe (sessions.mjs); DAEMON and LIVE stand in for daemonPid and
  * recordLive (tests).
  */
 export function sessionLive(
