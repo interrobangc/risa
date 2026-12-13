@@ -1,4 +1,4 @@
-// The skeptic-run section (codex-adapter slice 5): the plan and orchestrator prompts choose it
+// The skeptic-run section (codex-adapter slice 5): the plan, orchestrator and hotfix prompts choose it
 // on a machine whose skeptic role runs on Codex, and not otherwise. Sections only, no words.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ const CASES = [
   ["orchestrator", "T"],
   ["orchestrator", "T", "--auto"],
   ["orchestrator", "fixes-x"],
+  ["hotfix", "T"],
 ];
 
 /** A machine config naming AGENTS, written under the temp root. */
