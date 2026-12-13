@@ -1,8 +1,14 @@
 // The resume after a limit's decision (resume-decision.ts), pure: fictional sessions and a fake clock.
-import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { END_WAIT_MS, SWAP_ERROR } from "./drain-core.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
+import { finishStep } from "./resume.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -257,5 +263,61 @@ describe("resumeDecision", () => {
     expect(again.reports).toMatchObject([
       { session: "prd-a", journal: { branch: "prd/a", started: iso(NOW - 30 * MIN) } },
     ]);
+  });
+});
+
+describe("finishStep's process table", () => {
+  /** A repo whose dev holds a landed prd/a (no slice left); returns how often one tick reads ps. */
+  function reads(rows) {
+    const main = testTempDir("resume-ps-");
+    const git = (...a) => execFileSync("git", ["-C", main, ...a], { stdio: "pipe" });
+    git("init", "-q", "-b", "dev");
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git("config", k, v);
+    mkdirSync(join(main, "plans"));
+    const plan =
+      "## Status\n\n| Slice | Wave | State | Merge |\n| - | - | - | - |\n| 1 | 1 | merged | abc |\n";
+    writeFileSync(join(main, "plans/a-plan.md"), plan);
+    git("add", ".");
+    git("commit", "-q", "-m", "chore: init");
+    git("switch", "-q", "-c", "prd/a");
+    writeFileSync(join(main, "a.txt"), "work\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "feat(a): work");
+    git("switch", "-q", "dev");
+    git("merge", "-q", "--no-ff", "-m", "feat(a): land", "prd/a");
+    vi.stubEnv("RISA_CONFIG", stubHookConfig(main));
+    const processes = Object.assign(
+      vi.fn(() => new Map()),
+      { stale: () => {} },
+    );
+    const loops = join(main, ".loops");
+    const p = /** @type {any} */ ({
+      main,
+      loops,
+      state: join(loops, ".dispatch.json"),
+      asks: join(loops, "asks"),
+    });
+    const g = /** @type {any} */ ({
+      facts: { paused: false, now: NOW, rows, worktrees: [] },
+      records: [],
+      processes,
+    });
+    finishStep(p, g, /** @type {any} */ (normal), {
+      dryRun: true,
+      env: { ...process.env, TRUNK: "dev", RISA_SESSIONS_DIR: join(loops, ".sessions") },
+      out: () => {},
+    });
+    vi.unstubAllEnvs();
+    return processes.mock.calls.length;
+  }
+
+  it("is not read when no topic has landed, and read once when one has", () => {
+    expect(reads([])).toBe(0);
+    expect(reads([{ topic: "a", flags: [] }])).toBe(1);
   });
 });
