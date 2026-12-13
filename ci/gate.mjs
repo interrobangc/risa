@@ -156,21 +156,29 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
  * second parent, the newest commit with a verdict `verdictAt` takes, past only commits
  * whose own diff keeps one (`keeps`). A landing merge with no verdict of its own reads
  * its landed branch tip's (`landedAt`: the merge's second parent when the two share a
- * tree, else no verdict), since its push run may never come (RISA-3320).
+ * tree, else no verdict), since its push run may never come (RISA-3320). An unsynced
+ * landing's merge (`landedAt`'s `unsynced`) vouches only for what the landing brought:
+ * the walk goes on down the trunk's side for the rest, to a commit with a verdict or one
+ * the branch already holds (`held`: its own verdict covers it) (RISA-3700).
  * `verdictAt` and `landedAt` are null when GitHub can't be read.
  * @param {{ brought: string[], touched: string[], commits: string[], verdictAt: (sha: string) => Found | null,
- *   landedAt: (sha: string) => Found | null, keeps: (sha: string) => boolean }} request
+ *   landedAt: (sha: string) => (Found & { unsynced?: boolean }) | null, keeps: (sha: string) => boolean,
+ *   held?: (sha: string) => boolean }} request
  * @returns {{ tip: string, kind: string, ranTier: string } | null} null when it can't vouch
  */
-export function trunkVouch({ brought, touched, commits, verdictAt, landedAt, keeps }) {
+export function trunkVouch({ brought, touched, commits, verdictAt, landedAt, keeps, held = () => false }) {
   if (brought.some((f) => touched.includes(f))) return null;
+  /** @type {{ tip: string, kind: string, ranTier: string } | null} */ let landing = null;
   for (const commit of commits) {
-    let found = verdictAt(commit);
+    if (landing && held(commit)) return landing;
+    /** @type {(Found & { unsynced?: boolean }) | null} */ let found = verdictAt(commit);
     if (found && !found.verdict) found = landedAt(commit);
     if (found === null) return null;
     const v = found.verdict;
-    if (v) return { tip: String(v.commit), kind: v.kind, ranTier: v.ranTier };
-    if (!keeps(commit)) return null;
+    const vouch = v && { tip: String(v.commit), kind: v.kind, ranTier: v.ranTier };
+    if (vouch && !found.unsynced) return landing ?? vouch;
+    if (vouch) landing ??= vouch;
+    else if (!keeps(commit)) return null;
   }
   return null;
 }
