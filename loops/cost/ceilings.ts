@@ -1,5 +1,5 @@
 // The size and speed numbers RISA-2885 turned into warnings, for `risa cost report`
-// (RISA-2923): each generic role doc's bytes against its budget (loops/docs-budget.mjs's
+// (RISA-2923): each generic role doc's bytes against its budget (loops/docs-budget.ts's
 // BUDGETS), each CI test tier's seconds against its ceiling (ci/test-times.json, read by
 // ci/test-times.mjs's readTable, the tier totals by its readTierMap and tierTotals over
 // the checkout's `vitest list`). Reads only: the table is never written here. The prompt
@@ -8,7 +8,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGETS, docSizes } from "../docs-budget.mjs";
+import { BUDGETS, docSizes } from "../docs-budget.ts";
 import { TABLE_FILE, readTable, readTierMap, tierTotals, vitestIn } from "../../ci/test-times.mjs";
 
 export type Measure = {
@@ -45,7 +45,7 @@ const measure = (
   ...(why ? { why } : {}),
 });
 
-/** Each role doc in DIR against BUDGETS, over as docs-budget.mjs's docSizes says; an unreadable folder is one unknown measure. */
+/** Each role doc in DIR against BUDGETS, over as docs-budget.ts's docSizes says; an unreadable folder is one unknown measure. */
 export function docMeasures(dir: string = DOCS, budgets: Record<string, number> = BUDGETS): Measure[] {
   try {
     return docSizes(dir, budgets).map(({ name, bytes, budget, over }) =>

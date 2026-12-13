@@ -9,10 +9,13 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BUDGETS, overBudget } from "./docs-budget.mjs";
+import { BUDGETS, ENFORCED, overBudget } from "./docs-budget.ts";
+import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
-const SCRIPT = fileURLToPath(new URL("./docs-budget.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("./docs-budget.ts", import.meta.url));
+/** The door, the path the docBudget hook runs. */
+const DOOR = fileURLToPath(new URL("./docs-budget.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ENV = {
   ...process.env,
@@ -63,7 +66,7 @@ const branch = (
 };
 
 const land = (/** @type {string} */ repo, /** @type {string} */ head) =>
-  runGroup("node", [SCRIPT, "land", "main", "--head", head, "--repo", repo], {
+  runGroup("node", [DOOR, "land", "main", "--head", head, "--repo", repo], {
     cwd: ROOT,
     env: ENV,
     encoding: "utf8",
@@ -81,14 +84,14 @@ describe("overBudget", () => {
   });
 });
 
-describe("docs-budget.mjs as a script", () => {
+describe("docs-budget.ts as a script", () => {
   /** A copy of the script beside its own docs folder, holding the given docs. */
   const script = (/** @type {Record<string, string>} */ docs) => {
     const dir = testTempDir("risa-docs-budget-");
-    copyFileSync(SCRIPT, join(dir, "docs-budget.mjs"));
+    copyFileSync(SCRIPT, join(dir, "docs-budget.ts"));
     mkdirSync(join(dir, "docs"));
     for (const [name, text] of Object.entries(docs)) writeFileSync(join(dir, "docs", name), text);
-    return runGroup("node", [join(dir, "docs-budget.mjs")], { cwd: dir, encoding: "utf8", limit: 30 });
+    return runGroup("node", [join(dir, "docs-budget.ts")], { cwd: dir, encoding: "utf8", limit: 30 });
   };
 
   it("fails on an enforced doc over its budget, naming the test, and warns on another (RISA-3694)", () => {
@@ -109,6 +112,29 @@ describe("docs-budget.mjs as a script", () => {
     const within = script({ "orchestration.md": "within" });
     expect(within.status).toBe(0);
     expect(flagged(String(within.stdout))).toEqual([]);
+  });
+
+  it("runs and imports the same through its door under node_modules, where Node strips no types", () => {
+    const docs = { "loop.md": "x".repeat(BUDGETS["loop.md"] + 1), "stray.md": "no budget" };
+    const copy = nodeModulesCopy(["loops/docs-budget.mjs"]);
+    mkdirSync(join(copy, "loops/docs"));
+    for (const [name, text] of Object.entries(docs)) writeFileSync(join(copy, "loops/docs", name), text);
+    const run = (/** @type {string[]} */ ...args) =>
+      runGroup("node", args, { cwd: join(copy, "../.."), encoding: "utf8", limit: 30 });
+
+    const direct = script(docs);
+    expect(flagged(String(direct.stdout))).toEqual(["loops/docs/loop.md", "loops/docs/stray.md"]);
+    const door = run(join(copy, "loops/docs-budget.mjs"));
+    expect([door.status, door.stdout, door.stderr]).toEqual([direct.status, direct.stdout, direct.stderr]);
+
+    const code =
+      'const m = await import("risa/loops/docs-budget.mjs"); console.log(JSON.stringify([m.BUDGETS, m.ENFORCED, m.overBudget("node_modules/risa/loops/docs", "docs")]));';
+    const imported = run("--input-type=module", "-e", code);
+    expect(imported.stderr).toBe("");
+    const [budgets, enforced, over] = JSON.parse(String(imported.stdout));
+    expect(budgets).toEqual(BUDGETS);
+    expect(enforced).toEqual(ENFORCED);
+    expect(flagged(over)).toEqual(["docs/loop.md", "docs/stray.md"]);
   });
 });
 
@@ -151,13 +177,22 @@ describe("docs-budget.mjs land", () => {
   it("takes the head's own budgets, so a branch may raise one and grow the doc", () => {
     const repo = overRepo();
     const raised = { ...BUDGETS, "hub.md": BUDGETS["hub.md"] + 100 };
-    branch(repo, "raises", {
+    const hub = { "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50) };
+    // A head from before the conversion holds them in the .mjs.
+    branch(repo, "raises-mjs", {
       "loops/docs-budget.mjs": `export const BUDGETS = ${JSON.stringify(raised)};\n`,
-      "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50),
+      ...hub,
     });
-    const r = land(repo, "raises");
-    expect(r.status).toBe(0);
-    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
+    branch(repo, "raises-ts", {
+      "loops/docs-budget.ts": `export const BUDGETS: Record<string, number> = ${JSON.stringify(raised)};\n`,
+      "loops/docs-budget.mjs": readFileSync(DOOR, "utf8"),
+      ...hub,
+    });
+    for (const head of ["raises-mjs", "raises-ts"]) {
+      const r = land(repo, head);
+      expect(r.status).toBe(0);
+      expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
+    }
   });
 
   it("exits 2 when git can't read the head", () => {

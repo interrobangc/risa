@@ -170,7 +170,7 @@ function resolvesCli(/** @type {string} */ dir, /** @type {string} */ file) {
 // Two topics raising different docs' budgets on adjacent lines of BUDGETS conflict at
 // sync; apply keeps each doc's higher budget (RISA-2250). The budgets are fictional.
 describe("applyBudgetsInMerge", () => {
-  const FILE = "loops/docs-budget.mjs";
+  const FILE = "loops/docs-budget.ts";
   const run = git;
   const budgets = (/** @type {Record<string, string>} */ b, tail = "") =>
     `const KB = 1024;\n\nexport const BUDGETS = {\n${Object.entries(b)

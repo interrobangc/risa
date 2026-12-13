@@ -17,11 +17,11 @@
 // base. land.sh's drift check then syncs (`sync --force`) over a CHANGELOG conflict
 // instead of refusing (RISA-1765).
 //
-// `apply` settles loops/docs-budget.mjs too (RISA-2250): two topics raising different
+// `apply` settles loops/docs-budget.ts too (RISA-2250): two topics raising different
 // docs' budgets on adjacent lines of its BUDGETS conflict. When that file is
 // conflicted and its only conflict is inside BUDGETS, apply writes each doc's higher
 // budget from the two sides, every key from either side kept, and stages it; any other
-// conflict in it stays. `resolves <repo> <trunk> <branch> loops/docs-budget.mjs` exits
+// conflict in it stays. `resolves <repo> <trunk> <branch> loops/docs-budget.ts` exits
 // 0 when that rebuild settles a merge of TRUNK into BRANCH.
 //
 // `apply` settles ci/test-times.json too (RISA-3708): two topics refreshing the
@@ -205,7 +205,7 @@ export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
   return o.body.every((l) => !l.trim() || kept.has(l.trimEnd()));
 }
 
-export const BUDGETS_FILE = "loops/docs-budget.mjs";
+export const BUDGETS_FILE = "loops/docs-budget.ts";
 const BUDGETS_OPEN = /^export const BUDGETS = \{\s*$/;
 const BUDGET_LINE = /^\s*"?([\w.-]+)"?\s*:\s*(.+?),?\s*$/;
 const HOLE = "// risa: BUDGETS here";
@@ -287,7 +287,7 @@ function mergeText(ours, base, theirs) {
 }
 
 /**
- * docs-budget.mjs as a merge of BRANCH and TRUNK (from BASE) should leave it: git's
+ * docs-budget.ts as a merge of BRANCH and TRUNK (from BASE) should leave it: git's
  * merge outside BUDGETS, which must be clean, and in BUDGETS each doc's higher budget
  * from the two sides, every key from either side kept, sorted. Null when the file
  * outside BUDGETS conflicts or a side's BUDGETS can't be read.
@@ -315,7 +315,7 @@ export function rebuildBudgets({ branch, trunk, base }) {
 }
 
 /**
- * Mid-merge in DIR: when docs-budget.mjs is conflicted and rebuildBudgets settles it,
+ * Mid-merge in DIR: when docs-budget.ts is conflicted and rebuildBudgets settles it,
  * write it and stage it. Returns whether it did.
  * @param {string} dir @param {string} [file]
  */

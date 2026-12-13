@@ -10,7 +10,7 @@
 // Each doc also ends with a pinned heading (LAST_HEADINGS: a project's additions
 // continue the last section), so the script also prints each loops/docs/*.md with no
 // LAST_HEADINGS entry or not ending with its own (unpinnedDocs, RISA-1368): a new doc
-// needs its row here as well as in docs-budget.mjs's BUDGETS.
+// needs its row here as well as in docs-budget.ts's BUDGETS.
 //   node loops/checks/docs-headings.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
