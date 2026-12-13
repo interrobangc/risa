@@ -380,6 +380,8 @@ export function usage(n: Names): string {
                               --kind design refuses, naming the plan pass (the design review is retired);
                               prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
+    skeptic run --brief <file> [--out <file>]   run a saved brief as the skeptic role's one-shot and print its
+                              answer (for a machine whose skeptic role isn't Claude)
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
     notice "<text>" [--for <min>] [--topic <t>]   post one line (200 characters at most); prints its id;
