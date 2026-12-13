@@ -31,7 +31,7 @@ const check = (/** @type {string} */ mode) => {
   );
   chmodSync(join(bin, "node"), 0o755);
   const { RISA_CONFIG: _, ...env } = process.env;
-  const r = runGroup("bash", [join(repo, "loops/check-hook.sh"), mode, "abc123", "0"], {
+  const r = runGroup("bash", [join(repo, "loops", "check-hook.sh"), mode, "abc123", "0"], {
     cwd: repo,
     encoding: "utf8",
     env: { ...env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: tmp, RISA_CHECK_STATE: "" },
