@@ -1101,7 +1101,7 @@ describe("scriptTests: a fixture copying loops/'s subfolders and the record harn
   const FIXTURE_TEXT =
     "// The permission mode session.sh gives claude.\n" +
     'const HERE = new URL("..", import.meta.url).pathname;\n' +
-    'for (const f of readdirSync(HERE)) copyFileSync(join(HERE, f), join(main, "loops", f));\n';
+    'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n';
 
   it("a script in a subfolder selects the tests importing a fixture that copies loops/'s subfolders and names it", () => {
     const tests = [
