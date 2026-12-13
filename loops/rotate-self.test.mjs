@@ -418,30 +418,51 @@ describe("pnpm prd rotate --self", () => {
       expect(prompt).not.toContain("Brief from the session before");
     });
 
-    it("leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends", async () => {
+    // Each rotation here is a dozen cold node starts (RISA-2510: three in one case outran 20 s in
+    // CI): one per case, and every wait ends on its event within a load-scaled bound.
+    /** P's value, or a failure naming WHAT once a scaled bound passes. */
+    const within = (what, p, ms = 10_000) => {
+      let timer;
+      const late = new Promise((_, fail) => {
+        timer = setTimeout(() => fail(new Error(`timed out waiting for ${what}`)), scaledWait(ms));
+      });
+      return Promise.race([p, late]).finally(() => clearTimeout(timer));
+    };
+
+    it("names the planner's own brief file for --brief-path", async () => {
       const pathRun = await selfSession("plan-w", { cwd: planDir(), args: "--brief-path" });
       expect(pathRun.out.trim()).toBe(briefFile("plan-w"));
-      await finish(pathRun);
+      await within("the session's end", finish(pathRun));
+    });
 
-      rmSync(state, { recursive: true, force: true });
+    it("leads the fresh planner's prompt with the brief", async () => {
       const text = "Fictional hand-over: the slice split is decided.";
       // Beside the repo: session.sh deletes a stale brief at the session's own path as it starts.
       const file = join(root, "plan-brief.md");
       writeFileSync(file, `${text}\n`);
       const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file}` });
       expect(old.code).toBe("0");
-      expect(runInto(printedLine(old.out), "plan-w").status).toBe(0);
-      await old.s.done;
+      // Started, not spawnSync'd (runInto): a stuck rotate-into fails on its bound, not the worker's.
+      const into = start(
+        "bash",
+        ["-c", printedLine(old.out)],
+        { STUB_MODE: "exit", STUB_NAME: "plan-w" },
+        root,
+      );
+      expect((await within("rotate-into", into.done, 20_000)).code).toBe(0);
+      await within("the old session's end", old.s.done);
       const prompt = promptOf(newArgs());
       expect(prompt.startsWith("## Brief from the session before")).toBe(true);
       expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w".'));
       expect(existsSync(file)).toBe(false);
+    });
 
-      rmSync(state, { recursive: true, force: true });
+    it("refuses --mid-wave before anything ends", async () => {
       const mid = await selfSession("plan-w", { cwd: planDir(), args: "--mid-wave" });
       expect(mid.code).toBe("1");
       expect(mid.out).toContain("--mid-wave is for an orchestrator; plan-w is a planner");
-      await finish(mid);
+      expect(spawnSync("kill", ["-0", String(mid.pid)]).status).toBe(0);
+      await within("the session's end", finish(mid));
     });
   });
 
