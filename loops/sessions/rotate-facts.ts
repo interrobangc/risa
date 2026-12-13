@@ -14,9 +14,15 @@
 //       planner_model (--planner's model, only when the record names none).
 //   node rotate-facts.ts ended-wait <name> <secs>
 //       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
-import { readFileSync } from "node:fs";
+//   node rotate-facts.ts rotation <topic> <plan file> <name> <project> <dir|-> [<n>...]
+//       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own
+//       start, ~2 s a rotation): rotationFacts' tab-separated `key\tvalue` lines, then shownFact's.
+//       Nothing loaded at the top loads the namer (session-names.mjs; context.mjs, which rotate.ts
+//       imports, does), so a namer that fails as it loads costs only the name (RISA-1131).
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, liveState, readRecord } from "./sessions.mjs";
+import { defaultDir, isHeadless, liveState, readRecord, recordLive } from "./sessions.mjs";
 
 /** Whether a plan's _Status_ records the run-through landing mode. */
 export function runThrough(planText: string) {
@@ -78,6 +84,119 @@ export function needsLive(record: Record<string, unknown> | null, old: string, k
 /** A value single-quoted for a shell's eval. */
 const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/**
+ * What rotate.sh reads for one rotation of TOPIC, gathered in one node start (RISA-3710: each
+ * was its own start, ~0.1-0.25 s apiece). Tab-separated `key\tvalue` lines, each read best effort:
+ *   - `outstanding` (only given DIR, not "-": a mid-wave rotation skips it): ci/outstanding.mjs's
+ *     exit code for TOPIC's runs from DIR (0 none, 10 some, 5 GitHub can't be read), and
+ *     `outstanding-runs`: those runs, ", "-joined;
+ *   - `held`: the plan's held slices (rotate.ts heldSlices); `headless`: of the slice numbers given, those
+ *     whose slice-<topic>-<n> record is live and headless (slice-session.ts live's rule);
+ *   - `pid`: NAME's live pid (sessions.mjs live), empty when none; `auto`: its record's auto;
+ *   - `run-through`: 1 when the plan's _Status_ records the run-through mode;
+ * shownFact gives the last line, `shown`.
+ */
+export async function rotationFacts({
+  topic,
+  plan,
+  name,
+  dir,
+  slices,
+}: {
+  topic: string;
+  plan: string;
+  name: string;
+  dir: string | null;
+  slices: string[];
+}) {
+  const lines: [string, string][] = [];
+  const guard = <T>(f: () => T, fallback: T) => {
+    try {
+      return f();
+    } catch {
+      // fallback: a fact that can't be read reads as rotate.sh's old call's failure did
+      return fallback;
+    }
+  };
+  if (dir) {
+    let code = 5;
+    let runs = "";
+    try {
+      const { describeRun, isTopicRun, outstandingRuns } = await import("../../ci/outstanding.mjs");
+      const { gh } = await import("../config/host.mjs");
+      const all = outstandingRuns({
+        git: (a: string[]) => {
+          const r = spawnSync("git", a, {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            timeout: 15_000,
+            cwd: dir,
+          });
+          return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+        },
+        gh: (a: string[]) => gh(a, { cwd: dir, timeout: 15_000 }),
+      });
+      if (all) {
+        const ours = all.filter((r) => isTopicRun(r.name, topic));
+        code = ours.length ? 10 : 0;
+        runs = ours.map((r) => describeRun(r).replace(/\n/g, ", ")).join(", ");
+      }
+    } catch {
+      // fallback: unreadable reads as GitHub unreadable: rotate.sh refuses, as before
+    }
+    lines.push(["outstanding", String(code)], ["outstanding-runs", runs]);
+  }
+  const planText = guard(() => readFileSync(plan, "utf8"), "");
+  let held = "";
+  try {
+    // Loaded here, never at the top: rotate-into.sh's start stays light.
+    const { sliceStates } = await import("../landing/landed.mjs");
+    held = (sliceStates(planText) ?? [])
+      .filter((r) => /^held\b/i.test(r.state))
+      .map((r) => r.slice)
+      .join(" ");
+  } catch {
+    // fallback: a plan that can't be read holds nothing
+  }
+  lines.push(["held", held]);
+  const sessions = guard(() => defaultDir(), "");
+  lines.push([
+    "headless",
+    slices
+      .filter((n) =>
+        guard(() => {
+          const r = readRecord(sessions, `slice-${topic}-${n}`);
+          return !!r && isHeadless(r) && recordLive(r);
+        }, false),
+      )
+      .join(" "),
+  ]);
+  const record = guard(() => readRecord(sessions, name), null);
+  const live = guard(() => (record ? liveState(record) : null), null);
+  lines.push(["pid", live?.state === "live" ? String(live.pid) : ""]);
+  lines.push(["auto", String((record as Record<string, unknown> | null)?.auto ?? "")]);
+  lines.push(["run-through", guard(() => runThrough(planText), false) ? "1" : "0"]);
+  return lines.map(([k, v]) => `${k}\t${v.replace(/[\t\n]/g, " ")}`).join("\n");
+}
+
+/**
+ * rotationFacts' last line, `shown`: the display name NAME (a prd session, as its own Remote
+ * Control name) wears in PROJECT (session-names.mjs display), empty without a project or on a
+ * failure. Loaded only here and last: a namer that fails as it loads (even
+ * exiting) costs the name alone, never the facts already written (RISA-1131).
+ */
+async function shownFact(name: string, project: string) {
+  let shown = "";
+  if (project)
+    try {
+      const { startNamed } = await import("./session-names.mjs");
+      shown = String(startNamed({ name, kind: "prd", remote: name, project, role: "" }).display);
+    } catch {
+      // fallback: no name; the lines keep their old wording
+    }
+  return `shown\t${shown.includes("\n") ? "" : shown.replace(/\t/g, " ")}`;
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   if (cmd === "facts" && name && rest.length >= 2) {
@@ -123,6 +242,14 @@ if (isMain(import.meta.url)) {
     }
     out.push(["planner_model", planner]);
     console.log(out.map(([k, v]) => `${k}=${quoted(v)}`).join("\n"));
+  } else if (cmd === "rotation") {
+    const [plan = "", rname = "", project = "", dir = "-", ...slices] = rest;
+    // Written as each is known, synchronously: the namer's load may end the process.
+    writeSync(
+      1,
+      `${await rotationFacts({ topic: name ?? "", plan, name: rname, dir: dir === "-" ? null : dir, slices })}\n`,
+    );
+    writeSync(1, `${await shownFact(rname, project)}\n`);
   } else if (cmd === "ended-wait" && name) {
     const dir = defaultDir();
     const end = Date.now() + Number(rest[0] ?? 10) * 1000;
@@ -130,7 +257,7 @@ if (isMain(import.meta.url)) {
       await new Promise((r) => setTimeout(r, 200));
   } else {
     console.error(
-      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | ended-wait <name> <secs>",
+      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | ended-wait <name> <secs> | rotation <topic> <plan> <name> <project> <dir|-> [<n>...]",
     );
     process.exit(2);
   }

@@ -390,6 +390,29 @@ describe("pnpm prd rotate", () => {
     await s.done;
   });
 
+  it("runs one rotation in under half the node starts it did, with the same pid and name (RISA-3710)", async () => {
+    const { s, pid } = await liveSession();
+    // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
+    // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
+    // display, the opener's two (dispatch/run.ts, host.mjs) and the run log's one.
+    const shim = join(root, "node-count");
+    const starts = join(state, "node-starts");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\necho x >> "$NODE_STARTS"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const r = run("sessions/rotate.sh", ["w"], { PATH: `${shim}:${env.PATH}`, NODE_STARTS: starts });
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
+    expect(r.stdout).toContain(
+      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens as "${shown("prd-w", "prd", "prd-w")}" on Remote Control.`,
+    );
+    process.kill(pid, "SIGTERM");
+    await s.done;
+  });
+
   it("logs opened once the opener has opened the tab, and failed, never opened, when it fails (RISA-1168)", async () => {
     const { s, pid } = await liveSession();
     const opens = runLog();
