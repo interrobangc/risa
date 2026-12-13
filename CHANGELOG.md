@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.21.0
+
 ### Changes a project may need to act on
 
 - **Auto memory can be retired:** `risa backlog memory retire` (`--undo` turns it back) turns Claude's auto memory off for the sessions Risa launches in that project, on every machine; a release alone turns nothing off. The backlog and coordinator sessions read the preferences at start, the backlog prompt says when entries remain to move, and `risa prompt backlog --guide memory` says where each goes. A project moves its entries, with the preferences in its private store first (RISA-1957)
