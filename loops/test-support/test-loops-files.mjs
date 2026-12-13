@@ -16,6 +16,11 @@
 //   17 tests). A name in a comment, or one built from a variable alone, never counts.
 //   opts.shell false skips this, for a fixture that keeps a script's modules out on
 //   purpose (commands/ls.test.mjs: the Node status parts print nothing when missing).
+//   A module a reached module spawns by a literal path (`new URL("./hub-ops.mjs",
+//   import.meta.url)`) joins too, and its imports follow (RISA-1817: store/hub.mjs's hubCall
+//   spawns store/hub-ops.mjs, which a fixture tick needs on every hub call, though no
+//   import of the dispatcher's may name it); a script named so is followed as above. A
+//   path built from a variable, or one in a comment, never counts.
 // - loopsCopyFilter(name): the one rule for a fixture that copies loops/ by listing it:
 //   a non-test module (JavaScript or TypeScript) or a shell script, never a test or a
 //   declaration file, so a .ts module a command needs is never dropped.
@@ -28,7 +33,7 @@
 //   ci/ modules the same imports reach into REPO/ci/ (RISA-2873). A fixture
 //   that stubs a file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { ROOT, reachable, underDir } from "./test-backlog-files.mjs";
 
@@ -88,13 +93,58 @@ export function loopsFiles(opts = {}) {
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} opts
  */
 function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true }) {
-  const shell = follow ? shellReach(extra, root) : [];
-  const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
-  const all = [...roots, ...spawned];
-  const reached = reachable(all, root);
-  const files = [...underDir(reached, join(root, "loops")), ...extra, ...shell];
+  const loops = join(root, "loops");
+  /** The shell scripts (and extra), paths from loops/; the walk's roots, paths from ROOT. */
+  const scripts = [...extra];
+  const starts = new Set(roots);
+  let reached = new Set();
+  let shell = /** @type {string[]} */ ([]);
+  // To a fixed point: a script's modules and a module's spawned files each add to the walk.
+  for (let grew = true; grew;) {
+    grew = false;
+    shell = follow ? shellReach(scripts, root) : [];
+    for (const f of shell) if (!f.endsWith(".sh")) starts.add(`loops/${f}`);
+    reached = reachable([...starts], root);
+    for (const f of spawnedBy(reached, root)) {
+      const script = relative(loops, f);
+      if (!f.endsWith(".sh") && !reached.has(f)) {
+        starts.add(relative(root, f));
+        grew = true;
+      } else if (f.endsWith(".sh") && !script.startsWith("..") && !scripts.includes(script)) {
+        scripts.push(script);
+        grew = true;
+      }
+    }
+  }
+  const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
   return { loops: [...new Set(files)].sort(), ci: underDir(reached, join(root, "ci")).sort() };
+}
+
+/** A literal sibling path a module resolves against its own URL: `new URL("./x.mjs", import.meta.url)`. */
+const SPAWN_PATH = /new URL\(\s*(["'])(\.{1,2}\/[^"'\s$]+\.(?:mjs|ts|sh))\1\s*,\s*import\.meta\.url\s*\)/g;
+
+/**
+ * The files (absolute paths, under ROOT) the modules in REACHED name by a literal SPAWN_PATH
+ * on a non-comment line, when the file is there: the modules they spawn or read as code.
+ * @param {Iterable<string>} reached
+ * @param {string} root
+ * @returns {string[]}
+ */
+function spawnedBy(reached, root) {
+  const out = new Set();
+  for (const file of reached) {
+    if (!/\.(mjs|ts)$/.test(file)) continue;
+    const code = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+      .join("\n");
+    for (const [, , spec] of code.matchAll(SPAWN_PATH)) {
+      const next = resolve(dirname(file), /** @type {string} */ (spec));
+      if (next.startsWith(root + sep) && existsSync(next)) out.add(next);
+    }
+  }
+  return [...out];
 }
 
 /** The prompt filler, and the folder of the Markdown it reads when code calls (codeRead). */

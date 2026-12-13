@@ -200,6 +200,61 @@ describe("the modules a shell script runs (RISA-2875)", () => {
   });
 });
 
+describe("the modules a module spawns by a literal path (RISA-1817)", () => {
+  it("copyLoops brings a module another spawns by its own URL, that module's imports and a script it names", () => {
+    const root = testTempDir("loops-files-spawn-");
+    tree(root, {
+      "loops/store/hub.mjs": [
+        'import { execFileSync } from "node:child_process";',
+        'import { fileURLToPath } from "node:url";',
+        'const OPS = fileURLToPath(new URL("./ops.mjs", import.meta.url));',
+        '// new URL("./commented.mjs", import.meta.url) never runs',
+        'const name = "built"; const BUILT = new URL(`./${name}.mjs`, import.meta.url);',
+        'const SH = new URL("../run.sh", import.meta.url);',
+        'process.stdout.write(execFileSync(process.execPath, [OPS], { encoding: "utf8" }));',
+      ].join("\n"),
+      "loops/store/ops.mjs": 'import { n } from "./ops-part.mjs";\nconsole.log(`ops ${n}`);\n',
+      "loops/store/ops-part.mjs": "export const n = 3;\n",
+      "loops/run.sh": 'node "$(dirname "$0")/ran.mjs"\n',
+      "loops/ran.mjs": "export {};\n",
+      "loops/store/commented.mjs": "export {};\n",
+      "loops/store/built.mjs": "export {};\n",
+    });
+    const want = ["ran.mjs", "run.sh", "store/hub.mjs", "store/ops-part.mjs", "store/ops.mjs"];
+    const repo = testTempDir("loops-files-spawn-repo-");
+    expect(copyLoops(repo, { root, roots: ["loops/store/hub.mjs"] })).toEqual(want);
+    expect(listing(join(repo, "loops"))).toEqual(want);
+    const r = runGroup(process.execPath, [join(repo, "loops/store/hub.mjs")], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("ops 3\n");
+  });
+
+  it("a dispatcher fixture's copy holds the hub child store/hub.mjs spawns on every hub call", () => {
+    const repo = testTempDir("loops-files-hub-");
+    const copied = copyLoops(repo, {});
+    expect(copied).toEqual(
+      expect.arrayContaining(["store/hub.mjs", "store/hub-ops.mjs", "commands/ts-hook.mjs"]),
+    );
+    // Each module the copy's hub.mjs names by its own URL is in the copy.
+    const hub = readFileSync(join(repo, "loops/store/hub.mjs"), "utf8");
+    const named = [...hub.matchAll(/new URL\("(\.{1,2}\/[^"]+)", import\.meta\.url\)/g)].map((m) => m[1]);
+    expect(named.length).toBeGreaterThan(0);
+    for (const spec of named) expect(existsSync(join(repo, "loops/store", spec)), spec).toBe(true);
+  });
+
+  it("copyLoops brings the ci/ modules landing/dev-brought.ts reaches, so the copy runs as the checkout's does (RISA-2465)", () => {
+    const repo = testTempDir("loops-files-ci-dev-");
+    copyLoops(repo, { roots: ["loops/landing/dev-brought.ts"] });
+    expect(listing(join(repo, "ci"))).toContain("tier-data.mjs");
+    const run = (/** @type {string} */ at) =>
+      runGroup(process.execPath, [join(at, "loops/landing/dev-brought.ts")], { encoding: "utf8", cwd: at });
+    const copy = run(repo);
+    const own = run(ROOT);
+    expect(copy.status, copy.stderr).toBe(own.status);
+    expect(copy.stderr).toBe(own.stderr);
+  });
+});
+
 describe("the front door's route lookup in fixtures (RISA-1902)", () => {
   it("loopsFiles brings commands/route.ts and commands/routes.ts with the front door, and neither to roots that never start it", () => {
     expect(loopsFiles({ roots: ["loops/commands/cli.ts"] })).toEqual(
