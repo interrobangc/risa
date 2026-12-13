@@ -29,7 +29,9 @@ export function parseRunArgs(args) {
       waitMin = DEFAULT_WAIT_MIN;
       if (/^\d+$/.test(rest[i + 1] ?? "")) waitMin = Number(rest[++i]);
     } else if (rest[i] === "--files") {
-      while (rest[i + 1] && !rest[i + 1]?.startsWith("-")) files.push(/** @type {string} */ (rest[++i]));
+      while (rest[i + 1] && !rest[i + 1]?.startsWith("-"))
+        for (const file of /** @type {string} */ (rest[++i]).split(","))
+          if (file && !files.includes(file)) files.push(file);
       if (!files.length) throw new Error("--files needs at least one test file");
     } else if (rest[i] === "--force-flake") {
       forceFlake = rest[++i] ?? null;

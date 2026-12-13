@@ -786,16 +786,21 @@ export function codexResult(id, jobs, why, said) {
   return text;
 }
 
+/** The backlog queue's folder in a main checkout's `.loops`: matches backlog-queue.mjs queueDir. */
+const BACKLOG_QUEUE = ".backlog-queue";
+
 /**
  * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
  * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
- * and lands its plan branch), for any other role `.loops/.lander` alone (a review's verdict
- * takes the topic's lock there). None, with a line in the job's log, when no main checkout
- * is found. What each could get run outside the sandbox: a planner, a hook or config it
- * writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs finishJob runs
- * it with bash); a review, nothing from `.lander`, which holds locks, markers and job ids
- * only. Both also write the outbox under Risa's home (agent-cli.ts outboxFolder), never the
- * installed releases beside it.
+ * and lands its plan branch), for any other role `.loops/.lander` (a review's verdict takes
+ * the topic's lock there) and `.loops/.backlog-queue` (a `risa backlog add` or `report`
+ * queues there while the hub is down). None, with a line in the job's log, when no main
+ * checkout is found. What each could get run outside the sandbox: a planner, a hook or
+ * config it writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs
+ * finishJob runs it with bash); a review, nothing: `.lander` holds locks, markers and job
+ * ids only, and the queue entry files, locks, ids and marks, its drain running each entry
+ * through the backlog commands, never as shell. Both also write the outbox under Risa's
+ * home (agent-cli.ts outboxFolder), never the installed releases beside it.
  * @param {any} job @param {string} jobs
  */
 const writableFor = (job, jobs) => {
@@ -808,7 +813,9 @@ const writableFor = (job, jobs) => {
     return [];
   }
   const loops = join(main, ".loops");
-  return job.role === "planner" ? [loops, join(main, ".git")] : [join(loops, ".lander")];
+  return job.role === "planner"
+    ? [loops, join(main, ".git")]
+    : [join(loops, ".lander"), join(loops, BACKLOG_QUEUE)];
 };
 
 /**
@@ -848,13 +855,16 @@ export async function codexRun(id, env = process.env) {
     rmSync(lastMessage, { force: true });
     // Codex refuses a missing --add-dir, and a fresh machine has no outbox yet.
     mkdirSync(agentCliMod().outboxFolder(env), { recursive: true });
+    // Nor the main checkout's folders, as a backlog queue no add has made yet.
+    const writable = writableFor(job, jobs);
+    for (const dir of writable) mkdirSync(dir, { recursive: true });
     const [cmd, ...args] = agentCliMod().oneShot({
       ...agentCliMod().agentFor(job.role, machine),
       prompt: agentPrompt(String(job.prompt ?? ""), id),
       cwd: job.cwd,
       sandbox: "workspace-write",
       lastMessage,
-      writable: writableFor(job, jobs),
+      writable,
       env,
       machine,
     });
