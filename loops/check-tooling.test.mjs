@@ -1,4 +1,4 @@
-// check-tooling.mjs's toolingStep under load (RISA-1088), and the tests a diff reaches (diffTests, RISA-1515): the Vitest limits its run
+// check-tooling.ts's toolingStep under load (RISA-1088), and the tests a diff reaches (diffTests, RISA-1515): the Vitest limits its run
 // and its rerun get, by a stub vitest that works them out as vitest.config.mjs does
 // (test-limits.mjs's testLimits of testLoad) and fails a file once. The load is a
 // stand-in file (RISA_LOAD_FILE) and an injected reading, never the machine's.
@@ -15,7 +15,7 @@ import {
   toolingRun,
   toolingStep,
   usageChange,
-} from "./check-tooling.mjs";
+} from "./check-tooling.ts";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";

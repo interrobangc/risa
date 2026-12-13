@@ -131,7 +131,7 @@
 # reads its result from the same offset), then the lease is released as P's,
 # going to a joiner or the queue. Nothing is given unless lease N is P's (exit
 # 1). `run`'s exit clears that record. A slice check waiting on CI's unit tier
-# (check-tooling.mjs's wideStep) gives its check lease back for the wait, so the
+# (check-tooling.ts's wideStep) gives its check lease back for the wait, so the
 # slot isn't idle while other checks queue.
 #
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.

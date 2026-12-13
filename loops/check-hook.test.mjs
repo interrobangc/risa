@@ -1,7 +1,7 @@
 // check-hook.sh, the core's side of the check hook, on the sample project: it runs
 // the project's check (the config's hooks.check, the sample's two-line script)
 // with the mode, the base and the own test files, and then, when the plan says the
-// diff touches the tooling, the tooling tests (check-tooling.mjs) with the
+// diff touches the tooling, the tooling tests (check-tooling.ts) with the
 // check's rerun rules and state files, after the project-data check
 // (project-check.mjs), which passes on the repo's sample data. A stub vitest
 // stands in for the tests. The hook's other parts have files of their own beside this
@@ -9,7 +9,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.mjs";
+import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.ts";
 import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named, stubVitest, TOOLS, words } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
@@ -410,7 +410,7 @@ describe("the check's tooling step's times", () => {
   });
 });
 
-describe("check-tooling.mjs", () => {
+describe("check-tooling.ts", () => {
   it("finds an unhandled error only in Vitest's own report line, never in a test's title", () => {
     expect(unhandledError("\nVitest caught 1 unhandled error during the test run.\nThis might cause")).toBe(
       true,

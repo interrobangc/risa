@@ -43,7 +43,7 @@
   "loops/check-plan-format.mjs": 2,
   "loops/check-plan.mjs": 4,
   "loops/check-times.ts": 1,
-  "loops/check-tooling.mjs": 7,
+  "loops/check-tooling.ts": 7,
   "loops/checks/check-digest.ts": 1,
   "loops/checks/docs-headings.ts": 2,
   "loops/checks/format-check.ts": 1,
@@ -118,6 +118,6 @@
   "loops/test-support/test-quarantine.mjs": 1,
   "loops/test-support/test-temp.mjs": 2,
   "loops/time-gate.mjs": 1,
-  "loops/tooling-run.mjs": 2,
+  "loops/tooling-run.ts": 2,
   "release/ship.ts": 3
 }
