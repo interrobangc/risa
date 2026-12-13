@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/landing/land-queue-land.test.mjs	landing/land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274) within the bound joins ahead of an entry that queued after it first did	RISA-3748
