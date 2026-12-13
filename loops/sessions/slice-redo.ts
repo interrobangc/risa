@@ -22,6 +22,9 @@
 //   redoBriefPath(main, topic, n, env)  a rerun's brief, beside the log (brief-<n>.md):
 //       written by slice-session.ts redo (a code blocker) or slice-step-up.ts, read by
 //       the rerun's start
+//   rerunDuePath(main, topic, n, env)   rerun-due-<n> beside the log: slice-failures.ts writes it at a
+//       Sonnet slice's second real check failure (the two failures' start times, one a line),
+//       read by its before-check and by watch.ts --handoff (RISA-3285)
 //   codeBlockerBrief(main, topic, n, env)  that brief (async: skeptics.mjs, loaded only
 //       here): the topic's latest code review with blockers since its last landing
 //       (skeptics.mjs codeRecordsSince, in its skepticDir), its
@@ -120,6 +123,10 @@ export const redoCount = (main: string, topic: string, env: Env = process.env) =
 /** A rerun's brief file (a code blocker's or a step-up's): brief-<n>.md beside the topic's rerun log. */
 export const redoBriefPath = (main: string, topic: string, n: number | string, env: Env = process.env) =>
   join(dirname(redoPath(main, topic, env)), `brief-${Number(n)}.md`);
+
+/** The rerun-due file of slice N: rerun-due-<n> beside the topic's rerun log (slice-failures.ts). */
+export const rerunDuePath = (main: string, topic: string, n: number | string, env: Env = process.env) =>
+  join(dirname(redoPath(main, topic, env)), `rerun-due-${Number(n)}`);
 
 type Finding = { level: string; where: string; what: string; slice?: number };
 
