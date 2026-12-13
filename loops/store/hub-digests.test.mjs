@@ -1,7 +1,7 @@
 // Digests on the hub (fleet-state-2-2 slice 2): the digest step, digestsNow, fleetOf, the
 // queue command and the migrate's pins, each against a temp bare store standing in for the
-// inbox store (its marker listing `digests` or not) and one `pglite:` hub folder reached
-// through hubCall's child, or a hub that doesn't answer. Temp HOMEs (the hub state file),
+// inbox store (its marker listing `digests` or not) and one hub (freshHub: a test Postgres
+// database, else a `pglite:` folder) reached through hubCall's child, or a hub that doesn't answer. Temp HOMEs (the hub state file),
 // clone folders and machine configs per fixture; all projects and machines are fictional.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -13,10 +13,11 @@ import { dbMain, storePins } from "./db-cli.ts";
 import { digestsNow } from "../fleet/fleet-budget.mjs";
 import { digestOf, digestStep, digestText, statusFileFor } from "../fleet/fleet-digest.mjs";
 import { FleetError, fleetOf } from "../fleet/fleet.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
@@ -34,18 +35,12 @@ const root = realpathSync(tempDir("hub-digests-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
-/** The one hub for the file (a new PGlite folder takes about 2 s). */
+/** The one hub for the file (a new PGlite folder takes about 2 s, far more under a loaded check). */
 let hub = "";
+let dropHub = async () => {};
+afterAll(() => dropHub());
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
-  // A new PGlite folder takes about 2 s, far more under a loaded check.
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
 }, 60_000);
 
 /** A fictional project's digest at NOW. */

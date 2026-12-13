@@ -1,5 +1,5 @@
-// docs_only (lib.sh), CI's lists on dev, and land.sh's PR path, migration check and
-// doc budget: a Markdown-only prd/ diff lands with
+// docs_only (lib.sh), CI's lists on dev, and land.sh's PR path, migration check, doc
+// budget and the processes a plan/ landing starts: a Markdown-only prd/ diff lands with
 // no Codex verdict, a code diff still needs one. The throwaway repo is
 // test-support/land-fixture.mjs's. The rest of land.sh's tests: land-effects (the notice, the
 // install, the run log and the other effects past the merge), land-gate (the CI
@@ -10,8 +10,8 @@
 // The cases run concurrently (RISA-3567): one at a time the file timed out with the whole
 // tooling set on one machine. Each case has its own copy of the repo (useLandCases), its
 // own `expect`, and its landings run async.
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -393,5 +393,33 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
     c.expect(merges).toEqual([]);
     c.expect(c.git("rev-parse", "origin/dev")).toBe(before);
     c.expect(readFileSync(join(c.root, "flaky"), "utf8")).toBe("");
+  });
+});
+
+// RISA-3465: a plan/ landing started about 26 node and 37 git processes on this repo, each
+// read or signal its own. PATH shims log each start; the counts are the bound.
+describe.concurrent("land.sh's starts on a plan/ landing", () => {
+  it("lands a plan/ branch with at most 14 node and 22 git starts", async (context) => {
+    const c = setup(context);
+    const { expect, git, commit, root, landWith } = c;
+    git("checkout", "-qb", "plan/throwaway-x");
+    commit({ "plans/throwaway-x-plan.md": "# Plan: x\n" }, "plan");
+    git("checkout", "-q", "dev");
+    git("branch", "prd/throwaway-x", "dev"); // landWith reads its tip for the stub's PR
+    const log = join(root, "starts.log");
+    for (const [name, real] of [
+      ["node", process.execPath],
+      ["git", execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim()],
+    ]) {
+      writeFileSync(join(root, "bin", name), `#!/bin/bash\necho ${name} >> "${log}"\nexec "${real}" "$@"\n`);
+      chmodSync(join(root, "bin", name), 0o755);
+    }
+    const r = await landWith({}, "plan/throwaway-x");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(git("merge-base", "--is-ancestor", "plan/throwaway-x", "dev")).toBe("");
+    const starts = readFileSync(log, "utf8").trim().split("\n");
+    const count = (name) => starts.filter((s) => s === name).length;
+    expect(count("node")).toBeLessThanOrEqual(14);
+    expect(count("git")).toBeLessThanOrEqual(22);
   });
 });

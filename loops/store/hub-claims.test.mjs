@@ -1,12 +1,14 @@
-// The hub's claims operations (loops/store/hub-ops.mjs) on PGlite, and the bridge
-// (loops/store/hub.mjs hubCall) through a child process.
+// The hub's claims operations (loops/store/hub-ops.mjs) on a fresh hub per case (a database on the test
+// Postgres copied from one migrated template, else in-memory PGlite), and the bridge (loops/store/hub.mjs
+// hubCall) through a child process against a hub from freshHub (test-support/test-hub.ts).
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { hubCall } from "./hub.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -15,10 +17,35 @@ const T1 = "2026-11-30T09:05:00.000Z";
 const T2 = "2026-11-30T09:10:00.000Z";
 const TOPIC = { project: "bakery", topic: "oven-timer" };
 
+const SERVER = process.env.RISA_TEST_PG_URL ?? "";
+/** Folder for the hubs' names (a database on the test Postgres needs none). */
+const ROOT = tempDir("hub-claims-");
+/** @type {(() => Promise<void>)[]} */
+const drops = [];
+afterAll(() => removeTemp(ROOT));
+afterAll(async () => {
+  for (const drop of drops) await drop();
+});
+/** The migrated template each case's hub copies on the test Postgres. */
+let template = "";
+beforeAll(async () => {
+  if (!SERVER) return;
+  const hub = await freshHub(join(ROOT, "template"));
+  drops.push(hub.drop);
+  template = hub.url;
+});
+
+/** FN on a fresh migrated hub: a copy of the template on the test Postgres, else in-memory PGlite. */
 async function withHub(fn) {
-  const db = await connect("pglite:");
+  let url = "pglite:";
+  if (template) {
+    const hub = await freshHub(join(ROOT, "db"), SERVER, { template });
+    drops.push(hub.drop);
+    url = hub.url;
+  }
+  const db = await connect(url);
   try {
-    await migrate(db);
+    if (!template) await migrate(db);
     return await fn(db);
   } finally {
     await db.end();
@@ -138,23 +165,24 @@ describe("claims.import and claims.export", () => {
 });
 
 describe("hubCall", () => {
-  /** A pglite folder migrated to the release's schema, or only to 1 with ONLY_FIRST. */
+  /** A hub (freshHub) migrated to the release's schema, or only to 1 with ONLY_FIRST: its URL. */
   async function hubFolder(onlyFirst = false) {
-    const folder = join(testTempDir("hub-claims-"), "db");
+    const hub = await freshHub(join(testTempDir("hub-claims-"), "db"), SERVER, { migrate: false });
+    drops.push(hub.drop);
     let dir;
     if (onlyFirst) {
       dir = join(testTempDir("hub-claims-mig-"), "m");
       mkdirSync(dir);
       copyFileSync(join(MIGRATIONS_DIR, "001-schema-migrations.sql"), join(dir, "001-schema-migrations.sql"));
     }
-    const db = await connect(`pglite:${folder}`);
+    const db = await connect(hub.url);
     try {
       await migrate(db, dir ? { dir } : {});
       if (!onlyFirst) await edit(db, "claim", { machine: "galley", at: T0 });
     } finally {
       await db.end();
     }
-    return `pglite:${folder}`;
+    return hub.url;
   }
 
   it("returns the list through the child", async () => {

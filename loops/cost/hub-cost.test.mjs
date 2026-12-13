@@ -1,7 +1,7 @@
 // The cost ledger on the hub (loops/cost/hub-cost.ts, the cost.* operations in hub-ops.mjs):
 // the operations on one migrated in-memory PGlite, hubs below the cost-rows and cost-kinds migrations,
-// and the module through hubCall against one `pglite:` folder (each call a child opening it,
-// about 2 s) and a dead port. Projects, topics and message ids are fictional.
+// and the module through hubCall against one hub (freshHub: a test Postgres database, else a
+// `pglite:` folder, each call a child opening it, about 2 s) and a dead port. Projects, topics and message ids are fictional.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import { costKindsSchema, costRows, costSchema, costTopics, putCostRows } from "
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -204,17 +205,15 @@ describe("the cost module through hubCall", () => {
   /** @type {NodeJS.ProcessEnv} */
   let env;
   const root = tempDir("hub-cost-");
+  let dropHub = async () => {};
   afterAll(() => removeTemp(root));
+  afterAll(() => dropHub());
   beforeAll(async () => {
     const folder = join(root, "hub");
     mkdirSync(folder);
-    const db = await connect(`pglite:${folder}`);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
-    env = { ...process.env, RISA_HUB_URL: `pglite:${folder}`, HOME: root };
+    const hub = await freshHub(folder);
+    dropHub = hub.drop;
+    env = { ...process.env, RISA_HUB_URL: hub.url, HOME: root };
   }, 60_000);
 
   it("puts, reads and lists a project's topics", () => {
