@@ -692,7 +692,7 @@ narrow_own() {
   own_files=(${out[@]+"${out[@]}"})
 }
 # say_capped: the lines saying the unit step narrowed (over_cap): what it
-# kept, what it dropped for passing the cap alone, and each test it leaves out. It marks the run capped
+# kept, what it dropped for passing the cap alone, and the tests it leaves out (say_left). It marks the run capped
 # (RISA-2174): `check` touches RISA_CHECK_CAPPED's file for it, and records the pass
 # as capped, which land's tier-none tooling gate won't take for its tests.
 say_capped() {
@@ -723,9 +723,26 @@ say_capped() {
   else
     echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step runs ${#narrowed[@]} of them, all but those past the bound."
   fi
-  ((!${#left[@]})) || echo "It leaves to the wave's CI run the ${#left[@]} affected tests past the cap; run those you expect the change to break: ${left[*]}."
-  ((${#bounded[@]})) || return 0
-  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run): ${bounded[*]}."
+  # Into the state's `notes` too, which check-run.sh prints: a slice check's output isn't shown.
+  if [[ -n ${RISA_CHECK_STATE:-} ]]; then say_left | tee -a "$RISA_CHECK_STATE/notes"; else say_left; fi
+}
+# say_left: the tests left to the wave's CI run, counted (`bounded`, then `left`) and named: all
+# of them up to 20, else the first 20, the whole list going one a line to
+# .loops/.check-left-out.txt, beside check-run.sh's log (a widely imported module leaves out
+# hundreds). A list it can't write is said, and the check goes on.
+say_left() {
+  local all=(${bounded[@]+"${bounded[@]}"} ${left[@]+"${left[@]}"}) shown=20 file=.loops/.check-left-out.txt
+  rm -f "$top/$file" 2> /dev/null || true
+  ((${#all[@]})) || return 0
+  ((!${#bounded[@]})) || echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run)."
+  ((!${#left[@]})) || echo "It leaves to the wave's CI run the ${#left[@]} affected tests past the cap of $cap."
+  if ((${#all[@]} <= shown)); then
+    echo "Left out; run those you expect the change to break: ${all[*]}."
+  elif { mkdir -p "$top/.loops" && printf '%s\n' "${all[@]}" > "$top/$file"; } 2> /dev/null; then
+    echo "Left out, all ${#all[@]} listed one a line in $file; grep it for those you expect the change to break and run them. The first $shown: ${all[*]:0:shown}."
+  else
+    echo "Left out, ${#all[@]} in all ($file can't be written, so no full list). The first $shown: ${all[*]:0:shown}."
+  fi
 }
 # and_list ITEM…: the items joined with commas, the last with "and".
 and_list() {

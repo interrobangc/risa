@@ -1122,6 +1122,27 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
     expect(leaves(r.out, LIST)).toEqual(LIST.split(","));
   });
 
+  it("names 20 of a long list of tests left out, the whole list in a file under .loops/ (RISA-3746)", () => {
+    const many = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`).join(",");
+    const list = join(cap, ".loops/.check-left-out.txt");
+    const run = (/** @type {string} */ STUB_LIST) => {
+      const r = on("part/t/10", ["slice", base, "0"], { STUB_LIST, RISA_AFFECTED_CAP: "1" });
+      expect(r.status, r.err).toBe(0);
+      // What a passing slice check shows of the hook's output (check-run.sh).
+      return leaves(readFileSync(join(state, "notes"), "utf8"), STUB_LIST).length;
+    };
+    // No folder can be made at .loops: the check still passes.
+    rmSync(join(cap, ".loops"), { recursive: true, force: true });
+    writeFileSync(join(cap, ".loops"), "");
+    expect(run(many)).toBe(20);
+    rmSync(join(cap, ".loops"));
+    expect(run(many)).toBe(20);
+    expect(readFileSync(list, "utf8").trim().split("\n").sort()).toEqual(many.split(",").sort());
+    // A short list prints whole, and an earlier run's file goes.
+    expect(run(LIST)).toBe(5);
+    expect(existsSync(list)).toBe(false);
+  });
+
   it("adds the Check files over the cap", () => {
     const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
     expect(capped("part/t/3", "3", true)).toEqual({ affected: files, count: 4, capped: true });
