@@ -342,7 +342,10 @@ const tryGit = (repo: string, args: string[]) => {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
     }).trim();
-  } catch {
+  } catch (e) {
+    // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
+    if ((e as { status?: number }).status !== 1)
+      console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
     return null;
   }
 };
@@ -363,8 +366,8 @@ export function landedWithCode(
       const tail = tailOf(repo, branch, tr, topic);
       if (tail.landing && tail.kind === "code") out[topic] = { sha: tail.landing };
     }
-  } catch {
-    /* unreadable: none */
+  } catch (e) {
+    console.error(`finish: couldn't read the landed topics with code: ${(e as Error).message}`);
   }
   return out;
 }
@@ -373,6 +376,7 @@ const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't resolve stands as written
     return p;
   }
 };
@@ -421,7 +425,8 @@ export function gatherFinish(
     });
     try {
       rows = r.status === 0 ? JSON.parse(r.stdout) : null;
-    } catch {
+    } catch (e) {
+      console.error(`finish: couldn't parse the PRD list: ${(e as Error).message}`);
       rows = null;
     }
     if (!rows)
@@ -440,7 +445,7 @@ export function gatherFinish(
     try {
       planning = planningStore(loadConfig().config) !== null;
     } catch {
-      /* no config: the branch's own copy */
+      // fallback: no config: the branch's own copy
     }
     const items = opts.items ? opts.items(topic) : itemsOf(main, topic, env);
     work = {
@@ -469,7 +474,7 @@ export function gatherFinish(
       try {
         holder = readFileSync(join(slots, n, "name"), "utf8").trim();
       } catch {
-        /* not a slot */
+        // fallback: not a slot
       }
       if (holder === slotName) slot = join(slots, n);
     }
@@ -615,7 +620,10 @@ export function readReported(main: string) {
   try {
     const r = JSON.parse(readFileSync(stateFile(main), "utf8"))?.finish?.reported;
     return Array.isArray(r) ? r.filter((k) => typeof k === "string") : [];
-  } catch {
+  } catch (e) {
+    // fallback: no state file yet is normal; anything else is reported
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`finish: couldn't read the reported keys: ${(e as Error).message}`);
     return [];
   }
 }
@@ -626,8 +634,10 @@ export function addReported(main: string, key: string) {
   let s: any = {};
   try {
     s = JSON.parse(readFileSync(file, "utf8")) ?? {};
-  } catch {
-    /* none yet */
+  } catch (e) {
+    // fallback: no state file yet is normal; anything else is reported
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`finish: couldn't read the dispatch state: ${(e as Error).message}`);
   }
   const reported = Array.isArray(s.finish?.reported) ? s.finish.reported : [];
   if (reported.includes(key)) return;
@@ -676,7 +686,7 @@ async function main() {
       const { recordRescue } = await import("./land-retry.ts");
       recordRescue("finish", { evidence: `finish ${topic}`, cwd: mainDir });
     } catch {
-      // a signal never fails its caller
+      // fallback: a signal never fails its caller
     }
   const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? named });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
