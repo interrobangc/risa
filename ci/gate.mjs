@@ -227,6 +227,8 @@ export function decideGate({ verdict, tier, branch, touched, blamed = null, fixe
     fileFlakes: (verdict.flaky ?? []).length > 0,
   });
   const names = (/** @type {import("./blame.mjs").Failure[]} */ list) => list.map((f) => `  ${label(f)}`);
+  // A second land on the same tip reads the same verdict, so a branch refusal says how to get a fresh one (RISA-2382).
+  const fresh = `if these are flakes, a fresh run of the tip: ${retry}; the gate reads the newest verdict`;
 
   if (kindOf(verdict) === "green") return land([`green at ${verdict.ranTier}`]);
   if (verdict.kind === "infra")
@@ -236,12 +238,13 @@ export function decideGate({ verdict, tier, branch, touched, blamed = null, fixe
 
   const ownFlakes = touchedFlakes(verdict, touched);
   if (ownFlakes.length)
-    return refuse(CODE.branch, ["flaky in files this branch touched:", ...names(ownFlakes)]);
+    return refuse(CODE.branch, ["flaky in files this branch touched:", ...names(ownFlakes), fresh]);
   if (verdict.kind === "flake") return land(["flake: none in this branch's files; filed after the merge"]);
 
   if (!blamed) return refuse(CODE.unknown, [`${verdict.kind}: blame could not run. Retry: ${retry}`]);
   const { split, ids } = blamed;
-  if (blamed.code === 2) return refuse(CODE.branch, ["this branch's failures:", ...names(split.branch)]);
+  if (blamed.code === 2)
+    return refuse(CODE.branch, ["this branch's failures:", ...names(split.branch), fresh]);
   if (blamed.code !== 0 || !split.dev.length)
     return refuse(CODE.unknown, [
       `${verdict.kind}: blame can't say whose these are, so they aren't dev's. Retry: ${retry}`,

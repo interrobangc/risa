@@ -46,15 +46,22 @@ export function pidDying(pid: number): boolean {
   return stat.startsWith("Z") || stat.includes("E");
 }
 
-/** Whether PID is alive: `kill(pid, 0)` succeeds (or EPERM) and it isn't a zombie or exiting. */
-export const pidAlive = (pid: number): boolean => {
+/** Whether `kill(pid, 0)` finds PID (EPERM: it does, someone else's). */
+const signalable = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
+    return true;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
+    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
-  return !pidDying(pid);
 };
+
+/**
+ * Whether PID is alive: `kill(pid, 0)` succeeds (or EPERM), it isn't a zombie or exiting,
+ * and `kill(pid, 0)` still succeeds after the `ps`: a zombie reaped between the two
+ * leaves `ps` finding nothing, which pidDying reads as no (RISA-3715).
+ */
+export const pidAlive = (pid: number): boolean => signalable(pid) && !pidDying(pid) && signalable(pid);
 
 /**
  * Stop PID: TERM, then KILL after the grace if it's still there (a stuck event loop

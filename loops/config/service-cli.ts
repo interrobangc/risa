@@ -46,10 +46,11 @@
 //                                        warning (funnel to its port); exit 1 when one
 //                                        is down, waiting or unhealthy
 //
-// --json records carry `worktree`: the copy's worktree path, or null for a main service.
+// --json records carry `worktree`: the copy's worktree path, or null for a main service,
+// and a main service's `restartOnLand` (serve_stack names it; RISA-2741).
 // Exit 2: a usage error, a config that doesn't load, an unknown name (the refusal lists
 // the known ones), a stop refused under CLAUDECODE, or a service with no range in a
-// worktree. Exit 1: a failed restart (a need failed, the host refused, no free port)
+// worktree (naming restartOnLand when the service sets it: the landing restarts it). Exit 1: a failed restart (a need failed, the host refused, no free port)
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -235,6 +236,7 @@ export async function runService(
         name: svc.name,
         port: svc.port,
         worktree: null,
+        restartOnLand: svc.restartOnLand,
         ...state,
         serve: serveOf(svc.name),
         drift,
@@ -303,9 +305,14 @@ async function inWorktree(
   const worktree = here.worktree as string;
   const ranged = (name: string) => {
     const svc = pick(services, name);
+    // A service the landing restarts (restartOnLand, service-landed.ts) needs no hand
+    // restart: the refusal says so, so an orchestrator lands and waits (RISA-2741).
     if (!svc.worktreePorts)
       throw new ServiceCliError(
-        `risa service: ${name} has no worktreePorts range on this machine (~/.risa/services.json, or RISA_SERVICES_CONFIG), so it has no copy in a worktree`,
+        `risa service: ${name} has no worktreePorts range on this machine (~/.risa/services.json, or RISA_SERVICES_CONFIG), so it has no copy in a worktree` +
+          (svc.restartOnLand
+            ? `; it sets restartOnLand, so a landing restarts it itself: land, then wait for the notice "restarted ${name} on <sha7>" (nothing to restart by hand)`
+            : ""),
       );
     return svc;
   };
