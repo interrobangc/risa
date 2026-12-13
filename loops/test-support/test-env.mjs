@@ -84,12 +84,15 @@ export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
 export const CHECK_VARS = ["RISA_CHECK_STATE", "RISA_CHECK_COUNTS", "RISA_LEASE_HELD", "RISA_LEASE_QUEUED"];
 
 /**
- * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS and
- * JOB_VARS. The global setup (test-global-setup.mjs) runs it before anything spawns.
+ * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS,
+ * JOB_VARS and CHECK_VARS, so a test file that spreads process.env (lease.test.mjs's
+ * fixture env) never hands an outer check's state to its lease takes (RISA-3610). The
+ * global setup (test-global-setup.mjs) runs it before anything spawns; a test that needs
+ * a check's state sets its own.
  * @param {Record<string, string | undefined>} env
  */
 export function dropCallerRepoVars(env) {
-  for (const name of [...GIT_REPO_VARS, ...JOB_VARS]) delete env[name];
+  for (const name of [...GIT_REPO_VARS, ...JOB_VARS, ...CHECK_VARS]) delete env[name];
 }
 
 /** A session's state variables, by prefix: the usage watch's and Claude Code's own. */
