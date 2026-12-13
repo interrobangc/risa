@@ -1054,7 +1054,7 @@ describe("pnpm prd end", () => {
     const bare = run("commands/cli.ts", ["end", "--twins"]);
     expect(bare.status).not.toBe(0);
     expect(bare.stderr).toMatch(/usage/);
-    const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+    const sleeper = start("sleep", ["30"]).child;
     try {
       const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
       writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });
