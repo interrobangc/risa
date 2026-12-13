@@ -116,19 +116,20 @@ describe("after-check", () => {
 
 describe("after-check on failures that only timed out (RISA-3217)", () => {
   // A vitest whose slow*.test.mjs pass, skipped.test.mjs runs no test, stuck.test.mjs never
-  // ends and any other file fails; it logs each file it runs with the load it was given.
+  // ends, rejected.test.mjs passes its tests but exits 1 (an unhandled rejection) and any
+  // other file fails; it logs each file it runs with the load it was given.
   const STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
 const file = process.argv.slice(2).find((a) => a.endsWith(".test.mjs"));
 fs.appendFileSync("runs", file + " " + process.env.RISA_TEST_LOAD + "\\n");
 const out = process.argv.find((a) => a.startsWith("--outputFile.json=")).split("=")[1];
-const ok = /^(slow|skipped)/.test(file);
+const ok = /^(slow|skipped|rejected)/.test(file);
 const tests = [{ status: file.startsWith("skipped") ? "skipped" : ok ? "passed" : "failed" }];
 const report = { testResults: [{ name: process.cwd() + "/" + file, status: ok ? "passed" : "failed", assertionResults: tests }] };
 if (file.startsWith("stuck")) setInterval(() => {}, 1000);
 else {
   fs.writeFileSync(out, JSON.stringify(report));
-  process.exit(ok ? 0 : 1);
+  process.exit(ok && !file.startsWith("rejected") ? 0 : 1);
 }
 `;
   const setup = (lines) => {
@@ -138,7 +139,7 @@ else {
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, "vitest"), STUB);
     chmodSync(join(bin, "vitest"), 0o755);
-    for (const f of ["slow", "slow-b", "hang", "skipped", "stuck"])
+    for (const f of ["slow", "slow-b", "hang", "skipped", "stuck", "rejected"])
       writeFileSync(join(worktree, `${f}.test.mjs`), "");
     const log = join(main, "check.log");
     writeFileSync(log, `${lines.join("\n")}\n`);
@@ -161,9 +162,10 @@ else {
     expect(t.ran()).toEqual(["slow.test.mjs 45", "slow-b.test.mjs 45"]);
   });
 
-  it("gives the rerun line when one fails alone too, or runs no test there", async () => {
+  it("gives the rerun line when one fails alone too, runs no test there, or passes but exits non-zero", async () => {
     expect(await setup([line(), slow("slow.test.mjs", "hang.test.mjs")]).said()).toBe(RERUN_LINE(2));
     expect(await setup([line(), slow("skipped.test.mjs")]).said()).toBe(RERUN_LINE(2));
+    expect(await setup([line(), slow("rejected.test.mjs")]).said()).toBe(RERUN_LINE(2));
   });
 
   it("counts a file still running at the ceiling, and runs none past it", () => {
