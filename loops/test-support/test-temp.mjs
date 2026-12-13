@@ -23,6 +23,8 @@
 //   SHLVL takes itself for an ssh session and sources ~/.bashrc, which can rewrite
 //   PATH. The wrapper runs with --norc --noprofile, and the env gets SHLVL=1 unless
 //   the caller's env sets it.
+// - runShort(cmd, args, opts): runGroup's light path for a short synchronous call
+//   (a git command on a temp repo): no wrapper shell and no watchdog (RISA-3705).
 // - spawnGroup(cmd, args, opts): the same, but spawn's: returns the running child
 //   (child.stopGroup() kills its group), the group killed when the test that made
 //   it finishes, at this process's exit, or by the watchdog at opts.limit seconds
@@ -156,6 +158,34 @@ export function runGroup(cmd, args = [], opts = {}) {
   if (hold && pgid) groups.add(pgid);
   else stopGroup();
   return Object.assign(r, { stopGroup });
+}
+
+/**
+ * runGroup's light path for a short synchronous call, a git command on a temp repo
+ * (RISA-3705): runGroup's two bash processes and watchdog cost about 32 ms a call
+ * against about 8 ms for the command alone. CMD runs straight from spawnSync, in a
+ * session and process group of its own (no terminal to prompt on), killed at
+ * opts.limit seconds (default 30), and the group is killed when it returns, so a
+ * child it left in the background (a timed-out call's too) can't outlive it. With
+ * no watchdog, a killed test is covered by the pipes: stdio is always piped to this
+ * process, so once it dies the command reads EOF and dies on its next write. A
+ * command that can run long, wait on something or stay silent takes runGroup.
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {Omit<import("node:child_process").SpawnSyncOptions, "stdio"> & { limit?: number }} [opts]
+ */
+export function runShort(cmd, args = [], opts = {}) {
+  const { limit = 30, env = process.env, ...rest } = opts;
+  const r = spawnSync(cmd, args, {
+    ...rest,
+    env: env.SHLVL === undefined ? { ...env, SHLVL: "1" } : env,
+    stdio: "pipe",
+    detached: true,
+    timeout: limit * 1000,
+    killSignal: "SIGKILL",
+  });
+  if (r.pid) killGroup(r.pid);
+  return r;
 }
 
 /**
