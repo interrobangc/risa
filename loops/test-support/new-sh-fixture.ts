@@ -23,17 +23,17 @@ export const git = (cwd: string, ...a: string[]): string =>
  * state, leases and usage in ROOT, no disk, load or usage gate; EXTRA last.
  */
 export function newShEnv(root: string, extra: Env = {}): Env {
-  const bin = join(root, "bin");
+  const fakes = join(root, "bin");
   const nvm = join(root, "nvm");
-  mkdirSync(bin);
+  mkdirSync(fakes);
   mkdirSync(nvm);
-  writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
-  writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
-  for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
+  writeFileSync(join(fakes, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
+  writeFileSync(join(fakes, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
+  for (const f of ["pnpm", "lsof"]) chmodSync(join(fakes, f), 0o755);
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   return {
     ...process.env,
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${fakes}:${process.env.PATH}`,
     SAMPLE_STACK_STATE: join(root, "stack-state"),
     NVM_DIR: nvm,
     RISA_FREE_GB: "100",
