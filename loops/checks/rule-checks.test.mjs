@@ -122,6 +122,29 @@ describe("rawChild", () => {
     expect(failures[0].why).toMatch(/\b2\b.*\b1\b/);
   });
 
+  it("doesn't count a launch inside a string, template text or a comment, but one in a ${} (RISA-3667)", () => {
+    const fixture = [
+      `const a = 'import { execFileSync } from "node:${CP}";';`,
+      `const b = \`execFileSync("git", [\${n}]);\nimport { spawn } from "${CP}";\`;`,
+      `/* import { execFileSync } from "node:${CP}";`,
+      '   execFileSync("git", ["status"]); */',
+      'const re = /execFileSync\\(/; // execFileSync("x")',
+    ].join("\n");
+    const call = 'execFileSync("git", ["log"]);';
+    const { repo, files } = branched(
+      { "a/kept.test.mjs": "" },
+      {
+        "a/fixture.test.mjs": fixture,
+        "a/one.test.mjs": `${fixture}\n${RAW}`,
+        "a/marked.test.mjs": `${fixture}\n${RAW.split("\n")[0]}\n${call} // raw-child: why`,
+      },
+    );
+    const { failures } = rawChild(repo, files);
+    expect(failures.map((f) => f.path)).toEqual(["a/one.test.mjs"]);
+    expect(failures[0].why).toMatch(/^1 raw/);
+    expect(rawChildCount(`${RAW}const c = \`\${execFileSync("git", ["log"])} text\`;`)).toBe(2);
+  });
+
   it("doesn't count a marked call", () => {
     const marked = `${RAW}execFileSync("git", ["log"]); // raw-child: the exit code under test\n`;
     const { repo, files } = branched({ "a/x.test.mjs": RAW }, { "a/x.test.mjs": marked });

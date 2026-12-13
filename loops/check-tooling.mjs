@@ -34,12 +34,27 @@
 // With --diff-files FILE too, the diff is FILE's files, one a line: a slice's own
 // changes when it merged the trunk (lib.sh: slice_own_changes, RISA-1474).
 //
+// With --ci-ref BRANCH (check-hook.sh, on a slice or quick check, never the full one;
+// RISA-3664), a selection that is the whole tooling tests (--diff unread or unplaced, or
+// --wide: the hook's changed script no test names, its own guard tests as --own) runs only
+// the diff's own tests and the guard tests here, then asks CI's unit tier for the rest
+// (`risa ci run unit --ref BRANCH --wait`), whose verdict is the step's (wideStep). CI
+// unreachable or giving no verdict: it says so, and the whole tooling tests run here.
+//
 // No tooling tests in the config (testProjects.tooling unset): the project has
 // none, so the step runs nothing and passes (tooling-tests.mjs too). First, the
 // project-data check (project-check.mjs): its failure fails the step with its
 // lines (step `tooling`), and no test runs.
-import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,6 +245,146 @@ export function diffTests(
     left: [...have].filter((t) => !picked.has(t)).sort(),
     unread: skipped,
   };
+}
+
+/**
+ * The diff's own tooling tests (RISA-3664): its changed test files still tracked and the
+ * guard tests its changes select, for a whole-suite selection that runs only those here.
+ * The diff as repoDiffTests reads it (LIST's files, else `BASE...HEAD`); unread, none.
+ * @param {string} root
+ * @param {string} base
+ * @param {string} [list]
+ * @returns {string[]}
+ */
+export function diffOwnTests(root, base, list) {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  let text;
+  if (list)
+    try {
+      text = readFileSync(list, "utf8");
+    } catch {
+      // fallback: an unreadable list: no own tests, CI runs them all
+      return [];
+    }
+  else {
+    const diff = git("diff", "--name-only", "--no-renames", `${base}...HEAD`);
+    if (diff.status !== 0) return [];
+    text = diff.stdout;
+  }
+  const ls = git("ls-files", "-z");
+  if (ls.status !== 0) return [];
+  const tracked = ls.stdout.split("\0").filter((f) => TEST_FILE.test(f));
+  const have = new Set(tracked);
+  const changed = text.split("\n").filter(Boolean);
+  const own = changed.filter((f) => have.has(f));
+  const guards = guardTests(
+    changed.filter((f) => !isDocsFile(f)),
+    tracked,
+  );
+  return [...new Set([...own, ...guards])].sort();
+}
+
+/** The CI tier a whole-suite selection goes to (RISA-3664). */
+export const WIDE_TIER = "unit";
+/**
+ * `risa ci run --wait`'s exits that are a verdict (ci/ci-io.mjs's EXIT). A flake passed on
+ * its rerun and a tier past its seconds ceiling only warn (AGENTS.md), so they pass; any
+ * other exit (infra, unknown, a refusal, the wait's timeout) is no verdict.
+ * @type {Record<number, string>}
+ */
+const CI_VERDICTS = { 0: "green", 1: "brake", 2: "file", 3: "flake", 6: "time" };
+const CI_PASSES = [0, 3, 6];
+
+/**
+ * The minutes the CI wait blocks (`--wait`): under twice the slice check's hard limit
+ * (check-run.sh), the most of a lease wait it leaves out of the budget.
+ */
+const CI_WAIT_MIN = 30;
+/** The milliseconds between two beats of the CI wait (ciWaitBeat). */
+const CI_BEAT_MS = 15_000;
+/**
+ * One beat of the CI wait in a check (STATE, check-run.sh's state directory), as lease.sh's
+ * lease_wait_beat writes a queued take's: "<pid> ci <seconds waited>" to its lease-wait file,
+ * so the wait is neither silence nor budget (RISA-1209, RISA-3066). No state, none.
+ * @param {string} state
+ * @param {number} seconds
+ */
+function ciWaitBeat(state, seconds) {
+  if (!state || !existsSync(state)) return;
+  const f = join(state, "lease-wait");
+  try {
+    writeFileSync(`${f}.${process.pid}`, `${process.pid} ci ${seconds}\n`);
+    renameSync(`${f}.${process.pid}`, f);
+  } catch {
+    // fallback: an unwritable state: the wait counts as the check's own time
+  }
+}
+
+/**
+ * A slice check whose tooling selection is the whole tooling tests (RISA-3664: 581 files,
+ * 36 minutes at load ~31): `own` (the diff's own tests and the guard tests) run here by
+ * `local`, then CI's unit tier runs the rest on the branch's tip (`risa ci run unit --ref
+ * REF --wait`, its lines streamed), and its verdict is the step's: a failure goes into the
+ * state's `failed` as the command's text. A local failure asks no CI run. RISA_CHECK_CI=0,
+ * no branch, no origin remote, or CI giving no verdict: one line why, and null. The wait
+ * beats the check's lease-wait file (ciWaitBeat), so check-run.sh's silence limit and budget
+ * leave it out, and is bounded by CI_WAIT_MIN.
+ * @param {{ ref: string, own: string[], local: (files: string[]) => Promise<number>, root: string, state?: string, env?: NodeJS.ProcessEnv }} opts
+ * @returns {Promise<number | null>} the step's exit code, or null: the whole tooling tests run here
+ */
+export async function wideStep({ ref, own, local, root, state = "", env = process.env }) {
+  const here = (/** @type {string} */ why) => {
+    console.log(`tooling: ${why}, so the whole tooling tests run here, as before`);
+    return null;
+  };
+  if (env.RISA_CHECK_CI === "0") return here("RISA_CHECK_CI=0 keeps a whole-suite selection local");
+  if (!ref) return here("the check can't name the branch for CI's run (a detached HEAD)");
+  if (spawnSync("git", ["-C", root, "remote", "get-url", "origin"], { stdio: "ignore" }).status !== 0)
+    return here("the repo has no origin remote for CI's run");
+  if (own.length) {
+    console.log(
+      `tooling: the selection is the whole tooling tests: the step runs the diff's own tests and the guard tests here (${own.join(" ")}), then asks CI's ${WIDE_TIER} tier for the rest`,
+    );
+    const code = await local(own);
+    if (code !== 0) {
+      console.log("tooling: the diff's own tests failed here, so no CI run is asked");
+      return code;
+    }
+  } else
+    console.log(
+      `tooling: the selection is the whole tooling tests and the diff has no test of its own: the step asks CI's ${WIDE_TIER} tier for them`,
+    );
+  const args = ["ci", "run", WIDE_TIER, "--ref", ref, "--wait", String(CI_WAIT_MIN)];
+  console.log(`tooling: risa ${args.join(" ")}`);
+  const started = Date.now();
+  const beat = () => ciWaitBeat(state, Math.round((Date.now() - started) / 1000));
+  beat();
+  const beating = setInterval(beat, CI_BEAT_MS);
+  const exit = await new Promise((done) => {
+    const child = spawn("risa", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (b) => process.stdout.write(b));
+    child.stderr.on("data", (b) => process.stdout.write(b));
+    child.on("error", (e) => done(e.message));
+    child.on("close", (code, signal) => done(code ?? signal));
+  }).finally(() => {
+    clearInterval(beating);
+    beat();
+  });
+  const kind = typeof exit === "number" ? CI_VERDICTS[exit] : undefined;
+  if (typeof exit !== "number" || !kind)
+    return here(
+      `CI gave no verdict (risa ci run exited ${exit}: unreachable, infra, unknown, refused or past its wait)`,
+    );
+  if (CI_PASSES.includes(exit)) {
+    console.log(`tooling: CI's ${WIDE_TIER} tier passed (${kind})`);
+    return 0;
+  }
+  if (state) appendFileSync(join(state, "failed"), `risa ${args.join(" ")}\n`);
+  console.log(
+    `tooling: CI's ${WIDE_TIER} tier failed (${kind}, its failures above): fix them, then check again`,
+  );
+  return exit;
 }
 
 /**
@@ -580,6 +735,89 @@ export async function toolingStep({
   }
 }
 
+/**
+ * The step the CLI runs after the project-data check: with `base` and no `files`, only the
+ * tooling tests the diff reaches (repoDiffTests, `list` its files); then a selection that
+ * is the whole tooling tests (that diff unread or unplaced, or `wide`, `own` its own tests)
+ * goes to CI with `ciRef` (wideStep, RISA-3664), but with `harness` (the browser harness,
+ * which CI's unit tier needn't cover); else toolingStep, as the header says.
+ * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, harness?: boolean, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
+ * @returns {Promise<number>} the step's exit code
+ */
+export async function toolingRun({
+  root,
+  projects,
+  files = [],
+  ran = false,
+  hookRan = [],
+  base,
+  list,
+  wide = false,
+  own = [],
+  ciRef,
+  harness = false,
+  state = "",
+  rerunMax = 20,
+  vitest,
+  env = process.env,
+}) {
+  files = [...files];
+  const diff = Boolean(base && !files.length);
+  const picked = diff && base ? repoDiffTests(root, base, list) : null;
+  if (diff) {
+    if (!picked)
+      console.log(
+        `tooling: can't read the slice's diff against ${base}: the selection is the whole tooling tests`,
+      );
+    else if (picked.mode === "full")
+      console.log(
+        `tooling: no test can be placed for ${picked.unplaced.join(" ")}: the selection is the whole tooling tests`,
+      );
+    else if (!picked.tests.length)
+      console.log("tooling: the slice's diff reaches no tooling test (Markdown alone), so no Vitest starts");
+    else
+      console.log(
+        `tooling: the slice's diff reaches ${picked.tests.length} tooling test file(s), and the step runs only those: ${picked.tests.join(" ")}`,
+      );
+    if (picked?.mode === "narrow" && picked.left?.length) {
+      // A capped run (RISA-2396): land's tier-none tooling gate won't take its pass for the tests.
+      if (env.RISA_CHECK_CAPPED) writeFileSync(env.RISA_CHECK_CAPPED, "");
+      console.log(cappedLine(picked.left, picked.unread));
+    }
+  }
+  const whole = wide || (diff && picked?.mode !== "narrow");
+  // CI's unit tier needn't run the browser harness: a check asking for it runs here.
+  if (whole && ciRef !== undefined && harness)
+    console.log(
+      "tooling: the check runs the browser harness, which CI's unit tier needn't cover, so the whole tooling tests run here",
+    );
+  else if (whole && ciRef !== undefined) {
+    const code = await wideStep({
+      ref: ciRef,
+      own: wide ? own : diffOwnTests(root, base ?? "", list),
+      root,
+      state,
+      env,
+      local: (mine) => toolingStep({ root, projects, files: mine, state, rerunMax, vitest }),
+    });
+    if (code !== null) return code;
+  }
+  if (picked?.mode === "narrow") {
+    if (!picked.tests.length) return 0;
+    files.push(...picked.tests);
+  }
+  return toolingStep({
+    root,
+    projects,
+    files,
+    ran: files.length > 0 && ran,
+    hookRan,
+    state,
+    rerunMax,
+    vitest,
+  });
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const root = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim();
@@ -605,42 +843,20 @@ if (isMain(import.meta.url)) {
       "The project config names no tooling tests (testProjects.tooling): the tooling step has none to run.",
     );
   } else {
-    const base = opt("--diff");
-    const picked =
-      base && !files.length ? repoDiffTests(root || process.cwd(), base, opt("--diff-files")) : null;
-    if (base && !files.length) {
-      if (!picked)
-        console.log(`tooling: can't read the slice's diff against ${base}, so the whole tooling tests run`);
-      else if (picked.mode === "full")
-        console.log(
-          `tooling: no test can be placed for ${picked.unplaced.join(" ")}, so the whole tooling tests run`,
-        );
-      else if (!picked.tests.length)
-        console.log(
-          "tooling: the slice's diff reaches no tooling test (Markdown alone), so no Vitest starts",
-        );
-      else
-        console.log(
-          `tooling: the slice's diff reaches ${picked.tests.length} tooling test file(s), and the step runs only those: ${picked.tests.join(" ")}`,
-        );
-      if (picked?.mode === "narrow" && picked.left?.length) {
-        // A capped run (RISA-2396): land's tier-none tooling gate won't take its pass for the tests.
-        if (process.env.RISA_CHECK_CAPPED) writeFileSync(process.env.RISA_CHECK_CAPPED, "");
-        console.log(cappedLine(picked.left, picked.unread));
-      }
-    }
-    if (picked?.mode === "narrow") files.push(...picked.tests);
-    process.exitCode =
-      picked?.mode === "narrow" && !picked.tests.length
-        ? 0
-        : await toolingStep({
-            root: root || process.cwd(),
-            projects,
-            files,
-            ran: files.length > 0 && args.includes("--ran"),
-            hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
-            state,
-            rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
-          });
+    process.exitCode = await toolingRun({
+      root: root || process.cwd(),
+      projects,
+      files,
+      ran: args.includes("--ran"),
+      hookRan: args.flatMap((a, i) => (a === "--hook-ran" && args[i + 1] ? [args[i + 1]] : [])),
+      base: opt("--diff"),
+      list: opt("--diff-files"),
+      wide: args.includes("--wide"),
+      own: args.flatMap((a, i) => (a === "--own" && args[i + 1] ? [args[i + 1]] : [])),
+      ciRef: opt("--ci-ref"),
+      harness: args.includes("--harness"),
+      state,
+      rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
+    });
   }
 }
