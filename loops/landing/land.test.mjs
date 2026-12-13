@@ -10,7 +10,7 @@
 // The cases run concurrently (RISA-3567): one at a time the file timed out with the whole
 // tooling set on one machine. Each case has its own copy of the repo (useLandCases), its
 // own `expect`, and its landings run async.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
@@ -18,6 +18,7 @@ import { describe, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 // A case with two landings, or one whose merge is tried again, gets twice the default,
 // scaled for the load (land-code-gate.test.mjs's reasons: a landing is 3-5 s quiet and
@@ -409,7 +410,7 @@ describe.concurrent("land.sh's starts on a plan/ landing", () => {
     const log = join(root, "starts.log");
     for (const [name, real] of [
       ["node", process.execPath],
-      ["git", execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim()],
+      ["git", String(runGroup("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim()],
     ]) {
       writeFileSync(join(root, "bin", name), `#!/bin/bash\necho ${name} >> "${log}"\nexec "${real}" "$@"\n`);
       chmodSync(join(root, "bin", name), 0o755);
