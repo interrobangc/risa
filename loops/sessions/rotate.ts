@@ -77,7 +77,14 @@
 //                                             printing rotate-into's reason (the
 //                                             file is removed once read); exit 2
 //                                             no sign of it in time
-import { execFileSync } from "node:child_process";
+//   node rotate.ts  closes <topic> <main> <trunk> <prd branch>
+//                                             stdin: the registry's `list --json`;
+//                                             replan-close, its waits, then
+//                                             standing-close in one start: exit 4
+//                                             to replan now; else standing-close's
+//                                             codes, its why on a `why` line, and a
+//                                             replan that waits on a `waits` line
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,6 +93,7 @@ import { branchKinds } from "../config/config.mjs";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";
+import { heldSlices } from "./rotate-facts.ts";
 import { sliceStates } from "../landing/landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
@@ -149,9 +157,8 @@ export function contextHold({
     .filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
 }
 
-/** The slices whose _Status_ row reads `held` (RISA-1711). */
-export const heldSlices = (planText: string) =>
-  (sliceStates(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => r.slice);
+// The slices whose _Status_ row reads `held` (RISA-1711): rotate-facts.ts's, where rotate.sh reads them.
+export { heldSlices } from "./rotate-facts.ts";
 
 /**
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
@@ -347,6 +354,54 @@ export function claimedItems(main: string, topic: string) {
     .map((i: { id: string }) => i.id);
 }
 
+/**
+ * standing-close's CLI on the registry's ROWS: exit code 0 (close, WHY says why), 1 (rotate) or 2
+ * (the facts can't be read, WHY says what), a go spent as handOverGo says.
+ */
+async function standingCloseRun(
+  rows: unknown,
+  topic: string,
+  main: string,
+): Promise<{ code: number; why?: string }> {
+  try {
+    // A rotation of any other topic stays as cheap as before: no dispatcher facts.
+    const row = (rows as { topic: string; flags?: string[] }[]).find((r) => r.topic === topic);
+    if (!row?.flags?.includes("standing")) return { code: 1 };
+    // The dispatcher's own facts. dispatch.mjs imports this module, so it loads once this one has
+    // (a top-level await here would wait on itself).
+    const claimed = claimedItems(main, topic);
+    if (claimed.length) return { code: 1 };
+    const { gather, pathsOf } = await import("../dispatch.mjs");
+    const p = pathsOf(main);
+    const { facts } = gather(p);
+    const { readState } = await import("../dispatch/state.ts");
+    const why = standingClose(facts, topic, { claimed, paused: readState(p.state).paused });
+    // A rotation below the wave minimum, or on the urgent topic's one item, is its go's
+    // one wave: spent, and logged with who and why.
+    const spend = handOverGo(facts, topic, why);
+    if (spend && spendGo(p.waveGo, topic))
+      appendFileSync(
+        p.log,
+        `${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${topic}: ${spend.what} on ${goText(spend.go)}; the go is spent\n`,
+      );
+    return why ? { code: 0, why } : { code: 1 };
+  } catch (e) {
+    return { code: 2, why: String((e as Error)?.message ?? e).split("\n")[0] };
+  }
+}
+
+/** Why TOPIC's replan close waits (rotate.sh's checks: the main checkout on TRUNK, BRANCH merging cleanly), or "". */
+function replanWaits(main: string, trunk: string, branch: string) {
+  const g = (...a: string[]) =>
+    spawnSync("git", ["-C", main, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const head = g("symbolic-ref", "--quiet", "--short", "HEAD");
+  const on = head.status === 0 ? head.stdout.trim() : "";
+  if (on !== trunk) return `the main checkout is on ${on || "a detached HEAD"}, not ${trunk}`;
+  if (g("merge-tree", "--write-tree", trunk, branch).status !== 0)
+    return `${branch} doesn't merge cleanly into ${trunk}`;
+  return "";
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, arg, ...more] = process.argv.slice(2);
   const read = (f: string) => {
@@ -399,39 +454,30 @@ if (isMain(import.meta.url)) {
         console.log(`the registry didn't read: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
         process.exit(2);
       }
-      // A rotation of any other topic stays as cheap as before: no dispatcher facts.
-      const row = rows.find((r: { topic: string }) => r.topic === arg);
-      if (!row?.flags?.includes("standing")) process.exit(1);
-      // The dispatcher's own facts. dispatch.mjs imports this module, so it loads once this one has
-      // (a top-level await here would wait on itself).
-      const claimed = claimedItems(more[0] ?? "", arg ?? "");
-      if (claimed.length) process.exit(1);
-      import("../dispatch.mjs")
-        .then(async ({ gather, pathsOf }) => {
-          const p = pathsOf(more[0] ?? "");
-          const { facts } = gather(p);
-          const { readState } = await import("../dispatch/state.ts");
-          const why = standingClose(facts, arg ?? "", { claimed, paused: readState(p.state).paused });
-          // A rotation below the wave minimum, or on the urgent topic's one item, is its go's
-          // one wave: spent, and logged with who and why.
-          const spend = handOverGo(facts, arg ?? "", why);
-          if (spend && spendGo(p.waveGo, arg ?? ""))
-            appendFileSync(
-              p.log,
-              `${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${arg}: ${spend.what} on ${goText(spend.go)}; the go is spent\n`,
-            );
-          return why;
-        })
-        .then(
-          (why) => {
-            if (!why) process.exit(1);
-            console.log(why);
-          },
-          (e) => {
-            console.log(String(e?.message ?? e).split("\n")[0]);
-            process.exit(2);
-          },
-        );
+      standingCloseRun(rows, arg ?? "", more[0] ?? "").then(({ code, why }) => {
+        if (why) console.log(why);
+        process.exit(code);
+      });
+      break;
+    }
+    case "closes": {
+      const [main = "", trunk = "", branch = ""] = more;
+      let rows;
+      try {
+        rows = JSON.parse(readFileSync(0, "utf8"));
+      } catch (e) {
+        console.log(`why\tthe registry didn't read: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
+        process.exit(2);
+      }
+      if (Array.isArray(rows) && replanClose(rows, arg ?? "")) {
+        const waits = replanWaits(main, trunk, branch);
+        if (!waits) process.exit(4);
+        console.log(`waits\t${waits}`);
+      }
+      standingCloseRun(rows, arg ?? "", main).then(({ code, why }) => {
+        if (why) console.log(`why\t${why.replace(/[\t\n]/g, " ")}`);
+        process.exit(code);
+      });
       break;
     }
     case "replan-close": {
@@ -457,7 +503,7 @@ if (isMain(import.meta.url)) {
     }
     default:
       console.error(
-        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs>",
+        "usage: rotate.ts clears-hot <topic> | run-through <plan> | held <plan> | brief-check <file> | context-hold <plan> <name> <pid> <n>... | standing-close <topic> <main> | replan-close <topic> | handoff-wait <name> <pid> <secs> | closes <topic> <main> <trunk> <branch>",
       );
       process.exit(2);
   }
