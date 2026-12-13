@@ -44,6 +44,7 @@ echo "$(git rev-parse HEAD) $PWD" >> "$TOOLING_LOG"
 [[ ! -e "$RISA_LAND_QUEUE_FILE" ]] || cp "$RISA_LAND_QUEUE_FILE" "$TOOLING_QUEUE"
 echo "tooling suite: 1 test ran"
 [[ \${TOOLING_RC:-0} == 0 ]] || echo "tooling suite: fixture-tool.test.mjs failed"
+[[ "$(cat web/b.ts 2>/dev/null)" != broken ]] || { echo "tooling suite: web/b.ts breaks it"; exit 4; }
 [[ -z \${TOOLING_COMMIT:-} ]] || { echo moved >> loops/throwaway-tool.sh; git commit -qam "moved under the tests"; }
 exit "\${TOOLING_RC:-0}"
 `;
@@ -133,6 +134,45 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip, exit: 0 }]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
     expect(entries()).toEqual([]);
+  });
+
+  // RISA-2813: a tip lacking the trunk is synced first, so the tests run on the landing's merge.
+  /** Dev gains a commit writing web/b.ts as TEXT (the stub fails on "broken"), pushed; dev's tip. */
+  const devMoves = (text) => {
+    writeFileSync(join(repo, "web/b.ts"), text);
+    git("add", "-A");
+    git("commit", "-qm", "dev moves");
+    git("push", "-q", "origin", "dev");
+    return git("rev-parse", "dev");
+  };
+  /** The one tooling run's commit, checked to be the merge of TIP and DEV. */
+  const syncedRun = (tip, dev) => {
+    expect(ran()).toHaveLength(1);
+    const head = ran()[0].split(" ")[0];
+    expect(git("rev-parse", `${head}^1`, `${head}^2`).split("\n")).toEqual([tip, dev]);
+    return head;
+  };
+
+  it("a tip behind a trunk that breaks its tooling syncs, runs the tests on the synced tip and refuses (RISA-2813)", () => {
+    const tip = prdBranch(TOOL);
+    const dev = devMoves("broken");
+    const r = land();
+    expect(r.status, out(r)).toBe(5);
+    syncedRun(tip, dev);
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(dev);
+    expect(entries()).toEqual([]);
+  });
+
+  it("a tip behind a trunk its tooling passes on syncs, runs the tests on the synced tip and lands (RISA-2813)", () => {
+    const tip = prdBranch(TOOL);
+    const dev = devMoves("fine");
+    const r = land();
+    expect(r.status, out(r)).toBe(0);
+    const synced = syncedRun(tip, dev);
+    expect(runLog("land-tooling")).toMatchObject([{ tip: synced, exit: 0 }]);
+    expect(out(r)).toContain("the tooling tests ran on the synced tip");
+    expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
   it("a failing run refuses as a red gate: nothing merged, the queue left, its last lines shown", () => {
