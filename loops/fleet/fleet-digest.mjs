@@ -414,6 +414,13 @@ export function digestDue(state, digest, now) {
 }
 
 /**
+ * Whether digestStep builds a digest at NOW: a minute has passed since STATE's write. The
+ * dispatcher asks before its backlog read, so that one read has the digest's items (RISA-3734). Pure.
+ * @param {DigestState | undefined} state @param {number} now
+ */
+export const digestBuilds = (state, now) => typeof state?.at !== "number" || now - state.at >= URGENT_MS;
+
+/**
  * One tick's digest step: builds the digest only when a write may be due by time, and
  * writes it when one is: on the hub when the store's marker lists `digests`, else through
  * the store, then (MIRROR) on a configured hub too. Returns the lines and the next state (a
@@ -439,8 +446,7 @@ export function digestStep({
   log,
   mirror = false,
 }) {
-  const since = typeof state.at === "number" ? now - state.at : Infinity;
-  if (since < URGENT_MS) return { lines: [], state };
+  if (!digestBuilds(state, now)) return { lines: [], state };
   const digest = build();
   const why = digestDue(state, digest, now);
   if (!why) return { lines: [], state };

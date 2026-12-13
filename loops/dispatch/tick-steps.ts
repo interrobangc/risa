@@ -373,7 +373,11 @@ export function homeStepOf(
         keepsInbox = h.keepsInbox === true;
         away = Boolean(h.away?.[h.name]);
         homeRead = true;
-        if (!dryRun) updateState(p.state, (s) => void (s.home = h.state));
+        if (!dryRun)
+          updateState(p.state, (s) => {
+            s.home = h.state;
+            s.homeHeld = holds === true;
+          });
       }
     } catch (e) {
       homeBlocked = `the home couldn't be read (${e instanceof Error ? e.message : String(e)})`;

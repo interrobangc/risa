@@ -238,7 +238,12 @@ function tickOnce(
     }).forEach(out);
   let g: ReturnType<typeof gather>;
   try {
-    g = gather(p, env);
+    // The digest's items come with the one backlog read when its step will build: due, and the
+    // home held here at the last tick (RISA-3734). A guess this tick proves wrong costs one read.
+    g = gather(p, env, {
+      digest: (state, at) =>
+        Boolean(fleet && home && state.homeHeld !== false && fleet.digestBuilds?.(state.fleet, at)),
+    });
   } catch (e) {
     // A marked checkout's asks, or a moved project's backlog (fleet-backlog), live on the
     // hub alone: with it down or old (the backlog command's exit 69) the outage tick tends

@@ -1,9 +1,22 @@
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
-import { calls, ok, root, setRows, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.mjs";
+import {
+  T0,
+  calls,
+  dstate,
+  env as fixtureEnv,
+  main,
+  ok,
+  root,
+  scripts,
+  setClock,
+  setRows,
+  useDispatchRepo,
+} from "./dispatch-fixture.mjs";
 
 useDispatchRepo();
 
@@ -85,5 +98,90 @@ describe("a tick's node children (RISA-3725)", () => {
     // and the hotfix's open (6); now the one backlog read and the open.
     expect(children.length).toBeLessThanOrEqual(3);
     expect(children.filter((f) => f.endsWith("/backlog.mjs"))).toHaveLength(1);
+  });
+});
+
+describe("the digest's backlog read (RISA-3734)", () => {
+  /** @type {any[]} */ let digests;
+  /** The home held here, or AWAY; the fleet's digest step the real one, its store a recorder. */
+  const homeOf = (away = false) => ({
+    homeTick: () => ({
+      name: "fictional",
+      me: "mac-a",
+      away: away ? { fictional: "mac-b" } : {},
+      unknown: [],
+      lines: [],
+      blocked: away ? "fictional's home isn't here" : null,
+      inboxWhy: null,
+      state: {},
+    }),
+  });
+  const fleet = {
+    targetOf: () => ({
+      project: "fictional",
+      store: { write: (_file, edit) => (digests.push(JSON.parse(edit(null))), "c0ffee") },
+    }),
+    charterOf: () => null,
+    digestOf,
+    digestStep,
+    digestBuilds,
+  };
+  /** One in-process tick at SECS past T0; the backlog reads it made, as their arguments. */
+  const reads = async (secs, { away = false } = {}) => {
+    const log = join(root, "state", "backlog-reads.calls");
+    rmSync(log, { force: true });
+    setClock(T0 + secs);
+    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: homeOf(away), fleet });
+    return calls("backlog-reads");
+  };
+
+  beforeEach(() => {
+    digests = [];
+    const saved = { ...process.env };
+    const cwd = process.cwd();
+    const bin = testTempDir("dispatch-tick-node-");
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\ncase "$1" in */backlog.mjs) shift; echo "$*" >> "$STUB_STATE/backlog-reads.calls"; set -- "${join(main, "backlog/backlog.mjs")}" "$@";; esac\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const items = join(bin, "items.json");
+    writeFileSync(
+      items,
+      JSON.stringify([
+        { id: "B-5", type: "task", status: "triaged", prd: "a", title: "Open" },
+        { id: "B-6", type: "task", status: "live", prd: "a", title: "Live" },
+        { id: "B-9", type: "task", status: "landed", prd: "a", title: "Gone", archived: true },
+      ]),
+    );
+    Object.assign(process.env, fixtureEnv, { STUB_ITEMS: items, PATH: `${bin}:${fixtureEnv.PATH}` });
+    process.chdir(main);
+    setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
+    onTestFinished(() => {
+      process.chdir(cwd);
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    });
+  });
+
+  it("a tick that builds the digest reads the backlog once, its items and archived highest id in it", async () => {
+    expect(await reads(0)).toEqual(["prd list --json --fetch --items --digest"]);
+    expect(digests).toHaveLength(1);
+    expect(digests[0].items).toMatchObject({ max: 9, counts: { triaged: 1 } });
+    expect(digests[0].items.list).toEqual([
+      { id: "B-5", type: "task", status: "triaged", topic: "a", title: "Open" },
+    ]);
+  });
+
+  it("a tick that builds none, inside the minute or away from home, reads no archived item", async () => {
+    await reads(0);
+    expect(await reads(30)).toEqual(["prd list --json --fetch --items"]);
+    await reads(60, { away: true });
+    expect(dstate().homeHeld).toBe(false);
+    expect(await reads(240, { away: true })).toEqual(["prd list --json --fetch --items"]);
+    // Home again: this tick's read was the plain one, and the digest still has its items.
+    expect(await reads(600)).toEqual(["prd list --json --fetch --items", "prd list --json --items --digest"]);
+    expect(digests.at(-1).items.max).toBe(9);
   });
 });
