@@ -1,8 +1,7 @@
 // loops/checks/node-modules-ts.ts: the node_modules guard of rule-checks.ts (RISA-1938,
 // RISA-3592): no module a project runs from node_modules (package.json's exports, the tooling
 // lint and tests, the modules Risa's shell scripts start) reaching a .ts file, through its
-// imports or a module it starts by a built path (RISA-2654); and what those shell starts
-// reach, which modules:check keeps as plain JS (RISA-2615).
+// imports or a module it starts by a built path (RISA-2654).
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
 import { reachable } from "../test-support/test-backlog-files.mjs";
@@ -75,19 +74,6 @@ export function startReach(root: string, repo: string): Map<string, string> {
 
 const NO_STRIP = "Node won't strip its types under node_modules";
 
-/**
- * The files (paths from REPO) the modules SCRIPTS start reach or start in turn, each to the
- * first such start (a "./"-led root) reaching it: plain JS a shell script needs (RISA-2615).
- */
-export function shellReached(repo: string, scripts = NODE_MODULES_SCRIPTS): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const root of shellStarts(repo, scripts).starts)
-    if (existsSync(join(repo, root)))
-      for (const file of startReach(root, repo).keys())
-        if (!out.has(relative(repo, file))) out.set(relative(repo, file), root);
-  return out;
-}
-
 /** The guard's roots in REPO: package.json's exports without `*`, the tooling lint and tests. */
 const packageRoots = (repo: string): string[] => {
   const pkgPath = join(repo, "package.json");
@@ -104,10 +90,7 @@ const packageRoots = (repo: string): string[] => {
 };
 
 /** The modules SCRIPTS in REPO start (sorted), and the scripts missing. */
-export function shellStarts(
-  repo: string,
-  scripts = NODE_MODULES_SCRIPTS,
-): { starts: string[]; missing: string[] } {
+function shellStarts(repo: string, scripts = NODE_MODULES_SCRIPTS): { starts: string[]; missing: string[] } {
   const starts = new Set<string>();
   const missing: string[] = [];
   for (const [script, variable] of scripts) {

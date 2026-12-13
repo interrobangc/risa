@@ -394,7 +394,6 @@ export {
   NODE_MODULES_SCRIPTS,
   nodeModulesTs,
   scriptStarts,
-  shellReached,
   spawnedModules,
   startReach,
 } from "./node-modules-ts.ts";
