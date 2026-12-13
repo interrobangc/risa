@@ -93,6 +93,11 @@
 # the files changed since the branch's last merge commit (a slice's merge or a sync;
 # none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
 #
+# A slice check of a docs-only diff that would run the hook or the affected tests
+# (no Check field through testFile; RISA-3670) runs neither, nor the tooling step:
+# after the doc budget, only Prettier's --check on the changed files (step
+# `static`). --files counts 0 for it, so it takes no check lease.
+#
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
@@ -209,6 +214,12 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# own_diff: the slice's own changes against BASE, one per line, deleted files too.
+own_diff() {
+  local diff
+  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
+  slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null
+}
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
 # slice_own_changes) are some files and all docs (RISA-2949): no test reads those
 # (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the
@@ -217,11 +228,26 @@ slice_check() {
 md_only() {
   local diff
   [[ $mode == slice ]] || return 1
-  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
-  diff=$(slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null) || return 1
+  diff=$(own_diff) || return 1
   [[ -n $diff ]] || return 1
   diff=$(node "$here/check-plan.mjs" --not-docs <<< "$diff" 2> /dev/null) || return 1
   [[ -z $diff ]]
+}
+# docs_alone: whether a slice check of a docs-only diff (md_only) would run the
+# hook or the affected tests, having no Check field through testFile (RISA-3670):
+# it runs the docs guards (docs_guards) in their place and no test, so --files
+# counts 0 and it takes no check lease.
+docs_alone() { ! slice_check > /dev/null && md_only; }
+# docs_guards: the format guard of a docs-only diff, the checkout's Prettier
+# `--check` on its changed files still there (none installed, or no such file:
+# nothing). The Markdown guard is the doc budget, the step before.
+docs_guards() {
+  local f files=()
+  while IFS= read -r f; do
+    [[ -z $f || ! -e $top/$f ]] || files+=("$f")
+  done <<< "$(own_diff)"
+  [[ -x $top/node_modules/.bin/prettier ]] && ((${#files[@]})) || return 0
+  in_top node_modules/.bin/prettier --check --ignore-unknown "${files[@]}"
 }
 # prd_quick: whether this is a quick check on a branch under the prd prefix
 # (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
@@ -252,7 +278,9 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
   [[ -z ${since_merge:-} ]] || base=$since_merge
 fi
 if ((plan_steps)); then
-  if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
+  if docs_alone; then steps=static tooling=0
+  elif slice_check > /dev/null || affected_check; then steps=static,unit
+  else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
@@ -670,7 +698,9 @@ tooling_tests() {
 # it can't tell.
 count_files() {
   local own list entries code
-  if own=$(slice_check); then
+  if docs_alone; then
+    list=""
+  elif own=$(slice_check); then
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
     if md_only; then
@@ -751,6 +781,13 @@ if [[ $mode == slice ]] || prd_quick; then
     fi
     [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
   fi
+fi
+# A docs-only diff with no Check files through testFile (RISA-3670): the guards, no hook, no test.
+if docs_alone; then
+  echo "The slice changes only docs, which no test reads: the slice check runs only the format and Markdown guards (RISA-3670)."
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo static > "$RISA_CHECK_STATE/step"
+  timed static docs_guards
+  exit
 fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
