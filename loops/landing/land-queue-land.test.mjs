@@ -189,9 +189,10 @@ const land = (args, extra = {}) =>
     env: env(extra),
     limit: 90,
   });
-/** A driver script run from the repo, R its root: landings side by side. */
+/** A driver script run from the repo, R its root: landings side by side. An earlier
+ * drive's outputs go first, so a wait on $R/x.out reads this one's landing (RISA-3748). */
 const drive = (script, extra = {}) =>
-  runGroup("bash", ["-c", script], {
+  runGroup("bash", ["-c", `rm -f "$R"/*.out "$R"/*.rc\n${script}`], {
     cwd: repo,
     encoding: "utf8",
     env: env({ R: root, ...extra }),
