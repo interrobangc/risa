@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // test-times.mjs: Risa's own per-file test durations table (ci/test-times.json, written
 // only here; the shard sequencer reads it), from the Vitest JSON reports CI uploads
-// (`reports-<n>` artifacts, one report per shard; a `reruns/` report is skipped).
+// (`reports-<n>` artifacts, one report per shard; a `reruns/` or `quarantine/` report is skipped).
 //
 //   node ci/test-times.mjs refresh (--run <id> | --latest [--since <sha>] | --from <dir>) [--check]
 //       merges the run's per-file seconds into the table (the newest wins per file; a file
@@ -79,14 +79,14 @@ function repoPath(/** @type {string} */ name, /** @type {string} */ root) {
   return m ? m[1] : name;
 }
 
-/** The .json files under DIR, any depth, but those under a `reruns/` folder. */
+/** The .json files under DIR, any depth, but those under a `reruns/` or `quarantine/` folder (the reruns, RISA-3608). */
 function reportFiles(/** @type {string} */ dir) {
   /** @type {string[]} */
   const out = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, e.name);
     if (e.isDirectory()) {
-      if (e.name !== "reruns") out.push(...reportFiles(path));
+      if (e.name !== "reruns" && e.name !== "quarantine") out.push(...reportFiles(path));
     } else if (e.name.endsWith(".json")) out.push(path);
   }
   return out.sort();

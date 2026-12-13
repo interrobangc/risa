@@ -233,8 +233,6 @@ describe("the lookup", () => {
       expect(r.status, String(r.stderr)).toBe(0);
       expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));
     }
-    // The rule's spelling: `.skeptic` closed by a quote or a brace, outside comments and tests.
-    const spelled = /\.skeptic["'`}]/;
     const ls = runGroup("git", ["-C", ROOT, "ls-files", "loops", "bin", "ci"], { encoding: "utf8" });
     const files = String(ls.stdout)
       .split("\n")
@@ -244,9 +242,36 @@ describe("the lookup", () => {
     const found = files.filter((f) =>
       readFileSync(join(ROOT, f), "utf8")
         .split("\n")
-        .some((l) => !/^\s*(\/\/|\*|#)/.test(l) && spelled.test(l)),
+        .some((l) => !/^\s*(\/\/|\*|#)/.test(l) && SKEPTIC_SPELLED.test(l)),
     );
     expect(found).toEqual([]);
+  });
+});
+
+// The rule's spelling (RISA-3128): a `.skeptic` folder name closed by a quote, a backtick or a
+// brace, outside comments and tests. A property read (`opts.skeptic`, `${opts.skeptic}`) is no
+// folder name: the dot follows an identifier, `)` or `]`, so it never matches (RISA-3727).
+const SKEPTIC_SPELLED = /(?<![\w$)\]])\.skeptic["'`}]/;
+
+describe("the skeptic folder spelling rule (RISA-3727)", () => {
+  it("still fails the folder name the rule forbids", () => {
+    for (const l of [
+      'const dir = join(main, ".loops", ".skeptic");',
+      "const dir = `${main}/.loops/.skeptic`;",
+      'dir="${RISA_SKEPTIC_DIR:-$main/.loops/.skeptic}"',
+      "const f = '.skeptic';",
+    ])
+      expect(SKEPTIC_SPELLED.test(l), l).toBe(true);
+  });
+
+  it("passes a plain option read in a message", () => {
+    for (const l of [
+      "msg = `skeptic: ${opts.skeptic}`;",
+      "const s = `${args[0].skeptic}`;",
+      "const t = `${pick().skeptic}`;",
+      'const u = o.skeptic + "x";',
+    ])
+      expect(SKEPTIC_SPELLED.test(l), l).toBe(false);
   });
 });
 

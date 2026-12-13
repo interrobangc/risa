@@ -41,6 +41,11 @@
 # state's `load-wait`, which check-run.sh leaves out of its budget, its silence
 # limit and its seconds.
 #
+# The import-load (RISA-1797): a slice or quick check's static step, after the project's
+# static check, imports the changed modules in one Node process (load_changed,
+# tooling-run.mjs --load), so a new import cycle that throws at load fails it, though its
+# tests never import the module.
+#
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
@@ -319,6 +324,22 @@ timed() {
 in_top() ( cd "$top" && "$@" )
 static_check() {
   if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
+}
+# static_step: the static step, one time in `times`: the static check, then the import-load.
+static_step() { static_check && load_changed; }
+# load_changed: the slice's changed modules import-loaded in one Node process, running no
+# test (tooling-run.mjs --load, RISA-1797), in the static step after the project's static
+# check: a new import cycle that throws at load fails a slice or quick check though its
+# tests never import the module. Its own fault (not its exit 4) only says so.
+load_changed() {
+  local f files=() code
+  while IFS= read -r f; do [[ -z $f || ! -e $top/$f ]] || files+=("$f"); done <<< "$(own_diff)"
+  ((${#files[@]})) || return 0
+  in_top node "$here/tooling-run.mjs" --load "${files[@]}"
+  code=$?
+  ((code != 4)) || return 1
+  ((code == 0)) || echo "The import-load of the changed modules couldn't run (exit $code), so it judged none."
+  return 0
 }
 # changed_files: the files the slice changed against BASE into `changed`, deleted
 # ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
@@ -973,7 +994,7 @@ if ((${#unit[@]})); then
   # step NAME: the step running, for check-run.sh's log.
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   step static
-  timed static static_check || exit
+  timed static static_step || exit
   check_gate
   step unit
   timed unit in_top "${unit[@]}" || {
