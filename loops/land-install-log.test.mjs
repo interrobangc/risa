@@ -6,10 +6,10 @@
 // Tests ./shared/lib.sh
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { commit, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
+import { commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
 
 useLandRepo();
@@ -17,7 +17,7 @@ useLandRepo();
 describe("main_install's log", () => {
   let tmp;
   const logPath = () => join(repo, ".git", "risa-land-install.log");
-  const mainInstall = (extra = {}) =>
+  const mainInstall = (extra = {}, changed = "pnpm-lock.yaml") =>
     spawnSync(
       "bash",
       [
@@ -25,7 +25,7 @@ describe("main_install's log", () => {
         'source loops/shared/lib.sh && main_install "$@" || echo "why=$install_why"',
         "_",
         git("rev-parse", "HEAD"),
-        "pnpm-lock.yaml",
+        changed,
       ],
       {
         cwd: repo,
@@ -60,6 +60,24 @@ describe("main_install's log", () => {
     expect(log).not.toContain("run 1");
     expect(log).toContain("lockfile out of date");
     expect(readdirSync(tmp).filter((f) => f.includes("install"))).toEqual([]);
+  });
+
+  // RISA-1947: RC's `commands.install` is `true`, which exits 0 having installed nothing.
+  it("a no-op install says nothing was installed, and stays quiet with no dependency change", () => {
+    for (const noop of ["true", ":"]) {
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      raw.commands.install = noop;
+      const noopConfig = join(dirname(config), `risa-noop-${noop === ":" ? "colon" : noop}.json`);
+      writeFileSync(noopConfig, JSON.stringify(raw));
+      const r = mainInstall({ RISA_CONFIG: noopConfig });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).not.toContain("installed them in the main checkout");
+      expect(r.stdout).toContain(`why=commands.install is \`${noop}\``);
+      expect(existsSync(logPath())).toBe(false);
+      const quiet = mainInstall({ RISA_CONFIG: noopConfig }, "src/app.js");
+      expect(quiet.status, quiet.stderr).toBe(0);
+      expect(quiet.stdout).toBe("");
+    }
   });
 
   it("a passing install leaves no log, and removes a failed one's", () => {
