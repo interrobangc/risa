@@ -1,11 +1,14 @@
 // The ship's migrate step (release/ship.ts migrateHub, fleet-state-2): called directly,
-// its command runner and schema reader injected, and once on a PGlite hub with this
+// its command runner and schema reader injected, and once on an empty hub (freshHub: a test
+// Postgres database, else a PGlite folder) with this
 // checkout standing in for the install. No machine config is read: each case passes one.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { HubDown, LOWEST_SCHEMA, migrationFiles } from "../loops/store/hub-db.mjs";
+import { maskUrl } from "../loops/store/db-cli.ts";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { Refusal, installFloor, migrateHub, readHubSchema } from "./ship.ts";
 
@@ -60,6 +63,9 @@ const fakeRun = (/** @type {number} */ status, /** @type {string} */ stdout = ""
 };
 
 describe("the ship's migrate step", () => {
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
+
   it("with no hub URL runs nothing, passes and says it skipped", async () => {
     const { run, calls } = fakeRun(0);
     const readSchema = async () => {
@@ -80,8 +86,12 @@ describe("the ship's migrate step", () => {
     expect(calls).toEqual([]);
   });
 
-  it("on a pglite: hub at schema 0 leaves the newest migration's schema", async () => {
-    const url = `pglite:${join(testTempDir("ship-migrate-hub-"), "hub")}`;
+  it("on a hub at schema 0 leaves the newest migration's schema", async () => {
+    const fresh = await freshHub(join(testTempDir("ship-migrate-hub-"), "hub"), undefined, {
+      migrate: false,
+    });
+    dropHub = fresh.drop;
+    const { url } = fresh;
     expect(await readHubSchema(url)).toBe(0);
     /** @type {string[]} */
     const ran = [];
@@ -102,7 +112,7 @@ describe("the ship's migrate step", () => {
       `migrate: applied ${String(TOP).padStart(3, "0")}-${migrationFiles().at(-1)?.name}`,
     );
     expect(lines.at(-1)).toBe(
-      `migrate: the hub at ${url} is at schema ${TOP} (v${VERSION} needs ${LOWEST_SCHEMA})`,
+      `migrate: the hub at ${maskUrl(url)} is at schema ${TOP} (v${VERSION} needs ${LOWEST_SCHEMA})`,
     );
     expect(await readHubSchema(url)).toBe(TOP);
   });
