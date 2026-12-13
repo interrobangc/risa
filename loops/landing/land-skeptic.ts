@@ -14,6 +14,9 @@
 //   code --dir D --topic T --tip SHA --trunk REF --repo PATH [--docs RE]
 //       a topic wave's code review (codeGo): its go or override line (exit 0), or the
 //       refusal naming the review to run (exit 1)
+//   credits --dir D --topic T --tip SHA --trunk REF --repo PATH [--id s1]… [--docs RE]
+//       --no-review with Codex out of credits (creditsGo): as code, the code ids given
+//       deciding when there are any
 //
 // A crash in any command exits 2 with one line naming it on stdout, apart from a
 // no-go's 1: land reads 2 as "the code gate couldn't be read" (RISA-2802).
@@ -228,6 +231,47 @@ export function codeGo(
   };
 }
 
+/**
+ * `--no-review` with Codex out of credits (land.sh credits_gate, RISA-2329, RISA-2656): the
+ * code skeptic's review of TIP stands in for Codex. The code ids given (`--skeptic`) decide
+ * when there are any: one whose go or override is for TIP, or the record codeGo carries to
+ * TIP, passes, unless a newer code record codeGo finds for TIP found blockers (named); a
+ * code record on another tip refuses, naming both tips. Given no code id
+ * (none, or only land records, no stand-in), codeGo finds the review on its own.
+ */
+export function creditsGo(
+  dir: string,
+  topic: string,
+  tip: string,
+  trunk: string,
+  repo: string,
+  ids: string[] = [],
+  docs: string = MARKDOWN,
+): { ok: boolean; line: string; record?: any } {
+  const own = codeGo(dir, topic, tip, trunk, repo, docs);
+  const given: any[] = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");
+  if (!given.length) return own;
+  const short = (sha?: string) => String(sha ?? "").slice(0, 7);
+  const reasons: string[] = [];
+  for (const r of given) {
+    const passes = r.verdict === "go" || r.verdict === "override";
+    if (r.topic !== topic) reasons.push(`${r.id} is ${r.topic}'s code review, not ${topic}'s`);
+    else if (!passes) reasons.push(`${r.id} found ${r.verdict} on ${short(r.tip)}`);
+    // codeGo walks newest first and stops at r at the latest, so a record it found
+    // other than r is newer; its blockers stand over the given go.
+    else if (r.tip === tip && own.record && own.record.id !== r.id && !own.ok)
+      reasons.push(`${own.record.id}, newer than ${r.id}, found ${own.record.verdict} on ${short(tip)}`);
+    else if (r.tip === tip)
+      return { ok: true, record: r, line: `code review: ${r.verdict} on ${short(tip)} (${r.id}, given)` };
+    else if (own.ok && own.record?.id === r.id) return { ...own, line: `${own.line} (given)` };
+    else
+      reasons.push(
+        `${r.id} judged ${short(r.tip)}, and the tip is ${short(tip)}, with more than trunk merges and docs since`,
+      );
+  }
+  return { ok: false, record: own.record, line: `code review: ${reasons.join("; ")}. ${own.line}` };
+}
+
 type Opts = {
   id: string[];
   dir?: string;
@@ -278,6 +322,12 @@ function main([cmd, ...argv]: string[]): number {
   if (cmd === "code") {
     if (!tip || !trunk || !repo) throw new Error("land-skeptic: code needs --tip, --trunk and --repo");
     const result = codeGo(dir, topic, tip, trunk, repo, docs);
+    console.log(result.line);
+    return result.ok ? 0 : 1;
+  }
+  if (cmd === "credits") {
+    if (!tip || !trunk || !repo) throw new Error("land-skeptic: credits needs --tip, --trunk and --repo");
+    const result = creditsGo(dir, topic, tip, trunk, repo, id, docs);
     console.log(result.line);
     return result.ok ? 0 : 1;
   }

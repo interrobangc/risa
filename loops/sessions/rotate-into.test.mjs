@@ -54,6 +54,13 @@ describe("rotate-into.sh", () => {
       encoding: "utf8",
       env: { ...env, STUB_MODE: "exit", STUB_NAME: "prd-w", ...extra },
     });
+  /**
+   * Rotates the live session as rotate's printed line would (the first case reads that line
+   * from rotate itself), skipping rotate's own two seconds of checks: these cases test what
+   * rotate-into carries over, one rotation each, so a loaded machine stays inside the limit.
+   */
+  const rotateInto = (/** @type {number} */ pid) =>
+    runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`);
 
   it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name", async () => {
     const { s, pid } = await liveSession();
@@ -70,7 +77,8 @@ describe("rotate-into.sh", () => {
     expect(atStart.pid).not.toBe(pid);
     expect(atStart).not.toHaveProperty("rotating");
     expect(atStart).not.toHaveProperty("ended");
-    expect(atStart).toMatchObject({ kind: "prd", topic: "w", auto: false });
+    // A by-hand session stays by hand.
+    expect(atStart).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: false });
     // Fresh, the same name, the resume prompt; not run-through.
     const [settingsFlag, settingsFile, ...args] = stateFile("args").split("\n");
     expect(settingsFlag).toBe("--settings");
@@ -92,21 +100,20 @@ describe("rotate-into.sh", () => {
     expect(record("prd-w")).not.toHaveProperty("rotating");
   });
 
-  it("carries run-through over from the record, or from _Status_", async () => {
-    const first = await liveSession({ auto: true });
-    expect(runLine(printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout)).status).toBe(0);
-    await first.s.done;
+  it("carries run-through over from the record", async () => {
+    const { s, pid } = await liveSession({ auto: true });
+    expect(rotateInto(pid).status).toBe(0);
+    await s.done;
     expect(JSON.parse(stateFile("record-at-start")).auto).toBe(true);
     expect(stateFile("args")).toContain("**Landing mode: run everything through.**");
+  });
 
-    rmSync(state, { recursive: true, force: true });
-    rmSync(sessions, { recursive: true, force: true });
+  it("carries run-through over from _Status_", async () => {
     const { s, pid } = await liveSession();
-    const line = printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout);
     // _Status_ says run-through (an edit after rotate's own check, as a tab may see it).
     writeFileSync(join(wt, "plans/w-plan.md"), plan(MERGED, "run everything through"));
     try {
-      const r = runLine(line);
+      const r = rotateInto(pid);
       expect(r.stdout).toContain(`ending pid ${pid}`);
       expect(r.stdout).toContain("(run-through)");
       await s.done;
@@ -117,25 +124,19 @@ describe("rotate-into.sh", () => {
     }
   });
 
-  it("carries managed over from the record, and leaves a by-hand session by hand", async () => {
-    const first = await liveSession({ managed: true });
-    expect(runLine(printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout)).status).toBe(0);
-    await first.s.done;
+  // A by-hand session staying by hand, and opus when no model was recorded: the first case.
+  it("carries managed over from the record", async () => {
+    const { s, pid } = await liveSession({ managed: true });
+    expect(rotateInto(pid).status).toBe(0);
+    await s.done;
     expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ managed: true, auto: false });
     expect(record("prd-w")).toMatchObject({ managed: true });
-
-    rmSync(state, { recursive: true, force: true });
-    rmSync(sessions, { recursive: true, force: true });
-    const second = await liveSession();
-    expect(runLine(printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout)).status).toBe(0);
-    await second.s.done;
-    expect(JSON.parse(stateFile("record-at-start")).managed).toBe(false);
   });
 
-  it("carries the record's model over, and passes opus when none was recorded (RISA-1109)", async () => {
-    const first = await liveSession({ model: "fable" });
-    expect(runLine(printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout)).status).toBe(0);
-    await first.s.done;
+  it("carries the record's model over (RISA-1109)", async () => {
+    const { s, pid } = await liveSession({ model: "fable" });
+    expect(rotateInto(pid).status).toBe(0);
+    await s.done;
     expect(JSON.parse(stateFile("record-at-start"))).toMatchObject({ model: "fable" });
     const args = stateFile("args").split("\n");
     expect(args.slice(2, 8)).toEqual([
@@ -147,13 +148,6 @@ describe("rotate-into.sh", () => {
       shown("prd-w", "prd", "prd-w"),
     ]);
     expect(record("prd-w")).toMatchObject({ model: "fable" });
-
-    rmSync(state, { recursive: true, force: true });
-    rmSync(sessions, { recursive: true, force: true });
-    const second = await liveSession();
-    expect(runLine(printedLine(run("commands/cli.ts", ["rotate", "w"]).stdout)).status).toBe(0);
-    await second.s.done;
-    expect(stateFile("args").split("\n").slice(4, 6)).toEqual(["--model", "opus"]);
   });
 
   it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {

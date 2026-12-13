@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRequest, requestLine } from "../sessions/session-requests.ts";
+import { releaseScript } from "../sessions/release-script.ts";
 import { loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { launchBin, sessionLine, sh } from "../dispatch.mjs";
@@ -41,15 +42,20 @@ useDispatchRepo();
 
 // RISA-1125: a dispatcher from release v0.2.4 in a project pinned to v0.2.5 (a pin its
 // own pickup moved, or a release whose code hashes the same) launches v0.2.5's scripts.
+// Both releases are older, flat ones (session.sh beside prompt.sh in loops/, RISA-3219);
+// a checkout holds the wrapper under sessions/.
 describe("the launch's scripts", () => {
   const at = realpathSync(tempDir("dispatch-launch-"));
   const home = join(at, "home");
-  const release = (/** @type {string} */ v) => {
-    const dir = join(home, ".risa", "releases", v);
+  /** A tool folder at DIR holding bin/risa and, under loops/, prompt.sh and the wrapper at WRAPPER. */
+  const tool = (/** @type {string} */ dir, wrapper = "session.sh") => {
     mkdirSync(join(dir, "bin"), { recursive: true });
+    mkdirSync(join(dir, "loops", "sessions"), { recursive: true });
     writeFileSync(join(dir, "bin", "risa"), "#!/usr/bin/env bash\n");
+    for (const f of [wrapper, "prompt.sh"]) writeFileSync(join(dir, "loops", f), "#!/usr/bin/env bash\n");
     return dir;
   };
+  const release = (/** @type {string} */ v) => tool(join(home, ".risa", "releases", v));
   const old = release("v0.2.4");
   const pinned = release("v0.2.5");
   /** A fake project's main checkout pinning PIN, and the env a dispatcher there has (lib.sh's found mark). */
@@ -65,41 +71,38 @@ describe("the launch's scripts", () => {
     const { dir, env } = project(pin);
     const bin = launchBin({ main: dir, env, own });
     return {
-      start: sessionLine({
-        kind: "prd",
-        topic: "fixes-bug",
-        dir,
-        wrapper: join(bin, "sessions", "session.sh"),
-      }),
+      start: sessionLine({ kind: "prd", topic: "fixes-bug", dir, wrapper: releaseScript(bin, "session.sh") }),
       request: requestLine({
         request: /** @type {any} */ ({ session: "backlog-x", model: "opus", remote: "backlog - x" }),
         main: dir,
-        wrapper: join(bin, "sessions", "session.sh"),
+        wrapper: releaseScript(bin, "session.sh"),
         sh,
       }),
     };
   };
 
-  it("names the pinned release's session.sh when the pin is newer than the dispatcher's release", () => {
+  it("names the pinned release's flat session.sh and prompt.sh when the pin is newer than the dispatcher's release", () => {
     const { start, request } = launch("0.2.5");
-    expect(start).toContain(
-      ` && ${join(pinned, "loops", "sessions", "session.sh")} prd-fixes-bug --auto --managed -- `,
-    );
+    expect(start).toContain(` && ${join(pinned, "loops", "session.sh")} prd-fixes-bug --auto --managed -- `);
     expect(start).toContain(`$(${join(pinned, "loops", "prompt.sh")} orchestrator fixes-bug --auto)`);
-    expect(request).toContain(`${join(pinned, "loops", "sessions", "session.sh")} backlog-x `);
+    expect(request).toContain(`${join(pinned, "loops", "session.sh")} backlog-x `);
+    expect(request).toContain(join(pinned, "loops", "prompt.sh"));
     for (const line of [start, request]) expect(line).not.toContain(old);
   });
 
   it("with the pin unchanged it is as before: the dispatcher's own release", () => {
     const { start } = launch("0.2.4");
-    expect(start).toContain(` && ${join(old, "loops", "sessions", "session.sh")} prd-fixes-bug `);
+    expect(start).toContain(` && ${join(old, "loops", "session.sh")} prd-fixes-bug `);
+    expect(start).toContain(`$(${join(old, "loops", "prompt.sh")} orchestrator`);
     expect(start).not.toContain(pinned);
   });
 
   it("keeps its own when the pinned release isn't installed, or it runs from a checkout", () => {
-    expect(launch("0.2.9").start).toContain(join(old, "loops", "sessions", "session.sh"));
-    const checkout = join(at, "checkout");
-    expect(launch("0.2.5", checkout).start).toContain(join(checkout, "loops", "sessions", "session.sh"));
+    expect(launch("0.2.9").start).toContain(join(old, "loops", "session.sh"));
+    const checkout = tool(join(at, "checkout"), join("sessions", "session.sh"));
+    const { start } = launch("0.2.5", checkout);
+    expect(start).toContain(join(checkout, "loops", "sessions", "session.sh"));
+    expect(start).toContain(`$(${join(checkout, "loops", "prompt.sh")} orchestrator`);
   });
 
   afterAll(() => removeTemp(at));

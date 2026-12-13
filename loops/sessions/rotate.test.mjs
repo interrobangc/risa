@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   briefProblem,
   clearsHot,
@@ -553,36 +553,47 @@ describe("pnpm prd rotate", () => {
     }
   });
 
-  it("holds a mid-wave context rotation for a slice still at work, until the hard limit", async () => {
-    // Slice 3's row is "not started": its agent would be cut off (B-877).
-    git(main, "worktree", "add", "-q", "-b", "slice/w/3", join(loops, "w-3"), "prd/w");
-    const sizeFile = join(loops, ".context/prd-w.json");
-    try {
+  // Slice 3's row is "not started": its agent would be cut off (B-877). Two cases of two
+  // rotations each, so a loaded machine stays inside the limit.
+  describe("a mid-wave rotation with a slice still at work", () => {
+    const slice = () => join(loops, "w-3");
+    const sizeFile = () => join(loops, ".context/prd-w.json");
+    beforeEach(() => {
+      git(main, "worktree", "add", "-q", "-b", "slice/w/3", slice(), "prd/w");
+    });
+    afterEach(() => {
+      rmSync(sizeFile(), { force: true });
+      git(main, "worktree", "remove", "--force", slice());
+      git(main, "branch", "-D", "slice/w/3");
+    });
+
+    it("holds a context rotation until the hard limit", async () => {
       const { s, pid } = await liveSession();
       let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("waits for the slices still at work (3)");
       expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-      // Another reason (the user's word) goes ahead.
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
-      expect(r.status).toBe(0);
-      // So does an account swap's hand-off (account.mjs handOffLine).
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
-      expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
-      // Past the hard limit, a context rotation goes ahead too.
+      // Past the hard limit, a context rotation goes ahead.
       mkdirSync(join(loops, ".context"), { recursive: true });
-      writeFileSync(sizeFile, JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
+      writeFileSync(sizeFile(), JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
       r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       process.kill(pid, "SIGTERM");
       await s.done;
-    } finally {
-      rmSync(sizeFile, { force: true });
-      git(main, "worktree", "remove", "--force", join(loops, "w-3"));
-      git(main, "branch", "-D", "slice/w/3");
-    }
+    });
+
+    it("lets the user's word and an account swap's hand-off go ahead", async () => {
+      const { s, pid } = await liveSession();
+      let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
+      expect(r.status).toBe(0);
+      // An account swap's hand-off (account.mjs handOffLine).
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
+      process.kill(pid, "SIGTERM");
+      await s.done;
+    });
   });
 });
 

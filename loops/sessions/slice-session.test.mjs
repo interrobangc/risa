@@ -22,7 +22,7 @@ import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -80,10 +80,6 @@ Stack: no · Reads: none · Tests: unit
 ## Slice 7: Seventh
 
 Stack: no · Reads: none · Tests: unit
-
-## Slice 8: Eighth
-
-Stack: no · Reads: none · Tests: unit
 `;
 
 // The stub claude: `--bg` lists a background row with STUB_PID (or fails with
@@ -107,7 +103,9 @@ if (a[0] === "--bg") {
 }
 `;
 
-describe("commands/new.sh slice and slice-session.ts", () => {
+// Each case runs one or two whole starts through commands/new.sh (3-5 s each on a quiet machine,
+// several times that under load), more than the default limit holds: a minute, scaled.
+describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_000) }, () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
   /** @type {string} */ let loops;
@@ -348,22 +346,62 @@ describe("commands/new.sh slice and slice-session.ts", () => {
     expect(r.out).not.toMatch(/still waiting/i);
   });
 
-  it("a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487)", () => {
+  // RISA-2664: a fixed 6 s wait raced its own polls (each a node child, seconds under load), so
+  // a loaded run gave up before a second poll and printed no repeat line. The wait's bound is now
+  // a scaled ceiling: the start runs until both repeat lines are out, then t-2's slot frees.
+  it("a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487)", async () => {
     expect(launcher(["live", "t", "2"]).status).toBe(0);
-    const r = newSh(["slice", "t", "6"], {
-      RISA_LOAD_GATE: "",
-      RISA_LEASES: "",
-      RISA_LOAD_BUSY: "100000",
-      RISA_MAX_SLICES: "1",
-      RISA_SLICE_WAIT: "6",
-      RISA_LOAD_POLL: "1",
-      RISA_SLICE_WAIT_EVERY: "1",
+    const bound = Math.ceil(scaledWait(30_000) / 1000);
+    const child = spawnGroup("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "6"], {
+      cwd: main,
+      limit: bound + 60,
+      env: {
+        ...env,
+        RISA_LOAD_GATE: "",
+        RISA_LEASES: "",
+        RISA_LOAD_BUSY: "100000",
+        RISA_MAX_SLICES: "1",
+        RISA_SLICE_WAIT: String(bound),
+        RISA_LOAD_POLL: "1",
+        RISA_SLICE_WAIT_EVERY: "1",
+        // The slot it takes is claimed in a queue of its own: the cases after it read none.
+        RISA_SLICE_QUEUE: join(root, "queue-repeat"),
+      },
     });
-    expect(r.status, r.out).toBe(0);
-    const repeat = r.stdout.split("\n").find((l) => l.startsWith("Still waiting for a slice slot after"));
-    expect(repeat, r.out).toMatch(/after \d+s \(\d+ of 1 live, held by .*t-2.*\)/);
+    let stdout = "";
+    let stderr = "";
+    const repeatOut = /^Still waiting for a slice slot after .*$/m;
     // The same line reaches stderr through progress, for a caller whose stdout is held.
-    expect(r.out).toMatch(/slice t-6: still waiting for a slice slot after \d+s/);
+    const repeatErr = /slice t-6: still waiting for a slice slot after \d+s/;
+    const exited = new Promise((resolve) => child.on("close", resolve));
+    /** @type {Promise<void>} */
+    const said = new Promise((resolve, reject) => {
+      const look = () => repeatOut.test(stdout) && repeatErr.test(stderr) && resolve();
+      child.stdout?.on("data", (d) => ((stdout += d), look()));
+      child.stderr?.on("data", (d) => ((stderr += d), look()));
+      child.on("close", () =>
+        reject(new Error(`new.sh ended before both repeat lines:\n${stdout}${stderr}`)),
+      );
+    });
+    // The slots' holders (t-2, and t-5 from the case before), their records as they stand.
+    const sessions = join(loops, ".sessions");
+    const kept = new Map(
+      readdirSync(sessions)
+        .filter((f) => /^slice-t-\d+\.json$/.test(f) && f !== "slice-t-6.json")
+        .map((f) => [join(sessions, f), readFileSync(join(sessions, f), "utf8")]),
+    );
+    try {
+      await said;
+      expect(stdout.match(repeatOut)?.[0]).toMatch(/after \d+s \(\d+ of 1 live, held by .*t-2.*\)/);
+      // The holders' sessions end: the slots free, and the start goes on at its next poll.
+      const ended = new Date().toISOString();
+      for (const [f, text] of kept) writeFileSync(f, JSON.stringify({ ...JSON.parse(text), ended }));
+      expect(await exited, `${stdout}${stderr}`).toBe(0);
+      expect(stdout).toContain("started headless: slice-t-6");
+    } finally {
+      for (const [f, text] of kept) writeFileSync(f, text);
+    }
+    expect(launcher(["live", "t", "2"]).status).toBe(0);
   });
 
   // RISA-2722: dead and merged slices' records held slots ("8 of 6 live"), so starts sat for minutes.
@@ -389,20 +427,20 @@ describe("commands/new.sh slice and slice-session.ts", () => {
     expect(waitLine).toMatch(/number 1 in the queue/);
     expect(full.stdout).toMatch(/Not counted.*t-5.*t-6/);
     // t-7, cut from prd/t after the merge with no commits of its own, isn't merged: it holds one.
-    const holders = run("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main], gate).stdout;
+    // A budget of three: t-2 and t-7 are live, so the reading new.sh's wait polls is ok, not full
+    // (RISA-3109: read here, not through a second full start, which cost the case its time limit).
+    const reading = run("node", [join(main, "loops/dispatch/slice-budget.ts"), "--main", main], {
+      ...gate,
+      RISA_MAX_SLICES: "3",
+    }).stdout.trim();
+    const [state, count, , , holders] = reading.split(" ");
+    expect([state, count], reading).toEqual(["ok", "2"]);
     expect(
       holders
-        .trim()
-        .split(" ")[4]
         .replace(/\(\w+\)/g, "")
         .split(",")
         .sort(),
     ).toEqual(["t-2", "t-7"]);
-    // A budget of three: t-2 and t-7 are live, so t-8 starts at once.
-    const free = newSh(["slice", "t", "8"], { ...gate, RISA_MAX_SLICES: "3", RISA_SLICE_WAIT: "1" });
-    expect(free.status, free.out).toBe(0);
-    expect(free.out).not.toMatch(/slice slot/);
-    expect(free.stdout).toContain("started headless: slice-t-8");
   });
 
   // RISA-3527: a --continue start through commands/new.sh waited for its slot there, then again in

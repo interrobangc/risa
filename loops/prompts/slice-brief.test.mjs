@@ -30,6 +30,8 @@ import {
   squeezeTables,
 } from "./slice-brief.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { renderSections } from "./prompt-render.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 
@@ -632,5 +634,34 @@ describe("a slice render's node starts (RISA-3619)", () => {
     const starts = readFileSync(log, "utf8").trim().split("\n");
     expect(starts.filter((s) => s.endsWith("/slice-brief.ts"))).toHaveLength(1);
     expect(starts.filter((s) => s.endsWith("/slice-redo.ts"))).toHaveLength(1);
+  });
+});
+
+// A long slice check (RISA-3675, RISA-3695): a headless slice waits once in the background on 75,
+// woken by its notification; a subagent slice ends with its turn, so it re-waits in the foreground.
+describe("a slice's wait on a long check, headless or a subagent", () => {
+  const cases = [
+    ["slice", "T", "1"],
+    ["slice", "T", "1", "--continue"],
+  ];
+  const [headless, subagent] = [{ RISA_SLICE_HEADLESS: "1" }, {}].map((env) =>
+    renderSections(SAMPLE_CONFIG, { cases, env }),
+  );
+
+  it("a headless slice waits in the background on 75, never again on each 75", () => {
+    for (const { text, sections } of headless) {
+      expect(sections).toContain("headless");
+      expect(text).toMatch(/on 75 run `risa job wait <id>` once, in the background/);
+      expect(text).not.toContain("on each 75");
+    }
+  });
+
+  it("a subagent slice repeats the foreground wait and never ends its turn on a background wait", () => {
+    for (const { text, sections } of subagent) {
+      expect(sections).not.toContain("headless");
+      expect(text).toContain("`risa job wait <id> --timeout 170` the same way, again on each 75");
+      expect(text).toMatch(/Never end your turn[^\n]*, nor on a background wait/);
+      expect(text).not.toMatch(/job wait <id>` once, in the background/);
+    }
   });
 });

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { contextLink } from "./sessions/headless.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
 
@@ -43,7 +44,7 @@ function link(/** @type {string} */ root, /** @type {string} */ rel) {
 /** Run a settings command the way Claude Code does (sh -c), with ENV and stdin INPUT. */
 function run(/** @type {string} */ command, /** @type {Record<string, string>} */ env, input = "{}") {
   return runGroup("sh", ["-c", command], {
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/home/fictional", ...env },
+    env: childEnv({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/home/fictional", ...env }),
     input,
     encoding: "utf8",
     limit: 30,
