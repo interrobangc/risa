@@ -80,7 +80,7 @@ import { DISPATCH_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { START_GRACE_MS } from "../dispatch/keep-alive.mjs";
 import { compareVersions, versionParts } from "./link-check.mjs";
-import { pinRequestName } from "./pin-bump.ts";
+import { pinName } from "./pin-bump.ts";
 import { deliverLocal } from "../asks/message.mjs";
 import { ownMailbox } from "../asks/messages.mjs";
 import { itemsBetween } from "./releases.ts";
@@ -372,8 +372,8 @@ export function tagStep(
   }
 }
 
-/** The ship request's name for VERSION: `ship-v0-1-1` (pinRequestName's form). */
-export const shipRequestName = (version: string) => pinRequestName(version).replace(/^pin-/, "ship-");
+/** The ship request's name for VERSION: `ship-v0-1-1` (pinName's form). */
+export const shipRequestName = (version: string) => pinName(version).replace(/^pin-/, "ship-");
 
 /**
  * The brief of the ship task a "Tag v<VERSION>" answer opens, for the fixes IDS, the yes

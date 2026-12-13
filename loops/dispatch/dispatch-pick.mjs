@@ -559,6 +559,8 @@ export function coordinatorTells(told = {}, facts) {
     if (kind === "park") return parks.some((t) => t.key === key);
     if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
     if (kind === "hotfix") return lone?.name === name;
+    // A pin bump's failed opening: kept here, dropped by the pin step (resume.ts), which reads what is due.
+    if (kind === "pin") return true;
     return false;
   };
   const kept = Object.fromEntries(Object.entries(told).filter(([k]) => holds(k)));
