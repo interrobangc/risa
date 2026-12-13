@@ -325,6 +325,8 @@ in_top() ( cd "$top" && "$@" )
 static_check() {
   if config_get commands.staticCheck > /dev/null 2>&1; then in_top run_project staticCheck; else in_top run_project typecheck; fi
 }
+# static_step: the static step, one time in `times`: the static check, then the import-load.
+static_step() { static_check && load_changed; }
 # load_changed: the slice's changed modules import-loaded in one Node process, running no
 # test (tooling-run.mjs --load, RISA-1797), in the static step after the project's static
 # check: a new import cycle that throws at load fails a slice or quick check though its
@@ -992,8 +994,7 @@ if ((${#unit[@]})); then
   # step NAME: the step running, for check-run.sh's log.
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   step static
-  timed static static_check || exit
-  timed static load_changed || exit
+  timed static static_step || exit
   check_gate
   step unit
   timed unit in_top "${unit[@]}" || {
