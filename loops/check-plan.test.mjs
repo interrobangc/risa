@@ -1292,6 +1292,41 @@ describe("planBudget", () => {
     ]);
   });
 
+  it("counts only names that are repo files the slice can change (RISA-1452, RISA-1770)", () => {
+    const build = (/** @type {string} */ text) => `**Build:** ${text}\n\n**Acceptance criteria:** \`e.mjs\``;
+    // Never a file, with no tree.
+    expect(
+      changedFiles(
+        build("Edit `loops/a.mjs`; skip `*.scratch.test.mjs`, `~/.risa/machine.json` and `/etc/x.conf`."),
+      ),
+    ).toEqual(["loops/a.mjs"]);
+    // The tree decides.
+    const tracked = new Set(["loops/a.mjs", "vitest.config.mjs"]);
+    expect(
+      changedFiles(
+        build(
+          "Edit `loops/a.mjs` and `vitest.config.mjs` to call `lib.sh`, and fail as `loops/land.sh` does.",
+        ),
+        {
+          tracked,
+        },
+      ),
+    ).toEqual(["loops/a.mjs", "vitest.config.mjs"]);
+    expect(changedFiles(build("Edit `loops/a.mjs` to source `lib.sh`."))).toEqual(["loops/a.mjs", "lib.sh"]);
+    expect(changedFiles(build("Edit `loops/a.mjs` to source `lib.sh`."), { tracked })).toEqual([
+      "loops/a.mjs",
+    ]);
+    expect(changedFiles(build("Edit `loops/a.mjs` and a new `loops/b.mjs`."), { tracked })).toEqual([
+      "loops/a.mjs",
+      "loops/b.mjs",
+    ]);
+    // Relative-clause citations.
+    expect(changedFiles(build("Edit `loops/a.mjs`, which `loops/c.sh` sources."))).toEqual(["loops/a.mjs"]);
+    expect(changedFiles(build("Edit `loops/a.mjs`; `loops/p.test.mjs` already covers it."))).toEqual([
+      "loops/a.mjs",
+    ]);
+  });
+
   it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
     const dir = tempDir("check-plan-budget-");
     try {
@@ -1299,10 +1334,11 @@ describe("planBudget", () => {
       writeFileSync(file, overPlan);
       const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" });
       expect(r.status).toBe(1);
-      // Outside a checkout the running topics can't be read: a note says so.
+      // Outside a checkout the repo's files and the running topics can't be read: a note each.
       const lines = r.stderr.trim().split("\n");
-      expect(lines[0]).toMatch(/^note: the running topics' hot files weren't checked/);
-      expect(lines.slice(1)).toEqual([
+      expect(lines[0]).toMatch(/^note: the budget counted every named file/);
+      expect(lines[1]).toMatch(/^note: the running topics' hot files weren't checked/);
+      expect(lines.slice(2)).toEqual([
         "slice 1: Build changes 6 files (budget: about 4): split it",
         "slice 2: no Check field (its one test file)",
         "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
@@ -1457,6 +1493,9 @@ describe("planRules and --plan before the skeptic", () => {
       });
     try {
       mkdirSync(join(main, "work/plans"), { recursive: true });
+      // The over-budget slice's files are the repo's: only tracked names count.
+      mkdirSync(join(main, "web"));
+      for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(main, `web/g${i}.js`), "export {};\n");
       // The sample's registry: beta runs (its topic/ worktree), gamma doesn't, and
       // sample (the plan's own topic) runs but is never its own blocker.
       writeFileSync(
