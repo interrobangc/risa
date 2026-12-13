@@ -46,7 +46,7 @@ export {
   undeliveredIds,
   updateState,
 } from "./state.ts";
-export { RUN_OUTPUT_CAP, configStamp, loadHome, refreshHome, run } from "./run.ts";
+export { RUN_OUTPUT_CAP, configStamp, loadHome, optionalImport, refreshHome, run } from "./run.ts";
 export {
   doneTopicsFor,
   gather,

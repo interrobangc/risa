@@ -4,10 +4,11 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { WATCH_INBOX, WATCH_LOCK, watcherAction } from "../dispatch.mjs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WATCH_INBOX, WATCH_LOCK, realWatcher, watcherAction } from "../dispatch.mjs";
 import { SESSION_KEEP_MS, awayTake } from "../asks/message-pickup.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
 
 describe("watcherAction", () => {
@@ -22,6 +23,19 @@ describe("watcherAction", () => {
     expect(watcherAction({ holds: true, alive: true, changed: true })).toBe("restart");
     expect(watcherAction({ holds: true, alive: false, changed: true })).toBe("start");
     expect(watcherAction({ holds: false, alive: true, changed: true })).toBe("stop");
+  });
+});
+
+describe("realWatcher", () => {
+  it("logs a watcher that couldn't start, never dropping it (RISA-3460)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const gone = join(tempDir("dispatch-watcher-"), "no-such-main-folder");
+      realWatcher.spawn(gone, { ...process.env });
+      await vi.waitFor(() => expect(err.mock.calls.some((c) => String(c[0]).includes(gone))).toBe(true));
+    } finally {
+      err.mockRestore();
+    }
   });
 });
 

@@ -1,7 +1,7 @@
 // The diff review record (fix-lander slice 5): the review agent, `risa lander review` and the
 // verdict's facts, on a throwaway repo with a topic worktree and one slice, an in-memory hub,
 // fake `risa` commands, jobs and agents. All fictional: a bakery project, topic `crust`.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -379,6 +379,27 @@ describe("the project's branches", () => {
     expect(f.agents[0].prompt).toContain(`git diff topic/crust...${f.head}`);
     expect(f.agents[0].prompt).not.toContain("prd/crust");
     expect(f.agents[0].prompt).toContain("The crust browns at 230 degrees.");
+  }, 60_000);
+});
+
+describe("a plan that can't be read (RISA-3441)", () => {
+  it("an unreadable plan logs and the prompt has no criteria; a missing one logs nothing", async () => {
+    const f = fixture();
+    const plan = join(f.main, ".loops", "crust", "plans", "crust-plan.md");
+    const step = async () =>
+      reviewSeam.steps.review(
+        { kind: "review", slice: 1, head: f.head },
+        { wave: f.read(), topic: "crust", deps: f.deps },
+      );
+    rmSync(plan);
+    await step();
+    expect(f.agents[0].prompt).not.toContain("The crust browns at 220 degrees.");
+    expect(f.lines.filter((l) => l.includes(plan))).toEqual([]);
+    mkdirSync(plan);
+    await step();
+    expect(f.agents.at(-1)?.prompt).toContain(`git diff prd/crust...${f.head}`);
+    expect(f.agents.at(-1)?.prompt).not.toContain("The crust browns at 220 degrees.");
+    expect(f.lines.filter((l) => l.includes(plan))).toHaveLength(1);
   }, 60_000);
 });
 

@@ -8,7 +8,8 @@
 //       writes the brief (slice-redo.ts redoBriefPath) and returns the hand-off lines
 //       (slice-failures.ts stepUpHandoff). Refuses a branch that isn't a slice's, an empty
 //       reason, a slice with a rerun recorded and one whose model (slice-session.ts
-//       modelOf) isn't sonnet. MAIN: RISA_MAIN, else the worktree's repo's first worktree.
+//       modelOf) isn't sonnet, and a failed git read (its stderr). MAIN: RISA_MAIN, else the
+//       worktree's repo's first worktree.
 //
 // CLI: node slice-step-up.ts "<why>"   in the slice worktree; a refusal: its line, exit 1.
 import { spawnSync } from "node:child_process";
@@ -25,9 +26,14 @@ type Env = Record<string, string | undefined>;
 /** A refused step-up. */
 export class StepUpRefusal extends Error {}
 
+/** Git's one line of output in CWD; a failed git is a refusal naming its stderr (RISA-3443). */
 const gitLine = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+  if (r.status !== 0)
+    throw new StepUpRefusal(
+      `git ${args.join(" ")} failed in ${cwd}: ${(r.stderr || "").trim() || r.error?.message || `exit ${r.status}`}`,
+    );
+  return r.stdout.trim();
 };
 
 export function stepUp({
@@ -43,7 +49,7 @@ export function stepUp({
 }): string {
   const branch = gitLine(worktree, "rev-parse", "--abbrev-ref", "HEAD");
   const slice = branchKinds().sliceOf(branch);
-  if (!slice) throw new StepUpRefusal(`not on a slice branch (${branch || "no branch"}): nothing to step up`);
+  if (!slice) throw new StepUpRefusal(`not on a slice branch (${branch}): nothing to step up`);
   const reason = why.trim();
   if (!reason) throw new StepUpRefusal('an empty reason: say why, as step-up "<why>"');
   const { topic, n } = slice;
@@ -61,7 +67,7 @@ export function stepUp({
 
 if (isMain(import.meta.url)) {
   try {
-    const worktree = gitLine(process.cwd(), "rev-parse", "--show-toplevel") || process.cwd();
+    const worktree = gitLine(process.cwd(), "rev-parse", "--show-toplevel");
     console.log(stepUp({ worktree, why: process.argv.slice(2).join(" ") }));
   } catch (e) {
     console.error(`step-up: ${e instanceof Error ? e.message : String(e)}`);
