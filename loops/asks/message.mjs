@@ -148,6 +148,9 @@
 // background task is stopped and its node child left running) stops the same way, taking
 // nothing: else it took its live session's mail, stamped it shown and printed it where no
 // one reads, and the session's next wait never woke on it, though `messages` listed it (RISA-3407).
+// One started detached (`(risa messages --wait &)`, its parent pid 1 from the start) is such a
+// wait too: it took the reply to a headless slice's question, and the slice's own wait, started
+// after it, waited on (RISA-3743).
 //
 // A CLI `--to` naming a headless slice whose record here isn't live (ended, or its pid gone),
 // its topic claimed by no other machine, is refused naming `<tool> slice <topic> <n> --restart`;
@@ -1950,15 +1953,17 @@ export async function waitForMessages(
 /**
  * The orphan test of a wait (RISA-3407): whether this process's parent has changed since the
  * call, so the shell that ran it is gone (a session's background task stopped while its node
- * child ran on, reparented to init) and nothing reads what it prints. Null when it started
- * with no parent to lose (pid 1). PPID reads the parent's pid now (tests).
+ * child ran on, reparented to init) and nothing reads what it prints. Always true when its
+ * parent is already pid 1: it was started detached (`&` in a subshell), so no session wakes on
+ * it (RISA-3743). Null with no parent pid to see (0: a container's exec). PPID reads the
+ * parent's pid now (tests).
  * @param {() => number} [ppid]
  * @returns {(() => boolean) | null}
  */
 export function orphanTest(ppid = () => process.ppid) {
   const first = ppid();
-  if (first <= 1) return null;
-  return () => ppid() !== first;
+  if (first < 1) return null;
+  return () => first === 1 || ppid() !== first;
 }
 
 /** E's message on one line. @param {unknown} e */
@@ -2056,6 +2061,8 @@ async function messages(argv, main) {
   if (opts.wait) endOnSignal(name || "", sessionsDirOf(main, process.env), unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   const pass = () => pickupPass({ main });
+  // Its parent as it starts, before the pass, which can take seconds.
+  const orphaned = opts.wait ? orphanTest() : null;
   const first = await pass();
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
@@ -2066,7 +2073,7 @@ async function messages(argv, main) {
       ? () => !coordinatorLiveIn(sessions)
       : (readerTest(main, process.env) ?? namelessTest(name));
     // On the hub the wait's own first pass reads it, riding out a hub that is down.
-    if (own && !movedBox(own) && takeOwn(own)) return;
+    if (own && !movedBox(own) && !orphaned?.() && takeOwn(own)) return;
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
     // Keyed on the name: a caller with no record, or none with `started`, too (RISA-2788).
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
@@ -2080,13 +2087,13 @@ async function messages(argv, main) {
       pass,
       name || null,
       live,
-      orphanTest(),
+      orphaned,
       unsures,
       first,
     );
     if (how === "orphaned") {
       console.error(
-        `messages: this wait's shell is gone: it stops, leaving the mail for the session's next wait`,
+        `messages: this wait's shell is gone, or it was started detached (\`&\`), so no session wakes on it: it stops, leaving the mail for the session's next wait; keep one \`${toolCmd.prd} messages --wait\` as a background task of the session (run_in_background)`,
       );
       process.exit(WAIT_ENDED_EXIT);
     }
