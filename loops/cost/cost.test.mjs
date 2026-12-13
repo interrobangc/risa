@@ -1,13 +1,13 @@
 // cost.ts: the pure parser, attribution, merge and summary, and the CLI against a
 // temp projects folder (RISA_CLAUDE_PROJECTS), main checkout (RISA_MAIN) and one hub for
 // the file (freshHub: a test Postgres database, else a `pglite:` folder; RISA_HUB_URL),
-// which the report and the ledger read and write; a `pglite:` folder migrated short of
+// which the report and the ledger read and write; another freshHub migrated short of
 // cost-kinds stands in for an old hub, a dead port for a down one. Every transcript here
 // is made up.
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   CI_COMMAND,
   attribute,
@@ -421,14 +421,17 @@ describe("cost.ts report and ledger", () => {
     const dir = testTempDir("cost-kinds-old-migrations-");
     for (const f of migrationFiles())
       if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const folder = testTempDir("cost-kinds-old-hub-");
-    const db = await connect(`pglite:${folder}`);
+    const hub = await freshHub(join(testTempDir("cost-kinds-old-hub-"), "hub"), undefined, {
+      migrate: false,
+    });
+    onTestFinished(() => hub.drop());
+    const db = await connect(hub.url);
     try {
       await migrate(db, { dir });
     } finally {
       await db.end();
     }
-    const old = { ...env, RISA_HUB_URL: `pglite:${folder}` };
+    const old = { ...env, RISA_HUB_URL: hub.url };
     expect(writeLedger(main, "fixture", "demo", { env: old })).toBe(6);
     const stored = costRows("fixture", { topic: "demo" }, { env: old });
     expect(stored.map((r) => [r.id, r.line, r.subagent]).sort()).toEqual(

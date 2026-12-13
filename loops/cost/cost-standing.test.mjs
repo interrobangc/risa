@@ -1,7 +1,7 @@
 // cost-standing.ts (cost-measure-3 slice 4): the pure choice of tagged transcripts, the
 // sweep against temp transcripts (RISA_CLAUDE_PROJECTS) and one hub for this file
 // (freshHub: a test Postgres database, else a `pglite:` folder; a dead port stands in for
-// a down hub, a `pglite:` folder migrated short of cost-kinds for an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
+// a down hub, another freshHub migrated short of cost-kinds for an old one), `cost.ts ledger --standing`, and session.sh starting it for standing
 // kinds only. Every session, transcript and event here is made up.
 import {
   appendFileSync,
@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.mjs";
 import {
@@ -291,14 +291,17 @@ describe("sweepStanding", () => {
     const dir = testTempDir("cost-standing-old-migrations-");
     for (const f of migrationFiles())
       if (f.n < costKindsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const folder = testTempDir("cost-standing-old-hub-");
-    const db = await connect(`pglite:${folder}`);
+    const hub = await freshHub(join(testTempDir("cost-standing-old-hub-"), "hub"), undefined, {
+      migrate: false,
+    });
+    onTestFinished(() => hub.drop());
+    const db = await connect(hub.url);
     try {
       await migrate(db, { dir });
     } finally {
       await db.end();
     }
-    const fx = fixture(`pglite:${folder}`);
+    const fx = fixture(hub.url);
     expect(() => sweepStanding({ main: fx.main, project: project(), env: fx.env })).toThrow(
       expect.objectContaining({ name: "HubOld" }),
     );
