@@ -18,7 +18,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
@@ -714,6 +714,37 @@ describe("a run not yet holding its lease", SLOW, () => {
       expect(unleased()).toEqual([]);
     } finally {
       rmSync(join(repo, "late"), { recursive: true, force: true });
+    }
+  });
+
+  it("records a result when it needs no checks, so a wait begun at its start reads one", async () => {
+    // The check-areas hook waits for a go-file, holding the run past its mark.
+    const go = join(root, "none-go");
+    const cfgDir = join(repo, ".loops", "none-config");
+    mkdirSync(cfgDir, { recursive: true });
+    const cfg = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    cfg.hooks.checkAreas = `while [ ! -f '${go}' ]; do sleep 0.05; done; bash tools/check-areas.sh`;
+    const config = join(cfgDir, basename(SAMPLE_CONFIG));
+    writeFileSync(config, `${JSON.stringify(cfg, null, 2)}\n`);
+    const extra = { RISA_CONFIG: config, RISA_RUN_LOG: join(root, "none-run-log.jsonl") };
+    writeFileSync(extra.RISA_RUN_LOG, event("main", "old", "fail"));
+    mkdirSync(join(repo, "docs"), { recursive: true });
+    writeFileSync(join(repo, "docs/z.md"), "changed\n");
+    try {
+      const r = start(["--changed", "--base", "HEAD"], extra);
+      expect(await until(() => unleased().length === 1, 30_000)).toBe(true);
+      const w = waitFor("main", extra);
+      expect(await until(() => w.out.includes("for main's browser:"))).toBe(true);
+      writeFileSync(go, "");
+      const { status, stdout } = await r.done;
+      expect(status, stdout).toBe(0);
+      expect(stdout).toMatch(/No browser checks needed/);
+      expect(await w.exit, w.out).toBe(0);
+      expect(w.out).toContain("  (none): none\n");
+      expect(w.out).not.toContain('"check":"old"');
+    } finally {
+      rmSync(join(repo, "docs"), { recursive: true, force: true });
+      rmSync(cfgDir, { recursive: true, force: true });
     }
   });
 
