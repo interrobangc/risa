@@ -236,7 +236,7 @@ export function gatherLandIdle(opts: {
   try {
     text = readFileSync(opts.runLog ?? (env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl")), "utf8");
   } catch {
-    /* no log yet */
+    // fallback: no log yet
   }
   const { events } = parseRunLog(text) as { events: Record<string, any>[]; skipped: number };
   const asks = openQuestions(pickFacts.asks ?? []);
@@ -300,7 +300,8 @@ export function standingIdleWhy(
     if ((pickFacts.worktrees ?? []).some((w) => kinds.sliceOf(w.branch)?.topic === topic)) return null;
     const ids = claimed ? claimed(topic) : claimedItems(main, topic);
     return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
-  } catch {
+  } catch (e) {
+    console.error(`land-idle: the standing close of ${topic} failed: ${(e as Error).message}`);
     return null;
   }
 }

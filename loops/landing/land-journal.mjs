@@ -120,7 +120,9 @@ export function readRecord(file) {
   try {
     const r = JSON.parse(readFileSync(file, "utf8"));
     return r && typeof r === "object" && !Array.isArray(r) ? r : null;
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`land-journal: reading ${file} failed: ${/** @type {Error} */ (e).message}`);
     return null;
   }
 }
@@ -150,7 +152,9 @@ export function listRecords(dir) {
     names = readdirSync(dir)
       .filter((f) => f.endsWith(".json"))
       .sort();
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`land-journal: listing ${dir} failed: ${/** @type {Error} */ (e).message}`);
     return [];
   }
   return names.flatMap((f) => {
