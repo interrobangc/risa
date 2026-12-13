@@ -3,7 +3,7 @@
 // priority=1; a check on a plain (slice) branch doesn't. Each take runs the real lease.sh, held
 // at its first record's write (RISA_LEASE_TEST_PAUSE's write: seam) while a helper copies the
 // waiting marks it left; the typecheck and the check's steps are stubs.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -17,13 +17,12 @@ import {
   useUnsyncedRepo,
 } from "./test-support/land-unsynced-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
+import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 useUnsyncedRepo();
 
-const LEASE_SH = new URL("./lease.sh", import.meta.url).pathname;
-
-// catch(leases, pause) → a helper that waits for the take's pause, copies every waiting mark
+// caught(leases, pause) → a helper that waits for the take's pause, copies every waiting mark
 // under LEASES then, and lets the take go on; resolves to the marks, each as its fields.
 const caught = (leases, pause) => {
   const out = `${pause}.marks`;
@@ -76,7 +75,7 @@ describe("lease priority, as the real takes record it", () => {
       const at = (name) => ({ leases: join(dir, name, "leases"), pause: join(dir, `${name}-pause`) });
       // The real lease.sh in the project, over the harness's stub; the check's steps a stub.
       const real = (f) => {
-        copyFileSync(LEASE_SH, join(f.repo, "loops/lease.sh"));
+        copyLoops(f.repo, { roots: [], extra: ["lease.sh"], shell: false });
         writeFileSync(join(f.repo, "loops/check-run.sh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
       };
       const envOf = (name) => () => ({
