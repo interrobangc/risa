@@ -4,7 +4,7 @@
 // pnpm, lsof and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
 // standing in for the real reading: nothing here touches real containers, slots,
 // worktrees or the disk. Tests ../lease.sh's slots through new.sh and stack.sh.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -19,10 +19,10 @@ import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
-const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim(); // raw-child: moved from loops/ as it was (RISA-3334)
 
 const PLAN = `# Plan: T
 
@@ -43,7 +43,7 @@ echo "/dev/fake 999999999 1 12582912 1% /"
 
 let root, main, loops, log, env;
 const sh = (script, args = [], opts = {}) =>
-  spawnSync("bash", [join(main, "loops", script), ...args], {
+  runGroup("bash", [join(main, "loops", script), ...args], {
     cwd: opts.cwd ?? main,
     encoding: "utf8",
     env: { ...env, ...opts.env },
@@ -85,7 +85,7 @@ beforeAll(() => {
     SAMPLE_STACK_LOG: log,
   };
 
-  execFileSync("git", ["init", "-q", "-b", "dev", main]);
+  execFileSync("git", ["init", "-q", "-b", "dev", main]); // raw-child: moved from loops/ as it was (RISA-3334)
   for (const [k, v] of [
     ["user.email", "test@example.com"],
     ["user.name", "Test"],
@@ -144,7 +144,7 @@ const refused = (r, what) => {
 
 describe("the reading", () => {
   const lib = (body, extra = {}) =>
-    spawnSync("bash", ["-c", `source loops/shared/lib.sh; ${body}`], {
+    runGroup("bash", ["-c", `source loops/shared/lib.sh; ${body}`], {
       cwd: main,
       encoding: "utf8",
       env: { ...env, ...extra },

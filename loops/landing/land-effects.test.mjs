@@ -4,7 +4,6 @@
 // and the .risa-types relink. The throwaway repo is test-support/land-fixture.mjs's.
 // The rest of land.sh's PR-path tests are in ./land.test.mjs; split so Vitest's
 // workers spread them. Tests ../lease.sh's slots as land.sh and rm.sh use them.
-import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -81,7 +80,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
     return { wt, env: { RISA_MACHINE_CONFIG: machine, RISA_CONFIG: "", RISA_CONFIG_FOUND: "" } };
   };
   const run = (cwd, env, script, ...args) =>
-    spawnSync("bash", [join(repo, "loops", script), ...args], {
+    runGroup("bash", [join(repo, "loops", script), ...args], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, PRD_SET_LOG: log(), ...env },
@@ -125,13 +124,13 @@ describe("landing/land.sh posts a landing notice", () => {
           .map((f) => JSON.parse(readFileSync(join(board(), f), "utf8")))
       : [];
   const landFor = (args, extra = {}) =>
-    spawnSync("bash", ["loops/landing/land.sh", ...args], {
+    runGroup("bash", ["loops/landing/land.sh", ...args], {
       cwd: repo,
       encoding: "utf8",
       env: {
         ...process.env,
         PATH: `${join(root, "bin")}:${process.env.PATH}`,
-        PR_HEAD: spawnSync("git", ["-C", repo, "rev-parse", "prd/throwaway-x"], {
+        PR_HEAD: runGroup("git", ["-C", repo, "rev-parse", "prd/throwaway-x"], {
           encoding: "utf8",
         }).stdout.trim(),
         [NOTICES_DIR]: board(),
@@ -213,7 +212,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     ...extra,
   });
   const landPr = (extra) =>
-    spawnSync(
+    runGroup(
       "bash",
       [
         "loops/landing/land.sh",
@@ -250,7 +249,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     git("checkout", "-qb", "hotfix/throwaway-y");
     commit({ "lib/package.json": "{}\n" }, "a dependency");
     git("checkout", "-q", "dev");
-    const r = spawnSync(
+    const r = runGroup(
       "bash",
       ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
       { cwd: repo, encoding: "utf8", env: env() },
@@ -279,7 +278,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
 
   it("a checkout off dev, or behind the landed tip, installs nothing and says why", () => {
     const mainInstall = (sha) =>
-      spawnSync(
+      runGroup(
         "bash",
         [
           "-c",
@@ -325,7 +324,7 @@ describe("landing/land.sh's run log", () => {
           .map((l) => JSON.parse(l))
       : [];
   const landFor = (extra = {}) =>
-    spawnSync(
+    runGroup(
       "bash",
       [
         "loops/landing/land.sh",
