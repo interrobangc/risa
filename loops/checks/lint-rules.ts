@@ -694,7 +694,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
   "fixed-timeout": [
     "backlog/backlog-frozen.test.mjs",
     "backlog/backlog-hub.test.mjs",
-    "backlog/backlog-to-hub.test.mjs",
     "loops/commands/arms-check.test.mjs",
     "loops/commands/arms-checkout.test.mjs",
     "loops/commands/arms-hotfix.test.mjs",

@@ -250,8 +250,9 @@ describe("the lookup", () => {
 
 // The rule's spelling (RISA-3128): a `.skeptic` folder name closed by a quote, a backtick or a
 // brace, outside comments and tests. A property read (`opts.skeptic`, `${opts.skeptic}`) is no
-// folder name: the dot follows an identifier, `)` or `]`, so it never matches (RISA-3727).
-const SKEPTIC_SPELLED = /(?<![\w$)\]])\.skeptic["'`}]/;
+// folder name: the dot follows an identifier, `)` or `]`, so it never matches (RISA-3727); nor
+// does an optional one (`${opts?.skeptic}`), the `?.` read like `.` (RISA-3737).
+const SKEPTIC_SPELLED = /(?<![\w$)\]]\??)\.skeptic["'`}]/;
 
 describe("the skeptic folder spelling rule (RISA-3727)", () => {
   it("still fails the folder name the rule forbids", () => {
@@ -270,6 +271,8 @@ describe("the skeptic folder spelling rule (RISA-3727)", () => {
       "const s = `${args[0].skeptic}`;",
       "const t = `${pick().skeptic}`;",
       'const u = o.skeptic + "x";',
+      "msg = `skeptic: ${opts?.skeptic}`;",
+      "const v = `${args[0]?.skeptic}`;",
     ])
       expect(SKEPTIC_SPELLED.test(l), l).toBe(false);
   });

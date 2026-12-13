@@ -1,15 +1,15 @@
 // What `risa hotfix` starts and writes (ddd-command-router-1-3-3 slice 2). Each case runs through the
-// front door, `node loops/commands/cli.ts`, and the one from a terminal through bin/risa too (the
-// arguments refused before anything is read run in-process, RISA-3507), which
-// must print the same (that the doors hand on alike is arms-starts.test.mjs's), each in a fresh temp
-// project of its own (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample
-// config, a copy of loops/ and bin/risa, a topic's worktree .loops/t, a real
-// machine config naming the repo (ROOT/machine.json), and every program the command starts or
-// reads replaced by a stub: commands/new.sh (makes only the hotfix's folder), open-session.sh (exit
-// STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION), prompt.sh (answers `prompt
-// <its args>`), dispatch/run.ts (--tabs-hung), the backlog command (backlog/backlog.mjs: `show`
-// answers an item whose status STUB_ITEM picks, `add` answers as STUB_ADD says, `set` succeeds)
-// and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
+// front door, `node loops/commands/cli.ts`, and the one from a terminal through bin/risa too, which
+// must print the same (that the doors hand on alike is arms-starts.test.mjs's; the arguments refused
+// before anything is read are arms-hotfix-args.test.mjs's), each in a fresh temp project of its own
+// (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample config, a
+// copy of loops/ and bin/risa, a topic's worktree .loops/t, a real machine config naming the repo
+// (ROOT/machine.json), and every program the command starts or reads replaced by a stub
+// (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
+// open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
+// prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
+// (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
+// STUB_ADD says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (open-session.sh given its
 // command, session.sh run here or headless, or the command printed for the user: folder, name,
@@ -25,18 +25,15 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
-  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { prefixesOf } from "./here.ts";
-import { defaultStarter, hotfixArms } from "../sessions/hotfix-arm.ts";
+import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
-import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
 /** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
@@ -97,100 +94,6 @@ const FILED = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: "SAM-90", f
 /** The record of a hotfix by BY that took ID. */
 const TAKEN = (by = "agent") => ({ "hotfix-x": { ...KINDS, by, item: ID, filing: "" } });
 const loopsOf = (/** @type {Project} */ f) => join(f.repo, ".loops");
-
-/** The lines every script stub logs: its file, arguments, folder, variables, CDPATH, PATH. */
-const SHELL_LINES = `stub_lines() {
-  printf 'file %s\\n' "$0"
-  for a in "$@"; do printf 'arg %s\\n' "$a"; done
-  printf 'pwd %s\\n' "$(pwd -P)"
-  env | grep -E '^(RISA_[A-Za-z0-9_]*|TRUNK)=' | LC_ALL=C sort | sed 's/^/env /'
-  if [[ -n \${CDPATH+x} ]]; then echo 'cdpath set'; else echo 'cdpath unset'; fi
-  if [[ $PATH == "$STUB_PATH" ]]; then echo 'path same'
-  elif [[ $PATH == *":$STUB_PATH" ]]; then echo "path first \${PATH%":$STUB_PATH"}"
-  else echo 'path other'; fi
-}`;
-const script = (/** @type {string} */ body) =>
-  `#!/usr/bin/env bash\n${SHELL_LINES}\nstub_lines "$@" >> "$STUB_LOG"\n${body}\n`;
-
-/** commands/new.sh: the hotfix's folder in the main checkout's .loops, nothing else. */
-const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-mkdir -p "$main/.loops/hotfix-$2"`);
-const OPEN_SH = script(`exit "\${STUB_OPEN:-0}"`);
-const SESSION_SH = script(
-  `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi`,
-);
-const PROMPT_SH = script(`echo "prompt $*"`);
-
-/** The lines a Node stub logs, as SHELL_LINES's. */
-const NODE_LINES = `const env = process.env;
-const lines = [\`file \${process.argv[1]}\`, ...process.argv.slice(2).map((a) => \`arg \${a}\`), \`pwd \${process.cwd()}\`];
-for (const k of Object.keys(env).filter((k) => /^RISA_/.test(k) || k === "TRUNK").sort()) lines.push(\`env \${k}=\${env[k]}\`);
-lines.push(env.CDPATH === undefined ? "cdpath unset" : "cdpath set");
-const p = env.PATH ?? "", base = env.STUB_PATH ?? "";
-lines.push(p === base ? "path same" : p.endsWith(\`:\${base}\`) ? \`path first \${p.slice(0, -base.length - 1)}\` : "path other");
-fs.appendFileSync(env.STUB_LOG, \`\${lines.join("\\n")}\\n\`);`;
-
-const RUN_TS = `const fs = process.getBuiltinModule("node:fs");\n${NODE_LINES}\n`;
-
-/**
- * The backlog command: show answers ID's item with STUB_ITEM's status (open: triaged; done: ready;
- * claimed, mine: in progress with hotfix-other's, or hotfix-x's, claim note; fail: exit 1), add
- * answers STUB_ADD's way (added SAM-90; queued f3; fail), set succeeds.
- */
-const BACKLOG_STUB = `import * as fs from "node:fs";
-${NODE_LINES}
-const [cmd, id] = process.argv.slice(2);
-const how = env.STUB_ITEM ?? "open";
-if (cmd === "show") {
-  if (how === "fail") { console.error("backlog stub: no such item"); process.exit(1); }
-  const status = { open: "triaged", done: "ready", claimed: "in-progress", mine: "in-progress" }[how];
-  const notes = { claimed: "- Hotfix hotfix-other opened by agent\\n", mine: "- Hotfix hotfix-x opened by agent\\n" }[how] ?? "- Seen on the export page\\n";
-  process.stdout.write(\`\${id} · bug · Widget export drops the last row\\n  status: \${status}\\n  prd: fixes-urgent\\n\\n\${notes}\`);
-} else if (cmd === "add") {
-  const add = env.STUB_ADD ?? "added";
-  if (add === "fail") { console.log("backlog stub: the backlog is locked"); process.exit(1); }
-  console.log(add === "queued" ? "queued f3: the hub has it" : "added SAM-90");
-}
-`;
-
-/** sessions.mjs: run, get and set on STUB_SESSIONS's JSON (get of no record fails); imported, the real one. */
-const SESSIONS_STUB = `import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
-export * from "./sessions-real.mjs";
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  ${NODE_LINES}
-  const file = env.STUB_SESSIONS;
-  const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
-  const [cmd, name, ...rest] = process.argv.slice(2);
-  if (cmd === "get") {
-    if (!all[name]) process.exit(1);
-    console.log(all[name][rest[0]] ?? "");
-  } else if (cmd === "set") {
-    all[name] ??= {};
-    for (const kv of rest) {
-      const at = kv.indexOf("=");
-      all[name][kv.slice(0, at)] = kv.slice(at + 1);
-    }
-    fs.writeFileSync(file, JSON.stringify(all));
-  }
-}
-`;
-
-/** The stubs over TOOL: the real sessions module kept as sessions-real.mjs, under the stub's re-export. */
-function stubTool(/** @type {string} */ tool) {
-  renameSync(join(tool, "loops/sessions/sessions.mjs"), join(tool, "loops/sessions/sessions-real.mjs"));
-  const stub = (/** @type {string} */ rel, /** @type {string} */ text) => {
-    mkdirSync(dirname(join(tool, rel)), { recursive: true });
-    writeFileSync(join(tool, rel), text, { mode: 0o755 });
-  };
-  stub("loops/commands/new.sh", NEW_SH);
-  stub("loops/sessions/open-session.sh", OPEN_SH);
-  stub("loops/sessions/session.sh", SESSION_SH);
-  stub("loops/prompt.sh", PROMPT_SH);
-  stub("loops/dispatch/run.ts", RUN_TS);
-  stub("loops/sessions/sessions.mjs", SESSIONS_STUB);
-  stub("backlog/backlog.mjs", BACKLOG_STUB);
-}
 
 /** The holder a reservation names: a pid that has exited. */
 const pids = { dead: 0 };
@@ -564,47 +467,4 @@ describe("what risa hotfix starts and writes", () => {
     },
     scaledWait(90_000),
   );
-});
-
-// The refusals before the command reads anything (names, --by, options, the fix as more than one
-// argument), in-process: a door's child adds nothing to them. Nothing starts and the code is 1.
-describe("risa hotfix's refused arguments", () => {
-  it("each ends with 1, starting nothing", () => {
-    const root = testTempDir("arms-hotfix-args-");
-    const loops = join(root, ".loops");
-    /** @type {import("./here.ts").Here} */
-    const h = {
-      main: root,
-      loops,
-      dir: root,
-      env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
-      config: SAMPLE,
-      prefixes: prefixesOf(SAMPLE),
-    };
-    /** @type {import("./commands.ts").Start} */
-    const start = (file) => {
-      throw new Error(`started ${file}`);
-    };
-    const run = hotfixArms[0][1];
-    for (const args of [
-      [],
-      ["x", "--by", "boss"],
-      ["x", "--item"],
-      ["x", "--item", "--open"],
-      ["x", "--model"],
-      ["x", "--model="],
-      ["x", "Fix it", "now"],
-    ])
-      expect(run("hotfix", args, h, start), args.join(" ")).toBe(1);
-    expect(existsSync(loops), "the .loops folder").toBe(false);
-  });
-});
-
-describe("who started a hotfix given no --by", () => {
-  it("is the user only from a terminal outside a Claude session", () => {
-    expect(defaultStarter(true, true, {})).toBe("user");
-    expect(defaultStarter(true, true, { CLAUDECODE: "1" })).toBe("agent");
-    expect(defaultStarter(false, true, {})).toBe("agent");
-    expect(defaultStarter(true, false, {})).toBe("agent");
-  });
 });

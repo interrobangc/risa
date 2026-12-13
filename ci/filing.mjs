@@ -121,10 +121,12 @@ export const checkLines = (out) => [
 /**
  * The running topic holding ITEM with PATH among its hot files (RISA-2658), else null: the
  * item is claimed by one of a topic's branches (its owner; TOPICOF reads the topic), and
- * that topic's row names hot paths covering PATH. A finished topic's row has none (removing
- * its worktree clears them), so only a running topic holds. Pure.
+ * that topic's row is running (its worked-out state) and names hot paths covering PATH. An
+ * idle or planned row whose hot files outlived its run holds nothing, so its flake is
+ * quarantined (RISA-3735). Pure.
  * @param {{ owner?: string }} item
- * @param {{ topic: string, hot: string[] }[]} rows each topic's hot files as path prefixes
+ * @param {{ topic: string, hot: string[], state: string }[]} rows each topic's worked-out
+ *   state and hot files as path prefixes
  * @param {string} path the quarantine list, repo-relative
  * @param {(branch: string) => string} topicOf "" for a branch of no topic
  */
@@ -134,7 +136,7 @@ export function heldBy(item, rows, path, topicOf) {
   const row = rows.find((r) => r.topic === topic);
   const covers = (/** @type {string} */ h) =>
     !!h && (path === h || path.startsWith(h.endsWith("/") ? h : `${h}/`));
-  return row?.hot.some(covers) ? topic : null;
+  return row?.state === "running" && row.hot.some(covers) ? topic : null;
 }
 
 /** The note on an item a running topic holds, whose flake isn't quarantined (RISA-2658). */
