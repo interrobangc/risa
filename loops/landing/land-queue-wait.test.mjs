@@ -1,6 +1,6 @@
 // The landing queue's wait (loops/landing/land-queue-wait.ts) and its command
 // (loops/landing/land-queue-cli.ts main) in one process, the queue calls given as the hub's OPS on
-// a PGlite migrated from the real folder, under a clock running SPEED times fast so a lease
+// a migrated hub (freshHub on the test Postgres, else an in-memory PGlite), under a clock running SPEED times fast so a lease
 // passes in about a second; and the command as child processes on the file seam
 // (RISA_LAND_QUEUE_FILE). Projects, branches and machines are fictional.
 import { readFileSync } from "node:fs";
@@ -15,7 +15,8 @@ import { LEASE_MS } from "./land-queue.ts";
 import { main } from "./land-queue-cli.ts";
 import { QueueDown, commit, enter, hold, leave, place, queueLive } from "./land-queue-wait.ts";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
 const SPEED = 100;
@@ -41,10 +42,12 @@ const settled = (promise) => {
   return s;
 };
 
-describe("the wait on PGlite", () => {
+describe("the wait on a hub", () => {
   /** @type {any} */
   let db;
   let calls;
+  let dropHub = async () => {};
+  let hubRoot = "";
   const savedCap = process.env.RISA_LAND_QUEUE_CAP;
   const env = { RISA_LAND_QUEUE_POLL: POLL, RISA_MACHINE_NAME: "galley", RISA_SESSION_NAME: "loop-1" };
   const call = (op, args) => {
@@ -62,13 +65,22 @@ describe("the wait on PGlite", () => {
 
   beforeAll(async () => {
     process.env.RISA_LAND_QUEUE_CAP = "600";
-    db = await connect("pglite:");
-    await migrate(db);
+    if (process.env.RISA_TEST_PG_URL) {
+      hubRoot = tempDir("land-queue-hub-");
+      let url;
+      ({ url, drop: dropHub } = await freshHub(joinPath(hubRoot, "hub")));
+      db = await connect(url);
+    } else {
+      db = await connect("pglite:");
+      await migrate(db);
+    }
   });
   afterAll(async () => {
     if (savedCap === undefined) delete process.env.RISA_LAND_QUEUE_CAP;
     else process.env.RISA_LAND_QUEUE_CAP = savedCap;
     await db?.end();
+    await dropHub();
+    if (hubRoot) removeTemp(hubRoot);
   });
   beforeEach(async () => {
     calls = [];

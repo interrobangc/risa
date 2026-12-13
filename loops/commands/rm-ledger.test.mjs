@@ -1,7 +1,7 @@
 // rm.sh keeps a topic's cost ledger on the hub (cost/cost.ts, RISA-560; cost-measure slice 3,
 // RISA-1542): against a throwaway repo with the loops scripts and the migrations copied in
 // (commands/stack.test.mjs's rm fixtures, with no stack or testDb hooks), a made-up transcript under
-// RISA_CLAUDE_PROJECTS and a `pglite:` hub folder for this file, rm of a prd/<t> worktree
+// RISA_CLAUDE_PROJECTS and a hub for this file (freshHub: the test Postgres, else a `pglite:` folder), rm of a prd/<t> worktree
 // puts one cost row per assistant message on the hub, dated, and writes no .loops/.cost
 // file; a dead hub (nothing on port 1) refuses a prd/ worktree's rm, removing nothing, and
 // leaves a slice's alone; no hub configured at all removes it, the ledger not recorded.
@@ -26,8 +26,8 @@ import { loadConfig } from "../config/config.mjs";
 import { FIXTURE_CONFIG, fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { projectFolder } from "../config/host.mjs";
 import { costRows } from "../cost/hub-cost.ts";
-import { connect, migrate } from "../store/hub-db.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -63,16 +63,15 @@ const reply = (id, model, output, branch, at) =>
   });
 
 let root, main, loops, projects, hubUrl, env;
+let dropHub = async () => {};
 beforeAll(async () => {
   root = realpathSync(tempDir("rm-ledger-test-"));
   main = join(root, "repo");
   loops = join(main, ".loops");
   projects = join(root, "projects");
   const bin = join(root, "bin");
-  const hub = join(root, "hub");
   mkdirSync(bin);
   mkdirSync(projects);
-  mkdirSync(hub);
   // The hub client package, where the copied loops/ resolve it (above the repo).
   symlinkSync(NODE_MODULES, join(root, "node_modules"));
   writeFileSync(join(bin, "pnpm"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
@@ -103,13 +102,7 @@ beforeAll(async () => {
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
   mkdirSync(loops);
-  hubUrl = `pglite:${hub}`;
-  const db = await connect(hubUrl);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub")));
   env = {
     ...INHERITED,
     HOME: root,
@@ -127,6 +120,7 @@ beforeAll(async () => {
   delete env.RISA_CONFIG_FOUND;
 }, 60_000);
 afterAll(() => removeTemp(root));
+afterAll(() => dropHub());
 
 const run = (script, args, e = env) => {
   const r = runGroup(
@@ -154,7 +148,7 @@ const worktreeWithTranscript = (name, branch = `prd/${name}`) => {
   return folder;
 };
 
-/** The hub rows of TOPIC, read straight off the PGlite folder. */
+/** The hub rows of TOPIC, read straight off the hub. */
 const stored = (topic) => costRows(PROJECT, { topic }, { env: { ...INHERITED, RISA_HUB_URL: hubUrl } });
 
 describe("rm.sh keeps the cost ledger on the hub (RISA-560, RISA-1542)", () => {
