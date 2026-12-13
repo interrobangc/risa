@@ -9,11 +9,10 @@
 // spawnGroup, so the file's cases overlap. Nothing here writes process.env or a
 // module-level repo: a concurrent case reads only its own.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
-import { GH_CI, landTemplate } from "./land-fixture.mjs";
+import { GH_CI, landSlots, landTemplate } from "./land-fixture.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
 
 export const TEST = "web/x.test.ts";
@@ -74,34 +73,14 @@ export function useGateRepos() {
     prepare(prepared);
   });
   afterAll(() => removeTemp(prepared));
-  // At most CASES at once: a landing keeps most of a core busy, and a case slowed by its
-  // siblings on a small runner (CI's four cores, whose load reads low) would meet the fixed
-  // 20 s test limit. The slot is taken in beforeEach, so a wait counts against the hook's
-  // limit, not the case's; Vitest starts at most maxConcurrency (5) at once, so a wait is
-  // about one case long at most.
-  const slots = gateSlots();
+  // At most landSlots() cases at once (land-fixture.mjs says why).
+  const slots = landSlots();
   beforeEach(() => slots.take());
   afterEach(() => slots.give());
   return (context) => {
     const root = copyFixture(prepared, "land-", ["repo"]);
     context.onTestFinished(() => removeTemp(root));
     return gateCase(root, context.onTestFinished);
-  };
-}
-
-/** How many gate cases run at once: half the cores, at least 2 and at most 5. */
-const gateCases = (cores = availableParallelism()) => Math.max(2, Math.min(5, Math.floor(cores / 2)));
-
-function gateSlots(size = gateCases()) {
-  let free = size;
-  const waiting = [];
-  return {
-    take: () => (free > 0 ? (free--, undefined) : new Promise((r) => waiting.push(r))),
-    give: () => {
-      const next = waiting.shift();
-      if (next) next();
-      else free++;
-    },
   };
 }
 
