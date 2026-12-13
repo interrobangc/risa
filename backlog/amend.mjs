@@ -19,7 +19,7 @@ const SUBJECT_MAX = 72;
  * The trunk backlog's own tracked files, the only ones a backlog commit changes: the
  * config's paths.backlog, paths.inbox (when set) and paths.archive. `risa upgrade`'s clean
  * step lets a trunk ahead of origin by these alone pass (RISA-3711).
- * @param {{ paths: Record<string, string | undefined> }} config
+ * @param {Record<string, any>} config a valid config
  * @returns {string[]}
  */
 export const backlogFiles = (config) =>
