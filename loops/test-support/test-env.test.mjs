@@ -19,7 +19,7 @@ import {
   scratchEnvLines,
 } from "./test-env.mjs";
 import { GIT_IDENTITY, gitInit } from "./git-init.mjs";
-import { runGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { runGroup, runShort, tempDir, testTempDir } from "./test-temp.mjs";
 
 const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.mjs", import.meta.url));
 
@@ -153,11 +153,11 @@ describe("hermeticEnv", () => {
       for (const dir of [other, fixture]) gitInit(["-q", "-b", "main", dir]);
       const env = hermeticEnv({ ...process.env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other });
       const git = (/** @type {string[]} */ ...args) =>
-        runGroup("git", args, { cwd: fixture, env, encoding: "utf8" });
+        runShort("git", args, { cwd: fixture, env, encoding: "utf8" });
       expect(git("config", "garden.bed", "cedar").status).toBe(0);
       expect(git("commit", "-q", "--allow-empty", "-m", "fixture").status).toBe(0);
       const inOther = (/** @type {string[]} */ ...args) =>
-        runGroup("git", ["-C", other, ...args], { env: hermeticEnv(process.env), encoding: "utf8" });
+        runShort("git", ["-C", other, ...args], { env: hermeticEnv(process.env), encoding: "utf8" });
       expect(inOther("config", "--get", "garden.bed").status).not.toBe(0);
       expect(inOther("rev-parse", "--verify", "-q", "HEAD").status).not.toBe(0);
     } finally {
@@ -198,7 +198,7 @@ describe("hermeticEnv", () => {
       for (const name of Object.keys(base)) if (/^GIT_(AUTHOR|COMMITTER)_/.test(name)) delete base[name];
       // HOME stays the account's, whose ~/.gitconfig may name one: git must not read it.
       const commit = (/** @type {Record<string, string | undefined>} */ env) =>
-        runGroup("git", ["commit", "-q", "--allow-empty", "-m", "beds"], {
+        runShort("git", ["commit", "-q", "--allow-empty", "-m", "beds"], {
           cwd: repo,
           env,
           encoding: "utf8",
@@ -212,7 +212,7 @@ describe("hermeticEnv", () => {
       // The core's test setup names the fixture's identity, never the machine's, as CI's global config does.
       const withSetup = commit(hermeticEnv(base, { home: join(root, "setup-home"), gitIdentity: true }));
       expect(withSetup.status).toBe(0);
-      const author = runGroup("git", ["log", "-1", "--format=%ae"], {
+      const author = runShort("git", ["log", "-1", "--format=%ae"], {
         cwd: repo,
         env: base,
         encoding: "utf8",
@@ -231,7 +231,7 @@ describe("hermeticEnv", () => {
 
   it("names a main checkout no real checkout is at on request, never an inherited one, and keeps the caller's (RISA-3656)", () => {
     // The real main checkout: the first worktree of the repo this file is in.
-    const real = runGroup("git", ["worktree", "list", "--porcelain"], {
+    const real = runShort("git", ["worktree", "list", "--porcelain"], {
       cwd: import.meta.dirname,
       encoding: "utf8",
     })
@@ -291,7 +291,7 @@ describe("childEnv", () => {
   it("gives a child with a HOME of its own the fixture's git identity, never that HOME's (RISA-3696)", () => {
     const home = testTempDir("child-env-home-");
     writeFileSync(join(home, ".gitconfig"), "[user]\n\temail = sam@galley.example.test\n");
-    const r = runGroup("git", ["config", "user.email"], {
+    const r = runShort("git", ["config", "user.email"], {
       env: childEnv({ PATH: process.env.PATH, HOME: home }),
       encoding: "utf8",
     });
@@ -325,7 +325,7 @@ describe("scratch child envs", () => {
 
   it("finds none in the repo's test files", () => {
     const root = join(import.meta.dirname, "..", "..");
-    const files = runGroup("git", ["ls-files", "*.test.mjs"], { cwd: root, encoding: "utf8" })
+    const files = runShort("git", ["ls-files", "*.test.mjs"], { cwd: root, encoding: "utf8" })
       .stdout.trim()
       .split("\n");
     const offenders = files.flatMap((f) =>
