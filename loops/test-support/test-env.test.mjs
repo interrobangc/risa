@@ -62,6 +62,17 @@ describe("hermeticEnv", () => {
     expect(env).not.toHaveProperty("RISA_CHECK_CAPPED");
   });
 
+  it("drops a running check's state, so a test's lease take never beats into the outer check's lease-wait file (RISA-3678)", () => {
+    const check = {
+      RISA_CHECK_STATE: "/tmp/risa-check-state.x",
+      RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
+      RISA_LEASE_HELD: "check 1 4242",
+      RISA_LEASE_QUEUED: "1",
+    };
+    const env = hermeticEnv({ ...SESSION, ...check });
+    for (const name of Object.keys(check)) expect(env).not.toHaveProperty(name);
+  });
+
   it("drops an inherited CLAUDE_CONFIG_DIR (RISA-1076)", () => {
     const env = hermeticEnv({ ...SESSION, CLAUDE_CONFIG_DIR: "/home/sam/.claude-second" });
     expect(env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
