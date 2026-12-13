@@ -68,6 +68,12 @@ echo
 echo "## Try it"
 echo
 port=$([[ -d $dir ]] && web_port "$dir" || true)
+# A serve-started server with no web_port fact (tribble's hook prints none, so the
+# browser checks don't ask for a built server): the config's stack.portEnv file's
+# WEB_PORT, as bye reads it (RISA-3343).
+if [[ -z $port && -d $dir ]] && port_env=$(config_get stack.portEnv 2>/dev/null) && [[ -n $port_env ]]; then
+  port=$(env_get "$dir/$port_env" WEB_PORT)
+fi
 if [[ -z $port ]]; then
   echo "- No dev server (this worktree has no stack)."
 elif [[ -n $(server_pids "$port") ]]; then
@@ -77,6 +83,15 @@ else
 fi
 landing_hook try | sed 's/^/- /'
 
+# The branch's last landing (RISA-3297): the newest first-parent merge on the
+# trunk whose second parent the branch holds; both land paths make one. After a
+# landing the PR is merged and its items no longer ready, so the report names them.
+landing=""
+while IFS= read -r m; do
+  [[ -n $m ]] || continue
+  if git -C "$main" merge-base --is-ancestor "$m^2" "$branch" 2>/dev/null; then landing=$m; break; fi
+done < <(git -C "$main" rev-list --first-parent --merges -n 50 "$trunk" 2>/dev/null || true)
+
 echo
 echo "## Pull request"
 echo
@@ -85,6 +100,16 @@ if ! command -v gh >/dev/null 2>&1; then
   echo "- No PR check: \`gh\` isn't installed."
 elif ! pr=$(pr_for "$pr_head" 2>/dev/null); then
   echo "- Couldn't ask GitHub for the PR (\`gh auth status\`)."
+elif [[ -z $pr && -n $landing ]]; then
+  echo "- landed as \`${landing:0:7}\`"
+  merged=$(host_cli gh pr list -R "$(gh_repo)" --head "$pr_head" --state merged --json number,mergeCommit 2>/dev/null |
+    LANDING=$landing node -e '
+      let prs = [];
+      try { prs = JSON.parse(require("fs").readFileSync(0, "utf8") || "[]"); } catch {}
+      const pr = prs.find((p) => p.mergeCommit?.oid === process.env.LANDING);
+      if (pr) console.log(pr.number);
+    ' || true)
+  [[ -z $merged ]] || echo "- https://github.com/$(gh_repo)/pull/$merged"
 elif [[ -z $pr ]]; then
   echo "- no PR yet: \`${prd_cmd} pr $topic\`"
 else
@@ -95,20 +120,34 @@ fi
 echo
 echo "## What it addresses"
 echo
-backlog_run list --all --prd "$topic" --json | node -e '
+backlog_run list --all --prd "$topic" --json | MAIN=$main LANDING=$landing node -e '
+  const { spawnSync } = require("child_process");
   const items = JSON.parse(require("fs").readFileSync(0, "utf8"));
   const groups = [["Bugs fixed", "bug"], ["Features", "feature"], ["Changes", "change"], ["Chores", "chore"], ["Plans", "plan"], ["Questions", "question"]];
   const ready = items.filter((i) => i.status === "ready");
   const open = items.filter((i) => ["in-progress", "triaged", "inbox"].includes(i.status));
-  if (!ready.length) console.log("No backlog item is marked done in this branch (`'"$backlog_cmd"' done B-<n>`).");
+  // With nothing ready and a last landing M: the items it landed, by their commit in M^1..M.
+  const { MAIN: main, LANDING: m } = process.env;
+  const git = (...a) => spawnSync("git", ["-C", main, ...a], { encoding: "utf8" });
+  const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b).status === 0;
+  const inLanding = (c) => {
+    const sha = git("rev-parse", "--verify", "--quiet", `${c}^{commit}`).stdout.trim();
+    return Boolean(sha) && isAncestor(sha, m) && !isAncestor(sha, `${m}^1`);
+  };
+  const landed = !ready.length && m
+    ? items.filter((i) => ["landed", "staging", "live"].includes(i.status) && i.commit && inLanding(i.commit))
+    : [];
+  const shown = ready.length ? ready : landed;
+  if (landed.length) console.log(`Landed in \`${m.slice(0, 7)}\`:\n`);
+  else if (!ready.length) console.log("No backlog item is marked done in this branch (`'"$backlog_cmd"' done B-<n>`).");
   for (const [label, type] of groups) {
-    const rows = ready.filter((i) => i.type === type);
+    const rows = shown.filter((i) => i.type === type);
     if (!rows.length) continue;
     console.log(`**${label}**\n`);
     for (const r of rows) console.log(`- ${r.id} ${r.title}`);
     console.log();
   }
-  const other = ready.filter((i) => !groups.some(([, t]) => t === i.type));
+  const other = shown.filter((i) => !groups.some(([, t]) => t === i.type));
   for (const r of other) console.log(`- ${r.id} (${r.type}) ${r.title}`);
   if (open.length) {
     console.log(`**Still open in this PRD** (not finished by this landing)\n`);
