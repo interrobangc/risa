@@ -1,6 +1,7 @@
 // `risa upgrade <version>` (RISA-1676, RISA-1675): move a project to a Risa release with
 // one command. The steps, in order (upgradeSteps): `clean` (the main checkout has no
-// changes, is on its trunk and that trunk is level with origin), `install` (`risa install <v>`, steps included;
+// changes, is on its trunk and that trunk is level with origin, or ahead of it by the trunk
+// backlog's files alone, which ride into the landing), `install` (`risa install <v>`, steps included;
 // exit 75, a busy machine whose link waits, goes on: the release is installed), `worktree`
 // (`<hotfix prefix>risa-pin-<v>` in `<main>/.loops/hotfix-risa-pin-<v>`, where land looks),
 // `pin` (`risa pin <v>` run in the worktree: its one origin read and runner), `postUpgrade` (the config's `hooks.postUpgrade` in the
@@ -29,6 +30,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { backlogFiles } from "../../backlog/amend.mjs";
 import { checkoutRoot, configIn, isVersion, loadConfig } from "../config/config.mjs";
 import { peersOf } from "../fleet/peers.mjs";
 import { isMain } from "../shared/is-main.mjs";
@@ -229,11 +231,18 @@ export async function upgrade({
       const behind = git(["rev-list", "--count", `${trunk}..origin/${trunk}`]);
       if (!behind.ok || behind.out.trim() !== "0")
         return refuse(`${trunk} is behind origin (or can't be compared): sync it first`);
-      // Unpushed commits would ride into the pin's landing.
+      // Unpushed commits would ride into the pin's landing: only the trunk backlog's own
+      // (an agent-started pin hotfix's urgent item, filed as a local commit) may (RISA-3711).
       const ahead = git(["rev-list", "--count", `origin/${trunk}..${trunk}`]);
       if (!ahead.ok) return refuse(`${trunk} can't be compared with origin: ${ahead.out.trim()}`);
-      if (ahead.out.trim() !== "0")
-        return refuse(`${trunk} is ${ahead.out.trim()} commit(s) ahead of origin: push or drop them first`);
+      const aheadBy = `${trunk} is ${ahead.out.trim()} commit(s) ahead of origin: push or drop them first`;
+      if (ahead.out.trim() !== "0") {
+        const diff = git(["diff", "--name-only", `origin/${trunk}..${trunk}`]);
+        if (!diff.ok) return refuse(`${trunk} can't be compared with origin: ${diff.out.trim()}`);
+        const paths = diff.out.split("\n").filter(Boolean);
+        const data = backlogFiles(config);
+        if (!paths.length || !paths.every((p) => data.includes(p))) return refuse(aheadBy);
+      }
     } else if (step === "install") {
       state.linkedBefore = link ? linkedVersion(link) : null;
       const r = run("risa", ["install", v], { cwd, env });

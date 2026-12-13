@@ -13,12 +13,14 @@ import { upgrade } from "./upgrade.ts";
 
 /**
  * upgrade() over a fake git: HEAD is the branch BRANCH (null: detached), AHEAD and BEHIND
- * count the trunk's commits against origin. Install fails, so a run past clean stops there.
- * @param {{ branch?: string | null, ahead?: number, behind?: number }} git
+ * count the trunk's commits against origin; DIFF names the paths they change (null: the diff
+ * fails). Install fails, so a run past clean stops there.
+ * @param {{ branch?: string | null, ahead?: number, behind?: number, diff?: ((backlog: string) => string[]) | null }} git
  */
-const attempt = async ({ branch, ahead = 0, behind = 0 }) => {
+const attempt = async ({ branch, ahead = 0, behind = 0, diff = () => ["src/app.js"] }) => {
   const cwd = realpathSync(testTempDir("upgrade-clean-"));
-  const trunk = JSON.parse(readFileSync(sampleFoldersConfig(cwd), "utf8")).branches.trunk;
+  const sample = JSON.parse(readFileSync(sampleFoldersConfig(cwd), "utf8"));
+  const trunk = sample.branches.trunk;
   const home = testTempDir("upgrade-clean-home-");
   /** @type {string[]} */
   const calls = [];
@@ -40,6 +42,10 @@ const attempt = async ({ branch, ahead = 0, behind = 0 }) => {
         const head = branch === undefined ? trunk : branch;
         return head ? ok(`${head}\n`) : { ok: false, code: 1, out: "" };
       }
+      if (args[0] === "diff")
+        return diff
+          ? ok(`${diff(sample.paths.backlog).join("\n")}\n`)
+          : { ok: false, code: 128, out: "bad revision" };
       if (args[0] === "rev-list") return ok(`${args[2] === `${trunk}..origin/${trunk}` ? behind : ahead}\n`);
       return ok("");
     },
@@ -52,6 +58,18 @@ describe("upgrade's clean step", () => {
     for (const git of [{ branch: "feature/scones" }, { branch: null }, { ahead: 2 }]) {
       const { code, installed } = await attempt(git);
       expect({ git, code, installed }).toEqual({ git, code: 2, installed: false });
+    }
+  });
+
+  it("lets a trunk ahead of origin by the backlog's own commits alone on to install (RISA-3711)", async () => {
+    const { code, installed } = await attempt({ ahead: 1, diff: (backlog) => [backlog] });
+    expect({ code, installed }).toEqual({ code: 1, installed: true });
+  });
+
+  it("refuses a trunk ahead by a backlog commit and a source file, or whose diff fails, before install", async () => {
+    for (const diff of [(/** @type {string} */ backlog) => [backlog, "src/app.js"], null]) {
+      const { code, installed } = await attempt({ ahead: 1, diff });
+      expect({ code, installed }).toEqual({ code: 2, installed: false });
     }
   });
 
