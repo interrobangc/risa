@@ -119,11 +119,16 @@ const killGroup = (pgid) => {
 // to kill the group before the command's trap ran (RISA-2145), and util-linux script(1),
 // which waits on every child, isn't held to the limit (RISA-2857). It polls the group
 // each second and leaves once the group is gone, so it never outlives the group by more
-// than that and never signals a group that reuses the number; its stdio is closed so
-// spawnSync never waits on it.
+// than that and never signals a group that reuses the number. Outliving it, it must not
+// look like the command: it runs in / and execs a bash of its own, whose arguments are
+// just the limit and the group (a forked subshell keeps the wrapper's, the command's
+// paths, which a ps reader such as tidy's took for a process running from them). Its
+// stdio is closed so spawnSync never waits on it.
+const WATCH =
+  "end=$((SECONDS + $1)); while kill -0 -- -$2; do " +
+  "if ((SECONDS >= end)); then kill -KILL -- -$2; exit; fi; sleep 1; done";
 const WRAP =
-  "set -m; ( ( end=$((SECONDS + $1)); while kill -0 -- -$$; do " +
-  "if ((SECONDS >= end)); then kill -KILL -- -$$; exit; fi; sleep 1; done ) & ) " +
+  `set -m; ( cd / && exec "$BASH" --norc --noprofile -c '${WATCH}' risa-test-watchdog "$1" $$ & ) ` +
   '</dev/null >/dev/null 2>&1; set +m; shift; exec "$@"';
 
 /**
