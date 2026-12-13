@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LIMITS, digest } from "./check-digest.ts";
+import { LIMITS, digest, formatOnly } from "./check-digest.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -224,6 +224,21 @@ describe("the rest", () => {
     shape(lines, "static", 1);
     expect(lines).toHaveLength(LIMITS.lines);
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(LIMITS.width + 4);
+  });
+});
+
+describe("formatOnly (RISA-3204)", () => {
+  it("holds for a Prettier list alone, not beside a lint problem or a Vitest FAIL line; the CLI exits by it", () => {
+    expect(formatOnly(prettier)).toBe(true);
+    expect(formatOnly([eslint(1), prettier].join("\n"))).toBe(false);
+    expect(formatOnly([prettier, vitest(TWO)].join("\n"))).toBe(false);
+    const dir = testTempDir("check-digest-format-");
+    const exit = (output) => {
+      writeFileSync(join(dir, "out"), output);
+      const args = [join(HERE, "check-digest.ts"), "--format-only", "--out", join(dir, "out")];
+      return runGroup(process.execPath, args, { encoding: "utf8" }).status;
+    };
+    expect([exit(prettier), exit([eslint(1), prettier].join("\n"))]).toEqual([0, 1]);
   });
 });
 

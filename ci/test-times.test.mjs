@@ -92,7 +92,8 @@ function machine(
         }
         const run = runs.find((r) => String(r.id) === args[2]);
         if (!run) return { ok: false, out: "" };
-        if (args[1] === "view") return { ok: true, out: JSON.stringify({ jobs: run.jobs }) };
+        if (args[1] === "view")
+          return { ok: true, out: JSON.stringify({ jobs: run.jobs, headSha: run.head }) };
         if (args[1] === "download") {
           put(args[args.indexOf("--dir") + 1], run.artifacts ?? {});
           return { ok: true, out: "" };
@@ -398,5 +399,68 @@ describe("tiers", () => {
     expect(main(["refresh", "--from", slow, "--check"], { ...over.deps, vitest: () => list(root) })).toBe(0);
     expect(over.lines.join("\n")).toContain("src/b.test.mjs");
     expect(readFileSync(join(root, "ci/test-times.json"), "utf8")).toBe(before);
+  });
+});
+
+describe("missing", () => {
+  /** A vitest runner listing PATHS under ROOT, all in one tier. */
+  const lists = (/** @type {string} */ root, /** @type {string[]} */ paths) => () => ({
+    ok: true,
+    out: JSON.stringify(paths.map((p) => ({ file: join(root, p), projectName: "core:unit" }))),
+  });
+
+  it("names a test file without a row and exits 0, names none when all have rows, and exits 1 on a failed list", () => {
+    const root = repo(["src/a.test.mjs", "src/new.test.mjs"], {
+      ceiling: 120,
+      files: { "src/a.test.mjs": 1 },
+    });
+    const lacking = machine(root, []);
+    const all = ["src/a.test.mjs", "src/new.test.mjs"];
+    expect(main(["missing"], { ...lacking.deps, vitest: lists(root, all) })).toBe(0);
+    expect(lacking.lines.join("\n")).toMatch(/warning: 1 test file\(s\).*src\/new\.test\.mjs/);
+
+    const covered = machine(root, []);
+    expect(main(["missing"], { ...covered.deps, vitest: lists(root, ["src/a.test.mjs"]) })).toBe(0);
+    expect(covered.lines.join("\n")).not.toContain("warning");
+
+    const broken = machine(root, []);
+    expect(main(["missing"], { ...broken.deps, vitest: () => ({ ok: false, out: "" }) })).toBe(1);
+  });
+});
+
+describe("refresh of a narrowed run", () => {
+  it("changes only the listed file's seconds and adds an untimed file, leaving every other row", () => {
+    const paths = ["src/a.test.mjs", "src/b.test.mjs", "src/new.test.mjs"];
+    const root = repo(paths, { ceiling: 120, files: { "src/a.test.mjs": 10, "src/b.test.mjs": 20 } });
+    const m = machine(root, [
+      {
+        id: 7,
+        head: "c".repeat(40),
+        jobs: [STATIC, ...shards(1)],
+        artifacts: {
+          "reports-1/vitest.json": vitestReport({
+            "src/a.test.mjs": 11,
+            "src/b.test.mjs": 99,
+            "src/new.test.mjs": 3,
+          }),
+        },
+      },
+    ]);
+    const git = m.deps.git;
+    const deps = {
+      ...m.deps,
+      narrowedFile: ".ci-narrowed.json",
+      git: (/** @type {string[]} */ args) =>
+        args[0] === "show" && args[1] === `${"c".repeat(40)}:.ci-narrowed.json`
+          ? { ok: true, out: JSON.stringify({ target: "d".repeat(40), files: ["src/a.test.mjs"] }) }
+          : git(args),
+    };
+    expect(main(["refresh", "--run", "7"], deps)).toBe(0);
+    expect(JSON.parse(readFileSync(join(root, "ci/test-times.json"), "utf8")).files).toEqual({
+      "src/a.test.mjs": 11,
+      "src/b.test.mjs": 20,
+      "src/new.test.mjs": 3,
+    });
+    expect(m.lines).toContain("narrowed run: 2 file(s) refreshed");
   });
 });
