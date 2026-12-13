@@ -148,6 +148,28 @@ function gitRun(cwd: string | null, args: string[]): string {
   return String(r.stdout).trim();
 }
 export const git = (cwd: string, ...a: string[]): string => gitRun(cwd, a);
+
+/** CMD ARGS in a process of its own, so the pool's other runs go on meanwhile: a failure throws with its stderr. */
+async function runAsync(cmd: string, args: string[]): Promise<void> {
+  const child = spawnGroup(cmd, args, { stdio: ["ignore", "ignore", "pipe"], limit: 60 });
+  let err = "";
+  child.stderr?.on("data", (d: Uint8Array) => {
+    err += d;
+  });
+  const code = await new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve);
+  });
+  child.stopGroup();
+  if (code !== 0) throw new Error(`${cmd} ${args.join(" ")}: exit ${code}: ${err}`);
+}
+
+/** git ARGS (with -C CWD when CWD is set), in a process of its own. */
+const gitAsync = (cwd: string | null, ...args: string[]): Promise<void> =>
+  runAsync("git", cwd ? ["-C", cwd, ...args] : args);
+
+/** git with no template: no sample hooks, so a project's copy has fewer files. */
+const NO_TEMPLATE = "--template=";
 export const gitDir = (dir: string): string => git(dir, "rev-parse", "--absolute-git-dir");
 
 /** The tool in DIR: loops/ (the front door, lib.sh, unsynced.sh and what they run), bin/risa, the stubs. */
@@ -233,15 +255,18 @@ const GIT_CONFIG = [
  * The project a case copies: ROOT/repo (main on the trunk with the tool, the config, the hooks'
  * scripts), .loops/t on topic/t (one commit, t.txt), .loops/t-1 on part/t/1 (one more, s.txt),
  * ROOT/home (nvm with a v23.1.0), ROOT/outside (no repo), ROOT/tmp; with ORIGIN, ROOT/origin.git
- * (bare, the repo's origin, holding the trunk) and ROOT/other (a clone of it).
+ * (bare, the repo's origin, holding the trunk) and ROOT/other (a clone of it). BASE (the case's
+ * more set-up) runs in the repo last. Its git runs in processes of their own, so the pool's other
+ * runs go on meanwhile (RISA-3277); its objects end packed and no git folder has sample hooks:
+ * each run copies the project, and its time goes by the number of files.
  */
-function buildProject(config: any, origin: boolean): string {
+async function buildProject(config: any, origin: boolean, base: Case["base"]): Promise<string> {
   const root = realpathSync(tempDir("arms-record-base-"));
   const repo = join(root, "repo");
   const home = join(root, "home");
   for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
-  gitRun(null, ["init", "-q", "-b", TRUNK, repo]);
-  for (const [k, v] of GIT_CONFIG) git(repo, "config", k, v);
+  await gitAsync(null, "init", "-q", NO_TEMPLATE, "-b", TRUNK, repo);
+  for (const [k, v] of GIT_CONFIG) await gitAsync(repo, "config", k, v);
   installTool(repo);
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
   mkdirSync(join(repo, "tools"));
@@ -250,29 +275,34 @@ function buildProject(config: any, origin: boolean): string {
   mkdirSync(join(repo, dirname(BACKLOG)), { recursive: true });
   writeFileSync(join(repo, BACKLOG), "# Backlog\n");
   writeFileSync(join(repo, ".gitignore"), ".loops/\n.nvmrc\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-qm", "init");
+  await gitAsync(repo, "add", "-A");
+  await gitAsync(repo, "commit", "-qm", "init");
   const wt = join(repo, ".loops/t");
   const slice = join(repo, ".loops/t-1");
-  git(repo, "worktree", "add", "-q", "-b", `${PRD}t`, wt);
+  await gitAsync(repo, "worktree", "add", "-q", "-b", `${PRD}t`, wt);
   writeFileSync(join(wt, "t.txt"), "t\n");
-  git(wt, "add", "-A");
-  git(wt, "commit", "-qm", "feat: the topic's own");
-  git(repo, "worktree", "add", "-q", "-b", `${SLICE}t/1`, slice, `${PRD}t`);
+  await gitAsync(wt, "add", "-A");
+  await gitAsync(wt, "commit", "-qm", "feat: the topic's own");
+  await gitAsync(repo, "worktree", "add", "-q", "-b", `${SLICE}t/1`, slice, `${PRD}t`);
   writeFileSync(join(slice, "s.txt"), "s\n");
-  git(slice, "add", "-A");
-  git(slice, "commit", "-qm", "feat: the slice's own");
+  await gitAsync(slice, "add", "-A");
+  await gitAsync(slice, "commit", "-qm", "feat: the slice's own");
   const bin = join(home, "nvm/versions/node/v23.1.0/bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
+  const repos = [repo];
   if (origin) {
     const other = join(root, "other");
-    gitRun(null, ["init", "-q", "--bare", "-b", TRUNK, join(root, "origin.git")]);
-    git(repo, "remote", "add", "origin", join(root, "origin.git"));
-    git(repo, "push", "-q", "origin", TRUNK);
-    gitRun(null, ["clone", "-q", "-b", TRUNK, join(root, "origin.git"), other]);
-    for (const [k, v] of GIT_CONFIG) git(other, "config", k, v);
+    const bare = join(root, "origin.git");
+    await gitAsync(null, "init", "-q", NO_TEMPLATE, "--bare", "-b", TRUNK, bare);
+    await gitAsync(repo, "remote", "add", "origin", bare);
+    await gitAsync(repo, "push", "-q", "origin", TRUNK);
+    await gitAsync(null, "clone", "-q", NO_TEMPLATE, "-b", TRUNK, bare, other);
+    for (const [k, v] of GIT_CONFIG) await gitAsync(other, "config", k, v);
+    repos.push(bare, other);
   }
+  base?.(repo);
+  for (const r of repos) await gitAsync(r, "repack", "-adq");
   return root;
 }
 
@@ -287,37 +317,42 @@ const PATH_FILES = [
 ];
 
 /** The projects built so far, by base, then config and origin: their git commands run once a file, not once a run. */
-const built = new Map<Case["base"], Map<string, string>>();
+const built = new Map<Case["base"], Map<string, Promise<string>>>();
 
-/** The project C copies, built on first use. */
-function baseFor(c: Case): string {
+/** The project C copies, built on first use; runs wanting it meanwhile wait on the one build. */
+function baseFor(c: Case): Promise<string> {
   const config = structuredClone(SAMPLE);
   config.hooks.serve = "bash tools/serve.sh";
   config.hooks.migrationsBehind = "bash tools/migrations.sh";
   c.config?.(config);
   const key = JSON.stringify([config, !!c.origin]);
-  const same = built.get(c.base) ?? new Map<string, string>();
+  const same = built.get(c.base) ?? new Map<string, Promise<string>>();
   built.set(c.base, same);
   const there = same.get(key);
   if (there) return there;
-  const root = buildProject(config, !!c.origin);
-  c.base?.(join(root, "repo"));
+  const root = buildProject(config, !!c.origin, c.base);
   same.set(key, root);
   return root;
 }
 
+/**
+ * cp's flags for a copy whose files share their blocks with the base's until written: a clone on
+ * APFS (darwin), a reflink where the file system has them (else a plain copy, GNU cp).
+ */
+const CLONE = process.platform === "darwin" ? ["-c"] : ["--reflink=auto"];
+
 /** C's own temp project: a copy of the one built for its config, origin and base. */
 async function project(c: Case): Promise<Project> {
-  const from = baseFor(c);
+  const from = await baseFor(c);
   const root = realpathSync(testTempDir("arms-record-"));
-  // cp in a process of its own, so the pool's other runs go on meanwhile.
-  const cp = spawnGroup("cp", ["-Rp", `${from}/.`, root], { stdio: "ignore", limit: 60 });
-  const code = await new Promise((resolve, reject) => {
-    cp.on("error", reject);
-    cp.on("close", resolve);
-  });
-  cp.stopGroup();
-  if (code !== 0) throw new Error(`cp of the project: exit ${code}`);
+  try {
+    await runAsync("cp", [...CLONE, "-Rp", `${from}/.`, root]);
+  } catch {
+    // No clones on this file system (darwin's cp -c fails there): a plain copy.
+    await rm(root, { recursive: true, force: true });
+    mkdirSync(root);
+    await runAsync("cp", ["-Rp", `${from}/.`, root]);
+  }
   for (const rel of PATH_FILES) {
     const file = join(root, rel);
     if (existsSync(file)) writeFileSync(file, readFileSync(file, "utf8").replaceAll(from, root));
