@@ -480,6 +480,19 @@ describe("drain", () => {
     expect(entries({ dir })).toEqual([{ ...entry, syncedAt: expect.any(String) }]);
   });
 
+  // RISA-2480: the stamp is the outbox's own note, never part of the message.
+  it("re-sends a syncedAt-stamped entry to a hub lacking its row, without the stamp", async () => {
+    const dir = box();
+    const entry = record(new Date().toISOString(), "the starter needs feeding");
+    put({ ...entry, syncedAt: new Date().toISOString() }, { dir });
+    expect(await hubIds(emptyHub)).not.toContain(entry.id);
+    expect(drain({ dir, env: { ...process.env, RISA_HUB_URL: emptyHub }, log: () => {} })).toEqual({
+      sent: true,
+    });
+    const rows = await onHub(emptyHub, (db) => OPS["messages.untaken"](db, { project: "faraway" }));
+    expect(rows.records.filter((/** @type {any} */ r) => r.id === entry.id)).toEqual([entry]);
+  });
+
   it("removes an entry over 7 days old the hub doesn't hold with one log line and never sends it", async () => {
     const dir = box();
     const now = Date.now();
