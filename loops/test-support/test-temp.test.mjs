@@ -31,6 +31,51 @@ describe("testTempDir", () => {
   });
 });
 
+// RISA-3509, RISA-3578: Vitest's static list took each testTempDir(...) for a case named
+// after its prefix and listed describe.each's cases once, as "%s".
+describe("vitest list", () => {
+  const ROOT = join(HERE, "../..");
+  const VITEST = join(ROOT, "node_modules/.bin/vitest");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("VITEST")));
+
+  it("lists only a file's cases, each expanded, and a run still removes the case's dir", () => {
+    const dir = testTempDir("risa-temp-list-");
+    writeFileSync(
+      join(dir, "vitest.config.mjs"),
+      `import { listByRunning } from ${JSON.stringify(join(HERE, "list-collect.ts"))};
+      export default { plugins: [listByRunning()], test: { include: ["*.test.mjs"] } };`,
+    );
+    writeFileSync(
+      join(dir, "throwaway.test.mjs"),
+      `import { writeFileSync } from "node:fs";
+      import { describe, expect, it } from "vitest";
+      import { testTempDir } from ${JSON.stringify(join(HERE, "test-temp.mjs"))};
+      describe("outer", () => {
+        it("makes a dir", () => {
+          const made = testTempDir("risa-temp-listed-");
+          writeFileSync(${JSON.stringify(join(dir, "made"))}, made);
+          expect(made).toBeTruthy();
+        });
+      });
+      describe.each(["a", "b"])("each %s", () => {
+        it("case", () => {});
+      });`,
+    );
+    const vitest = (...args) => runGroup(VITEST, args, { cwd: dir, env, encoding: "utf8", limit: 60 });
+    const list = vitest("list");
+    expect(list.status).toBe(0);
+    expect(list.stdout.trim().split("\n").sort()).toEqual([
+      "throwaway.test.mjs > each a > case",
+      "throwaway.test.mjs > each b > case",
+      "throwaway.test.mjs > outer > makes a dir",
+    ]);
+    expect(vitest("run").status).toBe(0);
+    const made = readFileSync(join(dir, "made"), "utf8");
+    expect(made).toMatch(/risa-temp-listed-rt\d+-/);
+    expect(existsSync(made)).toBe(false);
+  }, 60_000);
+});
+
 describe("sweep", () => {
   const root = tempDir("risa-temp-sweep-");
   afterAll(() => removeTemp(root));
