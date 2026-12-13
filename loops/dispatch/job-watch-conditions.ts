@@ -7,8 +7,9 @@
 //   commitMet  origin's trunk tip by `git ls-remote`; only when it differs from WAIT_REF
 //              is it fetched, into WAIT_REF (never origin/<trunk>: no opportunistic
 //              remote-tracking update, no FETCH_HEAD), so it can't race a landing's or a
-//              sync's fetch. Met by a commit on WAIT_REF not in `since` whose subject
-//              holds the text as a whole word.
+//              sync's fetch. Met by a commit on WAIT_REF not in `since` whose full SHA
+//              starts with the text (7 to 40 hex characters), or whose subject or body
+//              holds the text as a whole word (RISA-2108, RISA-3253).
 //   ciMet      a requested run's verdict, else the trunk's own run's, else a completed
 //              run that isn't cancelled (its conclusion).
 //   reviewMet  one plain call of the review script (no --wait, never --again): its exit
@@ -40,7 +41,9 @@ export const holdsWord = (subject: string, text: string) =>
 
 /**
  * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK, not in SINCE,
- * whose subject holds TEXT as a whole word; null when there is none or a read fails.
+ * whose full SHA starts with TEXT (7 to 40 hex characters, any case), or whose subject or
+ * body (merge branch names, trailers) holds TEXT as a whole word; null when there is none
+ * or a read fails.
  */
 export async function commitMet(
   text: string,
@@ -65,17 +68,22 @@ export async function commitMet(
   const log = await git([
     "log",
     `--max-count=${MAX_COMMITS}`,
-    "--format=%h%x09%s",
+    "--format=%H%x1f%h%x1f%s%x1f%b%x1e",
     WAIT_REF,
     ...(since ? [`^${since}`] : []),
     "--",
   ]);
   if (log.code !== 0) return null;
-  for (const line of log.out.split("\n")) {
-    const tab = line.indexOf("\t");
-    if (tab < 0) continue;
-    const subject = line.slice(tab + 1);
-    if (holdsWord(subject, text)) return `${line.slice(0, tab)} ${subject}`;
+  const sha = /^[0-9a-f]{7,40}$/i.test(text) ? text.toLowerCase() : null;
+  for (const record of log.out.split("\x1e")) {
+    const [full, abbrev, subject, body] = record.replace(/^\n/, "").split("\x1f");
+    if (!full || abbrev === undefined || subject === undefined) continue;
+    if (
+      (sha && full.toLowerCase().startsWith(sha)) ||
+      holdsWord(subject, text) ||
+      holdsWord(body ?? "", text)
+    )
+      return `${abbrev} ${subject}`;
   }
   return null;
 }
