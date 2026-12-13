@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { TRACKING, storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { createMessage } from "../asks/messages.mjs";
@@ -390,6 +390,13 @@ describe("tend through the front door", () => {
     await new Promise((r) => setTimeout(r, 500)); // the first read's fetches all done
     const first = fetches();
     const before = calls().length;
+    // A poll's read of an unchanged clone starts no git (RISA-3645): the tracking ref's file,
+    // rewritten as it was, makes the next poll's read ask git for it again.
+    const ref = join(
+      storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(base, "clones") } }).dir,
+      TRACKING,
+    );
+    writeFileSync(ref, readFileSync(ref, "utf8"));
     await new Promise((r) => setTimeout(r, 1500));
     expect(child.exitCode).toBe(null);
     expect(calls().length).toBeGreaterThan(before); // the polls ran and read the store
