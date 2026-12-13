@@ -73,8 +73,7 @@ function setup() {
  * A preload's source whose fs.watch gives no notice but the test's: the turn after the wait
  * watches DIR, its first pass made, it runs ARMED (JS after IMPORTS, with `dir` and `notice`,
  * the watch's listener, in scope). macOS under load delivers a live watch's notice seconds
- * late or never, and these waits poll once a minute (RISA-3744); the real watch's wake is
- * message-wait-watch.test.mjs's.
+ * late or never, and these waits poll once a minute (RISA-3744).
  * @param {string} dir @param {string} armed @param {string} imports
  */
 function standInWatch(dir, armed, imports) {
