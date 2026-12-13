@@ -39,6 +39,7 @@ import {
   requestLine,
   requestNotice,
   settleRequest,
+  RequestError,
   stampRequest,
   watchDecision,
 } from "../sessions/session-requests.ts";
@@ -949,7 +950,14 @@ export function requestStep(
     const bin = launchBin({ main: p.main, env });
     const line = requestLine({ request, main: p.main, wrapper: releaseScript(bin, "session.sh"), sh });
     // Stamped first, so its session's start is told from any earlier one (session wait).
-    stampRequest(p.requests, request.id, now);
+    // A request cancelled since this tick read it is passed over: no open, no settle (RISA-3790).
+    try {
+      stampRequest(p.requests, request.id, now);
+    } catch (e) {
+      if (!(e instanceof RequestError)) throw e;
+      out(`session request ${request.id}: skipped (${e.message})`);
+      return false;
+    }
     // The session's name is the opener's start target: its start check and one retry
     // apply, and its refusal (no start, or an end at once) refuses the request. No
     // claim wait: a start claim counts as started here.
