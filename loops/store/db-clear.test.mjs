@@ -1,6 +1,6 @@
 // `risa db clear <kind>` (loops/store/db-cutover.ts clear, and its verb in db-cli.ts;
 // fleet-state-3-5, RISA-1407): a temp bare repo standing in for the inbox store, a
-// `pglite:` hub folder shared by the tests (each test resets the rows it reads), and a hub
+// hub (freshHub: a test Postgres database, else a `pglite:` folder) shared by the tests (each test resets the rows it reads), and a hub
 // that doesn't answer. All projects, machines and messages are fictional.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
@@ -14,6 +14,7 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
@@ -80,14 +81,10 @@ let stores = 0;
 /** @type {string} */
 let HUB;
 
+let dropHub = async () => {};
+afterAll(() => dropHub());
 beforeAll(async () => {
-  HUB = `pglite:${join(root, "hub")}`;
-  const db = await connect(HUB);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
+  ({ url: HUB, drop: dropHub } = await freshHub(join(root, "hub")));
 });
 
 /** The hub's db for one step. @template T @param {(db: any) => Promise<T>} fn */

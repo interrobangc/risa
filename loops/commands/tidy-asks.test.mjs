@@ -1,8 +1,9 @@
 // `risa tidy` and a moved checkout's sent ask files (fleet-state-3-5 slice 5): the pure
 // sorter's `asks` findings, then tidy-cli.mjs on a throwaway checkout whose asks folder the
-// move marks on one `pglite:` hub (RISA_HUB_URL), and a dead one. The move runs in process;
-// the mark and the files are then set back in time (the command takes no clock). A PGlite
-// folder opens in one process at a time, so each step waits for the last. All projects and
+// move marks on one hub (freshHub: a test Postgres database, else a `pglite:` folder;
+// RISA_HUB_URL), and a dead one. The move runs in process; the mark and the files are then
+// set back in time (the command takes no clock). Each step waits for the last (a PGlite
+// folder opens in one process at a time). All projects and
 // asks are fictional.
 import { execFileSync } from "node:child_process";
 import {
@@ -22,9 +23,10 @@ import { moveAsks } from "../asks/asks-import.ts";
 import { IMPORTING, ON_HUB, updateMarker } from "../asks/asks-store.mjs";
 import { createAsk } from "../asks/asks.mjs";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
-import { connect, migrate } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { tidy } from "./tidy.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.mjs", import.meta.url).pathname;
@@ -61,20 +63,15 @@ describe("tidy's asks findings", () => {
 describe("tidy-cli.mjs and a moved asks folder", () => {
   const root = realpathSync(tempDir("tidy-asks-"));
   let hub = "";
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
   let cases = 0;
   let sessions = 0;
   /** @type {Record<string, string | undefined>} */
   let base = {};
 
   beforeAll(async () => {
-    const folder = join(root, "hub");
-    const db = await connect(`pglite:${folder}`);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
-    hub = `pglite:${folder}`;
+    ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
     const bin = join(root, "bin");
     for (const d of [bin, join(root, "home"), join(root, "stack-state")]) mkdirSync(d, { recursive: true });
     // No process works anywhere; no notifier pops up.

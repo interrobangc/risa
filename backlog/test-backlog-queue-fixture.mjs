@@ -31,7 +31,7 @@ import { connect, migrate } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { hubDbName } from "../loops/test-support/test-db.mjs";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { queueDir } from "./backlog-queue.mjs";
@@ -103,25 +103,12 @@ export const side = /** @type {any} */ ({});
 export const setClock = (/** @type {number} */ s) => writeFileSync(side.clock, String(s));
 export const clockNow = () => Number(readFileSync(side.clock, "utf8"));
 // The test Postgres when there is one (a database copied from a seeded template before each
-// test: a hub call there is a child costing a tenth of opening a PGlite folder), else a
-// PGlite folder copied from a seeded one.
+// test by freshHub: a hub call there is a child costing a tenth of opening a PGlite folder),
+// else a PGlite folder copied from a seeded one.
 const PG = process.env.RISA_TEST_PG_URL ?? "";
 /** The test's hub URL, set before each test. */
 let hub = "";
 const hubUrl = () => hub;
-const pgUrl = (/** @type {string} */ name) => {
-  const u = new URL(PG);
-  u.pathname = `/${name}`;
-  return u.toString();
-};
-async function admin(/** @type {string} */ sql) {
-  const db = await connect(PG);
-  try {
-    await db.query(sql);
-  } finally {
-    await db.end();
-  }
-}
 
 /** The side's environment, OVER on top (an empty value removes a hook's order). */
 export function envOf(/** @type {Record<string, string>} */ over = {}) {
@@ -276,17 +263,18 @@ function makeProject(/** @type {string} */ base, /** @type {string} */ texts) {
 /** Register the file's hooks: the hub and project made once, copied afresh before each test. */
 export function useQueueFixture(/** @type {string} */ prefix) {
   /** @type {() => void} */ let ownHub;
-  const template = PG ? hubDbName(process.pid) : "";
-  /** @type {string[]} */
-  const dbs = [];
+  /** @type {{ url: string, drop: () => Promise<void> }} */
+  let template;
+  /** @type {(() => Promise<void>)[]} */
+  const drops = [];
   beforeAll(async () => {
     ownHub = inProcHub();
     const root = realpathSync(tempDir(prefix));
     side.root = root;
     const base = join(root, "t");
     const texts = fmt.render(fmt.parse(SEED));
-    if (PG) await admin(`create database ${template}`);
-    await makeHub(PG ? pgUrl(template) : `pglite:${join(root, "template-hub")}`, texts);
+    template = await freshHub(join(root, "template-hub"), PG, { migrate: false });
+    await makeHub(template.url, texts);
     makeProject(base, texts);
     cpSync(base, join(root, "template-project"), { recursive: true });
     const dir = join(base, "sample");
@@ -304,26 +292,17 @@ export function useQueueFixture(/** @type {string} */ prefix) {
   }, scaledWait(180_000));
   afterAll(async () => {
     ownHub?.();
+    for (const drop of drops.splice(0)) await drop();
+    await template?.drop();
     if (side.root) removeTemp(side.root);
-    if (PG)
-      for (const name of [...dbs, template]) await admin(`drop database if exists ${name} with (force)`);
   });
   beforeEach(async () => {
-    const copies = [["template-project", "t"]];
-    if (PG) {
-      for (const name of dbs.splice(0)) await admin(`drop database if exists ${name} with (force)`);
-      const name = hubDbName(process.pid);
-      await admin(`create database ${name} template ${template}`);
-      dbs.push(name);
-      hub = pgUrl(name);
-    } else {
-      copies.push(["template-hub", "hub"]);
-      hub = `pglite:${join(side.root, "hub")}`;
-    }
-    for (const [from, to] of copies) {
-      rmSync(join(side.root, to), { recursive: true, force: true });
-      cpSync(join(side.root, from), join(side.root, to), { recursive: true });
-    }
+    for (const drop of drops.splice(0)) await drop();
+    const fresh = await freshHub(join(side.root, "hub"), PG, { template: template.url });
+    drops.push(fresh.drop);
+    hub = fresh.url;
+    rmSync(join(side.root, "t"), { recursive: true, force: true });
+    cpSync(join(side.root, "template-project"), join(side.root, "t"), { recursive: true });
     // A fresh outbox: it keeps a synced entry until taken, and would sync it to the fresh hub.
     rmSync(join(side.root, "home"), { recursive: true, force: true });
     setClock(T0);
