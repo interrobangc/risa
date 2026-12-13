@@ -110,7 +110,7 @@
 # after the doc budget, only Prettier's --check on the changed files (step
 # `static`). --files counts 0 for it, so it takes no check lease.
 #
-# The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
+# The store's plan copies (RISA-1343): before any step, check-plan-format.ts formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
 #
@@ -340,9 +340,9 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
 fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
-# check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
+# check them (check-plan-format.ts, RISA-1343). A fault there fails nothing.
 if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
-  node "$here/check-plan-format.mjs" "$top" "$plans" || true
+  node "$here/check-plan-format.ts" "$top" "$plans" || true
 fi
 # After the format, which may rewrite the plan, and before the field's first reader;
 # --budget reads none.

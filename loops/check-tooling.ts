@@ -24,7 +24,7 @@
 // `pnpm docs:budget`: no Check files to narrow to; RISA-1515), only the tooling
 // tests the slice's diff against BASE reaches (diffTests): a changed test itself, a
 // changed module's importers (one hop, importer-tests.mjs), a changed script's tests
-// (check-plan.mjs's runsScript), the
+// (check-plan.ts's runsScript), the
 // guard tests listing a changed file's folder (a prompt's Markdown: those alone); other Markdown none; a root config or lint-rule file
 // (CONFIG_FILES, RISA-2396) its readers (CONFIG_CAP at most, whatever else the diff picks,
 // RISA-3121), then the cheapest by ci/test-times.json up to CONFIG_CAP in all, naming the
@@ -70,7 +70,7 @@ import {
   prdTests,
   runsScript,
   startsCommand,
-} from "./check-plan.mjs";
+} from "./check-plan.ts";
 import { isPromptText } from "./package-diff.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { readTableFiles, TABLE_FILE } from "./dispatch/load-gate.mjs";
@@ -101,7 +101,7 @@ type VitestReport = { testResults?: TestResult[] } | null;
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A module: its tests import it. */
 const MODULE = /\.[cm]?[jt]sx?$/;
-/** Where a script's tests are found by their text (check-plan.mjs's SCRIPT_DIRS). */
+/** Where a script's tests are found by their text (check-plan.ts's SCRIPT_DIRS). */
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
 /**
  * A data file in a folder outside SCRIPT_DIRS (not the root's package.json or tsconfig.json):
@@ -148,12 +148,12 @@ const configTests = (f: string, tests: SourceFile[], modules: SourceFile[]) => [
  * files to narrow its tooling step to: each changed test file; a changed module's
  * importers (one hop, importer-tests.mjs); a changed script's tests (runsScript); a changed route table or
  * lookup (ROUTE_FILES) its importers' tests and every test starting a command by the front
- * door (check-plan.mjs's startsCommand, RISA-1940); the
+ * door (check-plan.ts's startsCommand, RISA-1940); the
  * help-text module (USAGE_TS) its importers' tests and, changed only in its usage text
  * (`usage`, prd-commands.mjs's usageChange), the tests prdTests picks for those help
  * lines, else every test starting a command; a command file in `help` (its options or usage
  * lines changed, prd-commands.mjs's repoOptionChanges) the help tests reading its text
- * too (check-plan.mjs's helpTests, RISA-2393); the
+ * too (check-plan.ts's helpTests, RISA-2393); the
  * guard tests listing a changed file's folder (GUARD_TESTS); a JSON file in a folder
  * the tests naming its path or importing a module (`modules`) naming it (dataTests,
  * RISA-2405); a prompt's words (package-diff.mjs's isPromptText, RISA-2659) the guard tests

@@ -16,7 +16,7 @@ import {
   toolingStep,
   usageChange,
 } from "./check-tooling.ts";
-import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
+import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.ts";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { LEASE_SH } from "./checks/lease.ts";

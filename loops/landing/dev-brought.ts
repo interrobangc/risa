@@ -11,7 +11,7 @@
 // (its copy is one dev had since the base, as a skip-merge sync's take leaves it,
 // lib.sh's trunk_list_taken): CI's lists are dev's to own (RISA-1448). A list the
 // branch edited itself still counts. What counts as risky is the check plan's
-// (../check-plan.mjs: the project's rules). When every risky file's rule says
+// (../check-plan.ts: the project's rules). When every risky file's rule says
 // `"unsynced": "lint"` and no file is shared, there is no refusal and `lint` is true:
 // the landing lints the merge instead of syncing. A guard test (check-plan's GUARD_TESTS)
 // reads files by listing them, so file-disjointness can't see it: the branch changing a
@@ -19,8 +19,8 @@
 // (`guards`, RISA-1997, check-plan's guardCrossings); a sync sends the merged tip through
 // CI, and ci gate carries no pre-sync verdict past it (RISA-3408).
 import { execFileSync } from "node:child_process";
-import { checkPlan, GUARD_TESTS, guardCrossings } from "../check-plan.mjs";
-import type { CheckPlan } from "../check-plan.mjs";
+import { checkPlan, GUARD_TESTS, guardCrossings } from "../check-plan.ts";
+import type { CheckPlan } from "../check-plan.ts";
 import { isMarkdownDoc } from "../package-diff.mjs";
 import { isMain } from "../shared/is-main.mjs";
 

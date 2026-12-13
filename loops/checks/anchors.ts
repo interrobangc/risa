@@ -61,7 +61,7 @@
 //     after a path added to ("add to `tsconfig.json` a `key`"), and one
 //     marked new after it as a path is ("`x.json` `key` (new)", "`key`, new;",
 //     RISA-3075).
-//     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
+//     Also each unmerged slice's budget (check-plan.ts planBudget: its Build
 //     files, only those in <ref>'s tree or named new, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
 //     A path the repo's .gitignore ignores (it or a folder it is under, past a
@@ -83,7 +83,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { FILE_EXT, lineAnchors, mergedSlices, sliceFields, sliceSections } from "../prompts/slice-fields.mjs";
-import { fieldsErrorLine, planBudget } from "../check-plan.mjs";
+import { fieldsErrorLine, planBudget } from "../check-plan.ts";
 
 /** A symbol's last name, without a call's parentheses: `a.b()` → `b`. */
 const symbolWord = (symbol: string) => symbol.replace(/\(\)$/, "").split(".").pop() ?? symbol;

@@ -6,7 +6,7 @@
 //
 //   every path the config names (paths, boundary.appPaths) exists
 //   the tier data passes tierDataProblems (ci/tier-data.mjs)
-//   the check plan's rules load (check-plan.mjs), on the project's tiers
+//   the check plan's rules load (check-plan.ts), on the project's tiers
 //   the quarantine and brake lists parse, the quarantine with the project's ids
 //   every role entry's file exists, and every .md beside the preferences doc but
 //     itself is a role's file (additions or replacement)
@@ -31,7 +31,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tierDataProblems, tiersFrom } from "../ci/tier-data.mjs";
 import { parseQuarantine } from "../ci/ci-lists.mjs";
-import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.mjs";
+import { CheckPlanRulesError, checkPlanFor, checkPlanRulesProblems } from "./check-plan.ts";
 import { CONFIG_NAME, backlogIds, configIn, loadConfigOrExit, sharedNames } from "./config/config.mjs";
 import { DocError, roleDoc } from "./prompts/doc.mjs";
 import { SkepticError, prefsHomeModule, readRules, storeModule } from "./asks/skeptics.mjs";
