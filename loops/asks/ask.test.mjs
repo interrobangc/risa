@@ -13,7 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
@@ -815,9 +815,6 @@ describe("the go-between (asks-relay)", () => {
     mkdirSync(sessionsDir, { recursive: true });
     env.RISA_ASKS_DIR = dir;
     env.RISA_SESSIONS_DIR = sessionsDir;
-    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.mjs
-    // defaultDir) is RISA_MAIN's, never the real main checkout's from `git worktree list` (RISA-3059).
-    env.RISA_MAIN = dirname(loopsDir);
   });
   const record = (name, fields) =>
     writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));

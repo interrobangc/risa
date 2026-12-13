@@ -8,7 +8,8 @@ import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { outboxDir, put } from "../asks/outbox.mjs";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
-import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
+import { MAIN_IN_HOME, NO_CLAUDE_STATE, NO_MAIN, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
+import { defaultDir } from "../sessions/sessions.mjs";
 import { gitInit } from "./git-init.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
@@ -33,13 +34,13 @@ describe("hermeticEnv", () => {
     const env = hermeticEnv(SESSION);
     expect(env.RISA_CONFIG).toBe(FIXTURE_CONFIG);
     expect(env.RISA_MACHINE_CONFIG).toBe("");
+    expect(env.RISA_MAIN).toBe(NO_MAIN);
     for (const name of [
       "RISA_CONFIG_FOUND",
       "RISA_SESSION_PID",
       "RISA_SESSION_NAME",
       "RISA_SESSIONS_DIR",
       "RISA_USAGE_DIR",
-      "RISA_MAIN",
       "CLAUDECODE",
       "CLAUDE_CODE_ENTRYPOINT",
     ])
@@ -171,6 +172,32 @@ describe("hermeticEnv", () => {
     const input = { ...SESSION, RISA_TEST_HOME: "/home/sam/elsewhere" };
     expect(hermeticEnv(input, { home: "/tmp/h" }).RISA_TEST_HOME).toBe("/tmp/h");
     expect(hermeticEnv(input)).not.toHaveProperty("RISA_TEST_HOME");
+  });
+
+  it("names a main checkout no real checkout is at, never an inherited one, and keeps the caller's (RISA-3656)", () => {
+    // The real main checkout: the first worktree of the repo this file is in.
+    const real = runGroup("git", ["worktree", "list", "--porcelain"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+    })
+      .stdout.split("\n")[0]
+      .replace(/^worktree /, "");
+    expect(hermeticEnv(SESSION).RISA_MAIN).toBe(NO_MAIN);
+    expect(existsSync(NO_MAIN)).toBe(false);
+    expect(hermeticEnv(SESSION, { home: "/tmp/h" }).RISA_MAIN).toBe(join("/tmp/h", MAIN_IN_HOME));
+    expect(hermeticEnv(SESSION, { home: "/tmp/h", main: "/tmp/m" }).RISA_MAIN).toBe("/tmp/m");
+    for (const main of [NO_MAIN, join("/tmp/h", MAIN_IN_HOME)]) expect(main).not.toBe(real);
+    // This run's: under its temp home, so defaultDir with RISA_SESSIONS_DIR unset reads the test's own tree.
+    const testHome = process.env.RISA_TEST_HOME;
+    expect(process.env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
+    const prior = process.env.RISA_SESSIONS_DIR;
+    delete process.env.RISA_SESSIONS_DIR;
+    try {
+      expect(defaultDir()).toBe(join(testHome, MAIN_IN_HOME, ".loops", ".sessions"));
+      expect(defaultDir().startsWith(real + "/")).toBe(false);
+    } finally {
+      if (prior !== undefined) process.env.RISA_SESSIONS_DIR = prior;
+    }
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {

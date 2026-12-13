@@ -20,6 +20,17 @@ export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", 
  */
 export const NO_TAILSCALE = join(dirname(FIXTURE_CONFIG), "no-tailscale", "tailscale");
 
+/**
+ * The main checkout every test reads in place of the real one (RISA_MAIN) when hermeticEnv has
+ * no test home: a path that never exists, so sessions.mjs defaultDir (and every other
+ * RISA_MAIN-else-`git worktree list` fallback) never reaches the real main checkout's
+ * .loops (RISA-3656). With a test home, the main checkout is a folder under it (MAIN_IN_HOME).
+ */
+export const NO_MAIN = join(dirname(FIXTURE_CONFIG), "no-main");
+
+/** The main checkout's folder under a test home: a path no real checkout is at (RISA-3656). */
+export const MAIN_IN_HOME = "no-main";
+
 /** A session's state variables, by name: none reaches a test. */
 export const SESSION_VARS = [
   "RISA_SESSION",
@@ -94,12 +105,16 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * (GIT_REPO_VARS) and no job's (JOB_VARS). With `home`, RISA_TEST_HOME is that folder (a
  * temp one: test-setup.mjs): with HOME still the account's own, store/live-backend.mjs
  * cacheDir (the outbox, the hub outage state and its marks) is under it, never the machine's
- * ~/.risa; without it, an inherited value is dropped. Everything else passes through.
+ * ~/.risa; without it, an inherited value is dropped. RISA_MAIN is `main` when given, else
+ * MAIN_IN_HOME under `home`, else NO_MAIN: never an inherited one and never a real checkout,
+ * so a test that unsets RISA_SESSIONS_DIR reads its own tree's sessions folder, not the real
+ * main checkout's through `git worktree list` (RISA-3656). A test that sets its own RISA_MAIN
+ * after keeps it. Everything else passes through.
  *
  * @param {Record<string, string | undefined>} env
- * @param {{ inboxStore?: string, home?: string }} [options]
+ * @param {{ inboxStore?: string, home?: string, main?: string }} [options]
  */
-export function hermeticEnv(env, { inboxStore, home } = {}) {
+export function hermeticEnv(env, { inboxStore, home, main } = {}) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
@@ -117,5 +132,6 @@ export function hermeticEnv(env, { inboxStore, home } = {}) {
   out.RISA_TAILSCALE = NO_TAILSCALE;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
   if (home) out.RISA_TEST_HOME = home;
+  out.RISA_MAIN = main || (home ? join(home, MAIN_IN_HOME) : NO_MAIN);
   return out;
 }
