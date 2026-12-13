@@ -215,9 +215,14 @@ describe("the pickup of a moved checkout", () => {
 describe("open message files of a moved checkout", () => {
   /** Half an emoji, as a cut leaves one: Postgres refuses the text as json. */
   const HALF = "half \ud83d…";
-  const file = (/** @type {number} */ num, /** @type {string} */ text) =>
+  const file = (
+    /** @type {number} */ num,
+    /** @type {string} */ text,
+    /** @type {any} */ more = {},
+    dir = box,
+  ) =>
     writeFileSync(
-      join(box, `m${num}.json`),
+      join(dir, `m${num}.json`),
       JSON.stringify({
         id: `m${num}`,
         from: { project: "bakery", machine: "beta", session: "backlog" },
@@ -225,8 +230,17 @@ describe("open message files of a moved checkout", () => {
         text,
         sentAt: `2026-12-01T08:0${num}:00.000Z`,
         doneAt: null,
+        ...more,
       }),
     );
+  /** The session box prd-tarts's folder, made. */
+  const tarts = () => {
+    const dir = join(main, ".loops", ".messages-to", "prd-tarts");
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  const record = (/** @type {string} */ dir, /** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(dir, name), "utf8"));
   const files = () => readdirSync(box).filter((f) => /^m\d/.test(f));
   const markedUp = () => JSON.parse(readFileSync(join(box, ON_HUB), "utf8")).floors === true;
 
@@ -260,6 +274,44 @@ describe("open message files of a moved checkout", () => {
     expect(files()).toEqual(["m1.json", "m2.json"]);
     expect(markedUp()).toBe(true);
     expect(await mail("")).toEqual(["m3 waiting"]);
+  });
+
+  it("keeps a second file's own id when the hub went down after the first with the same id moved", async () => {
+    const dir = tarts();
+    file(1, "first", { storeId: "shared-1" });
+    file(2, HALF);
+    file(1, "second", { storeId: "shared-1" }, dir);
+    let singles = 0;
+    const flaky = (/** @type {string} */ op, /** @type {any} */ args) =>
+      op === "mailbox.move" && args.entries.length === 1 && singles++ > 0 ? down() : hub(op, args);
+    await take({ hub: flaky });
+    expect(files()).toEqual(["m1.json.moved", "m2.json"]);
+    expect(readdirSync(dir)).toEqual(["m1.json"]);
+    await take({ stateDir: join(main, "later") });
+    const rows = await db.query("select id, record->>'text' as text from messages where to_project = $1", [
+      project,
+    ]);
+    expect(rows.map((/** @type {any} */ r) => r.text).sort()).toEqual(["first", "second"]);
+    expect(new Set(rows.map((/** @type {any} */ r) => r.id)).size).toBe(2);
+    expect(readdirSync(dir)).toEqual(["m1.json.moved"]);
+  });
+
+  it("writes each open file's id into it before sending, and a sweep after a failed one sends the same ids", async () => {
+    const dir = tarts();
+    file(1, "one", { storeId: "shared-2" });
+    file(1, "two", { storeId: "shared-2" }, dir);
+    /** @type {string[][]} */
+    const sent = [];
+    const watched = (/** @type {any} */ fail) => (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "mailbox.move") sent.push(args.entries.map((/** @type {any} */ e) => e.id));
+      return op === "mailbox.move" && fail ? down() : hub(op, args);
+    };
+    await take({ hub: watched(true) });
+    const stamped = [record(box, "m1.json").hubId, record(dir, "m1.json").hubId];
+    expect(stamped.every((id) => typeof id === "string" && id)).toBe(true);
+    expect(sent[0]).toEqual(stamped);
+    await take({ hub: watched(false), stateDir: join(main, "later") });
+    expect(sent[1]).toEqual(stamped);
   });
 
   it("with the hub down, or failing the call whatever it holds, moves nothing and names no file", async () => {

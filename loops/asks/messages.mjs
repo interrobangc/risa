@@ -659,6 +659,18 @@ export function setAside(dir, id) {
   }
 }
 
+/**
+ * Write HUBID into DIR's open message file ID as its `hubId`, unless it holds one: sweepFiles'
+ * id for it then stays its own though the file it shared an id with has moved (RISA-3554).
+ * A failure is thrown. @param {string} dir @param {string} id @param {string} hubId
+ */
+export function stampHubId(dir, id, hubId) {
+  const name = `${id}.json`;
+  const record = JSON.parse(readFileSync(join(dir, name), "utf8"));
+  if (record.hubId != null) return;
+  writeWhole(dir, name, { ...record, hubId });
+}
+
 const idOf = (m) => Number(String(m.id).slice(1));
 
 /** Every message file in dir (done ones too), after deleting those done over 5 days ago. */
