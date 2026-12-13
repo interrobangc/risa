@@ -124,6 +124,7 @@ import {
   readNote,
   sessionMailbox,
   setAside,
+  stampHubId,
   sweepSeen,
   undoneFiles,
   unsentReads,
@@ -487,7 +488,8 @@ const saidLeft = new Set();
  * mailbox's highest number goes up with them as its floor, so no old `m<N>` is given again, and the
  * marker then says so. A file's hub id is its `hubId`, else localId over its `storeId` or its
  * console message's id (as localRecord's, so one told just before the move and tried again after it
- * is one row), else over its box, number and time. A crash before the renames repeats harmlessly.
+ * is one row), else over its box, number and time; written into the file as its `hubId` before the
+ * first call, so it stays the file's. A crash before the renames repeats harmlessly.
  * Run only under the watcher's lock. MOVED names the files renamed, LEFT those that stay, each with
  * why: the hub holds its id under another project (RISA-3496), it holds no message, or Postgres
  * refuses its text (half an emoji, RISA-3546): that fails the one call, so then the floors go up
@@ -527,6 +529,10 @@ export function sweepFiles({ main, via, out = () => {} }) {
       return { dir, entry: { id, box, record } };
     }),
   );
+  // Each id written into its file before any is sent: a later sweep, the hub down or a crash
+  // between, sees only some files and must not give one another's id (RISA-3554).
+  for (const { dir, entry } of files)
+    if (entry.record.hubId == null) stampHubId(dir, entry.record.id, entry.id);
   if (!files.length && at.floors) return { moved: [], left };
   const floors = Object.fromEntries(boxes.filter((b) => b.last > 0).map((b) => [b.box, b.last]));
   const { project, machine } = at;
