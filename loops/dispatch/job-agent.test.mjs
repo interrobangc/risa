@@ -757,7 +757,7 @@ sleep 1; echo "opener: failing"; exit 1`);
 
   it("a session that ended before its opener saw it up still gives the result it left", async () => {
     const c = fakeCase(
-      `printf '{"text":"Job result: %s\\nJob failed: no such CLI"}' "$RISA_JOB_ID" > "$RISA_JOBS_DIR/$RISA_JOB_ID.result.json"; exit 66`,
+      `printf '{"text":"Job result: %s\\\\nJob failed: no such CLI"}' "$RISA_JOB_ID" > "$RISA_JOBS_DIR/$RISA_JOB_ID.result.json"; echo "opener: ended"; exit 66`,
     );
     const id = await startFake(c);
     await stateIs(c, id, "failed");
