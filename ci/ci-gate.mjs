@@ -94,11 +94,13 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
         touched,
         commits: trunkLog.out.split("\n"),
         verdictAt: (commit) => findTrunkVerdict({ sha: commit, accept }, io),
-        landedAt: (commit) => findLandedVerdict({ sha: commit, accept }, io),
+        landedAt: (commit) => findLandedVerdict({ sha: commit, accept, unsynced: true }, io),
         keeps: (commit) => {
           const own = ownFiles(commit);
           return own !== null && keepsVerdict(own);
         },
+        // The branch held it before the sync: its own verdict covers it.
+        held: (commit) => io.git(["merge-base", "--is-ancestor", commit, `${merge}^1`]).ok,
       });
     },
   });

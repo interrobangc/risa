@@ -284,7 +284,8 @@ describe("pnpm prd ci release", () => {
 
   it("writes nothing from a verdict for another commit", async () => {
     addRun(verdict({ commit: mainTip }));
-    const code = await main(["release", "--wait", "1"], /** @type {any} */ (io()));
+    // Polled every 5 s of the fake clock, not every 1 ms: the waits' 240,000 gh calls took 2 s (RISA-3698).
+    const code = await main(["release", "--wait", "1"], /** @type {any} */ (io({ pollMs: 5000 })));
     expect(code).not.toBe(0);
     expect(statuses().filter((s) => s.context === GATE_CONTEXT)).toEqual([]);
   });

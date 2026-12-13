@@ -78,15 +78,7 @@ describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
   });
 });
 
-// A long slice check is waited on once, in the background (RISA-3675): a foreground re-wait on
-// each 75 spent a turn of context every three minutes.
-it("every slice brief waits in the background on 75, never again on each 75", () => {
-  for (const args of SLICES) {
-    const text = rendered[["slice", ...args].join(" ")] ?? "";
-    expect(text).toMatch(/on 75 run `risa job wait <id>` once, in the background \(`run_in_background`\)/);
-    expect(text).not.toContain("on each 75");
-  }
-});
+// How a slice waits on a long check, headless or a subagent, is slice-brief.test.mjs's (RISA-3695).
 
 // An item a fixes orchestrator leaves unsliced never stays triaged (RISA-2759): the rule keeps the
 // declared wait for one a watch would release and the exact dropped spelling (RISA-2856).

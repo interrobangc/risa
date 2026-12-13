@@ -781,10 +781,10 @@ if [[ -z $resume ]]; then
     cat "$1" >&2 2>/dev/null || true
     rm -f "$1"
   }
-  # authorize ACTION TIP → the skeptic's go or the user's word for --ACTION, noted
-  # for the report; anything else refuses, naming both ways.
+  # authorize ACTION TIP [WHY] → the skeptic's go or the user's word for --ACTION, noted
+  # for the report; anything else refuses, naming both ways (and WHY, when given).
   authorize() {
-    local action=$1 tip=$2 id out args=()
+    local action=$1 tip=$2 because="${3:+; $3}" id out args=()
     if [[ -n $byuser ]]; then
       verdict_lines+="- \`--$action\`: on the user's word (--by-user)"$'\n'
       echo "--$action: on the user's word (--by-user)"
@@ -792,7 +792,7 @@ if [[ -z $resume ]]; then
     fi
     [[ -n $skeptics ]] || {
       refuse_cause=skeptic
-      die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
+      die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)$because"
     }
     for id in $skeptics; do args+=(--id "$id"); done
     # A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
@@ -808,7 +808,7 @@ if [[ -z $resume ]]; then
     }
     ((rc == 0)) || {
       refuse_cause=skeptic
-      die "--$action refused: $out"
+      die "--$action refused: $out$because"
     }
     verdict_lines+="- \`--$action\`: skeptic $out"$'\n'
     echo "--$action: skeptic $out"
@@ -2509,7 +2509,9 @@ pr_ready() {
     if [[ $state == out-of-credits ]]; then
       credits_gate
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then
-      authorize no-review "$tip"
+      # A code go stands in only while Codex is out of credits on the tip: the refusal
+      # names Codex's state, a review running again apart (RISA-2656).
+      authorize no-review "$tip" "Codex isn't out of credits on ${tip:0:7} ($line), so a code skeptic's go doesn't stand in"
     fi
     echo "$line: merging without a clean review (--no-review)"
   else
@@ -2521,14 +2523,16 @@ pr_ready() {
 }
 # credits_gate → Codex out of credits under --no-review (a standing row's branch or a
 # hotfix/ one; RISA-2329): the code skeptic's review of the tip stands in for Codex, as
-# a topic wave's does (landing/land-skeptic.ts code): a go or override passes, noted once; else
+# a topic wave's does (landing/land-skeptic.ts credits): a go or override passes, noted once
+# (a code id given by --skeptic decides: one for another tip refuses, naming it; RISA-2656); else
 # the user's word (--by-user); else it refuses, cause code-review, naming the review to
 # run. Read on every pr_ready, so a sync's new tip needs its own go (or a carried one).
 # A hotfix's review is its worktree's topic (code_topic), as `skeptic record` there names it.
 credits_gate() {
-  local out rc=0 noted
-  out=$(node "$land_here/land-skeptic.ts" code --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
-    --trunk "$drift_ref" --repo "$main" --docs "$docs_re") || rc=$?
+  local out rc=0 noted id ids=()
+  for id in $skeptics; do ids+=(--id "$id"); done
+  out=$(node "$land_here/land-skeptic.ts" credits --dir "$skeptic_dir" --topic "$(code_topic)" --tip "$tip" \
+    --trunk "$drift_ref" --repo "$main" --docs "$docs_re" "${ids[@]}") || rc=$?
   if ((rc == 0)); then
     noted="- \`--no-review\`: Codex is out of credits; $out"$'\n'
     [[ $verdict_lines == *"$noted"* ]] || verdict_lines+=$noted

@@ -100,7 +100,9 @@ function setUp() {
   reset();
   gitInit(["-q", "--bare", "-b", "dev", origin], { cwd: root, env: gitEnv() });
   run(root, ["clone", "-q", origin, repo]);
-  git(["checkout", "-q", "-B", "dev"]);
+  // No auto gc or maintenance after each push and fetch: none has anything to do here (RISA-3698).
+  run(origin, ["config", "receive.autogc", "false"]);
+  git(["config", "maintenance.auto", "false"], ["checkout", "-q", "-B", "dev"]);
   commit("chore: start", "a.txt", "one\n");
   git(["checkout", "-q", "-b", "staging"]);
   onDev();
@@ -119,23 +121,34 @@ function reset() {
   verdict = null;
 }
 // Built once per file; each test gets a copy (RISA-2560: its git commands, per test, put the tier over its ceiling).
-/** @type {string} */ let built;
-beforeAll(() => {
+// `cut` is the fixture with a candidate already cut, for the fix and status tests (RISA-3698).
+/** @type {{ fresh: string, cut: string, open: any[] }} */ let built;
+beforeAll(async () => {
   setUp();
-  built = root;
-});
-afterAll(() => removeTemp(built));
-beforeEach(() => {
-  root = copyFixture(built, "risa-candidate-test-", ["repo"]);
+  const fresh = root;
+  root = copyFixture(fresh, "risa-candidate-test-", ["repo"]);
   repo = join(root, "repo");
-  reset();
-  // The guard on every test: the only remote is the bare repository in the temp directory.
-  expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+  if ((await candidate("cut")) !== 0) throw new Error(`the cut fixture failed: ${lines.join("; ")}`);
+  built = { fresh, cut: root, open: prs };
 });
-
-afterEach(() => {
-  removeTemp(root);
+afterAll(() => {
+  removeTemp(built.fresh);
+  removeTemp(built.cut);
 });
+/** Each test of the describe that calls this gets its own copy of TEMPLATE: "fresh" or "cut". */
+const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template) => {
+  beforeEach(() => {
+    root = copyFixture(built[template], "risa-candidate-test-", ["repo"]);
+    repo = join(root, "repo");
+    reset();
+    if (template === "cut") prs = built.open.map((p) => ({ ...p }));
+    // The guard on every test: the only remote is the bare repository in the temp directory.
+    expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+  });
+  afterEach(() => {
+    removeTemp(root);
+  });
+};
 
 describe("the fixture", () => {
   it("stops at a failed git init, before any later git command", () => {
@@ -152,6 +165,7 @@ describe("the fixture", () => {
 });
 
 describe("candidate cut", () => {
+  eachOwnRepo("fresh");
   it("cuts dev's tip with staging merged, the tree exactly dev's, and opens the PR and run", async () => {
     const dev = git(["rev-parse", "dev"]);
     expect(await candidate("cut")).toBe(0);
@@ -218,12 +232,14 @@ describe("candidate cut", () => {
   });
 });
 
+it("counts only this repository's rc/ heads as candidates", () => {
+  const fork = { ...HELD, number: 116, headRefName: "rc/from-a-fork", isCrossRepository: true };
+  const own = { ...HELD, number: 117, headRefName: "rc/20261123-1030" };
+  expect(candidatePrs([HELD, fork, own])).toEqual([own]);
+});
+
 describe("a PR into staging that isn't a candidate", () => {
-  it("counts only this repository's rc/ heads", () => {
-    const fork = { ...HELD, number: 116, headRefName: "rc/from-a-fork", isCrossRepository: true };
-    const own = { ...HELD, number: 117, headRefName: "rc/20261123-1030" };
-    expect(candidatePrs([HELD, fork, own])).toEqual([own]);
-  });
+  eachOwnRepo("fresh");
 
   it("the held dev PR doesn't block a cut, and is never closed or edited", async () => {
     prs = [{ ...HELD }];
@@ -246,8 +262,8 @@ describe("a PR into staging that isn't a candidate", () => {
 });
 
 describe("candidate fix", () => {
+  eachOwnRepo("cut");
   it("cherry-picks a fix from dev with its trailer and requests a new run", async () => {
-    await candidate("cut");
     const before = remoteTip(BRANCH);
     const fixed = commit("fix(area): a bug", "e.txt", "e\n");
     git(["push", "-q", "origin", "dev"]);
@@ -260,7 +276,6 @@ describe("candidate fix", () => {
   });
 
   it("takes a landing's merge commit with -m 1", async () => {
-    await candidate("cut");
     git(["checkout", "-q", "-b", "topic"]);
     commit("test: part one", "f.txt", "f\n");
     commit("test: part two", "g.txt", "g\n");
@@ -274,7 +289,6 @@ describe("candidate fix", () => {
   });
 
   it("refuses a commit that isn't a fix", async () => {
-    await candidate("cut");
     const feature = commit("feat: new work", "h.txt", "h\n");
     git(["push", "-q", "origin", "dev"]);
     const before = remoteTip(BRANCH);
@@ -284,7 +298,6 @@ describe("candidate fix", () => {
   });
 
   it("refuses a fix that isn't in dev", async () => {
-    await candidate("cut");
     git(["checkout", "-q", "-b", "side"]);
     const side = commit("fix: not landed", "i.txt", "i\n");
     onDev();
@@ -293,7 +306,6 @@ describe("candidate fix", () => {
   });
 
   it("refuses the same fix twice", async () => {
-    await candidate("cut");
     const fixed = commit("fix: once", "j.txt", "j\n");
     git(["push", "-q", "origin", "dev"]);
     expect(await candidate("fix", fixed)).toBe(0);
@@ -302,7 +314,6 @@ describe("candidate fix", () => {
   });
 
   it("aborts a conflict, leaving the candidate and the worktrees as they were", async () => {
-    await candidate("cut");
     const before = remoteTip(BRANCH);
     commit("feat: changes the line", "a.txt", "two\n");
     const fixed = commit("fix: on top of it", "a.txt", "three\n");
@@ -317,9 +328,9 @@ describe("candidate fix", () => {
 });
 
 describe("candidate status", () => {
+  eachOwnRepo("cut");
   it("shows the commit, base and verdict", async () => {
     const dev = git(["rev-parse", "dev"]);
-    await candidate("cut");
     verdict = { kind: "green" };
     lines = [];
     expect(await candidate("status")).toBe(0);
@@ -329,7 +340,6 @@ describe("candidate status", () => {
   });
 
   it("reads a stored time verdict as green and a failure as failed (RISA-2926)", async () => {
-    await candidate("cut");
     verdict = { kind: "time" };
     expect(await candidate("status")).toBe(EXIT.green);
     verdict = { kind: "file" };
@@ -337,7 +347,6 @@ describe("candidate status", () => {
   });
 
   it("reads no verdict as unknown", async () => {
-    await candidate("cut");
     expect(await candidate("status")).toBe(5);
     expect(lines.at(-1)).toContain("verdict: unknown");
   });
