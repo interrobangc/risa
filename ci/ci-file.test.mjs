@@ -106,8 +106,10 @@ describe("a flake whose item a running topic holds (RISA-2658)", () => {
   const LIST = "ci/quarantine.txt";
   const topicOf = (/** @type {string} */ b) => /^(?:prd|slice)\/([^/]+)/.exec(b)?.[1] ?? "";
   const rows = [
-    { topic: "fixes-test", hot: ["ci/"] },
-    { topic: "other", hot: ["loops/"] },
+    { topic: "fixes-test", hot: ["ci/"], state: "running" },
+    { topic: "other", hot: ["loops/"], state: "running" },
+    { topic: "fixes-idle", hot: ["ci/"], state: "idle" },
+    { topic: "fixes-planned", hot: ["ci/"], state: "planned" },
   ];
   const finding = {
     key: findingKey({ file: "a/b.test.mjs", name: "b works" }),
@@ -147,6 +149,19 @@ describe("a flake whose item a running topic holds (RISA-2658)", () => {
   it("still quarantines a test whose item is claimed by a topic not holding the list, or by none", () => {
     for (const owner of ["prd/other", "", "someone"])
       expect(apply(owner).out.quarantine).toContain("a/b.test.mjs\tb works\tX-1");
+  });
+
+  it("quarantines a flake whose item an idle or planned topic claims though its row names the list hot (RISA-3735)", () => {
+    for (const owner of ["prd/fixes-idle", "slice/fixes-planned/3"]) {
+      const { item, out } = apply(owner);
+      expect(out.quarantine).toContain("a/b.test.mjs\tb works\tX-1");
+      expect(out.held ?? []).toEqual([]);
+      expect(item.notes).not.toContain("is running");
+    }
+  });
+
+  it("still holds for a running topic's slice branch", () => {
+    expect(apply("slice/fixes-test/9").out.quarantine).toBe("# list\n");
   });
 });
 
