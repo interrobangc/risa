@@ -1300,7 +1300,8 @@ load_gate() {
 # for at most RISA_LOAD_WAIT (600 s), then go ahead and say so. Once it has
 # said busy, an unread load (the file replaced or briefly missing) keeps it
 # waiting (RISA-1022); unread from the start goes ahead. Sets load_waited to
-# the seconds waited. RISA_LOAD_GATE=off or RISA_LEASES=off waits for
+# the seconds waited, and load_gated to "trend" when the trend rule below
+# started it early (else empty). RISA_LOAD_GATE=off or RISA_LEASES=off waits for
 # nothing. Always returns 0.
 #
 # The trend (RISA-3314): the wait only pays while the load falls; a load the
@@ -1309,11 +1310,11 @@ load_gate() {
 # 5-minute load must be under its reading at the window's start and the
 # 1-minute load (load_gate_1m) under the 5-minute one. Either not, it goes
 # ahead at once and says the load isn't falling; both, a new window starts.
-load_waited=0
+load_waited=0 load_gated=""
 load_gate_wait() {
   local what=$1 max=${RISA_LOAD_WAIT:-600} poll=${RISA_LOAD_POLL:-15} t0 state l thr _c said=""
   local bl="" bthr="" trend=${RISA_LOAD_TREND:-150} w0="" wl="" m1 now
-  load_waited=0
+  load_waited=0 load_gated=""
   [[ ${RISA_LOAD_GATE:-} == off || ${RISA_LEASES:-} == off ]] && return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   [[ $trend =~ ^[0-9]+$ && $trend -gt 0 ]] || trend=150
@@ -1338,6 +1339,7 @@ load_gate_wait() {
         m1=$(load_gate_1m)
         if ! load_lt "$l" "$wl" || { [[ -n $m1 ]] && ! load_lt "$m1" "$l"; }; then
           echo "The load isn't falling (5-minute load $l, was $wl ${trend}s ago; 1-minute ${m1:--}; over $thr) after ${load_waited}s: starting $what now (RISA_LOAD_TREND)."
+          load_gated=trend
           return 0
         fi
         w0=$now wl=$l

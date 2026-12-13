@@ -583,7 +583,7 @@ describe("check-run.sh load reading", () => {
     const added = readFileSync(logFile, "utf8").split("\n").slice(before, -1);
     expect(added).toHaveLength(1);
     const fields = added[0].split("\t");
-    expect(fields).toHaveLength(19);
+    expect(fields).toHaveLength(20);
     expect(fields[11]).toBe("0");
     expect(fields[6]).toBe("0.58");
     expect(fields[7]).toBe("0.58");
@@ -682,6 +682,7 @@ describe("check-run.sh and the load gate", () => {
     expect(r.out.indexOf("isn't falling")).toBeLessThan(r.out.indexOf("ran"));
     expect(last()).toMatchObject({ reason: "steady load", exit: 0 });
     expect(last().loadWaited).toBeLessThan(30);
+    expect(last().loadGate).toBe("trend");
   });
 
   it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
