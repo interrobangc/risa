@@ -204,7 +204,7 @@ describe("backlog plans", () => {
         expect(r.err).not.toMatch(/node:internal|\n\s+at /);
       }
     const fresh = join(root, "fresh");
-    execFileSync("git", ["init", "-q", fresh]);
+    git(root, "init", "-q", fresh);
     expect(backlog(["plans", "pull", "t", "--dir", fresh]).status).toBe(0);
     expect(existsSync(local("plan", fresh))).toBe(true);
   });
