@@ -979,7 +979,7 @@ describe("backlog CLI: a former id prefix", () => {
     const inbox = readFileSync(join(m5, "plans/inbox.md"), "utf8");
     expect(inbox).toContain("- Moved over (B-772)");
     expect(inbox).toContain("- Brand new (RISA-774)");
-    expect(run5("doctor")).not.toMatch(/772/);
+    expect(run5("doctor")).not.toMatch(/\b(?:RISA|B)-772\b/i);
   });
 });
 

@@ -136,8 +136,9 @@
 # count); an affectedTests that doesn't
 # run `vitest related`, or a Check field that is a command, gives no count (exit 1).
 # The hook, or a changed script no test names: the repo's tracked test files; but a
-# slice check's hook on a slice branch with no tooling step picks its own tests, so
-# the project's unit tier by ci/test-times.json, else no count (RISA-2799).
+# slice check's hook on a slice branch picks its own tests, so the project's unit
+# tier by ci/test-times.json, else no count (RISA-2799), plus, with a tooling step,
+# the files of its testProjects.tooling projects (RISA-3489).
 # RISA_CHECK_FILES_LIST (RISA-2688): a file --files writes the counted test files'
 # paths to, one per line, for check-run.sh to print after the count.
 set -uo pipefail
@@ -271,14 +272,15 @@ static_check() {
 # changed_files: the files the slice changed against BASE into `changed`, deleted
 # ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
 # them, which no import reaches (RISA-1284), and those importing a deleted module,
-# which `vitest related` can't follow, into `named`; `script_mode` is full when one
+# which `vitest related` can't follow, and the prompt tests naming a changed prompt file
+# (RISA-3617), into `named`; `script_mode` is full when one
 # is a script no test names, `unnamed` those scripts. With `script_cap` set
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
 # The guard tests the changed files select (check-plan.mjs --guard-tests, GUARD_TESTS) go
 # into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 guards=() script_cap="" script_capped=0 moved_to="" bound_off=0 moves_err=/dev/null
+own_changed=0 moved_code=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null
 # moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
 moves_why() {
   local why
@@ -286,7 +288,7 @@ moves_why() {
   echo ": ${why#importer-tests: }"
 }
 changed_files() {
-  local diff own f scripts script_tests importers
+  local diff own f scripts script_tests importers prompts
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
@@ -302,27 +304,27 @@ changed_files() {
     [[ $own == "$diff" ]] || own_changed=1
     diff=$own
   fi
-  # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it (not
-  # a test) leave the list, so it reaches the moved file's own tests and its importers';
-  # the wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
-  # The moved files' new paths, which over_cap's bound leaves whole (RISA-2597):
-  # unreadable or none, the list as it is and no bound (`bound_off`), said on stderr
-  # (RISA-2628: an empty list bounded a pure move unsaid).
+  # A move (importer-tests.mjs --moves, RISA-2572): its old path and the files that only follow it
+  # leave the list, tests too but those named like a moved file (RISA-3535), so it reaches the
+  # moved file's own tests and its importers', bounded as any changed file's (over_cap); the
+  # wave's CI run runs the rest. Unreadable: the list as it is, said on stderr.
   # The module's own error line goes into the hook's, so one failure says so once (RISA-2640).
   if [[ -n $diff ]]; then
     moves_err=$(mktemp "${TMPDIR:-/tmp}/risa-moves.XXXXXX") || moves_err=/dev/null
-    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err"); then
+    moved_code=0
+    own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err") || moved_code=$?
+    # 3: a follower left to CI has an import naming no file (RISA-3628), which fails the check.
+    if ((moved_code == 3 && !plan_files)); then
+      cat "$moves_err" >&2
+      [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
+      exit 1
+    fi
+    if ((moved_code != 0 && moved_code != 3)); then
       echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
-      if ! moved_to=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" --targets <<< "$diff" 2> "$moves_err") || [[ -z $moved_to ]]; then
-        echo "The slice check couldn't read the moved files' new paths (importer-tests.mjs --moves --targets failed or named none$(moves_why)), so it runs the tests of every changed file, none left past the bound (RISA_IMPORTER_BOUND)." >&2
-        moved_to="" bound_off=1
-      else
-        moved_to=$(paste -sd' ' - <<< "$moved_to")
-        own_changed=1
-        ((plan_files)) || echo "The slice moves files: the check leaves out $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | paste -sd' ' -), whose changes only move a file or follow a move, and runs the moved files' own tests and their importers'."
-        diff=$own
-      fi
+      own_changed=1
+      ((plan_files)) || echo "The slice moves files: the check leaves out the $(comm -23 <(sort <<< "$diff") <(sort <<< "$own") | awk 'NF { n++ } END { print n + 0 }') file(s) whose changes only move a file or follow a move, and runs the moved files' own tests and their importers', bounded as any changed file's (RISA_IMPORTER_BOUND)."
+      diff=$own
     fi
     [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
   fi
@@ -345,9 +347,15 @@ changed_files() {
     exit 2
   }
   [[ -z $scripts ]] || read -r -a guards <<< "$scripts"
-  ((${#gone[@]})) || return 0
-  importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
-    echo "The slice check can't tell which tests import the modules the slice deleted." >&2
+  # The prompt tests naming a changed prompt file (importer-tests.mjs, RISA-3617): the shell
+  # renders it, which no import or script cap reaches; bounded per file as importers are.
+  prompts=()
+  for f in "${changed[@]}"; do
+    [[ ! $f =~ ^loops/prompts/[^/]+\.(sh|md)$ || ! -e $top/$f ]] || prompts+=("$f")
+  done
+  ((${#gone[@]} + ${#prompts[@]})) || return 0
+  importers=$(printf '%s\n' ${gone[@]+"${gone[@]}"} ${prompts[@]+"${prompts[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || {
+    echo "The slice check can't tell which tests import the modules the slice deleted or name the prompts it changed." >&2
     exit 2
   }
   # shellcheck disable=SC2086 # importers: test paths, one a word
@@ -526,11 +534,11 @@ related_tests() {
 # tests it leaves to the wave's CI run, none of them in `narrowed`.
 #
 # Per file (RISA-2628): within the cap the unit step runs every affected test but those
-# past the bound, so a file within it keeps its whole reach and each test left out is
-# named. A selection within the bound starts no node (no file can pass it); a failing
-# importer-tests.mjs says so and runs the whole list; `bound_off` (no moved paths read)
-# sets the bound to the cap. The guard tests (`guards`) always stay in `narrowed`, whatever
-# the cap or the bound drops from `named` (RISA-2131).
+# past the bound, each test left out named. The bound counts a file's whole reach
+# (RISA-3381): its direct importers' tests first, then the cheapest of those reaching it
+# through other modules; a 3-line change to loops/fleet/fleet.mjs ran 36 of those (352 s). A selection within the bound starts no node (no file can pass it); a failing
+# importer-tests.mjs says so and runs the whole list. The guard tests (`guards`) always stay
+# in `narrowed`, whatever the cap or the bound drops from `named` (RISA-2131).
 over_cap() {
   local importers f kept=() out skipped named_kept named_skipped drop
   importer_count=0 importers_kept=0 named_count=0 bounded=()
@@ -538,12 +546,11 @@ over_cap() {
   [[ $cap =~ ^[0-9]+$ ]] || cap=40
   bound=${RISA_IMPORTER_BOUND:-12}
   [[ $bound =~ ^[0-9]+$ ]] || bound=12
-  ((!bound_off)) || bound=$cap
   affected_list=$(related_tests "$@" ${named[@]+"${named[@]}"}) || return 2
   affected_count=$(awk 'NF { n++ } END { print n + 0 }' <<< "$affected_list")
   ((affected_count > cap || affected_count > bound)) || return 1
   if ! out=$(printf '%s\n' ${changed[@]+"${changed[@]}"} |
-    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}" --exempt "$moved_to"); then
+    node "$here/importer-tests.mjs" --repo "$top" --cap "$cap" --bound "$bound" --named "${named[*]-}"); then
     echo "The slice check couldn't narrow the affected tests by the cap or the bound (importer-tests.mjs failed), so it runs all $affected_count of them." >&2
     return 2
   fi
@@ -618,7 +625,7 @@ say_capped() {
     echo "The affected tests reach $affected_count test files, within the cap of $cap (RISA_AFFECTED_CAP), but a changed file's own reach passes the bound of $bound (RISA_IMPORTER_BOUND): the unit step runs ${#narrowed[@]} of them, all but those past the bound."
   fi
   ((${#bounded[@]})) || return 0
-  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests and the cheapest by ci/test-times.json run): ${bounded[*]}."
+  echo "It leaves to the wave's CI run the ${#bounded[@]} tests past the bound of $bound for a changed file (RISA_IMPORTER_BOUND: its own tests, its direct importers' and the cheapest by ci/test-times.json run): ${bounded[*]}."
 }
 # and_list ITEM…: the items joined with commas, the last with "and".
 and_list() {
@@ -644,6 +651,15 @@ say_script_capped() {
   ((script_capped)) || return 0
   [[ -z ${RISA_CHECK_CAPPED:-} ]] || : > "$RISA_CHECK_CAPPED"
   echo "The $script_capped tests running the script(s) the slice changed pass the cap of $script_cap (RISA_SCRIPT_TESTS_CAP), and the Check field names the slice's own tests: the unit step leaves them to the wave's CI run."
+}
+# tooling_tests: the test files of the config's testProjects.tooling projects,
+# by Vitest's list, one per line (none configured: none); false when it fails.
+tooling_tests() {
+  local p listed args=()
+  while IFS= read -r p; do [[ -z $p ]] || args+=(--project "$p"); done <<< "$(config_get testProjects.tooling 2>/dev/null)"
+  ((${#args[@]})) || return 0
+  listed=$(cd "$top" && node_modules/.bin/vitest list --filesOnly "${args[@]}" 2>/dev/null) || return 1
+  sed -E 's/^\[[^]]*\] //' <<< "$listed" | { grep -E '\.(test|spec)\.' || true; }
 }
 # count_files: the count of test files the check will run (--files); false when
 # it can't tell.
@@ -675,7 +691,7 @@ count_files() {
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     fi
-  elif [[ $mode == slice && $tooling == 0 && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
+  elif [[ $mode == slice && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
     # A quick check on a slice branch whose check is the hook (no affectedTests,
     # or a Check field with no testFile): the hook picks and runs its own tests
     # (Caretook's runs every unit test), so the diff's test files are no count of
@@ -683,10 +699,14 @@ count_files() {
     # (1150, browser tests too) is none either. The count is the project's unit
     # tier, the test files ci/test-times.json times (browser tests left out);
     # with no readable table, unknown. The list file's sibling `.hook` tells
-    # check-run.sh to say the hook picks its own tests in the list's place. The
-    # tooling step's whole suite (TOOLING not 0) still counts every file, as below.
+    # check-run.sh to say the hook picks its own tests in the list's place. With
+    # a tooling step (TOOLING not 0), its projects' files are counted too.
     [[ -z ${RISA_CHECK_FILES_LIST:-} ]] || : > "$RISA_CHECK_FILES_LIST.hook"
     list=$(unit_tier) || return 1
+    if [[ $tooling != 0 ]]; then
+      own=$(tooling_tests) || return 1
+      list=$({ echo "$list"; echo "$own"; } | sort -u)
+    fi
   else
     list=$(all_tests)
   fi

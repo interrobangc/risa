@@ -882,13 +882,14 @@ const HOLD_CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", imp
 /**
  * The hold child for entry ID (landing-queue-2): landing/land-queue-cli.ts hold renewing it for as
  * long as this process lives, in a process of its own since the merge-back's git calls are
- * synchronous and would starve an in-process timer.
+ * synchronous and would starve an in-process timer. It leads a process group of its own, so a
+ * stop that kills it kills the hub call it was making too (stopHold).
  */
 function startHold(id: number, q: ReturnType<typeof shipQueue>) {
   const child = spawn(
     process.execPath,
     [HOLD_CLI, "hold", "--id", String(id), "--pid", String(process.pid), "--project", q.project],
-    { env: q.env, stdio: ["ignore", "ignore", "inherit"] },
+    { env: q.env, stdio: ["ignore", "ignore", "inherit"], detached: true },
   );
   child.on("error", () => {});
   return child;
@@ -901,7 +902,12 @@ const sleepMs = (ms: number) =>
 const running = (child: ChildProcess | null) =>
   Boolean(child && child.pid && child.exitCode === null && child.signalCode === null);
 
-/** Stop the hold child CHILD and wait for its end. */
+/**
+ * Stop the hold child CHILD and wait for its end: SIGTERM ends it between two renewals; one
+ * still renewing 5 s on is killed with its process group, so its hub call (a child of its own,
+ * loops/store/hub.mjs) never renews after the merge-back's leave: on a PGlite hub that call's
+ * close wrote the left entry back (RISA-1745).
+ */
 async function stopHold(child: ChildProcess | null) {
   if (!running(child)) return;
   const c = child as ChildProcess;
@@ -909,7 +915,11 @@ async function stopHold(child: ChildProcess | null) {
   c.kill("SIGTERM");
   const late = await Promise.race([ended.then(() => false), sleepMs(5_000).then(() => true)]);
   if (late) {
-    c.kill("SIGKILL");
+    try {
+      process.kill(-(c.pid as number), "SIGKILL");
+    } catch {
+      c.kill("SIGKILL");
+    }
     await ended;
   }
 }

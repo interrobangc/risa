@@ -1,6 +1,6 @@
 // The landing check (loops/landing/land-fence.ts): check() with an injected hub, store and config, and
-// land.sh on the land fixture's throwaway repo (test-support/land-fixture.mjs) with a `pglite:` hub and a
-// temp inbox store whose marker lists `claims`. Projects and machines are fictional
+// land.sh on the land fixture's throwaway repo (test-support/land-fixture.mjs) with a hub (freshHub: a test
+// Postgres database, else a `pglite:` folder) and a temp inbox store whose marker lists `claims`. Projects and machines are fictional
 // (fixture, galley, pantry).
 import { spawnSync } from "node:child_process";
 import {
@@ -20,7 +20,7 @@ import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.mjs";
 import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.mjs";
-import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown, HubOld, connect } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { check, run } from "./land-fence.ts";
 import {
@@ -34,6 +34,7 @@ import {
   GH_CI,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const AT = "2026-11-30T09:00:00.000Z";
@@ -202,15 +203,12 @@ describe("land.sh's landing check", () => {
   const HUB_OPS = fileURLToPath(new URL("../store/hub-ops.mjs", import.meta.url));
   const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
   const hubRoot = tempDir("land-fence-hub-");
-  const hubUrl = `pglite:${join(hubRoot, "hub")}`;
+  let hubUrl = "";
+  let dropHub = async () => {};
   afterAll(() => removeTemp(hubRoot));
+  afterAll(() => dropHub());
   beforeAll(async () => {
-    const db = await connect(hubUrl);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
+    ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
   }, 60_000);
 
   /** Sets the hub's claims to CLAIMS (every row replaced). */

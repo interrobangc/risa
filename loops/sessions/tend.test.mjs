@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { storeFor } from "../../backlog/inbox-store.mjs";
+import { TRACKING, storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { createMessage } from "../asks/messages.mjs";
@@ -152,6 +152,25 @@ describe("tend through the front door", () => {
     expect(json().items).toEqual([]);
   });
 
+  it("tend reads a folder of many dead records with one ps (RISA-3430)", () => {
+    for (let i = 0; i < 30; i++)
+      writeFileSync(
+        join(sessions, `loop-${i}.json`),
+        // A start long past: dead whether or not some process has the pid now.
+        JSON.stringify({ kind: "loop", pid: 90_000 + i, started: "2000-01-01T00:00:00.000Z" }),
+      );
+    const bin = mkdtempSync(join(root, "ps-"));
+    const log = join(bin, "ps.log");
+    const real = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "ps"), 0o755);
+    env.PATH = `${bin}:${process.env.PATH}`;
+    json();
+    const calls = readFileSync(log, "utf8").split("\n").filter(Boolean);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("90000,90001,");
+  });
+
   it("tend --json prints the items and tender none, then live with a live tender record", () => {
     fileStall();
     const out = json();
@@ -183,6 +202,15 @@ describe("tend through the front door", () => {
         line: expect.stringMatching(/asks --to-coordinator a1$/),
       }),
     ]);
+  });
+
+  it("a tend state file that won't parse leaves a tend: line on stderr and the tick goes on", () => {
+    fileStall();
+    writeFileSync(join(loops, ".tender.json"), "{ torn");
+    const r = run(["--json"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/^tend: can't read .*\.tender\.json: /m);
+    expect(JSON.parse(r.stdout).items).toEqual([expect.objectContaining({ step: "nudge" })]);
   });
 
   it("--mark writes the state and a second tend reflects it", () => {
@@ -371,6 +399,13 @@ describe("tend through the front door", () => {
     await new Promise((r) => setTimeout(r, 500)); // the first read's fetches all done
     const first = fetches();
     const before = calls().length;
+    // A poll's read of an unchanged clone starts no git (RISA-3645): the tracking ref's file,
+    // rewritten as it was, makes the next poll's read ask git for it again.
+    const ref = join(
+      storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(base, "clones") } }).dir,
+      TRACKING,
+    );
+    writeFileSync(ref, readFileSync(ref, "utf8"));
     await new Promise((r) => setTimeout(r, 1500));
     expect(child.exitCode).toBe(null);
     expect(calls().length).toBeGreaterThan(before); // the polls ran and read the store

@@ -9,10 +9,10 @@
 // In Risa's own repo a report from another project also adds it to the item's notify.
 // The coordinator's and the tender's copies of the rule (prompts/coordinator.md,
 // prompts/tender.md) carry the same signal rules word for word.
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { renderPrompts } from "./prompt-render.ts";
+import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -141,5 +141,41 @@ describe("the coordinator's and the tender's copies of the rule", () => {
     const tail = (/** @type {string} */ l) =>
       l.slice(l.indexOf("match it with"), l.indexOf(end) + end.length);
     expect(tail(line)).toBe(tail(backlog));
+  });
+});
+
+// The auto memory line's node starts (RISA-3624): a `node` on PATH that logs each call
+// and answers `memory notice` itself, else runs the real one.
+describe("the backlog prompt's memory notice", () => {
+  /** A render with RISA_CONFIG set on the sample config plus EXTRA: its sections and node calls. */
+  const render = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ extra) => {
+    const bin = join(root, name);
+    mkdirSync(bin);
+    const log = join(bin, "calls");
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *"memory notice") echo "auto memory: stub"; exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const config = join(bin, "risa.json");
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), ...extra }));
+    const [r] = renderSections(config, {
+      cases: [["backlog"]],
+      env: { RISA_CONFIG: config, PATH: `${bin}:${process.env.PATH}` },
+    });
+    return { sections: r?.sections, calls: readFileSync(log, "utf8") };
+  };
+
+  it("starts no node for it with no store, and no `config.mjs where` with RISA_CONFIG set", () => {
+    const { sections, calls } = render("no-store", {});
+    expect(calls).not.toMatch(/config\.mjs where/);
+    expect(calls).not.toContain("memory notice");
+    expect(sections).not.toContain("memory-notice");
+  });
+
+  it("still renders the line when the project has a store", () => {
+    const { sections, calls } = render("store", { inbox: { repo: join(root, "no-store.git") } });
+    expect(calls).not.toMatch(/config\.mjs where/);
+    expect(sections).toContain("memory-notice");
   });
 });

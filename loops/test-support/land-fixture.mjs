@@ -2,7 +2,6 @@
 // copied in, a bare origin, a stubbed `gh` and backlog; the RISA_PR_THROWAWAY
 // seam stops land before the merge, so nothing is pushed. A test file calls
 // useLandRepo() once; root and repo are each test's own.
-import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -18,12 +17,12 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
-import { removeTemp, tempDir } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, spawnGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -31,8 +30,21 @@ const HERE = new URL("..", import.meta.url).pathname;
 export let root, repo, config;
 /** With useLandRepo({ queue: true }), each test's landing queue file (RISA_LAND_QUEUE_FILE). */
 export let queueFile;
-export const git = (...a) =>
-  execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+// Each child runs in a process group of its own, bounded (runGroup), so a hung git or
+// a killed worker leaves nothing behind; exec throws on a failure, naming it (RISA-1687).
+const exec = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+  const r = runGroup(cmd, args, { encoding: "utf8" });
+  if (r.status === 0) return String(r.stdout);
+  const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
+  const said = String(r.stderr ?? "").trim();
+  throw Object.assign(new Error(`${cmd} ${args.join(" ")} failed (${why})${said ? `: ${said}` : ""}`), {
+    status: r.status,
+    signal: r.signal,
+    stdout: r.stdout,
+    stderr: r.stderr,
+  });
+};
+export const git = (...a) => exec("git", ["-C", repo, ...a]).trim();
 export const commit = (files, msg) => {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -177,10 +189,11 @@ export const landWith = (extra, ...args) => {
   };
   if (env.RISA_HUB_URL?.startsWith("pglite:") && !env.RISA_LAND_QUEUE_FILE)
     env.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
-  return spawnSync("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
+  return runGroup("bash", ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args], {
     cwd: repo,
     encoding: "utf8",
     env,
+    limit: 300,
   });
 };
 export const land = (...args) => landWith({}, ...args);
@@ -222,6 +235,135 @@ export function usePreparedLandRepo(prepare, { queue = false } = {}) {
     { queue },
   );
   afterAll(() => removeTemp(prepared));
+}
+
+/**
+ * usePreparedLandRepo for a file whose cases run concurrently (describe.concurrent,
+ * RISA-3630): PREPARE gets a case on the prepared copy, made once per file, and the
+ * returned function gives each case (its test context) its own copy, removed when it
+ * finishes. A case's helpers read only its own root, repo and env, never this module's
+ * root/repo or process.env, and its landings run async (spawnGroup), so cases overlap;
+ * at most landSlots() cases hold a copy at once.
+ * @param {(c: LandCase) => void} prepare
+ * @returns {(context: { onTestFinished: (fn: () => void) => void }) => LandCase}
+ */
+export function useLandCases(prepare) {
+  let prepared;
+  beforeAll(() => {
+    prepared = realpathSync(tempDir("land-prepared-"));
+    cpSync(landTemplate(), prepared, { recursive: true });
+    pointOrigin(prepared);
+    prepare(landCase(prepared, () => {}));
+    packObjects(join(prepared, "repo"));
+  });
+  afterAll(() => removeTemp(prepared));
+  const slots = landSlots();
+  beforeEach(() => slots.take());
+  afterEach(() => slots.give());
+  return (context) => {
+    const dir = copyFixture(prepared, "land-", ["repo"]);
+    context.onTestFinished(() => removeTemp(dir));
+    return landCase(dir, context.onTestFinished);
+  };
+}
+
+/**
+ * How many concurrent landing cases run at once: half the cores, at least 2 and at most
+ * 5. A landing keeps most of a core busy, and a case slowed by its siblings on a small
+ * runner (CI's four cores, whose load reads low) would meet its time limit. A case takes
+ * its slot in beforeEach, so a wait counts against the hook's limit, not the case's;
+ * Vitest starts at most maxConcurrency (5) at once, so a wait is about one case long.
+ */
+export function landSlots(size = Math.max(2, Math.min(5, Math.floor(availableParallelism() / 2)))) {
+  let free = size;
+  const waiting = [];
+  return {
+    take: () => (free > 0 ? (free--, undefined) : new Promise((r) => waiting.push(r))),
+    give: () => {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    },
+  };
+}
+
+/**
+ * @typedef {{ status: number | null, stdout: string, stderr: string }} LandRun
+ * @typedef {ReturnType<typeof landCase>} LandCase
+ */
+
+// One case's throwaway repo under ROOT and its helpers, each reading only ROOT: what
+// useRepoFrom puts in process.env per test is here each script's own env.
+function landCase(root, onFinished) {
+  const repo = join(root, "repo");
+  const config = join(root, "config", "risa.json");
+  const git = (...a) => exec("git", ["-C", repo, ...a]).trim();
+  const commit = (files, msg) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    git("add", "-A");
+    git("commit", "-qm", msg);
+    return git("rev-parse", "HEAD");
+  };
+  /** @param {Record<string, string>} [extra] */
+  const env = (extra = {}) => {
+    const e = {
+      ...process.env,
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      RISA_RUN_LOG: join(root, "run-log.jsonl"),
+      RISA_LANDING_DIR: join(root, "landing"),
+      RISA_CONFIG: config,
+      RISA_SERVICES_CONFIG: "",
+      RISA_PR_THROWAWAY: "1",
+      PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+      ...extra,
+    };
+    if (e.RISA_HUB_URL?.startsWith("pglite:") && !e.RISA_LAND_QUEUE_FILE)
+      e.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
+    return e;
+  };
+  /**
+   * landing/land.sh with EXTRA in its env, async, in a process group of its own killed
+   * when it ends or the case does.
+   * @param {Record<string, string>} extra @param {...string} args
+   * @returns {Promise<LandRun>}
+   */
+  const landWith = (extra, ...args) =>
+    new Promise((resolve, reject) => {
+      const child = spawnGroup(
+        "bash",
+        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", ...args],
+        { cwd: repo, env: env(extra), stdio: ["ignore", "pipe", "pipe"], limit: 300, onFinished },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout?.setEncoding("utf8").on("data", (d) => (stdout += d));
+      child.stderr?.setEncoding("utf8").on("data", (d) => (stderr += d));
+      child.on("error", reject);
+      child.on("close", (status) => {
+        child.stopGroup();
+        resolve({ status, stdout, stderr });
+      });
+    });
+  return {
+    root,
+    repo,
+    config,
+    git,
+    commit,
+    env,
+    landWith,
+    /** @param {...string} args */
+    land: (...args) => landWith({}, ...args),
+    /** @param {Record<string, string>} files */
+    branch: (files) => {
+      git("checkout", "-qb", "prd/throwaway-x");
+      commit(files, "work");
+      git("checkout", "-q", "dev");
+    },
+  };
 }
 
 function useRepoFrom(source, { queue }) {
@@ -275,7 +417,7 @@ function pointOrigin(dir) {
 
 // REPO's objects in one pack, not one file each: every test copies the repo and
 // removes it, and a few hundred loose objects were half of that copy's files.
-const packObjects = (dir) => execFileSync("git", ["-C", dir, "repack", "-adq"], { stdio: "pipe" });
+const packObjects = (dir) => exec("git", ["-C", dir, "repack", "-adq"]);
 
 // What buildTemplate copies from this checkout, beside this file's own code:
 // loops/ and ci/ without their tests, db/ (the hub's migrations, which the landing
@@ -366,8 +508,8 @@ function buildTemplate(dir) {
   mkdirSync(join(dir, "bin"));
   writeFileSync(join(dir, "bin", "gh"), GH);
   chmodSync(join(dir, "bin", "gh"), 0o755);
-  execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
-  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  exec("git", ["init", "-q", "--bare", "-b", "dev", join(dir, "origin.git")]);
+  exec("git", ["init", "-q", "-b", "dev", repo]);
   for (const hooks of [join(dir, "origin.git", "hooks"), join(repo, ".git", "hooks")])
     for (const name of readdirSync(hooks)) if (name.endsWith(".sample")) rmSync(join(hooks, name));
   git("config", "user.email", "t@example.com");

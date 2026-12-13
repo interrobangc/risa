@@ -295,8 +295,10 @@ function envFile(file: string) {
       const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
       if (m) out[m[1]] = m[2];
     }
-  } catch {
-    /* none */
+  } catch (e) {
+    // No file: nothing set.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`bye: reading ${file}: ${(e as Error).message}`);
   }
   return out;
 }
@@ -323,7 +325,9 @@ function readLeases(root: string) {
     let ns;
     try {
       ns = readdirSync(dir).filter((n: string) => /^\d+$/.test(n));
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`bye: reading the ${kind} leases: ${(e as Error).message}`);
       continue;
     }
     for (const n of ns) {
@@ -466,8 +470,8 @@ async function landingOf(main: string, topic: string, trunk: string): Promise<Fa
     ];
     const r = rows.find((x) => x.topic === topic);
     if (r) row = r.flags.includes("done") || r.flags.includes("standing") ? "done" : "open";
-  } catch {
-    /* an unreadable registry: no row to read */
+  } catch (e) {
+    console.error(`bye: reading the registry or its archive: ${(e as Error).message}`);
   }
   return { branch, kind, commits, row };
 }

@@ -24,7 +24,16 @@ import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
-import { findTrunkVerdict, findVerdict, requestRun, unknown } from "./ci-runs.mjs";
+import {
+  findLandedVerdict,
+  findTrunkVerdict,
+  findVerdict,
+  listRuns,
+  readVerdict,
+  requestRun,
+  unknown,
+} from "./ci-runs.mjs";
+import { ciTiers } from "./tier-data.mjs";
 
 /**
  * @typedef {import("./ci-io.mjs").Io} Io
@@ -189,8 +198,9 @@ export function sweepFixedNotices(io, verdict, trunk = trunkBranch()) {
  * it runs on the trunk and how long it may wait before the wait, and when the run
  * ends (RISA-1365); a verdict the trunk already has for its tip that covers the
  * planned run (devVerdictCovers) is read instead of starting one, or, with none
- * there, one behind the tip past only commits that keep a verdict (trunkVerdict,
- * RISA-1438). `onRun` hears the failures just before a run is requested, so they
+ * there, a finished narrowed run of the tip's that ran the planned files (the gate's,
+ * RISA-3358), or one behind the tip past only commits that keep a verdict
+ * (trunkVerdict, RISA-1438). `onRun` hears the failures just before a run is requested, so they
  * can be named before the wait.
  * @param {{ branch: string, verdict: any, run: Run | null, waitMin: number | null, trunk?: string, onTrunk?: (devSha: string) => void, onRun?: (failures: ReturnType<typeof verdictFailures>) => void }} request
  * @param {Io} io
@@ -223,11 +233,13 @@ export async function splitAgainstDev(
     if (own?.verdict) {
       onVerdict(own.verdict);
       readAt = own.sha;
-      const what = `${own.verdict.kind} ${own.verdict.ranTier ?? own.verdict.tier} verdict`;
+      const what = own.verdict.narrowed
+        ? `narrowed ${own.verdict.kind} ${own.verdict.tier} verdict (run ${own.run?.databaseId})`
+        : `${own.verdict.kind} ${own.verdict.ranTier ?? own.verdict.tier} verdict`;
       io.log(
         own.sha === devSha
           ? `  ${at} already has a ${what}: no run`
-          : `  ${at} has none; reading ${trunk} ${own.sha.slice(0, 8)}'s ${what} (only docs, tooling or CI lists since): no run`,
+          : `  ${at} has none; reading ${trunk} ${own.sha.slice(0, 8)}'s ${what} (${own.landed ? "a landing merge's branch tip, same tree" : "only docs, tooling or CI lists since"}): no run`,
       );
     } else {
       onRun?.(failures);
@@ -271,20 +283,57 @@ export async function splitAgainstDev(
 const BLAME_WALK = 20;
 
 /**
- * The trunk's verdict that covers a planned run (devVerdictCovers): its tip's own,
- * else the newest behind it past only commits that keep a verdict (verdictBehind,
- * RISA-1438), with the commit it is for. Null when GitHub can't be read; a null
- * verdict when none covers the run.
+ * The trunk's verdict that covers a planned run (devVerdictCovers): its tip's own
+ * (a landing merge with none reads its landed branch tip's, findLandedVerdict,
+ * RISA-3627), else a finished narrowed run of the tip's that ran the plan's files (narrowedOnTip:
+ * the one the gate just ran, RISA-3358), else the newest behind it past only commits
+ * that keep a verdict (verdictBehind, RISA-1438), with the commit it is for. Null
+ * when GitHub can't be read; a null verdict when none covers the run.
  * @param {Io} io
  * @param {{ devSha: string, trunk: string, plan: { tier?: string, files: string[], whole: boolean } }} at
- * @returns {{ sha: string, verdict: any, run: Run | null } | null}
+ * @returns {{ sha: string, verdict: any, run: Run | null, landed?: boolean } | null}
  */
 function trunkVerdict(io, { devSha, trunk, plan }) {
-  const find = (/** @type {string} */ sha) =>
-    findTrunkVerdict({ sha, trunk, accept: (v) => devVerdictCovers(v, sha, plan) }, io);
+  /** @returns {{ verdict: any, run: Run | null, sha?: string, landed?: boolean } | null} */
+  const find = (/** @type {string} */ sha) => {
+    const own = findTrunkVerdict({ sha, trunk, accept: (v) => devVerdictCovers(v, sha, plan) }, io);
+    if (!own || own.verdict) return own;
+    const found = findLandedVerdict({ sha, accept: (v, landed) => devVerdictCovers(v, landed, plan) }, io);
+    return found && { ...found, landed: !!found.verdict };
+  };
   const own = find(devSha);
   if (!own || own.verdict) return own && { sha: devSha, ...own };
+  const narrowed = narrowedOnTip(io, { devSha, trunk, plan });
+  if (narrowed) return { sha: devSha, ...narrowed };
   return verdictBehind(io, devSha, find);
+}
+
+/**
+ * The newest finished narrowed run on the trunk's tip that covers a planned run
+ * (devResultUsable: its target is the tip and it ran every planned file), and its
+ * run, or null (RISA-3358). Such a run sits on its own ref (`<trunk>-narrowed-<sha8>`
+ * of the plan's tier) on a throwaway commit, so it is found among the repo's recent
+ * runs, never by the tip's sha. A run still going is not waited on here.
+ * @param {Io} io
+ * @param {{ devSha: string, trunk: string, plan: { tier?: string, files: string[], whole: boolean } }} at
+ * @returns {{ verdict: any, run: Run } | null}
+ */
+function narrowedOnTip(io, { devSha, trunk, plan }) {
+  if (plan.whole || !plan.tier) return null;
+  const prefix = ciTiers().ciRefName(plan.tier, `${trunk}-narrowed-`);
+  const ours = (listRuns(io, []) ?? [])
+    .filter((r) => {
+      const ref = r.headBranch ?? "";
+      return (
+        r.status === "completed" && ref.startsWith(prefix) && /^[0-9a-f]{8}$/.test(ref.slice(prefix.length))
+      );
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const r of ours) {
+    const verdict = readVerdict(io, r.databaseId, undefined);
+    if (verdict?.narrowed && devResultUsable(verdict, devSha, plan)) return { verdict, run: r };
+  }
+  return null;
 }
 
 /**
@@ -295,7 +344,7 @@ function trunkVerdict(io, { devSha, trunk, plan }) {
  * commit's verdict (default: findVerdict's, a branch's run).
  * @param {Io} io
  * @param {string} tip
- * @param {(sha: string) => { verdict: any, run: Run | null } | null} [find]
+ * @param {(sha: string) => { verdict: any, run: Run | null, sha?: string } | null} [find]
  * @returns {{ sha: string, verdict: any, run: Run | null } | null}
  */
 function verdictBehind(io, tip, find = (sha) => findVerdict({ sha }, io)) {

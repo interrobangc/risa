@@ -13,8 +13,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
@@ -24,6 +24,7 @@ import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../dispatch/dispatch-pick.mjs";
 import { STUCK_SESSION } from "../dispatch/dispatch-stuck.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { recordVerdict } from "./skeptics.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -53,6 +54,11 @@ beforeAll(() => {
   const osascript = join(stubs, "osascript");
   writeFileSync(osascript, `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/osascript.args"\n`);
   chmodSync(osascript, 0o755);
+  // Never the machine's Claude daemon: a headless record's probe reads no rows unless a case
+  // stubs its own (RISA-3059).
+  const claude = join(stubs, "claude");
+  writeFileSync(claude, "#!/bin/sh\nprintf '[]'\n");
+  chmodSync(claude, 0o755);
 });
 beforeEach(() => {
   dir = mkdtempSync(join(root, "asks-"));
@@ -75,6 +81,7 @@ beforeEach(() => {
     "RISA_ASK_REPORT_DAYS",
     "RISA_ASK_ARCHIVE_DAYS",
     "RISA_CLOCK_FILE",
+    "RISA_CLAUDE_BIN",
   ])
     delete env[k];
   // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
@@ -390,8 +397,13 @@ describe("ask --card a second time (RISA-2229)", () => {
     // in one statement as a loops/ copy.
     const upTo10 = readdirSync(MIGRATIONS_DIR).filter((f) => Number(f.slice(0, 3)) <= 10);
     for (const f of upTo10) copyFileSync(join(MIGRATIONS_DIR, f), join(files, f));
-    const folder = join(mkdtempSync(join(root, "old-hub-")), "hub");
-    const db = await connect(`pglite:${folder}`);
+    // On the test Postgres (freshHub, empty), migrated only to 10: a pglite: folder cost the
+    // child ~3 s a hub call under load and timed the case out (RISA-2299, RISA-3014).
+    const { url, drop } = await freshHub(join(mkdtempSync(join(root, "old-hub-")), "hub"), undefined, {
+      migrate: false,
+    });
+    onTestFinished(drop);
+    const db = await connect(url);
     try {
       await migrate(db, { dir: files });
     } finally {
@@ -416,7 +428,7 @@ describe("ask --card a second time (RISA-2229)", () => {
       RISA_ASKS_DIR: asks,
       HOME: home,
       RISA_MACHINE_CONFIG: join(home, "machine.json"),
-      RISA_HUB_URL: `pglite:${folder}`,
+      RISA_HUB_URL: url,
       RISA_MACHINE_NAME: "galley",
     });
     expect(r.status).toBe(1);
@@ -803,6 +815,9 @@ describe("the go-between (asks-relay)", () => {
     mkdirSync(sessionsDir, { recursive: true });
     env.RISA_ASKS_DIR = dir;
     env.RISA_SESSIONS_DIR = sessionsDir;
+    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.mjs
+    // defaultDir) is RISA_MAIN's, never the real main checkout's from `git worktree list` (RISA-3059).
+    env.RISA_MAIN = dirname(loopsDir);
   });
   const record = (name, fields) =>
     writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));
@@ -1062,5 +1077,125 @@ describe("the go-between (asks-relay)", () => {
     fileAs("prd-demo");
     expect(await w.exit).toBe(0);
     expect(w.out).toBe("a2\n");
+  });
+});
+
+describe("ask --card with many dead headless records (RISA-3422)", () => {
+  // A gone process's pid (see the go-between's cases).
+  const GONE = spawnSync(process.execPath, ["-e", ""]).pid;
+  const TEXT = "The card: build it?";
+  const OFFERS = ["Build it as carded", "Steer"];
+  let hub = "";
+  let dropHub = async () => {};
+  beforeAll(async () => {
+    ({ url: hub, drop: dropHub } = await freshHub(join(root, "card-hub")));
+  }, scaledWait(60_000));
+  afterAll(() => dropHub());
+
+  it("a filing reads `claude agents --json` only for the go-between, at most once, in two hub calls; a refused second card in one", () => {
+    // The hub form, as a session files it: the folder marked on a live hub, beside its records.
+    const main = mkdtempSync(join(root, "main-"));
+    const asks = join(main, ".loops", ".asks");
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(asks, { recursive: true });
+    mkdirSync(sessions);
+    writeFileSync(join(main, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
+    writeFileSync(join(asks, ON_HUB), "");
+    const headless = (name, kind) =>
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({
+          topic: name,
+          kind,
+          pid: GONE,
+          headless: "true",
+          sessionId: `s-${name}`,
+          bgId: `bg-${name}`,
+        }),
+      );
+    for (let i = 0; i < 30; i++) headless(`prd-t${i}`, "prd");
+    // The daemon's rows: only the go-between runs, under this test's pid; each call counted.
+    const bin = mkdtempSync(join(root, "claude-"));
+    const claudeCalls = join(bin, "calls");
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/bin/sh\necho x >> "${claudeCalls}"\nprintf '%s' '${JSON.stringify([{ kind: "background", id: "bg-backlog-1", pid: process.pid }])}'\n`,
+    );
+    chmodSync(join(bin, "claude"), 0o755);
+    // Each hub call is a hub-ops child: a preload in the asker logs its op.
+    const ops = join(bin, "ops");
+    const preload = join(bin, "count-hub.cjs");
+    writeFileSync(
+      preload,
+      `const cp = require("node:child_process");
+const fs = require("node:fs");
+const real = cp.execFileSync;
+cp.execFileSync = function (file, args, opts) {
+  if (Array.isArray(args) && args.some((a) => String(a).endsWith("hub-ops.mjs")))
+    fs.appendFileSync(${JSON.stringify(ops)}, JSON.parse(opts.input).op + "\\n");
+  return real.apply(this, arguments);
+};
+require("node:module").syncBuiltinESMExports();
+`,
+    );
+    const home = mkdtempSync(join(root, "home-"));
+    const extra = {
+      RISA_ASKS_DIR: asks,
+      RISA_SESSIONS_DIR: sessions,
+      HOME: home,
+      RISA_MACHINE_CONFIG: join(home, "machine.json"),
+      RISA_HUB_URL: hub,
+      RISA_MACHINE_NAME: "galley",
+      PATH: `${bin}:${env.PATH}`,
+      RISA_CLAUDE_BIN: undefined,
+      RISA_SESSION_NAME: "prd-t0",
+      NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --require ${preload}`,
+    };
+    const read = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
+    /** File TOPIC's card past a fresh skeptic record: the result, the claude calls and the hub ops it made. */
+    const fileCard = (topic) => {
+      rmSync(claudeCalls, { force: true });
+      rmSync(ops, { force: true });
+      const skeptic = recordVerdict(skepticDir, {
+        kind: "ask",
+        verdict: "ask",
+        why: "the user's call",
+        topic,
+        question: TEXT,
+        offers: OFFERS,
+        askerClass: "waits",
+      }).id;
+      const r = raw(
+        ["ask", "--topic", topic, "--question", TEXT, ...OFFERS.flatMap((o) => ["--option", o])].concat([
+          "--waits",
+          "--card",
+          "--skeptic",
+          skeptic,
+          "--session",
+          "prd-t0",
+        ]),
+        extra,
+      );
+      return { r, claude: read(claudeCalls).length, ops: read(ops) };
+    };
+    // No go-between's record: the dead headless ones ask the daemon nothing.
+    const first = fileCard("t");
+    expect(first.r.status, first.r.stderr).toBe(0);
+    expect(first.claude).toBe(0);
+    expect(first.ops).toEqual(["asks.list", "asks.create"]);
+    // A headless go-between moved by the daemon: one read decides it is live.
+    headless("backlog", "backlog");
+    const second = fileCard("u");
+    expect(second.r.status, second.r.stderr).toBe(0);
+    expect(second.r.stdout.split("\n")[1]).toBe(
+      "The backlog session relays it to the user: send no PushNotification.",
+    );
+    expect(second.claude).toBe(1);
+    expect(second.ops).toEqual(["asks.list", "asks.create"]);
+    // A second card while t's waits: refused on the one list, before any probe.
+    const again = fileCard("t");
+    expect(again.r.status).toBe(1);
+    expect(again.claude).toBe(0);
+    expect(again.ops).toEqual(["asks.list"]);
   });
 });

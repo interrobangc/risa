@@ -135,10 +135,33 @@ export function startName({ name, kind, remote, project, by, role }, flavor = DE
   return { display: `${lab ? `${lab} · ` : ""}${base}${tag}`, persona: keep(p) };
 }
 
+/**
+ * session.sh's start answer (the CLI's start; sessions/session-start.ts): the display name and
+ * the persona its first record keeps, a hotfix's starter read from its record (prd.sh hotfix
+ * writes it before the session starts), in the machine's flavor.
+ * @param {{ name: string, kind: string, remote: string, project: string, role?: string | null }} session
+ */
+export function startNamed({ name, kind, remote, project, role }) {
+  let by = null;
+  if (kind === "hotfix") {
+    try {
+      by = readRecord(defaultDir(), name)?.by ?? null;
+    } catch (e) {
+      // No records folder: read as the user's.
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+        console.error(
+          `session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`,
+        );
+    }
+  }
+  return startName({ name, kind, remote, project, by, role: role || null }, machineFlavor());
+}
+
 const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path to resolve: not run as the script
     return false;
   }
 };
@@ -149,15 +172,6 @@ if (isMain()) {
     console.error("usage: session-names.mjs display|start <name> <kind> <remote> <project> [<role>]");
     process.exit(2);
   }
-  // A hotfix's starter, from its record (prd.sh hotfix writes it before the session starts).
-  let by = null;
-  if (kind === "hotfix") {
-    try {
-      by = readRecord(defaultDir(), name)?.by ?? null;
-    } catch {
-      // no records folder: read as the user's
-    }
-  }
-  const named = startName({ name, kind, remote, project, by, role: role || null }, machineFlavor());
+  const named = startNamed({ name, kind, remote, project, role });
   console.log(verb === "start" ? `${named.display}\n${named.persona}` : named.display);
 }

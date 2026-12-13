@@ -1,19 +1,19 @@
 // The move (fleet-backlog slice 7): a fictional project whose backlog and archive are in
-// the inbox store moves to an empty PGlite hub. moveToHub runs in this process on the real
-// hub (hubCall, run in process: test-hub-inproc.mjs) and on fakes that wrap it for the failures; the command
-// runs as a child, once from a fake installed release (HOME/.risa/releases/v9.9.9: the
-// command's backlog/ and loops/ modules, found by copyBacklog and copyLoops, and db/). A hub folder is migrated once for the file
-// and copied for each test, never open while a child runs. The installed release's command
-// runs its own hub child.
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+// the inbox store moves to an empty hub, each test's own (freshHub: a database on the test
+// Postgres). moveToHub runs in this process on the real hub (hubCall) and on fakes that wrap
+// it for the failures; the command runs as a child, once from a fake installed release
+// (HOME/.risa/releases/v9.9.9: the command's backlog/ and loops/ modules, found by copyBacklog
+// and copyLoops, and db/), which runs its own hub child.
+import { cpSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../loops/config/config.mjs";
-import { HubDown, HubOld, connect, migrate } from "../loops/store/hub-db.mjs";
+import { HubDown, HubOld } from "../loops/store/hub-db.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { copyBacklog } from "../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../loops/test-support/test-loops-files.mjs";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB, archiveText, backlogText, rowsOf, snapshotOf, writeBacklog } from "./backlog-home.mjs";
@@ -68,12 +68,13 @@ function git(cwd, ...args) {
 }
 
 /** @type {string} */ let root;
-/** @type {string} */ let template;
+/** @type {string} this test's hub */ let hub;
+/** @type {() => Promise<void>} */ let dropHub;
 /** @type {{ backlog: string, archive: string }} */ let texts;
 /** @type {{ base: string, dir: string, remote: string, config: string, clones: string }} */
 let side;
 
-const hubUrl = () => `pglite:${join(root, "hub")}`;
+const hubUrl = () => hub;
 /** The in-process environment: this checkout's clone of the store, the test's hub. */
 const envOf = (/** @type {Record<string, string>} */ over = {}) => ({
   ...process.env,
@@ -148,31 +149,23 @@ function backlog(
 }
 
 /** @type {() => void} */ let ownHub;
-beforeAll(async () => {
+beforeAll(() => {
   ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-to-hub-"));
   const b = fmt.parse(SEED);
   const a = fmt.parse(`${fmt.ARCHIVE_PREAMBLE}\n\n## Items\n\n${ITEM(3, "Rake the gravel path", "landed")}`);
   texts = { backlog: fmt.render(b), archive: fmt.render(a) };
   expect(normal(texts)).toBe(true);
-  template = join(root, "template-hub");
-  const db = await connect(`pglite:${template}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-}, 180_000);
+});
 afterAll(() => {
   ownHub?.();
   removeTemp(root);
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
   mkdirSync(base);
-  rmSync(join(root, "hub"), { recursive: true, force: true });
-  cpSync(template, join(root, "hub"), { recursive: true });
+  ({ url: hub, drop: dropHub } = await freshHub(join(base, "hub")));
   const remote = join(base, "store.git");
   git(base, "init", "-q", "--bare", remote);
   const dir = join(base, "sample");
@@ -206,6 +199,8 @@ beforeEach(() => {
     quiet,
   );
 });
+
+afterEach(() => dropHub());
 
 describe("moveToHub", () => {
   it("copies and checks the files, writes the switch over them unchanged, and a second run is already", () => {

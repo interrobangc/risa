@@ -1,7 +1,7 @@
 // The coordinator's notes (loops/sessions/coordinator.mjs, the hub's notes.* in loops/store/hub-ops.mjs):
 // the pure parts, the operations on one migrated PGlite, and the CLI as a child against a
-// `pglite:` hub folder, with a temp project (bakery, from the fixture config), a temp
-// .loops and a temp HOME. Each CLI run against the hub opens its PGlite folder (about 2 s). The projects (bakery, pantry) are fictional.
+// hub (freshHub: a test Postgres database, else a `pglite:` folder), with a temp project (bakery, from the fixture config), a temp
+// .loops and a temp HOME. Each CLI run against a PGlite hub opens its folder (about 2 s). The projects (bakery, pantry) are fictional.
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -20,6 +20,7 @@ import { coordinatorLive, formatNotes, lastResume } from "./coordinator.mjs";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS, notesSchema } from "../store/hub-ops.mjs";
 import { hubCall } from "../store/hub.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./coordinator.mjs", import.meta.url));
@@ -31,20 +32,25 @@ const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const root = realpathSync(tempDir("coordinator-"));
 afterAll(() => removeTemp(root));
 
-/** A PGlite folder's URL, migrated with the release's files below BELOW (all by default). */
+/** @type {(() => Promise<void>)[]} */
+const drops = [];
+afterAll(() => Promise.all(drops.map((drop) => drop())));
+
+/** A hub's URL (freshHub's), migrated with the release's files below BELOW (all by default). */
 async function newHub(/** @type {string} */ name, below = Infinity) {
-  const folder = join(root, name);
+  const { url, drop } = await freshHub(join(root, name), undefined, { migrate: false });
+  drops.push(drop);
   const dir = join(root, `${name}-migrations`);
   mkdirSync(dir);
   for (const f of migrationFiles())
     if (f.n < below) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-  const db = await connect(`pglite:${folder}`);
+  const db = await connect(url);
   try {
     await migrate(db, { dir });
   } finally {
     await db.end();
   }
-  return `pglite:${folder}`;
+  return url;
 }
 
 let hub = "";
@@ -231,7 +237,7 @@ describe("risa coordinator", () => {
     expect(again.stdout.trim()).toBe(`none removed: no open note ${id}`);
     expect(p.run([]).stdout.trim()).toBe("coordinator: live\nnotes: none");
     expect(p.run(["--notes", "--json"]).status).toBe(2);
-  }, 90_000); // each CLI run opens the PGlite folder: about 2 s
+  }, 90_000); // each CLI run on a PGlite hub opens its folder: about 2 s
 
   it("is none for a live record of another kind", () => {
     const p = project();

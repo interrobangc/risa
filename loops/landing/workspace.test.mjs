@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { processTable } from "../sessions/sessions.mjs";
@@ -208,12 +208,16 @@ describe("the blockers", () => {
       services: (dir) => (dir === f.console ? [{ name: "web", pid: 777 }] : []),
     });
     const has = (/** @type {string[]} */ ...parts) => lines.some((l) => parts.every((p) => l.includes(p)));
-    expect(has("101", "kill 101")).toBe(true);
-    expect(has("102", worktree, "kill 102")).toBe(true);
-    expect(has("103")).toBe(true);
-    expect(has("104")).toBe(true);
-    expect(has("105")).toBe(false);
-    expect(has("106")).toBe(true);
+    // A pid by its own "(pid N" token: a bare "105" also matches the temp home's path, which
+    // carries this test process's pid (RISA-2377).
+    const pid = (/** @type {number} */ n, /** @type {string[]} */ ...parts) =>
+      lines.some((l) => new RegExp(`\\(pid ${n}[,)]`).test(l) && parts.every((p) => l.includes(p)));
+    expect(pid(101, "kill 101")).toBe(true);
+    expect(pid(102, worktree, "kill 102")).toBe(true);
+    expect(pid(103)).toBe(true);
+    expect(pid(104)).toBe(true);
+    expect(pid(105)).toBe(false);
+    expect(pid(106)).toBe(true);
     expect(has(f.acme, "risa down --stay")).toBe(true);
     expect(has(f.console, "risa down --stay")).toBe(false);
     expect(has("4242", "risa dispatch --stop")).toBe(true);
@@ -268,6 +272,21 @@ describe("the other mentions", () => {
     expect(otherMentions(plan, f.env).sort()).toEqual(
       [join(f.h, ".risa", "ports.json"), settings, local].sort(),
     );
+  });
+});
+
+describe("a read that fails", () => {
+  it("says so for an unreadable services file and finishes the move as before", () => {
+    const f = home();
+    mkdirSync(f.env.RISA_SERVICES_CONFIG ?? "");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(main(["migrate"], { env: f.env, out: () => {}, err: () => {}, readers: quiet })).toBe(0);
+      expect(spy.mock.calls.flat().join("\n")).toContain("workspace: can't read the services file");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(existsSync(join(f.root, "acme"))).toBe(true);
   });
 });
 

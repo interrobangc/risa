@@ -1,0 +1,119 @@
+// The auto memory line and guide in the backlog prompt (RISA-1957): the sections a
+// render chose and the facts the line carries (prompts/prompt-render.ts), on the sample
+// project with a temp bare repo as its private store. The clones are the test's own
+// (RISA_INBOX_STORE), never ~/.risa.
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BRANCH, storeFor } from "../../backlog/inbox-store.mjs";
+import { storeOf } from "../../backlog/memory-copy.mjs";
+import { markerAt } from "../../backlog/memory-retired.mjs";
+import { writePrefs } from "../../backlog/prefs-home.mjs";
+import { loadConfig } from "../config/config.mjs";
+import { renderSections } from "./prompt-render.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "T",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "T",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+const ENTRIES = { "tone.md": "Short.\n", "ship.md": "Tag after.\n" };
+const sha = (/** @type {string} */ t) => createHash("sha256").update(t).digest("hex");
+
+/** @type {string} */ let root;
+/** @type {string} */ let configPath;
+/** @type {Record<string, any>} */ let config;
+/** @type {Record<string, string>} */ let env;
+
+beforeEach(() => {
+  root = realpathSync(tempDir("prompt-memory-"));
+  const remote = join(root, "store.git");
+  const init = runGroup("git", ["init", "-q", "--bare", "-b", BRANCH, remote], { encoding: "utf8" });
+  expect(init.status, String(init.stderr)).toBe(0);
+  const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  configPath = join(root, "risa.json");
+  writeFileSync(configPath, JSON.stringify({ ...raw, inbox: { repo: remote, planning: true } }));
+  config = loadConfig({ path: configPath }).config;
+  env = { ...IDENTITY, RISA_INBOX_STORE: join(root, "clones") };
+});
+afterEach(() => removeTemp(root));
+
+const storeEnv = () => ({ ...process.env, ...env });
+const write = (/** @type {string} */ file, /** @type {unknown} */ value) =>
+  storeFor(storeOf(config).repo, { env: storeEnv() }).write(
+    file,
+    () => `${JSON.stringify(value)}\n`,
+    `write ${file}`,
+    { log: () => {} },
+  );
+const memory = (/** @type {Record<string, string>} */ files) => write(storeOf(config).file, { files });
+const retired = (/** @type {Record<string, string>} */ files) =>
+  write(markerAt(config).file, {
+    at: "2026-01-01T00:00:00.000Z",
+    files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, sha(t)])),
+  });
+const prefsInStore = () => writePrefs(config, "# Preferences\n", "prefs", { env: storeEnv(), log: () => {} });
+
+/** The backlog prompt's render: its sections, the memory line (or ""), its text. */
+const render = (/** @type {Record<string, string>} */ extra = {}, args = ["backlog"]) => {
+  const [r] = renderSections(configPath, { cases: [args], env: { ...env, ...extra } });
+  const line = r.text.split("\n").find((l) => l.startsWith("- auto memory")) ?? "";
+  return { ...r, line };
+};
+
+describe("the backlog prompt's auto memory line", () => {
+  it("counts the entries to move, and names the preferences as first while they're a repo file", () => {
+    memory(ENTRIES);
+    const repo = render();
+    expect(repo.sections).toContain("memory-notice");
+    expect(repo.line).toContain("2 entries");
+    expect(repo.line).toContain("private store");
+    expect(repo.line).toContain("they come first");
+    prefsInStore();
+    const stored = render();
+    expect(stored.line).toContain("2 entries");
+    expect(stored.line).toContain("memory retire");
+    expect(stored.line).not.toContain("they come first");
+  });
+
+  it("is gone once retired, and names an entry that reached the store after it", () => {
+    prefsInStore();
+    memory(ENTRIES);
+    retired(ENTRIES);
+    expect(render().sections).not.toContain("memory-notice");
+    memory({ ...ENTRIES, "late.md": "From the other machine.\n" });
+    const late = render();
+    expect(late.sections).toContain("memory-notice");
+    expect(late.line).toContain("late.md");
+    expect(late.line).not.toContain("tone.md");
+  });
+
+  it("adds nothing, and never fails the prompt, with no store or a broken one", () => {
+    memory(ENTRIES);
+    writeFileSync(join(root, "not-a-folder"), "");
+    const broken = render({ RISA_INBOX_STORE: join(root, "not-a-folder") });
+    const empty = render({ RISA_INBOX_STORE: join(root, "no-clones") });
+    for (const r of [broken, empty]) {
+      expect(r.text).toContain("(exit 0)");
+      expect(r.sections).not.toContain("memory-notice");
+      expect(r.line).toBe("");
+    }
+  });
+});
+
+describe("the memory guide", () => {
+  it("is a task of its own, naming the commands of the move, listed by --guide", () => {
+    const guide = render({}, ["backlog", "--guide", "memory"]);
+    expect(guide.sections).toContain("guide-memory");
+    for (const command of ["prefs pull", "prefs save", "memory retire"])
+      expect(guide.text).toContain(command);
+    expect(render({}, ["backlog", "--guide"]).text).toContain("`memory`");
+    const bogus = render({}, ["backlog", "--guide", "bogus"]);
+    expect(bogus.text).toContain("(exit 1)");
+    expect(bogus.stderr).toContain("memory");
+  });
+});

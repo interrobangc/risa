@@ -88,7 +88,8 @@ export function pinBumpDue({
   const to = bare(newest);
   try {
     if (compareVersions(bare(pin), to) >= 0) return null;
-  } catch {
+  } catch (e) {
+    console.error(`pin-bump: couldn't compare the pin with the newest release: ${(e as Error).message}`);
     return null;
   }
   const held = marks.some((m) => m?.project === project && bare(m.version) === to && blocking(m, now));

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { finishDecision, landedWithCode, reportKey } from "./finish.ts";
 import { planLeft, slicesLeft } from "./landed.mjs";
 import { liveIn } from "../sessions/sessions.mjs";
@@ -320,5 +320,19 @@ describe("landedWithCode", () => {
     slice5("feat(hist): five again (slice 5, RISA-9)");
     land();
     expect(planLeft(repo, "prd/hist", "dev", plan(five, 5))).toEqual([]);
+  });
+});
+
+describe("landedWithCode on a git that fails", () => {
+  it("leaves a finish: line and gives no topics", () => {
+    const dir = tempDir("finish-nogit-");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(landedWithCode(dir, ["code"], "dev")).toEqual({});
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("finish: git rev-parse failed"));
+    } finally {
+      error.mockRestore();
+      removeTemp(dir);
+    }
   });
 });

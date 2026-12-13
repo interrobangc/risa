@@ -98,7 +98,8 @@ describe("ts-hook", () => {
     const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
-      const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
+      // A fresh TMPDIR each time: lib.sh's config cache would skip the dump's node start.
+      const e = { ...env(), PATH: `${shim}:${process.env.PATH}`, TMPDIR: testTempDir("ts-hook-tmp-") };
       if (preset) e.NODE_OPTIONS = preset;
       const r = runGroup(join(pkg, "bin", "risa"), ["doc", "hotfix"], {
         cwd: project,
@@ -127,9 +128,11 @@ describe("ts-hook", () => {
     const hook = realpathSync(join(pkg, "loops", "commands", "ts-hook.mjs"));
     for (const preset of [undefined, `--import "${hook}"`]) {
       writeFileSync(log, "");
-      const e = { ...env(), PATH: `${shim}:${process.env.PATH}` };
+      // A fresh TMPDIR each time: lib.sh's config cache would skip the dump's node start.
+      const e = { ...env(), PATH: `${shim}:${process.env.PATH}`, TMPDIR: testTempDir("ts-hook-tmp-") };
       if (preset) e.NODE_OPTIONS = preset;
-      // No session name: the shortest refusal, after lib.sh's and the Node check's starts.
+      // No session name: the shortest refusal, after lib.sh's starts (the Node check now
+      // reads the answer run's version, past the usage line, RISA-3588).
       const r = runGroup(join(pkg, "loops", "sessions", "session.sh"), [], {
         cwd: project,
         env: e,
@@ -137,7 +140,7 @@ describe("ts-hook", () => {
       });
       expect(r.stderr).toContain("usage: session.sh");
       const runs = readFileSync(log, "utf8").trim().split("\n");
-      expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("-v");
+      expect(runs.map((l) => l.split("|")[0]).join("\n")).toContain("config.mjs dump");
       for (const l of runs) expect(l.split("|")[1].match(/ts-hook\.mjs/g)).toHaveLength(1);
     }
   });

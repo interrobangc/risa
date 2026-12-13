@@ -73,6 +73,7 @@ export function devBrought(
     try {
       return git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`).trim();
     } catch {
+      // fallback: git exit 1: no such commit
       return null;
     }
   };
@@ -102,6 +103,7 @@ export function devBrought(
       try {
         return git("rev-parse", "--verify", "--quiet", `${ref}:${f}`).trim();
       } catch {
+        // fallback: git exit 1: the ref has no such file
         return null;
       }
     };
