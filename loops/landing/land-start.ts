@@ -32,6 +32,7 @@ export function landStart(
   try {
     dir = skepticDir(main, env);
   } catch {
+    // fallback: land.sh names the unread folder and exits 2
     return null;
   }
   appendEvent(log, "land-start", { branch, path });
