@@ -149,13 +149,15 @@ export const SHARE_WHY = "fixes topics hold";
  *   detached plan-<topic> checkout (a store topic's planner; branch "")
  * @typedef {{ name: string, live: boolean, managed?: boolean, rotating?: boolean,
  *   rotatingAt?: number | string | null, resuming?: boolean, stalled?: boolean, unknown?: boolean,
- *   removing?: string, lander?: string, selfEnded?: string | boolean, selfEndItems?: string[] }} PickSession
+ *   removing?: string, lander?: string, selfEnded?: string | boolean, selfEndItems?: string[],
+ *   bye?: number | string | null }} PickSession
  *   a session record (prd-<topic>, plan-<topic>) with its liveness; rotatingAt
  *   is when it was marked rotating (ms or ISO; none counts as just now); removing: when
  *   `rm` began taking its worktree down (RISA-1571), so its end is no death;
  *   lander: the lander's mark (fix-lander): `running`, `open` or `opened`;
  *   selfEnded: it ended itself (end-session.sh) since its last start (RISA-3188): the mark's time;
  *   selfEndItems: its topic's waiting ids at that end, as the end recorded them (RISA-3324);
+ *   bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  *   resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
  *   reset is still ahead (drain-core.mjs stalledSessions); unknown: ps failed, so `live` is no reading
  * @typedef {{ id: string, kind: string, topic: string, session?: string | null,
@@ -655,6 +657,12 @@ export function pick(facts) {
     if (finished && w.kind === "plan") continue;
     const landed = w.kind === "prd" ? landedWhy(w.topic) : null;
     if (finished) why = "done; its worktree is left over";
+    // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
+    // done lander wave included (RISA-2571).
+    else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
+    // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
+    else if (s?.bye && !s.live)
+      why = `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`;
     // The lander's wave (fix-lander): its orchestrator was ended on purpose, and comes back once.
     else if (w.kind === "prd" && s?.lander === "running" && !s.live)
       why = `its wave is run by the lander (\`${toolCmd.prd} lander state ${w.topic}\`): not reopened`;
@@ -678,8 +686,6 @@ export function pick(facts) {
       }
     } else if (landed && !s?.live)
       why = `${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`;
-    // The user's brake (or the answer "hold the topic"): a dead session stays down.
-    else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
     // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
     // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
     else if (s?.removing && !s.live)

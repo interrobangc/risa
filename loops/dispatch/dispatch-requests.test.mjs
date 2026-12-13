@@ -181,16 +181,20 @@ describe("the session-request tick", () => {
     expect(notices()).toHaveLength(1);
   });
 
-  it("a paused dispatcher leaves it pending; --dry-run says what it would do and writes nothing", () => {
-    const r = file("later");
+  // RISA-2547: a pause held every request; a request is a session asked for by name, not topic work.
+  it("a paused dispatcher still opens a pending request; --dry-run says what it would do and writes nothing", () => {
+    const opened = file("now");
     ok(["--pause", "t"]);
     ok();
-    expect(stored(r.id).state).toBe("pending");
+    expect(stored(opened.id).state).toBe("opened");
+    expect(opensOf("now")).toHaveLength(1);
     ok(["--resume"]);
+    const r = file("later");
+    const told = notices();
     expect(ok(["--dry-run"])).toContain(`session request ${r.id}: would open backlog-later`);
     expect(stored(r.id).state).toBe("pending");
     expect(opensOf("later")).toEqual([]);
-    expect(notices()).toEqual([]);
+    expect(notices()).toEqual(told);
   });
 
   it("takes one a tick, oldest first, and counts the first as up on the next", () => {

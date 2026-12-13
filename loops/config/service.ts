@@ -16,8 +16,10 @@
 // health, needs, port, serve, atLogin, env, main, dir, base? }.
 //
 //   unitFor(svc, { root, path })  the unit's text (plist or systemd unit). Pure.
-//   unitDrift(svc, text)          why a written unit no longer fits SVC (it runs in
-//       another directory, or its runner is gone), or null (RISA-2321).
+//   unitDrift(svc, text, opts)    why a written unit no longer fits SVC (it runs in
+//       another directory, its runner is gone, or, run from an installed release, it
+//       runs another installed release's runner: RISA-3551), or null (RISA-2321).
+//       opts: { root, env } (ROOT and process.env; env's HOME finds ~/.risa/releases).
 //   servicePath(env)              the PATH the unit gets.
 //   restart(svc, opts)            run each `needs` (10 s each; the first failure
 //       throws, naming it, and writes nothing), write the unit (.tmp, then rename),
@@ -39,7 +41,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLS, jobPath, nodeBin, which } from "../dispatch/autostart.ts";
 import { serviceHost } from "./host.mjs";
@@ -181,12 +184,18 @@ const realDir = (p: string) => {
 
 /**
  * Why TEXT, SVC's written unit, no longer fits it: the directory after its
- * service-run.sh is not where SVC runs (a moved checkout), or that runner is gone (a
- * removed release); else null. A unit another release wrote whose runner still exists
- * fits. Both directories compare by their real paths (a symlink to the checkout fits),
- * a missing one by its resolved path (RISA-2386).
+ * service-run.sh is not where SVC runs (a moved checkout), that runner is gone (a
+ * removed release), or, ROOT being an installed release (~/.risa/releases/v<y>), the
+ * runner is another installed release's (RISA-3551: a landing's restart run from the
+ * old pin); else null. Run from a checkout, a unit another release wrote whose runner
+ * still exists fits. Both directories compare by their real paths (a symlink to the
+ * checkout fits), a missing one by its resolved path (RISA-2386).
  */
-export function unitDrift(svc: Service, text: string): string | null {
+export function unitDrift(
+  svc: Service,
+  text: string,
+  { root = ROOT, env = process.env }: { root?: string; env?: NodeJS.ProcessEnv } = {},
+): string | null {
   const args = argsIn(text);
   const at = args.findIndex((a) => a.endsWith("/service-run.sh"));
   if (at < 0) return "it names no service-run.sh";
@@ -195,6 +204,11 @@ export function unitDrift(svc: Service, text: string): string | null {
   if (dir === undefined || realDir(dir) !== realDir(dirOf(svc)))
     return `it runs in ${dir ?? "no directory"}, not ${dirOf(svc)}`;
   if (!existsSync(runner)) return `its runner ${runner} is gone`;
+  const releases = realDir(join(env.HOME || homedir(), ".risa", "releases"));
+  const own = realDir(root);
+  const runs = realDir(dirname(dirname(runner)));
+  if (dirname(own) === releases && dirname(runs) === releases && runs !== own)
+    return `it runs ${basename(runs)}'s runner, not ${basename(own)}'s`;
   return null;
 }
 

@@ -328,9 +328,10 @@ describe("the decision", () => {
     expect(decide({ requests: [...requests, req("r3", "c")] })).toMatchObject({ request: { id: "r3" } });
   });
 
-  it("paused, or an unreadable process list, takes nothing", () => {
+  // RISA-2547: a pause held every request, though a request is a session asked for by name.
+  it("opens the oldest pending request with no pause input; an unreadable process list takes nothing", () => {
     const requests = [req("r1", "a")];
-    expect(decide({ requests, paused: true })).toEqual({ action: "none", why: "the dispatcher is paused" });
+    expect(decide({ requests })).toMatchObject({ action: "open", request: { id: "r1" } });
     expect(decide({ requests, processes: null }).action).toBe("none");
   });
 
