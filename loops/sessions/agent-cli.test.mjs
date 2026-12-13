@@ -49,7 +49,7 @@ describe("oneShot", () => {
     oneShot({ ...CODEX, prompt: "Do it.", cwd: "/work", lastMessage: "/out/last", env, ...extra });
 
   it("builds a Codex line, adding network and Risa's home only for workspace-write", () => {
-    const readOnly = run({ sandbox: "read-only" });
+    const readOnly = run({ sandbox: "read-only", writable: ["/main/.loops"] });
     expect(readOnly.slice(0, 2)).toEqual(["codex", "exec"]);
     expect(readOnly[readOnly.indexOf("-m") + 1]).toBe("gpt-test");
     expect(readOnly[readOnly.indexOf("--sandbox") + 1]).toBe("read-only");

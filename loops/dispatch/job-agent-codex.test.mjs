@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isFailedResult, isResult, parseAgentArgs, resultPath, tabLine } from "./job-agent.mjs";
 import * as reviewSeam from "./lander-review.ts";
 
@@ -90,7 +90,7 @@ describe("codex-run", () => {
     writeFileSync(join(bin, "codex"), FAKE);
     chmodSync(join(bin, "codex"), 0o755);
     const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [], agents: { review: CODEX } }));
+    writeFileSync(machine, JSON.stringify({ repos: [], agents: { review: CODEX, planner: CODEX } }));
     const job = {
       id: ID,
       kind: "agent",
@@ -99,7 +99,9 @@ describe("codex-run", () => {
       role: "review",
       cwd,
     };
-    writeFileSync(join(jobs, `${ID}.json`), JSON.stringify(job));
+    const record = (/** @type {Record<string, string>} */ extra = {}) =>
+      writeFileSync(join(jobs, `${ID}.json`), JSON.stringify({ ...job, ...extra }));
+    record();
     const env = {
       ...process.env,
       HOME: root,
@@ -110,7 +112,8 @@ describe("codex-run", () => {
       ...fake,
     };
     const result = () => JSON.parse(readFileSync(resultPath(jobs, ID), "utf8")).text;
-    return { root, cwd, env, result, jobs };
+    const args = () => readFileSync(join(root, "args"), "utf8").split("\0").slice(0, -1);
+    return { root, cwd, env, result, record, args };
   };
   const run = (/** @type {ReturnType<typeof setup>} */ s) =>
     runGroup(process.execPath, [SCRIPT, "codex-run", ID], { cwd: s.cwd, env: s.env, encoding: "utf8" });
@@ -121,12 +124,34 @@ describe("codex-run", () => {
     const r = run(s);
     expect(r.status, String(r.stderr)).toBe(0);
     expect(s.result()).toBe(text);
-    const args = readFileSync(join(s.root, "args"), "utf8").split("\0").slice(0, -1);
+    const args = s.args();
     expect(args[args.indexOf("-m") + 1]).toBe("gpt-test");
     expect(args[args.indexOf("--sandbox") + 1]).toBe("workspace-write");
     expect(args[args.indexOf("-C") + 1]).toBe(s.cwd);
     expect(args.at(-1)).toContain("Read the slice.");
     expect(args.at(-1)).toContain(`Job result: ${ID}`);
+  });
+
+  it("lets a job in a worktree write the main checkout's .loops, and a planner its .git too", () => {
+    const s = setup({ FAKE_LAST: `Job result: ${ID}` });
+    const main = join(s.root, "main");
+    const tree = join(main, ".loops", "crust-1");
+    const git = (/** @type {string[]} */ ...args) =>
+      expect(runShort("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]).status).toBe(
+        0,
+      );
+    git("init", "-q", "-b", "main", main);
+    git("-C", main, "commit", "-q", "--allow-empty", "-m", "start");
+    git("-C", main, "worktree", "add", "-q", "--detach", tree);
+    const added = (/** @type {string} */ role) => {
+      s.record({ role, cwd: tree });
+      // Run from elsewhere: the folders come from the job's cwd.
+      expect(run(s).status).toBe(0);
+      return s.args().filter((_, i, all) => all[i - 1] === "--add-dir");
+    };
+    const review = [join(s.root, ".risa"), join(main, ".loops")];
+    expect(added("review")).toEqual(review);
+    expect(added("planner")).toEqual([...review, join(main, ".git")]);
   });
 
   it.each([
