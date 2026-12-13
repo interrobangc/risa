@@ -129,7 +129,7 @@ export function parseEtime(/** @type {string} */ s) {
  * @typedef {{ pid?: number, kind?: string, topic?: string, started?: string, command?: string, model?: string,
  *   remote?: string, dir?: string, auto?: boolean, managed?: boolean, rotating?: boolean, rotatingAt?: string, ended?: string, exit?: number,
  *   bye?: string, removing?: string, persona?: string, role?: string, session?: string, release?: string, by?: string,
- *   lander?: string, landerBack?: number }} SessionRecord
+ *   lander?: string, landerBack?: number, bgId?: string }} SessionRecord
  */
 
 /**
