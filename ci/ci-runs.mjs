@@ -492,17 +492,40 @@ export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds
  * when the two share a tree (RISA-3320), as findVerdict reads it, with that tip's
  * sha. No verdict for any other commit; null when GitHub can't be read. The gate's
  * trunk walk and blame's trunk read both use it (RISA-3627).
- * @param {{ sha: string, accept?: (v: any, landed: string) => boolean }} request
+ * With `unsynced`, an unsynced landing's merge (the two trees differ) reads it too, when
+ * the trunk's side shares no file with what the landing brought, as an unsynced landing
+ * requires; `unsynced: true` then marks it, for the caller to vouch for the trunk's side
+ * (RISA-3700).
+ * @param {{ sha: string, accept?: (v: any, landed: string) => boolean, unsynced?: boolean }} request
  * @param {Io} io
- * @returns {{ verdict: any, run: Run | null, sha?: string } | null}
+ * @returns {{ verdict: any, run: Run | null, sha?: string, unsynced?: boolean } | null}
  */
-export function findLandedVerdict({ sha, accept = () => true }, io) {
+export function findLandedVerdict({ sha, accept = () => true, unsynced = false }, io) {
   // The second parent and the two trees, in one read.
   const read = io.git(["rev-parse", `${sha}^2`, `${sha}^{tree}`, `${sha}^2^{tree}`]);
   const [landed, tree, landedTree] = read.ok ? read.out.split("\n") : [];
-  if (!landed || !tree || tree !== landedTree) return { verdict: null, run: null };
+  const none = { verdict: null, run: null };
+  if (!landed || !tree) return none;
+  const apart = tree !== landedTree;
+  if (apart && (!unsynced || !sidesApart(io, sha, landed))) return none;
   const found = findVerdict({ sha: landed, accept: (v) => accept(v, landed) }, io);
-  return found && { ...found, sha: landed };
+  return found && { ...found, sha: landed, ...(apart ? { unsynced: true } : {}) };
+}
+
+/**
+ * Whether a landing merge's two sides share no file: what the landing brought (the
+ * merge against its first parent) and what the trunk had that the landed tip lacked (the
+ * merge against LANDED). False when git can't say.
+ * @param {Io} io @param {string} merge @param {string} landed
+ */
+function sidesApart(io, merge, landed) {
+  const files = (/** @type {string} */ from) => {
+    const d = io.git(["diff", "--name-only", "--no-renames", from, merge]);
+    return d.ok ? d.out.split("\n").filter(Boolean) : null;
+  };
+  const brought = files(`${merge}^1`);
+  const trunk = files(landed);
+  return !!brought && !!trunk && !brought.some((f) => trunk.includes(f));
 }
 
 /**
