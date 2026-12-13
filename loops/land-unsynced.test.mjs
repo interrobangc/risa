@@ -331,6 +331,26 @@ exec ${gh}-stub "$@"
     );
   });
 
+  // RISA-1481: the unsynced line read as a success when a later step refused.
+  it("doesn't name an unsynced landing that then refuses", () => {
+    started();
+    toDev({ "web/dev.ts": "d" });
+    const r = moveAtPrRead(OWN);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("nothing landed");
+    expect(r.stdout).not.toContain("landed on an unsynced tip");
+  });
+
+  it("names an unsynced landing after its Landed line once it has merged", () => {
+    started();
+    toDev({ "web/dev.ts": "d" });
+    const r = moveAtPrRead("web/later.ts");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const landed = r.stdout.indexOf("Landed prd/throwaway-x in");
+    expect(landed).toBeGreaterThan(-1);
+    expect(r.stdout.indexOf("landed on an unsynced tip")).toBeGreaterThan(landed);
+  });
+
   it("lands a Markdown-only branch with no worktree and no typecheck", () => {
     branch({ "docs/x.md": "d" });
     toDev({ "web/dev.ts": "d" });
