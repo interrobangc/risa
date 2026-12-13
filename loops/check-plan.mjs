@@ -1124,13 +1124,9 @@ function scriptTestsCli(
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
   const live = (/** @type {string} */ f) => existsSync(join(repo, f));
-  /** @type {Map<string, string[]> | null} */
-  let routes = null;
-  try {
-    routes = commandRoutes(readFileSync(join(repo, ROUTES_TS), "utf8"));
-  } catch {
-    // no route table: no command file adds its tests
-  }
+  const table = join(repo, ROUTES_TS);
+  // no route table: no command file adds its tests
+  const routes = existsSync(table) ? commandRoutes(readFileSync(table, "utf8")) : null;
   const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live, routes);
   const {
     mode,
