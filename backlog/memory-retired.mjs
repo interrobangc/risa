@@ -5,9 +5,11 @@
 //
 // The launchers ask it as a child process (the store module's top-level await keeps the
 // host module's synchronous loader from importing it): `node backlog/memory-retired.mjs
-// <main>` exits 0 when <main>'s project is retired and 1 when not, printing nothing
+// <main>` exits 0 when <main>'s project is retired and 2 when not, printing nothing
 // itself (a config load may still warn), and 3 on a failure it caught, its message on
-// stderr: the launcher reads only 3 and worse as a broken reader (RISA-3626).
+// stderr. 1 is never an answer: Node exits 1 on an uncaught error (a transitive import
+// failing before the catch), so the launcher reads 1, 3 and worse as a broken reader
+// (RISA-3626).
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { configIn, inboxStore, loadConfig } from "../loops/config/config.mjs";
@@ -87,12 +89,14 @@ const self = (() => {
     return false;
   }
 })();
-/** The reader's exit code for a failure it caught itself; 1 is only ever "not retired". */
+/** The reader's exit code for "not retired": one Node never uses for an uncaught error. */
+export const NOT_RETIRED = 2;
+/** The reader's exit code for a failure it caught itself. */
 export const READER_CRASH = 3;
 if (self) {
   let code;
   try {
-    code = retiredAt(process.argv[2]) ? 0 : 1;
+    code = retiredAt(process.argv[2]) ? 0 : NOT_RETIRED;
   } catch (e) {
     console.error(`memory-retired: ${e instanceof Error ? e.message : e}`);
     code = READER_CRASH;

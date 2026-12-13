@@ -944,7 +944,7 @@ describe("Claude Code's unused load (RISA-1323)", () => {
 });
 
 describe("the memory reader's answer (RISA-3626)", () => {
-  it("an exit 1 after a warning is a quiet 'not retired'; an exit 3 is a failure, said in one line", () => {
+  it("an exit 2 after a warning is a quiet 'not retired'; an exit 3 or an uncaught throw is a failure, said in one line each", () => {
     const dir = join(root, "memory-readers");
     mkdirSync(dir, { recursive: true });
     const reader = (/** @type {string} */ name, /** @type {string} */ body) => {
@@ -953,13 +953,16 @@ describe("the memory reader's answer (RISA-3626)", () => {
     };
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const warned = reader("warned.mjs", "console.error('config: could not tell');\nprocess.exit(1);\n");
+      const warned = reader("warned.mjs", "console.error('config: could not tell');\nprocess.exit(2);\n");
       expect(memoryOff(dir, env, { script: warned })).toBe(false);
       expect(said).not.toHaveBeenCalled();
       const crashed = reader("crashed.mjs", "console.error('memory-retired: boom');\nprocess.exit(3);\n");
       expect(memoryOff(dir, env, { script: crashed })).toBe(false);
-      expect(said).toHaveBeenCalledTimes(1);
-      expect(String(said.mock.calls[0]?.[0])).toContain("crashed.mjs");
+      const threw = reader("threw.mjs", "throw new Error('a transitive import failed');\n");
+      expect(memoryOff(dir, env, { script: threw })).toBe(false);
+      expect(
+        said.mock.calls.map((c) => ["crashed.mjs", "threw.mjs"].find((n) => String(c[0]).includes(n))),
+      ).toEqual(["crashed.mjs", "threw.mjs"]);
     } finally {
       said.mockRestore();
     }

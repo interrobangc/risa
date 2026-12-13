@@ -1229,10 +1229,11 @@ export function memoryOff(
     stdio: ["ignore", "ignore", "pipe"],
     timeout: timeoutMs,
   });
-  // The reader answers by exit code: 0 retired, 1 not retired whatever stderr holds (its
-  // config load may warn), 3 a failure it caught; any other status is a crash (RISA-3626).
+  // The reader answers by exit code: 0 retired, 2 not retired whatever stderr holds (its
+  // config load may warn). 3 is a failure it caught and 1 an uncaught one (Node's own
+  // exit): those and any other status are a broken reader (RISA-3626).
   const said = lastLine(r.stderr);
-  if (!r.error && r.signal === null && (r.status === 0 || r.status === 1)) return r.status === 0;
+  if (!r.error && r.signal === null && (r.status === 0 || r.status === 2)) return r.status === 0;
   // A reader that broke reads as "not retired", said in one line: never silently.
   const err = /** @type {NodeJS.ErrnoException | undefined} */ (r.error);
   const cause =
