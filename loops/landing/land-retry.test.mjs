@@ -14,6 +14,7 @@ import { readRunLog, reportHash } from "../asks/report.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "land-retry.ts");
@@ -231,6 +232,11 @@ The registry.
 ## Items
 `;
 
+// The finish cases run finish.ts and its rm.sh: about 15 node and 60 git starts acting, 5 s alone
+// and 8 s with two more copies of the file at a load of 18 (RISA-2253; its lsof scan went in
+// RISA-2202). Twice the base, scaled for the load, as the setup's hook limit is.
+const FINISH = scaledWait(2 * BASE.testTimeout);
+
 describe("prd finish", () => {
   /** @type {string} */ let root;
   /** @type {string} */ let main;
@@ -295,20 +301,28 @@ describe("prd finish", () => {
     git(main, "merge", "-q", "--no-ff", "-m", "feat(doc): land", "prd/doc");
     mkdirSync(join(loops, ".slots", "1"), { recursive: true });
     writeFileSync(join(loops, ".slots", "1", "name"), "doc\n");
-  }, 60_000);
+  }, scaledWait(BASE.hookTimeout));
   afterAll(() => removeTemp(root));
 
-  it("--dry-run records no rescue", () => {
-    const dry = finish(["doc", "--dry-run"]);
-    expect(dry.status, dry.stderr).toBe(0);
-    expect(dry.stdout).toMatch(/^finish doc: act: /);
-    expect(rescues()).toEqual([]);
-  }, 60_000);
+  it(
+    "--dry-run records no rescue",
+    () => {
+      const dry = finish(["doc", "--dry-run"]);
+      expect(dry.status, dry.stderr).toBe(0);
+      expect(dry.stdout).toMatch(/^finish doc: act: /);
+      expect(rescues()).toEqual([]);
+    },
+    FINISH,
+  );
 
-  it("acting records one rescue", () => {
-    const r = finish(["doc"]);
-    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-    expect(rescues()).toHaveLength(1);
-    expect(rescues()[0]).toMatchObject({ command: "finish", evidence: "finish doc" });
-  }, 60_000);
+  it(
+    "acting records one rescue",
+    () => {
+      const r = finish(["doc"]);
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(rescues()).toHaveLength(1);
+      expect(rescues()[0]).toMatchObject({ command: "finish", evidence: "finish doc" });
+    },
+    FINISH,
+  );
 });

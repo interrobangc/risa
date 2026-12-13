@@ -1,6 +1,7 @@
 // The outbox (loops/asks/outbox.mjs) and a send through the hub (loops/asks/message.mjs send with
 // `messages` in the store's marker): a temp bare repo standing in for the inbox store, a
-// sender project with `inbox`, a `pglite:` hub folder reached through hubCall's child, and
+// sender project with `inbox`, a hub (freshHub: a test Postgres database, else a `pglite:`
+// folder) reached through hubCall's child, and
 // a temp HOME, so the outbox and the hub state file are the test's, never ~/.risa. The
 // projects (bakery, faraway) and machines (mac-a, mac-b, mac-c) are fictional; mac-a signs
 // with one key file across the tests, as the hub holds one key per machine.
@@ -22,13 +23,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
-import { connect, migrate } from "../store/hub-db.mjs";
+import { connect } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.mjs";
 import { consoleTo, send, sendResult } from "./message.mjs";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
@@ -47,16 +49,16 @@ afterAll(() => removeTemp(root));
 // One machine key for mac-a across the tests: the hub holds one key per machine.
 const MAC_A_KEY = join(root, "mac-a.key");
 
-/** A migrated PGlite folder's URL; one per hub (a new folder takes about 2 s). */
+/** @type {(() => Promise<void>)[]} */
+const drops = [];
+afterAll(async () => {
+  for (const drop of drops.splice(0)) await drop();
+});
+/** A migrated hub's URL (freshHub: a test Postgres database, else a PGlite folder under root/NAME). */
 async function newHub(/** @type {string} */ name) {
-  const folder = join(root, name);
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  return `pglite:${folder}`;
+  const { url, drop } = await freshHub(join(root, name));
+  drops.push(drop);
+  return url;
 }
 
 /** FN on the hub at URL, its connection closed after (PGlite serves one process at a time). */
