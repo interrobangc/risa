@@ -29,7 +29,10 @@ export function coordinatorLiveIn(dir, now = Date.now()) {
     return coordinatorLive({
       sessions: [{ name: COORDINATOR, kind: record.kind, live: recordLive(record, { now }) }],
     });
-  } catch {
+  } catch (e) {
+    console.error(
+      `coordinator-live: the coordinator's record wasn't read: ${/** @type {Error} */ (e).message}`,
+    );
     return false;
   }
 }
@@ -44,7 +47,8 @@ export function backlogLiveIn(dir, now = Date.now()) {
     const record = readRecord(dir, "backlog");
     if (!record || record.kind !== "backlog") return false;
     return recordLive(record, { now });
-  } catch {
+  } catch (e) {
+    console.error(`coordinator-live: the backlog's record wasn't read: ${/** @type {Error} */ (e).message}`);
     return false;
   }
 }
