@@ -84,8 +84,9 @@
 # copying it by its parts or faking a risa that calls prd.sh, RISA-1404; a mere
 # mention left to CI, but a read of its source runs it, RISA-2486; loops/prd.sh changed
 # only in its help lines and case arms, only those of its tests naming the commands they
-# touch, RISA-1570, and those reading its source); one that no test runs makes the tooling step run the whole tooling tests,
-# not just the changed test files.
+# touch, RISA-1570, and those reading its source); one that no test runs makes the tooling step's selection the whole tooling tests,
+# not just the changed test files: on a slice or quick check, the guard tests here and CI's unit
+# tier for the rest (RISA-3664: check-tooling.mjs --wide --ci-ref).
 #
 # A prd branch's quick check (RISA-1577; a review or CI fix) runs as a slice with no
 # Check field does, the static step then the affected tests under the same cap, with
@@ -749,7 +750,7 @@ if [[ $mode == slice ]] || prd_quick; then
 fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
-narrow=0 by_diff=0 own_files=() unit=()
+narrow=0 by_diff=0 wide=0 own_files=() unit=()
 if raw=$(slice_field_raw) && [[ -n $raw ]] && prose_field "$raw"; then
   echo "The slice's Check field, $raw, is neither files nor a command: the slice check runs as for a slice with no Check field."
 fi
@@ -846,8 +847,8 @@ elif affected_check; then
       own_files+=("${named[@]}")
     fi
     if [[ $script_mode == full ]]; then
-      narrow=0
-      echo "No test names $unnamed, so the tooling step runs the whole tooling tests."
+      narrow=0 wide=1
+      echo "No test names $unnamed, so the tooling step's selection is the whole tooling tests."
     fi
     live_files=()
     while IFS= read -r f; do [[ -z $f ]] || live_files+=("$f"); done <<< "$(live)"
@@ -905,11 +906,21 @@ elif ((by_diff)); then
     printf '%s\n' "$own" > "$RISA_CHECK_STATE/changed"
     only+=(--diff-files "$RISA_CHECK_STATE/changed")
   fi
+elif ((wide)); then
+  # The unit step ran the changed files' affected tests; the guard tests run here.
+  only+=(--wide)
+  for f in ${guards[@]+"${guards[@]}"}; do only+=(--own "$f"); done
 elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/projects ]]; then
   # The hook ran: the projects it ran and passed aren't run again (RISA-1273).
   hook_ran=()
   read -r -d '' -a hook_ran < "$RISA_CHECK_STATE/projects"
   for p in ${hook_ran[@]+"${hook_ran[@]}"}; do only+=(--hook-ran "$p"); done
+fi
+# A selection that may be the whole tooling tests, on a slice or quick check (RISA-3664):
+# check-tooling.mjs runs the diff's own and guard tests here and asks CI's unit tier for the
+# rest on this branch (no branch, no origin or no verdict: the whole tests here, as before).
+if ((wide || by_diff)) && [[ $mode != full ]]; then
+  only+=(--ci-ref "$(git -C "$top" branch --show-current 2>/dev/null)")
 fi
 exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"
