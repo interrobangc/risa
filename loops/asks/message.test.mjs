@@ -27,6 +27,7 @@ import { processOf } from "../sessions/sessions.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { unnoticed } from "../test-support/hub-notice.ts";
 
 // Every child's bound, in seconds, scaled for the load: a `messages --wait` that never
 // woke once hung the run for 1h30m (RISA-2672).
@@ -58,9 +59,6 @@ const CLI = join(HERE, "message.mjs");
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // N as a number of its own, never digits inside a word or a temp path (RISA-3642).
 const alone = (/** @type {number} */ n) => new RegExp(`(?<![\\w/.-])${n}(?![\\w/.-])`);
-/** STDERR without the hub-down notice (said once a machine, at the first send it queues). */
-const unnoticed = (/** @type {string} */ stderr) =>
-  stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
 
 describe("routeFor", () => {
   const facts = {
