@@ -108,6 +108,7 @@
   "loops/sessions/context.mjs": 21,
   "loops/sessions/coordinator-live.mjs": 2,
   "loops/sessions/coordinator.mjs": 2,
+  "loops/sessions/open-session.ts": 4,
   "loops/sessions/rotate.ts": 4,
   "loops/sessions/session-requests.ts": 3,
   "loops/shared/is-main.mjs": 1,
