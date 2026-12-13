@@ -707,28 +707,6 @@ function cwdOf(/** @type {Project} */ f, /** @type {string | undefined} */ at) {
 }
 
 /**
- * SIGNAL to each process in group PGID, as Ctrl-C sends it, but spawnGroup's watchdog (the
- * subshell whose command names risa-test-group, and its sleep): signalled, the watchdog's sleep
- * ends and it kills the group before the command's own trap can run.
- */
-function signalGroup(/** @type {number} */ pgid, /** @type {NodeJS.Signals} */ signal) {
-  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,command="], { encoding: "utf8" })
-    .split("\n")
-    .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/))
-    .filter((m) => m !== null && Number(m[3]) === pgid)
-    .map((m) => ({ pid: Number(m?.[1]), ppid: Number(m?.[2]), command: m?.[4] ?? "" }));
-  const watchdog = new Set(rows.filter((r) => r.command.includes("risa-test-group")).map((r) => r.pid));
-  for (const r of rows) {
-    if (watchdog.has(r.pid) || watchdog.has(r.ppid)) continue;
-    try {
-      process.kill(r.pid, signal);
-    } catch {
-      // Gone already.
-    }
-  }
-}
-
-/**
  * Runs C through one door (risa: TOOL/bin/risa; cli.ts: NODE TOOL/loops/commands/cli.ts) with LOG as
  * the stubs' log: code, stdout, stderr and the log's text.
  */
@@ -766,7 +744,7 @@ function runDoor(
       out += d;
       if (c.stop && !sent && (out.match(/Ctrl-C to stop\n/g) ?? []).length >= c.stop.frames) {
         sent = true;
-        signalGroup(/** @type {number} */ (child.pid), c.stop.signal);
+        process.kill(-(/** @type {number} */ (child.pid)), c.stop.signal);
       }
     });
     child.stderr?.on("data", (d) => {

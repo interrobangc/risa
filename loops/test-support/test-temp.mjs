@@ -15,7 +15,8 @@
 // - runGroup(cmd, args, opts): spawnSync in a process group of its own, with a time
 //   limit (opts.limit seconds, default 120). When it returns the whole group is
 //   killed, so a child it left in the background can't outlive the test; a watchdog
-//   inside the group kills it at the limit even when this process dies first.
+//   outside the group and the command's tree kills it at the limit even when this
+//   process dies first.
 //   opts.hold keeps the group alive for the caller to inspect; r.stopGroup() ends it
 //   (this process's exit does too). Neither the wrapper shell nor a bash -c the
 //   caller runs reads an rc file (RISA-1415): bash -c with a socket on stdin and no
@@ -111,9 +112,19 @@ const killGroup = (pgid) => {
   }
 };
 
-// The command runs as the group's leader; the watchdog's stdio is closed so
+// The command runs as the group's leader (the wrapper execs it). The watchdog runs in
+// a process group of its own (set -m gives the foreground subshell one), forked from a
+// subshell that exits at once, so it is no child of the command either: a signal to the
+// command's group (kill -INT -pid, as Ctrl-C) leaves it be, where its sleep ending used
+// to kill the group before the command's trap ran (RISA-2145), and util-linux script(1),
+// which waits on every child, isn't held to the limit (RISA-2857). It polls the group
+// each second and leaves once the group is gone, so it never outlives the group by more
+// than that and never signals a group that reuses the number; its stdio is closed so
 // spawnSync never waits on it.
-const WRAP = '( sleep "$1"; kill -KILL -- -$$ ) </dev/null >/dev/null 2>&1 & shift; exec "$@"';
+const WRAP =
+  "set -m; ( ( end=$((SECONDS + $1)); while kill -0 -- -$$; do " +
+  "if ((SECONDS >= end)); then kill -KILL -- -$$; exit; fi; sleep 1; done ) & ) " +
+  '</dev/null >/dev/null 2>&1; set +m; shift; exec "$@"';
 
 /**
  * spawnSync CMD ARGS in a process group of its own, at most opts.limit seconds;
@@ -144,7 +155,7 @@ export function runGroup(cmd, args = [], opts = {}) {
 
 /**
  * spawn CMD ARGS detached in a process group of its own; returns the child. The
- * group is killed at opts.limit seconds by a watchdog inside it, when the running
+ * group is killed at opts.limit seconds by a watchdog outside it, when the running
  * test finishes, at this process's exit, or by child.stopGroup().
  * @param {string} cmd
  * @param {string[]} args
