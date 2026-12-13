@@ -836,8 +836,9 @@ migrations_current() {
 # browser checks can tell a server serve started from any other (RISA-1337).
 # With no serve hook it says so and succeeds (RISA-1394), naming each service of
 # the main checkout's `risa service status --json` that sets restartOnLand: the
-# landing restarts it, so there is nothing to serve by hand (RISA-2741); a failing
-# or empty status adds nothing. A start in a .loops
+# landing restarts it, so there is nothing to serve by hand (RISA-2741), and each
+# that doesn't, with its restart from the main checkout (RISA-3739); a failing or
+# empty status adds nothing. A start in a .loops
 # worktree records the server it left listening (serve_record_write), and a
 # --stop stops what that record names after the hook's own stop; with the
 # worktree gone, the hook isn't run and the record alone is stopped
@@ -892,9 +893,11 @@ serve_stack() {
   return "$rc"
 }
 
-# serve_landed_services → a line per service of this machine's services file
-# that sets restartOnLand for the main checkout (`risa service status --json`):
-# the landing restarts it and its notice says so. Through the `risa` command, as
+# serve_landed_services → a line per main-checkout service of this machine's
+# services file (`risa service status --json`): one that sets restartOnLand, that
+# the landing restarts it and its notice says so; any other, that the landing
+# doesn't, so the user restarts it in the main checkout ($main) or sets
+# restartOnLand (RISA-3739). Through the `risa` command, as
 # this script may start no .ts module (node-modules-ts). Nothing when there is no
 # `risa` or the status fails, lists none or isn't JSON; never fails (serve_stack,
 # RISA-2741).
@@ -902,15 +905,19 @@ serve_landed_services() {
   local out
   command -v risa > /dev/null 2>&1 || return 0
   out=$(cd "$main" && risa service status --json 2>/dev/null) || [[ -n $out ]] || return 0
-  node -e '
+  RISA_SERVE_MAIN=$main node -e '
 let s = "";
 process.stdin.on("data", (d) => (s += d)).on("end", () => {
   let recs = [];
   try { recs = JSON.parse(s); } catch { return; }
   if (!Array.isArray(recs)) return;
-  for (const r of recs)
-    if (r && r.worktree === null && r.restartOnLand === true)
+  for (const r of recs) {
+    if (!r || r.worktree !== null) continue;
+    if (r.restartOnLand === true)
       console.log(`Service ${r.name}: the landing restarts it itself (restartOnLand); land, then wait for its notice "restarted ${r.name} on <sha7>".`);
+    else
+      console.log(`Service ${r.name}: the landing does not restart it; the user restarts it with \`risa service restart ${r.name}\` in ${process.env.RISA_SERVE_MAIN}, or sets "restartOnLand": true for it in the services file so landings do (say so in the ready report).`);
+  }
 });' <<< "$out" 2>/dev/null || true
 }
 
