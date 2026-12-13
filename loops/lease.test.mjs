@@ -589,6 +589,24 @@ describe("releasing", SLOW, () => {
     }, 3000);
   });
 
+  // RISA-3689: after a give, a new taker's lease has no name file for a moment.
+  it("leaves a given lease to its new taker, not yet named, when the run exits", async () => {
+    const gave = join(root, "given-gave");
+    const go = join(root, "given-go");
+    const marker = join(root, "given-write");
+    const cmd = `set -- $RISA_LEASE_HELD; bash "$0" give "$1" "$2" --pid "$3" && touch ${gave}; until [ -e ${go} ]; do sleep 0.05; done`;
+    const r = start(["run", "given", "--", "sh", "-c", cmd, LEASE_SH]);
+    await until(() => existsSync(gave));
+    const h = start(["hold", "given"], { [PAUSE_VAR]: `write:${marker}` });
+    await until(() => existsSync(marker));
+    writeFileSync(go, "");
+    expect(await r.exit).toBe(0);
+    expect(existsSync(dir("given", 1))).toBe(true);
+    writeFileSync(`${marker}.go`, "");
+    await until(() => holdLine(h));
+    expect(holdLine(h)[1]).toBe("1");
+  });
+
   // RISA-1222: children first let the shell reap its killed sleep and print "Terminated: 15".
   it("lease_kill_tree ends a shell and its child, the shell first, with nothing on its stderr", async () => {
     const shell = spawn("bash", ["-c", "sleep 30; echo after"], { stdio: ["ignore", "pipe", "pipe"] });

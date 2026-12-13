@@ -1,7 +1,7 @@
 // What check starts and does (ddd-command-router-1-3-2 slice 1, US 7), each case through both
 // doors (bin/risa and the front door, `node loops/commands/cli.ts`), which must print the same. The harness, its temp
 // project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
-// code; the helpers it ran and where (the plan checker, the check hook's --steps and --files, the
+// code; the helpers it ran and where (the plan checker, the check hook's --budget, --steps and --files, the
 // budget, the times summary), each with its arguments; the lease it started (the check's mode,
 // reason, base and tooling files) with the variables the check hands on; and the record file it
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
@@ -298,6 +298,7 @@ function expected(/** @type {Ran} */ r) {
   return {
     logged: [
       ...plan,
+      ["loops/check-hook.sh", dir, "--budget", ...hook],
       ["loops/check-hook.sh", dir, "--steps", ...hook],
       ["loops/check-hook.sh", dir, "--files", ...hook],
       [
