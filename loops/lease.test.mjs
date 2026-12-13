@@ -723,7 +723,8 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
       ],
       extra,
     );
-  const BUSY = /machine is busy/;
+  // A slice check's command output is quiet: check-run.sh's own line names the gate's wait.
+  const BUSY = /Waited \S+ for the load/;
 
   it("pays the gate with a free lease, as before", async () => {
     const { at, extra } = setup("gate-free");

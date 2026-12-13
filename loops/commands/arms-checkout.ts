@@ -178,9 +178,11 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
         .stdout ?? ""
     ).replace(/\n+$/, "");
   const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
+  // No check state yet: the step it runs is no running check's (a check run inside one, a test's).
+  const { RISA_CHECK_STATE: _state, ...unstated } = sub;
   const budget = spawnSync(hook, ["--budget", ...hookArgs], {
     cwd: dir,
-    env: sub,
+    env: unstated,
     stdio: ["inherit", "ignore", "ignore"],
   });
   if (budget.status !== 0) {
