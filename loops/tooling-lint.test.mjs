@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir } from "./test-support/test-temp.mjs";
+import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
+import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LINT = join(import.meta.dirname, "tooling-lint.mjs");
 const SAMPLE_ROOT = dirname(SAMPLE_CONFIG);
@@ -135,5 +136,48 @@ describe("tooling-lint", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toBe(`tooling lint: no v* tag reachable from HEAD; version check skipped\n${SKIPPED}`);
     });
+  });
+});
+
+// mjs-to-ts: under node_modules Node strips no types, so a door that loads no hook fails only there.
+describe("the tooling doors from a project's node_modules", () => {
+  it("run both and exit as the .ts do, tooling-tests starting project-check there", () => {
+    const copy = nodeModulesCopy([
+      "loops/tooling-lint.mjs",
+      "loops/tooling-tests.mjs",
+      "loops/project-check.mjs",
+      "loops/shared/lib.sh",
+      "loops/landing/unsynced.sh",
+    ]);
+    const root = fixture({ branch: "main", trunk: "main" });
+    const { RISA_TOOLING_LINT: _off, TRUNK: _trunk, ...env } = process.env;
+    const run = (/** @type {string} */ script) => {
+      const r = runGroup("node", [script], {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...env, RISA_CONFIG: join(root, CONFIG_NAME) },
+      });
+      return [r.status, r.stdout, r.stderr];
+    };
+    for (const name of ["tooling-lint", "tooling-tests"]) {
+      const direct = run(join(import.meta.dirname, `${name}.ts`));
+      // broken tier data: the lint and the project check each name it and fail
+      expect(direct[0]).not.toBe(0);
+      expect(`${direct[1]}${direct[2]}`).toMatch(/tiers\.json/);
+      expect(run(join(copy, "loops", `${name}.mjs`))).toEqual(direct);
+    }
+  });
+
+  it("loads ci/ci-runs.mjs and requires the tooling-record door it reaches", () => {
+    const copy = nodeModulesCopy(["ci/ci-runs.mjs", "loops/tooling-record.mjs", "loops/tooling-record.ts"]);
+    // require(), as dispatch/job.mjs loads the door
+    const code = `await import("risa/ci/ci-runs.mjs");
+const { createRequire } = await import("node:module");
+console.log(typeof createRequire(process.cwd() + "/x.js")("./node_modules/risa/loops/tooling-record.mjs").toolingRunStart);`;
+    const r = runGroup("node", ["--input-type=module", "-e", code], {
+      cwd: join(copy, "../.."),
+      encoding: "utf8",
+    });
+    expect([r.status, r.stdout, r.stderr]).toEqual([0, "function\n", ""]);
   });
 });

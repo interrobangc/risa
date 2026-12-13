@@ -73,27 +73,34 @@ const codeOf = (file: string): string =>
     .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
     .join("\n");
 
-/** Where CODE awaits its `import(` of the ts hook, as a door does; -1 for never. */
+/**
+ * Where CODE loads the ts hook, as a door does: an awaited `import(`, or a `require(` in a door
+ * that another module loads with require() (tooling-record's); -1 for never.
+ */
 const hookAt = (code: string): number =>
-  code.search(/\bawait\s+import\(\s*["']\.\/commands\/ts-hook\.mjs["']/);
+  code.search(/\b(?:await\s+import|require)\(\s*["']\.\/commands\/ts-hook\.mjs["']/);
 
 const DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/g;
+/** A relative `require(`, which relativeImports doesn't read. */
+const REQUIRED = /\brequire\s*\(\s*["'](\.{1,2}\/[^"']+)["']/g;
 
 /**
  * The relative imports FILE (absolute, in REPO) makes with no ts hook loaded: all of them, but
  * for a node_modules door only its static ones, which Node links before any of its code runs,
- * and the dynamic ones before its hook's (RISA-3796).
+ * and the dynamic ones and require()s before its hook's (RISA-3796).
  */
 function unhookedImports(file: string, repo: string): string[] {
   const all = relativeImports(file);
   if (DOORS[relative(repo, file)]?.kind !== "node_modules") return all;
   const code = codeOf(file);
   const hook = hookAt(code);
-  if (hook < 0) return all;
+  const before = hook < 0 ? code : code.slice(0, hook);
+  const required = [...before.matchAll(REQUIRED)].map((m) => m[1]!);
+  if (hook < 0) return [...all, ...required];
   const isStatic = (spec: string): boolean =>
     new RegExp(String.raw`\b(?:from|import)\s*["']${spec.replace(/[.$]/g, "\\$&")}["']`).test(code);
-  const early = new Set([...code.slice(0, hook).matchAll(DYNAMIC)].map((m) => m[1]!));
-  return all.filter((spec) => early.has(spec) || isStatic(spec));
+  const early = new Set([...before.matchAll(DYNAMIC)].map((m) => m[1]!));
+  return [...all.filter((spec) => early.has(spec) || isStatic(spec)), ...required];
 }
 
 /**
