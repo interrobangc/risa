@@ -24,6 +24,7 @@ import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
+import { jobCauses } from "./job-causes.mjs";
 import {
   findLandedVerdict,
   findTrunkVerdict,
@@ -214,7 +215,8 @@ export async function splitAgainstDev(
   if (!devSha) return `no origin/${trunk}`;
   onTrunk?.(devSha);
 
-  const failures = verdictFailures(verdict);
+  const causes = causesOf(io, verdict, run?.databaseId);
+  const failures = verdictFailures(verdict, causes);
   const { run: plan, absent } = devRunPlan(
     failures,
     (file) => io.git(["cat-file", "-e", `${devSha}:${file}`]).ok,
@@ -222,6 +224,7 @@ export async function splitAgainstDev(
   const at = `${trunk} ${devSha.slice(0, 8)}`;
   /** @type {any} */ let dev = null;
   /** @type {any} */ let ran = null;
+  /** @type {import("./job-causes.mjs").JobCause[]} */ let devCauses = [];
   let readAt = devSha;
   if (!plan && absent.length) io.log(`  no run on ${at}: no failing test file is there`);
   if (plan) {
@@ -269,14 +272,35 @@ export async function splitAgainstDev(
         `  ${trunk}'s run ended after ${Math.floor(took / 60)}m${String(took % 60).padStart(2, "0")}s: ${dev ? dev.kind : "no verdict"}`,
       );
     }
-    if (!devResultUsable(dev, readAt, plan)) dev = null;
+    devCauses = causesOf(io, dev, dev?.runId);
+    if (!devResultUsable(dev, readAt, plan, devCauses)) dev = null;
   }
 
-  const split = splitFailures(failures, dev, absent);
+  const split = splitFailures(failures, dev, absent, devCauses);
   const from = { branch, trunk, ...(run?.url ? { url: run.url } : {}) };
   const ids = fileDevFailures(io, split, from);
   if (ran) clearFixedNotices(io, ran, trunk);
-  return { devSha, failures, split, ids, code: blameExit(split, failures.partial) };
+  return {
+    devSha,
+    failures,
+    split,
+    ids,
+    code: blameExit(split, failures.partial, failures.setup),
+    runId: run?.databaseId ?? verdict.runId,
+  };
+}
+
+/**
+ * Why a verdict's unnamed jobs failed (job-causes.mjs), read from its run only when
+ * it has any (RISA-1624).
+ * @param {Io} io
+ * @param {any} v
+ * @param {number | string | undefined} runId
+ * @returns {import("./job-causes.mjs").JobCause[]}
+ */
+function causesOf(io, v, runId) {
+  /** @type {string[]} */ const jobs = v?.failed?.unnamedJobs ?? [];
+  return jobs.length && runId !== undefined && runId !== null ? jobCauses(io, runId, jobs) : [];
 }
 
 /** How many first-parent commits blame looks back for a verdict behind the tip. */
@@ -491,6 +515,7 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
         commit: sha,
         dev: devSha,
         partial: failures.partial,
+        setup: failures.setup,
         devFailures: split.dev.map((f) => ({ ...f, item: ids.get(f.key) ?? null })),
         branchFailures: split.branch.map((f) => {
           const { slices: near, why } = slices(f);
@@ -513,6 +538,10 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
         f,
       );
     for (const f of split.unknown) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
+    for (const { job, step } of failures.setup)
+      io.log(
+        `  infra: the ${job} job failed in its setup step (${step}), before any test; rerun its failed jobs: gh run rerun ${result.runId} --failed`,
+      );
     if (failures.partial) io.log("  the verdict's list is partial: see the run");
   }
   return code;
