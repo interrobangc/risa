@@ -15,7 +15,6 @@ import {
 } from "../asks/asks.mjs";
 import { onHub as asksOnHub } from "../asks/asks-store.mjs";
 import { check as outageCheck } from "../store/hub-outage.ts";
-import { frontDoor } from "../commands/launch.ts";
 import {
   DISPATCH_SESSION,
   KEEP_SESSION,
@@ -89,6 +88,8 @@ import {
   mailboxTell,
   requestStep,
   watchStep,
+  openHotfix,
+  resultOf,
   settleKeepAnswers,
   stuckStep,
   tellOnce,
@@ -96,7 +97,7 @@ import {
 import type { Tell } from "./steps.ts";
 import { accountStateAt, holdStep } from "./drain.ts";
 import { syncPause } from "./dispatch-pause.ts";
-import { finishStep, hubPinMarks, landIdleStep, pinRefusalStep, pinStep } from "./resume.ts";
+import { finishStep, hubPinMarks, landIdleStep, pinStep } from "./resume.ts";
 import {
   accountNameOf,
   fleetStep,
@@ -134,7 +135,6 @@ import type { DispatchState, pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
 import type { Watcher } from "./watcher.ts";
 import type { Release } from "../landing/releases.ts";
-import type { PinMark } from "../landing/pin-bump.ts";
 import type { Ranks } from "../fleet/fleet-records.mjs";
 import type { Pick as DispatchPick } from "./dispatch-pick.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
@@ -208,8 +208,6 @@ function tickOnce(
 ) {
   const lines: string[] = [];
   const out = (l: string) => lines.push(l);
-  /** The pin-bump marks pinRefusalStep read; null: no hub, or it couldn't be read. */
-  let pinRecords = null as PinMark[] | null;
   // Listed first, so every return hands them back (the wake, runLoop's `woken`).
   const mail = undeliveredIds(p.main, env);
   /** The tick ended early: its lines said, nothing acted. */
@@ -302,11 +300,6 @@ function tickOnce(
     // The pause that lifts when its item ships (--pause --until), before the pick.
     if (facts.paused && g.state.paused?.until)
       holdStep(p, g, { env, out, list: releases, ...(hub ? { hub } : {}) });
-    // The pin bump's refusals, before the work switch and home gate (pinRefusalStep); its
-    // filing waits for the home gate below. A machine with no hub (none configured, nothing
-    // injected) has no releases to read.
-    if (releases !== listReleases || hubConfigured(env))
-      pinRecords = pinRefusalStep(p, { env, out, marks: pinMarks });
     // Due defaults first, so a question whose session died still settles and
     // its reopened session finds the answer (a dry run writes nothing).
     let settled = [];
@@ -457,10 +450,6 @@ function tickOnce(
     dryRun,
     env,
   });
-  // The pin bump (RISA-1608), once the home gate is known: only where work may start, so its
-  // backlog session can open; a pause lifted this tick (the hold step) bumps the same tick.
-  if (!dryRun && pinRecords && !homeBlocked)
-    pinStep(p, g, { env, out, list: releases, marks: pinMarks, records: pinRecords });
   // The machine move (self-healing-3): the link follows the hub's newest release, whatever the
   // work switch and the home gate say (the link is the machine's).
   if (!dryRun) moveStep(p, { env, out, list: releases, now });
@@ -1012,10 +1001,7 @@ function tickOnce(
       "--background",
       ...(session && opensChecked() ? ["--session", session] : []),
     ]);
-  const result = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
-    r.ok
-      ? r.out.split("\n").pop() || "ok"
-      : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
+  const result = resultOf;
   /** An opener that exited non-zero: the tab never opened (no death, no count; a later tick retries). */
   const neverOpened = (r: TabResult) =>
     r.held
@@ -1358,33 +1344,15 @@ function tickOnce(
       break;
     }
     case "hotfix": {
-      // A lone urgent item (RISA-1659): `hotfix <name> --item <id> --by agent --open`, with no
-      // terminal, makes the worktree, opens its session through open-session.sh --background (a
-      // start's open path) and claims the item. A failed one logs and changes nothing: the item
-      // stays waiting for a later tick.
+      // A lone urgent item (RISA-1659). A failed one logs and changes nothing: the item stays
+      // waiting for a later tick, the coordinator told once while it is the lone one.
       const name = choice.name as string;
       const item = choice.item as string;
-      // The front door of the release launchBin picks (bin is its loops folder).
-      const [door, ...doorArgs] = frontDoor(dirname(bin));
-      const r = run(
-        door as string,
-        [...doorArgs, "hotfix", name, "--item", item, "--by", "agent", "--open"],
-        { cwd: p.main, timeout: SETUP_TIMEOUT_MS },
+      openHotfix(
+        p,
+        { name, item, by: "agent", what: item, key: `hotfix:${name}` },
+        { bin, tell: tellTo(), out, now },
       );
-      out(
-        `  hotfix-${name} for ${item}: ${result(r)}${r.ok ? "" : `; ${item} is left waiting, a later tick retries`}`,
-      );
-      // Told to the coordinator's mailbox, once while the item stays the lone one (RISA-2257).
-      if (!r.ok)
-        tellOnce(
-          p,
-          `hotfix:${name}`,
-          [
-            `The dispatcher's hotfix-${name} for urgent ${item} didn't open: ${result(r)}.`,
-            `Clears: fix that; a later tick retries, or open it yourself: \`${toolCmd.prd} hotfix ${name} --item ${item} --by coordinator --open\`.`,
-          ].join("\n"),
-          { tell: tellTo(), out, now },
-        );
       break;
     }
     case "reopen": {
@@ -1469,6 +1437,11 @@ function tickOnce(
         return { lines, action: "tidy", acted: true, mail, laneCare, summary };
       }
   }
+  // The pin bump (RISA-1608, RISA-3587), beside the pick and after it: its worktree's setup never
+  // delays a start. Only where the home lets work start; a machine with no hub (none configured,
+  // nothing injected) has no releases to read.
+  if (!homeBlocked && (releases !== listReleases || hubConfigured(env)))
+    if (pinStep(p, g, { env, out, list: releases, marks: pinMarks, tell: tellTo() })) keptActed = true;
   tabs.finish(out);
   for (const l of lines) say(l);
   return {
