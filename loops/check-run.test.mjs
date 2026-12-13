@@ -928,7 +928,7 @@ describe("the quiet slice check", () => {
   it("passes when the output can't be kept, naming the log on stderr", () => {
     const other = join(root, "no-loops");
     mkdirSync(other);
-    execFileSync("git", ["init", "-q", "-b", BRANCH], { cwd: other });
+    runGroup("git", ["init", "-q", "-b", BRANCH], { cwd: other });
     writeFileSync(join(other, ".loops"), "a file, not a folder\n");
     const r = run("slice", "pass, no log", "echo fine", { cwd: other });
     expect(r.status).toBe(0);
