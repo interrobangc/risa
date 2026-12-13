@@ -13,6 +13,8 @@ import { hubCall } from "../loops/store/hub.mjs";
 import { MAX_TEXT } from "../loops/asks/messages.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
+import { hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
@@ -75,6 +77,7 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: hubUrl,
+    ...hubInProcEnv(),
     // A send's outbox and machine key are the test's, never ~/.risa.
     HOME: join(root, "home"),
     RISA_MACHINE_KEY: join(root, "shed-mac.key"),
@@ -156,11 +159,16 @@ function olderWrites(n) {
   return shas;
 }
 
+/** @type {() => void} */ let ownHub;
 beforeAll(() => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-frozen-"));
   texts = fmt.render(fmt.parse(SEED));
 });
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(async () => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
