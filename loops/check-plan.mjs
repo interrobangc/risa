@@ -1580,6 +1580,8 @@ export function planBudget(planText, { merged = mergedSlices([planText]), tracke
       });
     if (tracked)
       for (const file of f.check) {
+        // A file with arguments ("a.test.mjs -t name") or a command is not a path to look up.
+        if (/\s/.test(file) || NOT_A_FILE.test(file)) continue;
         if (tracked.has(file) || f.checkNew.includes(file) || files.includes(file)) continue;
         const base = basename(file);
         const twin = [...tracked].find((t) => basename(t) === base);
