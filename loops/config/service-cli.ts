@@ -50,7 +50,9 @@
 // and a main service's `restartOnLand` (serve_stack names it; RISA-2741).
 // Exit 2: a usage error, a config that doesn't load, an unknown name (the refusal lists
 // the known ones), a stop refused under CLAUDECODE, or a service with no range in a
-// worktree (naming restartOnLand when the service sets it: the landing restarts it). Exit 1: a failed restart (a need failed, the host refused, no free port)
+// worktree (naming restartOnLand when the service sets it: the landing restarts it; else
+// the next step: `risa service restart <name>` in the main checkout, or set restartOnLand,
+// RISA-3739). Exit 1: a failed restart (a need failed, the host refused, no free port)
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -307,12 +309,14 @@ async function inWorktree(
     const svc = pick(services, name);
     // A service the landing restarts (restartOnLand, service-landed.ts) needs no hand
     // restart: the refusal says so, so an orchestrator lands and waits (RISA-2741).
+    // One it doesn't gets the next step: a restart in the main checkout, or
+    // restartOnLand set (RISA-3739).
     if (!svc.worktreePorts)
       throw new ServiceCliError(
         `risa service: ${name} has no worktreePorts range on this machine (~/.risa/services.json, or RISA_SERVICES_CONFIG), so it has no copy in a worktree` +
           (svc.restartOnLand
             ? `; it sets restartOnLand, so a landing restarts it itself: land, then wait for the notice "restarted ${name} on <sha7>" (nothing to restart by hand)`
-            : ""),
+            : `; a landing does not restart it: the user restarts it with \`risa service restart ${name}\` in ${main}, or sets "restartOnLand": true for it in the services file so landings do (an orchestrator says so in its ready report)`),
       );
     return svc;
   };
