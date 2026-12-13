@@ -1,7 +1,6 @@
 // check-hook.sh reads its slice's Check field once (RISA-3774): each of its readers ran in a
 // subshell and started slice-fields.mjs of its own. On the sample project, a stub `node` on
 // the PATH counts the starts.
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -22,7 +21,7 @@ const check = (/** @type {string} */ mode) => {
   const cfg = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
   Object.assign(cfg.commands, { staticCheck: "true", testFile: "echo test file:" });
   writeFileSync(join(repo, "risa.json"), JSON.stringify(cfg));
-  spawnSync("git", ["-C", repo, "checkout", "-q", "-B", "part/t/3"]);
+  runGroup("git", ["-C", repo, "checkout", "-q", "-B", "part/t/3"]);
   const bin = join(tmp, "bin");
   const log = join(tmp, "starts");
   mkdirSync(bin);
