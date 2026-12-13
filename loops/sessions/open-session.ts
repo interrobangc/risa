@@ -497,7 +497,10 @@ function configOrNull(main: string, env: NodeJS.ProcessEnv) {
   try {
     const file = configIn(main);
     return loadConfig(file ? { path: file, env } : { env }).config;
-  } catch {
+  } catch (e) {
+    console.error(
+      `open-session: the project config didn't load: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return null;
   }
 }
@@ -535,14 +538,20 @@ export function orchestratorModelFor(
   if (mach === undefined)
     try {
       mach = loadMachineConfig({ env });
-    } catch {
+    } catch (e) {
+      console.error(
+        `open-session: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`,
+      );
       mach = null;
     }
   if (!cfg?.lander?.model && !landerModelOf(mach)) return orchestratorModel({ record });
   let row = null;
   try {
     if (cfg) row = readRow(topic, main, { config: cfg, env });
-  } catch {
+  } catch (e) {
+    console.error(
+      `open-session: ${topic}'s registry row didn't read: ${e instanceof Error ? e.message : String(e)}`,
+    );
     row = null;
   }
   return orchestratorModel({ row, config: cfg, machine: mach, record });
@@ -559,6 +568,7 @@ const ownMain = () => {
   try {
     return mainOf(dirname(fileURLToPath(import.meta.url)));
   } catch {
+    // fallback: an opener outside a git repo has no main checkout
     return null;
   }
 };
