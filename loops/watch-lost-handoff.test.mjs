@@ -123,31 +123,32 @@ describe("a lost hand-off (RISA-2557)", () => {
     expect(wait().status).toBe(75);
   });
 
+  const fact = {
+    name: "T-3",
+    dir: "/nowhere",
+    branch: "slice/T/3",
+    agents: [
+      {
+        agent: null,
+        session: "slice-T-3",
+        firstAt: "2026-12-07T02:46:30.000Z",
+        lastActivityAt: "2026-12-07T02:47:36.000Z",
+        stoppedAt: "2026-12-07T02:47:38.000Z",
+        running: [],
+      },
+    ],
+    headless: { name: "slice-T-3", live: true, ended: null },
+    unknown: false,
+    stopped: false,
+    lastActivityAt: "2026-12-07T02:47:36.000Z",
+    lastProgressAt: "2026-12-07T02:47:00.000Z",
+    running: [],
+    leases: [],
+    changes: [],
+  };
+  const checks = { 3: { head: "abc1234", checked: "abc1234" } };
+
   it("with its session live it reads as before", () => {
-    const fact = {
-      name: "T-3",
-      dir: "/nowhere",
-      branch: "slice/T/3",
-      agents: [
-        {
-          agent: null,
-          session: "slice-T-3",
-          firstAt: "2026-12-07T02:46:30.000Z",
-          lastActivityAt: "2026-12-07T02:47:36.000Z",
-          stoppedAt: "2026-12-07T02:47:38.000Z",
-          running: [],
-        },
-      ],
-      headless: { name: "slice-T-3", live: true, ended: null },
-      unknown: false,
-      stopped: false,
-      lastActivityAt: "2026-12-07T02:47:36.000Z",
-      lastProgressAt: "2026-12-07T02:47:00.000Z",
-      running: [],
-      leases: [],
-      changes: [],
-    };
-    const checks = { 3: { head: "abc1234", checked: "abc1234" } };
     const run = (/** @type {any} */ headless) => {
       const { workers } = watchFacts({
         topic: "T",
@@ -170,5 +171,45 @@ describe("a lost hand-off (RISA-2557)", () => {
       state: "handoff-missing",
       action: "restart",
     });
+  });
+
+  // RISA-2778: the slice respawned `--continue` as an in-session agent over its dead record.
+  it("its session gone and a working in-session agent: not handoff-missing; its final hand-off of HEAD is raised", () => {
+    const agent = {
+      agent: "a1",
+      session: "prd-T",
+      firstAt: "2026-12-07T02:48:30.000Z",
+      lastActivityAt: "2026-12-07T02:49:30.000Z",
+      stoppedAt: null,
+      running: [],
+    };
+    const read = (/** @type {any} */ handoffs) => {
+      const { workers } = watchFacts({
+        topic: "T",
+        facts: /** @type {any} */ ([
+          {
+            ...fact,
+            agents: [...fact.agents, agent],
+            headless: { ...fact.headless, live: false },
+            lastActivityAt: agent.lastActivityAt,
+          },
+        ]),
+        plan: {},
+        asks: [],
+        checks,
+        handoffs,
+      });
+      return decide({
+        now: Date.parse("2026-12-07T02:50:00.000Z"),
+        workers,
+        orchestrator: null,
+        marks: {},
+        usual: null,
+        settings: settingsFrom({}),
+      }).workers[0];
+    };
+    expect(read({})).toMatchObject({ state: "ok", action: "none" });
+    const final = { at: "2026-12-07T02:49:40.000Z", head: "abc1234", final: true, text: "Hand-off: slice 3" };
+    expect(read({ 3: final })).toMatchObject({ action: "handoff" });
   });
 });
