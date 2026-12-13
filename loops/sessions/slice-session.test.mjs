@@ -22,7 +22,7 @@ import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -434,7 +434,7 @@ describe("commands/new.sh slice and slice-session.ts", () => {
     });
 
     it("run alone with no claim, the slice prompt still waits, and its wait line reaches stderr", () => {
-      const r = spawnSync(
+      const r = runGroup(
         "node",
         [join(main, "loops/sessions/slice-session.ts"), "start", "t", "4", "--continue"],
         {
