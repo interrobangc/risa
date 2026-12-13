@@ -5,7 +5,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NO_REVIEW_CHECKS, WAIT_REF, ciMet, commitMet, reviewMet } from "./job-watch-conditions.ts";
+import {
+  NO_REVIEW_CHECKS,
+  OUT_CAP,
+  WAIT_REF,
+  ciMet,
+  commitMet,
+  reviewMet,
+  runner,
+} from "./job-watch-conditions.ts";
 import { parseCondition } from "./job-watch.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -125,6 +133,49 @@ describe("commitMet", () => {
     expect(await commitMet("RISA-150", { git: r.git, trunk: "main", since })).toMatch(
       /^[0-9a-f]{7,} feat\(sample\): the gadget \(RISA-150\)$/,
     );
+  });
+
+  it("finds the newest commit through the real runner when the whole log runs past its cap", async () => {
+    const r = repos();
+    const since = r.head();
+    const pusher = join(r.origin, "..", "pusher");
+    const filler = "x".repeat(3_000);
+    for (let n = 0; n < 40; n++)
+      sh(pusher, ["commit", "-q", "--allow-empty", "-m", `chore(sample): filler ${n}`, "-m", filler]);
+    sh(pusher, [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "feat(sample): the gadget",
+      "-m",
+      "From hotfix-sample-gadget",
+    ]);
+    // one commit whose body alone is past the cap: read without it, by its subject
+    sh(pusher, [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "chore(sample): the huge one",
+      "-m",
+      "y".repeat(OUT_CAP + 10),
+    ]);
+    sh(pusher, ["push", "-q", "origin", "main"]);
+    const full = sh(pusher, ["rev-parse", "HEAD~1"]);
+    const all = spawnSync("git", ["-C", pusher, "log", "--format=%H%x1f%h%x1f%s%x1f%b%x1e"], {
+      encoding: "utf8",
+      maxBuffer: 1 << 24,
+    }).stdout;
+    expect(all.length).toBeGreaterThan(OUT_CAP * 2);
+    const signal = new AbortController().signal;
+    const git = (/** @type {string[]} */ args) => runner("git", args, { cwd: r.repo, signal });
+    const gadget = /^[0-9a-f]{7,} feat\(sample\): the gadget$/;
+    expect(await commitMet(full.slice(0, 8), { git, trunk: "main", since })).toMatch(gadget);
+    expect(await commitMet("hotfix-sample-gadget", { git, trunk: "main", since })).toMatch(gadget);
+    expect(await commitMet("huge", { git, trunk: "main", since })).toMatch(/ chore\(sample\): the huge one$/);
+    expect(await commitMet("filler", { git, trunk: "main", since })).toMatch(/ filler 39$/);
+    expect(await commitMet("absent-word", { git, trunk: "main", since })).toBeNull();
   });
 
   it("is not met, and doesn't throw, when the fetch fails", async () => {
