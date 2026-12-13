@@ -8,7 +8,14 @@ import { writeFileSync } from "node:fs";
 import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";
 import { clearFixedNotices, splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { DEFAULT_WAIT_MIN, EXIT, exitFor, kindOf } from "./ci-io.mjs";
-import { findTrunkVerdict, findVerdict, requestRun, unknown, verdictLines } from "./ci-runs.mjs";
+import {
+  findLandedVerdict,
+  findTrunkVerdict,
+  findVerdict,
+  requestRun,
+  unknown,
+  verdictLines,
+} from "./ci-runs.mjs";
 import { carries, decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
 import { TABLE_FILE } from "./test-times.mjs";
 
@@ -87,13 +94,7 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
         touched,
         commits: trunkLog.out.split("\n"),
         verdictAt: (commit) => findTrunkVerdict({ sha: commit, accept }, io),
-        landedAt: (commit) => {
-          // A landing merge: its second parent and the two trees, in one read.
-          const read = io.git(["rev-parse", `${commit}^2`, `${commit}^{tree}`, `${commit}^2^{tree}`]);
-          const [landed, tree, landedTree] = read.ok ? read.out.split("\n") : [];
-          if (!landed || !tree || tree !== landedTree) return { verdict: null, run: null };
-          return findVerdict({ sha: landed, accept }, io);
-        },
+        landedAt: (commit) => findLandedVerdict({ sha: commit, accept }, io),
         keeps: (commit) => {
           const own = ownFiles(commit);
           return own !== null && keepsVerdict(own);
