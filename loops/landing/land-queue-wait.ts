@@ -189,7 +189,7 @@ export async function hold(
       try {
         await q.edit("leave", { id });
       } catch {
-        // The lease drops it.
+        // fallback: leaving is best effort; the lease drops the entry
       }
       return { gone: false };
     }
