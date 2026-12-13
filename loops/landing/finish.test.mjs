@@ -329,7 +329,9 @@ describe("landedWithCode on a git that fails", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect(landedWithCode(dir, ["code"], "dev")).toEqual({});
-      expect(error).toHaveBeenCalledWith(expect.stringContaining("finish: git rev-parse failed"));
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("finish: couldn't read the landed topics with code"),
+      );
     } finally {
       error.mockRestore();
       removeTemp(dir);

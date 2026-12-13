@@ -100,6 +100,11 @@
 # the files changed since the branch's last merge commit (a slice's merge or a sync;
 # none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
 #
+# A slice check of a docs-only diff that would run the hook or the affected tests
+# (no Check field through testFile; RISA-3670) runs neither, nor the tooling step:
+# after the doc budget, only Prettier's --check on the changed files (step
+# `static`). --files counts 0 for it, so it takes no check lease.
+#
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
@@ -159,6 +164,10 @@ plan_steps=0 plan_files=0 plan_budget=0
 [[ ${1:-} != --files ]] || { plan_files=1; shift; }
 [[ ${1:-} != --budget ]] || { plan_budget=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
+# The check lease `lease.sh run` holds for this check (RISA-3674): only the tooling
+# step's CI wait may give it back, so no test this check runs inherits it.
+lease_held=${RISA_LEASE_HELD:-}
+unset RISA_LEASE_HELD
 config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
   exit 2
@@ -213,6 +222,12 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# own_diff: the slice's own changes against BASE, one per line, deleted files too.
+own_diff() {
+  local diff
+  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
+  slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null
+}
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
 # slice_own_changes) are some files and all docs (RISA-2949): no test reads those
 # (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the
@@ -221,11 +236,26 @@ slice_check() {
 md_only() {
   local diff
   [[ $mode == slice ]] || return 1
-  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
-  diff=$(slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null) || return 1
+  diff=$(own_diff) || return 1
   [[ -n $diff ]] || return 1
   diff=$(node "$here/check-plan.mjs" --not-docs <<< "$diff" 2> /dev/null) || return 1
   [[ -z $diff ]]
+}
+# docs_alone: whether a slice check of a docs-only diff (md_only) would run the
+# hook or the affected tests, having no Check field through testFile (RISA-3670):
+# it runs the docs guards (docs_guards) in their place and no test, so --files
+# counts 0 and it takes no check lease.
+docs_alone() { ! slice_check > /dev/null && md_only; }
+# docs_guards: the format guard of a docs-only diff, the checkout's Prettier
+# `--check` on its changed files still there (none installed, or no such file:
+# nothing). The Markdown guard is the doc budget, the step before.
+docs_guards() {
+  local f files=()
+  while IFS= read -r f; do
+    [[ -z $f || ! -e $top/$f ]] || files+=("$f")
+  done <<< "$(own_diff)"
+  [[ -x $top/node_modules/.bin/prettier ]] && ((${#files[@]})) || return 0
+  in_top node_modules/.bin/prettier --check --ignore-unknown "${files[@]}"
 }
 # prd_quick: whether this is a quick check on a branch under the prd prefix
 # (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
@@ -256,7 +286,9 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
   [[ -z ${since_merge:-} ]] || base=$since_merge
 fi
 if ((plan_steps)); then
-  if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
+  if docs_alone; then steps=static tooling=0
+  elif slice_check > /dev/null || affected_check; then steps=static,unit
+  else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
@@ -674,7 +706,9 @@ tooling_tests() {
 # it can't tell.
 count_files() {
   local own list entries code
-  if own=$(slice_check); then
+  if docs_alone; then
+    list=""
+  elif own=$(slice_check); then
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
     if md_only; then
@@ -767,6 +801,13 @@ if ((plan_budget)); then
 fi
 [[ ${RISA_CHECK_BUDGET_DONE:-} == 1 ]] || budget_step
 unset RISA_CHECK_BUDGET_DONE
+# A docs-only diff with no Check files through testFile (RISA-3670): the guards, no hook, no test.
+if docs_alone; then
+  echo "The slice changes only docs, which no test reads: the slice check runs only the format and Markdown guards (RISA-3670)."
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo static > "$RISA_CHECK_STATE/step"
+  timed static docs_guards
+  exit
+fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
 narrow=0 by_diff=0 wide=0 own_files=() unit=()
@@ -940,9 +981,11 @@ elif ((!${#unit[@]})) && [[ -n ${RISA_CHECK_STATE:-} && -s $RISA_CHECK_STATE/pro
 fi
 # A selection that may be the whole tooling tests, on a slice or quick check (RISA-3664):
 # check-tooling.mjs runs the diff's own and guard tests here and asks CI's unit tier for the
-# rest on this branch (no branch, no origin or no verdict: the whole tests here, as before).
+# rest on this branch (no branch, no origin or no verdict: the whole tests here, as before),
+# giving the check lease back for CI's wait and taking one again to run here (RISA-3674).
 if ((wide || by_diff)) && [[ $mode != full ]]; then
   only+=(--ci-ref "$(git -C "$top" branch --show-current 2>/dev/null)")
+  [[ -z $lease_held ]] || only+=(--lease "$lease_held")
 fi
 exec node "$here/check-tooling.mjs" ${harness[@]+"${harness[@]}"} ${only[@]+"${only[@]}"} \
   --state "${RISA_CHECK_STATE:-}" --rerun-max "${RISA_CHECK_RERUN_MAX:-20}"

@@ -229,6 +229,37 @@ describe("check-hook.sh", () => {
     }
   });
 
+  it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", () => {
+    const git = (...a) => spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const branch = git("branch", "--show-current").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/9");
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    const prettier = join(repo, "node_modules/.bin/prettier");
+    writeFileSync(prettier, '#!/bin/sh\necho "prettier ran: $*"\n');
+    chmodSync(prettier, 0o755);
+    try {
+      writeFileSync(join(repo, "notes.md"), "# Notes\n");
+      git("add", "notes.md");
+      git("commit", "-q", "-m", "docs: notes");
+      expect(hook(["--files", "slice", base, "1"]).count).toBe(0);
+      const r = hook(["slice", base, "1"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.sample).toBeNull();
+      expect(r.ran).toEqual([]);
+      expect(words(r.out, "prettier ran:")).toEqual([["--check", "--ignore-unknown", "notes.md"]]);
+      // one code file among them: the project's check runs as before
+      writeFileSync(join(repo, "notes.ts"), "export {};\n");
+      git("add", "notes.ts");
+      git("commit", "-q", "-m", "feat: notes");
+      expect(hook(["slice", base, "0"]).sample).toEqual(["slice", base]);
+    } finally {
+      git("reset", "-q", base);
+      git("checkout", "-q", branch);
+      for (const f of ["notes.md", "notes.ts", "node_modules/.bin/prettier"])
+        rmSync(join(repo, f), { force: true });
+    }
+  });
+
   it("fails with no check hook in the config", () => {
     const text = readFileSync(join(repo, "risa.json"), "utf8");
     const { hooks: _h, ...cfg } = JSON.parse(text);
@@ -1299,10 +1330,16 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     base = git("rev-parse", "HEAD").stdout.trim();
     git("checkout", "-q", "-B", "part/t/1", base);
     writeFileSync(join(dir, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
-    git("commit", "-qam", "slice 1");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 1");
     git("checkout", "-q", "-B", "part/t/2", base);
     writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
-    git("commit", "-qam", "slice 2");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "2\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 2");
   });
   const on = (n, mode = "slice", extra = {}, ref = `part/t/${n}`) => {
     git("checkout", "-q", ref);

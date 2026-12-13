@@ -1938,3 +1938,61 @@ describe("a take, a release and a poll start few processes (RISA-3575)", SLOW, (
     await Promise.all([one.exit, two.exit]);
   });
 });
+
+describe("a take and a release start few subshells (RISA-3616)", SLOW, () => {
+  // A listed project's worktree (a fictional repo in the temp dir, its machine
+  // config and cache folder the test's own), the path every session's lease takes.
+  let repo, wt, machine, cache;
+  beforeAll(() => {
+    repo = join(root, "subshells", "repo");
+    wt = join(repo, ".loops", "w");
+    mkdirSync(repo, { recursive: true });
+    const git = (args, cwd = repo) => execFileSync("git", args, { cwd, stdio: "ignore" });
+    git(["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, "risa.json"), "{}\n");
+    git(["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "x"]);
+    git(["worktree", "add", "-q", "-b", "slice/w", wt]);
+    machine = join(root, "subshells", "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: false }] }));
+    cache = join(root, "subshells", "tmp");
+    mkdirSync(cache);
+  });
+  // subshells(args, extra) → how many subshells a lease.sh call entered: under
+  // bash -x each traced line names its shell's pid, so every pid past the
+  // script's own is a $(…), a pipeline's part or a ( … ).
+  const subshells = (args, extra) => {
+    const r = spawnSync("bash", ["-x", LEASE_SH, ...args], {
+      cwd: wt,
+      env: { ...env, ...extra, PS4: "+[$BASHPID] " },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr.slice(-2000)).toBe(0);
+    return new Set([...r.stderr.matchAll(/^\++\[(\d+)\] /gm)].map((m) => m[1])).size - 1;
+  };
+  const takeAndRelease = (extra) => {
+    const pid = String(process.pid);
+    const n =
+      subshells(["take", "check", "--pid", pid], extra) +
+      subshells(["release", "check", "--pid", pid], extra);
+    expect(existsSync(join(extra[ROOT_VAR], "check", "1"))).toBe(false);
+    return n;
+  };
+  const base = {
+    RISA_LEASE_LOAD: "0.5",
+    TMPDIR: cache,
+    RISA_MAIN: "",
+    RISA_CONFIG: "",
+    RISA_CONFIG_FOUND: "",
+  };
+
+  it("forks at most half of the 27 a listed worktree's take and release did", () => {
+    const extra = { ...base, [ROOT_VAR]: join(root, "subshells", "listed"), RISA_MACHINE_CONFIG: machine };
+    takeAndRelease(extra); // the first fills the cache (machine.mjs's answer)
+    expect(takeAndRelease(extra)).toBeLessThanOrEqual(13);
+  });
+
+  it("forks at most half of the 17 an unlisted take and release did", () => {
+    const extra = { ...base, [ROOT_VAR]: join(root, "subshells", "unlisted"), RISA_MACHINE_CONFIG: "" };
+    expect(takeAndRelease(extra)).toBeLessThanOrEqual(8);
+  });
+});
