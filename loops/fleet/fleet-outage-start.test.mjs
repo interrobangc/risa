@@ -1,8 +1,8 @@
 // The start rule during a hub outage, pinned (fleet-state-3-2, US 5, RISA-1406): with the
 // claims live on the hub (the marker names "claims") and the hub dead, no topic starts at
 // home or is placed away, because a start needs a claim written on the hub. The real claim
-// wrapper (fleet-claims.mjs claimIn) runs against a dead address and a PGlite hub through
-// hubCall's child; the home's start step (homeStep) and the placement (fleet-queue.mjs
+// wrapper (fleet-claims.mjs claimIn) runs against a dead address and a hub (freshHub: a test
+// Postgres database, else a PGlite folder) through hubCall's child; the home's start step (homeStep) and the placement (fleet-queue.mjs
 // placeTick) are the real ones, with the claim adapted as dispatch.mjs adapts it. Inside
 // viaHub's 30-second quiet period the hub is not even tried. A hub back claims and starts,
 // so a failure here is for the right reason. Not pinned here, and unchanged: a planner's
@@ -13,9 +13,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claimIn, homeStep } from "./fleet-claims.mjs";
 import { placeTick } from "./fleet-queue.mjs";
-import { connect, migrate } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { MARKER_FILE, QUIET_MS, markerText } from "../store/live-backend.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -39,17 +39,14 @@ const store = {
 
 const root = realpathSync(tempDir("fleet-outage-start-"));
 let live = "";
+let dropHub = async () => {};
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  live = `pglite:${folder}`;
+  ({ url: live, drop: dropHub } = await freshHub(join(root, "hub")));
 }, 60_000);
-afterAll(() => removeTemp(root));
+afterAll(async () => {
+  await dropHub();
+  removeTemp(root);
+});
 
 /** A machine's env on HUB: a temp home, never this machine's. */
 const envOn = (/** @type {string} */ hub, /** @type {string} */ machine) => ({

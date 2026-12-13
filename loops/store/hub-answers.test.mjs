@@ -1,5 +1,5 @@
 // Answers on the hub (fleet-state-2-2 slice 4): the answer operations called directly on one
-// `pglite:` hub folder, and `risa fleet answer` (its CLI) and the answers step against a
+// hub (freshHub: a test Postgres database, else a `pglite:` folder), and `risa fleet answer` (its CLI) and the answers step against a
 // temp bare store standing in for the inbox store (its marker listing `answers` or not),
 // that hub reached through hubCall's child, or a hub that doesn't answer. Temp HOMEs (the
 // hub state file), clone folders, asks folders and machine configs per fixture; all
@@ -14,10 +14,11 @@ import { createAsk, getAsk, listAsks } from "../asks/asks.mjs";
 import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "../fleet/fleet-asks.mjs";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.mjs";
 import { fleetOf } from "../fleet/fleet.mjs";
-import { connect, migrate } from "./hub-db.mjs";
+import { connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
@@ -36,18 +37,12 @@ const root = realpathSync(tempDir("hub-answers-"));
 afterAll(() => removeTemp(root));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
-/** The one hub for the file (a new PGlite folder takes about 2 s). */
+/** The one hub for the file (a new PGlite folder takes about 2 s, far more under a loaded check). */
 let hub = "";
+let dropHub = async () => {};
+afterAll(() => dropHub());
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
-  // A new PGlite folder takes about 2 s, far more under a loaded check.
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
 }, 60_000);
 
 /** FN on the hub, the connection closed after (a child opens the folder next). */
