@@ -266,11 +266,15 @@ describe("the stuck tick", () => {
     );
     expect(ok()).not.toContain("stuck:");
     expect(dstate().stuck.clockFrom).toBe(T0 * 1000);
+    // The ticks between, written not run (each dispatcher run is a child, RISA-2805):
+    // the last a minute ago, so no gap resets the clock again.
     setClock(T0 + 29 * 60);
-    for (let t = 60; t <= 29 * 60; t += 290) {
-      setClock(T0 + t);
-      expect(ok()).not.toContain("stuck:");
-    }
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ ...dstate(), stuck: { ...dstate().stuck, lastTickAt: (T0 + 28 * 60) * 1000 } }),
+    );
+    expect(ok()).not.toContain("stuck:");
+    expect(dstate().stuck.clockFrom).toBe(T0 * 1000);
     setClock(T0 + 30 * 60);
     expect(ok()).toContain("stuck: prd-x asked");
   });

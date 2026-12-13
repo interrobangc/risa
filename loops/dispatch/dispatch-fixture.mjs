@@ -314,9 +314,16 @@ export function useDispatchRepo() {
   }, 60_000);
   afterAll(() => removeTemp(root));
   beforeEach(() => {
-    for (const d of [state, sessions, asks, join(loops, ".requests"), join(loops, ".notices")])
+    for (const d of [
+      state,
+      sessions,
+      asks,
+      join(loops, ".requests"),
+      join(loops, ".notices"),
+      join(loops, ".wave-go"),
+    ])
       rmSync(d, { recursive: true, force: true });
-    for (const f of [".dispatch.json", ".dispatch.log", ".dispatch.lock", ".prd-cap"])
+    for (const f of [".dispatch.json", ".dispatch.log", ".dispatch.lock", ".prd-cap", ".wave-min"])
       rmSync(join(loops, f), { force: true });
     for (const w of existsSync(loops) ? readdirSync(loops) : [])
       if (!w.startsWith(".")) git(main, "worktree", "remove", "--force", join(loops, w));
