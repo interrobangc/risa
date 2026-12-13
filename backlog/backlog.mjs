@@ -3186,8 +3186,11 @@ function main() {
       const holder = (b) => {
         // A backlog with no PRD table has no running topic.
         const registry = reg.parseRegistry(b.preamble);
+        const facts = registryFacts(b.items);
+        // Only a running topic holds (RISA-3735): an idle row's leftover hot files hold nothing.
         const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
           topic: r.topic,
+          state: reg.stateOf(r, facts),
           hot: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null), neverHot(config)),
         }));
         const kinds = branchKinds(config);
