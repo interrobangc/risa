@@ -71,7 +71,7 @@
 // unread in its mailbox it is action restart naming `<tool> slice <topic> <n> --restart` (its
 // mailbox is read once it restarts), once per message (a `restarted` mark after it: none).
 // A headless record is live to the watch only while Claude Code's daemon has its row
-// (sessionLive, RISA-3453): its pid alone, running on after the session ended (a husk
+// (recordLive, RISA-3453, RISA-3458): its pid alone, running on after the session ended (a husk
 // kept by a child it left, a `messages --wait`), read it live, that child its `running`.
 // Gone, it runs nothing of its own: such a child is never its command. A working in-session
 // agent in its worktree (a named agent's heartbeat with no stop, running, or active after its
@@ -156,15 +156,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
-import {
-  daemonPid,
-  freshSince,
-  isHeadless,
-  readRecords,
-  recordLive,
-  rotatingNow,
-  passProbe,
-} from "./sessions.mjs";
+import { readRecords, recordLive, rotatingNow, passProbe } from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -315,6 +307,11 @@ export function watchFacts({
     const own = f.headless?.live ? f.headless.name : null;
     const agents = f.agents.filter((a) => a.agent || (own && a.session === own));
     const firsts = agents.map((a) => ms(a.firstAt)).filter((t) => t !== null);
+    // A live headless session's start counts as a first call (RISA-2679, RISA-2093): with no
+    // heartbeat yet its clocks run from it, never from a sleep reset or the base commit.
+    const started = f.headless?.live ? ms(f.headless.started) : null;
+    if (started !== null) firsts.push(started);
+    const lastCall = ms(f.lastActivityAt);
     const names = new RegExp(`\\b(slice ${n}|${f.name})\\b`, "i");
     const migration = f.changes.find(isMigration);
     // The slice's own running job (RISA-1496): its id is named after the worktree, or its owner is.
@@ -393,7 +390,8 @@ export function watchFacts({
       // The latest agent's first call: a restarted agent starts its own clocks.
       firstAt: firsts.length ? iso(Math.max(...firsts)) : null,
       startedAt: firsts.length ? iso(Math.min(...firsts)) : null,
-      lastActivityAt: f.lastActivityAt,
+      lastActivityAt:
+        started !== null && (lastCall === null || lastCall < started) ? iso(started) : f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
       // A headless slice whose session is gone runs nothing of its own: a child that outlived
       // it (a `messages --wait`) is left over, never its command (RISA-3453). A working
@@ -1030,36 +1028,6 @@ export function checkedHeadOf(dir: string) {
 }
 
 /**
- * Whether RECORD's session runs now, for the watch (RISA-3453): recordLive, except that a
- * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
- * too, is not live, its pid running or not: a session the daemon dropped can leave its
- * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * PROBE is the pass's process probe (sessions.mjs); DAEMON and LIVE stand in for daemonPid and
- * recordLive (tests).
- */
-export function sessionLive(
-  record: Record<string, any> | null | undefined,
-  {
-    now = Date.now(),
-    daemon = daemonPid,
-    live = recordLive,
-    probe,
-  }: {
-    now?: number;
-    probe?: ReturnType<typeof passProbe>;
-    daemon?: (record: any, opts?: { since?: number }) => { state: string };
-    live?: (record: any, opts?: { now?: number; probe?: ReturnType<typeof passProbe> }) => boolean;
-  } = {},
-) {
-  if (!record?.pid) return false;
-  if (isHeadless(record) && record.bgId && !record.ended) {
-    const since = freshSince(record);
-    if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
-  }
-  return live(record, { now, probe });
-}
-
-/**
  * One reading: gather, decide, write the state. Never throws on a failed write.
  */
 export function reading({
@@ -1085,7 +1053,7 @@ export function reading({
   const records = read.map(({ name, record }: any) => ({
     name,
     record,
-    live: sessionLive(record, { now, probe }),
+    live: recordLive(record, { now, probe }),
     rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);

@@ -47,3 +47,42 @@ describe("passProbe", () => {
     expect(said).toHaveLength(1);
   });
 });
+
+describe("liveState of a headless record whose pid runs (RISA-3458)", () => {
+  const running = () => ({ state: "running", proc: { startedMs: NOW - 60_000 } });
+  const headless = { pid: 1000, started, headless: "true", bgId: "b1" };
+  /** A daemon answering REPLIES in turn, logging each call's options. */
+  const daemonOf = (...replies) => {
+    const calls = [];
+    const daemon = (_record, opts) => {
+      calls.push(opts ?? null);
+      const state = replies[Math.min(calls.length - 1, replies.length - 1)];
+      return state === "live"
+        ? { state, pid: 1000 }
+        : state === "unknown"
+          ? { state, cause: "x" }
+          : { state };
+    };
+    return { daemon, calls };
+  };
+  const state = (record, daemon) => liveState(record, { now: NOW, probe: running, daemon }).state;
+
+  it("is dead when both daemon reads are gone, the second a fresh one", () => {
+    const { daemon, calls } = daemonOf("gone", "gone");
+    expect(state(headless, daemon)).toBe("dead");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toHaveProperty("since");
+  });
+
+  it("is live when the second read finds its row, and on a failed read", () => {
+    expect(state(headless, daemonOf("gone", "live").daemon)).toBe("live");
+    expect(state(headless, daemonOf("unknown").daemon)).toBe("live");
+    expect(state(headless, daemonOf("gone", "unknown").daemon)).toBe("live");
+  });
+
+  it("a non-headless record never asks the daemon", () => {
+    const { daemon, calls } = daemonOf("gone");
+    expect(state({ pid: 1000, started, bgId: "b1" }, daemon)).toBe("live");
+    expect(calls).toHaveLength(0);
+  });
+});

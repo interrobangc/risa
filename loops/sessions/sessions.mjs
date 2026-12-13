@@ -552,7 +552,10 @@ function agentsStrict(/** @type {NodeJS.ProcessEnv} */ env) {
 /**
  * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
  * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
- * is live while its pid runs. A headless record (headless.mjs isHeadless) whose pid is gone
+ * is live while its pid runs. A headless record with a bgId whose pid runs is dead when the
+ * daemon has no row of it, on a second, fresh read too (RISA-3458): a session the daemon dropped
+ * can leave its pid running under a child that outlived it; a failed read keeps the pid's answer.
+ * A headless record (headless.mjs isHeadless) whose pid is gone
  * asks Claude Code's daemon (headless.mjs daemonPid): a daemon restart resumes its sessions
  * under new pids, so a running pid in the daemon's row keeps it live, returned with that
  * pid's start (a caller may read it again with that pid). No row: dead, but only on a fresh
@@ -575,10 +578,19 @@ export function liveState(
   if (!record || record.ended || !record.pid) return { state: "dead" };
   const p = probe(record.pid, now);
   if (p.state === "unknown") return p;
-  if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now)))
-    return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
-  if (!isHeadless(record)) return { state: "dead" };
   const ask = daemon ?? daemonPid;
+  if (p.state === "running" && ((startless && !record.started) || isLive(record, p.proc, now))) {
+    // A husk (RISA-3458): the daemon dropped the session, its pid kept by a child it left.
+    if (
+      isHeadless(record) &&
+      record.bgId &&
+      ask(record).state === "gone" &&
+      ask(record, { since: freshSince(record) }).state === "gone"
+    )
+      return { state: "dead" };
+    return { state: "live", pid: record.pid, startedMs: p.proc.startedMs };
+  }
+  if (!isHeadless(record)) return { state: "dead" };
   // A read this call makes itself is fresh, so the second one reads again only past a kept read.
   const start = Date.now();
   let row = ask(record);
