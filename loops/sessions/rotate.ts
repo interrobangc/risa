@@ -318,7 +318,7 @@ export async function waitHandoff(dir: string, name: string, pid: number, secs: 
     try {
       refusal = readFileSync(file, "utf8");
     } catch {
-      /* none left */
+      // fallback: no refusal file is the usual case: none was left
     }
     const out = handoffOutcome({ record: readRecord(dir, name), pid, refusal });
     if (out.state === "refused") rmSync(file, { force: true });
@@ -352,7 +352,9 @@ if (isMain(import.meta.url)) {
   const read = (f: string) => {
     try {
       return readFileSync(f, "utf8");
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`rotate: ${f} didn't read: ${e instanceof Error ? e.message : String(e)}`);
       return "";
     }
   };
@@ -380,7 +382,7 @@ if (isMain(import.meta.url)) {
       try {
         record = sizeRecord(contextDirOf(defaultDir()), name ?? "", Number(pid));
       } catch {
-        /* no record: its size is unknown */
+        // fallback: no record, so its size is unknown
       }
       const held = contextHold({ planText: read(arg ?? ""), slices, record });
       if (held.length) {
@@ -436,8 +438,10 @@ if (isMain(import.meta.url)) {
       let rows = [];
       try {
         rows = JSON.parse(readFileSync(0, "utf8"));
-      } catch {
-        /* unreadable: no close */
+      } catch (e) {
+        console.error(
+          `rotate: the registry didn't read, so no close: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
       // 3, not 1, for "not": a crash exits 1, and new.sh refuses on it (RISA-3565).
       process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 3);

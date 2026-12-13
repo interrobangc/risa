@@ -192,7 +192,7 @@ export function stampAccount(
   try {
     accounts = accountsOf(loadMachineConfig({ env }));
   } catch {
-    /* a machine config that doesn't load lists none: claude-session says so */
+    // fallback: a machine config that doesn't load lists none: claude-session says so
   }
   const name = recordName(topic, n);
   const made = !readRecord(sessions, name);
@@ -381,7 +381,8 @@ function start(
       try {
         brief = readFileSync(draft, "utf8");
         fromDraft = true;
-      } catch {
+      } catch (e) {
+        warn(`can't read the draft brief ${draft}: ${e instanceof Error ? e.message : String(e)}`);
         brief = null;
       }
     }
@@ -533,6 +534,7 @@ function gitOr(dir: string, ...args: string[]) {
   try {
     return git(dir, ...args);
   } catch {
+    // fallback: its callers ask for a ref that may not exist (rev-parse --verify -q)
     return null;
   }
 }
@@ -623,15 +625,17 @@ if (isMain(import.meta.url)) {
     let kinds: string[] = [];
     try {
       kinds = headlessKinds(loadMachineConfig());
-    } catch {
-      /* a machine config that doesn't load lists nothing */
+    } catch (e) {
+      // A machine config that doesn't load lists nothing.
+      warn(`can't load the machine config: ${e instanceof Error ? e.message : String(e)}`);
     }
     process.exitCode = (kinds as string[]).includes("slice") ? 0 : 1;
   } else if (cmd === "live") {
     try {
       const w = where(topic as string, n as string);
       process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
-    } catch {
+    } catch (e) {
+      warn(`live ${topic} ${n}: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 1;
     }
   } else if (cmd === "holder") {

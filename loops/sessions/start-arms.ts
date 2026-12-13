@@ -178,6 +178,7 @@ function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
+    // fallback: nothing there (or unreadable) is no folder, as `[[ -d ]]` says
     return false;
   }
 }
@@ -187,6 +188,7 @@ function realDir(dir: string): string {
   try {
     return realpathSync(dir);
   } catch {
+    // fallback: a folder that can't be entered: the caller checks for ""
     return "";
   }
 }
