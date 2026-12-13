@@ -13,7 +13,9 @@ import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.mjs";
 import { entries, outboxDir } from "../asks/outbox.mjs";
 import {
   KEEP_SETTLED_MS,
+  RequestError,
   backlogRemoteOf,
+  cancelRequest,
   createRequest,
   fileRequest,
   pendingPart,
@@ -22,7 +24,9 @@ import {
   requestLine,
   requestNotice,
   settleRequest,
+  stampRequest,
   validName,
+  waitOutcome,
 } from "./session-requests.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -686,6 +690,72 @@ describe("session wait", () => {
     const r = createRequest(dir, { name: "later" });
     const w = wait(r.id, "--timeout", "1");
     expect([w.status, w.stdout.trim()]).toEqual([2, "waiting"]);
+  });
+});
+
+describe("withdrawing a request (RISA-3766)", () => {
+  const cli = (...args) =>
+    runGroup("node", [join(HERE, "session-requests.ts"), "cancel", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: join(root, "no-sessions") },
+      limit: 30,
+    });
+
+  it("settles a pending request cancelled, so the dispatcher passes it and opens the next", () => {
+    const a = fileRequest(dir, { name: "pin-old", now: NOW }).request;
+    const b = fileRequest(dir, { name: "pin-new", now: NOW }).request;
+    cancelRequest(dir, a.id, "superseded by a newer pin", NOW);
+    const [read] = readRequests(dir).filter((r) => r.id === a.id);
+    expect(read).toMatchObject({ state: "cancelled", why: "superseded by a newer pin" });
+    expect(Date.parse(read.doneAt)).toBe(NOW);
+    expect(decide({ requests: [read] }).action).toBe("none");
+    const d = decide({ requests: readRequests(dir) });
+    expect([d.action, d.request?.id]).toEqual(["open", b.id]);
+    expect(waitOutcome(read, null, false)?.code).toBe(1);
+    expect(pendingPart(dir)).not.toContain("backlog - pin-old");
+  });
+
+  it("refuses an unknown, a settled or a stamped request, leaving its file alone", () => {
+    expect(() => cancelRequest(dir, "r9", undefined, NOW)).toThrow(RequestError);
+    for (const state of /** @type {const} */ (["opened", "refused"])) {
+      const r = createRequest(dir, { name: `done-${state}`, now: NOW });
+      settleRequest(dir, r.id, { state, now: NOW });
+      const before = readFileSync(join(dir, `${r.id}.json`), "utf8");
+      expect(() => cancelRequest(dir, r.id, undefined, NOW)).toThrow(RequestError);
+      expect(readFileSync(join(dir, `${r.id}.json`), "utf8")).toBe(before);
+    }
+    const s = createRequest(dir, { name: "opening", now: NOW });
+    stampRequest(dir, s.id, NOW);
+    const before = readFileSync(join(dir, `${s.id}.json`), "utf8");
+    expect(() => cancelRequest(dir, s.id, undefined, NOW)).toThrow(RequestError);
+    expect(readFileSync(join(dir, `${s.id}.json`), "utf8")).toBe(before);
+  });
+
+  it("prunes a cancelled request a day after, and lists a recent one", () => {
+    const old = createRequest(dir, { name: "old", now: NOW });
+    cancelRequest(dir, old.id, undefined, NOW);
+    createRequest(dir, { name: "later", now: NOW + KEEP_SETTLED_MS + 1000 });
+    expect(readRequests(dir).map((r) => r.id)).not.toContain(old.id);
+    const recent = createRequest(dir, { name: "recent", now: Date.now() });
+    cancelRequest(dir, recent.id);
+    const listed = runGroup("node", [join(HERE, "session-requests.ts"), "requests"], {
+      encoding: "utf8",
+      env: { ...process.env, RISA_REQUESTS_DIR: dir },
+      limit: 30,
+    });
+    expect(listed.stdout).toContain(`${recent.id}  cancelled  backlog - recent`);
+  });
+
+  it("withdraws by command, and refuses a missing or bad id with the usage", () => {
+    const r = createRequest(dir, { name: "by-hand", now: Date.now() });
+    const ok = cli(r.id, "--why", "superseded");
+    expect([ok.status, ok.stdout.trim()]).toEqual([0, `${r.id} cancelled`]);
+    expect(readRequests(dir)[0]).toMatchObject({ state: "cancelled", why: "superseded" });
+    for (const args of [[], ["7"], ["r1", "--nope"]]) {
+      const bad = cli(...args);
+      expect(bad.status, args.join(" ")).toBe(2);
+      expect(bad.stderr).toContain("session cancel <rN>");
+    }
   });
 });
 
