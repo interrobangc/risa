@@ -94,6 +94,8 @@ beforeAll(() => {
     NVM_DIR: nvm,
     FAKE_LOG: log,
     TRUNK: "dev",
+    // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
+    RISA_MAIN: main,
     RISA_CLAUDE_BIN: join(bin, "claude"),
     RISA_ASKS_DIR: asks,
     RISA_ASK_NOTIFY: "",

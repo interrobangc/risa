@@ -497,6 +497,8 @@ beforeAll(() => {
   env = {
     ...process.env,
     TRUNK: "dev",
+    // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
+    RISA_MAIN: main,
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: "",
     RISA_END_WAIT: "",

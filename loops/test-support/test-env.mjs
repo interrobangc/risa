@@ -105,9 +105,9 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * with `main`, RISA_MAIN is that folder, or with `main: true` MAIN_IN_HOME under `home` (a
  * test home, else the OS temp folder): never a real checkout, so a test that unsets
  * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.mjs defaultDir), not the
- * real main checkout's through `git worktree list` (RISA-3656). Opt-in: a fixture that copies
- * loops/ into a temp repo finds its own main through that fallback. Everything else passes
- * through.
+ * real main checkout's through `git worktree list` (RISA-3656). The core's test setup arms it
+ * (RISA-3665): a fixture that copies loops/ into a temp repo names its own main in its child's
+ * env. Everything else passes through.
  *
  * @param {Record<string, string | undefined>} env
  * @param {{ inboxStore?: string, home?: string, main?: string | true }} [options]

@@ -111,6 +111,8 @@ const fixture = () => {
     NVM_DIR: nvm,
     FAKE_LOG: log,
     TRUNK: "dev",
+    // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
+    RISA_MAIN: main,
     RISA_GC_STOPPED_HOURS: "",
     SAMPLE_STACK_STATE: join(root, "stack-state"),
     SAMPLE_STACK_LOG: log,

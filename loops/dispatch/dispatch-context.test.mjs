@@ -531,6 +531,8 @@ describe("the tick", () => {
     env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
+      // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
+      RISA_MAIN: main,
       RISA_CLAUDE_BIN: "claude-stub",
       RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_SESSIONS_DIR: "",
