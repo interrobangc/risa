@@ -421,6 +421,7 @@ function isFile(path) {
   try {
     return statSync(path).isFile();
   } catch {
+    // fallback: a path that can't be stat'ed is no file, which brokenImports reports
     return false;
   }
 }
