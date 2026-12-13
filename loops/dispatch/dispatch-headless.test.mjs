@@ -64,10 +64,11 @@ echo "$*" >> "$STUB_STATE/session.calls"
 echo "started $1 headless"
 `;
   // claude: logs its arguments and the config folder it ran under; every command succeeds.
-  // The daemon's rows (sessions.mjs daemonPid): none, so a headless record no ps reads live is
-  // dead, not unknown; a read, not an act, so it isn't logged with the stops.
+  // The daemon's rows (sessions.mjs daemonPid): STUB_AGENTS, else none, so a headless record no
+  // ps reads live is dead, not unknown, and a live one needs its row (RISA-3458); a read, not an
+  // act, so it isn't logged with the stops.
   const CLAUDE = `#!/usr/bin/env bash
-[[ $1 == agents ]] && { echo '[]'; exit 0; }
+[[ $1 == agents ]] && { echo "\${STUB_AGENTS:-[]}"; exit 0; }
 echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
 `;
   beforeAll(() => {
@@ -160,6 +161,9 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
       sessionId: `${bgId}-0000-4000-8000-000000000000`,
       configDir: configDir(),
     });
+    /** The daemon's rows listing C's session under BGID. */
+    const rowsOf = (/** @type {import("node:child_process").ChildProcess} */ c, /** @type {string} */ bgId) =>
+      JSON.stringify([{ id: bgId, sessionId: headless(bgId).sessionId, kind: "background", pid: c.pid }]);
     const gone = (/** @type {import("node:child_process").ChildProcess} */ c) =>
       c.exitCode !== null || c.signalCode !== null;
     const waitGone = async (/** @type {import("node:child_process").ChildProcess} */ c) => {
@@ -196,7 +200,11 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
       writeReading("reader", { windows: window(99.7) });
       const x = liveSession("prd-x", { kind: "prd", topic: "x", ...headless("abcd1234") });
       const y = liveSession("prd-y", { kind: "prd", topic: "y" });
-      const out = ok(["--once"], { RISA_USAGE_WATCH: "", RISA_CLAUDE_BIN: join(root, "claude-log") });
+      const out = ok(["--once"], {
+        RISA_USAGE_WATCH: "",
+        RISA_CLAUDE_BIN: join(root, "claude-log"),
+        STUB_AGENTS: rowsOf(x, "abcd1234"),
+      });
       expect(out).toMatch(
         new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, headless stop; marked stalled\\)`),
       );
@@ -242,6 +250,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
         RISA_MACHINE_CONFIG: machine,
         RISA_ACCOUNT_STATE: acctState,
         RISA_CLAUDE_BIN: join(root, "claude-log"),
+        STUB_AGENTS: rowsOf(x, "beef5678"),
       });
       expect(out).toMatch(
         new RegExp(

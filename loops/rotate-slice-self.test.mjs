@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.mjs";
 import { claimPending, processOf } from "./sessions/sessions.mjs";
@@ -134,7 +134,10 @@ const oldSession = () => {
   mkdirSync(slState, { recursive: true });
   const p = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)", slState], { stdio: "ignore" });
   const started = new Date().toISOString();
-  writeFileSync(join(slState, "rows.json"), JSON.stringify([{ pid: p.pid, id: BG, sessionId: SID }]));
+  writeFileSync(
+    join(slState, "rows.json"),
+    JSON.stringify([{ pid: p.pid, id: BG, kind: "background", sessionId: SID }]),
+  );
   mkdirSync(sessions, { recursive: true });
   writeFileSync(
     join(sessions, `${NAME}.json`),
@@ -239,6 +242,11 @@ describe("a restart beside a rotation (RISA-3511)", () => {
   });
 
   it("the start claim, the last look before a launch, refuses a session older than its wrapper", () => {
+    // In this process too, the daemon read goes to the stub (RISA-3458: a live pid asks it).
+    vi.stubEnv("RISA_CLAUDE_BIN", slEnv.RISA_CLAUDE_BIN);
+    vi.stubEnv("SLICE_STATE", slState);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claim-config"));
+    onTestFinished(() => vi.unstubAllEnvs());
     oldSession();
     // A wrapper begun after that session started: only an `alone` claim sees it.
     const wrapper = 424_242;
