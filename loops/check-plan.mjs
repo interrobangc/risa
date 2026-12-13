@@ -16,11 +16,12 @@
 //     script some tests only mention ("N tests only mention <script>: left to CI"); a test
 //     reading a changed script's source (readsScript) runs it.
 //     With --script-cap N (a slice check whose Check field names its files), past N
-//     tests running changed scripts it keeps only the guard tests (capScriptTests) and
+//     tests running changed scripts it keeps only the guard tests and pins (capScriptTests) and
 //     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
 //   node check-plan.mjs --guard-tests [--repo DIR] < changed-files
 //   → one line: the guard tests the changed files select among the repo's tracked test
-//     files (guardTests), space-separated; check-hook.sh keeps them past its cap and
+//     files (guardTests) and the tests pinning a live changed file by its path (pinTests,
+//     RISA-3241, RISA-3553), space-separated; check-hook.sh keeps them past its cap and
 //     bound, which may drop the other tests running a changed file (RISA-2131)
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
@@ -77,7 +78,7 @@
 // A `match` is a regular expression's source (`flags` its flags); a path is a file
 // or a folder, from the repo's root.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.mjs";
@@ -633,7 +634,8 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * source (readsScript, RISA-2486) runs it, as it pins its text. A script no test
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
  * Any changed file also adds the guard tests that list its folder, and any diff the
- * always-run ones (guardTests, RISA-1439, RISA-3592).
+ * always-run ones (guardTests, RISA-1439, RISA-3592), and any change the tests pinning a
+ * changed file by its path (pinTests, RISA-3241, RISA-3553), as `pins` too.
  * A changed route table or lookup (ROUTE_FILES, modules vitest follows) adds every test
  * starting a command by the front door (FRONT_DOOR, startsCommand, RISA-1940), themselves
  * or through a fixture they import; a changed help-text module (USAGE_TS) with USAGE (its
@@ -650,9 +652,18 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
  * @param {string[]} [help] the changed command files whose options or usage lines changed
- * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[] }}
+ * @param {(file: string) => boolean} [live] whether a changed file is in the checkout (pinTests)
+ * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[], pins: string[] }}
  */
-export function scriptTests(changed, tests, guards = GUARD_TESTS, helpers = [], usage = null, help = []) {
+export function scriptTests(
+  changed,
+  tests,
+  guards = GUARD_TESTS,
+  helpers = [],
+  usage = null,
+  help = [],
+  live = () => true,
+) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
   /** The tests running SCRIPT themselves or through a helper they import (helperRuns). */
@@ -698,23 +709,81 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, helpers = [], 
     guards,
   ))
     picked.add(f);
-  return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned };
+  const pins = pinTests(changed, tests, live);
+  for (const f of pins) picked.add(f);
+  return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned, pins };
+}
+
+/** The folders whose changed non-test files pinTests looks for. */
+const PIN_DIRS = ["loops", "ci", "bin", "backlog"];
+
+/**
+ * The tests pinning a changed file by its path (RISA-3241, RISA-3553), which neither the
+ * cap nor the importer bound may drop: for each live changed non-test file under loops/,
+ * ci/, bin/ or backlog/, a test reading its source (readsScript: routes.test.mjs reads
+ * bin/risa) or copying it (copiesFile: job-agent.test.mjs copies dispatch/job-watch-rules.mjs).
+ * A changed test is left out: it runs anyway.
+ * @param {string[]} changed files changed against the base
+ * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param {(file: string) => boolean} [live] whether a changed file is in the checkout
+ * @returns {string[]}
+ */
+export function pinTests(changed, tests, live = () => true) {
+  const own = new Set(changed);
+  const files = changed.filter(
+    (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/") && !TEST_FILE.test(f) && live(f),
+  );
+  const pins = new Set();
+  for (const t of tests) {
+    if (own.has(t.file)) continue;
+    if (files.some((f) => readsScript(t, f) || copiesFile(t, f))) pins.add(t.file);
+  }
+  return [...pins].sort();
+}
+
+/** The calls whose string argument is a file copied into a fixture. */
+const COPY_CALL = /cop(y|ies)|^cp/i;
+
+/**
+ * Whether TEST copies FILE into a fixture (RISA-3553): a string literal ending in its path
+ * less its top folder (`dispatch/job-watch-rules.mjs` for loops/dispatch/job-watch-rules.mjs;
+ * a bin/ file's whole path, `bin/risa`) passed to a copy call, itself or through the
+ * `join` or `resolve` building its path, or listed in a fixture's file list (argumentRuns' list rule). Another folder's file of the same name isn't it.
+ * @param {{ file: string, text: string }} test
+ * @param {string} file
+ */
+export function copiesFile(test, file) {
+  const path = file.startsWith("bin/") ? file : file.slice(file.indexOf("/") + 1);
+  return literalRuns(
+    test.text,
+    escapeRe(path),
+    (t, start, end) => argumentRuns(t, start, end, COPY_CALL) || (pathPart(t, start) && copied(t, start)),
+  );
+}
+
+/** Whether the path a `join` or `resolve` call builds from the literal at TEXT[start, …) is a copy call's argument. */
+function copied(/** @type {string} */ text, /** @type {number} */ start) {
+  const open = opener(text, start);
+  const outer = open < 0 ? -1 : opener(text, open);
+  return outer >= 0 && text[outer] === "(" && COPY_CALL.test(callee(text, outer));
 }
 
 /**
  * A slice check's script tests under its cap (RISA-1802): a slice whose Check field
  * names its own test files has its change's test there, so past CAP tests running the
  * changed scripts (34 for loops/landing/land.sh, 6 to 8 minutes of unit step against a 6-minute
- * cutoff) it keeps only the guard tests among PICKED, `capped` saying how many runners
- * it dropped (0 when it kept them all), and leaves them to the wave's CI run and the
- * landing's gate. The guard tests stay: cheap, and the folder rules a script change breaks.
+ * cutoff) it keeps only the guard tests and the pins (pinTests) among PICKED, `capped`
+ * saying how many runners it dropped (0 when it kept them all), and leaves them to the
+ * wave's CI run and the landing's gate. The guard tests stay: cheap, and the folder rules a
+ * script change breaks; the pins too: a test reading or copying a changed file by its path
+ * breaks on it, and no Check field names it (RISA-3241).
  * @param {ReturnType<typeof scriptTests>} picked
  * @param {number} cap
  * @param {{ test: string, reads: RegExp, always?: boolean }[]} [guards]
  * @returns {ReturnType<typeof scriptTests> & { capped: number }}
  */
 export function capScriptTests(picked, cap, guards = GUARD_TESTS) {
-  const guard = new Set(guards.map((g) => g.test));
+  const guard = new Set([...guards.map((g) => g.test), ...picked.pins]);
   const runners = picked.tests.filter((t) => !guard.has(t)).length;
   if (runners <= cap) return { ...picked, capped: 0 };
   return { ...picked, tests: picked.tests.filter((t) => guard.has(t)), capped: runners };
@@ -935,18 +1004,19 @@ function pathPart(/** @type {string} */ text, /** @type {number} */ start) {
 const STUB_CALL = /write|symlink|mkdir|exists|chmod|stub/i;
 
 /**
- * Whether the string literal at TEXT[start, end) is a runner call's argument or a
- * fixture list's file name.
+ * Whether the string literal at TEXT[start, end) is an argument of a call CALL names
+ * (a runner call by default) or a fixture list's file name.
  * @param {string} text
  * @param {number} start
  * @param {number} end
+ * @param {RegExp} [call]
  */
-function argumentRuns(text, start, end) {
+function argumentRuns(text, start, end, call = RUNNER_CALL) {
   const before = text.slice(0, start).trimEnd().at(-1);
   if (!before || !"([,".includes(before)) return false;
   const open = opener(text, start);
   if (open < 0) return false;
-  if (text[open] === "(") return RUNNER_CALL.test(callee(text, open));
+  if (text[open] === "(") return call.test(callee(text, open));
   if (text[open] !== "[") return false;
   const after = text.slice(end).trimStart()[0];
   if (after !== "," && after !== "]") return false;
@@ -998,20 +1068,14 @@ function scriptTestsCli(
   base = "",
   /** @type {number | null} */ cap = null,
 ) {
-  const files = changed.some(
-    (f) =>
-      SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.always || g.reads.test(f)),
-  )
-    ? trackedTests(repo)
-    : [];
-  /** @type {{ file: string, text: string }[]} */
-  const tests = [];
-  for (const file of files)
-    try {
-      tests.push({ file, text: readFileSync(join(repo, file), "utf8") });
-    } catch {
-      // deleted in the working tree
-    }
+  const tests = testTexts(
+    repo,
+    changed.some(
+      (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.always || g.reads.test(f)),
+    )
+      ? trackedTests(repo)
+      : [],
+  );
   /** @type {{ file: string, text: string }[]} */
   const helpers = [];
   for (const file of new Set(tests.flatMap(helperImports)))
@@ -1022,7 +1086,8 @@ function scriptTestsCli(
     }
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
-  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help);
+  const live = (/** @type {string} */ f) => existsSync(join(repo, f));
+  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live);
   const {
     mode,
     tests: picked,
@@ -1033,6 +1098,36 @@ function scriptTestsCli(
   for (const { script, count } of mentioned)
     console.error(`${count} test${count === 1 ? " only mentions" : "s only mention"} ${script}: left to CI`);
   console.log([mode, picked.join(" "), unnamed.join(" "), ...(capped === null ? [] : [capped])].join("\n"));
+}
+
+/**
+ * FILES (test files) with their text, read once each; one deleted in the working tree is left out.
+ * @param {string} repo
+ * @param {string[]} files
+ */
+function testTexts(repo, files) {
+  /** @type {{ file: string, text: string }[]} */
+  const tests = [];
+  for (const file of files)
+    try {
+      tests.push({ file, text: readFileSync(join(repo, file), "utf8") });
+    } catch {
+      // deleted in the working tree
+    }
+  return tests;
+}
+
+/**
+ * `--guard-tests`: the guard tests the changed files select and the tests pinning a live
+ * changed file (pinTests), which check-hook.sh keeps past its cap and bound alike.
+ * @param {string} repo
+ * @param {string[]} changed
+ */
+function guardTestsCli(repo, changed) {
+  const tracked = changed.length ? trackedTests(repo) : [];
+  const pinnable = changed.some((f) => PIN_DIRS.includes(f.split("/")[0] ?? ""));
+  const pins = pinnable ? pinTests(changed, testTexts(repo, tracked), (f) => existsSync(join(repo, f))) : [];
+  return [...new Set([...guardTests(changed, tracked), ...pins])].sort();
 }
 
 /** The repo's tracked test files (git ls-files), or exit 2 naming why. @param {string} repo */
@@ -1721,7 +1816,7 @@ async function cli({ propose, opts }) {
   if (opts.guardTests) {
     const piped = await pipedOrUsage(false);
     const changed = piped.split("\n").filter(Boolean);
-    console.log(guardTests(changed, changed.length ? trackedTests(repo) : []).join(" "));
+    console.log(guardTestsCli(repo, changed).join(" "));
     return;
   }
   if (opts.scriptTests) {

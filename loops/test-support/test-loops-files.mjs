@@ -24,7 +24,8 @@
 //   TypeScript, and shared/, copied beside them into DEST (the loops folder the site copies into).
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
 //   words it reads when code calls codeRead, which no import names.
-// - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing). A fixture
+// - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
+//   ci/ modules the same imports reach into REPO/ci/ (RISA-2873). A fixture
 //   that stubs a file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -77,14 +78,23 @@ export function loopsCopyFilter(name) {
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]}
  */
-export function loopsFiles({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true } = {}) {
+export function loopsFiles(opts = {}) {
+  return reach(opts).loops;
+}
+
+/**
+ * loopsFiles' walk: the loops/ files it lists, and the ci/ files (paths from ci/, sorted)
+ * the same imports reach, which copyLoops copies too (RISA-2873).
+ * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} opts
+ */
+function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true }) {
   const shell = follow ? shellReach(extra, root) : [];
   const spawned = shell.filter((f) => !f.endsWith(".sh")).map((f) => `loops/${f}`);
   const all = [...roots, ...spawned];
-  const found = underDir(reachable(all, root), join(root, "loops"));
-  const files = [...found, ...extra, ...shell];
+  const reached = reachable(all, root);
+  const files = [...underDir(reached, join(root, "loops")), ...extra, ...shell];
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
-  return [...new Set(files)].sort();
+  return { loops: [...new Set(files)].sort(), ci: underDir(reached, join(root, "ci")).sort() };
 }
 
 /** The prompt filler, and the folder of the Markdown it reads when code calls (codeRead). */
@@ -136,20 +146,25 @@ function shellReach(extra, root) {
 }
 
 /**
- * Copies loopsFiles(opts) into REPO/loops/.
+ * Copies loopsFiles(opts) into REPO/loops/, and the ci/ modules the same imports reach into
+ * REPO/ci/ (RISA-2873: a loops/ module's new import of a ci/ module broke the fixtures).
  * @param {string} repo
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
- * @returns {string[]} the paths (from loops/) copied
+ * @returns {string[]} the paths (from loops/) copied into loops/
  */
 export function copyLoops(repo, opts = {}) {
-  const from = join(opts.root ?? ROOT, "loops");
+  const root = opts.root ?? ROOT;
   mkdirSync(join(repo, "loops"), { recursive: true });
-  const files = loopsFiles(opts);
-  for (const f of files) {
-    mkdirSync(dirname(join(repo, "loops", f)), { recursive: true });
-    copyFileSync(join(from, f), join(repo, "loops", f));
-  }
-  return files;
+  const { loops, ci } = reach(opts);
+  for (const [dir, files] of /** @type {const} */ ([
+    ["loops", loops],
+    ["ci", ci],
+  ]))
+    for (const f of files) {
+      mkdirSync(dirname(join(repo, dir, f)), { recursive: true });
+      copyFileSync(join(root, dir, f), join(repo, dir, f));
+    }
+  return loops;
 }
 
 /**
