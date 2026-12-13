@@ -35,6 +35,7 @@
 //       (skeptics.mjs markPlanStart).
 // The skeptic dir is --skeptic-dir, else skeptics.mjs's skepticDir for the main checkout; the backlog is this tool's (`backlog/backlog.mjs`, run in --repo).
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -42,7 +43,7 @@ import { asksDir as mainAsksDir, stampCard, verifyCard } from "../asks/card-gate
 import { NO_CARD_WAIT, sectionOf } from "../asks/card-section.mjs";
 import { loadConfig, planningStore, toolCmd } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
-import { formatted } from "../../backlog/plan-copy.mjs";
+import { formatted, localPath } from "../../backlog/plan-copy.mjs";
 import { planHome, planPath, planText as savedPlanText } from "../../backlog/plan-home.mjs";
 import {
   SkepticError,
@@ -72,6 +73,16 @@ const backlog = (repo: string, args: string[]) => {
     );
   return r.stdout;
 };
+
+/**
+ * Where land formats TOPIC's card to compare it with the saved PRD: the worktree copy plans
+ * save formats (plan-copy.mjs), so a project's Prettier override or ignore for its plans folder
+ * applies alike; the store path only with no worktree copy (RISA-3167).
+ */
+export function cardFormatPath(config: Record<string, any>, repo: string, topic: string): string {
+  const local = localPath(config, repo, topic, "prd");
+  return existsSync(local) ? local : (planPath(config, topic, "prd") ?? `${topic}-prd.md`);
+}
 
 /** The files BRANCH changes against TRUNK (three dots) under PLANS. */
 export function plansLeak(repo: string, trunk: string, branch: string, plans: string) {
@@ -209,7 +220,7 @@ export function finishPlan({
           topic,
           unwaitedOk: () => flags.includes(NO_CARD_WAIT),
           // The card as the saved PRD was formatted (RISA-3160): Prettier rewrites a quote's `land-*`.
-          format: (md: string) => formatted(repo, planPath(config, topic, "prd") ?? `${topic}-prd.md`, md),
+          format: (md: string) => formatted(repo, cardFormatPath(config, repo, topic), md),
         });
         if (!v.ok) return refuse(v.reason!);
         card = { dir, ask: v.ask };

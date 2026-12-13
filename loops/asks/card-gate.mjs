@@ -210,13 +210,22 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
     return no(`${topic}'s card names ${card.id}, a report, not a question: ${refile}`);
   /** @type {import("./card-section.mjs").Card | null | undefined} the ask's card as FORMAT writes it */
   let shaped;
+  /** Whether FORMAT was given and couldn't run (Prettier missing or failing, RISA-3168). */
+  let unformatted = false;
   const asSaved = () => {
     if (shaped === undefined) {
       const md = format?.(cardSection(ask, { unwaited: card.state === "not waited" }));
+      unformatted = format != null && md == null;
       shaped = md ? readCard(md) : null;
     }
     return shaped;
   };
+  const differs = (/** @type {string} */ what, /** @type {string} */ reason) =>
+    no(
+      unformatted
+        ? `${topic}'s card differs from the ask's ${what}, and Prettier couldn't run to compare them (check it is installed in the repo): run ${again} again`
+        : reason,
+    );
   /** Whether PART of the quoted card is the ask's, raw or as FORMAT writes it. */
   const same = (/** @type {(c: any) => string} */ part) => {
     const quoted = oneLine(part(card));
@@ -227,7 +236,10 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
   const text = (/** @type {any} */ c) => c.text;
   const answer = (/** @type {any} */ c) => c.answer ?? "";
   if (!same(text))
-    return no(`${topic}'s card quotes ${card.id} with text that isn't the ask's: run ${again} again`);
+    return differs(
+      "text",
+      `${topic}'s card quotes ${card.id} with text that isn't the ask's: run ${again} again`,
+    );
   if (card.state === "answered") {
     if (!ask.answeredAt)
       return no(
@@ -236,7 +248,7 @@ export function verifyCard(prd, { dir, topic, unwaitedOk = false, format }) {
           : `${topic}'s card ${card.id} is unanswered: wait for the user's answer (\`${p} ask --wait ${card.id}\`), then run ${again}`,
       );
     if (!same(answer))
-      return no(`${topic}'s card names an answer ${card.id} wasn't given: run ${again} again`);
+      return differs("answer", `${topic}'s card names an answer ${card.id} wasn't given: run ${again} again`);
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);
     if (!isGo(ask))

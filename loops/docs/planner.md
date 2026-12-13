@@ -67,7 +67,7 @@ The skeptic never moves a UX or UI detail to "ask". Record: `{{prd}} skeptic rec
 - **Go:** land.
 - **Findings:** apply the `fix before build` ones, note any you declined and why under the table, then land.
 - **Redesign** (the approach is wrong): redesign, run a narrow pass 2 (`--earlier <file>`: its redesign, your answer; record `--pass 2`), apply its findings and land. No third pass, no hold.
-- **A `your call` finding** goes to the user as a card question (_The card_); apply the answer, then land.
+- **A `your call` finding** goes to the user as a plain question, `{{prd}} ask --waits --topic <topic> --skeptic <that plan record's id>` (no `--card`: the topic's card is the plan's own); apply the answer, then land.
 
 ## Landing a plan branch
 

@@ -352,6 +352,34 @@ describe("ask --card a second time (RISA-2229)", () => {
     expect(stored("a2")).toMatchObject({ card: true, topic: "t" });
   });
 
+  it("refuses --card with a plan record, naming the plain form and leaving it unspent; files without --card (RISA-2334)", () => {
+    expect(fileCard().status).toBe(0);
+    answerAsk(dir, "a1", "Build it as carded");
+    const plan = recordVerdict(skepticDir, {
+      kind: "plan",
+      verdict: "findings",
+      why: "one your call",
+      topic: "t",
+    }).id;
+    const carded = fileCard(plan);
+    expect(carded.status).toBe(1);
+    expect(carded.stderr).toContain(`ask --waits --topic t --skeptic ${plan}`);
+    expect(filed()).toBe(1);
+    expect(existsSync(join(skepticDir, `${plan}.used`))).toBe(false);
+    const plain = runGroup(
+      process.execPath,
+      [ASK_MJS, "ask", "--topic", "t", "--question", TEXT, ...OFFERS.flatMap((o) => ["--option", o])].concat([
+        "--waits",
+        "--skeptic",
+        plan,
+      ]),
+      { cwd: repo, encoding: "utf8", env: repoEnv, limit: 60 },
+    );
+    expect(plain.status, plain.stderr).toBe(0);
+    expect(filed()).toBe(2);
+    expect(existsSync(join(skepticDir, `${plan}.used`))).toBe(true);
+  });
+
   it("with the hub out of reach queues the card, and refuses a second while it waits, its skeptic record unspent (RISA-2265)", () => {
     // As ask-queue.test.mjs fakes an outage: the folder marked on the hub, nothing on port 1.
     // The hub form reads the config of the asks folder's checkout (its grandparent).
