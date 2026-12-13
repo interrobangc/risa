@@ -221,6 +221,18 @@ describe("machineBusy", () => {
       expect(isLandCommand(l), l).toBe(false);
   });
 
+  // A landing's script path may hold a space; pgrep's line can't tell it from a
+  // program naming a path, so a spaced path counts only when it exists.
+  it("counts a land.sh script whose path holds a space", () => {
+    const script = join(realpathSync(testTempDir("install-busy-")), "My Projects", "loops", "land.sh");
+    mkdirSync(join(script, ".."), { recursive: true });
+    writeFileSync(script, "");
+    expect(isLandCommand(`4243 ${script} 7`)).toBe(true);
+    expect(isLandCommand(`4243 /bin/bash -e ${script} slice/a/1`)).toBe(true);
+    expect(isLandCommand(`4244 /usr/bin/vim ${script}`)).toBe(false);
+    expect(isLandCommand(`4244 bash /x/other.sh ${script}`)).toBe(false);
+  });
+
   // procps pgrep -l prints only the name, so isLandCommand dropped a real landing.
   it("asks pgrep for full command lines on Linux and macOS", () => {
     expect(pgrepFullLineFlags("linux")).toBe("-fa");

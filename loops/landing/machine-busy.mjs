@@ -8,7 +8,7 @@
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { machineRepos } from "./link-check.mjs";
@@ -60,19 +60,26 @@ const leaseHolders = (env) => {
 };
 
 /**
- * Whether a `pid command` line (pgrep -fl's) runs `land.sh` as its script: the program
+ * Whether a `pid command` line (pgrep's) runs `land.sh` as its script: the program
  * itself is a path ending in `land.sh`, or the program is a shell (bash, sh, zsh) whose
- * first word past its `-` flags is. A line merely naming the file as an argument (a
- * formatter, grep, an editor) is not a landing (RISA-1983).
+ * first argument past its `-` flags is. A line merely naming the file as an argument (a
+ * formatter, grep, an editor) is not a landing (RISA-1983). pgrep joins the arguments
+ * with spaces, so a script path holding one (`/a/My Projects/loops/land.sh`) reads the
+ * same as a program naming a path (`/usr/bin/vim loops/land.sh`): a spaced path counts
+ * only when it is absolute and EXISTS finds it.
  * @param {string} line
+ * @param {(path: string) => boolean} [exists]
  * @returns {boolean}
  */
-export function isLandCommand(line) {
-  const words = line.trim().split(/\s+/).slice(1);
-  const isLand = (/** @type {string | undefined} */ w) => !!w && /(^|\/)land\.sh$/.test(w);
-  if (isLand(words[0])) return true;
-  if (!/(^|\/)(bash|sh|zsh)$/.test(words[0] ?? "")) return false;
-  return isLand(words.slice(1).find((w) => !w.startsWith("-")));
+export function isLandCommand(line, exists = existsSync) {
+  const cmd = line.trim().replace(/^\d+\s+/, "");
+  const runs = (/** @type {string} */ rest) => {
+    const path = /^(.*?(?:^|\/)land\.sh)(?: |$)/.exec(rest)?.[1];
+    return !!path && (!/\s/.test(path) || (path.startsWith("/") && exists(path)));
+  };
+  if (runs(cmd)) return true;
+  const shell = /^(?:\S*\/)?(?:bash|sh|zsh)(?:\s+-\S*)*\s+(.*)$/.exec(cmd);
+  return !!shell && runs(shell[1]);
 }
 
 /**
