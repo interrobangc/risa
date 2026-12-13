@@ -158,8 +158,21 @@ describe("codex-run", () => {
       return s.args().filter((_, i, all) => all[i - 1] === "--add-dir");
     };
     const home = join(s.root, ".risa");
-    expect(added("review", tree)).toEqual([home, join(main, ".loops", ".lander")]);
-    expect(added("planner", main)).toEqual([home, join(main, ".loops"), join(main, ".git")]);
+    const outbox = join(home, "outbox");
+    expect(existsSync(home)).toBe(false);
+    const review = added("review", tree);
+    expect(review).toEqual([outbox, join(main, ".loops", ".lander")]);
+    // Codex refuses a missing --add-dir: the run makes the outbox on a home that had none.
+    expect(existsSync(outbox)).toBe(true);
+    const planner = added("planner", main);
+    expect(planner).toEqual([outbox, join(main, ".loops"), join(main, ".git")]);
+    // Nothing the sandbox writes reaches the installed releases.
+    for (const dir of [...review, ...planner]) {
+      expect(dir).not.toBe(home);
+      expect(dir).not.toBe(s.root);
+      expect(join(dir, "x").startsWith(join(home, "releases", ""))).toBe(false);
+      expect(join(home, "releases").startsWith(join(dir, ""))).toBe(false);
+    }
   });
 
   it("refuses a planner job in a worktree, and starts it from the main checkout or on Claude", () => {

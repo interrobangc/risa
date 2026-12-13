@@ -48,7 +48,7 @@ describe("oneShot", () => {
   const run = (extra) =>
     oneShot({ ...CODEX, prompt: "Do it.", cwd: "/work", lastMessage: "/out/last", env, ...extra });
 
-  it("builds a Codex line, adding network and Risa's home only for workspace-write", () => {
+  it("builds a Codex line, adding network and the outbox under Risa's home only for workspace-write", () => {
     const readOnly = run({ sandbox: "read-only", writable: ["/main/.loops"] });
     expect(readOnly.slice(0, 2)).toEqual(["codex", "exec"]);
     expect(readOnly[readOnly.indexOf("-m") + 1]).toBe("gpt-test");
@@ -59,9 +59,16 @@ describe("oneShot", () => {
     expect(readOnly.at(-1).startsWith(codexPreface())).toBe(true);
     expect(readOnly.at(-1).endsWith("Do it.")).toBe(true);
 
-    const write = run({ sandbox: "workspace-write" });
+    const write = run({ sandbox: "workspace-write", writable: ["/main/.loops/.lander"] });
     expect(write[write.indexOf("-c") + 1]).toBe("sandbox_workspace_write.network_access=true");
-    expect(write[write.indexOf("--add-dir") + 1]).toBe(join("/home/test", ".risa"));
+    const added = write.filter((_, i) => write[i - 1] === "--add-dir");
+    expect(added).toEqual([join("/home/test", ".risa", "outbox"), "/main/.loops/.lander"]);
+    // Never the home itself nor anything holding the installed releases.
+    const releases = join("/home/test", ".risa", "releases");
+    for (const dir of added) {
+      expect(dir === releases || releases.startsWith(`${dir}/`)).toBe(false);
+      expect(join("/home/test", ".risa").startsWith(dir)).toBe(false);
+    }
   });
 
   it("builds a Claude line with -p, the model and the machine's permission mode", () => {
