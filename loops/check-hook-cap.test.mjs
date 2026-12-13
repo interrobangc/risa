@@ -7,7 +7,7 @@ import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
 
-const { hook, root, state } = hookBox();
+const { hook, root, state } = hookBox("check-hook.sh");
 
 describe("a slice check narrows affected tests past the cap (RISA-1464)", () => {
   // A sample repo whose affectedTests stub stands in for `vitest related`: its

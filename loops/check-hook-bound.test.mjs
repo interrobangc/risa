@@ -6,7 +6,7 @@ import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
 
-const { hook, root } = hookBox();
+const { hook, root } = hookBox("check-hook.sh");
 
 describe("a slice check's importer bound, per file, through the hook (RISA-2640)", () => {
   // The slice changes src/wide.mjs, whose own test and four others reach it (w4 through

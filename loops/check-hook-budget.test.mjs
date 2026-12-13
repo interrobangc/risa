@@ -6,7 +6,7 @@ import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
 import { runGroup, runShort } from "./test-support/test-temp.mjs";
 
-const { hook, root } = hookBox();
+const { hook, root } = hookBox("check-hook.sh");
 
 describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
   // A sample repo whose docBudget hook stands in for a project's: in land mode it

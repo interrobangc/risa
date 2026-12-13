@@ -7,7 +7,7 @@ import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
 
-const { hook, root } = hookBox();
+const { hook, root } = hookBox("check-hook.sh");
 
 describe("a slice's Check files and its changed files' affected tests, and its quarantined tests (RISA-1404, RISA-1409, RISA-3054)", () => {
   // A sample repo setting commands.testFile and affectedTests and a quarantine list.

@@ -95,15 +95,16 @@ export const TOOLS = "run --project tools:unit";
 
 /**
  * One test file's folder, removed when the file ends, for its repos (`root`), the stubs' log
- * (`calls`) and the check's state (`state`), and `hook`, which runs check-hook.sh in one of them.
+ * (`calls`) and the check's state (`state`), and `hook`, which runs SCRIPT in one of them: a file
+ * of loops/, check-hook.sh, named by each test file as the one it tests.
  */
-export function hookBox() {
+export function hookBox(script: string) {
   const root = realpathSync(tempDir("check-hook-"));
   afterAll(() => removeTemp(root));
   const calls = join(root, "calls");
   const state = join(root, "state");
   const { RISA_CONFIG: _, ...env } = process.env;
-  /** check-hook.sh ARGS of the repo at AT, from CWD, with EXTRA in its env; the calls and state emptied first. */
+  /** SCRIPT ARGS of the repo at AT, from CWD, with EXTRA in its env; the calls and state emptied first. */
   const hook = (
     args: string[],
     extra: Record<string, string> = {},
@@ -114,7 +115,7 @@ export function hookBox() {
     rmSync(`${calls}.seen`, { force: true });
     rmSync(state, { recursive: true, force: true });
     mkdirSync(state);
-    const r = runGroup("bash", [join(at, "loops/check-hook.sh"), ...args], {
+    const r = runGroup("bash", [join(at, "loops", script), ...args], {
       cwd,
       encoding: "utf8",
       env: {

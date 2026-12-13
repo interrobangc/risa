@@ -7,7 +7,7 @@ import { sampleData } from "./sample-project/repo.mjs";
 import { hookBox, makeRepo, named, stubVitest, TOOLS, words } from "./test-support/check-hook-fixture.ts";
 import { runShort } from "./test-support/test-temp.mjs";
 
-const { hook, root } = hookBox();
+const { hook, root } = hookBox("check-hook.sh");
 
 describe("the slice check's affected tests, for a slice with no Check field (RISA-1254)", () => {
   // A sample repo whose config sets commands.staticCheck, testFile and affectedTests
