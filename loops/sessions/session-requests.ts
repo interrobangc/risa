@@ -405,9 +405,11 @@ const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
 /**
  * Removes TAKEOVER, a takeover lock read as stale, without ever removing a live one
- * another process made in its place (RISA-3800): it reads the file's inode and age
+ * another process made in its place (RISA-3800): it reads the file's inode and mtime
  * with one stat, moves it aside by rename (atomic, so one contender alone gets that
- * inode) and checks the moved file's inode before it drops it. A live replacement
+ * file) and checks the moved file's inode and mtime before it drops it: Linux reuses
+ * a freed inode at once, and rename keeps mtime, which a stale file's sets more than
+ * LOCK_STALE_MS before any live replacement's. A live replacement
  * taken by mistake is linked back (a newer one already there stays) and false is
  * returned (wait). True when the caller should try the lock again at once: the
  * stale one was dropped, or another process got there first. HOOKS.afterStale runs
@@ -430,7 +432,8 @@ function dropStaleTakeover(takeover: string, hooks?: { afterStale?: () => void }
     if (codeOf(e) === "ENOENT") return true;
     throw e;
   }
-  if (statSync(aside).ino === read.ino) {
+  const moved = statSync(aside);
+  if (moved.ino === read.ino && moved.mtimeMs === read.mtimeMs) {
     gone(aside);
     return true;
   }
@@ -451,7 +454,7 @@ function dropStaleTakeover(takeover: string, hooks?: { afterStale?: () => void }
  * still older than LOCK_STALE_MS. True when the caller should try the lock again at
  * once; false when another process holds the takeover lock (wait for it). A takeover
  * lock older than LOCK_STALE_MS is a crashed taker's: it is moved aside by rename and
- * checked by inode before it is dropped, so a live replacement is never removed
+ * checked by inode and mtime before it is dropped, so a live replacement is never removed
  * (dropStaleTakeover, RISA-3800). HOOKS is for tests only; production never passes it.
  */
 export function takeOverStaleLock(lock: string, hooks?: { afterStale?: () => void }): boolean {
