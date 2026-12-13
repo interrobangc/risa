@@ -502,6 +502,11 @@ export function usage(n: Names): string {
                               --wait blocks for the verdict, exiting by its kind: 0 green, 1 brake, 2 file,
                               3 flake, 4 infra, 5 unknown, 6 time; 75 at the timeout
     ci [<branch>]             the latest whole-tier verdict for the branch's tip (exits by kind, as above)
+    ci candidate cut [<commit>] [--wait] | fix <commit> | status
+                              a release candidate: an rc/ branch of a fixed dev commit, its PR into staging
+                              and its candidate run; exit 6 is a refusal
+    ci promote                merge the open candidate into staging when the newest candidate verdict on its
+                              exact tip passes; exit 6 is a refusal, 5 means the merge couldn't be confirmed
     tier [--base <ref>]       the CI tier this worktree's commits propose against <ref> (default ${n.trunk}), and why
 
   Land
@@ -593,7 +598,7 @@ export function summaries(n: Names): Record<string, string> {
     finish: "end a landed topic's idle sessions, then rm its worktree",
     ship: "ship a version through the project's hooks, one phase each",
     cost: "tokens by model per topic, per day, per landed item; import old files",
-    ci: "run a CI tier on request, or the latest verdict for a branch's tip",
+    ci: "run a CI tier, read a branch's verdict, cut and promote a release candidate",
     lease: "run a stress or load script under a check lease",
     wait: "block until this worktree's check (or a lease kind's holder) is gone",
     "test-db": "the shared test Postgres: status, up, down, list, use",
