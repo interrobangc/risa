@@ -755,6 +755,15 @@ sleep 1; echo "opener: failing"; exit 1`);
     await until(() => !alive(pid));
   });
 
+  it("a session that ended before its opener saw it up still gives the result it left", async () => {
+    const c = fakeCase(
+      `printf '{"text":"Job result: %s\\nJob failed: no such CLI"}' "$RISA_JOB_ID" > "$RISA_JOBS_DIR/$RISA_JOB_ID.result.json"; exit 66`,
+    );
+    const id = await startFake(c);
+    await stateIs(c, id, "failed");
+    expect(c.log(id)).toMatch(/^Job failed: no such CLI$/m);
+  });
+
   it("stopped (SIGTERM) while its side session is live: the session is stopped", async () => {
     const c = setup();
     const id = await c.startAgent();

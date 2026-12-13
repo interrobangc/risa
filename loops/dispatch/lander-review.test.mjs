@@ -417,6 +417,17 @@ describe("the review agent's command", () => {
     const [cmd, args] = reviewSeam.agentCommand({ label: "review-crust-1", model: "sonnet", prompt: "read" });
     expect(cmd).toBe(join(BIN, "risa"));
     expect(cmd.endsWith(join("bin", "risa"))).toBe(true);
-    expect(args).toEqual(["job", "agent", "--model", "sonnet", "--label", "review-crust-1", "--", "read"]);
+    expect(args).toEqual([
+      "job",
+      "agent",
+      "--role",
+      "review",
+      "--model",
+      "sonnet",
+      "--label",
+      "review-crust-1",
+      "--",
+      "read",
+    ]);
   });
 });
