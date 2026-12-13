@@ -262,13 +262,6 @@ describe("hermeticEnv", () => {
   });
 });
 
-// Test files that still build a child env from scratch, each with the item that will move it:
-// a file under a running topic's hot prefix waits for that topic (RISA-3696).
-const SCRATCH_ENV_ALLOWED = {
-  // fixes-bug-later's hot prefix loops/context-hook-link.test.
-  "loops/context-hook-link.test.mjs": "RISA-3696",
-};
-
 describe("childEnv", () => {
   it("carries the tests' git config, test home and no hub under the named keys, which win", () => {
     const env = childEnv({ PATH: "/usr/bin:/bin", HOME: "/home/sam" });
@@ -319,16 +312,14 @@ describe("scratch child envs", () => {
     expect(scratchEnvLines(readFileSync(file, "utf8"))).toEqual([1, 3]);
   });
 
-  it("finds none in the repo's test files but the allowed ones, each still building one", () => {
+  it("finds none in the repo's test files", () => {
     const root = join(import.meta.dirname, "..", "..");
     const files = runGroup("git", ["ls-files", "*.test.mjs"], { cwd: root, encoding: "utf8" })
       .stdout.trim()
       .split("\n");
-    const found = files.filter((f) => scratchEnvLines(readFileSync(join(root, f), "utf8")).length);
-    const offenders = found
-      .filter((f) => !(f in SCRATCH_ENV_ALLOWED))
-      .flatMap((f) => scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => `${f}:${line}`));
+    const offenders = files.flatMap((f) =>
+      scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => `${f}:${line}`),
+    );
     expect(offenders, "build these child envs with childEnv (test-env.mjs)").toEqual([]);
-    expect(Object.keys(SCRATCH_ENV_ALLOWED).filter((f) => !found.includes(f))).toEqual([]);
   });
 });
