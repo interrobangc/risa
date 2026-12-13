@@ -19,10 +19,14 @@
 #                      seconds) for Codex to take it up, and exits 75 if it never does
 #   --reply <id> <text>  reply on a thread first (before any --resolve, so
 #                      --reply X "why" --resolve X answers and closes it in one
-#                      call); repeatable
+#                      call); repeatable. A call with a --reply or --resolve
+#                      still prints the verdict, then exits 0 once its acts
+#                      succeed (3 when one fails), unless it also has --wait or
+#                      --again, so && chains of them run through
 #   --resolve <id>     resolve a thread first: a fixed finding (Codex leaves its
 #                      threads open, outdated) or a declined one (reply on the
-#                      thread with the reason first); repeatable
+#                      thread with the reason first); repeatable, and exits as
+#                      --reply does
 #   --wait [min]       poll every 60 s (RISA_REVIEW_POLL) until Codex has
 #                      answered on the head (clean, carried or not, or findings), for up to min
 #                      minutes (default 20); a waiting verdict keeps it waiting,
@@ -39,7 +43,9 @@
 # Exit status: 0 clean, 1 findings, 2 waiting or stale, 4 out of credits (Codex
 # answered with its usage-limit comment), 75 when --wait times out, 3 for
 # too long to read whole (landing/codex-review.mjs's too-long: never clean) or
-# anything else (no open PR, gh failing, a bad argument).
+# anything else (no open PR, gh failing, a bad argument). A call with a --reply
+# or --resolve and neither --wait nor --again exits 0 once its acts succeed,
+# whatever the verdict: the acts are what it asked for (RISA-1996).
 set -euo pipefail
 # shellcheck source=shared/lib.sh
 source "$(dirname "$0")/../shared/lib.sh"
@@ -192,4 +198,8 @@ else
   echo "PR #$number $(field url)"
   codex_verdict --text <<< "$raw"
 fi
+# An acting call (--reply, --resolve) without --wait or --again is about its
+# acts, done by now (a failed one exited 3): 0, so && chains run through.
+acted=$((${#reply[@]} + ${#resolve[@]}))
+if ((acted > 0 && !again)) && [[ -z $wait ]]; then exit 0; fi
 case $state in clean) exit 0 ;; findings) exit 1 ;; out-of-credits) exit 4 ;; too-long) exit 3 ;; *) exit 2 ;; esac
