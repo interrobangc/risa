@@ -1451,32 +1451,59 @@ const GUARDS = /** @type {Record<string, { file: string, name: string, field: st
   Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
 });
 
+/** The guard a subagent's Bash call runs through after the kill guard (RISA-2669). */
+const SUBAGENT_GUARD = {
+  file: "subagent-message-guard.ts",
+  name: "subagent message guard",
+  field: "command",
+};
+
 /**
  * A PreToolUse call a guard refuses: a Bash command that kills by pattern (kill-guard.ts,
- * RISA-2850), or an Agent or Task prompt the agent can't get as meant, a `$(…)` or a
- * placeholder (agent-prompt-guard.ts, RISA-1619). The hook's deny decision, or "". The
- * guard runs as its own process: a module backlog.mjs reaches imports no .ts, and a copy
- * of the scripts without it has none. A guard that fails allows the call and says so on
- * stderr, which context-link.sh shows the session as the hook's systemMessage (RISA-2928).
+ * RISA-2850), a subagent's Bash `message` send, which goes out as its orchestrator
+ * (subagent-message-guard.ts, RISA-2669: only a call whose input has `agent_id`, never
+ * the session's own nor a headless slice's), or an Agent or Task prompt the agent can't
+ * get as meant, a `$(…)` or a placeholder (agent-prompt-guard.ts, RISA-1619). The hook's
+ * deny decision, or "". Each guard runs as its own process: a module backlog.mjs reaches
+ * imports no .ts, and a copy of the scripts without it has none. A guard that fails allows
+ * the call and says so on stderr, which context-link.sh shows the session as the hook's
+ * systemMessage (RISA-2928).
  * @param {string} raw
  */
 function guardDenial(raw) {
   let text;
-  let guard;
+  let guards;
   try {
     const input = JSON.parse(raw);
     if (input?.hook_event_name !== "PreToolUse") return "";
-    guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
+    const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
+    guards = guard === GUARDS.Bash && claudeInput(input)?.agent ? [guard, SUBAGENT_GUARD] : [guard];
   } catch {
     // fallback: not this hook's payload: nothing to guard
     return "";
   }
   if (typeof text !== "string") return "";
-  let why;
+  for (const guard of guards) {
+    const why = runGuard(guard, text);
+    if (why)
+      return JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: why,
+        },
+      });
+  }
+  return "";
+}
+
+/** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
+function runGuard(/** @type {{ file: string, name: string }} */ guard, /** @type {string} */ text) {
   try {
-    why = execFileSync(process.execPath, [join(HERE, guard.file)], {
+    const args = guard === SUBAGENT_GUARD ? [toolCmd.prd] : [];
+    return execFileSync(process.execPath, [join(HERE, guard.file), ...args], {
       input: text,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
@@ -1492,14 +1519,6 @@ function guardDenial(raw) {
     process.stderr.write(`context: the ${guard.name} failed, the call is allowed: ${detail}\n`);
     return "";
   }
-  if (!why) return "";
-  return JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: why,
-    },
-  });
 }
 
 /**
