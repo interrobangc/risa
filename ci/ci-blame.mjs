@@ -291,7 +291,7 @@ const BLAME_WALK = 20;
  * when GitHub can't be read; a null verdict when none covers the run.
  * @param {Io} io
  * @param {{ devSha: string, trunk: string, plan: { tier?: string, files: string[], whole: boolean } }} at
- * @returns {{ sha: string, verdict: any, run: Run | null } | null}
+ * @returns {{ sha: string, verdict: any, run: Run | null, landed?: boolean } | null}
  */
 function trunkVerdict(io, { devSha, trunk, plan }) {
   /** @returns {{ verdict: any, run: Run | null, sha?: string, landed?: boolean } | null} */
