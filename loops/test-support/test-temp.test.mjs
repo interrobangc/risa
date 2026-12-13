@@ -7,7 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { scaledWait } from "./test-limits.mjs";
-import { alive, removeTemp, runGroup, spawnGroup, sweep, tempDir, testTempDir } from "./test-temp.mjs";
+import {
+  alive,
+  removeTemp,
+  runGroup,
+  runShort,
+  spawnGroup,
+  sweep,
+  tempDir,
+  testTempDir,
+} from "./test-temp.mjs";
 import { childEnv } from "./test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -172,6 +181,28 @@ describe("runGroup", () => {
       });
       expect(r.stdout).toBe("7\n");
     });
+  });
+});
+
+// RISA-3705: runGroup's wrapper and watchdog cost a short git call about four times its own time.
+describe("runShort", () => {
+  // A git alias's sh is git's child, so its $PPID is git, the group's leader.
+  const alias = (cmd) => ["-c", `alias.probe=!${cmd}`, "probe"];
+
+  it("runs a git call with no wrapper watching its group", () => {
+    const r = runShort("git", alias('echo "$PPID"; ps -A -o command='), { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    const [pid, ...rows] = r.stdout.trim().split("\n");
+    expect(Number(pid)).toBe(r.pid);
+    expect(rows.filter((row) => row.includes("risa-test-watchdog") && row.endsWith(` ${pid}`))).toEqual([]);
+  });
+
+  it("kills a call past its limit and leaves no child", async () => {
+    const dir = testTempDir("risa-temp-short-");
+    const file = join(dir, "pid");
+    const r = runShort("git", alias(`sleep 300 & echo $! > "${file}"; wait`), { limit: 1 });
+    expect(r.error?.message).toMatch(/ETIMEDOUT/);
+    expect(await until(() => !alive(Number(readFileSync(file, "utf8").trim())))).toBe(true);
   });
 });
 
