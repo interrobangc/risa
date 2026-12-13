@@ -206,17 +206,31 @@ describe("the lookup", () => {
   });
 
   it("landing/land.sh's skeptic folder is skepticDir's, and only card-section.mjs spells the rule (RISA-3128)", () => {
+    // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
     const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
-    const line = land.slice(land.indexOf("\nskeptic_dir=") + 1).split(/(?<!\\)\n/)[0];
-    expect(line).toMatch(/card-section\.mjs/);
+    expect(land).toMatch(/node "\$land_here\/land-start\.ts"/);
+    expect(land).toMatch(/IFS= read -r skeptic_dir;/);
+    const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
+    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/asks\/card-section\.mjs"/);
     const main = "/x/main";
+    const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
-      const r = runGroup("bash", ["-c", `${line}\nprintf %s "$skeptic_dir"`], {
-        encoding: "utf8",
-        env: { PATH: process.env.PATH, land_here: join(ROOT, "loops/landing"), main, ...given },
-      });
-      expect(r.stderr).toBe("");
-      expect(r.stdout).toBe(skepticDir(main, given));
+      const r = runGroup(
+        process.execPath,
+        [
+          join(ROOT, "loops/landing/land-start.ts"),
+          "--main",
+          main,
+          "--branch",
+          "plan/x",
+          "--log",
+          log,
+          "--resume",
+        ],
+        { encoding: "utf8", env: { PATH: process.env.PATH, ...given } },
+      );
+      expect(r.status, String(r.stderr)).toBe(0);
+      expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));
     }
     // The rule's spelling: `.skeptic` closed by a quote or a brace, outside comments and tests.
     const spelled = /\.skeptic["'`}]/;
