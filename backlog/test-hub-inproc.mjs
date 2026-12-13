@@ -37,6 +37,7 @@ export function inProcUrl(url) {
   try {
     return HUB_TEST_DB.test(decodeURIComponent(new URL(u).pathname.slice(1)));
   } catch {
+    // fallback: a URL that doesn't parse names no test hub; the child reports it.
     return false;
   }
 }
