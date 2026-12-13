@@ -7,9 +7,13 @@
 // project's node_modules copy, where Node strips no types.
 // And the Node entry to lease.sh's leases, takeLease (checks/lease.ts re-exports it), here
 // for check-tooling.mjs's lease taken again (RISA-3674), for the same reason.
+// And the quick check's import-load (loadModules, RISA-1797; `node tooling-run.mjs --load
+// FILE…`), which check-hook.sh starts, for the same reason.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./shared/is-main.mjs";
 
 /**
  * Whether a Vitest run's output reports an unhandled error: only the runner's own
@@ -294,4 +298,111 @@ export function takeLease(kind, { label, wait, env = process.env, stderr = "inhe
       reject(error);
     });
   });
+}
+
+/** The seconds the import-load's child may take to load them all. */
+const LOAD_LIMIT = 60;
+
+/** The import-load's child: each file imported in turn; the failures written to fd 3 as JSON. */
+const LOAD_CHILD = `
+import { writeSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const failed = [];
+for (const file of JSON.parse(process.env.RISA_LOAD_MODULES)) {
+  try { await import(pathToFileURL(file).href); }
+  catch (e) { failed.push({ file, name: e?.name ?? "Error", message: String(e?.message ?? e).split("\\n")[0] }); }
+}
+writeSync(3, JSON.stringify(failed));
+process.exit(0);
+`;
+
+/**
+ * Whether PATH, a changed file, is a module to import-load, by its name alone: JavaScript or
+ * TypeScript, not a test, a declaration or a fixture.
+ * @param {string} path
+ */
+export function loadKind(path) {
+  if (!/\.(?:mjs|js|mts|ts)$/.test(path) || /\.d\.m?ts$/.test(path)) return false;
+  return !/\.(?:test|spec|scratch)\.|(?:^|\/)(?:node_modules|fixtures?|[^/]*-fixtures?|fixture-[^/]*)\//.test(
+    path,
+  );
+}
+
+/** @typedef {{ file: string, name: string, message: string }} LoadFailure */
+/** @typedef {{ cycles: string[], notes: string[] }} Loaded */
+
+/**
+ * The import-load's outcome judged: a ReferenceError at load is a cycle's (a binding read
+ * before its module ran), and so is exit 13 (a top-level await that never settles); anything
+ * else, a timeout too, only a note. Pure.
+ * @param {{ status: number | null, signal: string | null, stderr: string, failed: LoadFailure[] | null }} r
+ * @returns {Loaded}
+ */
+export function judgeLoad(r) {
+  /** @type {string[]} */
+  const cycles = [];
+  /** @type {string[]} */
+  const notes = [];
+  if (r.status === 13) {
+    const at = /unsettled top-level await at (\S+)/.exec(r.stderr)?.[1];
+    cycles.push(`a top-level await never settled${at ? ` (${at})` : ""}: an import cycle waiting on itself`);
+  } else if (r.failed === null) {
+    notes.push(
+      r.signal
+        ? `the import-load passed ${LOAD_LIMIT}s and was stopped`
+        : `the import-load ended with no report (exit ${r.status})`,
+    );
+  }
+  for (const f of r.failed ?? []) {
+    if (f.name === "ReferenceError") cycles.push(`${f.file}: ${f.name}: ${f.message}`);
+    else notes.push(`${f.file} didn't load (${f.name}: ${f.message}), which no cycle explains`);
+  }
+  return { cycles, notes };
+}
+
+/**
+ * The quick check's import-load (RISA-1797): FILES (changed, relative to TOP) that are
+ * modules (loadKind, an `export` line) imported one after another in one child Node process
+ * from TOP, running no test, so a new import cycle that throws at load fails a check whose
+ * tests never import the module. Any other load failure (a path alias, TypeScript Node can't
+ * strip, a missing package) is only noted: a project's own check judges it. The child exits
+ * once the imports are done, so an open handle never holds it.
+ * @param {string[]} files @param {string} top
+ * @returns {Loaded}
+ */
+export function loadModules(files, top) {
+  const paths = files.filter((f) => {
+    const abs = resolve(top, f);
+    return loadKind(f) && existsSync(abs) && /^\s*export\b/m.test(readFileSync(abs, "utf8"));
+  });
+  if (!paths.length) return { cycles: [], notes: [] };
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", LOAD_CHILD], {
+    cwd: top,
+    encoding: "utf8",
+    timeout: LOAD_LIMIT * 1000,
+    stdio: ["ignore", "ignore", "pipe", "pipe"],
+    env: { ...process.env, RISA_LOAD_MODULES: JSON.stringify(paths.map((f) => resolve(top, f))) },
+  });
+  /** @type {LoadFailure[] | null} */
+  let failed;
+  try {
+    failed = JSON.parse(String(r.output?.[3] ?? ""));
+  } catch {
+    // fallback: no report (the child died or timed out), which judgeLoad names as a note
+    failed = null;
+  }
+  for (const f of failed ?? []) f.file = paths.find((p) => resolve(top, p) === f.file) ?? f.file;
+  return judgeLoad({ status: r.status, signal: r.signal, stderr: r.stderr ?? "", failed });
+}
+
+// CLI: node tooling-run.mjs --load FILE…   from the checkout's top (check-hook.sh's static
+// step); exit 0, or 4 when a module failed to load as a cycle does, naming it.
+if (isMain(import.meta.url) && process.argv[2] === "--load") {
+  const { cycles, notes } = loadModules(process.argv.slice(3), process.cwd());
+  for (const n of notes) console.log(`Import-load: ${n}.`);
+  if (cycles.length) {
+    console.error("A changed module failed to load as an import cycle does (RISA-1797):");
+    for (const c of cycles) console.error(`  ${c}`);
+    process.exit(4);
+  }
 }

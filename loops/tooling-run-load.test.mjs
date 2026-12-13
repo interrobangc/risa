@@ -1,11 +1,11 @@
-// The quick check's import-load (load-modules.ts, RISA-1797): changed modules in a throwaway
+// The quick check's import-load (tooling-run.mjs's loadModules, RISA-1797): changed modules in a throwaway
 // folder, imported in one child process; a cycle that throws at load or never settles is
 // named, any other load failure only noted.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
-import { loadModules } from "./load-modules.ts";
+import { testTempDir } from "./test-support/test-temp.mjs";
+import { loadModules } from "./tooling-run.mjs";
 
 const project = (files) => {
   const dir = testTempDir("load-modules");
