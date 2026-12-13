@@ -31,6 +31,34 @@ import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-t
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
+
+/**
+ * A throwaway repo at ROOT/main whose sample registry runs beta (hot `web/hot/`, its
+ * topic/ worktree) and sample (the plan's own topic), gamma not running; `--plan` reads
+ * it with ENV (and from `cwd: main` for a plan in no checkout).
+ * @param {string} root
+ */
+function hotRegistry(root) {
+  const main = join(root, "main");
+  const git = (/** @type {string[]} */ ...args) =>
+    execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      encoding: "utf8",
+    });
+  mkdirSync(join(main, "work/plans"), { recursive: true });
+  // The over-budget slice's files are the repo's: only tracked names count.
+  mkdirSync(join(main, "web"));
+  for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(main, `web/g${i}.js`), "export {};\n");
+  writeFileSync(
+    join(main, "work/backlog.md"),
+    `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`beta\` | — | — | \`web/hot/\` | — |\n| \`gamma\` | — | — | \`web/b.js\` | — |\n| \`sample\` | — | — | \`web/\` | — |\n\n## Items\n`,
+  );
+  execFileSync("git", ["init", "-q", "-b", "main", main]);
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  git("worktree", "add", "-q", "-b", "topic/beta", join(root, "beta"));
+  git("worktree", "add", "-q", "-b", "topic/sample", join(root, "sample"));
+  return { main, env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG } };
+}
 const SAMPLE = loadConfig({ path: SAMPLE_CONFIG });
 const RULES = JSON.parse(readFileSync(join(SAMPLE.root, SAMPLE.config.paths.checkPlanRules), "utf8"));
 const plan = checkPlanFor(SAMPLE);
@@ -1250,13 +1278,16 @@ describe("planBudget", () => {
 
     const dir = tempDir("check-plan-model-");
     try {
+      // The plan in no checkout reads the running topics from its caller's: a throwaway one.
+      const { main, env } = hotRegistry(dir);
       const file = join(dir, "sample-plan.md");
+      const run = () => spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
       writeFileSync(file, fields(" · Model: haiku"));
-      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" });
+      const r = run();
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
       writeFileSync(file, fields(" · Model: sonnet"));
-      expect(spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" }).status).toBe(0);
+      expect(run().status).toBe(0);
     } finally {
       removeTemp(dir);
     }
@@ -1406,9 +1437,10 @@ describe("planBudget", () => {
     try {
       const file = join(dir, "sample-plan.md");
       writeFileSync(file, overPlan);
-      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" });
+      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir });
       expect(r.status).toBe(1);
-      // Outside a checkout the repo's files and the running topics can't be read: a note each.
+      // Outside a checkout (the plan's and the caller's) the repo's files and the running
+      // topics can't be read: a note each, the unread hot files one more to fix.
       const lines = r.stderr.trim().split("\n");
       expect(lines[0]).toMatch(/^note: the budget counted every named file/);
       expect(lines[1]).toMatch(/^note: the running topics' hot files weren't checked/);
@@ -1417,7 +1449,7 @@ describe("planBudget", () => {
         "slice 2: no Check field (its one test file)",
         "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
       ]);
-      expect(r.stdout).toBe("3 to fix; waves from the slices' Blocked by chains\n");
+      expect(r.stdout).toBe("4 to fix; waves from the slices' Blocked by chains\n");
       expect(spawnSync("node", [CLI, "--plan", join(dir, "none.md")]).status).toBe(2);
       expect(parseArgs(["--plan", file, "--mode", "slice"])).toEqual({
         ok: false,
@@ -1544,6 +1576,20 @@ describe("planRules and --plan before the skeptic", () => {
     ];
     expect(hotTopics([own, ...others], "own").map((r) => r.topic)).toEqual(["gamma"]);
     expect(hotTopics(others, "own").map((r) => r.topic)).toEqual(["beta", "gamma"]);
+    // A standing topic never closes: After it hides nothing (RISA-1737).
+    const standing = [{ ...row("beta", "running", ["loops/"]), flags: ["standing"] }, ...others.slice(1)];
+    expect(hotTopics([own, ...standing], "own").map((r) => r.topic)).toEqual(["beta", "gamma"]);
+  });
+
+  it("gives a standing topic's clash the wave rule, not an After that never closes (RISA-1737)", () => {
+    const plan = budgetPlan(hot);
+    const [standing] = planRules(plan, { running: [{ ...running[0], flags: ["standing"] }] });
+    expect(standing.slice).toBe(2);
+    expect(standing.text).not.toContain("after=");
+    expect(standing.text).toContain("in a wave no beta slice edits that file");
+    expect(planRules(plan, { running: [{ ...running[0], flags: ["lander"] }] })[0].text).toContain(
+      "after=beta",
+    );
   });
 
   it("drops only the keep-out clause's files, not the rest of its sentence (RISA-1136)", () => {
@@ -1560,28 +1606,9 @@ describe("planRules and --plan before the skeptic", () => {
 
   it("--plan reads the running topics as prd list does: a line each and exit 1; a clean plan exits 0", () => {
     const root = tempDir("check-plan-rules-");
-    const main = join(root, "main");
-    const git = (/** @type {string[]} */ ...args) =>
-      execFileSync("git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
-        encoding: "utf8",
-      });
     try {
-      mkdirSync(join(main, "work/plans"), { recursive: true });
-      // The over-budget slice's files are the repo's: only tracked names count.
-      mkdirSync(join(main, "web"));
-      for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(main, `web/g${i}.js`), "export {};\n");
-      // The sample's registry: beta runs (its topic/ worktree), gamma doesn't, and
-      // sample (the plan's own topic) runs but is never its own blocker.
-      writeFileSync(
-        join(main, "work/backlog.md"),
-        `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`beta\` | — | — | \`web/hot/\` | — |\n| \`gamma\` | — | — | \`web/b.js\` | — |\n| \`sample\` | — | — | \`web/\` | — |\n\n## Items\n`,
-      );
-      execFileSync("git", ["init", "-q", "-b", "main", main]);
-      git("add", ".");
-      git("commit", "-q", "-m", "init");
-      git("worktree", "add", "-q", "-b", "topic/beta", join(root, "beta"));
-      git("worktree", "add", "-q", "-b", "topic/sample", join(root, "sample"));
-      const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
+      // beta runs, gamma doesn't, and sample (the plan's own topic) is never its own blocker.
+      const { main, env } = hotRegistry(root);
       const file = join(main, "work/plans/sample-plan.md");
       const run = () => spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", env });
 
@@ -1603,6 +1630,38 @@ describe("planRules and --plan before the skeptic", () => {
       });
     } finally {
       removeTemp(root);
+    }
+  });
+  it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292)", () => {
+    const root = tempDir("check-plan-draft-");
+    const drafts = tempDir("check-plan-drafts-");
+    try {
+      const { main, env } = hotRegistry(root);
+      const file = join(drafts, "sample-plan.md");
+      writeFileSync(file, budgetPlan(hot));
+      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
+      expect(r.stderr).not.toContain("weren't checked");
+      expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
+      expect(r.status).toBe(1);
+    } finally {
+      removeTemp(root);
+      removeTemp(drafts);
+    }
+  });
+
+  it("--plan whose running topics can't be read names why and never says plan ok (RISA-2853)", () => {
+    const dir = tempDir("check-plan-unread-");
+    try {
+      const file = join(dir, "sample-plan.md");
+      writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
+      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir });
+      const note = r.stderr.split("\n").find((l) => l.includes("weren't checked")) ?? "";
+      expect(note).toContain("not a git repository");
+      expect(note).not.toContain("node:internal");
+      expect(r.status).toBe(1);
+      expect(r.stdout.startsWith("plan ok")).toBe(false);
+    } finally {
+      removeTemp(dir);
     }
   });
 });
