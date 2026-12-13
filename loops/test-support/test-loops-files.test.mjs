@@ -151,16 +151,16 @@ describe("a loops/ subfolder in the fixture copies", () => {
   it("copyLoops keeps a backlog/ file the fixture already has, and makes no backlog/ folder unasked", () => {
     const root = testTempDir("loops-files-stub-");
     tree(root, {
-      "loops/a.mjs": 'import "../backlog/backlog.mjs";\n',
+      "loops/a.mjs": 'import "../backlog/board.mjs";\n',
       "loops/plain.mjs": "export const p = 1;\n",
-      "backlog/backlog.mjs": 'import "./rows.mjs";\n',
+      "backlog/board.mjs": 'import "./rows.mjs";\n',
       "backlog/rows.mjs": "export const r = 9;\n",
     });
     const repo = testTempDir("loops-files-stub-repo-");
-    tree(repo, { "backlog/backlog.mjs": "// the fixture's stub\n" });
+    tree(repo, { "backlog/board.mjs": "// the fixture's stub\n" });
     copyLoops(repo, { root, roots: ["loops/a.mjs"] });
-    expect(readFileSync(join(repo, "backlog/backlog.mjs"), "utf8")).toBe("// the fixture's stub\n");
-    expect(listing(join(repo, "backlog"))).toEqual(["backlog.mjs", "rows.mjs"]);
+    expect(readFileSync(join(repo, "backlog/board.mjs"), "utf8")).toBe("// the fixture's stub\n");
+    expect(listing(join(repo, "backlog"))).toEqual(["board.mjs", "rows.mjs"]);
     const bare = testTempDir("loops-files-bare-repo-");
     copyLoops(bare, { root, roots: ["loops/plain.mjs"] });
     expect(existsSync(join(bare, "backlog"))).toBe(false);
