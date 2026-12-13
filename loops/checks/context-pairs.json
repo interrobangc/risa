@@ -14,7 +14,7 @@
     "checks -> landing": 3,
     "checks -> prompts": 4,
     "checks -> store": 3,
-    "checks -> test-support": 3,
+    "checks -> test-support": 4,
     "commands -> asks": 4,
     "commands -> checks": 2,
     "commands -> config": 27,
