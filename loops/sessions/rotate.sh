@@ -431,7 +431,7 @@ done
 # headless, the session's live pid and auto, the plan's run-through mode and the fresh session's
 # Remote Control name. Best effort, each read as its old call's failure read.
 f_out=5 f_runs="" f_held="" f_headless="" f_pid="" f_auto="" f_through=0 f_shown=""
-facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" "$topic" "$dir/$plan" "$name" "${project_name:-}" \
+facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" rotation "$topic" "$dir/$plan" "$name" "${project_name:-}" \
   "$([[ -n $mid_wave ]] && echo - || echo "$dir")" ${slice_nums[@]+"${slice_nums[@]}"} 2>/dev/null) || true
 while IFS=$'\t' read -r k v; do
   case $k in

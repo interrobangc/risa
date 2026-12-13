@@ -2,7 +2,7 @@
 // and gh is a fixture, so no test can reach GitHub or the real remote.
 import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyFixture, removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
+import { copyFixture, removeTemp, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -40,7 +40,7 @@ const gitEnv = () => {
 /** @type {any} */ let verdict;
 
 const run = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
-  const r = runGroup("git", args, { cwd, encoding: "utf8", env: gitEnv() });
+  const r = runShort("git", args, { cwd, encoding: "utf8", env: gitEnv() });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 };
 const git = (/** @type {string[]} */ ...commands) => {

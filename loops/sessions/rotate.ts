@@ -92,8 +92,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.mjs";
 import { contextDirOf, limitsFor, sizeRecord } from "./context.mjs";
 import { runThrough } from "./open-session.ts";
+import { BRIEF_MAX_BYTES, briefProblem } from "./rotate-facts.ts";
 import { defaultDir, readRecord } from "./sessions.mjs";
-import { heldSlices } from "./rotate-facts.ts";
 import { sliceStates } from "../landing/landed.mjs";
 import { DEFAULT_CAPS, SHARE_WHY, URGENT_TOPIC, pick, worktreeKind } from "../dispatch/dispatch-pick.mjs";
 import { urgentWaiting } from "../dispatch/urgent-hotfix.mjs";
@@ -105,21 +105,8 @@ import type { SessionRecord } from "./sessions.mjs";
 // The plan and registry reads commands/rm.sh and landing/land.sh share live in landing/landed.mjs (B-431).
 export { doneFlags, sliceStates, slicesLeft } from "../landing/landed.mjs";
 
-/** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
-export const BRIEF_MAX_BYTES = 64 * 1024;
-
-/** Why this brief file can't lead a prompt, or null when it can. */
-export function briefProblem(file: string) {
-  let text;
-  try {
-    text = readFileSync(file);
-  } catch {
-    return `can't read the brief ${file}`;
-  }
-  if (text.length > BRIEF_MAX_BYTES) return `the brief ${file} is over ${BRIEF_MAX_BYTES / 1024} KB`;
-  if (!text.toString("utf8").trim()) return `the brief ${file} is empty`;
-  return null;
-}
+// The brief's check lives in rotate-facts.ts, rotate-into.sh's one node start (RISA-3719).
+export { BRIEF_MAX_BYTES, briefProblem };
 
 /**
  * @param rows the registry (`list --json`)
@@ -157,8 +144,9 @@ export function contextHold({
     .filter((n) => !DONE_WITH.test(states.get(n) ?? ""));
 }
 
-// The slices whose _Status_ row reads `held` (RISA-1711): rotate-facts.ts's, where rotate.sh reads them.
-export { heldSlices } from "./rotate-facts.ts";
+/** The slices whose _Status_ row reads `held` (RISA-1711). */
+export const heldSlices = (planText: string) =>
+  (sliceStates(planText) ?? []).filter((r) => /^held\b/i.test(r.state)).map((r) => r.slice);
 
 /**
  * Why a standing topic's hand-over closes it rather than opening a fresh session, or null to rotate.
