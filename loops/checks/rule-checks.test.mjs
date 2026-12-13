@@ -159,6 +159,21 @@ describe("rawChild", () => {
     expect(rawChildCount(`${head}const r = f(a) / spawnSync("git").status;`)).toBe(1);
   });
 
+  it("reads a renamed test file's count at its old path (RISA-3726)", () => {
+    const head = `import { spawnSync } from "node:${CP}";\nspawnSync("git");\nspawnSync("git");\n`;
+    const { repo } = branched({ "a/moved.test.mjs": head, "a/grown.test.mjs": head }, {});
+    mkdirSync(join(repo, "a/sub"));
+    git(repo, "mv", "a/moved.test.mjs", "a/sub/moved.test.mjs");
+    git(repo, "mv", "a/grown.test.mjs", "a/sub/grown.test.mjs");
+    writeFileSync(join(repo, "a/sub/grown.test.mjs"), `${head}spawnSync("git");\n`);
+    writeFileSync(join(repo, "a/new.test.mjs"), head);
+    const files = ["a/sub/moved.test.mjs", "a/sub/grown.test.mjs", "a/new.test.mjs"];
+    const { failures } = rawChild(repo, files);
+    expect(failures.map((f) => f.path)).toEqual(["a/sub/grown.test.mjs", "a/new.test.mjs"]);
+    expect(failures[0].why).toMatch(/^3 raw .*, 2 at .*a\/grown\.test\.mjs/);
+    expect(failures[1].why).toMatch(/^2 raw .*, 0 at/);
+  });
+
   it("doesn't count a marked call", () => {
     const marked = `${RAW}execFileSync("git", ["log"]); // raw-child: the exit code under test\n`;
     const { repo, files } = branched({ "a/x.test.mjs": RAW }, { "a/x.test.mjs": marked });

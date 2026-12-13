@@ -181,6 +181,7 @@ export function sliceFields(planText, n) {
     tests: [],
     blockedBy: [],
     check: [],
+    checkNew: /** @type {string[]} */ ([]),
     model: MODELS[0],
     repo: /** @type {string | null} */ (null),
     opusBecause: /** @type {string | null} */ (null),
@@ -218,7 +219,8 @@ export function sliceFields(planText, n) {
   }
 
   if ("stack" in values) {
-    const v = values.stack.toLowerCase();
+    // "yes (needs the hub)": the note dropped, as Check and Blocked by do (RISA-3451).
+    const v = stripNote(values.stack).toLowerCase();
     if (v === "yes" || v === "no") result.stack = v === "yes";
     else result.warnings.push(`Stack must be yes or no, not "${values.stack}"; using no`);
   }
@@ -239,10 +241,14 @@ export function sliceFields(planText, n) {
         result.warnings.push(`Blocked by takes slice numbers, not "${item}"`);
     }
   }
-  if ("check" in values && !NO_CHECK.test(values.check.trim()))
-    result.check = splitList(unquote(values.check))
-      .map((s) => unquote(stripNote(s)))
-      .filter((s) => s && s.toLowerCase() !== "none");
+  if ("check" in values && !NO_CHECK.test(values.check.trim())) {
+    const entries = splitList(unquote(values.check))
+      .map((s) => ({ file: unquote(stripNote(s)), isNew: /\(new\)\s*$/i.test(s.trim()) }))
+      .filter((e) => e.file && e.file.toLowerCase() !== "none");
+    result.check = entries.map((e) => e.file);
+    // The entries marked "(new)": the slice makes them, so the repo needn't track them (RISA-3641).
+    result.checkNew = entries.filter((e) => e.isNew).map((e) => e.file);
+  }
   if ("model" in values) {
     const v = values.model.toLowerCase();
     if (MODELS.includes(v)) result.model = /** @type {"opus"|"sonnet"} */ (v);
