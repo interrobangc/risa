@@ -110,10 +110,12 @@ describe.concurrent("land.sh on the PR path", () => {
     expect(r.status).toBe(0);
   });
 
+  // A stale verdict (Codex's clean one on dev, not carried): a waiting one would wait
+  // for Codex inside the landing (RISA-3763).
   it("still refuses a code PR without a clean verdict", async (context) => {
-    const { expect, branch, land } = setup(context);
+    const { expect, git, branch, landWith } = setup(context);
     branch({ "docs/x.md": "d", "loops/t.mjs": "x" });
-    const r = await land("--force", "--by-user");
+    const r = await landWith(reviewedClean(git("rev-parse", "dev")), "--force", "--by-user");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean/);
   });
