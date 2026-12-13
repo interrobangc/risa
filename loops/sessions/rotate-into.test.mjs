@@ -150,6 +150,33 @@ describe("rotate-into.sh", () => {
     expect(record("prd-w")).toMatchObject({ model: "fable" });
   });
 
+  // RISA-3719: a node start per record field (field()), one per 0.2 s of the wait for the old
+  // wrapper's end, and their own starts for the live pid and run-through cost 2.4-3.7 s a rotation.
+  // This rotation took 11 before: sessions get, five fields, run-through, set, the end wait's get and
+  // field, the model's field. Now: the record's facts, set, the end wait. prompt.sh's are its own.
+  it("starts node at most three times itself for one orchestrator rotation (RISA-3719)", async () => {
+    const { s, pid } = await liveSession();
+    const shim = join(root, "count-bin");
+    const log = join(root, "node-starts.log");
+    mkdirSync(shim, { recursive: true });
+    rmSync(log, { force: true });
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\nps -o command= -p $PPID >>"${log}"\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
+      PATH: `${shim}:${env.PATH}`,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    await s.done;
+    const own = readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l.includes("rotate-into.sh"));
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.length).toBeLessThanOrEqual(3);
+  });
+
   it("kills a session that ignores TERM after the wait, making a record when there was none", async () => {
     const s = start(stub, [], { STUB_MODE: "stubborn" }, wt);
     await until(() => existsSync(join(state, "ready")));

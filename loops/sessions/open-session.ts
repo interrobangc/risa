@@ -109,6 +109,7 @@ import { orchestratorModel } from "../dispatch/lander-model.ts";
 import { backlogText } from "../../backlog/backlog-home.mjs";
 import { parseRegistry } from "../../backlog/registry.mjs";
 import { pendingPid, readRecord, recordLive } from "./sessions.mjs";
+import { runThrough } from "./rotate-facts.ts";
 import type { SessionRecord } from "./sessions.mjs";
 import type { Machine } from "../config/machine.mjs";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.mjs";
@@ -136,12 +137,8 @@ export { projectFolder };
 const claudeEnvOf = (kind: string, main: string | null) =>
   claudeEnv(process.env, claudeChoiceFor({ main, role: roleOfKind(kind) }));
 
-/** Whether a plan's _Status_ section records the run-through landing mode. */
-export function runThrough(planText: string) {
-  const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText);
-  if (!m) return false;
-  return /landing mode:?\s*run (everything|it|all) through/i.test(m[1].replace(/[*_`]/g, ""));
-}
+// Whether a plan's _Status_ records run-through: rotate-facts.ts's, light for rotate-into.sh (RISA-3719).
+export { runThrough };
 
 /** A word safe in a shell line as is, else single-quoted. */
 const sh = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);

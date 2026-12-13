@@ -1,0 +1,137 @@
+// What sessions/rotate-into.sh reads before it ends a session, in one node start (RISA-3719:
+// a `node -e` per record field, and their own starts for the live pid, run-through, the
+// brief's check and the planner's model, cost a rotation 2.4-3.7 s). Light on imports on
+// purpose: open-session.ts and rotate.ts re-export runThrough and briefProblem from here.
+//
+// CLI:
+//   node rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>]
+//                        [--planner <topic> <main checkout>]
+//       prints shell assignments for rotate-into.sh's eval: rec_found (1 when NAME has a
+//       record) and rec_<field> for auto kind role managed headless pid ended dir model
+//       remote (a field absent: empty); live_pid (the live session's pid, sessions.mjs
+//       live's: read only when the script asks for it, else empty); plan_auto (1 when
+//       --plan's _Status_ says run-through); brief_why (why --brief can't lead a prompt);
+//       planner_model (--planner's model, only when the record names none).
+//   node rotate-facts.ts ended-wait <name> <secs>
+//       waits up to SECS for NAME's record to say ended (its wrapper's end); exit 0 either way.
+import { readFileSync } from "node:fs";
+import { isMain } from "../shared/is-main.mjs";
+import { defaultDir, liveState, readRecord } from "./sessions.mjs";
+
+/** Whether a plan's _Status_ records the run-through landing mode. */
+export function runThrough(planText: string) {
+  const m = /^## Status[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(planText);
+  if (!m) return false;
+  return /landing mode:?\s*run (everything|it|all) through/i.test(m[1].replace(/[*_`]/g, ""));
+}
+
+/** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
+export const BRIEF_MAX_BYTES = 64 * 1024;
+
+/** Why this brief file can't lead a prompt, or null when it can. */
+export function briefProblem(file: string) {
+  let text;
+  try {
+    text = readFileSync(file);
+  } catch {
+    return `can't read the brief ${file}`;
+  }
+  if (text.length > BRIEF_MAX_BYTES) return `the brief ${file} is over ${BRIEF_MAX_BYTES / 1024} KB`;
+  if (!text.toString("utf8").trim()) return `the brief ${file} is empty`;
+  return null;
+}
+
+/** The record fields rotate-into.sh reads. */
+export const FACT_FIELDS = [
+  "auto",
+  "kind",
+  "role",
+  "managed",
+  "headless",
+  "pid",
+  "ended",
+  "dir",
+  "model",
+  "remote",
+] as const;
+
+/** A record field as the script's old field() printed it: absent is empty, anything else String(). */
+const fieldText = (r: Record<string, unknown> | null, k: string) =>
+  r === null || r[k] === undefined ? "" : String(r[k]);
+
+/**
+ * Whether the script asks for the live pid: a kind that must be live at OLD (anything but an
+ * orchestrator, when the record is that kind), or a headless record whose pid isn't OLD (the
+ * daemon may have moved it). The live read can ask the daemon, so it is skipped otherwise.
+ */
+export function needsLive(record: Record<string, unknown> | null, old: string, kind: string) {
+  if (!record) return false;
+  if (kind !== "prd" && fieldText(record, "kind") === kind) return true;
+  return (
+    kind !== "backlog" &&
+    kind !== "inbox" &&
+    fieldText(record, "headless") === "true" &&
+    fieldText(record, "pid") !== old
+  );
+}
+
+/** A value single-quoted for a shell's eval. */
+const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+if (isMain(import.meta.url)) {
+  const [cmd, name, ...rest] = process.argv.slice(2);
+  if (cmd === "facts" && name && rest.length >= 2) {
+    const [old, kind, ...opts] = rest;
+    const opt = (f: string) => {
+      const i = opts.indexOf(f);
+      return i < 0 ? undefined : opts[i + 1];
+    };
+    const dir = defaultDir();
+    const record = readRecord(dir, name) as Record<string, unknown> | null;
+    const out: [string, string][] = [["rec_found", record ? "1" : ""]];
+    for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
+    let live = "";
+    if (needsLive(record, old, kind)) {
+      const s = liveState(record);
+      if (s.state === "live") live = String(s.pid);
+    }
+    out.push(["live_pid", live]);
+    const plan = opt("--plan");
+    let planText = "";
+    if (plan)
+      try {
+        planText = readFileSync(plan, "utf8");
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          console.error(`rotate: ${plan} didn't read: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    out.push(["plan_auto", plan && runThrough(planText) ? "1" : ""]);
+    const brief = opt("--brief");
+    out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
+    let planner = "";
+    const p = opts.indexOf("--planner");
+    if (p >= 0 && !fieldText(record, "model")) {
+      // None read: the script's opus.
+      try {
+        const { plannerModelFor } = await import("./planner-model.ts");
+        planner = plannerModelFor(opts[p + 1] ?? "", opts[p + 2] ?? "");
+      } catch (e) {
+        console.error(
+          `rotate: the planner's model didn't read: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+    out.push(["planner_model", planner]);
+    console.log(out.map(([k, v]) => `${k}=${quoted(v)}`).join("\n"));
+  } else if (cmd === "ended-wait" && name) {
+    const dir = defaultDir();
+    const end = Date.now() + Number(rest[0] ?? 10) * 1000;
+    while (!fieldText(readRecord(dir, name) as Record<string, unknown> | null, "ended") && Date.now() < end)
+      await new Promise((r) => setTimeout(r, 200));
+  } else {
+    console.error(
+      "usage: rotate-facts.ts facts <name> <old pid> <kind> [--plan <file>] [--brief <file>] [--planner <topic> <main>] | ended-wait <name> <secs>",
+    );
+    process.exit(2);
+  }
+}

@@ -137,36 +137,41 @@ fi
 [[ -z $tabless || $kind == prd || $kind == plan ]] || die "rotate-into: --headless is for an orchestrator or a planner, not $name; nothing was ended"
 
 sessions() { node "$bin/sessions/sessions.mjs" "$@"; }
-field() { node -e 'const r = JSON.parse(process.argv[1] || "{}"); const v = r[process.argv[2]]; process.stdout.write(v === undefined ? "" : String(v))' "$1" "$2"; }
 
-before=$(sessions get "$name" 2>/dev/null || true)
+# The record, its live pid, run-through, the brief's check and a planner's model, read in one
+# node start (sessions/rotate-facts.ts, RISA-3719): rec_found, rec_<field>, live_pid, plan_auto,
+# brief_why, planner_model. A node start per field cost a rotation seconds.
+facts_args=("$name" "$old" "$kind")
+[[ $kind != prd ]] || facts_args+=(--plan "$dir/plans/$topic-plan.md")
+[[ -z $brief ]] || facts_args+=(--brief "$brief")
+[[ $kind != plan ]] || facts_args+=(--planner "$topic" "$main")
+facts=$(node "$bin/sessions/rotate-facts.ts" facts "${facts_args[@]}") ||
+  die "rotate-into: couldn't read $name's record; nothing was ended"
+eval "$facts"
 auto=""
-[[ $(field "$before" auto) == true ]] && auto=1
-[[ $kind != prd ]] || ! node "$bin/sessions/rotate.ts" run-through "$dir/plans/$topic-plan.md" || auto=1
+[[ $rec_auto == true || -n $plan_auto ]] && auto=1
 if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; then
-  [[ $(field "$before" kind) == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
-  [[ $(sessions live "$name" 2>/dev/null || true) == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
-  if [[ -n $brief ]]; then
-    why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || die "rotate-into: $why; nothing was ended"
-  fi
+  [[ $rec_kind == "$kind" ]] || die "rotate-into: $name has no $kind record; nothing was ended"
+  [[ $live_pid == "$old" ]] || die "rotate-into: pid $old isn't $name's live session; nothing was ended"
+  [[ -z $brief || -z $brief_why ]] || die "rotate-into: $brief_why; nothing was ended"
 fi
 # A backlog session's role (session-roles, RISA-2082): a task never rotates (one short known
 # run); a researcher reopens with its role and prompt. Only backlog-<name> carries one.
 role=""
-[[ $kind != backlog || $name == backlog ]] || role=$(field "$before" role)
+[[ $kind != backlog || $name == backlog ]] || role=$rec_role
 [[ $role != task ]] ||
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
-[[ $(field "$before" managed) == true ]] && managed=1
+[[ $rec_managed == true ]] && managed=1
 # A headless orchestrator's record at that pid: its end is headless.mjs stop's, not a signal's.
 # Its pid is the record's, or the one the daemon moved it to (sessions.mjs live resolves it).
 headless=""
-[[ ($kind == prd || $kind == slice || $kind == plan) && $(field "$before" headless) == true ]] &&
-  { [[ $(field "$before" pid) == "$old" ]] || [[ $(sessions live "$name" 2>/dev/null || true) == "$old" ]]; } && headless=1
+[[ ($kind == prd || $kind == slice || $kind == plan) && $rec_headless == true ]] &&
+  [[ $rec_pid == "$old" || $live_pid == "$old" ]] && headless=1
 [[ $kind != slice || -n $headless ]] || die "rotate-into: $name isn't a headless slice at pid $old; nothing was ended"
 # Its session.sh will write ended when the old pid exits (only when the record is its).
 wrapped=""
-[[ -z $headless && -n $before && $(field "$before" pid) == "$old" && -z $(field "$before" ended) ]] && wrapped=1
+[[ -z $headless && -n $rec_found && $rec_pid == "$old" && -z $rec_ended ]] && wrapped=1
 
 # Gone, or a zombie waiting for its parent.
 alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; [[ -n $s && $s != Z* ]]; }
@@ -182,7 +187,7 @@ release_slot() {
 if [[ $kind == slice ]]; then
   slot_queue=${RISA_SLICE_QUEUE-}
   [[ -n $slot_queue ]] || slot_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
-  slot_path=$(field "$before" dir)
+  slot_path=$rec_dir
   [[ -n $slot_path ]] || slot_path=$dir
   slot_line=$(node "$bin/dispatch/slice-budget.ts" --main "$main" --claim "$slot_path" --state "$slot_queue") || slot_line=""
   case ${slot_line%% *} in
@@ -202,7 +207,7 @@ if [[ -n $waiter ]] && ! alive "$waiter"; then
   echo "$why" >&2
   exit 0
 fi
-if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
+if [[ -n $rec_found ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
 case $kind in
   prd) what="the resume prompt${tabless:+, headless}" ;;
@@ -239,10 +244,8 @@ if alive "$old"; then
   fi
 fi
 if [[ -n $wrapped ]]; then
-  for ((i = 0; i < 50; i++)); do
-    [[ -n $(field "$(sessions get "$name" 2>/dev/null || true)" ended) ]] && break
-    sleep 0.2
-  done
+  # One node start polls it (up to 10 s), not two a poll.
+  node "$bin/sessions/rotate-facts.ts" ended-wait "$name" 10 || true
 fi
 
 cd "$dir"
@@ -290,11 +293,11 @@ if [[ $kind == inbox ]]; then
   # The launcher (bin/risa --no-pin, the release this script sits in) starts the front door:
   # inbox checks the bare directory, gives its model, settings and prompt.
   args=(inbox)
-  [[ -z $(field "$before" dir) ]] || args+=(--dir "$(field "$before" dir)")
+  [[ -z $rec_dir ]] || args+=(--dir "$rec_dir")
   exec "$(cd "$bin/.." && pwd)/bin/risa" --no-pin "${args[@]}" ${managed:+--managed}
 fi
 if [[ $kind == backlog ]]; then
-  model=$(field "$before" model) remote=$(field "$before" remote)
+  model=$rec_model remote=$rec_remote
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
     remote=${captain:-$(node "$bin/sessions/captain.mjs" next 2>/dev/null || echo backlog)}
@@ -329,10 +332,10 @@ if [[ $kind == backlog ]]; then
   exec "$bin/sessions/session.sh" "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} -- "${args[@]}"
 fi
 # The record's model carries over (a by-hand Fable orchestrator stays on Fable); none, opus.
-model=$(field "$before" model)
+model=$rec_model
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
-  [[ -n $model ]] || model=$(node "$bin/sessions/planner-model.ts" "$topic" "$main" 2>/dev/null) || model=""
+  [[ -n $model ]] || model=$planner_model
   prompt=$("$bin/prompt.sh" plan "$topic" ${auto:+--auto})
   if [[ -n $brief ]]; then
     if text=$(cat "$brief") && [[ -n ${text//[[:space:]]/} ]]; then
@@ -342,7 +345,7 @@ if [[ $kind == plan ]]; then
       echo "rotate-into: couldn't read the brief $brief: starting without it" >&2
     fi
   fi
-  remote=$(field "$before" remote)
+  remote=$rec_remote
   args=(--model "${model:-opus}" --remote-control "${remote:-$name}" "$prompt")
   set -- --kind plan --topic "$topic"
 else
