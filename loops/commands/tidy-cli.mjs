@@ -61,7 +61,10 @@ import {
   liveIn,
   liveState,
   processTable,
+  isSessionName,
+  readPending,
   readRecord,
+  readRecordStrict,
   readRecords,
   recordLive,
   writeRecord,
@@ -417,28 +420,66 @@ export function collectSessionTmp({ main, env = process.env, now = Date.now() })
     if (ageSecs > SESSION_TMP_SECS) dirs.push({ name, path, ageSecs });
   }
   if (!dirs.length) return { root, dirs };
+  const where = sessionRecordDirs({ main, env });
+  if ("skipped" in where) return { root, dirs, skipped: where.skipped };
+  for (const d of dirs) d.live = where.dirs.some((rd) => nameHeldIn(rd, d.name, now));
+  return { root, dirs };
+}
+
+/**
+ * The record folders a session name can be held in (RISA_SESSIONS_DIR else MAIN's
+ * .loops/.sessions, and each machine repo's), each read once to know it can be; a config
+ * naming no repos, or a folder that can't be read, gives `skipped` instead.
+ * @param {{ main: string, env: Record<string, string | undefined> }} opts
+ * @returns {{ dirs: string[] } | { skipped: string }}
+ */
+function sessionRecordDirs({ main, env }) {
   const repos = machineRepos(env);
   if (!repos.length)
-    return {
-      root,
-      dirs,
-      skipped: "the machine config names no repos, so which sessions are live is unknown",
-    };
-  const recordDirs = new Set([
-    env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
-    ...repos.map((r) => join(r, ".loops", ".sessions")),
-  ]);
-  const live = new Set();
-  for (const d of recordDirs) {
+    return { skipped: "the machine config names no repos, so which sessions are live is unknown" };
+  const dirs = [
+    ...new Set([
+      env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
+      ...repos.map((r) => join(r, ".loops", ".sessions")),
+    ]),
+  ];
+  for (const d of dirs)
     try {
-      for (const { name, record } of readRecords(d))
-        if (record.rotating || recordLive(record, { now })) live.add(name);
+      readdirSync(d);
     } catch (e) {
-      return { root, dirs, skipped: `${d} can't be read (${e instanceof Error ? e.message : e})` };
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+        return { skipped: `${d} can't be read (${messageOf(e)})` };
     }
+  return { dirs };
+}
+
+/** Whether NAME is held in the record folder DIR: a start claim, a rotating or live record, or a record that can't be read. */
+function nameHeldIn(/** @type {string} */ dir, /** @type {string} */ name, /** @type {number} */ now) {
+  if (!isSessionName(name)) return false;
+  if (readPending(dir, name)) return true;
+  let record;
+  try {
+    record = readRecordStrict(dir, name);
+  } catch {
+    return true; // corrupt or half-written: a live session may own it (RISA-2553)
   }
-  for (const d of dirs) d.live = live.has(d.name);
-  return { root, dirs };
+  return !!record && !!(record.rotating || recordLive(record, { now }));
+}
+
+/**
+ * Whether a session holds NAME anywhere on the machine (RISA-2551, RISA-2553): true for a
+ * start claim (`<name>.pending`), a rotating or live record, or a `<name>.json` that can't
+ * be parsed; null when a records folder can't be read or the config names no repos. Asked
+ * again just before a session's temp folder is removed: a reopen claims the name before
+ * session.sh's tmp step and drops the claim only once its record is written.
+ * @param {string} name
+ * @param {{ main: string, env?: Record<string, string | undefined>, now?: number }} opts
+ * @returns {boolean | null}
+ */
+export function sessionNameHeld(name, { main, env = process.env, now = Date.now() }) {
+  const where = sessionRecordDirs({ main, env });
+  if ("skipped" in where) return null;
+  return where.dirs.some((d) => nameHeldIn(d, name, now));
 }
 
 const messageOf = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));
@@ -1055,6 +1096,7 @@ export function act(
   /** @type {ReturnType<typeof tidy>["safe"]} */ safe,
   /** @type {string} */ main,
   /** @type {ReturnType<typeof tidy>["ask"]} */ ask = [],
+  /** @type {Record<string, string | undefined>} */ env = process.env,
 ) {
   let failed = 0;
   let pruned = false;
@@ -1217,6 +1259,9 @@ export function act(
         // Written to since it was read: a session took the name again; it stays.
         if ((newestMtime(f.path ?? "") ?? 0) > Date.now() - SESSION_TMP_SECS * 1000)
           console.log(`kept ${label}: written to since it was read`);
+        // Asked again: a reopen's claim or record doesn't change the folder's mtime.
+        else if (sessionNameHeld(f.target, { main, env }) !== false)
+          console.log(`kept ${label}: a session holds the name again`);
         else
           step(label, () => {
             rmSync(f.path ?? "", { recursive: true, force: true });

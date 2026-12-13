@@ -1,10 +1,10 @@
 // tidy's sessions' temp folders (RISA-2538): collectSessionTmp (tidy-cli.mjs) on a temp
 // root, sessions folder and machine config, sorted by tidy() (tidy.mjs). The live
 // sessions are records naming this test's own process.
-import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { collectSessionTmp } from "./tidy-cli.mjs";
+import { act, collectSessionTmp, sessionNameHeld } from "./tidy-cli.mjs";
 import { tidy } from "./tidy.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
@@ -51,7 +51,7 @@ function machine() {
   writeFileSync(join(tmp, "loose.txt"), "x");
   ago(join(tmp, "loose.txt"), 48 * HOUR);
   symlinkSync(outside, join(tmp, "linked"));
-  return { root, main, tmp, env, outside };
+  return { root, main, other, sessions, tmp, env, outside };
 }
 
 describe("tidy's sessions' temp folders", () => {
@@ -72,5 +72,50 @@ describe("tidy's sessions' temp folders", () => {
     expect(safe).toEqual([]);
     expect(kept.map((f) => f.kind)).toEqual(["session-tmp"]);
     expect(kept[0].why).toBeTruthy();
+  });
+
+  // RISA-2551: a session reopening the name between the read and the removal claims it (or
+  // writes its record) without touching the folder's mtime; act asks again and keeps it.
+  /** tidy's safe list for the machine, then BETWEEN, then act; whether prd-gone's folder is left. */
+  const actAfter = (/** @type {(m: ReturnType<typeof machine>) => void} */ between) => {
+    const m = machine();
+    const { safe } = tidy({ sessionTmp: collectSessionTmp({ main: m.main, env: m.env }) });
+    expect(safe.map((f) => f.target)).toEqual(["prd-gone"]);
+    between(m);
+    expect(act(safe, m.main, [], m.env)).toBe(0);
+    return existsSync(join(m.tmp, "prd-gone"));
+  };
+
+  it("keeps a listed folder whose name a starting session claims before act", () => {
+    expect(actAfter((m) => writeFileSync(join(m.sessions, "prd-gone.pending"), liveRecord()))).toBe(true);
+  });
+
+  it("keeps a listed folder whose name a live record holds again before act", () => {
+    expect(actAfter((m) => writeFileSync(join(m.sessions, "prd-gone.json"), liveRecord()))).toBe(true);
+  });
+
+  it("removes a listed folder no session took again", () => {
+    expect(actAfter(() => {})).toBe(false);
+  });
+
+  it("keeps a listed folder when a records folder can't be read at act", () => {
+    expect(
+      actAfter((m) => {
+        const dir = join(m.other, ".loops", ".sessions");
+        expect(sessionNameHeld("prd-gone", { main: m.main, env: m.env })).toBe(false);
+        rmSync(dir, { recursive: true });
+        writeFileSync(dir, "not a folder");
+        expect(sessionNameHeld("prd-gone", { main: m.main, env: m.env })).toBeNull();
+      }),
+    ).toBe(true);
+  });
+
+  // RISA-2553: a corrupt or half-written record may be a live session's; its name is held.
+  it("counts a name whose record in another repo can't be parsed as live", () => {
+    const { main, other, env } = machine();
+    writeFileSync(join(other, ".loops", ".sessions", "prd-gone.json"), "{ half");
+    const facts = collectSessionTmp({ main, env });
+    expect(facts.dirs.find((d) => d.name === "prd-gone")?.live).toBe(true);
+    expect(tidy({ sessionTmp: facts }).safe.filter((f) => f.kind === "session-tmp")).toEqual([]);
   });
 });
