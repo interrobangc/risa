@@ -2,9 +2,11 @@
 // setup (test-setup.mjs) runs it before any test. A shell that a risa command or a
 // session set up carries that session's config and state (every session has
 // RISA_CONFIG); none of it is a test's. This is the only place that knows the list.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { GIT_IDENTITY } from "./git-init.mjs";
 
 /**
  * The Claude state file (.claude.json) every test reads in place of the machine's own
@@ -85,6 +87,31 @@ export function dropCallerRepoVars(env) {
 export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
 
 /**
+ * Git's global config under a test home (hermeticEnv's `home`, as GIT_CONFIG_GLOBAL), never
+ * the machine's ~/.gitconfig: `user.useConfigOnly`, so git never guesses an identity from the
+ * account's name and host as macOS git does, and no identity but the fixture's
+ * (GIT_IDENTITY) with `gitIdentity`, as CI's own global config names one (RISA-2478).
+ */
+export const GIT_CONFIG_IN_HOME = ".gitconfig";
+
+/**
+ * The git global config file under HOME (GIT_CONFIG_IN_HOME), written once if missing.
+ * @param {string} home
+ * @param {boolean} identity
+ */
+function gitConfigIn(home, identity) {
+  const file = join(home, GIT_CONFIG_IN_HOME);
+  if (!existsSync(file)) {
+    const named = identity
+      ? `\tname = ${GIT_IDENTITY.GIT_AUTHOR_NAME}\n\temail = ${GIT_IDENTITY.GIT_AUTHOR_EMAIL}\n`
+      : "";
+    mkdirSync(home, { recursive: true });
+    writeFileSync(file, `[user]\n\tuseConfigOnly = true\n${named}`);
+  }
+  return file;
+}
+
+/**
  * The tests' environment from ENV (a new object; ENV is untouched): RISA_CONFIG is the
  * fixture project's unless RISA_TEST_CONFIG names another, never an inherited one; no
  * machine config; no Claude state file (NO_CLAUDE_STATE), so no account's plan; no `risa`
@@ -105,14 +132,19 @@ export const SESSION_PREFIXES = ["RISA_USAGE_", "CLAUDE_CODE_"];
  * with `main`, RISA_MAIN is that folder, or with `main: true` MAIN_IN_HOME under `home` (a
  * test home, else the OS temp folder): never a real checkout, so a test that unsets
  * RISA_SESSIONS_DIR reads its own tree's sessions folder (sessions.mjs defaultDir), not the
- * real main checkout's through `git worktree list` (RISA-3656). Opt-in: a fixture that copies
- * loops/ into a temp repo finds its own main through that fallback. Everything else passes
- * through.
+ * real main checkout's through `git worktree list` (RISA-3656). The core's test setup arms it
+ * (RISA-3665): a fixture that copies loops/ into a temp repo names its own main in its child's
+ * env. With `home`, git reads no machine config: GIT_CONFIG_GLOBAL is GIT_CONFIG_IN_HOME under
+ * it and GIT_CONFIG_NOSYSTEM is 1, so no test's git gets the developer's identity, guessed or
+ * set, whatever HOME a test gives its child; the file names no identity (a commit with none of
+ * the test's own fails) unless `gitIdentity` asks for the fixture's, as the core's test setup
+ * does, mirroring CI's global config. An identity in GIT_AUTHOR_* or GIT_COMMITTER_* passes
+ * through (RISA-2478). Everything else passes through.
  *
  * @param {Record<string, string | undefined>} env
- * @param {{ inboxStore?: string, home?: string, main?: string | true }} [options]
+ * @param {{ inboxStore?: string, home?: string, main?: string | true, gitIdentity?: boolean }} [options]
  */
-export function hermeticEnv(env, { inboxStore, home, main } = {}) {
+export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false } = {}) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
@@ -129,7 +161,11 @@ export function hermeticEnv(env, { inboxStore, home, main } = {}) {
   out.RISA_HUB_URL = "";
   out.RISA_TAILSCALE = NO_TAILSCALE;
   if (inboxStore) out.RISA_INBOX_STORE = inboxStore;
-  if (home) out.RISA_TEST_HOME = home;
+  if (home) {
+    out.RISA_TEST_HOME = home;
+    out.GIT_CONFIG_GLOBAL = gitConfigIn(home, gitIdentity);
+    out.GIT_CONFIG_NOSYSTEM = "1";
+  }
   if (main === true) out.RISA_MAIN = join(home || tmpdir(), MAIN_IN_HOME);
   else if (main) out.RISA_MAIN = main;
   return out;

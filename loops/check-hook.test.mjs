@@ -229,6 +229,45 @@ describe("check-hook.sh", () => {
     }
   });
 
+  it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", () => {
+    const git = (...a) => runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    const branch = git("branch", "--show-current").stdout.trim();
+    git("checkout", "-q", "-B", "part/t/9");
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    const prettier = join(repo, "node_modules/.bin/prettier");
+    writeFileSync(prettier, '#!/bin/sh\necho "prettier ran: $*"\n');
+    chmodSync(prettier, 0o755);
+    try {
+      writeFileSync(join(repo, "notes.md"), "# Notes\n");
+      git("add", "notes.md");
+      git("commit", "-q", "-m", "docs: notes");
+      expect(hook(["--files", "slice", base, "1"]).count).toBe(0);
+      const r = hook(["slice", base, "1"]);
+      expect(r.status, r.err).toBe(0);
+      expect(r.sample).toBeNull();
+      expect(r.ran).toEqual([]);
+      expect(words(r.out, "prettier ran:")).toEqual([["--check", "--ignore-unknown", "notes.md"]]);
+      // one code file among them: the project's check runs as before
+      writeFileSync(join(repo, "notes.ts"), "export {};\n");
+      git("add", "notes.ts");
+      git("commit", "-q", "-m", "feat: notes");
+      expect(hook(["slice", base, "0"]).sample).toEqual(["slice", base]);
+      // no Prettier: the guard is skipped, saying so, and the check still passes (RISA-3690)
+      git("reset", "-q", "HEAD~1");
+      rmSync(join(repo, "notes.ts"));
+      rmSync(prettier);
+      const bare = hook(["slice", base, "1"]);
+      expect(bare.status, bare.err).toBe(0);
+      expect(bare.out).toContain("node_modules/.bin/prettier");
+      expect(readFileSync(join(state, "notes"), "utf8")).toContain("node_modules/.bin/prettier");
+    } finally {
+      git("reset", "-q", base);
+      git("checkout", "-q", branch);
+      for (const f of ["notes.md", "notes.ts", "node_modules/.bin/prettier"])
+        rmSync(join(repo, f), { force: true });
+    }
+  });
+
   it("fails with no check hook in the config", () => {
     const text = readFileSync(join(repo, "risa.json"), "utf8");
     const { hooks: _h, ...cfg } = JSON.parse(text);
@@ -1299,10 +1338,16 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     base = git("rev-parse", "HEAD").stdout.trim();
     git("checkout", "-q", "-B", "part/t/1", base);
     writeFileSync(join(dir, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
-    git("commit", "-qam", "slice 1");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 1");
     git("checkout", "-q", "-B", "part/t/2", base);
     writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
-    git("commit", "-qam", "slice 2");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "2\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 2");
   });
   const on = (n, mode = "slice", extra = {}, ref = `part/t/${n}`) => {
     git("checkout", "-q", ref);
@@ -1335,6 +1380,17 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     const ok = on(2, "quick", {}, "topic/t");
     expect(ok.status, ok.err).toBe(0);
     expect(ok.sample?.[0]).toBe("quick");
+  });
+
+  // RISA-3445: `risa check` runs --budget before the lease, and the check inside it skips the step.
+  it("--budget runs the budget step alone, and a check after its pass runs none", () => {
+    git("checkout", "-q", "part/t/1");
+    expect(hook(["--budget", "slice", base, "0"], {}, dir, dir)).toMatchObject({ status: 1, sample: null });
+    const pass = on(2, "slice", { RISA_CHECK_BUDGET_DONE: "1" });
+    expect(pass.sample?.[0]).toBe("slice");
+    expect(calls()).toBe("");
+    git("checkout", "-q", "part/t/2");
+    expect(hook(["--budget", "slice", base, "0"], {}, dir, dir)).toMatchObject({ status: 0, sample: null });
   });
 
   it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {
@@ -1374,6 +1430,115 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     } finally {
       setHook("sh budget.sh");
     }
+  });
+});
+
+// RISA-3445: `risa check` runs the doc budget before it takes the check lease, so a
+// breach fails at once with every check slot held, never after a queue, and still logs
+// its line. A sample repo with the docBudget stub above (20 B), a prd worktree's slice
+// worktree (.loops/x-1, part/x/1) growing docs/x.md past it; its one check slot held
+// by a lease.sh hold, a watcher writing down any waiter queued for it meanwhile.
+describe("the doc budget before the check lease (RISA-3445)", () => {
+  const BUDGET = [
+    "#!/bin/sh",
+    "base=$2 head=$4 code=0",
+    'for f in $(git ls-tree -r --name-only "$head" docs); do',
+    '  size=$(git cat-file -s "$head:$f"); was=$(git cat-file -s "$base:$f" 2>/dev/null || echo 0)',
+    '  if [ "$size" -gt 20 ] && [ "$size" -gt "$was" ]; then echo "$f: $size B, over its 20 B" >&2; code=1',
+    '  elif [ "$size" -gt 20 ]; then echo "$f: $size B, over its 20 B (a warning)"; fi',
+    "done",
+    "exit $code",
+    "",
+  ].join("\n");
+  let main, slice, at;
+  const g = (cwd, ...a) => {
+    const r = runGroup("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+      encoding: "utf8",
+    });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout;
+  };
+  beforeAll(() => {
+    at = join(root, "budget-lease");
+    main = join(at, "main");
+    makeRepo(main, { files: { ...sampleData(), "budget.sh": BUDGET, "docs/x.md": "# X\n" } });
+    const cfg = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+    cfg.hooks.docBudget = "sh budget.sh";
+    writeFileSync(join(main, "risa.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+    g(main, "commit", "-qam", "the doc budget");
+    slice = join(main, ".loops/x-1");
+    g(main, "branch", "topic/x");
+    g(main, "worktree", "add", "-q", "-b", "part/x/1", slice, "topic/x");
+    writeFileSync(join(slice, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
+    g(slice, "commit", "-qam", "slice 1");
+  });
+  const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
+
+  it("fails a slice growing a doc past its budget with the lease held by another process and nothing queued", () => {
+    const leases = join(at, "leases");
+    const seen = join(at, "queued");
+    const script = [
+      `(sleep 60 | bash "${join(main, "loops/lease.sh")}" hold check --label holder > "${at}/held") > /dev/null 2>&1 &`,
+      `until grep -q '^lease ' "${at}/held" 2>/dev/null; do sleep 0.05; done`,
+      `(while :; do ls -A "${leases}/check/.waiting" 2>/dev/null >> "${seen}"; sleep 0.02; done) > /dev/null 2>&1 &`,
+      `node "${join(main, "loops/commands/cli.ts")}" check --quick "budget"`,
+    ].join("\n");
+    const r = runGroup("bash", ["-c", script], {
+      cwd: slice,
+      encoding: "utf8",
+      limit: 15,
+      env: {
+        ...base,
+        RISA_MACHINE_CONFIG: "",
+        RISA_CHECK_LOG: join(at, "log"),
+        RISA_LEASE_ROOT: leases,
+        RISA_CHECK_SLOTS: "1",
+        RISA_CHECK_SHORT_SLOTS: "0",
+        RISA_CHECK_WAIT: "5",
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_POLL: "0.02",
+        RISA_CHECK_LIMIT: "",
+        RISA_CHECK_SILENCE: "",
+        RISA_CHECK_BUDGET_LOAD: "1",
+        RISA_CLOCK_FILE: "",
+      },
+    });
+    expect(r.status, r.stderr).toBe(1);
+    expect(named(r.stdout + r.stderr)).toContain("docs/x.md");
+    expect(existsSync(seen) ? readFileSync(seen, "utf8").trim() : "").toBe("");
+    // Its line in the check log: exit 1, failed at the budget step.
+    const line = readFileSync(join(at, "log"), "utf8").trimEnd().split("\n").at(-1).split("\t");
+    expect([line[8], line[12]]).toEqual(["1", "budget"]);
+  });
+
+  // RISA-3690: the check skips the budget step after its pass, so it prints the pass's lines.
+  it("shows a passing budget's warning lines in the check's output", () => {
+    const warn = join(main, ".loops/x-2");
+    writeFileSync(join(main, "docs/big.md"), "# Big\n\nAlready over its budget.\n");
+    g(main, "add", "docs/big.md");
+    g(main, "commit", "-qm", "a doc already over");
+    g(main, "branch", "topic/y");
+    g(main, "worktree", "add", "-q", "-b", "part/y/2", warn, "topic/y");
+    writeFileSync(join(warn, "code.txt"), "1\n");
+    g(warn, "add", "code.txt");
+    g(warn, "commit", "-qm", "slice 2");
+    const r = runGroup("node", [join(main, "loops/commands/cli.ts"), "check", "--quick", "warns"], {
+      cwd: warn,
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...base,
+        RISA_MACHINE_CONFIG: "",
+        RISA_CHECK_LOG: join(at, "log-warn"),
+        RISA_LEASE_ROOT: join(at, "leases-warn"),
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_LIMIT: "",
+        RISA_CHECK_SILENCE: "",
+        RISA_CLOCK_FILE: "",
+      },
+    });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(named(r.stdout)).toContain("docs/big.md");
   });
 });
 

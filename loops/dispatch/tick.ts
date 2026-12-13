@@ -71,7 +71,15 @@ import {
 } from "./base.ts";
 import { countRestart, projectName, readState, undeliveredIds, updateState } from "./state.ts";
 import { backlog, fleetModule, homeModule, run } from "./run.ts";
-import { doneTopicsFor, endSuperseded, gather, noPushWhy, noRowLines, pushLineOf } from "./facts.ts";
+import {
+  doneTopicsFor,
+  endSuperseded,
+  gather,
+  noPushWhy,
+  noRowLines,
+  pushLineOf,
+  withTickMemo,
+} from "./facts.ts";
 import {
   contextStep,
   inboxReportStep,
@@ -173,9 +181,12 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
  * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
  * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
- * picks and prints.
+ * picks and prints. Its gather, resume and finish read the trunk's landing facts once
+ * (withTickMemo, RISA-3585).
  */
-export function tick(
+export const tick = (...args: Parameters<typeof tickOnce>) => withTickMemo(() => tickOnce(...args));
+
+function tickOnce(
   p: ReturnType<typeof pathsOf>,
   {
     dryRun = false,

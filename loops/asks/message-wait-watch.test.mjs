@@ -1,22 +1,31 @@
-// `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a child
-// waiting with a 60 s interval prints a message made in its mailbox and exits, inside its
-// 15 s run limit, so only the watch can have woken it (RISA-2884: no elapsed bound); with
-// the watch made to throw (a preload replacing fs.watch) the interval still finds one;
-// a message already undelivered when the wait starts is printed at once. Each child
-// runs through runGroup on a temp mailbox; nothing reads ~/.risa or a real checkout. The
-// waiter is a session with a live record (a sleeping child): a caller with no session never
-// takes project mail (RISA-2728), and an ended session's wait stops (RISA-2744).
-import { mkdirSync, writeFileSync } from "node:fs";
+// `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a waiter
+// with a 60 s interval prints a message made in its mailbox once it has made that folder
+// (just before arming its watch) and exits inside its run limit, so only the watch can have
+// woken it (RISA-2884: no elapsed bound); with the watch made to throw (a preload replacing
+// fs.watch) the interval still finds one; a message already undelivered when the wait starts
+// is printed at once. Each waiter runs async through spawnGroup on a temp mailbox, its limits
+// scaled for the load (RISA-1848) but always under the wait's fallback wakes, its 60 s
+// interval and its PICKUP_SEC pickup pass, so neither can stand in for the watch
+// (RISA-3682: the scaled limit passed 60 s at a load of 45); nothing reads ~/.risa or a
+// real checkout. The waiter is a session with a live record (a sleeping child): a caller with no session never takes
+// project mail (RISA-2728), and an ended session's wait stops (RISA-2744).
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { PICKUP_SEC } from "./message-pickup.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
 const CONTEXT = join(HERE, "..", "sessions", "context.mjs");
-const MESSAGES = pathToFileURL(join(HERE, "messages.mjs")).href;
+
+/** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
+const INTERVAL_MS = 60_000;
+/** A waiter's run limit, whatever the load: 10 s short of its first fallback wake (RISA-3682). */
+const LIMIT_MS = Math.min(scaledWait(15_000), Math.min(PICKUP_SEC * 1000, INTERVAL_MS) - 10_000);
 
 const from = { project: "harbor", machine: "test-machine", session: null };
 
@@ -61,74 +70,105 @@ function setup(poll) {
     RISA_CONSOLE_DIR: join(root, "console"),
     RISA_MESSAGES_POLL_MS: String(poll),
     RISA_MACHINE_NAME: "test-machine",
-    WAIT_CLI: CLI,
-    WAIT_MAIN: root,
-    WAIT_BOX: box,
   };
   return { root, box, sessions, env };
 }
 
-// The waiter starts in the background; a second later a node child makes a message
-// in its mailbox; the script ends once the waiter exits, printing its exit code.
-const CREATE = `import { createMessage } from ${JSON.stringify(MESSAGES)};
-createMessage(process.env.WAIT_BOX, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "the tide is in" });`;
-const SCRIPT = `node $WAIT_PRELOAD "$WAIT_CLI" messages --wait --main "$WAIT_MAIN" &
-w=$!
-sleep 1
-node --input-type=module -e "$WAIT_CREATE"
-wait $w
-echo "exit $?"`;
+/** Resolves once TEST holds, looking every 20 ms; fails past MS, scaled for the load. */
+async function until(test, ms, what) {
+  const end = Date.now() + scaledWait(ms);
+  while (!test()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
 
-/** Runs the script with ENV (and a preload, when given); returns its stdout, failing on its run limit. */
-function waitAndSend(env, preload = "") {
-  const r = runGroup("bash", ["-c", SCRIPT], {
-    encoding: "utf8",
-    limit: 15,
-    env: { ...env, WAIT_CREATE: CREATE, WAIT_PRELOAD: preload },
+/**
+ * Starts `messages --wait` on ROOT with ENV (NODE_ARGS before the CLI) in a group of its own,
+ * killed past LIMIT_MS; `exited` resolves with its exit and what it printed.
+ */
+function startWait(root, env, nodeArgs = []) {
+  const child = spawnGroup("node", [...nodeArgs, CLI, "messages", "--wait", "--main", root], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    limit: Math.floor(LIMIT_MS / 1000),
   });
-  expect(r.error).toBeUndefined();
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (d) => (stdout += d));
+  child.stderr?.on("data", (d) => (stderr += d));
+  /** @type {Promise<{ code: number | null, signal: string | null, stdout: string, stderr: string }>} */
+  const exited = new Promise((resolve) =>
+    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr })),
+  );
+  return { child, exited };
+}
+
+/**
+ * A preload in ROOT that, past the waiter's first fs.watch call, writes ARMED on the next
+ * turn: the waiter arms its watch and makes its first pass in one turn, so a message made
+ * after ARMED can only come to it by the watch or the interval. With NO_WATCH the watch
+ * throws instead. Returns the node argument that loads it.
+ */
+function armedPreload(root, armed, noWatch = false) {
+  const preload = join(root, "armed.mjs");
+  writeFileSync(
+    preload,
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.watch;
+fs.watch = (...args) => {
+  setImmediate(() => fs.writeFileSync(${JSON.stringify(armed)}, ""));
+  ${noWatch ? 'throw new Error("no watch on this platform");' : "return real(...args);"}
+};
+syncBuiltinESMExports();
+`,
+  );
+  return `--import=${pathToFileURL(preload).href}`;
+}
+
+/**
+ * Waits on ROOT's mailbox BOX with ENV (the watch throwing, with NO_WATCH): once the waiter
+ * has armed its watch and made its first pass, a message is made there; returns what the
+ * waiter printed, failing unless it exits 0 with nothing on stderr.
+ */
+async function waitAndSend(root, box, env, noWatch = false) {
+  const armed = join(root, "armed");
+  const { exited } = startWait(root, env, [armedPreload(root, armed, noWatch)]);
+  let done = false;
+  void exited.then(() => (done = true));
+  await until(() => done || existsSync(armed), 15_000, "the waiter's first pass");
+  expect(done).toBe(false);
+  createMessage(box, { from, to: "lighthouse", text: "the tide is in" });
+  const r = await exited;
   expect(r.stderr).toBe("");
-  return String(r.stdout);
+  expect(r).toMatchObject({ code: 0, signal: null });
+  return r.stdout;
 }
 
 describe("messages --wait", () => {
-  it("wakes on a message made in the mailbox, well before a 60 s interval", () => {
-    const { box, sessions, env } = setup(60_000);
+  it("wakes on a message made in the mailbox, well before a 60 s interval", async () => {
+    const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
-    const out = waitAndSend(env);
+    const out = await waitAndSend(root, box, env);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
-    expect(out).toMatch(/^exit 0$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
 
-  it("falls back to the interval when the watch throws", () => {
+  it("falls back to the interval when the watch throws", async () => {
     const { root, box, sessions, env } = setup(200);
     liveRecord(sessions, "coordinator", "coordinator");
-    const preload = join(root, "no-watch.mjs");
-    writeFileSync(
-      preload,
-      `import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-fs.watch = () => { throw new Error("no watch on this platform"); };
-syncBuiltinESMExports();
-`,
-    );
-    const out = waitAndSend(env, `--import=${pathToFileURL(preload).href}`);
+    const out = await waitAndSend(root, box, env, true);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
-    expect(out).toMatch(/^exit 0$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
 
-  it("prints a message already undelivered when the wait starts at once", () => {
-    const { root, box, sessions, env } = setup(60_000);
+  it("prints a message already undelivered when the wait starts at once", async () => {
+    const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
     createMessage(box, { from, to: "lighthouse", text: "already here" });
-    const r = runGroup("node", [CLI, "messages", "--wait", "--main", root], {
-      encoding: "utf8",
-      limit: 15,
-      env,
-    });
-    expect(r.status).toBe(0);
+    const r = await startWait(root, env).exited;
+    expect(r).toMatchObject({ code: 0, signal: null });
     expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
@@ -140,20 +180,20 @@ syncBuiltinESMExports();
 describe("the caller's mailbox", () => {
   /** setup's, as session NAME of KIND started now, its process live (its record written). */
   function asSession(name, kind = "prd") {
-    const s = setup(60_000);
+    const s = setup(INTERVAL_MS);
     const pid = liveRecord(s.sessions, name, kind);
     const env = { ...s.env, RISA_SESSION_NAME: name };
     return { ...s, pid, env, mine: sessionMailbox(s.root, name, env) };
   }
-  const run = (env, root, args, limit = 15) =>
-    runGroup("node", [CLI, "messages", ...args, "--main", root], { encoding: "utf8", limit, env });
+  const run = (env, root, args) =>
+    runGroup("node", [CLI, "messages", ...args, "--main", root], { encoding: "utf8", limit: 15, env });
 
-  it("a named session reads its own mailbox, never the project's, and --done marks there", () => {
+  it("a named session reads its own mailbox, never the project's, and --done marks there", async () => {
     const { root, box, env, mine } = asSession("prd-alpha");
     createMessage(box, { from, to: "sample", text: "for the project" });
     createMessage(mine, { from, to: "sample", text: "for prd-alpha", session: "prd-alpha" });
-    const r = run(env, root, ["--wait"]);
-    expect(r.status).toBe(0);
+    const r = await startWait(root, env).exited;
+    expect(r).toMatchObject({ code: 0, signal: null });
     expect(r.stdout).toMatch(/for prd-alpha$/m);
     expect(r.stdout).not.toMatch(/for the project/);
     expect(listMessages(box)[0].deliveredAt).toBeNull();
@@ -162,7 +202,7 @@ describe("the caller's mailbox", () => {
     expect(listMessages(box)).toHaveLength(1);
   });
 
-  it("a message the hook showed is not shown again by the same session's watch; a later session sees it", () => {
+  it("a message the hook showed is not shown again by the same session's watch; a later session sees it", async () => {
     const { root, box, env, sessions, pid } = asSession("backlog", "backlog");
     createMessage(box, { from, to: "sample", text: "older mail" });
     const transcript = join(root, "s1.jsonl");
@@ -186,14 +226,18 @@ describe("the caller's mailbox", () => {
     expect(shown.stdout).toMatch(/older mail/);
     expect(listMessages(box)[0]).toMatchObject({ doneAt: null, deliveredAt: expect.any(String) });
 
-    const again = run(env, root, ["--wait"], 1);
-    expect(again.error?.code).toBe("ETIMEDOUT");
-    expect(again.stdout).toBe("");
+    // The same session's watch, with later mail waiting too: it prints the later mail at
+    // once and exits, and a watch that showed the older again would print it beside it.
+    createMessage(box, { from, to: "sample", text: "newer mail" });
+    const again = await startWait(root, env).exited;
+    expect(again).toMatchObject({ code: 0, signal: null });
+    expect(again.stdout).toMatch(/^m2 {2}.*newer mail$/m);
+    expect(again.stdout).not.toMatch(/older mail/);
 
     // A later backlog session: a new record, a new start.
     liveRecord(sessions, "backlog", "backlog");
-    const later = run(env, root, ["--wait"]);
-    expect(later.status).toBe(0);
+    const later = await startWait(root, env).exited;
+    expect(later).toMatchObject({ code: 0, signal: null });
     expect(later.stdout).toMatch(/older mail$/m);
   });
 

@@ -5,6 +5,8 @@
 // Also what a run's output says: an unhandled error, and the files that only timed out
 // (checks/timed-out.ts's parser too). A .mjs, since check-hook.sh reaches it from a
 // project's node_modules copy, where Node strips no types.
+// And the Node entry to lease.sh's leases, takeLease (checks/lease.ts re-exports it), here
+// for check-tooling.mjs's lease taken again (RISA-3674), for the same reason.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -203,3 +205,76 @@ export const streamed = (cmd, args, cwd, env = process.env, { report = "", grace
       end(code);
     }, 250);
   });
+
+export const LEASE_SH = fileURLToPath(new URL("./lease.sh", import.meta.url));
+
+/**
+ * Take a KIND lease (browser, check, …) through a `lease.sh hold` child, which releases it
+ * when `release()` is called, when this process exits (its stdin closes), or when this
+ * process's pid is gone, so even a SIGKILL frees it. It waits while every lease of the kind
+ * is taken and rejects if lease.sh gives up (exit 75). stderr is lease.sh's, inherited (the
+ * default) or piped: read for the child's whole life and put on a rejection's error as
+ * `stderr`. The env (default process.env) sets the limits and directories, as for lease.sh;
+ * with RISA_LEASES=off it takes nothing and resolves at once.
+ * @param {string} kind
+ * @param {{ label?: string, wait?: number, env?: NodeJS.ProcessEnv, stderr?: "inherit" | "pipe" }} [options]
+ * @returns {Promise<{ n: number, path: string | null, release: () => Promise<void> }>}
+ */
+export function takeLease(kind, { label, wait, env = process.env, stderr = "inherit" } = {}) {
+  if (env.RISA_LEASES === "off") return Promise.resolve({ n: 0, path: null, release: async () => {} });
+  const args = [
+    LEASE_SH,
+    "hold",
+    kind,
+    "--label",
+    label ?? `node ${process.pid}`,
+    "--watch",
+    String(process.pid),
+  ];
+  if (wait != null) args.push("--wait", String(wait));
+  const child = spawn("bash", args, { env, stdio: ["pipe", "pipe", stderr] });
+  let err = "";
+  // Read for the child's whole life, so a full pipe never blocks lease.sh.
+  if (child.stderr) {
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (/** @type {string} */ chunk) => (err += chunk));
+  }
+  let exited = false;
+  /** @type {Promise<undefined>} */
+  const gone = new Promise((resolve) => child.once("exit", () => resolve(undefined)));
+  void gone.then(() => (exited = true));
+  const release = async () => {
+    if (exited) return;
+    child.stdin.end();
+    await gone;
+  };
+  return new Promise((resolve, reject) => {
+    let out = "";
+    let done = false;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (/** @type {string} */ chunk) => {
+      out += chunk;
+      const m = /^lease (\d+) (.+)$/m.exec(out);
+      if (m && !done) {
+        done = true;
+        resolve({ n: Number(m[1]), path: m[2] === "(off)" ? null : m[2], release });
+      }
+    });
+    child.once("close", (code, signal) => {
+      if (done) return;
+      done = true;
+      // Its pid goes with it: lease.sh has exited by now, leaving nothing running (RISA-1278).
+      reject(
+        Object.assign(new Error(`no ${kind} lease: lease.sh exited with ${code ?? signal}`), {
+          pid: child.pid,
+          ...(child.stderr ? { stderr: err } : {}),
+        }),
+      );
+    });
+    child.once("error", (error) => {
+      if (done) return;
+      done = true;
+      reject(error);
+    });
+  });
+}

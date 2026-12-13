@@ -18,6 +18,7 @@ import {
   itemsLeft,
   itemsOf,
   landedTopics,
+  withTickMemo,
   workItemsLeft,
 } from "../landing/landed.mjs";
 import { URGENT_TOPIC } from "./urgent-hotfix.mjs";
@@ -47,6 +48,9 @@ import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { PickSession } from "./dispatch-pick.mjs";
 import type { Drain } from "./drain-core.mjs";
+
+/** A tick's scope for the landed guard's trunk facts (landed.mjs withTickMemo, RISA-3585). */
+export { withTickMemo };
 
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 

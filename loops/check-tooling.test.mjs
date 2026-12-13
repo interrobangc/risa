@@ -2,9 +2,9 @@
 // and its rerun get, by a stub vitest that works them out as vitest.config.mjs does
 // (test-limits.mjs's testLimits of testLoad) and fails a file once. The load is a
 // stand-in file (RISA_LOAD_FILE) and an injected reading, never the machine's.
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_CAP,
   cappedLine,
@@ -12,12 +12,14 @@ import {
   diffTests,
   helpCommands,
   repoDiffTests,
+  toolingRun,
   toolingStep,
   usageChange,
 } from "./check-tooling.mjs";
 import { GUARD_TESTS, capScriptTests, scriptTests } from "./check-plan.mjs";
 import { cappedImporters, movesOf } from "./importer-tests.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { LEASE_SH } from "./checks/lease.ts";
 
 const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
 
@@ -38,7 +40,15 @@ import(${JSON.stringify(LIMITS)}).then(({ testLimits, testLoad }) => {
 
 let root, calls, loadFile;
 const saved = {};
-const VARS = ["STUB_CALLS", "RISA_LOAD_FILE", "RISA_TEST_LOAD", "RISA_TOOLING_DONE_GRACE", "STUB_LATE"];
+const VARS = [
+  "STUB_CALLS",
+  "RISA_LOAD_FILE",
+  "RISA_TEST_LOAD",
+  "RISA_TOOLING_DONE_GRACE",
+  "STUB_LATE",
+  "STUB_LEASE_DIR",
+  "STUB_LEASED",
+];
 
 beforeAll(() => {
   root = realpathSync(tempDir("check-tooling-"));
@@ -888,4 +898,222 @@ exec sleep 300
   it("fails a run that never writes its report", async () => {
     expect(await late("")).toBe(1);
   }, 30_000);
+});
+
+// A slice check whose selection is the whole tooling tests (RISA-3664): its own tests run
+// here and CI's unit tier the rest, through a stub vitest and a stub risa on the PATH.
+describe("a whole-suite selection goes to CI's unit tier (RISA-3664)", () => {
+  const VITEST = `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const out = args.find((a) => a.startsWith("--outputFile.json=")).split("=")[1];
+fs.appendFileSync(process.env.STUB_CALLS, args.filter((a) => !a.startsWith("--") && a.endsWith(".mjs")).join(" ") + "\\n");
+// The check leases held while this run runs, when asked (RISA-3674).
+const dir = process.env.STUB_LEASE_DIR;
+if (dir) {
+  const held = fs.readdirSync(dir).filter((n) => /^\\d+$/.test(n) && fs.existsSync(dir + "/" + n + "/name"));
+  fs.appendFileSync(process.env.STUB_LEASED, held.length + "\\n");
+}
+fs.writeFileSync(out, JSON.stringify({ testResults: [] }));
+`;
+  // CI's stub; with STUB_LEASE_SH, a second check take while it waits, and whether the check's record stays.
+  const RISA = `#!/bin/sh
+echo "$*" >> "$STUB_RISA_CALLS"
+if [ -n "$STUB_LEASE_SH" ]; then
+  if bash "$STUB_LEASE_SH" take check --wait 2 --pid $$ > /dev/null 2>&1; then echo took >> "$STUB_RISA_CALLS"; else echo queued >> "$STUB_RISA_CALLS"; fi
+  [ ! -f "$STUB_RECORD" ] || echo recorded >> "$STUB_RISA_CALLS"
+fi
+exit "\${STUB_RISA_EXIT:-0}"
+`;
+  let dir, vitest, bin, risaCalls;
+  const git = (...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+  const commit = (m) => git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", m);
+
+  beforeAll(() => {
+    dir = realpathSync(tempDir("check-tooling-wide-"));
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", join(dir, "no-such-origin"));
+    mkdirSync(join(dir, "loops"));
+    writeFileSync(join(dir, "loops/nobody.sh"), "echo hi\n");
+    writeFileSync(join(dir, "loops/a.test.mjs"), "// a\n");
+    writeFileSync(join(dir, "loops/b.mjs"), "export const b = 1;\n");
+    writeFileSync(join(dir, "loops/b.test.mjs"), `import { b } from "./b.mjs";\n`);
+    git("add", "-A");
+    commit("base");
+    git("checkout", "-qb", "slice/t/1");
+    writeFileSync(join(dir, "loops/nobody.sh"), "echo bye\n");
+    writeFileSync(join(dir, "loops/a.test.mjs"), "// a, changed\n");
+    commit("wide");
+    git("checkout", "-qb", "slice/t/2", "main");
+    writeFileSync(join(dir, "loops/b.mjs"), "export const b = 2;\n");
+    commit("narrow");
+    vitest = join(dir, "vitest-stub");
+    writeFileSync(vitest, VITEST, { mode: 0o755 });
+    bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "risa"), RISA, { mode: 0o755 });
+    calls = join(dir, "calls");
+    risaCalls = join(dir, "risa-calls");
+  });
+  afterAll(() => removeTemp(dir));
+
+  /** toolingRun on BRANCH's diff against main, CI answering EXIT. */
+  const run = async (branch, exit = "0", opts = {}) => {
+    git("checkout", "-q", branch);
+    writeFileSync(calls, "");
+    writeFileSync(risaCalls, "");
+    process.env.STUB_CALLS = calls;
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      STUB_RISA_CALLS: risaCalls,
+      STUB_RISA_EXIT: exit,
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const code = await toolingRun({
+        root: dir,
+        projects: ["t:unit"],
+        base: "main",
+        ciRef: branch,
+        vitest,
+        env,
+        ...opts,
+      });
+      const lines = (f) => readFileSync(f, "utf8").split("\n").slice(0, -1);
+      return {
+        code,
+        runs: lines(calls),
+        ci: lines(risaCalls),
+        said: log.mock.calls.map((c) => String(c[0])),
+      };
+    } finally {
+      log.mockRestore();
+    }
+  };
+
+  it("runs only the diff's own tests here and takes CI's verdict for the rest", async () => {
+    const r = await run("slice/t/1");
+    expect(r.code).toBe(0);
+    expect(r.runs).toEqual(["loops/a.test.mjs"]);
+    expect(r.ci).toEqual(["ci run unit --ref slice/t/1 --wait 30"]);
+    expect((await run("slice/t/1", "2")).code).toBe(2);
+  });
+
+  it("asks no CI run for a narrow selection", async () => {
+    const r = await run("slice/t/2");
+    expect(r.code).toBe(0);
+    expect(r.runs).toEqual(["loops/b.test.mjs"]);
+    expect(r.ci).toEqual([]);
+  });
+
+  it("runs the whole tooling tests here, saying why, when CI gives no verdict", async () => {
+    const r = await run("slice/t/1", "5");
+    expect(r.code).toBe(0);
+    expect(r.runs).toEqual(["loops/a.test.mjs", ""]);
+    expect(r.said.some((l) => l.includes("exited 5"))).toBe(true);
+  });
+
+  it("beats the check's lease-wait file while CI runs, so the wait is neither silence nor budget", async () => {
+    const state = join(dir, "state");
+    mkdirSync(state, { recursive: true });
+    await run("slice/t/1", "0", { state });
+    expect(readFileSync(join(state, "lease-wait"), "utf8")).toMatch(new RegExp(`^${process.pid} ci \\d+\n$`));
+  });
+
+  describe("the check's lease during CI's wait (RISA-3674)", () => {
+    // The variable naming the lease root lease.sh reads, named once.
+    const ROOT_VAR = "RISA_LEASE_ROOT";
+    /** A check holding the one check lease as `lease.sh run` does: its env, root and RISA_LEASE_HELD. */
+    const holding = async () => {
+      const leases = realpathSync(tempDir("check-tooling-leases-"));
+      const env = {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        [ROOT_VAR]: leases,
+        RISA_CHECK_SLOTS: "1",
+        RISA_CHECK_SLOTS_MAX: "1",
+        RISA_CHECK_SHORT_SLOTS: "0",
+        RISA_LEASE_POLL: "0.1",
+        RISA_CHECK_LOG: join(leases, "check-times.log"),
+        RISA_RUN_LOG: join(leases, "run-log.jsonl"),
+        RISA_MACHINE_CONFIG: "",
+      };
+      for (const k of [
+        "RISA_LEASES",
+        "RISA_LEASE_HELD",
+        "RISA_CHECK_STATE",
+        "RISA_LEASE_PRIORITY",
+        "RISA_LEASE_EXPECT",
+      ])
+        delete env[k];
+      const out = join(leases, "held");
+      spawnGroup(
+        "bash",
+        [
+          LEASE_SH,
+          "run",
+          "check",
+          "--",
+          "sh",
+          "-c",
+          'echo "$RISA_LEASE_HELD" > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 60',
+          out,
+        ],
+        {
+          env,
+          stdio: "ignore",
+          limit: 60,
+        },
+      );
+      for (let i = 0; i < 200 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+      const held = readFileSync(out, "utf8").trim();
+      return { env, leases, held, pid: held.split(" ")[2] };
+    };
+    afterEach(() => {
+      delete process.env.STUB_LEASE_DIR;
+      delete process.env.STUB_LEASED;
+    });
+
+    it("gives the lease back for the wait, so a second take succeeds, and keeps CI's failures as the verdict", async () => {
+      const h = await holding();
+      expect(h.held).toMatch(/^check 1 \d+$/);
+      const env = {
+        ...h.env,
+        STUB_LEASE_SH: LEASE_SH,
+        STUB_RECORD: join(h.leases, "check/.unleased", h.pid, "name"),
+      };
+      const r = await run("slice/t/1", "2", {
+        env: { ...env, STUB_RISA_CALLS: risaCalls, STUB_RISA_EXIT: "2" },
+        lease: h.held,
+      });
+      expect(r.code).toBe(2);
+      expect(r.ci).toEqual(["ci run unit --ref slice/t/1 --wait 30", "took", "recorded"]);
+      removeTemp(h.leases);
+    });
+
+    it("takes a lease again when CI gives no verdict, so the whole tooling tests run under one", async () => {
+      const h = await holding();
+      process.env.STUB_LEASE_DIR = join(h.leases, "check");
+      process.env.STUB_LEASED = join(h.leases, "leased");
+      const r = await run("slice/t/1", "5", {
+        env: { ...h.env, STUB_RISA_CALLS: risaCalls, STUB_RISA_EXIT: "5" },
+        lease: h.held,
+      });
+      expect(r.code).toBe(0);
+      expect(r.runs).toEqual(["loops/a.test.mjs", ""]);
+      // The check's own lease for its own tests; then, given back, one taken again for the rest.
+      expect(readFileSync(process.env.STUB_LEASED, "utf8")).toBe("1\n1\n");
+      expect(existsSync(join(h.leases, "check/1/name")) || existsSync(join(h.leases, "check/2/name"))).toBe(
+        false,
+      );
+      removeTemp(h.leases);
+    });
+  });
+
+  it("keeps the whole tooling tests here when the check runs the browser harness", async () => {
+    const r = await run("slice/t/1", "0", { harness: true });
+    expect(r.ci).toEqual([]);
+    expect(r.runs).toEqual([""]);
+  });
 });

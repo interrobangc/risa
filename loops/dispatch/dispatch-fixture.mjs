@@ -272,6 +272,9 @@ export function useDispatchRepo() {
       // The fixture's own home, never the caller's: a tick's hub outage check writes
       // ~/.risa/hub-outage.json there (a test may pass its own HOME over it).
       HOME: join(root, "home"),
+      // The repo's own main checkout, never test-setup's (hermeticEnv's `main`): a tick
+      // finds the main it works in through RISA_MAIN before `git worktree list` (RISA-3665).
+      RISA_MAIN: main,
       PATH: `${bin}:${process.env.PATH}`,
       RISA_CLAUDE_BIN: join(bin, CLAUDE),
       RISA_ITERM_APP: join(root, "iTerm.app"),

@@ -20,8 +20,10 @@ import {
   scripts,
   sessions,
   setClock,
+  setRows,
   state,
   useDispatchRepo,
+  worktree,
 } from "./dispatch-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { tickProcesses } from "./facts.ts";
@@ -29,17 +31,22 @@ import { landerWork, writeMarker } from "./lander-store.ts";
 
 useDispatchRepo();
 
-// A ps that records its arguments in $STUB_STATE/ps.calls, then runs the real one.
+// A ps and a git that record their arguments in $STUB_STATE/<name>.calls, then run the real one.
 let psBin = "";
 beforeAll(() => {
-  const real = (process.env.PATH ?? "")
-    .split(":")
-    .map((d) => join(d, "ps"))
-    .find((f) => existsSync(f));
   psBin = join(root, "ps-bin");
   mkdirSync(psBin);
-  writeFileSync(join(psBin, "ps"), `#!/bin/sh\necho "$*" >> "$STUB_STATE/ps.calls"\nexec ${real} "$@"\n`);
-  chmodSync(join(psBin, "ps"), 0o755);
+  for (const name of ["ps", "git"]) {
+    const real = (process.env.PATH ?? "")
+      .split(":")
+      .map((d) => join(d, name))
+      .find((f) => existsSync(f));
+    writeFileSync(
+      join(psBin, name),
+      `#!/bin/sh\necho "$*" >> "$STUB_STATE/${name}.calls"\nexec ${real} "$@"\n`,
+    );
+    chmodSync(join(psBin, name), 0o755);
+  }
 });
 
 // A stand-in lander.ts: records its arguments.
@@ -176,6 +183,41 @@ describe("the lander's work (landerWork, read by the lander tick and the dispatc
     landerStep(pathsOf(main, e), "normal", { dryRun: false, env: e, out: (l) => out.push(l) });
     expect(out.filter((l) => l.includes("couldn't be read"))).toHaveLength(1);
     expect(calls("lander")).toEqual(["tick --drain normal"]);
+  });
+});
+
+describe("one gather's children (RISA-3585)", () => {
+  it("reads the branches once, not a rev-parse per topic, and one worktree list", async () => {
+    // Four planned rows, one with a prd/ branch: the landed guard reads all four.
+    setRows(["crust", "dough", "oven", "rye"].map((topic) => ({ topic, state: "planned" })));
+    worktree("crust", "prd/crust");
+    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const { gather } = await import(scripts("dispatch/facts.ts"));
+    // In process, as the tick runs it: its children read this process's env.
+    for (const [k, v] of Object.entries({ ...env, PATH: `${psBin}:${env.PATH}` })) vi.stubEnv(k, v);
+    try {
+      const g = gather(pathsOf(main, env), env);
+      expect(g.facts.worktrees.map((w) => w.branch)).toEqual(["prd/crust"]);
+      expect(g.facts.landed).toEqual({});
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const git = calls("git").map((l) => l.replace(`-C ${main} `, "").split(" ").slice(0, 2).join(" "));
+    expect(git.toSorted()).toEqual(
+      [
+        "worktree list",
+        "for-each-ref --format=%(objectname)",
+        // The trunk's history, prd/crust's own line and its count past the trunk.
+        "rev-list --first-parent",
+        "rev-list --first-parent",
+        "rev-list --first-parent",
+        "rev-list --count",
+        // The jobs folder (job.mjs jobsDir).
+        "rev-parse --git-common-dir",
+      ].toSorted(),
+    );
+    // The process check (psFailed): one ps, its own pid.
+    expect(calls("ps")).toHaveLength(1);
   });
 });
 

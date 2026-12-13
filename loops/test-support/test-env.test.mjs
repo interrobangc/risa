@@ -10,7 +10,7 @@ import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { outboxDir, put } from "../asks/outbox.mjs";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
 import { MAIN_IN_HOME, NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
-import { gitInit } from "./git-init.mjs";
+import { GIT_IDENTITY, gitInit } from "./git-init.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
 
 const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.mjs", import.meta.url));
@@ -170,6 +170,40 @@ describe("hermeticEnv", () => {
     expect(existsSync(join(realRisa, "outbox", `${record.id}.json`))).toBe(false);
   });
 
+  it("commits in a fresh repo only with an identity of the test's own, never the machine's, as on CI (RISA-2478)", () => {
+    const root = tempDir("git-identity-");
+    try {
+      const repo = join(root, "repo");
+      gitInit(["-q", "-b", "main", repo]);
+      const base = hermeticEnv(process.env, { home: join(root, "home") });
+      for (const name of Object.keys(base)) if (/^GIT_(AUTHOR|COMMITTER)_/.test(name)) delete base[name];
+      // HOME stays the account's, whose ~/.gitconfig may name one: git must not read it.
+      const commit = (/** @type {Record<string, string | undefined>} */ env) =>
+        runGroup("git", ["commit", "-q", "--allow-empty", "-m", "beds"], {
+          cwd: repo,
+          env,
+          encoding: "utf8",
+        });
+      const bare = commit(base);
+      expect(bare.status).not.toBe(0);
+      expect(bare.stderr).toMatch(/identity/i);
+      const own = commit({ ...base, ...GIT_IDENTITY });
+      expect(own.stderr).toBe("");
+      expect(own.status).toBe(0);
+      // The core's test setup names the fixture's identity, never the machine's, as CI's global config does.
+      const withSetup = commit(hermeticEnv(base, { home: join(root, "setup-home"), gitIdentity: true }));
+      expect(withSetup.status).toBe(0);
+      const author = runGroup("git", ["log", "-1", "--format=%ae"], {
+        cwd: repo,
+        env: base,
+        encoding: "utf8",
+      });
+      expect(author.stdout.trim()).toBe(GIT_IDENTITY.GIT_AUTHOR_EMAIL);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("names the test home only when given one, never an inherited one", () => {
     const input = { ...SESSION, RISA_TEST_HOME: "/home/sam/elsewhere" };
     expect(hermeticEnv(input, { home: "/tmp/h" }).RISA_TEST_HOME).toBe("/tmp/h");
@@ -186,6 +220,8 @@ describe("hermeticEnv", () => {
       .replace(/^worktree /, "");
     const testHome = process.env.RISA_TEST_HOME;
     expect(testHome).toBeTruthy();
+    // The core's test setup arms it, so this very test runs with no real main (RISA-3665).
+    expect(process.env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
     const env = hermeticEnv({ ...process.env, ...SESSION }, { home: testHome, main: true });
     expect(env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
     expect(env.RISA_MAIN).not.toBe(real);
