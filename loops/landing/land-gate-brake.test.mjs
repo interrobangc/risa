@@ -8,13 +8,20 @@ import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/blame.mjs";
 import { createNotice } from "../asks/notices.mjs";
-import { TEST, failing, failed, out, useGateRepos } from "../test-support/land-gate-fixture.mjs";
+import {
+  GATE_LANDING,
+  TEST,
+  failing,
+  failed,
+  out,
+  useGateRepos,
+} from "../test-support/land-gate-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 
 const gate = useGateRepos();
 
-describe.concurrent("landing/land.sh's CI gate", () => {
+describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
   // One landing per test (RISA-1204): the three in one test took 10 s on an idle
   // machine, half the 20 s limit, and timed out under a loaded run.
   describe("a dev brake", () => {
