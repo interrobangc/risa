@@ -14,8 +14,10 @@ import {
   devVerdictCovers,
   messageLine,
   missingModule,
+  namedPaths,
   noticeKey,
   parseBrakeNotice,
+  setupLine,
   splitFailures,
   verdictFailures,
 } from "./blame.mjs";
@@ -64,7 +66,7 @@ function addedInPatch(patch) {
 /**
  * The merges on a branch since the trunk, with the files each changed; with
  * `patches`, also the files each added and the lines it added (blameSlices reads
- * them for a missing module).
+ * them for a missing module and for a path a failure names).
  */
 function branchMerges(
   /** @type {Io} */ io,
@@ -485,7 +487,7 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
     const pending = splitFailures(failures, null, []).unknown;
     const merges = mergesSince(
       trunkSha,
-      pending.some((f) => missingModule(f)),
+      pending.some((f) => missingModule(f) || namedPaths(f).length),
     );
     for (const f of pending)
       logFailure(
@@ -503,7 +505,7 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
   const merges = split.branch.length
     ? mergesSince(
         devSha,
-        split.branch.some((f) => missingModule(f)),
+        split.branch.some((f) => missingModule(f) || namedPaths(f).length),
       )
     : [];
   const slices = (/** @type {import("./blame.mjs").Placed} */ f) => blameSlices(merges, f);
@@ -538,10 +540,7 @@ export async function blame({ branch, sha: tip, json = false, waitMin = DEFAULT_
         f,
       );
     for (const f of split.unknown) logFailure(io, `  unknown: ${failureLabel(f)}`, f);
-    for (const { job, step } of failures.setup)
-      io.log(
-        `  infra: the ${job} job failed in its setup step (${step}), before any test; rerun its failed jobs: gh run rerun ${result.runId} --failed`,
-      );
+    for (const { job, step } of failures.setup) io.log(`  ${setupLine(job, step, result.runId)}`);
     if (failures.partial) io.log("  the verdict's list is partial: see the run");
   }
   return code;
