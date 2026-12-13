@@ -7,26 +7,27 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { CLAUDE, CODEX, claudeBin } from "../config/host.mjs";
 import {
   AGENT_ROLES,
   MACHINE_DIR,
   MachineConfigError,
   loadMachineConfig,
   permissionModeOf,
+  type AgentCli,
+  type AgentRole,
   type Machine,
 } from "../config/machine.mjs";
 
 export { AGENT_ROLES };
-
-export type AgentCli = "claude" | "codex";
 
 /** The CLI and model ROLE runs on: Claude, with no model, when MACHINE names none. */
 export function agentFor(
   role: string,
   machine: Machine | null | undefined,
 ): { cli: AgentCli; model?: string } {
-  const entry = (machine?.agents as Record<string, { cli: AgentCli; model?: string }> | undefined)?.[role];
-  if (!entry) return { cli: "claude" };
+  const entry = machine?.agents?.[role as AgentRole];
+  if (!entry) return { cli: CLAUDE };
   return { cli: entry.cli, ...(entry.model ? { model: entry.model } : {}) };
 }
 
@@ -64,9 +65,9 @@ export function oneShot({
   /** The machine config (default: loadMachineConfig's), for Claude's permission mode. */
   machine?: Machine | null;
 }): string[] {
-  if (cli === "claude") {
+  if (cli === CLAUDE) {
     const mode = permissionModeOf(machine === undefined ? loadMachineConfig({ env }) : machine);
-    return ["claude", "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
+    return [claudeBin(env), "-p", ...(model ? ["--model", model] : []), "--permission-mode", mode, prompt];
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
   // A workspace-write run reaches the hub and writes under Risa's home (`risa ask`, `risa message`).
@@ -80,7 +81,7 @@ export function oneShot({
         ]
       : [];
   return [
-    "codex",
+    CODEX,
     "exec",
     "-m",
     model,
