@@ -43,7 +43,10 @@ export async function inboxPending(
     );
     const keys = fmt.inboxKeys(items);
     return entries.filter((e) => !keys.has(fmt.lineKey(e))).length;
-  } catch {
+  } catch (e) {
+    // A file that isn't there is normal.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tend-inbox: can't count the inbox lines: ${(e as Error).message}`);
     return 0;
   }
 }
