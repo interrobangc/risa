@@ -332,8 +332,9 @@ export function loadKind(path) {
 /** @typedef {{ cycles: string[], notes: string[] }} Loaded */
 
 /**
- * The import-load's outcome judged: a ReferenceError at load is a cycle's (a binding read
- * before its module ran), and so is exit 13 (a top-level await that never settles); anything
+ * The import-load's outcome judged: a TDZ ReferenceError at load is a cycle's (a binding
+ * read before its module ran: "Cannot access 'x' before initialization"; any other
+ * ReferenceError, a browser global as `window`, only a note), and so is exit 13 (a top-level await that never settles); anything
  * else, a timeout too, only a note. Pure.
  * @param {{ status: number | null, signal: string | null, stderr: string, failed: LoadFailure[] | null }} r
  * @returns {Loaded}
@@ -354,7 +355,8 @@ export function judgeLoad(r) {
     );
   }
   for (const f of r.failed ?? []) {
-    if (f.name === "ReferenceError") cycles.push(`${f.file}: ${f.name}: ${f.message}`);
+    if (f.name === "ReferenceError" && /before initialization/.test(f.message))
+      cycles.push(`${f.file}: ${f.name}: ${f.message}`);
     else notes.push(`${f.file} didn't load (${f.name}: ${f.message}), which no cycle explains`);
   }
   return { cycles, notes };
