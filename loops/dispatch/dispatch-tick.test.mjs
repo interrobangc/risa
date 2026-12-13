@@ -1,8 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { pidAlive } from "./dispatch-tick.ts";
 
 /** Run SCRIPT under sh in a group of its own, its "$1" a file; resolves to the pid it writes there. */
@@ -17,7 +16,8 @@ async function pidFrom(script) {
   throw new Error("no pid");
 }
 
-const stat = (pid) => spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+const stat = (pid) =>
+  runGroup("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", limit: 10 }).stdout.trim();
 
 describe("pidAlive", () => {
   it("reads a live pid alive and a zombie gone", async () => {
