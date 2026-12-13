@@ -36,6 +36,7 @@ import {
   requestNotice,
   settleRequest,
   stampRequest,
+  takeOverStaleLock,
   validName,
   waitOutcome,
   withRequestLock,
@@ -836,6 +837,97 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
     cancelRequest(d, s.id, undefined, NOW);
     expect(stored(d, s.id).state).toBe("cancelled");
     expect(locks(d)).toEqual([]);
+  });
+
+  // RISA-3798: a stale lock is taken over under `<id>.lock.takeover`, one process at a time.
+  const makeStale = (file) => {
+    writeFileSync(file, "");
+    const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+    utimesSync(file, old, old);
+  };
+  const lockFiles = (d) => readdirSync(d).filter((f) => f.includes(".lock"));
+
+  it("leaves a stale lock alone while another process holds its takeover lock, then gives up busy", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    writeFileSync(`${lock}.takeover`, "");
+    let ran = false;
+    expect(() => withRequestLock(d, "r1", () => (ran = true))).toThrow(RequestError);
+    expect(ran).toBe(false);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("removes a crashed taker's stale takeover lock and the stale lock, runs once, leaves neither", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    makeStale(`${lock}.takeover`);
+    let runs = 0;
+    expect(withRequestLock(d, "r1", () => ++runs)).toBe(1);
+    expect(lockFiles(d)).toEqual([]);
+  });
+
+  it("re-reads the lock under the takeover lock: one refreshed since it was read stale stays, and is waited for", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    // Read stale by this process, then replaced by another's fresh lock before the takeover.
+    writeFileSync(lock, "");
+    expect(takeOverStaleLock(lock)).toBe(true);
+    expect(existsSync(lock)).toBe(true);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+    expect(() => withRequestLock(d, "r1", () => "ran")).toThrow(RequestError);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("never runs two holders together across processes on one stale lock", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const log = join(d, "log");
+    writeFileSync(log, "");
+    // The child's holder fails if the log ends on the parent's open `in`; the parent's, on any line at all.
+    const child = () =>
+      runGroup(
+        "node",
+        [
+          "--input-type=module",
+          "-e",
+          `import { appendFileSync, readFileSync } from "node:fs";
+           const { RequestError, withRequestLock } = await import(process.env.REQUESTS_MODULE);
+           const [dir, log] = process.argv.slice(1);
+           try {
+             withRequestLock(dir, "r1", () => {
+               const last = readFileSync(log, "utf8").split("\\n").filter(Boolean).at(-1);
+               if (last?.endsWith(" in")) throw new Error("child overlaps " + last);
+               appendFileSync(log, "child in\\n");
+               appendFileSync(log, "child out\\n");
+             });
+             console.log("ran");
+           } catch (e) {
+             if (!(e instanceof RequestError)) throw e;
+             console.log("busy");
+           }`,
+          d,
+          log,
+        ],
+        { encoding: "utf8", env: { ...process.env, REQUESTS_MODULE: join(HERE, "session-requests.ts") } },
+      );
+    makeStale(lock);
+    const inside = withRequestLock(d, "r1", () => {
+      expect(readFileSync(log, "utf8")).toBe("");
+      writeFileSync(log, "parent in\n", { flag: "a" });
+      const r = child();
+      writeFileSync(log, "parent out\n", { flag: "a" });
+      return r;
+    });
+    expect(inside.status, inside.stderr).toBe(0);
+    expect(inside.stdout.trim()).toBe("busy");
+    makeStale(lock);
+    const after = child();
+    expect(after.status, after.stderr).toBe(0);
+    expect(after.stdout.trim()).toBe("ran");
+    expect(readFileSync(log, "utf8")).toBe("parent in\nparent out\nchild in\nchild out\n");
+    expect(lockFiles(d)).toEqual([]);
   });
 });
 

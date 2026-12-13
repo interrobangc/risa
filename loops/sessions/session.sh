@@ -365,7 +365,7 @@ host_kind=$kind
 # loops/ (a test's fixture) may sit under a package.json naming no type, and the warning
 # would reach the session's stderr.
 answers=$(mktemp -d "${TMPDIR:-/tmp}/risa-answers.XXXXXX") || die "session.sh: couldn't make a folder for $name's start answers"
-ask=(--out "$answers" --claim "$name" $$ ${alone:+--alone "$alone"} --release "$bin/../package.json")
+ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json")
 $plain || ask+=(--claude-session "$host_kind" "${main:-$(pwd -P)}" "$name" "$(pwd -P)")
 if ! $resume && ! $plain; then
   # The permission mode, always explicit (RISA-1391): the args' own --permission-mode, else
@@ -587,6 +587,15 @@ fi
 [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || rm -f "$loops/.briefs/$name.md"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# The same to the ms (RISA-1973: the record's `started` and `ended`, so the start claim tells two starts
+# under a second apart), from EPOCHREALTIME; the seconds form where it is unset (bash 3.2).
+now_ms() {
+  if [[ ${EPOCHREALTIME:-} =~ ^([0-9]+)[.,]([0-9]{3}) ]]; then
+    TZ=UTC0 printf '%(%Y-%m-%dT%H:%M:%S)T.%sZ\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    now
+  fi
+}
 
 # Claude Code's side, from the host layer (host.mjs claude-session): the config
 # folder this claude gets (its variable set, unset for Claude Code's default,
@@ -765,14 +774,14 @@ RISA_CLAIM_PID=$wrapper_pid start_name=$start_name start_log=$start_log start_at
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 18 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
+  "$bin/sessions/sessions.mjs" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
   echo "session.sh: $name never started; its record is left as it is" >&2
 else
   rc=0
-  node "$bin/sessions/sessions.mjs" set "$name" --if-pid "$pid" ended="$(now)" exit="$code" 2>/dev/null || rc=$?
+  node "$bin/sessions/sessions.mjs" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?
   if ((rc == 3)); then
     echo "session.sh: $name's record belongs to a newer session now; its end (pid $pid) isn't recorded" >&2
   elif ((rc)); then

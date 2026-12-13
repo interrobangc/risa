@@ -379,33 +379,66 @@ export const LOCK_STALE_MS = 5_000;
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+/** Creates FILE exclusively: true when this call made it, false when it already exists. */
+const createExcl = (file: string) => {
+  try {
+    closeSync(openSync(file, "wx"));
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    return false;
+  }
+};
+/** FILE's age in ms by its mtime, or undefined once it is gone. */
+const ageOf = (file: string) => {
+  try {
+    return Date.now() - statSync(file).mtimeMs;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
+  }
+};
+
+/**
+ * Takes over LOCK, a lock read as stale, under its takeover lock (`<lock>.takeover`,
+ * by exclusive create), so two processes that both read it stale can't each remove
+ * the other's fresh one (RISA-3798): it re-reads LOCK's age and removes it only if
+ * still older than LOCK_STALE_MS. True when the caller should try the lock again at
+ * once; false when another process holds the takeover lock (wait for it). A takeover
+ * lock older than LOCK_STALE_MS is a crashed taker's: it is removed (true).
+ */
+export function takeOverStaleLock(lock: string): boolean {
+  const takeover = `${lock}.takeover`;
+  if (!createExcl(takeover)) {
+    const age = ageOf(takeover);
+    if (age === undefined) return true;
+    if (age <= LOCK_STALE_MS) return false;
+    gone(takeover);
+    return true;
+  }
+  try {
+    const age = ageOf(lock);
+    if (age !== undefined && age > LOCK_STALE_MS) gone(lock);
+  } finally {
+    gone(takeover);
+  }
+  return true;
+}
+
 /**
  * Runs FN holding request ID's lock (`<id>.lock` in DIR, taken by exclusive create),
  * so a cancel and the dispatcher's opening stamp never both win (RISA-3790). Waits
  * up to LOCK_WAIT_MS for a live lock, then throws RequestError; takes over one older
- * than LOCK_STALE_MS; always removes its own lock.
+ * than LOCK_STALE_MS, one process at a time (takeOverStaleLock); always removes its own lock.
  */
 export function withRequestLock<T>(dir: string, id: string, fn: () => T): T {
   const lock = join(dir, `${id}.lock`);
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    }
-    let age: number;
-    try {
-      age = Date.now() - statSync(lock).mtimeMs;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw e;
-    }
-    if (age > LOCK_STALE_MS) {
-      gone(lock);
-      continue;
-    }
+    if (createExcl(lock)) break;
+    const age = ageOf(lock);
+    if (age === undefined) continue;
+    if (age > LOCK_STALE_MS && takeOverStaleLock(lock)) continue;
     if (Date.now() >= until) throw new RequestError(`request ${id} is busy (locked); try again`);
     pause(5);
   }
