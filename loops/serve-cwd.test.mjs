@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const {
   RISA_CONFIG: _c,
@@ -40,14 +40,15 @@ beforeAll(() => {
     stdio: "pipe",
   });
   log = join(tmp, "serve.log");
-  // `risa` on PATH: the fixture's command, as an installed one is the project's (job, a
-  // front command, starts its file as bin/risa does; the rest go to the front door).
+  // `risa` on PATH: the fixture's command, as an installed one is the project's (job and
+  // service, front commands, start their files as bin/risa does; the rest go to the front door).
   const bin = join(tmp, "bin");
   mkdirSync(bin);
   writeFileSync(
     join(bin, "risa"),
     `#!/usr/bin/env bash
 if [[ \${1:-} == job ]]; then shift; exec node ${join(main, "loops/dispatch/job.mjs")} "$@"; fi
+if [[ \${1:-} == service ]]; then shift; exec node ${join(main, "loops/config/service-cli.ts")} "$@"; fi
 exec ${process.execPath} ${join(main, "loops/commands/cli.ts")} "$@"
 `,
     { mode: 0o755 },
@@ -176,10 +177,11 @@ describe("serve with no serve hook names a service the landing restarts (RISA-27
   const optIn = (/** @type {Record<string, any>} */ services) =>
     writeFileSync(servicesFile, JSON.stringify({ repos: [{ path: svcRepo, services }] }));
   const serveBare = () =>
-    spawnSync(process.execPath, [join(svcRepo, "loops/commands/cli.ts"), "serve", "--restart"], {
+    runGroup(process.execPath, [join(svcRepo, "loops/commands/cli.ts"), "serve", "--restart"], {
       cwd: svcRepo,
       env: svcEnv,
       encoding: "utf8",
+      limit: 60,
     });
 
   it("names the restartOnLand service, and only it", () => {

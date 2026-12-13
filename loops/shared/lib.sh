@@ -886,11 +886,14 @@ serve_stack() {
 
 # serve_landed_services → a line per service of this machine's services file
 # that sets restartOnLand for the main checkout (`risa service status --json`):
-# the landing restarts it and its notice says so. Nothing when the status fails,
-# lists none or isn't JSON; never fails (serve_stack, RISA-2741).
+# the landing restarts it and its notice says so. Through the `risa` command, as
+# this script may start no .ts module (node-modules-ts). Nothing when there is no
+# `risa` or the status fails, lists none or isn't JSON; never fails (serve_stack,
+# RISA-2741).
 serve_landed_services() {
   local out
-  out=$(cd "$main" && node "$loops_lib_dir/config/service-cli.ts" status --json 2>/dev/null) || [[ -n $out ]] || return 0
+  command -v risa > /dev/null 2>&1 || return 0
+  out=$(cd "$main" && risa service status --json 2>/dev/null) || [[ -n $out ]] || return 0
   node -e '
 let s = "";
 process.stdin.on("data", (d) => (s += d)).on("end", () => {
