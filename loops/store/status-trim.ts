@@ -7,9 +7,14 @@
 //       Moves out of plans/<topic>-plan.md's _Status_:
 //         - every hand-off paragraph (its bold lead says hand-off or hand-over)
 //           and, for a fixes-<cat> plan, every paragraph led by "Wave <n>" of
-//           a landed wave, but the latest (the newest date in its lead, then
-//           the wave it leads with or else the highest it names, then the last
-//           in the file; RISA-1454);
+//           a landed wave (one at or below the highest landed wave, this trim's
+//           or a Wave cell of the history's tables; RISA-1950), but the latest:
+//           two leads compare by their dates (then an HH:MM after them) only
+//           when both carry one, then by their waves (the one a "Wave <n>" lead
+//           leads with, else the highest it names) only when both name one,
+//           else the later in the file wins (RISA-1454). A list whose items
+//           lead with "**Wave <n>" splits into its items for this, the kept
+//           ones rejoining as one list;
 //         - for a fixes-<cat> plan, the slice table's rows of landed waves whose
 //           slice is done: its merge SHA is in the trunk, or with no SHA its State
 //           says merged or no commits. A stopped, asking or in-flight row
@@ -40,11 +45,14 @@
 //       are in it once the PR is merged.
 //       Waves come from the plan's "## Wave <n>" headings over its "### Slice
 //       <n>" ones (or a Wave column). --dry-run prints what would move.
-//       Then it reads the doc budget on the tip (HEAD) as land does (hooks.mjs
-//       docBudgetHook, the config's docBudget hook, against the trunk or --base):
-//       its lines name each doc, its size and its budget, and a breach or a hook
-//       that didn't run adds a warning, so a doc over its budget shows before the
-//       landing queue (RISA-2720). Within budget, or with no hook: no line.
+//       Then it reads the doc budget as land does (hooks.mjs docBudgetHook, the
+//       config's docBudget hook): on the tip (HEAD), or, when the ref (--base, else
+//       origin/<trunk> when it resolves, else the trunk) isn't in it, on the tip's
+//       merge with the ref, built only to measure (RISA-3212; a conflicting or
+//       unbuildable merge reads the tip): its lines name each doc, its size and its
+//       budget, and a breach or a hook that didn't run adds a warning, so a doc over
+//       its budget shows before the landing queue (RISA-2720). Within budget, or
+//       with no hook: no line.
 //   node loops/store/status-trim.ts <topic> --next [--repo <dir>]
 //       Prints the next slice number: one past the highest in the plan and
 //       its history (headings and table rows), so a trim never reuses one.
@@ -108,15 +116,29 @@ export function cutSliceSections(
 
 /** A moved section a level deeper, so it sits under the history's "## Trimmed" heading. */
 const deeper = (section: string) => {
-  let fence = false;
-  return section
-    .split("\n")
-    .map((l) => {
-      if (/^\s*(```|~~~)/.test(l)) fence = !fence;
-      return !fence && /^#{2,5} /.test(l) ? `#${l}` : l;
-    })
-    .join("\n");
+  const lines = section.split("\n");
+  const heads = headingsOf(lines);
+  return lines.map((l, i) => (heads[i] && /^#{2,5} /.test(l) ? `#${l}` : l)).join("\n");
 };
+
+/**
+ * A fence reader as headingsOf has it (RISA-2945): each call takes the next line and says
+ * whether it's fenced (an opener, inside, or the closer). A fence opens on 3+ backticks or
+ * tildes and closes only on the same character, at least as long, with nothing after.
+ */
+function fenceReader() {
+  let fence: string | undefined;
+  return (l: string) => {
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = undefined;
+      return true;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    if (open) fence = open[1];
+    return Boolean(open);
+  };
+}
 
 /** Where the _Status_ body sits in the text, or null. */
 function statusAt(text: string) {
@@ -136,10 +158,9 @@ export function statusBytes(text: string) {
 export function splitBlocks(body: string) {
   const blocks = [];
   let cur = [];
-  let fence = false;
+  const fenced = fenceReader();
   for (const line of body.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    if (!fence && line.trim() === "") {
+    if (!fenced(line) && line.trim() === "") {
       if (cur.length) blocks.push(cur.join("\n"));
       cur = [];
     } else cur.push(line);
@@ -206,21 +227,59 @@ function wavesOf(planText: string) {
   return map;
 }
 
+type Rank = { date: string; time: string; wave: number; pos: number };
+
 /**
- * The newest-first key of a hand-off or a wave's paragraph: [date, wave, position].
- * A "Wave <n>" lead's wave is its own <n>, not a later one it names ("wave 84 next",
- * RISA-1454); another lead's is the highest it names.
+ * The newest-first key of a hand-off or a wave's paragraph: its date, an HH:MM after it,
+ * its wave and its position. A "Wave <n>" lead's wave is its own <n>, not a later one it
+ * names ("wave 84 next", RISA-1454); another lead's is the highest it names.
  */
-function rankOf(lead: string, pos: number) {
-  const date = /\d{4}-\d{2}-\d{2}/.exec(lead)?.[0] ?? "";
+function rankOf(lead: string, pos: number): Rank {
+  const d = /\d{4}-\d{2}-\d{2}/.exec(lead);
+  const t = d ? /\b(\d{1,2}):(\d{2})\b/.exec(lead.slice(d.index + d[0].length)) : null;
   const own = /^Wave\s+(\d+)\b/i.exec(lead);
   const waves = [...lead.matchAll(/\bwaves?\s+(\d+)/gi)].map((m) => Number(m[1]));
-  return [date, own ? Number(own[1]) : waves.length ? Math.max(...waves) : -1, pos];
+  return {
+    date: d?.[0] ?? "",
+    time: t ? `${t[1].padStart(2, "0")}:${t[2]}` : "",
+    wave: own ? Number(own[1]) : waves.length ? Math.max(...waves) : -1,
+    pos,
+  };
 }
-const newer = (a: any[], b: any[]) => {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+/**
+ * Whether A is newer than B, pairwise (RISA-1454): the dates only when both carry one (then
+ * the times when both do), the waves only when both name one, else the later in the file.
+ * An undated lead never loses to a dated one for its date alone.
+ */
+const newer = (a: Rank, b: Rank) => {
+  if (a.date && b.date && a.date !== b.date) return a.date > b.date;
+  if (a.date && b.date && a.time && b.time && a.time !== b.time) return a.time > b.time;
+  if (a.wave >= 0 && b.wave >= 0 && a.wave !== b.wave) return a.wave > b.wave;
+  return a.pos > b.pos;
 };
+
+const WAVE_ITEM = /^([-*+]|\d+\.)\s+\*\*Wave\s+\d+/i;
+/**
+ * A list block with a top-level item led by "**Wave <n>" split into its items (RISA-1950),
+ * else null. An item runs to the next top-level marker; a list of one item is still a wave list.
+ */
+function listItems(block: string) {
+  const lines = block.split("\n");
+  if (!isList(block) || !lines.some((l) => WAVE_ITEM.test(l))) return null;
+  const items: string[][] = [];
+  for (const l of lines) {
+    if (/^([-*+]|\d+\.)\s/.test(l) || !items.length) items.push([l]);
+    else items[items.length - 1].push(l);
+  }
+  return items.map((i) => i.join("\n"));
+}
+/** Kept blocks joined: a blank line between, a newline between items of one split list. */
+const joinBlocks = (kept: { text: string; list?: number }[]) =>
+  kept
+    .map(
+      (b, i) => (i && b.list !== undefined && b.list === kept[i - 1].list ? "\n" : i ? "\n\n" : "") + b.text,
+    )
+    .join("");
 
 /**
  * Trim a plan's _Status_.
@@ -254,12 +313,28 @@ export function trimStatus(
   const at = statusAt(planText);
   if (!at) return unchanged;
   const fixes = topic.startsWith("fixes-");
-  const blocks = splitBlocks(at.body);
+  // A fixes plan's lists of "**Wave <n>" items split into their items, each with its list.
+  const blocks: string[] = [];
+  const listOf: (number | undefined)[] = [];
+  for (const [n, b] of splitBlocks(at.body).entries()) {
+    const items = fixes ? listItems(b) : null;
+    for (const item of items ?? [b]) {
+      blocks.push(item);
+      listOf.push(items ? n : undefined);
+    }
+  }
+  const split = (i: number) => listOf[i] !== undefined;
+  /** A block's lead; a split item's only when it is a wave's, read after its marker. */
+  const leadAt = (i: number) => {
+    if (!split(i)) return leadOf(blocks[i]);
+    const lead = leadOf(blocks[i].replace(/^([-*+]|\d+\.)\s+/, ""));
+    return /^Wave\s+\d+/i.test(lead) ? lead : "";
+  };
   const moved = new Set<number>();
 
   // Hand-offs and, in a fixes plan, landed waves' paragraphs: all but the latest.
   const leads = blocks
-    .map((b, i) => ({ i, lead: leadOf(b) }))
+    .map((_, i) => ({ i, lead: leadAt(i) }))
     .filter((x) => x.lead && !isLandingMode(x.lead));
   const handOffs = leads.filter((x) => isHandOff(x.lead));
 
@@ -274,6 +349,7 @@ export function trimStatus(
       `| ${SLICE_COLUMNS.map((c) => "-".repeat(c.length)).join(" | ")} |`,
     ];
     tableIdx = blocks.push(cols.join("\n")) - 1;
+    listOf.push(undefined);
   }
   let movedRows: string[] = [];
   /** Slice numbers of the rows that stay in the table, and of those this trim moves. */
@@ -319,9 +395,24 @@ export function trimStatus(
   }
   // The one kept is the newest: a landed wave's paragraph ranks by the wave it leads with,
   // so "Wave 84 landed" outranks "Wave 83 … hand-off … wave 84 next" (RISA-1454).
+  // A wave is landed at or below the highest landed one, this trim's or one whose rows an
+  // earlier trim moved (the history tables' Wave cells; RISA-1950).
+  const historyWaves = splitBlocks(historyText)
+    .filter(isSliceTable)
+    .flatMap((t) => {
+      const lines = t.split("\n");
+      const col = cells(lines[0]).findIndex((c) => /^wave$/i.test(c));
+      return col < 0
+        ? []
+        : lines
+            .slice(2)
+            .map((l) => Number(cells(l)[col]))
+            .filter(Number.isInteger);
+    });
+  const highest = fixes ? Math.max(-1, ...landedWaves, ...historyWaves) : -1;
   const landedParas = leads.filter((x) => {
     const w = /^Wave\s+(\d+)\b/i.exec(x.lead);
-    return w && landedWaves.includes(Number(w[1]));
+    return w && Number(w[1]) <= highest;
   });
   const candidates = [...new Map([...handOffs, ...landedParas].map((x) => [x.i, x])).values()];
   let latest = null;
@@ -331,12 +422,13 @@ export function trimStatus(
   }
   for (const c of candidates) if (c.i !== latest?.i) moved.add(c.i);
 
-  // A list after a moved paragraph ending in ":" goes with it.
+  // A list after a moved paragraph ending in ":" goes with it; a split list's items take no part.
   for (let i = 1; i < blocks.length; i++) {
-    if (!isList(blocks[i]) || moved.has(i)) continue;
+    if (!isList(blocks[i]) || moved.has(i) || split(i)) continue;
     let owner = i - 1;
-    while (owner > 0 && isList(blocks[owner]) && moved.has(owner)) owner--;
-    if (moved.has(owner) && !isList(blocks[owner]) && /:\s*$/.test(blocks[owner])) moved.add(i);
+    while (owner > 0 && isList(blocks[owner]) && !split(owner) && moved.has(owner)) owner--;
+    if (moved.has(owner) && !split(owner) && !isList(blocks[owner]) && /:\s*$/.test(blocks[owner]))
+      moved.add(i);
   }
 
   // A fixes plan's landed slices' sections (RISA-2546): those whose row moved, now or in an
@@ -350,29 +442,32 @@ export function trimStatus(
 
   if (!moved.size && !movedRows.length && !cut.sections.length) {
     if (!restored) return { ...unchanged, landedWaves };
-    const plan = `${planText.slice(0, at.start)}\n${blocks.join("\n\n")}\n\n${tail}`;
+    const plan = `${planText.slice(0, at.start)}\n${joinBlocks(blocks.map((text, i) => ({ text, list: listOf[i] })))}\n\n${tail}`;
     return { ...unchanged, plan, landedWaves, restored };
   }
 
   const paras = [...moved]
     .sort((a, b) => a - b)
-    .map((i) => ({ i, text: blocks[i], r: rankOf(leadOf(blocks[i]), i) }));
+    .map((i) => ({ i, text: blocks[i], r: rankOf(leadAt(i), i) }));
   // Newest first, a list staying after its paragraph: rank each run of lists by its owner.
-  const groups: { r: any[]; texts: string[] }[] = [];
+  // A split list's item ranks by its own lead.
+  const groups: { r: Rank; texts: string[] }[] = [];
   for (const p of paras) {
     const last = groups.at(-1);
-    if (isList(p.text) && last) last.texts.push(p.text);
+    if (isList(p.text) && !split(p.i) && last) last.texts.push(p.text);
     else groups.push({ r: p.r, texts: [p.text] });
   }
   groups.sort((a, b) => (newer(a.r, b.r) ? -1 : newer(b.r, a.r) ? 1 : 0));
 
   const pointer = `**History:** earlier hand-offs and landed waves' rows and slices are in [\`plans/${topic}-history.md\`](${topic}-history.md) (\`${toolCmd.prd} status-trim\`).`;
-  const kept = blocks.filter((_, i) => !moved.has(i));
-  if (!kept.some((b) => b.includes(`${topic}-history.md`))) {
-    const mode = kept.findIndex((b) => isLandingMode(leadOf(b)) || /^\*\*Landing mode/i.test(b));
-    kept.splice(mode + 1, 0, pointer);
+  const kept: { text: string; list?: number }[] = blocks
+    .map((text, i) => ({ text, list: listOf[i] }))
+    .filter((_, i) => !moved.has(i));
+  if (!kept.some((b) => b.text.includes(`${topic}-history.md`))) {
+    const mode = kept.findIndex((b) => isLandingMode(leadOf(b.text)) || /^\*\*Landing mode/i.test(b.text));
+    kept.splice(mode + 1, 0, { text: pointer });
   }
-  const plan = `${planText.slice(0, at.start)}\n${kept.join("\n\n")}\n\n${cut.text}`;
+  const plan = `${planText.slice(0, at.start)}\n${joinBlocks(kept)}\n\n${cut.text}`;
 
   const section = [`## Trimmed${date ? ` ${date}` : ""}`, ...groups.flatMap((g) => g.texts)];
   if (movedRows.length) {
@@ -453,11 +548,53 @@ async function format(prettier: any, text: string, file: string) {
 const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
 
 /**
- * The doc budget on REPO's tip against TRUNK, as land reads it (docBudgetHook): the
- * hook's lines, then a warning on a breach (exit 1) or a hook that didn't run. Nothing
- * within budget or with no hook (RISA-2720).
+ * HEAD's merge with REF, built only to measure (lib.sh's budget_merge), when REF isn't in
+ * HEAD; null when it is, or the merge conflicts or can't be built (RISA-3212).
  */
-function budgetNote(repo: string, trunk: string, env: NodeJS.ProcessEnv, out: (line: string) => void) {
+function budgetMerge(repo: string, ref: string) {
+  try {
+    git(repo, "merge-base", "--is-ancestor", ref, "HEAD");
+    return null;
+  } catch (e) {
+    // fallback: a ref that won't resolve reads the tip, as before
+    if ((e as { status?: number }).status !== 1) return null;
+  }
+  try {
+    const tree = git(repo, "merge-tree", "--write-tree", "--no-messages", "HEAD", ref).split("\n")[0];
+    const who = { NAME: "risa", EMAIL: "risa@localhost" };
+    return execFileSync(
+      "git",
+      ["-C", repo, "commit-tree", tree, "-p", "HEAD", "-p", ref, "-m", `doc budget: merge ${ref} into HEAD`],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: who.NAME,
+          GIT_AUTHOR_EMAIL: who.EMAIL,
+          GIT_COMMITTER_NAME: who.NAME,
+          GIT_COMMITTER_EMAIL: who.EMAIL,
+        },
+      },
+    ).trim();
+  } catch {
+    // fallback: a conflict, or a git without merge-tree --write-tree: read the tip
+    return null;
+  }
+}
+
+/**
+ * The doc budget as land reads it (docBudgetHook): on REPO's tip against TRUNK, or, when
+ * REF (--base, else origin/<trunk> when it resolves, else the trunk) isn't in the tip, on
+ * the tip's merge with REF against REF (RISA-3212). The hook's lines, then a warning on a
+ * breach (exit 1) or a hook that didn't run. Nothing within budget or with no hook (RISA-2720).
+ */
+function budgetNote(
+  repo: string,
+  { trunk, ref }: { trunk: string; ref: string },
+  env: NodeJS.ProcessEnv,
+  out: (line: string) => void,
+) {
   let head;
   try {
     head = git(repo, "rev-parse", "--verify", "HEAD");
@@ -465,22 +602,39 @@ function budgetNote(repo: string, trunk: string, env: NodeJS.ProcessEnv, out: (l
     out(`warning: the doc budget wasn't read: ${repo} has no commit at HEAD`);
     return;
   }
+  const merge = budgetMerge(repo, ref);
   let r;
   try {
-    r = docBudgetHook(head, { trunk, repo, env });
+    r = merge ? docBudgetHook(merge, { trunk: ref, repo, env }) : docBudgetHook(head, { trunk, repo, env });
   } catch (e) {
     // A config that won't load warns; the trim has written and keeps its exit code (RISA-2764).
     out(`warning: the doc budget wasn't read: ${(e as Error)?.message ?? e}`);
     return;
   }
   if (!r) return;
+  if (merge)
+    out(
+      `the doc budget reads the tip's merge with ${ref} (${merge.slice(0, 8)}, built only to measure), as land does`,
+    );
   for (const text of [r.out, r.err]) if (text.trim()) out(text.trimEnd());
-  if (r.status === 1)
+  if (r.status === 1 && merge)
+    out(`warning: the merge with ${ref} grows a doc past its budget: sync and trim it before land`);
+  else if (r.status === 1)
     out("warning: the tip grows a doc past its budget (the config's docBudget hook): trim it before land");
   else if (r.status)
     out(
       `warning: the doc budget (the config's docBudget hook) failed to run (exit ${r.status}): fix it before land`,
     );
+}
+
+/** The ref the doc budget merges with: origin/<trunk> when it resolves, else the trunk. */
+function budgetRef(repo: string, trunk: string) {
+  try {
+    git(repo, "rev-parse", "--verify", "-q", `origin/${trunk}^{commit}`);
+    return `origin/${trunk}`;
+  } catch {
+    return trunk;
+  }
 }
 
 /** Runs the CLI; resolves to the exit code. */
@@ -558,7 +712,7 @@ export async function main(
     out,
     findPrettier,
   });
-  budgetNote(repo, base ?? trunk, env, out);
+  budgetNote(repo, { trunk: base ?? trunk, ref: base ?? budgetRef(repo, trunk) }, env, out);
   return code;
 }
 

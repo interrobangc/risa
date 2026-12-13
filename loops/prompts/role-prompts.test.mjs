@@ -89,6 +89,14 @@ describe("the ask format rule", () => {
     expect(slice).toContain("messages --stop`");
   });
 
+  // RISA-1619: the Agent tool runs no shell, so a `$(…)` prompt reaches the agent as text.
+  it("tells the orchestrator to brief a slice agent by file, the Agent tool running no shell", () => {
+    const wave = /^- Run a wave:[^\n]*/m.exec(outs.get("orchestrator") ?? "")?.[0] ?? "";
+    expect(wave).toContain("the Agent tool runs no shell");
+    expect(wave).toContain("save that output to a file");
+    expect(wave).toContain("Read that file whole first");
+  });
+
   it("has its text only in shared.md", () => {
     const prompts = import.meta.dirname;
     // Files only: code-read/ holds the code-read Markdown, not a bash prompt.

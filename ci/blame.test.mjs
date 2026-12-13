@@ -9,9 +9,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   HUNG_MESSAGE,
+  blameExit,
   brakeNotice,
   clearsBrakeNotice,
   devFindings,
+  devResultUsable,
   devRunPlan,
   flakeTopicFor,
   noticeKey,
@@ -94,6 +96,8 @@ function world(
     runOn = SHA,
     firstParents = /** @type {string[] | null} */ (null),
     ownFiles = /** @type {Record<string, string[]>} */ ({}),
+    runJobs = /** @type {any[] | null} */ (null),
+    jobLogs = /** @type {Record<string, string>} */ ({}),
   } = {},
 ) {
   /** @type {string[]} */ const calls = [];
@@ -170,6 +174,12 @@ function world(
             ]
           : [];
         return { ok: true, out: JSON.stringify(runs) };
+      }
+      if (args[1] === "view" && args.at(-2) === "--json" && args.at(-1) === "jobs")
+        return runJobs ? { ok: true, out: JSON.stringify({ jobs: runJobs }) } : { ok: false, out: "" };
+      if (args[1] === "view" && args.includes("--log-failed")) {
+        const log = jobLogs[args[args.indexOf("--job") + 1] ?? ""];
+        return log === undefined ? { ok: false, out: "" } : { ok: true, out: log };
       }
       if (args[1] === "view")
         return { ok: true, out: JSON.stringify({ status: "completed", conclusion: "success", attempt: 1 }) };
@@ -1857,5 +1867,97 @@ describe("a trunk brake notice cleared by its fix", () => {
       ciStatus(["dev"], statusIo(onTrunk));
       expect(onTrunk).toEqual([]);
     });
+  });
+});
+
+describe("a job that failed outside any test (RISA-1624)", () => {
+  const ERROR = "Error: Client has already been closed.";
+  const unhandledCause = { job: "components-1", unhandled: [{ file: UNIT, message: ERROR }] };
+  const setupCause = { job: "components-1", setup: "Run pnpm/action-setup@abc" };
+  /** A file verdict whose only failure is a job with no named test. */
+  const unnamedOnly = (/** @type {any} */ o = {}) =>
+    verdict({ jobs: ["components-1"], unnamedJobs: ["components-1"], ...o });
+
+  it("an unnamed job is explained by its unhandled error or its setup step, else partial", () => {
+    expect(verdictFailures(unnamedOnly()).partial).toBe(true);
+    const unhandled = verdictFailures(unnamedOnly(), [unhandledCause]);
+    expect(unhandled).toMatchObject({ files: [UNIT], partial: false });
+    expect(unhandled.unhandled.get(UNIT)).toBe(ERROR);
+    expect(verdictFailures(unnamedOnly(), [setupCause])).toMatchObject({
+      files: [],
+      partial: false,
+      setup: [{ job: "components-1", step: "Run pnpm/action-setup@abc" }],
+    });
+  });
+
+  it("an unhandled-only file is dev's when dev fails it too, else unknown, never the branch's", () => {
+    const failures = verdictFailures(unnamedOnly(), [unhandledCause]);
+    const devFailing = onDev({ kind: "file", ...unnamedOnly({ commit: NARROWED, target: DEV }) });
+    const onTrunk = splitFailures(failures, devFailing, [], [unhandledCause]);
+    expect(onTrunk.dev).toMatchObject([{ file: UNIT, message: `unhandled: ${ERROR}` }]);
+    const passed = splitFailures(failures, onDev(), []);
+    expect(passed).toMatchObject({ dev: [], branch: [], unknown: [{ file: UNIT }] });
+  });
+
+  it("a trunk run whose unnamed job failed in setup can't clear a branch failure", () => {
+    const setupOnTrunk = onDev({
+      kind: "file",
+      jobs: ["unit-1"],
+      unnamedJobs: ["unit-1"],
+      quarantineList: [],
+    });
+    const causes = [{ job: "unit-1", setup: "Set up job" }];
+    const plan = { tier: "unit", files: [UNIT], whole: false };
+    expect(devResultUsable(setupOnTrunk, DEV, plan, causes)).toBe(false);
+    expect(devResultUsable(onDev({ quarantineList: [] }), DEV, plan)).toBe(true);
+  });
+
+  it("blame exits infra when every unnamed job failed in its setup step", () => {
+    const failures = verdictFailures(unnamedOnly(), [setupCause]);
+    expect(blameExit(splitFailures(failures, null, []), failures.partial, failures.setup)).toBe(EXIT.infra);
+  });
+
+  it("a setup failure beside failures all dev's still refuses: that job ran no tests", () => {
+    const failures = verdictFailures(unnamedOnly({ tests: [test1], jobs: ["components-1", "unit"] }), [
+      setupCause,
+    ]);
+    const split = splitFailures(failures, onDev({ kind: "file", tests: [test1] }), []);
+    expect(split).toMatchObject({ dev: [{ file: UNIT }], branch: [], unknown: [] });
+    expect(blameExit(split, failures.partial, failures.setup)).toBe(EXIT.infra);
+  });
+
+  const failedJob = (/** @type {string} */ failing) => [
+    {
+      databaseId: 42,
+      name: "components-1",
+      conclusion: "failure",
+      steps: [
+        { name: "Set up job", conclusion: "success", number: 1 },
+        { name: failing, conclusion: "failure", number: 2 },
+      ],
+    },
+  ];
+
+  it("ci blame prints the job's unhandled error and file, not a partial list", async () => {
+    const log = [
+      "Unhandled Errors",
+      "Unhandled Rejection",
+      ERROR,
+      `This error originated in "${UNIT}" test file.`,
+    ]
+      .map((l) => `components-1\tRun tests\t2026-11-22T10:04:31.1234567Z ${l}`)
+      .join("\n");
+    const w = world({ branchVerdict: unnamedOnly(), runJobs: failedJob("Run tests"), jobLogs: { 42: log } });
+    expect(await run(w)).toBe(EXIT.unknown);
+    expect(w.lines).toContain(`  unknown: ${UNIT}`);
+    expect(w.lines).toContain(`      unhandled: ${ERROR}`);
+    expect(w.lines.join("\n")).not.toContain("partial");
+  });
+
+  it("ci blame names a setup step's failure as infra, with the rerun", async () => {
+    const w = world({ branchVerdict: unnamedOnly(), runJobs: failedJob("Run pnpm/action-setup@abc") });
+    expect(await run(w)).toBe(EXIT.infra);
+    expect(w.lines.join("\n")).toContain("gh run rerun 1 --failed");
+    expect(w.lines.join("\n")).not.toContain("partial");
   });
 });

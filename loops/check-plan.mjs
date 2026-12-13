@@ -35,7 +35,8 @@
 //     and the landing (tooling_gate) ask, so neither holds a pattern of its own
 //   node check-plan.mjs --plan <plan-file>
 //   → a draft plan's mechanical rules, run before its skeptic: a line on stderr per
-//     slice over its budget (planBudget, below; `anchors` runs it too), with no
+//     slice over its budget (planBudget, below; `anchors` runs it too: files the
+//     Build changes, only those tracked in the plan's repo or named new), with no
 //     `Blocked by` field, naming a file under a running topic's hot files (not
 //     one its row is After), with no Model, or Opus with no `Opus because: <test
 //     number>: <evidence>` line (planRules: drafts only, RISA-2894), and per fields error (an unknown Model, from slice-fields.mjs);
@@ -514,29 +515,36 @@ export const isDocsFile = (file) => isMarkdownDoc(file) || file === CONTEXT_MAP;
  * not by import or by name, so neither `vitest related` nor a test's text finds them
  * for a changed file. Each with the paths it reads; a changed file matching one selects
  * the guard (guardTests). Risa's own: a project without the test file selects none.
- * @type {{ test: string, reads: RegExp }[]}
+ * The whole-repo tree scanners (`always`) run on every non-empty diff whatever it touches
+ * (RISA-3592): cheap, and a static rule the diff can break from anywhere. Their `reads`
+ * stays for guardCrossings and landing/dev-brought.ts. The prompt and doc tests stay
+ * picked by `reads` (not static rules; prompt.test.mjs takes over a minute). The module
+ * walk (ts-modules) and the rule checks are `rules:check`'s now, not guards.
+ * @type {{ test: string, reads: RegExp, always?: boolean }[]}
  */
 export const GUARD_TESTS = [
   // Every mktemp in loops/**/*.sh and bin/risa names a TMPDIR template (RISA-1307).
-  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/.+\.sh|bin\/risa)$/ },
+  { test: "loops/mktemp-template.test.mjs", reads: /^(loops\/.+\.sh|bin\/risa)$/, always: true },
   // lib.sh is the only stat -f %m in loops/**/*.sh.
-  { test: "loops/platform.test.mjs", reads: /^loops\/.+\.sh$/ },
+  { test: "loops/platform.test.mjs", reads: /^loops\/.+\.sh$/, always: true },
   // Every module's main guard goes through isMain (RISA-1093): a .mjs or .ts file (not a test or .d.ts)
   // in loops/, ci/, backlog/ or release/, or one folder down (a pattern cannot tell a code folder).
   {
     test: "loops/shared/is-main-guards.test.mjs",
     reads: /^(loops|ci|backlog|release)\/([^/]+\/)?[^/]+(?<!\.test|\.d)\.(mjs|ts)$/,
+    always: true,
   },
   // The core's CI modules name no backlog id.
-  { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/ },
+  { test: "ci/release.test.mjs", reads: /^ci\/[^/]+(?<!\.test)\.mjs$/, always: true },
   // No fixture under loops/ or ci/ lists backlog/ modules by hand (it lists backlog/*.mjs): any .mjs or .ts
   // file under loops/ or ci/, or one in backlog/.
   {
     test: "loops/test-support/test-backlog-files.test.mjs",
     reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/,
+    always: true,
   },
   // Every loops/ test file's loopsCopyFilter goes with copyLoopsFolders: it lists the test files (RISA-1997).
-  { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
+  { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/, always: true },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
     test: "loops/prompts/doc-sections.test.mjs",
@@ -557,20 +565,12 @@ export const GUARD_TESTS = [
   { test: "loops/prompts/prompt-text.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
   // The sentences two prompts share (it reads the docs too, whose changes leave it to CI).
   { test: "loops/prompts/duplicate-rules.test.mjs", reads: /^loops\/prompts\/[^/]+\.(md|sh)$/ },
-  // No module a project runs from node_modules reaches a .ts: it walks imports from the entry
-  // points, so any module whose imports could change (RISA-2131).
-  { test: "loops/ts-modules.test.mjs", reads: /^(loops|ci|backlog|release)\/.+(?<!\.test|\.d)\.(mjs|ts)$/ },
-  // The rule checks on Risa's own tree (tests beside, runtime deps, silent catches): a moved or
-  // added module or test leaves a test with no neighbour; a dependency change (RISA-2131).
-  {
-    test: "loops/checks/rule-checks.test.mjs",
-    reads: /^((loops|ci|backlog|release)\/.+\.(mjs|ts)|package\.json)$/,
-  },
   // silent-catches.json names only files that exist, sorted: a move or rename of a module it
   // can name (loops/ or backlog/, .mjs or .ts, not a test) leaves a key stale or out of order (RISA-2131).
   {
     test: "loops/silent-catches.test.mjs",
     reads: /^(loops\/silent-catches\.json|(loops|backlog)\/.+(?<!\.test)\.(mjs|ts))$/,
+    always: true,
   },
 ];
 
@@ -581,7 +581,7 @@ export const GUARD_TESTS = [
  * pre-sync verdict from vouching for the synced tip (ci/ci-gate.mjs).
  * @param {string[]} branchFiles
  * @param {string[]} devFiles
- * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @param {{ test: string, reads: RegExp, always?: boolean }[]} [guards]
  * @returns {{ test: string, file: string }[]}
  */
 export function guardCrossings(branchFiles, devFiles, guards = GUARD_TESTS) {
@@ -599,18 +599,25 @@ export function guardCrossings(branchFiles, devFiles, guards = GUARD_TESTS) {
 }
 
 /**
- * The guard tests a diff needs (GUARD_TESTS): those among the repo's test files whose
- * paths a changed file matches, less the changed files themselves.
+ * The guard tests a diff needs (GUARD_TESTS): among the repo's test files, every
+ * `always` guard for a non-empty diff (RISA-3592) and the others whose paths a changed
+ * file matches, less the changed files themselves.
  * @param {string[]} changed files changed against the base
  * @param {string[]} tracked the repo's test files
- * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @param {{ test: string, reads: RegExp, always?: boolean }[]} [guards]
  * @returns {string[]}
  */
 export function guardTests(changed, tracked, guards = GUARD_TESTS) {
   const own = new Set(changed);
   const have = new Set(tracked);
   return guards
-    .filter((g) => have.has(g.test) && !own.has(g.test) && changed.some((f) => g.reads.test(f)))
+    .filter(
+      (g) =>
+        have.has(g.test) &&
+        !own.has(g.test) &&
+        changed.length > 0 &&
+        (g.always || changed.some((f) => g.reads.test(f))),
+    )
     .map((g) => g.test)
     .sort();
 }
@@ -625,7 +632,8 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * as a whole word) is left to the wave's CI and counted in `mentioned`; one reading its
  * source (readsScript, RISA-2486) runs it, as it pins its text. A script no test
  * runs makes the answer `full`: the whole tooling tests run. One pass over the tests' text.
- * Any changed file also adds the guard tests that list its folder (guardTests, RISA-1439).
+ * Any changed file also adds the guard tests that list its folder, and any diff the
+ * always-run ones (guardTests, RISA-1439, RISA-3592).
  * A changed route table or lookup (ROUTE_FILES, modules vitest follows) adds every test
  * starting a command by the front door (FRONT_DOOR, startsCommand, RISA-1940), themselves
  * or through a fixture they import; a changed help-text module (USAGE_TS) with USAGE (its
@@ -637,7 +645,7 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * (helperRuns) runs it too (RISA-1404).
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @param {{ test: string, reads: RegExp, always?: boolean }[]} [guards]
  * @param {{ file: string, text: string }[]} [helpers] the fixture modules the tests import
  *   (helperImports), each with its text
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
@@ -702,7 +710,7 @@ export function scriptTests(changed, tests, guards = GUARD_TESTS, helpers = [], 
  * landing's gate. The guard tests stay: cheap, and the folder rules a script change breaks.
  * @param {ReturnType<typeof scriptTests>} picked
  * @param {number} cap
- * @param {{ test: string, reads: RegExp }[]} [guards]
+ * @param {{ test: string, reads: RegExp, always?: boolean }[]} [guards]
  * @returns {ReturnType<typeof scriptTests> & { capped: number }}
  */
 export function capScriptTests(picked, cap, guards = GUARD_TESTS) {
@@ -991,7 +999,8 @@ function scriptTestsCli(
   /** @type {number | null} */ cap = null,
 ) {
   const files = changed.some(
-    (f) => SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.reads.test(f)),
+    (f) =>
+      SCRIPT_DIRS.includes(f.split("/")[0] ?? "") || GUARD_TESTS.some((g) => g.always || g.reads.test(f)),
   )
     ? trackedTests(repo)
     : [];
@@ -1135,7 +1144,8 @@ export function workFiles(/** @type {string} */ body) {
 }
 
 /** A clause naming its files only as context: what the work reads, imports or calls. */
-const CONTEXT = /\b(?:imports?|imported|reads?|read|from|see|as in|like|via|calls?|unchanged|untouched)\b/i;
+const CONTEXT =
+  /\b(?:imports?|imported|reads?|read|from|see|as in|like|via|calls?|unchanged|untouched|sources?|sourced|covers?|covered|already|does|did)\b/i;
 
 /** A clause that changes what it names (it counts whole, whatever context words it holds). */
 const CHANGE =
@@ -1170,6 +1180,24 @@ function dropCitations(/** @type {string} */ text) {
   for (let next = once(text); next !== text; next = once(text)) text = next;
   return text;
 }
+
+/**
+ * A text with its relative clauses that only cite a file taken out (RISA-1452):
+ * ", which `x` sources", "as `x` does", to the next `,`, `;` or `.` outside
+ * backticks, when the span has a context word and no change word.
+ */
+function dropRelatives(/** @type {string} */ text) {
+  return text.replace(/(?:,\s*|\s+)(?:which|that|as)\s+`[^`]*`(?:`[^`]*`|[^`,;.])*/gi, (span) => {
+    const words = span.replace(/`[^`]*`/g, " ");
+    return CONTEXT.test(words) && !CHANGE.test(words) ? " " : span;
+  });
+}
+
+/** A name that is never a repo file: a glob, a home or absolute path, a URL (RISA-1770). */
+const NOT_A_FILE = /[*?[\]{}]|^[~/]|:\/\//;
+
+/** A clause saying the file it names is new (an untracked name counts only with one). */
+const NEW_FILE = /\b(?:new|adds?|added|creates?|created)\b/i;
 
 /**
  * The files a sentence says the slice leaves alone: the one just before "is not
@@ -1210,19 +1238,25 @@ function keptOut(/** @type {string} */ sentence) {
  * from what they name (KEEP_OUT) and those that name files only as context: a
  * context word ("imports", "reads", "from") and no change word (RISA-1386). A
  * file cited in a parenthetical as a source ("(imported from `x`)", "`f` on
- * `y` (`x`)") doesn't count, nor one a sentence says is "not changed",
- * "unchanged", "untouched" or to "leave that file alone" (RISA-1452).
+ * `y` (`x`)") doesn't count, nor one in a relative clause citing it (", which
+ * `x` sources", "as `x` does"), nor one a sentence says is "not changed",
+ * "unchanged", "untouched" or to "leave that file alone" (RISA-1452). A glob,
+ * a home or absolute path and a URL never count (RISA-1770). Given `tracked`
+ * (the repo's tracked paths), a name counts only if tracked, or untracked in a
+ * clause with a new-file word ("new", "adds", "creates"); without it, any name.
+ * @param {string} body
+ * @param {{ tracked?: Set<string> }} [opts]
  */
-export function changedFiles(/** @type {string} */ body) {
+export function changedFiles(body, { tracked } = {}) {
   const sentences = dropCitations(buildParagraph(body)).split(/(?<=[.!?])\s+|\n+/);
   const out = new Set(sentences.flatMap(keptOut));
-  const pieces = sentences.flatMap((t) => t.split(/;\s*/));
-  return filesIn(
-    pieces
-      .flatMap(clauses)
-      .filter((t) => !KEEP_OUT.test(t) && !(CONTEXT.test(t) && !CHANGE.test(t)))
-      .join("\n"),
-  ).filter((f) => !out.has(f));
+  const kept = sentences
+    .flatMap((t) => dropRelatives(t).split(/;\s*/))
+    .flatMap(clauses)
+    .filter((t) => !KEEP_OUT.test(t) && !(CONTEXT.test(t) && !CHANGE.test(t)));
+  const counts = (/** @type {string} */ f, /** @type {string} */ clause) =>
+    !NOT_A_FILE.test(f) && !out.has(f) && (!tracked || tracked.has(f) || NEW_FILE.test(clause));
+  return [...new Set(kept.flatMap((c) => filesIn(c).filter((f) => counts(f, c))))];
 }
 
 /**
@@ -1361,10 +1395,11 @@ function checkIsNone(body) {
  * The budget warnings for a plan's open slices (openSlices). `errors` are the fields
  * errors sliceFields gives those slices (an unknown Model), its own messages.
  * @param {string} planText
- * @param {{ merged?: Set<number> }} [opts] the merged slices (default: the plan's own tables)
+ * @param {{ merged?: Set<number>, tracked?: Set<string> }} [opts] the merged slices (default: the plan's
+ *   own tables) and the repo's tracked paths (changedFiles: without them, any name counts)
  * @returns {{ warnings: { slice: number, text: string }[], errors: { slice: number, text: string }[], wavesFrom: string }}
  */
-export function planBudget(planText, { merged = mergedSlices([planText]) } = {}) {
+export function planBudget(planText, { merged = mergedSlices([planText]), tracked } = {}) {
   /** @type {{ slice: number, text: string }[]} */
   const warnings = [];
   /** @type {{ slice: number, text: string }[]} */
@@ -1374,7 +1409,7 @@ export function planBudget(planText, { merged = mergedSlices([planText]) } = {})
     const f = sliceFields(planText, n);
     for (const text of f.errors) errors.push({ slice: n, text });
     slices.push({ n, blockedBy: f.blockedBy, given: f.given, check: f.check });
-    const files = changedFiles(body);
+    const files = changedFiles(body, { tracked });
     if (files.length > BUILD_FILES)
       warnings.push({
         slice: n,
@@ -1420,11 +1455,24 @@ function planMap(/** @type {string} */ file) {
   }
 }
 
+/** The tracked paths of the repo holding FILE (planBudget's tree), or an error. */
+function planTracked(/** @type {string} */ file) {
+  const top = spawnSync("git", ["-C", dirname(file), "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (top.status !== 0) return { ok: false, error: top.stderr.trim() || "not in a git checkout" };
+  const ls = spawnSync("git", ["-C", top.stdout.trim(), "ls-files", "-z"], {
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  });
+  if (ls.status !== 0) return { ok: false, error: ls.stderr.trim() || `git ls-files exited ${ls.status}` };
+  return { ok: true, tracked: new Set(ls.stdout.split("\0").filter(Boolean)) };
+}
+
 /**
  * `--plan <file>`: a line on stderr per budget warning, rule broken (planRules)
  * and fields error, then how the waves were read; exit 1 on any. The running
  * topics are read in the plan's own checkout; when they can't be, a note says so
- * and the other rules still run.
+ * and the other rules still run; so with the repo's tracked files (the budget's
+ * tree): unread, the budget counts every named file.
  */
 function planCli(/** @type {string} */ file) {
   let text;
@@ -1443,7 +1491,13 @@ function planCli(/** @type {string} */ file) {
       // no history yet
     }
   const merged = mergedSlices([text, historyText]);
-  const { warnings, errors, wavesFrom } = planBudget(text, { merged });
+  const tree = planTracked(file);
+  if (!tree.ok)
+    console.error(`note: the budget counted every named file, the repo's files unread (${tree.error})`);
+  const { warnings, errors, wavesFrom } = planBudget(text, {
+    merged,
+    tracked: tree.ok ? tree.tracked : undefined,
+  });
   const own = basename(file).replace(/-plan\.md$/, "");
   const hot = runningTopics(dirname(file), own);
   if (!hot.ok) console.error(`note: the running topics' hot files weren't checked (${hot.error})`);

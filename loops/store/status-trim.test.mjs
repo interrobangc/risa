@@ -398,6 +398,89 @@ ${extra}
   });
 });
 
+describe("an undated lead and older landed waves (RISA-1454, RISA-1950)", () => {
+  const status = (body, rows) => `# Plan: Fixes (y)
+
+## Status
+
+${body}
+
+| Slice | Wave | Item | State | Merge |
+| ----- | ---- | ---- | ----- | ----- |
+${rows}
+
+## Slice 9: nine
+`;
+
+  it("keeps an undated idle hand-over after a dated landed wave's paragraph", () => {
+    const text = status(
+      "**Wave 15 (2026-12-06): landed.** Wave notes.\n\n**Idle hand-over:** Nothing in flight.",
+      "| 1 | 15 | B-1 | merged | aaaa1111 |",
+    );
+    const r = trimStatus(text, { topic: "fixes-y", isLanded, date: "2026-12-07" });
+    expect(statusOf(r.plan)).toContain("**Idle hand-over:**");
+    expect(statusOf(r.plan)).not.toContain("Wave notes.");
+    expect(r.history).toContain("Wave notes.");
+  });
+
+  it("moves an older wave's paragraph whose rows an earlier trim moved", () => {
+    const text = status(
+      "**Wave 18 (2026-12-01): landed.** Old notes.\n\n**Wave 19 (2026-12-04): landed.** New notes.",
+      "| 2 | 19 | B-2 | merged | aaaa1111 |",
+    );
+    const history =
+      "# History: fixes-y\n\n## Trimmed 2026-12-02\n\n| Slice | Wave | Item | State | Merge |\n| - | - | - | - | - |\n| 1 | 18 | B-1 | merged | bbbb2222 |\n";
+    const r = trimStatus(text, { topic: "fixes-y", historyText: history, isLanded, date: "2026-12-05" });
+    expect(statusOf(r.plan)).toContain("New notes.");
+    expect(statusOf(r.plan)).not.toContain("Old notes.");
+  });
+
+  it("moves an older landed wave's bullet and keeps the rest as one tight list", () => {
+    const list = [
+      "- first bullet",
+      "- **Wave 25** (2026-12-02): landed.",
+      "- **Wave 26** (2026-12-03): landed.",
+      "  more on 26",
+      "- last bullet",
+    ].join("\n");
+    const text = status(`**Waves:** by wave.\n\n${list}`, "| 3 | 26 | B-3 | merged | aaaa1111 |");
+    const r = trimStatus(text, { topic: "fixes-y", isLanded, date: "2026-12-05" });
+    expect(statusOf(r.plan)).toContain(
+      "- first bullet\n- **Wave 26** (2026-12-03): landed.\n  more on 26\n- last bullet",
+    );
+    expect(statusOf(r.plan)).not.toContain("Wave 25");
+    expect(r.history).toContain("- **Wave 25** (2026-12-02): landed.");
+  });
+
+  it("moves a landed wave's lone bullet, a list an earlier trim cut to one", () => {
+    const text = status(
+      "**Waves:** by wave.\n\n- **Wave 26** (2026-12-03): landed.\n\n**Wave 27 (2026-12-04): landed.** Newest.",
+      "| 3 | 27 | B-3 | merged | aaaa1111 |",
+    );
+    const r = trimStatus(text, { topic: "fixes-y", isLanded, date: "2026-12-05" });
+    expect(statusOf(r.plan)).not.toContain("Wave 26");
+    expect(statusOf(r.plan)).toContain("Newest.");
+    expect(r.history).toContain("- **Wave 26** (2026-12-03): landed.");
+  });
+});
+
+describe("fences nest as headingsOf reads them (RISA-2945)", () => {
+  const nested = "````md\n```\n## x\n\n```\n````";
+
+  it("keeps a heading inside a nested fence undeepened in a cut slice", () => {
+    const text = `# P\n\n## Status\n\n| Slice | State |\n| - | - |\n\n## Slice 1: one\n\n${nested}\n`;
+    const history = "# H\n\n| Slice | State |\n| - | - |\n| 1 | merged |\n";
+    const r = trimStatus(text, { topic: "fixes-s", historyText: history });
+    expect(r.slices).toBe(1);
+    expect(r.history).toContain("### Slice 1: one");
+    expect(r.history).toContain(nested);
+  });
+
+  it("keeps a nested fence with a blank line inside one block", () => {
+    expect(splitBlocks(`a\n\n${nested}\n\nb`)).toEqual(["a", nested, "b"]);
+  });
+});
+
 describe("trimStatus elsewhere", () => {
   it("moves only hand-offs in a plan that isn't a fixes plan", () => {
     const r = trimStatus(plan(ROWS).replace("fixes-x", "feature"), { topic: "feature", isLanded });
@@ -683,5 +766,28 @@ describe("the CLI reads the doc budget on the tip", () => {
     } finally {
       env = saved;
     }
+  });
+
+  // RISA-3212: land reads an unsynced tip's merge with the trunk; so does the trim.
+  it("reads the tip's merge with the trunk when the trunk moved on", async () => {
+    g("checkout", "-q", "main");
+    docAt("far too long for ten bytes\n");
+    g("checkout", "-q", "-b", "shrunk");
+    g("checkout", "-q", "main");
+    docAt("short\n");
+    g("checkout", "-q", "shrunk");
+    const r = await cli("fixes-x", "--dry-run");
+    expect(r.out).toContain("the doc budget reads the tip's merge with main");
+    expect(r.out).not.toContain("warning");
+    // The branch growing it itself still warns, on the merge.
+    g("checkout", "-q", "-b", "grown", "main");
+    docAt("again far too long for ten\n");
+    g("checkout", "-q", "main");
+    writeFileSync(join(repo, "other"), "1");
+    g("add", "other");
+    g("commit", "-qm", "other");
+    g("checkout", "-q", "grown");
+    const grown = await cli("fixes-x", "--dry-run");
+    expect(grown.out).toContain("warning: the merge with main grows a doc past its budget");
   });
 });

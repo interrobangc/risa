@@ -9,6 +9,7 @@ import {
   CheckPlanRulesError,
   GUARD_TESTS,
   buildFiles,
+  capScriptTests,
   changedFiles,
   checkPlanFor,
   checkPlanRulesProblems,
@@ -774,18 +775,50 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ]);
   });
 
-  it("a change to a file no guard reads selects no guard", () => {
-    const tracked = GUARD_TESTS.map((g) => g.test);
-    expect(guardTests(["web/run.sh", "README.md", "ci/sub/x.sh", "plans/x-plan.md"], tracked)).toEqual([]);
+  // The guards as picked by their reads alone: guardCrossings and landing/dev-brought.ts read them.
+  const BY_READS = GUARD_TESTS.map(({ test, reads }) => ({ test, reads }));
+  const ALWAYS = GUARD_TESTS.filter((g) => g.always)
+    .map((g) => g.test)
+    .sort();
+
+  it("every tracked whole-repo guard runs on a diff touching none of their reads (RISA-3592)", () => {
+    const tracked = [...GUARD_TESTS.map((g) => g.test), "loops/job.test.mjs"];
+    expect(ALWAYS).toHaveLength(7);
+    expect(guardTests(["README.md"], tracked)).toEqual(ALWAYS);
+    expect(guardTests(["loops/sample-project/x.md", "web/run.sh"], tracked)).toEqual(ALWAYS);
+    expect(guardTests(["loops/prompts/inbox.md"], tracked)).toContain("loops/prompt.test.mjs");
+    expect(guardTests(["README.md"], tracked)).not.toContain("loops/prompt.test.mjs");
+    expect(guardTests([], tracked)).toEqual([]);
+    const names = GUARD_TESTS.map((g) => g.test);
+    expect(names).not.toContain("loops/ts-modules.test.mjs");
+    expect(names).not.toContain("loops/checks/rule-checks.test.mjs");
   });
 
-  it("a script a folder down in loops/ selects both shell guards (RISA-3232)", () => {
+  it("capScriptTests keeps the whole-repo guards past the cap (RISA-3592)", () => {
+    const runners = ["loops/a.test.mjs", "loops/b.test.mjs", "loops/c.test.mjs"];
+    const picked = {
+      mode: /** @type {const} */ ("narrow"),
+      tests: [...runners, ...ALWAYS].sort(),
+      unnamed: [],
+      mentioned: [],
+    };
+    expect(capScriptTests(picked, 2)).toEqual({ ...picked, tests: ALWAYS, capped: 3 });
+  });
+
+  it("a change to a file no guard reads picks no guard by its reads", () => {
     const tracked = GUARD_TESTS.map((g) => g.test);
-    expect(guardTests(["loops/landing/land.sh"], tracked)).toEqual([
+    expect(
+      guardTests(["web/run.sh", "README.md", "ci/sub/x.sh", "plans/x-plan.md"], tracked, BY_READS),
+    ).toEqual([]);
+  });
+
+  it("a script a folder down in loops/ is read by both shell guards (RISA-3232)", () => {
+    const tracked = GUARD_TESTS.map((g) => g.test);
+    expect(guardTests(["loops/landing/land.sh"], tracked, BY_READS)).toEqual([
       "loops/mktemp-template.test.mjs",
       "loops/platform.test.mjs",
     ]);
-    expect(guardTests(["loops/shared/lib.sh"], tracked)).toEqual([
+    expect(guardTests(["loops/shared/lib.sh"], tracked, BY_READS)).toEqual([
       "loops/mktemp-template.test.mjs",
       "loops/platform.test.mjs",
     ]);
@@ -798,29 +831,25 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     ).toEqual([]);
   });
 
-  it("the path-reading guards pick ts-modules, rule-checks and silent-catches (RISA-2131)", () => {
-    const tsModules = "loops/ts-modules.test.mjs";
-    const ruleChecks = "loops/checks/rule-checks.test.mjs";
+  it("silent-catches reads its own list and the modules it can name (RISA-2131)", () => {
     const silent = "loops/silent-catches.test.mjs";
-    const tracked = [tsModules, ruleChecks, silent];
-    expect(guardTests(["loops/landing/install.mjs"], tracked)).toContain(tsModules);
-    expect(guardTests(["backlog/backlog.mjs"], tracked)).toContain(tsModules);
-    expect(guardTests(["loops/dispatch/facts.test.mjs"], tracked)).toEqual([ruleChecks]);
-    expect(guardTests(["loops/silent-catches.json"], tracked)).toEqual([silent]);
-    expect(guardTests(["loops/watch.ts", "loops/sessions/watch.ts"], tracked)).toContain(silent);
-    expect(guardTests(["ci/sub/x.sh", "README.md"], tracked)).toEqual([]);
+    const tracked = [silent];
+    expect(guardTests(["loops/silent-catches.json"], tracked, BY_READS)).toEqual([silent]);
+    expect(guardTests(["loops/watch.ts", "loops/sessions/watch.ts"], tracked, BY_READS)).toEqual([silent]);
+    expect(guardTests(["ci/sub/x.sh", "README.md"], tracked, BY_READS)).toEqual([]);
   });
 
   it("the by-name guards read a .ts file and a file one folder down (slice 1)", () => {
     const isMain = "loops/shared/is-main-guards.test.mjs";
     const fixtures = "loops/test-support/test-backlog-files.test.mjs";
     const tracked = [isMain, fixtures];
-    expect(guardTests(["loops/dispatch/tick.ts"], tracked)).toEqual([isMain, fixtures].sort());
-    expect(guardTests(["loops/commands/cli.ts"], tracked)).toEqual([isMain, fixtures].sort());
-    expect(guardTests(["loops/x.mjs"], tracked)).toEqual([isMain, fixtures].sort());
-    expect(guardTests(["loops/dispatch/x.test.mjs"], tracked)).not.toContain(isMain);
-    expect(guardTests(["loops/a/b/c.ts"], tracked)).not.toContain(isMain);
-    expect(guardTests(["loops/x.d.ts"], tracked)).not.toContain(isMain);
+    const pick = (/** @type {string} */ f) => guardTests([f], tracked, BY_READS);
+    expect(pick("loops/dispatch/tick.ts")).toEqual([isMain, fixtures].sort());
+    expect(pick("loops/commands/cli.ts")).toEqual([isMain, fixtures].sort());
+    expect(pick("loops/x.mjs")).toEqual([isMain, fixtures].sort());
+    expect(pick("loops/dispatch/x.test.mjs")).not.toContain(isMain);
+    expect(pick("loops/a/b/c.ts")).not.toContain(isMain);
+    expect(pick("loops/x.d.ts")).not.toContain(isMain);
   });
 
   it("a change to a sourced prompt script selects the prompt test, once (RISA-1404)", () => {
@@ -1292,6 +1321,41 @@ describe("planBudget", () => {
     ]);
   });
 
+  it("counts only names that are repo files the slice can change (RISA-1452, RISA-1770)", () => {
+    const build = (/** @type {string} */ text) => `**Build:** ${text}\n\n**Acceptance criteria:** \`e.mjs\``;
+    // Never a file, with no tree.
+    expect(
+      changedFiles(
+        build("Edit `loops/a.mjs`; skip `*.scratch.test.mjs`, `~/.risa/machine.json` and `/etc/x.conf`."),
+      ),
+    ).toEqual(["loops/a.mjs"]);
+    // The tree decides.
+    const tracked = new Set(["loops/a.mjs", "vitest.config.mjs"]);
+    expect(
+      changedFiles(
+        build(
+          "Edit `loops/a.mjs` and `vitest.config.mjs` to call `lib.sh`, and fail as `loops/land.sh` does.",
+        ),
+        {
+          tracked,
+        },
+      ),
+    ).toEqual(["loops/a.mjs", "vitest.config.mjs"]);
+    expect(changedFiles(build("Edit `loops/a.mjs` to source `lib.sh`."))).toEqual(["loops/a.mjs", "lib.sh"]);
+    expect(changedFiles(build("Edit `loops/a.mjs` to source `lib.sh`."), { tracked })).toEqual([
+      "loops/a.mjs",
+    ]);
+    expect(changedFiles(build("Edit `loops/a.mjs` and a new `loops/b.mjs`."), { tracked })).toEqual([
+      "loops/a.mjs",
+      "loops/b.mjs",
+    ]);
+    // Relative-clause citations.
+    expect(changedFiles(build("Edit `loops/a.mjs`, which `loops/c.sh` sources."))).toEqual(["loops/a.mjs"]);
+    expect(changedFiles(build("Edit `loops/a.mjs`; `loops/p.test.mjs` already covers it."))).toEqual([
+      "loops/a.mjs",
+    ]);
+  });
+
   it("--plan prints a line per budget warning and how it read the waves, and exits 1", () => {
     const dir = tempDir("check-plan-budget-");
     try {
@@ -1299,10 +1363,11 @@ describe("planBudget", () => {
       writeFileSync(file, overPlan);
       const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8" });
       expect(r.status).toBe(1);
-      // Outside a checkout the running topics can't be read: a note says so.
+      // Outside a checkout the repo's files and the running topics can't be read: a note each.
       const lines = r.stderr.trim().split("\n");
-      expect(lines[0]).toMatch(/^note: the running topics' hot files weren't checked/);
-      expect(lines.slice(1)).toEqual([
+      expect(lines[0]).toMatch(/^note: the budget counted every named file/);
+      expect(lines[1]).toMatch(/^note: the running topics' hot files weren't checked/);
+      expect(lines.slice(2)).toEqual([
         "slice 1: Build changes 6 files (budget: about 4): split it",
         "slice 2: no Check field (its one test file)",
         "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
@@ -1457,6 +1522,9 @@ describe("planRules and --plan before the skeptic", () => {
       });
     try {
       mkdirSync(join(main, "work/plans"), { recursive: true });
+      // The over-budget slice's files are the repo's: only tracked names count.
+      mkdirSync(join(main, "web"));
+      for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(main, `web/g${i}.js`), "export {};\n");
       // The sample's registry: beta runs (its topic/ worktree), gamma doesn't, and
       // sample (the plan's own topic) runs but is never its own blocker.
       writeFileSync(

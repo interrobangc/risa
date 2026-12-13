@@ -137,7 +137,8 @@
 # directly (each of the last two dropped too when it alone passes the cap,
 # RISA-1576, RISA-1689), says so
 # in one line with the counts, and leaves the rest to the wave's CI run. The guard
-# tests the changed files select (check-plan.mjs --guard-tests) always stay, past
+# tests (check-plan.mjs --guard-tests: the whole-repo ones on any diff, the others the
+# changed files select, RISA-3592) always stay, past
 # the cap and the bound both, in the unit step and the tooling step (RISA-2131). An affectedTests that isn't `vitest related` has no list: as above.
 #
 # --files runs nothing either (RISA-1462): it prints the count of test files the
@@ -326,7 +327,8 @@ static_check() {
 # is a script no test names, `unnamed` those scripts. With `script_cap` set
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
-# The guard tests the changed files select (check-plan.mjs --guard-tests, GUARD_TESTS) go
+# The guard tests (check-plan.mjs --guard-tests, GUARD_TESTS: the whole-repo ones on any
+# diff, the others the changed files select, RISA-3592) go
 # into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
 own_changed=0 moved_code=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null

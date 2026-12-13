@@ -86,10 +86,14 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     }
   });
 
-  it("--guard-tests prints the guards the piped files select among the repo's tracked tests, one line (RISA-2131)", () => {
+  it("--guard-tests prints the always guards and those the piped files select among the repo's tracked tests, one line (RISA-2131)", () => {
     const repo = tempDir("check-plan-guards-");
     try {
-      for (const f of ["loops/mktemp-template.test.mjs", "loops/platform.test.mjs"]) {
+      for (const f of [
+        "loops/mktemp-template.test.mjs",
+        "loops/platform.test.mjs",
+        "loops/prompt.test.mjs",
+      ]) {
         mkdirSync(dirname(join(repo, f)), { recursive: true });
         writeFileSync(join(repo, f), "// a guard\n");
       }
@@ -100,9 +104,13 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       expect(guards(["loops/landing/x.sh", "README.md"])).toBe(
         "loops/mktemp-template.test.mjs loops/platform.test.mjs\n",
       );
-      expect(guards(["bin/risa"])).toBe("loops/mktemp-template.test.mjs\n");
-      // A guard the repo doesn't track (ts-modules) selects nothing.
-      expect(guards(["loops/x.mjs", "README.md"])).toBe("\n");
+      expect(guards(["bin/risa"])).toBe("loops/mktemp-template.test.mjs loops/platform.test.mjs\n");
+      // The whole-repo guards run on any non-empty diff (RISA-3592); a picked one (prompt.test) only for its reads.
+      expect(guards(["README.md"])).toBe("loops/mktemp-template.test.mjs loops/platform.test.mjs\n");
+      expect(guards(["loops/prompt.sh"])).toBe(
+        "loops/mktemp-template.test.mjs loops/platform.test.mjs loops/prompt.test.mjs\n",
+      );
+      expect(guards([])).toBe("\n");
     } finally {
       removeTemp(repo);
     }
@@ -270,6 +278,42 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     });
     expect(r.status).toBe(0);
     expect(r.stdout.split("\n").slice(0, 3)).toEqual(["lint", "server code (server/a.js)", "ok"]);
+  });
+});
+
+describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
+  it("counts only the repo's files a slice changes: not a glob, a home path or an untracked bare name (RISA-1770)", () => {
+    const repo = tempDir("check-plan-tree-");
+    try {
+      mkdirSync(join(repo, "web"));
+      for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(repo, `web/f${i}.js`), "export {};\n");
+      runOk("git", ["init", "-q", "-b", "main", repo]);
+      runOk("git", ["-C", repo, "add", "."]);
+      runOk("git", [
+        "-C",
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-qm",
+        "base",
+      ]);
+      const file = join(repo, "sample-plan.md");
+      const plan = (/** @type {string} */ files) =>
+        `# Plan: sample\n\n## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js · Model: sonnet\n\n**Build:** change ${files} and \`lib.sh\` for \`*.scratch.test.mjs\` and \`~/.risa/machine.json\`.\n\n**Acceptance criteria:**\n\n- Unit test.\n`;
+      const four = "`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`";
+      writeFileSync(file, plan(four));
+      const run = () => runGroup("node", [CLI, "--plan", file], { encoding: "utf8" });
+      expect(run().status).toBe(0);
+      writeFileSync(file, plan(`${four}, \`web/f5.js\``));
+      const r = run();
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("slice 1: Build changes 5 files");
+    } finally {
+      removeTemp(repo);
+    }
   });
 });
 

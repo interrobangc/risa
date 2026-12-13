@@ -234,7 +234,11 @@ describe("the verdict", () => {
       expect(planUnsavedOf("prd", "w", "/r/.loops/w", () => r)).toBe(false);
   });
 
-  it("counts no shell running the context hook as a background job", () => {
+  it("counts no shell running the context hook, the settings file's own command too, as a background job", () => {
+    // The hook command as the settings file sets it, read, never copied (RISA-3053).
+    const settings = JSON.parse(readFileSync(new URL("../context-settings.json", import.meta.url), "utf8"));
+    const settingsHook = settings.hooks.PreToolUse[0].hooks[0].command;
+    expect(settingsHook).toContain("RISA_CONTEXT_HOOK");
     const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "$(dirname "$RISA_CONTEXT_HOOK")/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
     const table = new Map([
       [100, { ppid: 1, args: "claude" }],
@@ -252,18 +256,9 @@ describe("the verdict", () => {
       [206, { ppid: 100, args: "node server.mjs" }],
       [207, { ppid: 204, args: "bash -c sleep 30" }],
       [208, { ppid: 100, args: "bash -c risa bye" }],
+      [209, { ppid: 100, args: `/bin/sh -c ${settingsHook}` }],
     ]);
     expect(jobsOf(table, 100, new Set([208])).map((j) => j.pid)).toEqual([204, 205]);
-  });
-
-  it("counts no shell running the settings' ${RISA_CONTEXT_HOOK%/loops/*} command form as a background job", () => {
-    const hook = `/bin/sh -c [ -n "$RISA_CONTEXT_HOOK" ] && sh "\${RISA_CONTEXT_HOOK%/loops/*}/loops/sessions/context-link.sh" "$RISA_CONTEXT_HOOK" hook 2>/dev/null || true`;
-    const table = new Map([
-      [100, { ppid: 1, args: "claude" }],
-      [201, { ppid: 100, args: hook }],
-      [204, { ppid: 100, args: "bash -c sleep 30" }],
-    ]);
-    expect(jobsOf(table, 100).map((j) => j.pid)).toEqual([204]);
   });
 
   it("counts no shell behind the context hook's guard, whatever it runs, but a job naming neither still counts", () => {
