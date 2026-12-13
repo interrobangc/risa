@@ -740,7 +740,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     const tracked = [tsModules, ruleChecks, silent];
     expect(guardTests(["loops/landing/install.mjs"], tracked)).toContain(tsModules);
     expect(guardTests(["backlog/backlog.mjs"], tracked)).toContain(tsModules);
-    expect(guardTests(["loops/dispatch/facts.test.mjs"], tracked)).toEqual([ruleChecks]);
+    expect(guardTests(["loops/dispatch/facts.test.mjs"], tracked)).toEqual([]);
     expect(guardTests(["loops/silent-catches.json"], tracked)).toEqual([silent]);
     expect(guardTests(["loops/watch.ts", "loops/sessions/watch.ts"], tracked)).toContain(silent);
     expect(guardTests(["ci/sub/x.sh", "README.md"], tracked)).toEqual([]);

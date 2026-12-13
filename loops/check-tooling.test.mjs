@@ -305,6 +305,21 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
     });
   });
 
+  it("selects for a diff of test files only those tests, and for a test-support module its guards too (RISA-3655)", () => {
+    const own = "loops/drain.test.mjs";
+    const module = "loops/test-support/test-temp.mjs";
+    const tests = [
+      { file: own, text: `import { testTempDir } from "./test-support/test-temp.mjs";` },
+      ...GUARD_TESTS.map((g) => ({ file: g.test, text: "" })),
+    ];
+    expect(diffTests([own], tests)).toEqual({ mode: "narrow", tests: [own] });
+    expect(scriptTests([own], tests).tests).toEqual([]);
+    expect(diffTests([module], tests).tests).toEqual(
+      expect.arrayContaining([own, "loops/test-support/test-backlog-files.test.mjs"]),
+    );
+    expect(scriptTests([module], tests).tests).toContain("loops/test-support/test-backlog-files.test.mjs");
+  });
+
   it("selects for a prompt's words the guard tests that read them, not the whole suite (RISA-2659)", () => {
     const guards = [
       "loops/prompt.test.mjs",

@@ -516,6 +516,7 @@ export const GUARD_TESTS = [
     reads: /^((loops|ci)\/.+|backlog\/[^/]+)\.(mjs|ts)$/,
   },
   // Every loops/ test file's loopsCopyFilter goes with copyLoopsFolders: it lists the test files (RISA-1997).
+  // It reads test files alone, so no check selects it (guardTests); a landing's crossing does.
   { test: "loops/test-support/test-loops-files.test.mjs", reads: /^loops\/.+\.test\.mjs$/ },
   // Each generic doc's pinned last heading, and the section references in the docs and prompts.
   {
@@ -580,7 +581,8 @@ export function guardCrossings(branchFiles, devFiles, guards = GUARD_TESTS) {
 
 /**
  * The guard tests a diff needs (GUARD_TESTS): those among the repo's test files whose
- * paths a changed file matches, less the changed files themselves.
+ * paths a changed file matches, less the changed files themselves. A changed test file
+ * runs itself and selects none (RISA-3655): the wave's CI run runs the guards.
  * @param {string[]} changed files changed against the base
  * @param {string[]} tracked the repo's test files
  * @param {{ test: string, reads: RegExp }[]} [guards]
@@ -589,8 +591,9 @@ export function guardCrossings(branchFiles, devFiles, guards = GUARD_TESTS) {
 export function guardTests(changed, tracked, guards = GUARD_TESTS) {
   const own = new Set(changed);
   const have = new Set(tracked);
+  const read = changed.filter((f) => !TEST_FILE.test(f));
   return guards
-    .filter((g) => have.has(g.test) && !own.has(g.test) && changed.some((f) => g.reads.test(f)))
+    .filter((g) => have.has(g.test) && !own.has(g.test) && read.some((f) => g.reads.test(f)))
     .map((g) => g.test)
     .sort();
 }
