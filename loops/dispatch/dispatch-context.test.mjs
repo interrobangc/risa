@@ -534,8 +534,6 @@ describe("the tick", () => {
       RISA_CLAUDE_BIN: "claude-stub",
       RISA_ITERM_APP: join(root, "iTerm.app"),
       RISA_SESSIONS_DIR: "",
-      // The records folder's fallback (sessions.mjs defaultDir) is this fixture's main checkout (RISA-3656).
-      RISA_MAIN: main,
       RISA_ASKS_DIR: "",
       RISA_ASK_NOTIFY: "",
       RISA_LOAD_FILE: join(root, "load"),

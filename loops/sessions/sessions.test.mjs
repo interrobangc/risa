@@ -486,8 +486,6 @@ beforeAll(() => {
     TRUNK: "dev",
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: "",
-    // The records folder's fallback (sessions.mjs defaultDir) is this fixture's main checkout (RISA-3656).
-    RISA_MAIN: main,
     RISA_END_WAIT: "",
     STUB_STATE: state,
     SESSIONS_MJS: scripts("sessions/sessions.mjs"),

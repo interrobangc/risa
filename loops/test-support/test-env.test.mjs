@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../config/machine.mjs";
@@ -8,10 +9,11 @@ import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { outboxDir, put } from "../asks/outbox.mjs";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
-import { MAIN_IN_HOME, NO_CLAUDE_STATE, NO_MAIN, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
-import { defaultDir } from "../sessions/sessions.mjs";
+import { MAIN_IN_HOME, NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 import { gitInit } from "./git-init.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
+
+const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.mjs", import.meta.url));
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -34,13 +36,13 @@ describe("hermeticEnv", () => {
     const env = hermeticEnv(SESSION);
     expect(env.RISA_CONFIG).toBe(FIXTURE_CONFIG);
     expect(env.RISA_MACHINE_CONFIG).toBe("");
-    expect(env.RISA_MAIN).toBe(NO_MAIN);
     for (const name of [
       "RISA_CONFIG_FOUND",
       "RISA_SESSION_PID",
       "RISA_SESSION_NAME",
       "RISA_SESSIONS_DIR",
       "RISA_USAGE_DIR",
+      "RISA_MAIN",
       "CLAUDECODE",
       "CLAUDE_CODE_ENTRYPOINT",
     ])
@@ -174,7 +176,7 @@ describe("hermeticEnv", () => {
     expect(hermeticEnv(input)).not.toHaveProperty("RISA_TEST_HOME");
   });
 
-  it("names a main checkout no real checkout is at, never an inherited one, and keeps the caller's (RISA-3656)", () => {
+  it("names a main checkout no real checkout is at on request, never an inherited one, and keeps the caller's (RISA-3656)", () => {
     // The real main checkout: the first worktree of the repo this file is in.
     const real = runGroup("git", ["worktree", "list", "--porcelain"], {
       cwd: import.meta.dirname,
@@ -182,22 +184,24 @@ describe("hermeticEnv", () => {
     })
       .stdout.split("\n")[0]
       .replace(/^worktree /, "");
-    expect(hermeticEnv(SESSION).RISA_MAIN).toBe(NO_MAIN);
-    expect(existsSync(NO_MAIN)).toBe(false);
-    expect(hermeticEnv(SESSION, { home: "/tmp/h" }).RISA_MAIN).toBe(join("/tmp/h", MAIN_IN_HOME));
-    expect(hermeticEnv(SESSION, { home: "/tmp/h", main: "/tmp/m" }).RISA_MAIN).toBe("/tmp/m");
-    for (const main of [NO_MAIN, join("/tmp/h", MAIN_IN_HOME)]) expect(main).not.toBe(real);
-    // This run's: under its temp home, so defaultDir with RISA_SESSIONS_DIR unset reads the test's own tree.
     const testHome = process.env.RISA_TEST_HOME;
-    expect(process.env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
-    const prior = process.env.RISA_SESSIONS_DIR;
-    delete process.env.RISA_SESSIONS_DIR;
-    try {
-      expect(defaultDir()).toBe(join(testHome, MAIN_IN_HOME, ".loops", ".sessions"));
-      expect(defaultDir().startsWith(real + "/")).toBe(false);
-    } finally {
-      if (prior !== undefined) process.env.RISA_SESSIONS_DIR = prior;
-    }
+    expect(testHome).toBeTruthy();
+    const env = hermeticEnv({ ...process.env, ...SESSION }, { home: testHome, main: true });
+    expect(env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
+    expect(env.RISA_MAIN).not.toBe(real);
+    expect(hermeticEnv(SESSION, { main: "/tmp/m" }).RISA_MAIN).toBe("/tmp/m");
+    // A child with RISA_SESSIONS_DIR dropped reads its records under the test home, never the real checkout's.
+    const r = runGroup(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { defaultDir } from ${JSON.stringify(SESSIONS_MJS)}; console.log(defaultDir())`,
+      ],
+      { env, encoding: "utf8" },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.stdout.trim()).toBe(join(testHome, MAIN_IN_HOME, ".loops", ".sessions"));
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
