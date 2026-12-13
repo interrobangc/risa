@@ -748,6 +748,17 @@ describe("a run not yet holding its lease", SLOW, () => {
     }
   });
 
+  it("leaves no lease when it's TERMed mid-take, its start's record still there", async () => {
+    const marker = join(root, "mid-take");
+    const { child, done } = start(["specpass"], { RISA_LEASE_TEST_PAUSE: marker });
+    expect(await until(() => existsSync(marker), 30_000)).toBe(true);
+    expect(unleased()).toHaveLength(1);
+    child.kill("SIGTERM");
+    expect((await done).status).toBe(143);
+    expect(leasesLeft()).toEqual([]);
+    expect(unleased()).toEqual([]);
+  });
+
   it("leaves no record when it dies before its take, so a wait gives the last result at once", async () => {
     const extra = { RISA_RUN_LOG: join(root, "dead-run-log.jsonl") };
     writeFileSync(extra.RISA_RUN_LOG, event("main", "old", "pass"));
