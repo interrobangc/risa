@@ -176,6 +176,19 @@ describe("the pure part", () => {
     expect(said).toHaveLength(1);
   });
 
+  it("says a record that won't parse on stderr and still lists the others", () => {
+    const dir = testTempDir("sessions-unparsed-");
+    writeFileSync(join(dir, "good.json"), JSON.stringify({ pid: 42 }));
+    writeFileSync(join(dir, "torn.json"), "{");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(readRecords(dir).map((r) => r.name)).toEqual(["good"]);
+      expect(error).toHaveBeenCalledWith(expect.stringMatching(/^sessions: reading torn's record failed: /));
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("finds the nearest ancestor running claude, as a command or an interpreter's script", () => {
     expect(runs("/Users/x/.local/bin/claude --remote-control prd-t", "claude")).toBe(true);
     expect(runs("bash /tmp/bin/claude-stub --remote-control prd-t", "claude-stub")).toBe(true);

@@ -623,6 +623,15 @@ describe("the command", () => {
     rmSync(join(watchDir, "topic"), { recursive: true, force: true });
   });
 
+  it("reports a state it can't write on stderr and still prints JSON", () => {
+    mkdirSync(join(watchDir, "topic", "state.json"), { recursive: true });
+    const r = watch("--json");
+    expect(r.status).toBe(0);
+    expect(r.stderr).toMatch(/^watch: writing the state: /m);
+    expect(JSON.parse(r.stdout).topic).toBe("topic");
+    rmSync(join(watchDir, "topic"), { recursive: true, force: true });
+  });
+
   it("--wait times out with nothing to act on, then exits with the action on a stall", () => {
     beat(1);
     const calm = watch("--wait", "--timeout", "2");

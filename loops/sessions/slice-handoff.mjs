@@ -17,7 +17,7 @@
 // A final turn that replaces a final hand-off with the same `head` keeps the earlier one's
 // `{ at, text }` in `earlier`, newest first, at most three (RISA-3010: a later "nothing
 // changed since my hand-off" no longer hides the real one). The file is written
-// atomically (a temp file, then rename). It never fails the hook: any error exits 0.
+// atomically (a temp file, then rename). It never fails the hook: any error exits 0, said on stderr.
 //
 // A subagent slice (RISA-1352: one the orchestrator runs with its Agent tool) has no
 // Stop hook of its own: its end is the orchestrator's SubagentStop, which the
@@ -111,16 +111,19 @@ export const handoffPath = (
   /** @type {number | string} */ n,
 ) => join(mainDir, ".loops", ".handoffs", topic, `${n}.json`);
 
-/** Slice N's hand-off, parsed, or null when there is none or it can't be read. */
+/** Slice N's hand-off, parsed, or null when there is none or it can't be read (which says so on stderr). */
 export function readHandoff(
   /** @type {string} */ mainDir,
   /** @type {string} */ topic,
   /** @type {number | string} */ n,
 ) {
+  const file = handoffPath(mainDir, topic, n);
   try {
-    const v = JSON.parse(readFileSync(handoffPath(mainDir, topic, n), "utf8"));
+    const v = JSON.parse(readFileSync(file, "utf8"));
     return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
+  } catch (e) {
+    if (/** @type {any} */ (e)?.code !== "ENOENT")
+      console.error(`slice-handoff: can't read ${file}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -154,6 +157,7 @@ const entriesOf = (/** @type {string} */ text) =>
       const v = JSON.parse(line);
       return v && typeof v === "object" && !String(v.type ?? "").startsWith("api-request") ? [v] : [];
     } catch {
+      // fallback: a torn or foreign transcript line is skipped
       return [];
     }
   });
@@ -370,7 +374,9 @@ export function runSubagentHandoff(
   let text;
   try {
     text = readFileSync(transcript, "utf8");
-  } catch {
+  } catch (e) {
+    if (/** @type {any} */ (e)?.code !== "ENOENT")
+      console.error(`slice-handoff: can't read ${transcript}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
   const report = reportOf(text, input.last_assistant_message);
@@ -448,6 +454,7 @@ const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
+    // fallback: a folder git can't read (no repo, no commit) has no head
     return null;
   }
 };
@@ -492,8 +499,8 @@ if (isMain(import.meta.url)) {
   // The hook can never hurt a session: exit 0 on any error.
   try {
     runHandoffHook(readFileSync(0, "utf8"));
-  } catch {
-    /* swallowed */
+  } catch (e) {
+    console.error(`slice-handoff: the hook failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   process.exit(0);
 }

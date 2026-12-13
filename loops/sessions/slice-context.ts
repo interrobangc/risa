@@ -9,7 +9,7 @@
 // It acts only for the record of RISA_SESSION_NAME when that is a headless slice whose
 // `sessionId` is the input's `session_id` (heartbeat.mjs sessionPidFor's rule for the
 // pid). A helper's call (an input with `agent_id`) feeds the heartbeat and is never
-// sized here. It never fails the call: any error exits 0 with no output.
+// sized here. It never fails the call: any error exits 0 with no output, one line on stderr.
 //
 //   node slice-context.ts hook         the hook (stdin: the hook input)
 //   node slice-context.ts <args...>    any other subcommand: context.mjs <args...>
@@ -54,8 +54,9 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   if (!pid) return "";
   try {
     recordHeartbeat(input, env, now, session as any);
-  } catch {
-    /* the heartbeat never hurts the size watch */
+  } catch (e) {
+    // The heartbeat never hurts the size watch: it says what failed and the watch goes on.
+    console.error(`slice-context: the heartbeat failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   // A helper's call is the heartbeat's alone; only the slice's own finished call is sized.
   if (c.agent) return "";
@@ -86,12 +87,12 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args[0] === "hook") {
-    // The hook can never hurt a session: no output and exit 0 on any error.
+    // The hook can never hurt a session: no output and exit 0 on any error, said on stderr.
     try {
       const out = runSliceHook(readFileSync(0, "utf8"));
       if (out) process.stdout.write(out);
-    } catch {
-      /* swallowed */
+    } catch (e) {
+      console.error(`slice-context: the hook failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     process.exit(0);
   }
