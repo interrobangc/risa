@@ -43,7 +43,7 @@ import {
 } from "../sessions/sessions.mjs";
 import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
 import { positive, prdCapOf, readState } from "./state.ts";
-import type { pathsOf } from "./state.ts";
+import type { DispatchState, pathsOf } from "./state.ts";
 import { backlog, endSession, nowOf, runLimit } from "./run.ts";
 import type { UrgentItem } from "./urgent-hotfix.mjs";
 import type { PickSession } from "./dispatch-pick.mjs";
@@ -302,7 +302,10 @@ export function noRowLines(items: { id: string; status: string; prd?: string }[]
     .map((i) => `no row: ${i.id} waits on ${i.prd}`);
 }
 
-/** An open item as the tick's backlog read lists it (`prd list --json --items`): an in-progress one with its notes. */
+/**
+ * An open item as the tick's backlog read lists it (`prd list --json --items`): an in-progress one
+ * with its notes; its other fields too (type, title, waits) when the read was the digest's as well.
+ */
 export type TickItem = { id: string; status: string; prd?: string; notes?: string };
 
 /**
@@ -326,14 +329,41 @@ export function urgentItemsOf(
     );
 }
 
+/** The tick's backlog read; CLOSED, the ids of the items left out, only in a read that was the digest's too. */
+export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
+
 /**
  * The tick's one backlog read's output (`prd list --json --items`, RISA-3725): its rows, its open
  * items and the blocked count; a plain array (an older backlog command) is the rows alone.
  */
-export function backlogReadOf(text: string): { rows: any[]; items?: TickItem[]; blocked?: number } {
+export function backlogReadOf(text: string): BacklogRead {
   const read = JSON.parse(text);
   if (Array.isArray(read)) return { rows: read };
-  return { rows: read.rows, items: read.items, blocked: read.blocked };
+  return { rows: read.rows, items: read.items, blocked: read.blocked, closed: read.closed };
+}
+
+/**
+ * The one backlog read, in one child: --items, the items with the rows, not a list and a show each
+ * (RISA-3725); DIGEST, the fleet digest's items and the closed ids too, not a `list --all` of its
+ * own (RISA-3734); FETCH, a fresh look at the store's backlog (a plain list reads the last fetched
+ * copy, RISA-1250). One that exits BACKLOG_HUB_EXIT throws HubDown (backlogHubError), any other
+ * failure an error; a timeout too, never read as an empty registry, which could start or close work.
+ */
+export function readBacklogOf(main: string, { digest = false, fetch = false } = {}): BacklogRead {
+  const listed = backlog(main, [
+    "prd",
+    "list",
+    "--json",
+    ...(fetch ? ["--fetch"] : []),
+    "--items",
+    ...(digest ? ["--digest"] : []),
+  ]);
+  if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
+  if (!listed.ok)
+    throw new Error(
+      `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
+    );
+  return backlogReadOf(listed.out);
 }
 
 /** The backlog command's exit for a moved project whose hub is down, too old or not configured (backlog.mjs). */
@@ -356,29 +386,24 @@ function backlogHubError(listed: { out: string; err: string }) {
  * tick's): no asks read, an empty list. BACKLOG false (the outage tick's, the backlog on
  * the hub, fleet-backlog): no backlog command runs: no rows, urgent items, design facts or
  * landed topics, and the standing memory as the state holds it, not recomputed from rows.
- * A `prd list` that exits 69 throws HubDown carrying its line (backlogHubError).
+ * A `prd list` that exits 69 throws HubDown carrying its line (backlogHubError). DIGEST says
+ * from the state whether this tick builds the fleet digest: its backlog read then has the
+ * digest's items and the closed ids (RISA-3734); another tick's reads no archived item.
  */
 export function gather(
   p: ReturnType<typeof pathsOf>,
   env = process.env,
-  { asks = true, backlog: readBacklog = true } = {},
+  {
+    asks = true,
+    backlog: readBacklog = true,
+    digest = (_state: DispatchState, _now: number) => false as boolean,
+  } = {},
 ) {
-  let rows: any[] = [];
-  // The open items and the blocked count, from the same read; unread: undefined.
-  let items: TickItem[] | undefined;
-  let blocked: number | undefined;
-  if (readBacklog) {
-    // --fetch: the tick's fresh look at the store's backlog (a plain list reads the last fetched copy, RISA-1250).
-    // --items: the items in the same child, not a list and a show each (RISA-3725).
-    const listed = backlog(p.main, ["prd", "list", "--json", "--fetch", "--items"]);
-    if (!listed.ok && listed.code === BACKLOG_HUB_EXIT) throw backlogHubError(listed);
-    // A timeout too: never read as an empty registry, which could start or close work.
-    if (!listed.ok)
-      throw new Error(
-        `${toolCmd.backlog} prd list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-      );
-    ({ rows, items, blocked } = backlogReadOf(listed.out));
-  }
+  // The rows, the open items and the blocked count, from the one read; unread: no rows, undefined.
+  const read: BacklogRead = readBacklog
+    ? readBacklogOf(p.main, { fetch: true, digest: digest(readState(p.state), nowOf(env)) })
+    : { rows: [] };
+  const { rows, items, blocked } = read;
   // readRecords drops the unreadable (null) ones.
   const found = readRecords(p.sessions) as { name: string; record: Record<string, any> }[];
   const records = found.map(({ name, record }) => {
@@ -443,6 +468,8 @@ export function gather(
     // and the unblock pass read them; undefined, unread.
     items,
     blocked,
+    // The closed items' ids, in a read that was the digest's too (RISA-3734); else undefined.
+    closed: read.closed,
     standing: memory.runs,
     facts: {
       parked: memory.parked,
