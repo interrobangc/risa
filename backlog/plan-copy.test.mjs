@@ -184,6 +184,31 @@ describe("backlog plans", () => {
     expect(storeFile("sample/t-plan.md")).toBe(newer);
   });
 
+  it("pull, save and status refuse a --dir that is missing or not a git work tree in one line", () => {
+    const bare = join(root, "not-git");
+    mkdirSync(bare);
+    const missing = join(root, "missing");
+    for (const sub of [
+      ["pull", "t"],
+      ["status", "t"],
+      ["save", "t", "-m", "m"],
+    ])
+      for (const [at, says] of [
+        [bare, "is not a git work tree"],
+        [missing, "doesn't exist"],
+      ]) {
+        const r = backlog(["plans", ...sub, "--dir", at]);
+        expect(r.status, r.err).not.toBe(0);
+        expect(r.err).toContain(`--dir ${at} ${says}`);
+        expect(r.err.split("\n")).toHaveLength(1);
+        expect(r.err).not.toMatch(/node:internal|\n\s+at /);
+      }
+    const fresh = join(root, "fresh");
+    execFileSync("git", ["init", "-q", fresh]);
+    expect(backlog(["plans", "pull", "t", "--dir", fresh]).status).toBe(0);
+    expect(existsSync(local("plan", fresh))).toBe(true);
+  });
+
   it("refuses a pull over an unsaved edit; a repo topic has nothing to pull; show prints the store's text", () => {
     backlog(["plans", "pull", "t"]);
     writeFileSync(local("plan"), "# Plan: edited\n");

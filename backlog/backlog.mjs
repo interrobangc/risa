@@ -2334,6 +2334,14 @@ function plans(pos, opts) {
   if (sub === "show") showKindCheck(topic, kind);
   reg.checkTopic(topic);
   const dir = resolve(opts.dir ?? git(here, "rev-parse", "--show-toplevel"));
+  // A `--dir` that isn't a git work tree: one line, not git's stack (RISA-2140).
+  if (sub !== "show") {
+    if (!existsSync(dir)) throw new fmt.BacklogError(`--dir ${dir} doesn't exist`);
+    if (tryGit(dir, "rev-parse", "--is-inside-work-tree") !== "true")
+      throw new fmt.BacklogError(
+        `--dir ${dir} is not a git work tree (git init it first, or read the plan from the topic's worktree)`,
+      );
+  }
   const r =
     sub === "pull"
       ? c.pull(config, topic, dir, { fresh: Boolean(opts.new), keep: Boolean(opts.keep) })
@@ -2606,8 +2614,8 @@ function six(cmd, pos, opts, say) {
       const pairs = given
         .filter((p) => !p.startsWith("note="))
         .sort((x, y) => Number(!x.startsWith("waits=")) - Number(!y.startsWith("waits=")));
-      // `--note` alone is `note`'s job; a `note=` pair alone is a set.
-      if (!pairs.length && !notePairs.length) throw new fmt.BacklogError(usage);
+      // `--note` or a `note=` pair alone notes each item (RISA-2135).
+      if (!pairs.length && note === undefined) throw new fmt.BacklogError(usage);
       if (note !== undefined && !note.trim()) throw new fmt.BacklogError(`${usage} (--note needs text)`);
       const waits = pairs
         .find((p) => p.startsWith("waits="))
