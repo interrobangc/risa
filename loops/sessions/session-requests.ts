@@ -55,6 +55,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { scriptLoops } from "./release-script.ts";
@@ -399,23 +400,63 @@ const ageOf = (file: string) => {
   }
 };
 
+/** The errno code of E, a caught filesystem error. */
+const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+/**
+ * Removes TAKEOVER, a takeover lock read as stale, without ever removing a live one
+ * another process made in its place (RISA-3800): it reads the file's inode and age
+ * with one stat, moves it aside by rename (atomic, so one contender alone gets that
+ * inode) and checks the moved file's inode before it drops it. A live replacement
+ * taken by mistake is linked back (a newer one already there stays) and false is
+ * returned (wait). True when the caller should try the lock again at once: the
+ * stale one was dropped, or another process got there first. HOOKS.afterStale runs
+ * between the stat and the rename, for tests only.
+ */
+function dropStaleTakeover(takeover: string, hooks?: { afterStale?: () => void }): boolean {
+  let read;
+  try {
+    read = statSync(takeover);
+  } catch (e) {
+    if (codeOf(e) === "ENOENT") return true;
+    throw e;
+  }
+  if (Date.now() - read.mtimeMs <= LOCK_STALE_MS) return false;
+  hooks?.afterStale?.();
+  const aside = `${takeover}.stale.${process.pid}.${randomBytes(4).toString("hex")}`;
+  try {
+    renameSync(takeover, aside);
+  } catch (e) {
+    if (codeOf(e) === "ENOENT") return true;
+    throw e;
+  }
+  if (statSync(aside).ino === read.ino) {
+    gone(aside);
+    return true;
+  }
+  try {
+    linkSync(aside, takeover);
+  } catch (e) {
+    if (codeOf(e) !== "EEXIST") throw e;
+  } finally {
+    gone(aside);
+  }
+  return false;
+}
+
 /**
  * Takes over LOCK, a lock read as stale, under its takeover lock (`<lock>.takeover`,
  * by exclusive create), so two processes that both read it stale can't each remove
  * the other's fresh one (RISA-3798): it re-reads LOCK's age and removes it only if
  * still older than LOCK_STALE_MS. True when the caller should try the lock again at
  * once; false when another process holds the takeover lock (wait for it). A takeover
- * lock older than LOCK_STALE_MS is a crashed taker's: it is removed (true).
+ * lock older than LOCK_STALE_MS is a crashed taker's: it is moved aside by rename and
+ * checked by inode before it is dropped, so a live replacement is never removed
+ * (dropStaleTakeover, RISA-3800). HOOKS is for tests only; production never passes it.
  */
-export function takeOverStaleLock(lock: string): boolean {
+export function takeOverStaleLock(lock: string, hooks?: { afterStale?: () => void }): boolean {
   const takeover = `${lock}.takeover`;
-  if (!createExcl(takeover)) {
-    const age = ageOf(takeover);
-    if (age === undefined) return true;
-    if (age <= LOCK_STALE_MS) return false;
-    gone(takeover);
-    return true;
-  }
+  if (!createExcl(takeover)) return dropStaleTakeover(takeover, hooks);
   try {
     const age = ageOf(lock);
     if (age !== undefined && age > LOCK_STALE_MS) gone(lock);
