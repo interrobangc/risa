@@ -78,7 +78,7 @@ describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
   });
 });
 
-// How a slice waits on a long check, headless or a subagent, is slice-brief.test.mjs's (RISA-3695).
+// How a slice waits on a long check, headless or a subagent, is slice-brief-prompt.test.mjs's (RISA-3695).
 
 // An item a fixes orchestrator leaves unsliced never stays triaged (RISA-2759): the rule keeps the
 // declared wait for one a watch would release and the exact dropped spelling (RISA-2856).

@@ -80,7 +80,7 @@
     "store -> fleet": 25,
     "store -> landing": 3,
     "store -> prompts": 1,
-    "store -> test-support": 8,
+    "store -> test-support": 9,
     "test-support -> asks": 4,
     "test-support -> checks": 3,
     "test-support -> commands": 1,

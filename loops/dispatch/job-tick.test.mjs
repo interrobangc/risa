@@ -329,6 +329,22 @@ describe("risa job --at and tick", () => {
     expect(readRecord(dir, soon).state).toBe("done");
   });
 
+  it("removes an old ended job with every file it left, a Codex run's last message too", () => {
+    const files = [".json", ".log", ".result.json", ".last.md"].map((ext) => join(dir, `old-1${ext}`));
+    for (const f of files) writeFileSync(f, "");
+    writeRecord(dir, {
+      id: "old-1",
+      kind: "agent",
+      state: "stopped",
+      started: "2026-01-02T03:04:05Z",
+      ended: "2026-01-02T03:05:05Z",
+      reported: true,
+    });
+    const t = cli(["tick"]);
+    expect(t.status, t.err).toBe(0);
+    expect(files.filter((f) => existsSync(f))).toEqual([]);
+  });
+
   it("refuses an unreadable --at", () => {
     const r = cli(["start", "--at", "soon", "--", "true"]);
     expect(r.status).toBe(1);
