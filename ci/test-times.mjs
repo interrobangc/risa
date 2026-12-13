@@ -17,6 +17,11 @@
 //       Either way the per-file ceiling is lowered to the slowest file's seconds plus
 //       TIER_MARGIN (never raised) and written with the table; with --check nothing is
 //       written and `per-file ceiling: <old> → <new> s` says what would be set.
+//       A run whose head commit holds the narrowed-run list (tier data's narrowedFile)
+//       refreshes only the listed files and files the table lacks (RISA-3042).
+//   node ci/test-times.mjs missing
+//       warns on the test files (the file-to-tier map's) without a row in the table, naming
+//       the refresh that adds them; exit 0 (a warning), or 1 when the map can't be read.
 //   node ci/test-times.mjs walls --runs <n> [--since <sha>]
 //       the `test` job's wall seconds (the earliest shard start to the latest shard end)
 //       of the last n completed CI runs, any ref, whose test jobs all ran to success or
@@ -39,8 +44,9 @@ import { RUN_FIELDS, WORKFLOW_NAME, realIo } from "./ci-io.mjs";
 /**
  * @typedef {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> }} Table
  * @typedef {{ ok: boolean, out: string }} Result
- * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, vitest?: (args: string[]) => Result, log: (line: string) => void, root: string, table?: string }} Deps
+ * @typedef {{ git: (args: string[]) => Result, gh: (args: string[], timeoutMs?: number) => Result, vitest?: (args: string[]) => Result, log: (line: string) => void, root: string, table?: string, narrowedFile?: string }} Deps
  *   vitest: runs `vitest` in the checkout (the file-to-tier map); needed only by a table with tiers
+ *   narrowedFile: the narrowed-run list's path (the tier data's narrowedFile); unset reads every run as whole
  * @typedef {{ tier: string, total: number, ceiling: number, grew: { file: string, seconds: number, by: number }[] }} Breach
  * @typedef {{ name: string, status: string, conclusion?: string | null, startedAt?: string, completedAt?: string }} Job
  */
@@ -244,14 +250,21 @@ function completedRuns(/** @type {Deps} */ deps) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/** A run's test jobs; throws when GitHub can't be read. */
-function testJobs(/** @type {Deps} */ deps, /** @type {number | string} */ id) {
-  const r = deps.gh(["run", "view", String(id), "--json", "jobs"]);
+/** A run's test jobs and head commit; throws when GitHub can't be read. */
+function viewRun(/** @type {Deps} */ deps, /** @type {number | string} */ id) {
+  const r = deps.gh(["run", "view", String(id), "--json", "jobs,headSha"]);
   if (!r.ok) throw new Error(`gh run view ${id} failed`);
+  const view = JSON.parse(r.out || "{}");
   /** @type {Job[]} */
-  const jobs = JSON.parse(r.out || "{}").jobs ?? [];
-  return jobs.filter((j) => j.name === "test" || j.name.startsWith("test ("));
+  const jobs = view.jobs ?? [];
+  return {
+    jobs: jobs.filter((j) => j.name === "test" || j.name.startsWith("test (")),
+    head: typeof view.headSha === "string" ? view.headSha : "",
+  };
 }
+
+/** A run's test jobs; throws when GitHub can't be read. */
+const testJobs = (/** @type {Deps} */ deps, /** @type {number | string} */ id) => viewRun(deps, id).jobs;
 
 /** Whether every test job ran to success or failure (and there is one). */
 const testsRan = (/** @type {Job[]} */ jobs) =>
@@ -299,9 +312,9 @@ function ranRuns(/** @type {Deps} */ deps, /** @type {number} */ n, /** @type {s
   return found;
 }
 
-/** The run's per-file seconds from its reports-* artifacts; throws when unreadable. */
+/** The run's per-file seconds from its reports-* artifacts, and its head; throws when unreadable. */
 function runTimes(/** @type {Deps} */ deps, /** @type {string} */ id) {
-  const jobs = testJobs(deps, id);
+  const { jobs, head } = viewRun(deps, id);
   if (!testsRan(jobs)) throw new Error(`run ${id}: its test job did not run (skipped or cancelled)`);
   const dir = mkdtempSync(join(tmpdir(), "risa-test-times-"));
   try {
@@ -309,9 +322,28 @@ function runTimes(/** @type {Deps} */ deps, /** @type {string} */ id) {
     if (!r.ok) throw new Error(`run ${id}: gh run download failed`);
     const { times } = readReports(dir, deps.root);
     if (Object.keys(times).length === 0) throw new Error(`run ${id}: no test reports`);
-    return times;
+    return { times, head };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The files the narrowed-run list at HEAD names (fetched when HEAD is missing), or null
+ * when HEAD holds no list: a whole run.
+ * @returns {string[] | null}
+ */
+function narrowedFiles(/** @type {Deps} */ deps, /** @type {string} */ head) {
+  const file = deps.narrowedFile;
+  if (!head || !file) return null;
+  if (!deps.git(["cat-file", "-e", `${head}^{commit}`]).ok) deps.git(["fetch", "--quiet", "origin", head]);
+  const r = deps.git(["show", `${head}:${file}`]);
+  if (!r.ok || !r.out.trim()) return null;
+  try {
+    const files = JSON.parse(r.out)?.files;
+    return Array.isArray(files) ? files.filter((f) => typeof f === "string") : null;
+  } catch {
+    return null;
   }
 }
 
@@ -403,7 +435,16 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
       deps.log(`run ${id} (${latest.run.headBranch ?? "?"} ${latest.run.headSha.slice(0, 8)})`);
     }
     if (!id) return usage(deps);
-    times = runTimes(deps, id);
+    const run = runTimes(deps, id);
+    times = run.times;
+    const listed = narrowedFiles(deps, run.head);
+    if (listed) {
+      const keep = new Set(listed);
+      times = Object.fromEntries(
+        Object.entries(times).filter(([path]) => keep.has(path) || !(path in table.files)),
+      );
+      deps.log(`narrowed run: ${Object.keys(times).length} file(s) refreshed`);
+    }
   }
   const merged = mergeTimes(table, times, (p) => existsSync(join(deps.root, p)));
   const check = argv.includes("--check");
@@ -426,6 +467,23 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   return finish(ratchetCeiling(ratchet(merged, totals)), totals, breaches);
 }
 
+/** Warns on the file-to-tier map's test files without a row in the table; 0. */
+function missing(/** @type {Deps} */ deps) {
+  const table = readTable(deps.table ?? join(deps.root, TABLE_FILE));
+  const lacking = Object.keys(readTierMap(deps))
+    .filter((path) => !(path in table.files))
+    .sort();
+  if (lacking.length === 0) {
+    deps.log(`every test file has a row in ${TABLE_FILE}`);
+    return 0;
+  }
+  deps.log(`warning: ${lacking.length} test file(s) without a row in ${TABLE_FILE}: ${lacking.join(", ")}`);
+  deps.log(
+    "  add them from a CI run of the commit that added them: node ci/test-times.mjs refresh --latest --since <sha>",
+  );
+  return 0;
+}
+
 function walls(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   const n = Number(flag(argv, "--runs"));
   if (!Number.isInteger(n) || n < 1) return usage(deps);
@@ -445,6 +503,7 @@ function walls(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
 function usage(/** @type {Deps} */ deps) {
   deps.log(
     "usage: test-times.mjs refresh (--run <id> | --latest [--since <sha>] | --from <dir>) [--check]\n" +
+      "       test-times.mjs missing\n" +
       "       test-times.mjs walls --runs <n> [--since <sha>]",
   );
   return 64;
@@ -455,6 +514,7 @@ export function main(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   try {
     if (argv[0] === "refresh") return refresh(argv.slice(1), deps);
     if (argv[0] === "walls") return walls(argv.slice(1), deps);
+    if (argv[0] === "missing") return missing(deps);
     return usage(deps);
   } catch (e) {
     deps.log(`test-times: ${e instanceof Error ? e.message : e}`);
@@ -478,11 +538,18 @@ export const vitestIn =
 
 if (isMain(import.meta.url)) {
   const io = realIo();
-  process.exitCode = main(process.argv.slice(2), {
+  const argv = process.argv.slice(2);
+  // Only a refresh from a run reads the tier data (its project config), and only then.
+  const narrowedFile =
+    argv[0] === "refresh" && !argv.includes("--from")
+      ? (await import("./tier-data.mjs")).ciTiers().NARROWED_FILE
+      : undefined;
+  process.exitCode = main(argv, {
     git: (args) => io.git(args),
     gh: (args, ms) => io.gh(args, ms),
     vitest: vitestIn(ROOT),
     log: (line) => console.log(line),
     root: ROOT,
+    narrowedFile,
   });
 }
