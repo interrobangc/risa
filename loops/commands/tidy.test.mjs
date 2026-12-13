@@ -1,10 +1,10 @@
 // The cleanup sorter (tidy.mjs): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
-import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
+import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { act, collectBranches, collectPlanningLeaks } from "./tidy-cli.mjs";
 import { branchKinds } from "../config/config.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
@@ -209,6 +209,61 @@ describe("sessions", () => {
     ]);
     expect(ask[0].why).toMatch(/worktree t is gone: looks finished/);
     expect(ask[1].why).toMatch(/branch plan\/u is in dev: looks finished/);
+  });
+
+  it("a dead headless record past the keep is safe to mark ended; a live one, an unknown read and one inside the keep aren't (RISA-3360)", () => {
+    const dead = {
+      name: "slice-t-1",
+      worktree: null,
+      live: false,
+      state: /** @type {const} */ ("dead"),
+      headless: true,
+      ended: false,
+      pid: 4242,
+      ageSecs: DEAD_RECORD_SECS + 1,
+      path: "/s/slice-t-1.json",
+    };
+    expect(one({ sessions: [dead] }).safe).toEqual([
+      expect.objectContaining({ kind: "ended", target: "slice-t-1", pid: 4242, path: "/s/slice-t-1.json" }),
+    ]);
+    for (const s of [
+      { ...dead, live: true, state: /** @type {const} */ ("live") },
+      { ...dead, live: true, state: /** @type {const} */ ("unknown") },
+      { ...dead, ageSecs: DEAD_RECORD_SECS - 60 },
+      { ...dead, ageSecs: null },
+      { ...dead, ended: true },
+      { ...dead, headless: false },
+      { ...dead, rotating: true },
+    ])
+      expect(one({ sessions: [s] })).toEqual({ safe: [], ask: [], kept: [] });
+  });
+
+  it("tidy --yes marks a dead headless record ended, and leaves one whose pid changed since the read", () => {
+    const root = tempDir("tidy-ended-");
+    const dir = join(root, ".loops", ".sessions");
+    mkdirSync(dir, { recursive: true });
+    // A pid that ran and is gone; no bgId, so no daemon is asked.
+    const pid = /** @type {number} */ (spawnSync("true").pid);
+    const started = new Date(Date.now() - 2 * DEAD_RECORD_SECS * 1000).toISOString();
+    const write = (/** @type {string} */ name, /** @type {object} */ r) =>
+      writeFileSync(join(dir, `${name}.json`), JSON.stringify(r));
+    const read = (/** @type {string} */ name) => JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
+    try {
+      write("gone", { pid, started, headless: "true" });
+      write("retaken", { pid: pid + 1, started, headless: "true" });
+      const finding = (/** @type {string} */ name) => ({
+        kind: "ended",
+        target: name,
+        why: "",
+        pid,
+        path: join(dir, `${name}.json`),
+      });
+      expect(act([finding("gone"), finding("retaken")], root)).toBe(0);
+      expect(typeof read("gone").ended).toBe("string");
+      expect(read("retaken").ended).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("a session with no known worktree is left alone", () => {

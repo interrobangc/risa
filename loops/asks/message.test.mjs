@@ -937,6 +937,25 @@ describe("message --to (direct-messaging)", () => {
     ]);
   });
 
+  it("a --to send over many records runs one ps (RISA-3430)", () => {
+    const dir = join(root, "many-sessions");
+    const bin = join(root, "ps-stub");
+    const calls = join(root, "ps-calls");
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    for (const [i, pid] of [process.pid, process.ppid, 1, 99_991, 99_992].entries())
+      writeFileSync(join(dir, `slice-many-${i}.json`), JSON.stringify({ pid, kind: "slice" }));
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho "$@" >> "${calls}"\nexec /bin/ps "$@"\n`, {
+      mode: 0o755,
+    });
+    const r = run(["message", "sample", "one probe", "--to", "prd-alpha"], {
+      PATH: `${bin}:${env.PATH}`,
+      RISA_SESSIONS_DIR: dir,
+    });
+    expect(r.status).toBe(0);
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
   it("a send to another machine carries the addressed name in session", () => {
     const r = run(["message", "other", "is the fixture ready", "--to", "prd-beta"]);
     expect(unnoticed(r.stderr)).toBe("");

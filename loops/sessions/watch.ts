@@ -143,7 +143,15 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
-import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
+import {
+  daemonPid,
+  freshSince,
+  isHeadless,
+  readRecords,
+  recordLive,
+  rotatingNow,
+  passProbe,
+} from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -940,21 +948,20 @@ export function sliceMergedAt(dir: string, topic: string) {
 /**
  * DIR's HEAD and the commit its passing check record names (the first word of the
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
- * unreadable (RISA-2557).
+ * unreadable (RISA-2557). One git call (RISA-3417).
  */
 export function checkedHeadOf(dir: string) {
-  const git = (args: string[]) => {
-    try {
-      return execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const head = git(["rev-parse", "HEAD"]);
-  const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+  let head: string | null = null;
+  let gitDir: string | null = null;
+  try {
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "HEAD", "--absolute-git-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    [head = null, gitDir = null] = out.trim().split("\n");
+  } catch {
+    /* no commit, or no repo: neither known */
+  }
   let checked = null;
   try {
     const marker = gitDir ? readdirSync(gitDir).find((f: string) => f.endsWith("-checked")) : undefined;
@@ -970,7 +977,8 @@ export function checkedHeadOf(dir: string) {
  * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
  * too, is not live, its pid running or not: a session the daemon dropped can leave its
  * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * DAEMON and LIVE stand in for daemonPid and recordLive (tests).
+ * PROBE is the pass's process probe (sessions.mjs); DAEMON and LIVE stand in for daemonPid and
+ * recordLive (tests).
  */
 export function sessionLive(
   record: Record<string, any> | null | undefined,
@@ -978,10 +986,12 @@ export function sessionLive(
     now = Date.now(),
     daemon = daemonPid,
     live = recordLive,
+    probe,
   }: {
     now?: number;
+    probe?: ReturnType<typeof passProbe>;
     daemon?: (record: any, opts?: { since?: number }) => { state: string };
-    live?: (record: any, opts?: { now?: number }) => boolean;
+    live?: (record: any, opts?: { now?: number; probe?: ReturnType<typeof passProbe> }) => boolean;
   } = {},
 ) {
   if (!record?.pid) return false;
@@ -989,7 +999,7 @@ export function sessionLive(
     const since = freshSince(record);
     if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
   }
-  return live(record, { now });
+  return live(record, { now, probe });
 }
 
 /**
@@ -1012,10 +1022,13 @@ export function reading({
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
+  const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
+  const read = readRecords(sessionsDir);
+  const probe = passProbe(read, now);
+  const records = read.map(({ name, record }: any) => ({
     name,
     record,
-    live: sessionLive(record, { now }),
+    live: sessionLive(record, { now, probe }),
     rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
@@ -1027,6 +1040,10 @@ export function reading({
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
+    // Its own topic's worktrees alone, the orchestrator's with no git (RISA-3417): watchFacts
+    // reads no other, and only the orchestrator's heartbeats from its own.
+    only: (name: string) => name === topic || ownSlice.test(name),
+    progress: (name: string) => name !== topic,
   });
   let plan = {};
   try {

@@ -128,7 +128,7 @@ import {
   writeNote,
 } from "./messages.mjs";
 import { OUTBOX, drain, queueSigned } from "./outbox.mjs";
-import { readRecords, recordLive } from "../sessions/sessions.mjs";
+import { readRecords, recordLive, passProbe } from "../sessions/sessions.mjs";
 
 /** Seconds the watcher rests at most between its steps, and its first wait after a failed connect. */
 export const WATCH_SEC = 2;
@@ -207,11 +207,9 @@ export const forSession = (m) =>
  * @param {string} main @param {number} [now]
  */
 export function liveSessions(main, now = Date.now()) {
-  return new Set(
-    readRecords(join(main, ".loops", ".sessions"))
-      .filter(({ record }) => recordLive(record, { now }))
-      .map(({ name }) => name),
-  );
+  const records = readRecords(join(main, ".loops", ".sessions"));
+  const probe = passProbe(records, now);
+  return new Set(records.filter(({ record }) => recordLive(record, { now, probe })).map(({ name }) => name));
 }
 
 /**

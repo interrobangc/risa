@@ -152,6 +152,25 @@ describe("tend through the front door", () => {
     expect(json().items).toEqual([]);
   });
 
+  it("tend reads a folder of many dead records with one ps (RISA-3430)", () => {
+    for (let i = 0; i < 30; i++)
+      writeFileSync(
+        join(sessions, `loop-${i}.json`),
+        // A start long past: dead whether or not some process has the pid now.
+        JSON.stringify({ kind: "loop", pid: 90_000 + i, started: "2000-01-01T00:00:00.000Z" }),
+      );
+    const bin = mkdtempSync(join(root, "ps-"));
+    const log = join(bin, "ps.log");
+    const real = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "ps"), 0o755);
+    env.PATH = `${bin}:${process.env.PATH}`;
+    json();
+    const calls = readFileSync(log, "utf8").split("\n").filter(Boolean);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("90000,90001,");
+  });
+
   it("tend --json prints the items and tender none, then live with a live tender record", () => {
     fileStall();
     const out = json();
