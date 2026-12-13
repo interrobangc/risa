@@ -411,6 +411,46 @@ describe("backlog prd", () => {
     expect(cliFails(main, "doctor").out).not.toContain("epsilon");
   });
 
+  it("brings an archived standing topic back with prd add, and no other way (RISA-3593)", () => {
+    const head = git(main, "rev-parse", "HEAD");
+    const archived = () => readFileSync(join(main, "plans/backlog-archive.md"), "utf8");
+    const notes = "notes=the tooling's fixes";
+    cli(prd, "prd", "add", "fixes-y", "flags=standing,lander,done", "hot=tools/", notes);
+    cli(prd, "prd", "add", "finished", "flags=done");
+    try {
+      cli(prd, "prd", "archive");
+      expect(order()).not.toContain("fixes-y");
+      const before = git(main, "rev-parse", "HEAD");
+      // A finished topic is refused; filing into or setting the standing one names the way back.
+      expect(cliFails(prd, "prd", "add", "finished").out).toContain("use a new topic name");
+      for (const args of [
+        ["set", "B-2", "prd=fixes-y", "status=triaged"],
+        ["add", "bug", "A loose hinge", "--prd", "fixes-y"],
+        ["prd", "set", "fixes-y", "flags-=done"],
+      ])
+        expect(cliFails(prd, ...args).out, args.join(" ")).toContain("prd add fixes-y");
+      expect(cliFails(prd, "set", "B-2", "prd=finished", "status=triaged").out).not.toContain("prd add");
+      expect(git(main, "rev-parse", "HEAD")).toBe(before);
+
+      expect(cli(prd, "prd", "add", "fixes-y", "--first", "after=gamma")).toBe("reopened fixes-y");
+      expect(order()[0]).toBe("fixes-y");
+      expect(JSON.parse(cli(prd, "prd", "show", "fixes-y", "--json"))).toMatchObject({
+        archived: false,
+        state: "idle",
+        flags: ["standing", "lander"],
+        after: ["gamma"],
+        hot: ["tools/"],
+        notes: "the tooling's fixes",
+      });
+      expect(archived()).not.toContain("`fixes-y`");
+      expect(archived()).toContain("`finished`");
+      cli(prd, "add", "bug", "A loose hinge", "--prd", "fixes-y", "--status", "triaged");
+      expect(JSON.parse(cli(prd, "prd", "show", "fixes-y", "--json")).waiting).toBe(1);
+    } finally {
+      git(main, "reset", "-q", "--hard", head);
+    }
+  });
+
   it("names the configured command in its usage errors, never a bare prd", () => {
     const dir = join(root, "renamed");
     mkdirSync(dir, { recursive: true });

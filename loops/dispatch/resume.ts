@@ -1,6 +1,6 @@
 // The dispatcher's resume steps (moved from loops/dispatch.mjs): the pin bump, the resume
 // after a limit, the finish of a landed topic, and the land-idle backstop.
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "./drain-core.mjs";
@@ -23,10 +23,8 @@ import {
   pinBumpBrief,
   pinBumpDue,
   pinMarkKey,
-  pinRequestName,
-  refusalsToRecord,
+  pinName,
 } from "../landing/pin-bump.ts";
-import { createRequest, readRequests } from "../sessions/session-requests.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { clearStalled, readReadings } from "../cost/usage.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
@@ -35,13 +33,14 @@ import { alive, projectName, readState, updateState } from "./state.ts";
 import { endSession, run } from "./run.ts";
 import { releaseScript } from "../sessions/release-script.ts";
 import { machineOf } from "./facts.ts";
+import { openHotfix } from "./steps.ts";
 import { DRAIN_SESSION } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
+import type { Tell } from "./steps.ts";
 import type { gather } from "./facts.ts";
 import type { Drain } from "./drain-core.mjs";
 import type { RotationGates } from "./dispatch-context.ts";
 import type { LandIdleAction } from "../landing/land-idle.ts";
-import type { PinMark } from "../landing/pin-bump.ts";
 import type { Release } from "../landing/releases.ts";
 import type { ResumeDecision, ResumeJournal } from "./resume-decision.ts";
 
@@ -59,51 +58,47 @@ export const hubPinMarks: PinMarks = {
   put: ({ key, record, at, env }) => putHubRecord({ kind: PIN_BUMP_KIND, key, record, at, env }),
 };
 
+/** A pin bump's hotfix session and worktree (`hotfix-pin-v0-2-0`, pinName's form). */
+const PIN_HOTFIX = /^hotfix-pin-v\d/;
+
+/** Why the tick's gates hold the pin bump, or null: the urgent hotfix's, less the lane cap. */
+function pinHeldWhy(facts: ReturnType<typeof gather>["facts"]): string | null {
+  if (facts.paused) return "the dispatcher is paused";
+  const workOff = workOffWhy(facts.work);
+  if (workOff) return workOff;
+  if (facts.drain && facts.drain.state !== "normal")
+    return `usage is ${facts.drain.state}: ${facts.drain.why}`;
+  return facts.busy ? "the machine is busy" : null;
+}
+
 /**
- * The pin bump's first step, on every tick with a hub, whatever the work switch and the home
- * gate say: this machine's refused pin-bump requests copied onto their hub marks as
- * `refusedAt` (refusalsToRecord), so the hourly retry reads only the hub. Returns the marks
- * as they now stand, for pinStep; null with no pin, Risa's own repo, or when the hub couldn't
- * be read (one line said).
+ * Why another pin bump stops NAME's, or null: a pin hotfix live here (one whose liveness can't be
+ * read counts), or another version's worktree with changes or commits not on TRUNK. NAME's own
+ * leftover worktree doesn't: its opening reuses it.
  */
-export function pinRefusalStep(
-  p: ReturnType<typeof pathsOf>,
-  { env, out, marks }: { env: NodeJS.ProcessEnv; out: (l: string) => void; marks: PinMarks },
-): PinMark[] | null {
-  // A project with no pin (or Risa's own) has no pin bump: the hub isn't read for it.
-  let config;
-  try {
-    config = loadConfig({ env }).config;
-  } catch (e) {
-    out(`resume: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
-    return null;
+function pinRunningWhy(facts: ReturnType<typeof gather>["facts"], name: string, trunk: string) {
+  const live = facts.sessions.find((s) => PIN_HOTFIX.test(s.name) && (s.live || s.unknown));
+  if (live) return `${live.name} is live`;
+  for (const w of facts.worktrees) {
+    if (!PIN_HOTFIX.test(w.name) || w.name === `hotfix-${name}`) continue;
+    const changes = run("git", ["-C", w.dir, "status", "--porcelain"]);
+    const ahead = run("git", ["-C", w.dir, "rev-list", "--count", `${trunk}..HEAD`]);
+    if (!changes.ok || !ahead.ok)
+      return `${w.name}'s worktree couldn't be read (${(changes.ok ? ahead : changes).err.split("\n").pop()})`;
+    if (changes.out || ahead.out !== "0") return `${w.name}'s worktree holds unlanded work`;
   }
-  if (!config.risaVersion || config.tool?.self === true) return null;
-  try {
-    const records = marks.list({ env }).map((r) => r.record);
-    const project = projectName(env);
-    const refused = project
-      ? refusalsToRecord(records, readRequests(p.requests), machineOf(env), project)
-      : [];
-    for (const mark of refused) {
-      const key = pinMarkKey(String(mark.project), mark.version);
-      marks.put({ key, record: mark, at: mark.refusedAt as string, env });
-      records[records.findIndex((r) => r?.project === mark.project && r?.version === mark.version)] = mark;
-      out(`pin bump: request ${mark.request} for v${mark.version} was refused; filed again after an hour`);
-    }
-    return records;
-  } catch (e) {
-    out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
-    return null;
-  }
+  return null;
 }
 
 /**
  * A project pinning `risaVersion` below the newest safe Risa release on the hub, with no mark
- * holding that version back (MARKS, from pinRefusalStep): files a `backlog pin-v<x>-<y>-<z>`
- * session request with the bump's brief, then marks it on the hub, overwriting an older mark.
- * Run only where the home gate lets work start. Nothing filed (the work switch off, a refused
- * create): no mark, so a later tick tries again. A down hub logs one line and skips the step.
+ * holding that version back: opens the hotfix `pin-v<x>-<y>-<z>` on the bump's brief (openHotfix),
+ * then marks the version on the hub. Run only where the home gate lets work start; held by the
+ * pause, the work switch, the usage limit and the load gate (pinHeldWhy), and by another pin bump
+ * still running (pinRunningWhy), each one line. Nothing is queued, so what opens is the newest
+ * safe release at that moment. A failed opening writes no mark (a later tick tries again) and is
+ * told to the coordinator once. A down hub logs one line and skips the step. Returns whether it
+ * opened one.
  */
 export function pinStep(
   p: ReturnType<typeof pathsOf>,
@@ -113,25 +108,27 @@ export function pinStep(
     out,
     list,
     marks,
-    records,
+    tell,
   }: {
     env: NodeJS.ProcessEnv;
     out: (l: string) => void;
     list: (opts: { env: NodeJS.ProcessEnv }) => Release[];
     marks: PinMarks;
-    records: PinMark[];
+    tell: Tell;
   },
-) {
+): boolean {
   let config;
   try {
     config = loadConfig({ env }).config;
   } catch (e) {
     out(`resume: the config failed to load: ${e instanceof Error ? e.message : String(e)}`);
-    return;
+    return false;
   }
   const pin = config.risaVersion ? String(config.risaVersion) : null;
   const self = config.tool?.self === true;
-  if (!pin || self) return;
+  // A project with no pin (or Risa's own) has no pin bump: the hub isn't read for it.
+  if (!pin || self) return false;
+  const { now } = g.facts;
   const project = projectName(env);
   let version;
   try {
@@ -140,47 +137,61 @@ export function pinStep(
       project,
       pin,
       newest: newest?.version ?? null,
-      marks: records,
+      marks: marks.list({ env }).map((r) => r.record),
       self,
-      now: g.facts.now,
+      now,
     });
   } catch (e) {
     out(`pin bump skipped: couldn't read the hub (${e instanceof Error ? e.message : String(e)})`);
-    return;
+    return false;
   }
-  if (!version || !project) return;
-  const name = pinRequestName(version);
-  const workOff = workOffWhy(g.facts.work);
-  if (workOff) {
-    out(`pin bump to v${version} not filed: ${workOff}`);
-    return;
+  const name = version ? pinName(version) : null;
+  const key = name ? `pin:${name}` : null;
+  forgetPinTells(p, key);
+  if (!version || !name || !key || !project) return false;
+  const why = pinHeldWhy(g.facts) ?? pinRunningWhy(g.facts, name, branchKinds(config).trunk);
+  if (why) {
+    out(`pin bump to v${version} not opened: ${why}`);
+    return false;
   }
-  const tmp = join(p.loops, `.pin-brief-${process.pid}-${Date.now()}.md`);
-  let request;
-  try {
-    writeFileSync(tmp, pinBumpBrief(version, pin));
-    request = createRequest(p.requests, { name, brief: tmp, from: null, now: g.facts.now });
-  } catch (e) {
-    out(`pin bump to v${version} not filed: ${e instanceof Error ? e.message : String(e)}`);
-    return;
-  } finally {
-    rmSync(tmp, { force: true });
-  }
-  const at = new Date(g.facts.now).toISOString();
+  const opened = openHotfix(
+    p,
+    {
+      name,
+      by: "coordinator",
+      what: `the pin bump (${pin} to ${version})`,
+      brief: pinBumpBrief(version, pin),
+      key,
+    },
+    { bin: launchBin({ main: p.main, env }), tell, out, now },
+  );
+  if (!opened) return false;
+  forgetPinTells(p, null);
+  const at = new Date(now).toISOString();
   try {
     marks.put({
       key: pinMarkKey(project, version),
-      record: { project, version, from: pin, machine: machineOf(env), request: request.id, at },
+      record: { project, version, from: pin, machine: machineOf(env), at },
       at,
       env,
     });
   } catch (e) {
     out(
-      `pin bump: request ${request.id} filed, but its mark wasn't written (${e instanceof Error ? e.message : String(e)})`,
+      `pin bump: hotfix-${name} opened, but its mark wasn't written (${e instanceof Error ? e.message : String(e)})`,
     );
-    return;
   }
-  out(`pin bump: request ${request.id} filed (backlog ${name}: ${pin} to ${version})`);
+  return true;
+}
+
+/** Forgets the failed openings told to the coordinator (tellOnce's `pin:` keys), less KEEP. */
+function forgetPinTells(p: ReturnType<typeof pathsOf>, keep: string | null) {
+  const gone = Object.keys(readState(p.state).coordinatorTold ?? {}).filter(
+    (k) => k.startsWith("pin:") && k !== keep,
+  );
+  if (gone.length)
+    updateState(p.state, (s) => {
+      for (const k of gone) delete s.coordinatorTold?.[k];
+    });
 }
 
 // ---- the resume after a limit -----------------------------------------------------

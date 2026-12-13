@@ -111,6 +111,30 @@ describe("the six on a moved project", () => {
   );
 
   it(
+    "a queued done keeps a landed item's commit, and a queued done --commit replaces it (RISA-3701)",
+    async () => {
+      const landed = git(side.dir, "rev-parse", "--short", "HEAD");
+      expect((await backlog(["done", "B-1", "B-2", "--commit", "HEAD"])).status).toBe(0);
+      const wt = join(side.dir, "..", "wt");
+      git(side.dir, "worktree", "add", "-q", "-b", "hotfix/gate", wt);
+      git(wt, "commit", "-q", "--allow-empty", "-m", "on the branch only");
+      const head = git(wt, "rev-parse", "--short", "HEAD");
+      for (const args of [
+        ["done", "B-1", "B-3"],
+        ["done", "B-2", "--commit", "HEAD"],
+      ])
+        expect((await backlog(args, { env: down, cwd: wt })).out).toMatch(/^queued f\d+: /);
+      setClock(T0 + 60);
+      const r = await backlog(["list"]);
+      expect(r.status, r.err).toBe(0);
+      expect(entryFiles()).toEqual([]);
+      const commits = Object.fromEntries(hubItems().map((/** @type {any} */ x) => [x.id, x.commit]));
+      expect(commits).toEqual({ "B-1": landed, "B-2": head, "B-3": head });
+    },
+    scaledWait(120_000),
+  );
+
+  it(
     "numbers only rise; a queue folder made again starts at f1 under a new id, stored, not answered already",
     async () => {
       for (const word of ["one", "two", "three"])

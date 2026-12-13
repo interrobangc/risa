@@ -1,14 +1,13 @@
 // The pin bump (chore-automation slice 7, RISA-1500; risa-upgrade slice 2, RISA-1671,
-// RISA-1607, RISA-1608): the pure pinBumpDue, refusalsToRecord, newestSafe, pinBumpBrief and
-// pinRequestName, and a dispatcher tick in this process over dispatch/dispatch-fixture.mjs's repo
-// with an injected release listing, pin-bump marks and home. Projects and releases are fictional.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// RISA-1607, RISA-1608; RISA-3587): the pure pinBumpDue, newestSafe and pinName, and a dispatcher
+// tick in this process over dispatch/dispatch-fixture.mjs's repo, its front door stubbed, with an
+// injected release listing, pin-bump marks and home. Projects and releases are fictional.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.mjs";
-import { newestSafe, pinBumpBrief, pinBumpDue, pinRequestName, refusalsToRecord } from "./pin-bump.ts";
-import { settleRequest } from "../sessions/session-requests.ts";
+import { newestSafe, pinBumpBrief, pinBumpDue, pinName } from "./pin-bump.ts";
 import {
   T0,
   env,
@@ -16,10 +15,12 @@ import {
   main,
   root,
   scripts,
-  setClock,
+  sessions,
+  state,
   useDispatchRepo,
+  worktree,
 } from "../dispatch/dispatch-fixture.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HOUR = 3600_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");
@@ -29,7 +30,6 @@ const mark = (version = "0.2.0", extra = {}) => ({
   project: "bakery",
   version,
   machine: "mac-a",
-  request: "r1",
   at: ago(HOUR / 2),
   ...extra,
 });
@@ -71,32 +71,6 @@ describe("pinBumpDue", () => {
   });
 });
 
-describe("refusalsToRecord", () => {
-  const refused = { id: "r1", state: "refused", doneAt: ago(HOUR / 4), requestedAt: ago(HOUR / 2) };
-
-  it("records this machine's refused request on its mark", () => {
-    expect(refusalsToRecord([mark()], [refused], "mac-a", "bakery")).toEqual([
-      { ...mark(), refusedAt: refused.doneAt },
-    ]);
-  });
-
-  it("ignores another machine's mark with the same request id, a pruned request and one already recorded", () => {
-    expect(refusalsToRecord([mark("0.2.0", { machine: "mac-b" })], [refused], "mac-a", "bakery")).toEqual([]);
-    expect(refusalsToRecord([mark()], [], "mac-a", "bakery")).toEqual([]);
-    expect(refusalsToRecord([mark()], [{ ...refused, state: "opened" }], "mac-a", "bakery")).toEqual([]);
-    expect(refusalsToRecord([mark("0.2.0", { refusedAt: ago(HOUR) })], [refused], "mac-a", "bakery")).toEqual(
-      [],
-    );
-  });
-
-  it("leaves another project's mark with the same machine and request id alone", () => {
-    const pantry = mark("0.2.0", { project: "pantry" });
-    expect(refusalsToRecord([mark(), pantry], [refused], "mac-a", "bakery")).toEqual([
-      { ...mark(), refusedAt: refused.doneAt },
-    ]);
-  });
-});
-
 describe("newestSafe", () => {
   const safe = { at: "2026-03-01T00:00:00Z", by: "backlog" };
   const r = (/** @type {string} */ version, extra = {}) => ({
@@ -119,26 +93,15 @@ describe("newestSafe", () => {
   });
 });
 
-describe("pinBumpBrief and pinRequestName", () => {
-  it("the brief names the version, the pin and risaVersion", () => {
-    const brief = pinBumpBrief("0.2.0", "0.1.0");
-    expect(brief.split("\n")).toContain("1. `risa install 0.2.0`.");
-    expect(brief).toContain("`risa upgrade 0.2.0`");
-    expect(brief).toContain("`risaVersion`");
-    expect(brief).toContain("~/.risa/releases/v0.2.0/CHANGELOG.md");
-    expect(brief).toContain("0.1.0");
-    // RISA-2879: the golden step is gone; six numbered steps, the last the report.
-    expect(brief.split("\n").filter((l) => /^\d+\. /.test(l))).toHaveLength(6);
-  });
-
-  it("names the request with dashes only", () => {
-    expect(pinRequestName("0.2.0")).toBe("pin-v0-2-0");
-    expect(pinRequestName("v1.10.3")).toBe("pin-v1-10-3");
-    expect(pinRequestName("1.0.0-rc.1")).toBe("pin-v1-0-0-rc-1");
+describe("pinName", () => {
+  it("names the hotfix with dashes only", () => {
+    expect(pinName("0.2.0")).toBe("pin-v0-2-0");
+    expect(pinName("v1.10.3")).toBe("pin-v1-10-3");
+    expect(pinName("1.0.0-rc.1")).toBe("pin-v1-0-0-rc-1");
   });
 });
 
-describe("a dispatcher tick files the pin bump", () => {
+describe("a dispatcher tick opens the pin bump's hotfix", () => {
   useDispatchRepo();
 
   // The tick reads some facts through process.env and the current folder, as a dispatcher
@@ -163,13 +126,34 @@ describe("a dispatcher tick files the pin bump", () => {
     Object.assign(process.env, saved);
   });
 
-  const requestsDir = () => join(loops, ".requests");
-  const requests = () =>
-    existsSync(requestsDir())
-      ? readdirSync(requestsDir())
-          .filter((f) => /^r\d+\.json$/.test(f))
-          .map((f) => JSON.parse(readFileSync(join(requestsDir(), f), "utf8")))
-      : [];
+  // The front door, recording each call's arguments (a brief has lines of its own); a file
+  // named fail in the stubs' state folder fails it.
+  const CLI_TS = `const { appendFileSync, existsSync } = process.getBuiltinModule("node:fs");
+const dir = process.env.STUB_STATE;
+appendFileSync(dir + "/door.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");
+if (existsSync(dir + "/fail")) {
+  console.error("hotfix: its session didn't open");
+  process.exit(1);
+}
+console.log("opened");
+`;
+  beforeAll(() => writeFileSync(scripts("commands/cli.ts"), CLI_TS));
+
+  /** The hotfix commands run so far. @returns {string[][]} */
+  const hotfixes = () => {
+    const f = join(state, "door.jsonl");
+    if (!existsSync(f)) return [];
+    const all = readFileSync(f, "utf8").trim().split("\n");
+    return all.map((l) => JSON.parse(l)).filter((a) => a[0] === "hotfix");
+  };
+  const opening = (/** @type {string} */ version) => [
+    "hotfix",
+    pinName(version),
+    "--by",
+    "coordinator",
+    "--open",
+    pinBumpBrief(version, "0.1.0"),
+  ];
   const rel = (/** @type {string} */ version, project = "risa", safe = true) => ({
     project,
     version,
@@ -203,87 +187,113 @@ describe("a dispatcher tick files the pin bump", () => {
     );
   };
 
-  it("files one pin-v0-2-0 request and one mark, then none on later ticks", async () => {
+  it("opens the newest safe version's hotfix once, files no session request and writes the mark", async () => {
     const marks = hub();
-    const lines = await tickWith(() => [rel("0.2.0"), rel("0.1.0"), rel("9.0.0", "pantry")], marks);
-    expect(lines).toMatch(/pin bump: request r\d+ filed \(backlog pin-v0-2-0: 0\.1\.0 to 0\.2\.0\)/);
-    const filed = requests();
-    expect(filed).toHaveLength(1);
-    expect(filed[0].name).toBe("pin-v0-2-0");
-    expect(existsSync(join(requestsDir(), `${filed[0].id}.json`))).toBe(true);
-    expect(readFileSync(filed[0].brief, "utf8")).toContain("risa install 0.2.0");
-    expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
-    expect(readdirSync(loops).filter((f) => f.startsWith(".pin-brief-"))).toEqual([]);
+    const releases = () => [rel("0.2.0"), rel("0.1.0"), rel("0.3.0", "risa", false), rel("9.0.0", "pantry")];
+    await tickWith(releases, marks);
+    expect(hotfixes()).toEqual([opening("0.2.0")]);
+    expect(existsSync(join(loops, ".requests"))).toBe(false);
+    expect([...marks.rows]).toEqual([
+      ["fixture@0.2.0", expect.objectContaining({ version: "0.2.0", from: "0.1.0", machine: "mac-a" })],
+    ]);
 
     // The next tick: marked, so nothing more.
-    expect(await tickWith(() => [rel("0.2.0")], marks)).not.toContain("pin bump");
-    expect(requests()).toHaveLength(1);
-
-    // The request deleted (as a settled one is after a day): the mark still holds.
-    rmSync(requestsDir(), { recursive: true, force: true });
-    await tickWith(() => [rel("0.2.0")], marks);
-    expect(requests()).toHaveLength(0);
-    expect(marks.rows.size).toBe(1);
+    await tickWith(releases, marks);
+    expect(hotfixes()).toHaveLength(1);
   }, 60_000);
 
-  it("files nothing and writes no mark with the work switch off, then files once it is on", async () => {
+  it("a failed opening writes no mark and tells the coordinator once; a later tick tries again", async () => {
     const marks = hub();
-    const machine = join(root, "machine.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
-    const lines = await tickWith(() => [rel("0.2.0")], marks, { RISA_MACHINE_CONFIG: machine });
-    expect(lines).toContain("pin bump to v0.2.0 not filed: the work switch is off");
-    expect(requests()).toHaveLength(0);
+    /** @type {string[]} */
+    const told = [];
+    const opts = { tell: (/** @type {string} */ t) => told.push(t) };
+    writeFileSync(join(state, "fail"), "");
+    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+    expect(hotfixes()).toEqual([opening("0.2.0"), opening("0.2.0")]);
     expect(marks.rows.size).toBe(0);
+    expect(told).toHaveLength(1);
 
-    await tickWith(() => [rel("0.2.0")], marks);
-    expect(requests().map((r) => r.name)).toEqual(["pin-v0-2-0"]);
-    expect(marks.rows.size).toBe(1);
+    rmSync(join(state, "fail"));
+    await tickWith(() => [rel("0.2.0")], marks, {}, opts);
+    expect(hotfixes()).toHaveLength(3);
+    expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
+
+    // Another version's failure is another message.
+    writeFileSync(join(state, "fail"), "");
+    await tickWith(() => [rel("0.3.0")], marks, {}, opts);
+    expect(told).toHaveLength(2);
   }, 60_000);
 
-  it("files for the newest safe release only, and nothing while the home gate blocks", async () => {
+  it("opens and marks nothing while a gate holds; once it lifts, only the newer release opens", async () => {
     const marks = hub();
+    const held = async (/** @type {Record<string, string>} */ extra = {}, opts = {}) => {
+      const lines = await tickWith(() => [rel("0.2.0")], marks, extra, opts);
+      expect(hotfixes()).toEqual([]);
+      expect(marks.rows.size).toBe(0);
+      return lines;
+    };
     const home = {
       homeTick: () => ({ lines: [], blocked: "mac-b holds the home", inboxWhy: null, state: {} }),
     };
-    const releases = () => [rel("0.2.0"), rel("0.3.0", "risa", false)];
-    expect(await tickWith(releases, marks, {}, { home })).not.toContain("pin bump");
-    expect(requests()).toHaveLength(0);
-    expect(marks.rows.size).toBe(0);
-
-    await tickWith(releases, marks);
-    expect(requests().map((r) => r.name)).toEqual(["pin-v0-2-0"]);
-    expect([...marks.rows.keys()]).toEqual(["fixture@0.2.0"]);
-    expect(marks.rows.get("fixture@0.2.0")).toMatchObject({ machine: "mac-a", request: requests()[0].id });
-  }, 60_000);
-
-  it("records a refusal on a work-off tick, then files again an hour later and overwrites the mark", async () => {
-    const marks = hub();
-    await tickWith(() => [rel("0.2.0")], marks);
-    const [first] = requests();
-    settleRequest(requestsDir(), first.id, { state: "refused", why: "full", now: T0 * 1000 });
-
+    await held({}, { home });
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
-    await tickWith(() => [rel("0.2.0")], marks, { RISA_MACHINE_CONFIG: machine });
-    expect(marks.rows.get("fixture@0.2.0")).toMatchObject({
-      request: first.id,
-      refusedAt: new Date(T0 * 1000).toISOString(),
-    });
-    expect(requests()).toHaveLength(1);
+    expect(await held({ RISA_MACHINE_CONFIG: machine })).toContain("pin bump to v0.2.0 not opened:");
+    const load = join(root, "pin-load");
+    writeFileSync(load, "99 99 99");
+    expect(await held({ RISA_LOAD_FILE: load })).toContain("pin bump to v0.2.0 not opened:");
+    const usage = join(root, "pin-usage");
+    mkdirSync(usage, { recursive: true });
+    const at = new Date(T0 * 1000).toISOString();
+    const fiveHour = { percent: 99, at, resetsAt: new Date((T0 + 3600) * 1000).toISOString() };
+    writeFileSync(join(usage, "reader.json"), JSON.stringify({ session: "reader", windows: { fiveHour } }));
+    expect(await held({ RISA_USAGE_WATCH: "", RISA_USAGE_DIR: usage })).toContain(
+      "pin bump to v0.2.0 not opened: usage is",
+    );
+    const file = join(loops, ".dispatch.json");
+    const was = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...was, paused: { at, by: "user" } }));
+    expect(await held()).toContain("pin bump to v0.2.0 not opened:");
 
-    setClock(T0 + 3601);
-    await tickWith(() => [rel("0.2.0")], marks);
-    const second = requests().find((r) => r.id !== first.id);
-    expect(second?.name).toBe("pin-v0-2-0");
-    const now = marks.rows.get("fixture@0.2.0");
-    expect(now.request).toBe(second?.id);
-    expect(now.refusedAt).toBeUndefined();
+    writeFileSync(file, JSON.stringify(was));
+    await tickWith(() => [rel("0.2.0"), rel("0.3.0")], marks);
+    expect(hotfixes()).toEqual([opening("0.3.0")]);
+    expect([...marks.rows.keys()]).toEqual(["fixture@0.3.0"]);
   }, 60_000);
 
-  it("files nothing for a pin at the newest release", async () => {
+  it("opens none for a newer release while a pin hotfix is live or its worktree holds unlanded work", async () => {
+    const marks = hub();
+    const releases = () => [rel("0.2.0"), rel("0.3.0")];
+    worktree("hotfix-pin-v0-2-0", "hotfix/pin-v0-2-0");
+    const record = join(sessions, "hotfix-pin-v0-2-0.json");
+    mkdirSync(sessions, { recursive: true });
+    const started = new Date().toISOString();
+    writeFileSync(record, JSON.stringify({ kind: "hotfix", pid: process.pid, started }));
+    expect(await tickWith(releases, marks)).toContain("not opened: hotfix-pin-v0-2-0 is live");
+
+    rmSync(record);
+    const fix = join(loops, "hotfix-pin-v0-2-0", "pin.txt");
+    writeFileSync(fix, "0.2.0\n");
+    const unlanded = "not opened: hotfix-pin-v0-2-0's worktree holds unlanded work";
+    expect(await tickWith(releases, marks)).toContain(unlanded);
+    const git = (/** @type {string[]} */ ...args) =>
+      runGroup("git", ["-C", join(loops, "hotfix-pin-v0-2-0"), ...args]);
+    git("add", "pin.txt");
+    git("commit", "-q", "-m", "build: pin 0.2.0");
+    expect(await tickWith(releases, marks)).toContain(unlanded);
+    expect(hotfixes()).toEqual([]);
+    expect(marks.rows.size).toBe(0);
+
+    git("reset", "-q", "--hard", "dev");
+    await tickWith(releases, marks);
+    expect(hotfixes()).toEqual([opening("0.3.0")]);
+  }, 60_000);
+
+  it("opens nothing for a pin at the newest release", async () => {
     const marks = hub();
     expect(await tickWith(() => [rel("0.1.0")], marks)).not.toContain("pin bump");
-    expect(requests()).toHaveLength(0);
+    expect(hotfixes()).toEqual([]);
     expect(marks.rows.size).toBe(0);
   }, 60_000);
 
@@ -295,6 +305,6 @@ describe("a dispatcher tick files the pin bump", () => {
     expect(lines.split("\n").filter((l) => l.startsWith("pin bump"))).toEqual([
       "pin bump skipped: couldn't read the hub (the hub can't serve the releases)",
     ]);
-    expect(requests()).toHaveLength(0);
+    expect(hotfixes()).toEqual([]);
   }, 60_000);
 });
