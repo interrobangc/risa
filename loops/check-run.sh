@@ -23,7 +23,7 @@
 # (480 s) scaled the same way, on the command's output. Past either, COMMAND and
 # everything under it get TERM, then KILL after RISA_CHECK_KILL_GRACE (10 s);
 # the check prints the step and its last 30 lines, keeps its whole output in the
-# worktree's .loops/.check-last.log (any mode), and exits 124. A gap of over
+# worktree's .loops/.check-last.log (any mode, as every check does), and exits 124. A gap of over
 # RISA_CHECK_SLEEP_GAP (30 s) between two readings of the clock is the
 # machine asleep: it counts against neither limit, nor in the seconds logged.
 # Time a step spends queued for a lease (lease.sh's take, e.g. commands/browser.sh's
@@ -85,13 +85,16 @@
 # from its steps alone (RISA-2910). A full check, a failed or stopped one, or a
 # gate that can't read its data logs no verdict.
 #
+# Every check that ended (not 124, which keeps its own as above), in any mode,
+# pass or fail, copies its whole output to the worktree's .loops/.check-last.log,
+# so the file is always the last run's; a pass then prints "Its whole output:
+# <log>", and a copy that fails says so on stderr, never changing the exit.
 # The quiet slice check (slice-waits): in mode slice the command's output goes to
-# its output file only, not the console. One that fails (not 124, which prints
-# as above) copies it to the worktree's .loops/.check-last.log and prints
-# the digest (checks/check-digest.ts: the failing step and files from the state, the
+# its output file only, not the console. One that fails prints the digest
+# (checks/check-digest.ts: the failing step and files from the state, the
 # config's commands.testFile and commands.format), its last line the log's path.
-# A pass prints only the budget's line and the time gate's lines. Quick and full
-# checks print the command's output as it runs.
+# A pass prints only the budget's line, the time gate's lines and the log's path.
+# Quick and full checks print the command's output as it runs.
 # Then its signals (check-times.mjs signals: a limit, a slow run, a flake) report
 # themselves (signal.mjs), its own line found by its start and checkout even when
 # another check's line follows it; they never change the exit.
@@ -332,10 +335,19 @@ if [[ -z $breach ]] && ((code == 0)); then
     echo "The time gate couldn't judge the check: $(tr '\n' ' ' < "$state/gate-err")" >&2
   fi
 fi
-# A slice check that failed: its full output kept, and the digest of it.
-if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
+# Every check that ended keeps its whole output, pass or fail, in any mode, so the
+# log never holds an earlier run's (RISA-3176); a pass names it, so a hand-off can
+# cite the files and steps it ran (RISA-3236). A failed copy never changes the exit.
+if [[ -z $breach ]]; then
   mkdir -p "$top/.loops" 2> /dev/null
-  cp "$out" "$last_log" 2> /dev/null || echo "The full log couldn't be kept at $last_log." >&2
+  if cp "$out" "$last_log" 2> /dev/null; then
+    ((code)) || echo "Its whole output: $last_log"
+  else
+    echo "The full log couldn't be kept at $last_log." >&2
+  fi
+fi
+# A slice check that failed: the digest of its output.
+if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
   node "$here/checks/check-digest.ts" --out "$out" --step "$step" --exit "$code" \
     --failed "$(cat "$state/failed" 2>/dev/null)" \
     --test-file "$(config_get commands.testFile 2>/dev/null || true)" \

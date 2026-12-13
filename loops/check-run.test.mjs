@@ -77,10 +77,10 @@ const ticking = (clock) => `while :; do t=$(cat "${clock}"); ${tick(clock, "$((t
 // config's default for spawned scripts; its own tests below set it back): it waits on
 // nothing here, and each reading of it costs a node start. RISA_CHECK_POLL: the
 // check's readings 0.02 s apart, not 0.2.
-const run = (mode, why, cmd, { clock = "", hold = false, ...extra } = {}) =>
+const run = (mode, why, cmd, { clock = "", hold = false, cwd = repo, ...extra } = {}) =>
   runGroup("bash", [join(HERE, "check-run.sh"), mode, why, "--", "sh", "-c", cmd], {
     hold,
-    cwd: repo,
+    cwd,
     encoding: "utf8",
     env: {
       ...process.env,
@@ -897,6 +897,43 @@ describe("the quiet slice check", () => {
     expect(r.stdout).not.toContain("noise line 196");
     expect(r.stderr).toContain("noise line 196\n");
     expect(r.stdout + r.stderr).not.toMatch(/full log:/);
+  });
+
+  it("keeps a passing slice check's output in .check-last.log over the failure before it, and names it (RISA-3176, RISA-3236)", () => {
+    expect(run("slice", "noisy failure", NOISY).status).toBe(2);
+    const r = run("slice", "quiet pass", `echo "ran fictional-pass.test.ts"`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`Its whole output: ${lastLog()}\n`);
+    expect(r.stdout).not.toContain("ran fictional-pass.test.ts");
+    const kept = readFileSync(lastLog(), "utf8");
+    expect(kept).toContain("ran fictional-pass.test.ts");
+    expect(kept).not.toMatch(/noise line/);
+  });
+
+  it("keeps each quick check's own output in .check-last.log, a fail then a pass (RISA-2681, RISA-3286)", () => {
+    expect(run("quick", "loud failure", NOISY).status).toBe(2);
+    expect(readFileSync(lastLog(), "utf8")).toContain(" Test Files  1 failed (1)");
+    expect(run("quick", "loud pass", `echo "lint clean"`).status).toBe(0);
+    const kept = readFileSync(lastLog(), "utf8");
+    expect(kept).toContain("lint clean");
+    expect(kept).not.toContain("Test Files  1 failed");
+  });
+
+  it("keeps a passing full check's output in .check-last.log", () => {
+    const r = run("full", "whole pass", `echo "full run of fictional-orchard"`);
+    expect(r.status).toBe(0);
+    expect(readFileSync(lastLog(), "utf8")).toBe("full run of fictional-orchard\n");
+  });
+
+  it("passes when the output can't be kept, naming the log on stderr", () => {
+    const other = join(root, "no-loops");
+    mkdirSync(other);
+    execFileSync("git", ["init", "-q", "-b", BRANCH], { cwd: other });
+    writeFileSync(join(other, ".loops"), "a file, not a folder\n");
+    const r = run("slice", "pass, no log", "echo fine", { cwd: other });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toContain(join(other, ".loops/.check-last.log"));
+    expect(r.stdout).not.toMatch(/Its whole output/);
   });
 });
 
