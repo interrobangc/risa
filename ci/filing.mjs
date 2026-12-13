@@ -9,6 +9,9 @@
 // new entry passes the project's own stale-entry check (write.check, its quarantineCheck
 // hook) on the would-be list first: one it refuses is not listed, and its item says so;
 // with no check, the entry is listed and the result says none ran (RISA-2702).
+// An entry whose item a running topic claims, with the list among that topic's hot
+// files, isn't listed either: the topic's sync would conflict on it, so the item gets a
+// note instead (write.held, heldBy; RISA-2658).
 import { createHash } from "node:crypto";
 
 import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
@@ -23,7 +26,7 @@ const MAX_QUARANTINE_NAME = 299;
  * that already carries that mark, so a rerun of one commit writes nothing new;
  * `commit` is the commit the run tested (see the header).
  * @typedef {{ key: string, title: string, prd: string, note: string, quarantine?: { file: string, name: string } | null, item?: string, once?: string, commit?: string }} Finding
- * @typedef {{ id: string, title: string, status: string, notes: string, commit?: string }} Item
+ * @typedef {{ id: string, title: string, status: string, notes: string, commit?: string, owner?: string }} Item
  */
 
 /** The stable key of a failing test, a whole file, or a job. */
@@ -102,17 +105,45 @@ export const staleLine = (/** @type {string} */ detail) =>
   `  the quarantine list already fails the stale-entry check, so each new entry was checked alone${detail ? `: ${detail}` : ""}`;
 
 /**
- * The run's lines for a filing's stale-entry checks: each refused entry, each entry the
- * check couldn't run on, a list already stale, and one line when an entry was listed with
- * no check run.
- * @param {{ refused?: Unlisted[], failed?: Unlisted[], stale?: string | null, unchecked?: boolean } | null | undefined} out
+ * The run's lines for a filing's left-off entries and stale-entry checks: each entry a
+ * running topic holds, each refused entry, each entry the check couldn't run on, a list
+ * already stale, and one line when an entry was listed with no check run.
+ * @param {{ held?: (Unlisted & { topic: string })[], refused?: Unlisted[], failed?: Unlisted[], stale?: string | null, unchecked?: boolean } | null | undefined} out
  */
 export const checkLines = (out) => [
+  ...(out?.held ?? []).map(heldLine),
   ...(typeof out?.stale === "string" ? [staleLine(out.stale)] : []),
   ...(out?.refused ?? []).map(refusedLine),
   ...(out?.failed ?? []).map(failedLine),
   ...(out?.unchecked ? [UNCHECKED_LINE] : []),
 ];
+
+/**
+ * The running topic holding ITEM with PATH among its hot files (RISA-2658), else null: the
+ * item is claimed by one of a topic's branches (its owner; TOPICOF reads the topic), and
+ * that topic's row names hot paths covering PATH. A finished topic's row has none (removing
+ * its worktree clears them), so only a running topic holds. Pure.
+ * @param {{ owner?: string }} item
+ * @param {{ topic: string, hot: string[] }[]} rows each topic's hot files as path prefixes
+ * @param {string} path the quarantine list, repo-relative
+ * @param {(branch: string) => string} topicOf "" for a branch of no topic
+ */
+export function heldBy(item, rows, path, topicOf) {
+  const topic = item.owner ? topicOf(item.owner) : "";
+  if (!topic) return null;
+  const row = rows.find((r) => r.topic === topic);
+  const covers = (/** @type {string} */ h) =>
+    !!h && (path === h || path.startsWith(h.endsWith("/") ? h : `${h}/`));
+  return row?.hot.some(covers) ? topic : null;
+}
+
+/** The note on an item a running topic holds, whose flake isn't quarantined (RISA-2658). */
+export const heldNote = (/** @type {{ file: string, name: string }} */ q, /** @type {string} */ topic) =>
+  `Not quarantined: ${topic} is running with this item claimed and the quarantine list among its hot files, so a quarantine commit would conflict with its sync; "${q.name}" in ${q.file} flaked again.`;
+
+/** The run's line for an entry left off because a running topic holds its item. */
+export const heldLine = (/** @type {Unlisted & { topic: string }} */ u) =>
+  `  not quarantined (${u.topic} holds ${u.id}; noted there): ${u.file} ${u.name}`;
 
 /** TEXT's comment and blank lines only: the list with no entries, to check one entry alone. */
 const commentsOnly = (/** @type {string} */ text) =>
@@ -127,7 +158,9 @@ const commentsOnly = (/** @type {string} */ text) =>
  * @param {{ items: Item[], archived?: string[] }} backlog changed in place
  * @param {string | null} quarantineText null when the repo has no list
  * @param {Finding[]} findings
- * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => CheckResult | null }} write
+ * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => CheckResult | null, held?: (item: Item) => string | null }} write
+ *   held: the running topic holding an item with the list among its hot files (heldBy),
+ *   whose flake gets a note, not an entry (none given: none);
  *   hasFix: whether a commit contains an item's fix (none given: it doesn't); check: the
  *   project's stale-entry check on a would-be list, null when the project names none (none
  *   given: none). The list as it stands is checked first: an entry is refused only by the
@@ -144,6 +177,7 @@ export function applyFindings(backlog, quarantineText, findings, write) {
   /** @type {string[]} */ const missed = [];
   /** @type {Unlisted[]} */ const refused = [];
   /** @type {Unlisted[]} */ const failed = [];
+  /** @type {(Unlisted & { topic: string })[]} */ const held = [];
   let unchecked = false;
   /** @type {CheckResult | null | undefined} the list as it stood, checked before the first new entry */
   let baseline;
@@ -170,6 +204,13 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     if (text !== null && f.quarantine && canQuarantine(f.quarantine.name)) {
       const { file, name } = f.quarantine;
       if (isQuarantined(parseQuarantine(text), file, name)) continue;
+      const holder = write.held?.(item);
+      if (holder) {
+        held.push({ id: item.id, file, name, detail: "", topic: holder });
+        const note = heldNote({ file, name }, holder);
+        if (!(item.notes ?? "").includes(note)) write.note(item, note);
+        continue;
+      }
       const next = `${text.replace(/\n*$/, "\n")}${file}\t${name}\t${item.id}\n`;
       if (baseline === undefined) baseline = write.check?.(text) ?? null;
       if (baseline === null) {
@@ -194,5 +235,15 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     }
   }
   const stale = baseline?.status === 1 ? baseline.detail : null;
-  return { filed, removed: pruned.removed, quarantine: text, missed, refused, failed, stale, unchecked };
+  return {
+    filed,
+    removed: pruned.removed,
+    quarantine: text,
+    missed,
+    refused,
+    failed,
+    stale,
+    unchecked,
+    held,
+  };
 }

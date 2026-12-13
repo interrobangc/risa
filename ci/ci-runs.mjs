@@ -209,7 +209,11 @@ export function verdictLines(/** @type {any} */ v) {
       `  browser checks: ${count("pass")} passed, ${count("flake")} flaky, ${count("fail")} failed, ${count("not-run")} not run`,
     );
   }
-  for (const t of v.quarantined ?? []) lines.push(`  quarantined (${t.status}): ${t.file}: ${t.name}`);
+  // A quarantined test's outcome over the quarantine's runs (RISA-3608): broken when it failed every one.
+  for (const t of v.quarantined ?? [])
+    lines.push(
+      `  quarantined (${t.status}${t.runs ? `, failed ${t.failures} of ${t.runs} runs` : ""}${t.status === "broken" ? ": broken, not a flake; fix it" : ""}): ${t.file}: ${t.name}`,
+    );
   return lines;
 }
 

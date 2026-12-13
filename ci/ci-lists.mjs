@@ -71,3 +71,18 @@ export function dropQuarantine(text, drop) {
   });
   return { text: kept.join("\n"), removed };
 }
+
+/**
+ * A quarantined test's outcome over CI's runs of the quarantined files (RISA-3608), from
+ * its status in each run (vitest's: passed, failed, skipped, …): `broken` when it failed
+ * every run it ran in, `flaky` when it failed some, `passed` when it passed every one,
+ * and `skipped` when no run ran it. Reported only: it never fails a run.
+ * @param {string[]} statuses
+ * @returns {"broken" | "flaky" | "passed" | "skipped"}
+ */
+export function quarantineOutcome(statuses) {
+  const ran = statuses.filter((s) => s === "passed" || s === "failed");
+  if (!ran.length) return "skipped";
+  const failed = ran.filter((s) => s === "failed").length;
+  return failed === ran.length ? "broken" : failed ? "flaky" : "passed";
+}
