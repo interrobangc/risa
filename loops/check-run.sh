@@ -279,6 +279,8 @@ paused=$((lease_paused + load_waited))
 ((lease_paused == 0)) || echo "Waited $(fmt_secs "$lease_paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
 ((load_waited == 0)) || echo "Waited $(fmt_secs "$load_waited") for the load before the tests; the budget, the silence limit and the seconds logged left it out."
 step=$(cat "$state/step" 2>/dev/null || true)
+# A slice check's output isn't shown, so the lines COMMAND wants seen are in `notes`.
+[[ $mode != slice || ! -f $state/notes ]] || cat "$state/notes"
 top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 last_log=$top/.loops/.check-last.log
 if [[ -n $breach ]]; then

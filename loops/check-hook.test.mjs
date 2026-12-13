@@ -252,6 +252,14 @@ describe("check-hook.sh", () => {
       git("add", "notes.ts");
       git("commit", "-q", "-m", "feat: notes");
       expect(hook(["slice", base, "0"]).sample).toEqual(["slice", base]);
+      // no Prettier: the guard is skipped, saying so, and the check still passes (RISA-3690)
+      git("reset", "-q", "HEAD~1");
+      rmSync(join(repo, "notes.ts"));
+      rmSync(prettier);
+      const bare = hook(["slice", base, "1"]);
+      expect(bare.status, bare.err).toBe(0);
+      expect(bare.out).toContain("node_modules/.bin/prettier");
+      expect(readFileSync(join(state, "notes"), "utf8")).toContain("node_modules/.bin/prettier");
     } finally {
       git("reset", "-q", base);
       git("checkout", "-q", branch);
@@ -1436,7 +1444,8 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
     "base=$2 head=$4 code=0",
     'for f in $(git ls-tree -r --name-only "$head" docs); do',
     '  size=$(git cat-file -s "$head:$f"); was=$(git cat-file -s "$base:$f" 2>/dev/null || echo 0)',
-    '  if [ "$size" -gt 20 ] && [ "$size" -gt "$was" ]; then echo "$f: $size B, over its 20 B" >&2; code=1; fi',
+    '  if [ "$size" -gt 20 ] && [ "$size" -gt "$was" ]; then echo "$f: $size B, over its 20 B" >&2; code=1',
+    '  elif [ "$size" -gt 20 ]; then echo "$f: $size B, over its 20 B (a warning)"; fi',
     "done",
     "exit $code",
     "",
@@ -1500,6 +1509,36 @@ describe("the doc budget before the check lease (RISA-3445)", () => {
     // Its line in the check log: exit 1, failed at the budget step.
     const line = readFileSync(join(at, "log"), "utf8").trimEnd().split("\n").at(-1).split("\t");
     expect([line[8], line[12]]).toEqual(["1", "budget"]);
+  });
+
+  // RISA-3690: the check skips the budget step after its pass, so it prints the pass's lines.
+  it("shows a passing budget's warning lines in the check's output", () => {
+    const warn = join(main, ".loops/x-2");
+    writeFileSync(join(main, "docs/big.md"), "# Big\n\nAlready over its budget.\n");
+    g(main, "add", "docs/big.md");
+    g(main, "commit", "-qm", "a doc already over");
+    g(main, "branch", "topic/y");
+    g(main, "worktree", "add", "-q", "-b", "part/y/2", warn, "topic/y");
+    writeFileSync(join(warn, "code.txt"), "1\n");
+    g(warn, "add", "code.txt");
+    g(warn, "commit", "-qm", "slice 2");
+    const r = runGroup("node", [join(main, "loops/commands/cli.ts"), "check", "--quick", "warns"], {
+      cwd: warn,
+      encoding: "utf8",
+      limit: 60,
+      env: {
+        ...base,
+        RISA_MACHINE_CONFIG: "",
+        RISA_CHECK_LOG: join(at, "log-warn"),
+        RISA_LEASE_ROOT: join(at, "leases-warn"),
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_LIMIT: "",
+        RISA_CHECK_SILENCE: "",
+        RISA_CLOCK_FILE: "",
+      },
+    });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(named(r.stdout)).toContain("docs/big.md");
   });
 });
 
