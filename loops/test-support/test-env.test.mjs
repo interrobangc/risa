@@ -186,6 +186,8 @@ describe("hermeticEnv", () => {
       .replace(/^worktree /, "");
     const testHome = process.env.RISA_TEST_HOME;
     expect(testHome).toBeTruthy();
+    // The core's test setup arms it, so this very test runs with no real main (RISA-3665).
+    expect(process.env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
     const env = hermeticEnv({ ...process.env, ...SESSION }, { home: testHome, main: true });
     expect(env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
     expect(env.RISA_MAIN).not.toBe(real);
