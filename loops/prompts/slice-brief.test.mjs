@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -598,11 +598,13 @@ describe("a slice render's node starts (RISA-3619)", () => {
   it("runs slice-brief and slice-redo once each, keeping the brief and the commit tail", () => {
     const root = realpathSync(tempDir("slice-render-"));
     const main = join(root, "main");
+    const prompts = readdirSync(new URL(".", import.meta.url))
+      .filter((f) => /\.(md|sh)$/.test(f))
+      .map((f) => `prompts/${f}`);
     copyLoops(main, {
       roots: ["loops/prompts/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
-      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh"],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...prompts],
     });
-    cpSync(new URL(".", import.meta.url).pathname, join(main, "loops/prompts"), { recursive: true });
     mkdirSync(join(main, "plans"));
     mkdirSync(join(main, "backlog"));
     writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');

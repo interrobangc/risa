@@ -709,7 +709,9 @@ function main(argv: string[]) {
     if (briefOut) {
       try {
         writeFileSync(briefOut, briefOf() ?? "");
-      } catch {}
+      } catch {
+        // fallback: the file stays empty and the agent reads the plan and PRD itself
+      }
     }
     const topic = topicRows(topicJson, (cause) => {
       process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`);
