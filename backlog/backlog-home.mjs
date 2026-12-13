@@ -94,7 +94,8 @@ function switchOf(config, { fetch = true, env = process.env }) {
   if (!planning) return { value: null, fetched: false };
   const path = /** @type {string} */ (switchPath(config));
   const st = storeFor(planning.repo, { env });
-  let text = st.read(path, { fetch: false });
+  // The backlog and archive come in the same read (RISA-3645): a git-form command reads them next.
+  let text = st.readMany([path, planning.backlog, planning.archive], { fetch: false })[path];
   let fetched = false;
   if (text === null && fetch) {
     text = st.read(path, { fetch: true });

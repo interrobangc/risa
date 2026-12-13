@@ -333,11 +333,10 @@ const mainCheckout = worktreeList.split("\n")[0].replace(/^worktree /, "");
 const file = join(mainCheckout, REL);
 const inboxFile = join(mainCheckout, INBOX_REL);
 const archiveFile = join(mainCheckout, ARCHIVE_REL);
-const gitDir = resolve(mainCheckout, git(mainCheckout, "rev-parse", "--git-dir"));
-const lockDir = join(
-  resolve(mainCheckout, git(mainCheckout, "rev-parse", "--git-common-dir")),
-  `${NAME}-backlog.lock`,
-);
+// Both folders from one git call (RISA-3645).
+const [gitDirRel, commonDirRel] = git(mainCheckout, "rev-parse", "--git-dir", "--git-common-dir").split("\n");
+const gitDir = resolve(mainCheckout, gitDirRel);
+const lockDir = join(resolve(mainCheckout, commonDirRel), `${NAME}-backlog.lock`);
 
 /** The filing queue (backlog-queue.mjs) and its folder, with the setting. */
 const queueing = PLANNING ? await import("./backlog-queue.mjs") : null;
@@ -371,12 +370,22 @@ const today = () => {
   const d = new Date(nowMs());
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const myBranch = () => (replaying ? replaying.branch : tryGit(here, "branch", "--show-current") || "");
+// This checkout's branch and git user, each read once per command (RISA-3645).
+/** @type {{ branch?: string, user?: string }} */
+const own = {};
+/**
+ * The remote copies of staging and main containment found, kept for the command: nothing
+ * but containment's own fetch makes or drops one.
+ * @type {Set<string> | null}
+ */
+let remoteSeen = null;
+const myBranch = () =>
+  replaying ? replaying.branch : (own.branch ??= tryGit(here, "branch", "--show-current") || "");
 const who = () => {
   if (replaying) return replaying.by;
   if (process.env.BACKLOG_BY) return process.env.BACKLOG_BY;
   const b = myBranch();
-  return b && b !== TRUNK ? b : tryGit(here, "config", "user.name") || "unknown";
+  return b && b !== TRUNK ? b : (own.user ??= tryGit(here, "config", "user.name") || "unknown");
 };
 
 // ---- arguments ------------------------------------------------------------
@@ -958,8 +967,9 @@ function storeWrite(tool, describe, change, opts) {
     const r = /** @type {NonNullable<typeof last>} */ (last);
     /** The quarantine list's trunk commit, at the main checkout's HEAD AT. */
     const quarantine = (/** @type {string} */ at) => {
-      const head = QUARANTINE_REL ? headText(QUARANTINE_REL) : null;
-      if (!QUARANTINE_REL || typeof r.quarantine !== "string" || r.quarantine === head) return false;
+      if (!QUARANTINE_REL || typeof r.quarantine !== "string") return false;
+      const head = headText(QUARANTINE_REL);
+      if (r.quarantine === head) return false;
       const lines = [`By: ${who()}`];
       if (readText(join(mainCheckout, QUARANTINE_REL)) === head)
         writeFileSync(join(mainCheckout, QUARANTINE_REL), r.quarantine);
@@ -1543,12 +1553,29 @@ function inboxRemove(args) {
  * `rev-list` per branch and one lookup for every commit, so a write stays fast.
  */
 function containment(fetch) {
-  if (fetch) tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK, "staging", "main");
-  const ref = (b) =>
-    tryGit(mainCheckout, "rev-parse", "--verify", "--quiet", `refs/remotes/${REMOTE}/${b}`)
-      ? `${REMOTE}/${b}`
-      : b;
-  const refs = { dev: TRUNK, staging: ref("staging"), main: ref("main") };
+  if (fetch) {
+    tryGit(mainCheckout, "fetch", "--quiet", REMOTE, TRUNK, "staging", "main");
+    remoteSeen = null;
+  }
+  // The remote copies there are, in one read per command, made only when an item's commit is
+  // looked up (RISA-3645); a fetch reads them again.
+  const ref = (b) => {
+    remoteSeen ??= new Set(
+      (
+        tryGit(
+          mainCheckout,
+          "for-each-ref",
+          "--format=%(refname)",
+          `refs/remotes/${REMOTE}/staging`,
+          `refs/remotes/${REMOTE}/main`,
+        ) ?? ""
+      ).split("\n"),
+    );
+    return remoteSeen.has(`refs/remotes/${REMOTE}/${b}`) ? `${REMOTE}/${b}` : b;
+  };
+  /** @type {Record<string, string>} */
+  const refs = {};
+  const refOf = (/** @type {"dev" | "staging" | "main"} */ b) => (refs[b] ??= b === "dev" ? TRUNK : ref(b));
   /** @type {Record<string, Set<string>>} */
   const reach = {};
   const reachable = (r) => {
@@ -1583,9 +1610,9 @@ function containment(fetch) {
     const sha = full.get(it.commit);
     if (!sha) return it.status;
     return fmt.derive(it, {
-      dev: reachable(refs.dev).has(sha),
-      staging: reachable(refs.staging).has(sha),
-      main: reachable(refs.main).has(sha),
+      dev: reachable(refOf("dev")).has(sha),
+      staging: reachable(refOf("staging")).has(sha),
+      main: reachable(refOf("main")).has(sha),
     });
   };
   /** Resolve every item's commit in one call before asking item by item. */
