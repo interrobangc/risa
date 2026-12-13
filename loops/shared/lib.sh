@@ -27,6 +27,14 @@ esac
 if [[ -z $loops_lib_dir || ! -d $loops_lib_dir ]]; then
   loops_lib_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fi
+# Run from a node_modules install, where Node strips no types: every node a script
+# sourcing this starts (check-hook.sh's, lease.sh's) preloads the hook that strips Risa's
+# own .ts modules, as bin/risa does (RISA-2615); once per environment, and by [[ ]] tests
+# alone, so a lease take starts no subshell for it (RISA-3616). The node_modules guard
+# (checks/node-modules-ts.ts) reads this block to let the scripts' starts reach .ts.
+if [[ ${loops_lib_dir%/*} == */node_modules/* && ${NODE_OPTIONS:-} != *"${loops_lib_dir%/*}/loops/commands/ts-hook.mjs"* ]]; then
+  export NODE_OPTIONS="--import \"${loops_lib_dir%/*}/loops/commands/ts-hook.mjs\"${NODE_OPTIONS:+ $NODE_OPTIONS}"
+fi
 
 # git_top_to VAR DIR → sets VAR to the top of the checkout DIR is in, as `git -C
 # DIR rev-parse --show-toplevel` prints it; git_main_to VAR DIR → to its main

@@ -145,6 +145,31 @@ describe("ts-hook", () => {
     }
   });
 
+  // RISA-2615: check-hook.sh and lease.sh start node with no bin/risa above them.
+  it("sourcing lib.sh from node_modules, whole or to lease.sh's line, preloads the hook once", () => {
+    const { project, pkg } = installed();
+    const lib = join(pkg, "loops", "shared", "lib.sh");
+    const hook = join(pkg, "loops", "commands", "ts-hook.mjs");
+    const sourced = (file, extra) => {
+      const r = runGroup(
+        "bash",
+        ["-c", 'source "$1" >/dev/null 2>&1; printf %s "${NODE_OPTIONS-unset}"', "_", file],
+        {
+          cwd: project,
+          env: { ...env(), TMPDIR: testTempDir("ts-hook-tmp-"), ...extra },
+          encoding: "utf8",
+        },
+      );
+      return r.stdout;
+    };
+    for (const extra of [{}, { lib_base_only: "1" }, { NODE_OPTIONS: `--import "${hook}"` }]) {
+      const opts = sourced(lib, extra);
+      expect(opts).toContain(hook);
+      expect(opts.match(/ts-hook\.mjs/g)).toHaveLength(1);
+    }
+    expect(sourced(join(ROOT, "loops", "shared", "lib.sh"), {})).toBe("unset");
+  });
+
   it("leaves another package's .ts to Node", () => {
     const { project, pkg } = installed();
     const other = join(project, "node_modules", "other");

@@ -29,25 +29,59 @@ export function scriptStarts(text: string, variable: string): string[] {
 }
 
 const BUILT_PATH = /\b(?:join|resolve|new\s+URL)\(([^()]*)\)/g;
+const HOOK = /TS_HOOK|ts-hook\.mjs/;
+
+/** CODE's statement (the text between `;`s) around [AT, END). */
+const statementAt = (code: string, at: number, end = at): { text: string; from: number } => {
+  const from = code.lastIndexOf(";", at - 1) + 1;
+  const to = code.indexOf(";", end);
+  return { text: code.slice(from, to < 0 ? code.length : to), from };
+};
+
+/**
+ * Whether the start built at [AT, END) in CODE runs after the ts-hook preload (RISA-2854,
+ * RISA-3602, RISA-3723): its statement, or its own line (a trailing comment), names TS_HOOK or
+ * ts-hook.mjs; or it sets a `const NAME` whose every other statement naming NAME names the
+ * hook; or the statement right before it is an `import(` of ts-hook.mjs.
+ */
+function hookedStart(code: string, at: number, end: number): boolean {
+  const { text, from } = statementAt(code, at, end);
+  const lineEnd = code.indexOf("\n", at);
+  const line = code.slice(code.lastIndexOf("\n", at - 1) + 1, lineEnd < 0 ? code.length : lineEnd);
+  if (HOOK.test(text) || HOOK.test(line)) return true;
+  const name = /\bconst\s+([A-Za-z_$][\w$]*)\s*=/.exec(text)?.[1];
+  if (name) {
+    const named = new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, "\\$")}(?![\w$])`);
+    const uses: string[] = [];
+    let pos = 0;
+    for (const s of code.split(";")) {
+      if (pos !== from && named.test(s)) uses.push(s);
+      pos += s.length + 1;
+    }
+    if (uses.length && uses.every((s) => HOOK.test(s))) return true;
+  }
+  const before = from > 0 ? statementAt(code, from - 1).text : "";
+  return /\bimport\(/.test(before) && before.includes("ts-hook.mjs");
+}
 
 /**
  * The modules FILE (absolute) starts by a path it builds (RISA-2654): a `join(`, `resolve(` or
  * `new URL(` call whose last string literal is a .mjs or .ts file, its literals joined from
- * FILE's folder; absolute paths, sorted, each once, only files in REPO. None when FILE names
- * ts-hook.mjs: it preloads the hook for what it starts (RISA-2854, RISA-3602).
+ * FILE's folder; absolute paths, sorted, each once, only files in REPO. None for a start after
+ * the ts-hook preload (hookedStart): Node strips its types.
  */
 export function spawnedModules(file: string, repo: string): string[] {
   const text = readFileSync(file, "utf8");
-  if (text.includes("ts-hook.mjs")) return [];
   // A comment's line is prose, not a start.
   const code = text
     .split("\n")
     .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
     .join("\n");
   const found = new Set<string>();
-  for (const [, args] of code.matchAll(BUILT_PATH)) {
-    const parts = [...args!.matchAll(/(["'])([^"'\n]*)\1/g)].map((m) => m[2]!);
+  for (const m of code.matchAll(BUILT_PATH)) {
+    const parts = [...m[1]!.matchAll(/(["'])([^"'\n]*)\1/g)].map((p) => p[2]!);
     if (!/\.(?:mjs|ts)$/.test(parts.at(-1) ?? "")) continue;
+    if (hookedStart(code, m.index, m.index + m[0].length)) continue;
     const path = join(dirname(file), ...parts);
     if (path.startsWith(join(repo, "/")) && existsSync(path) && statSync(path).isFile()) found.add(path);
   }
@@ -106,7 +140,9 @@ function shellStarts(repo: string, scripts = NODE_MODULES_SCRIPTS): { starts: st
  * node_modules (RISA-1938, RISA-3592): package.json's exports without `*`, the tooling lint and
  * tests, and the modules SCRIPTS start, read from their text so the list can't go stale; a
  * missing script, or scripts that start nothing (a stale pattern), fail too. A module a root
- * starts by path is followed too (startReach), the failure naming the root (RISA-2654).
+ * starts by path is followed too (startReach), the failure naming the root (RISA-2654). While
+ * loops/shared/lib.sh holds the hook block (it names NODE_OPTIONS and ts-hook.mjs), the
+ * scripts' starts preload the hook, so only their being missing is checked (RISA-2615).
  */
 export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Failure[] {
   const fail = (path: string, why: string): Failure => ({ check: "node-modules-ts", path, why });
@@ -114,11 +150,16 @@ export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Fai
   const failures = missing.map((script) => fail(script, "is missing"));
   if (!starts.length && !missing.length)
     failures.push(fail(scripts.map(([s]) => s).join(" "), "name no module: the pattern is stale"));
-  for (const root of new Set([...packageRoots(repo), ...starts])) {
+  const lib = join(repo, "loops", "shared", "lib.sh");
+  const libText = existsSync(lib) ? readFileSync(lib, "utf8") : "";
+  const hooked = libText.includes("NODE_OPTIONS") && libText.includes("ts-hook.mjs");
+  const roots = packageRoots(repo);
+  for (const root of new Set([...roots, ...starts])) {
     if (!existsSync(join(repo, root))) {
       failures.push(fail(root, "is missing"));
       continue;
     }
+    if (hooked && !roots.includes(root)) continue;
     for (const [file, chain] of startReach(root, repo))
       if (file.endsWith(".ts"))
         failures.push(fail(root, `${chain}reaches ${relative(repo, file)}: ${NO_STRIP}`));

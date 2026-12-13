@@ -42,7 +42,8 @@ import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.mjs";
 import { hermeticEnv } from "../test-support/test-env.mjs";
-import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 
@@ -1656,5 +1657,37 @@ describe("runHook's kill guard", () => {
       agent("PreToolUse", "Agent", "Read /Users/x/.risa/tmp/s3.md whole first and follow it"),
       agent("PostToolUse", "Agent", "$(cat /tmp/p.txt)"),
     ]).toEqual(["", ""]);
+  });
+
+  // RISA-2669: a subagent's message goes out as its orchestrator; the session's own may send.
+  const SEND = `${toolCmd.prd} message caretook --to orchestrator:t1 "q"`;
+  const bash = (/** @type {Record<string, unknown>} */ extra) =>
+    JSON.stringify({
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: SEND },
+      ...extra,
+    });
+
+  it("denies a subagent's message send, naming the Question: way, and allows the session's own", () => {
+    const out = JSON.parse(runHook(bash({ agent_id: "a1b2" }), env, NOW));
+    expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(out.hookSpecificOutput.permissionDecisionReason).toContain("Question:");
+    expect(runHook(bash({}), env, NOW)).toBe("");
+  });
+
+  it("allows a subagent's send when its guard fails, saying so on stderr", () => {
+    const root = tempDir("risa-msg-guard-");
+    copyLoops(root, { roots: ["loops/sessions/context.mjs", "loops/sessions/kill-guard.ts"] });
+    rmSync(join(root, "loops/sessions/subagent-message-guard.ts"), { force: true });
+    const r = runGroup("node", [join(root, "loops/sessions/context.mjs"), "hook"], {
+      env: { ...process.env, ...env, RISA_CONFIG: SAMPLE_CONFIG },
+      input: bash({ agent_id: "a1b2" }),
+      encoding: "utf8",
+      limit: 30,
+    });
+    expect(r.status).toBe(0);
+    expect(String(r.stdout)).toBe("");
+    expect(String(r.stderr)).toContain("subagent message guard failed, the call is allowed");
   });
 });
