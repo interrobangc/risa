@@ -280,7 +280,7 @@ static_check() {
 # The guard tests the changed files select (check-plan.mjs --guard-tests, GUARD_TESTS) go
 # into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
-own_changed=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null
+own_changed=0 moved_code=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null
 # moves_why: importer-tests.mjs's first error line from `moves_err`, as ": <reason>", or nothing.
 moves_why() {
   local why
@@ -311,7 +311,15 @@ changed_files() {
   # The module's own error line goes into the hook's, so one failure says so once (RISA-2640).
   if [[ -n $diff ]]; then
     moves_err=$(mktemp "${TMPDIR:-/tmp}/risa-moves.XXXXXX") || moves_err=/dev/null
-    if ! own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err"); then
+    moved_code=0
+    own=$(node "$here/importer-tests.mjs" --repo "$top" --moves "$base" <<< "$diff" 2> "$moves_err") || moved_code=$?
+    # 3: a follower left to CI has an import naming no file (RISA-3628), which fails the check.
+    if ((moved_code == 3 && !plan_files)); then
+      cat "$moves_err" >&2
+      [[ $moves_err == /dev/null ]] || rm -f "$moves_err"
+      exit 1
+    fi
+    if ((moved_code != 0 && moved_code != 3)); then
       echo "The slice check couldn't read the slice's moves (importer-tests.mjs --moves failed$(moves_why)), so it runs the tests of every changed file." >&2
     elif [[ $own != "$diff" ]]; then
       own_changed=1

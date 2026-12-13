@@ -308,6 +308,32 @@ describe("the CLI", () => {
     );
   });
 
+  it("fails a move whose dropped follower imports a missing relative path, naming it (RISA-3628)", () => {
+    const { git, run, repo } = hubRepo(null);
+    const commit = (/** @type {string} */ message) => {
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message);
+    };
+    // An import written in a string is a fixture's, not the follower's.
+    const fixture = `const text = 'import "./gone.mjs";';\n`;
+    const load = (/** @type {string} */ path) => `const h = await import("${path}");\n`;
+    writeFileSync(join(repo, "src/a.test.mjs"), `import { h } from "./hub.mjs";\n${fixture}`);
+    writeFileSync(join(repo, "src/b.test.mjs"), load("./hub.mjs"));
+    commit("followers");
+    git("checkout", "-qb", "move");
+    mkdirSync(join(repo, "src/lib"));
+    git("mv", "src/hub.mjs", "src/lib/hub.mjs");
+    writeFileSync(join(repo, "src/a.test.mjs"), `import { h } from "./lib/hub";\n${fixture}`);
+    writeFileSync(join(repo, "src/b.test.mjs"), load("./lbi/hub.mjs"));
+    commit("move");
+    const r = run(["--moves", "main"], "src/hub.mjs\nsrc/lib/hub.mjs\nsrc/a.test.mjs\nsrc/b.test.mjs\n");
+    expect(r.status, r.stderr).toBe(3);
+    expect(r.stdout.trim()).toBe("src/lib/hub.mjs");
+    expect(r.stderr.trim().split("\n")).toEqual([expect.stringContaining("src/b.test.mjs")]);
+    expect(r.stderr).toContain('"./lbi/hub.mjs"');
+    expect(r.stderr).toContain("tried src/lbi/hub.mjs");
+  });
+
   it.each([
     ["missing", null],
     ["unreadable", "{"],
