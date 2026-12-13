@@ -48,6 +48,13 @@
 // copyLoops call as importing each repo path its arguments name literally (the roots:
 // "loops/landing/pin.mjs"); a computed root (a constant, copyLoops' default ones) counts as none.
 //
+// Prompt files (RISA-3617): prompt tests render prompts through the shell, which no import
+// reaches, so a changed file under loops/prompts/ (a .sh or .md) counts as imported by each
+// prompt test (*prompt*.test.mjs, loops/prompts/*.test.mjs) naming it: its file name in the
+// test's text (coordinator.md), or the prompt kind it renders as a string ("coordinator").
+// They are bounded as any file's importers. A slice changing shared.sh had its script tests
+// capped and never ran coordinator-prompt.test.mjs for its coordinator.md change.
+//
 // CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
@@ -71,6 +78,26 @@ const EXTENSIONS = ["", ".mjs", ".js", ".cjs", ".ts", ".mts", ".tsx", ".jsx"];
 const COPY_CALL = /\b(copyBacklog|copyLoops)\s*\(/g;
 /** A string literal naming a repo path to a module: "loops/landing/pin.mjs". */
 const MODULE_LITERAL = /["'`]((?:[\w.@-]+\/)+[\w.@-]+\.[cm]?[jt]sx?)["'`]/g;
+
+/** A prompt file: a .sh or .md right under loops/prompts/, its kind the name. */
+const PROMPT_FILE = /^loops\/prompts\/([\w-]+)\.(?:sh|md)$/;
+/** A prompt test: one named for prompts, or one beside them. */
+const PROMPT_TEST = /(^|\/)[^/]*prompt[^/]*\.test\.mjs$|^loops\/prompts\/[^/]+\.test\.mjs$/;
+
+/**
+ * Whether TEST is a prompt test naming the prompt file FILE (RISA-3617): its file name as a
+ * word (coordinator.md) or its kind as a whole string literal ("coordinator").
+ * @param {{ file: string, text: string }} test @param {string} file
+ */
+export function namesPrompt(test, file) {
+  const kind = PROMPT_FILE.exec(file)?.[1];
+  if (!kind || !PROMPT_TEST.test(test.file)) return false;
+  const name = posix.basename(file).replace(/[.-]/g, "\\$&");
+  return (
+    new RegExp(`(^|[^\\w.-])${name}(?![\\w-])`).test(test.text) ||
+    new RegExp(`(["'\`])${kind}\\1`).test(test.text)
+  );
+}
 
 /** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */
 const IMPORTS = new WeakMap();
@@ -133,7 +160,8 @@ function callArgs(text, start) {
 }
 
 /**
- * The tests that import a changed file directly, sorted; the changed tests themselves left out.
+ * The tests that import a changed file directly, and the prompt tests naming a changed prompt
+ * file (namesPrompt), sorted; the changed tests themselves left out.
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
  * @returns {string[]}
@@ -148,8 +176,9 @@ export function importerTests(changed, tests) {
   }
   const hits = (/** @type {string} */ path) =>
     EXTENSIONS.some((e) => modules.has(path + e) || (e && modules.has(`${path}/index${e}`)));
+  const prompts = changed.filter((f) => PROMPT_FILE.test(f));
   return tests
-    .filter((t) => !own.has(t.file) && entryImports(t).some(hits))
+    .filter((t) => !own.has(t.file) && (entryImports(t).some(hits) || prompts.some((p) => namesPrompt(t, p))))
     .map((t) => t.file)
     .sort();
 }

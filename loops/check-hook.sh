@@ -270,7 +270,8 @@ static_check() {
 # changed_files: the files the slice changed against BASE into `changed`, deleted
 # ones too (RISA-1574), and those into `gone`; the tests naming the scripts among
 # them, which no import reaches (RISA-1284), and those importing a deleted module,
-# which `vitest related` can't follow, into `named`; `script_mode` is full when one
+# which `vitest related` can't follow, and the prompt tests naming a changed prompt file
+# (RISA-3617), into `named`; `script_mode` is full when one
 # is a script no test names, `unnamed` those scripts. With `script_cap` set
 # (script_tests_cap), past it the tests running changed scripts are dropped from
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
@@ -283,7 +284,7 @@ moves_why() {
   echo ": ${why#importer-tests: }"
 }
 changed_files() {
-  local diff own f scripts script_tests importers
+  local diff own f scripts script_tests importers prompts
   diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD") || {
     echo "The slice check can't list the files the slice changed against $base, so it can't run their tests." >&2
     exit 2
@@ -329,9 +330,15 @@ changed_files() {
   { read -r script_mode; read -r script_tests; read -r unnamed; read -r script_capped; } <<< "$scripts"
   [[ ${script_capped:-} =~ ^[0-9]+$ ]] || script_capped=0
   [[ -z $script_tests ]] || read -r -a named <<< "$script_tests"
-  ((${#gone[@]})) || return 0
-  importers=$(printf '%s\n' "${gone[@]}" | node "$here/importer-tests.mjs" --repo "$top") || {
-    echo "The slice check can't tell which tests import the modules the slice deleted." >&2
+  # The prompt tests naming a changed prompt file (importer-tests.mjs, RISA-3617): the shell
+  # renders it, which no import or script cap reaches; bounded per file as importers are.
+  prompts=()
+  for f in "${changed[@]}"; do
+    [[ ! $f =~ ^loops/prompts/[^/]+\.(sh|md)$ || ! -e $top/$f ]] || prompts+=("$f")
+  done
+  ((${#gone[@]} + ${#prompts[@]})) || return 0
+  importers=$(printf '%s\n' ${gone[@]+"${gone[@]}"} ${prompts[@]+"${prompts[@]}"} | node "$here/importer-tests.mjs" --repo "$top") || {
+    echo "The slice check can't tell which tests import the modules the slice deleted or name the prompts it changed." >&2
     exit 2
   }
   # shellcheck disable=SC2086 # importers: test paths, one a word

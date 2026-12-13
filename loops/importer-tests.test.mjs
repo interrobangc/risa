@@ -84,6 +84,42 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
   });
 });
 
+// Prompt tests rendering prompts through the shell (RISA-3617), and tests naming a prompt that aren't prompt tests.
+const PROMPTS = [
+  { file: "loops/coordinator-prompt.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
+  { file: "loops/prompts/prompt-text.test.mjs", text: 'readFileSync(join(dir, "shared.md"));\n' },
+  { file: "loops/tender-prompt.test.mjs", text: 'run(["loops/prompt.sh", "tender"]); // the coordinator\n' },
+  { file: "loops/prompt-store.test.mjs", text: 'import { s } from "./store.mjs";\nrun("backlog-x.md");\n' },
+  { file: "loops/coordinator.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
+];
+
+describe("importerTests on prompt files (RISA-3617)", () => {
+  it("picks the prompt tests naming a changed prompt file or rendering its kind, and none other", () => {
+    expect(importerTests(["loops/prompts/coordinator.md"], PROMPTS)).toEqual([
+      "loops/coordinator-prompt.test.mjs",
+    ]);
+    expect(importerTests(["loops/prompts/shared.md"], PROMPTS)).toEqual([
+      "loops/prompts/prompt-text.test.mjs",
+    ]);
+    expect(importerTests(["loops/prompts/backlog.sh"], PROMPTS)).toEqual([]);
+  });
+
+  it("leaves a change outside loops/prompts/ to its importers", () => {
+    expect(importerTests(["loops/coordinator.md", "loops/store.mjs"], PROMPTS)).toEqual([
+      "loops/prompt-store.test.mjs",
+    ]);
+  });
+
+  it("bounds a prompt file's tests as any file's importers", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      file: `loops/p${i}-prompt.test.mjs`,
+      text: 'run("coordinator");\n',
+    }));
+    const r = cappedImporters(["loops/prompts/coordinator.sh"], many, 40, 3, {});
+    expect([r.tests.length, r.skipped.length]).toEqual([3, 2]);
+  });
+});
+
 // A hub with its own test and five more importing it, and a module two tests import.
 const HUB = [
   { file: "src/hub.test.mjs", text: 'import { h } from "./hub.mjs";\n' },
