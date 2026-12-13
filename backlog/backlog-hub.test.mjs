@@ -345,6 +345,21 @@ describe("a moved project's writes", () => {
     frozen();
     expect(Number(git(hubSide.remote, "rev-list", "--count", BRANCH))).toBe(commits);
   }, 300_000);
+
+  it("prd add brings an archived standing topic back as its one row, live (RISA-3593)", async () => {
+    const done = await both([
+      ["prd", "set", "fixes-x", "flags+=done"],
+      ["prd", "archive"],
+      ["prd", "add", "fixes-x"],
+    ]);
+    expect(done.map((r) => r.status)).toEqual([0, 0, 0]);
+    expect(done[2].out).toBe("reopened fixes-x");
+    await sameState();
+    const { topics } = call("backlog.read", { project: "sample", archived: true });
+    expect(topics.filter((/** @type {any} */ t) => t.topic === "fixes-x")).toEqual([
+      expect.objectContaining({ archived: false, flags: ["standing"], notes: "standing fixes" }),
+    ]);
+  }, 180_000);
 });
 
 describe("a git-form write's git children (RISA-3645)", () => {
