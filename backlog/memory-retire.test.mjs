@@ -322,19 +322,19 @@ describe("memoryRetired", () => {
       expect(`${r.stdout}${r.stderr}`).toBe("");
       return r.status;
     };
-    expect(ask(proj)).toBe(1);
-    expect(ask(folderForm)).toBe(1);
+    expect(ask(proj)).toBe(2);
+    expect(ask(folderForm)).toBe(2);
     shared("a");
     retireOn("alpha");
     expect(ask(proj)).toBe(0);
     expect(ask(folderForm)).toBe(0);
     undo(config, { env: envOf("alpha") });
-    expect(ask(proj)).toBe(1);
-    expect(ask(folderForm)).toBe(1);
-    expect(ask()).toBe(1);
-    expect(ask(join(root, "alpha"))).toBe(1);
+    expect(ask(proj)).toBe(2);
+    expect(ask(folderForm)).toBe(2);
+    expect(ask()).toBe(2);
+    expect(ask(join(root, "alpha"))).toBe(2);
     writeFileSync(join(proj, "risa.json"), JSON.stringify({ ...fixture, name: "acme" }));
-    expect(ask(proj)).toBe(1);
+    expect(ask(proj)).toBe(2);
   });
 });
 
