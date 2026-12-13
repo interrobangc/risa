@@ -310,16 +310,16 @@ export function boundTests(changed, tests, bound, seconds) {
 /**
  * REPO's ci/test-times.json files' seconds, or none, said once on stderr (RISA-2628): with
  * no table the bound keeps the first tests by name, not the cheapest.
- * @param {string} repo @returns {Record<string, number>}
+ * @param {string} repo @param {(line: string) => void} [say] @returns {Record<string, number>}
  */
-function testSeconds(repo) {
+export function testSeconds(repo, say = console.error) {
   const path = join(repo, "ci/test-times.json");
   try {
     const files = JSON.parse(readFileSync(path, "utf8")).files;
     if (files && typeof files === "object" && !Array.isArray(files)) return files;
     throw new Error("it has no files table");
   } catch (e) {
-    console.error(
+    say(
       `importer-tests: can't read ${path} (${e instanceof Error ? e.message : String(e)}): past the bound, a file keeps its own tests and the first of the rest by name, not the cheapest`,
     );
     return {};
@@ -520,12 +520,10 @@ export function repoMoves(root, base, changed) {
 }
 
 /**
- * The CLI: importerTests (cappedImporters with CAP, and BOUND) on the repo's tracked test
- * files, read once each; NAMED (tests naming a changed script) bounded too.
- * @param {string} repo @param {string[]} changed @param {number | null} cap
- * @param {number | null} bound @param {string[]} named
+ * REPO's tracked test files and, read when asked, its non-test modules, each with its text.
+ * @param {string} repo
  */
-function cli(repo, changed, cap, bound, named) {
+export function repoTexts(repo) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`importer-tests: can't list the test files in ${repo} (${ls.stderr.trim()})`);
@@ -543,15 +541,27 @@ function cli(repo, changed, cap, bound, named) {
       }
     return out;
   };
-  const tests = read(files.filter((f) => TEST_FILE.test(f)));
+  return {
+    tests: read(files.filter((f) => TEST_FILE.test(f))),
+    modules: () => read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f))),
+  };
+}
+
+/**
+ * The CLI: importerTests (cappedImporters with CAP, and BOUND) on the repo's tracked test
+ * files, read once each; NAMED (tests naming a changed script) bounded too.
+ * @param {string} repo @param {string[]} changed @param {number | null} cap
+ * @param {number | null} bound @param {string[]} named
+ */
+function cli(repo, changed, cap, bound, named) {
+  const { tests, modules } = repoTexts(repo);
   if (cap === null) return console.log(importerTests(changed, tests).join(" "));
   if (bound === null) {
     const r = cappedImporters(changed, tests, cap);
     return console.log(`${r.tests.join(" ")}\n${r.dropped}`);
   }
   const seconds = testSeconds(repo);
-  const modules = read(files.filter((f) => MODULE.test(f) && !TEST_FILE.test(f)));
-  const r = cappedImporters(changed, tests, cap, bound, seconds, modules);
+  const r = cappedImporters(changed, tests, cap, bound, seconds, modules());
   const n = boundNamed(changed, named, tests, bound, seconds);
   console.log([r.tests, [r.dropped], r.skipped, n.kept, n.skipped].map((l) => l.join(" ")).join("\n"));
 }
