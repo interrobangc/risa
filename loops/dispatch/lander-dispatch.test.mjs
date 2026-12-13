@@ -73,16 +73,22 @@ const facts = (/** @type {Record<string, any>} */ s, /** @type {Record<string, a
 });
 
 describe("rule 2's lander cases", () => {
-  it("running: not reopened, with the PRD's reason; open: a reopen with counted false, on a held row too", () => {
+  it("running: not reopened, with the PRD's reason; open: a reopen with counted false, but not on a held row", () => {
     const running = pick(facts({ lander: "running" }));
     expect(running.action).not.toBe("reopen");
     expect(running.reasons.find((r) => r.topic === "crust")?.why).toBe(
       `its wave is run by the lander (\`${toolCmd.prd} lander state crust\`): not reopened`,
     );
-    for (const row of [{}, { flags: ["standing", "lander", "hold"] }]) {
-      const p = pick(facts({ lander: "open" }, { row }));
-      expect(p).toMatchObject({ action: "reopen", topic: "crust", session: "prd-crust", counted: false });
-    }
+    expect(pick(facts({ lander: "open" }))).toMatchObject({
+      action: "reopen",
+      topic: "crust",
+      session: "prd-crust",
+      counted: false,
+    });
+    // A held row's closer stays down too (RISA-2571).
+    const held = pick(facts({ lander: "open" }, { row: { flags: ["standing", "lander", "hold"] } }));
+    expect(held.action).not.toBe("reopen");
+    expect(held.reasons.find((r) => r.topic === "crust")?.why).toMatch(/^on hold/);
     // Past the reopen limit too: that count is not its.
     expect(pick(facts({ lander: "open" }, { facts: { reopens: { "prd-crust": 2 } } }))).toMatchObject({
       action: "reopen",
