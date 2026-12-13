@@ -62,6 +62,10 @@
 // orchestrator (dispatch/lander-model.ts; a project's `lander.model` wins), checked as `inboxModel`;
 // landerModelOf reads it, undefined without it. Set any of these keys only once every
 // project on the machine pins a release that reads it, as an older one refuses the unknown key.
+// `agents` (optional, top level): `{ "<role>": { "cli": "claude" | "codex", "model": "<name>" } }`,
+// the CLI and model a one-shot role (AGENT_ROLES: skeptic, review, planner) runs on; a `codex`
+// entry needs a model. sessions/agent-cli.ts's agentFor reads it; a role it doesn't name runs on
+// Claude. The same caveat as hub's.
 //
 // The work switch. No machine config: on everywhere (today's behaviour). With one:
 // the repo's `work`, else off for the tool's own repo (its risa.json says
@@ -296,6 +300,38 @@ export const INBOX_MODEL = "sonnet";
 /** A model name: an alias (`sonnet`) or a full model id (`claude-sonnet-5-5`). */
 const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
+/** The roles `agents` may name: here so this context imports nothing from sessions. */
+export const AGENT_ROLES = /** @type {const} */ (["skeptic", "review", "planner"]);
+const AGENT_CLIS = ["claude", "codex"];
+
+/** The problems with the `agents` value, one line per field. @param {unknown} v */
+function agentsProblems(v) {
+  if (!isObject(v))
+    return ['agents: must be an object ({ "<role>": { "cli": "codex", "model": "<model>" } })'];
+  /** @type {string[]} */
+  const problems = [];
+  for (const [role, entry] of Object.entries(/** @type {Record<string, unknown>} */ (v))) {
+    const at = `agents.${role}`;
+    if (!(/** @type {readonly string[]} */ (AGENT_ROLES).includes(role))) {
+      problems.push(`${at}: unknown role (one of ${AGENT_ROLES.join(", ")})`);
+      continue;
+    }
+    if (!isObject(entry)) {
+      problems.push(`${at}: must be an object ({ cli, model })`);
+      continue;
+    }
+    const a = /** @type {Record<string, unknown>} */ (entry);
+    for (const k of Object.keys(a))
+      if (k !== "cli" && k !== "model") problems.push(`${at}.${k}: unknown key`);
+    if (!AGENT_CLIS.includes(/** @type {string} */ (a.cli)))
+      problems.push(`${at}.cli: must be one of ${AGENT_CLIS.join(", ")}`);
+    if ("model" in a && !(typeof a.model === "string" && MODEL_NAME.test(a.model)))
+      problems.push(`${at}.model: must be a model name (letters, digits, . _ : -)`);
+    else if (a.cli === "codex" && !("model" in a)) problems.push(`${at}.model: a codex role needs a model`);
+  }
+  return problems;
+}
+
 /** The problems with the `sessions` value, one line per field. @param {unknown} v */
 function sessionsProblems(v) {
   if (!isObject(v)) return ['sessions: must be an object ({ "permissionMode": "auto" })'];
@@ -367,6 +403,7 @@ export function machineProblems(raw) {
         "hub",
         "usage",
         "sessions",
+        "agents",
         "followReleases",
         "accountMode",
         "install",
@@ -394,6 +431,7 @@ export function machineProblems(raw) {
   if ("hub" in top) problems.push(...hubProblems(top.hub));
   if ("usage" in top) problems.push(...usageProblems(top.usage));
   if ("sessions" in top) problems.push(...sessionsProblems(top.sessions));
+  if ("agents" in top) problems.push(...agentsProblems(top.agents));
   if (
     "headless" in top &&
     !(
@@ -457,7 +495,8 @@ const ACCOUNT_MODES = ["balanced", "machine-locked"];
  *   headless?: ("plan" | "prd" | "slice" | "side")[], lanes?: number, tags?: string[],
  *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
  *   accountMode?: "balanced" | "machine-locked", install?: string[],
- *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string } }} Machine
+ *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string },
+ *   agents?: Partial<Record<"skeptic" | "review" | "planner", { cli: "claude" | "codex", model?: string }>> }} Machine
  */
 
 /**
@@ -497,6 +536,7 @@ export function loadMachineConfig({ path, env = process.env } = {}) {
     ...("hub" in raw ? { hub: raw.hub } : {}),
     ...("usage" in raw ? { usage: raw.usage } : {}),
     ...("sessions" in raw ? { sessions: raw.sessions } : {}),
+    ...("agents" in raw ? { agents: raw.agents } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
     ...("install" in raw ? { install: raw.install } : {}),
