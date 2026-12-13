@@ -3,7 +3,6 @@
 import { isMain } from "./shared/is-main.mjs";
 
 if (import.meta.url.includes("/node_modules/")) await import("./commands/ts-hook.mjs");
-/** @typedef {import("./check-plan.ts").CheckPlan} CheckPlan */
 const m = await import("./check-plan.ts");
 export const {
   CheckPlanRulesError,
