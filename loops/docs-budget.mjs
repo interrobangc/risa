@@ -99,13 +99,14 @@ const sizeAt = (/** @type {string} */ repo, /** @type {string} */ ref, /** @type
   return Number(git(repo, ["cat-file", "-s", `${ref}:${path}`]));
 };
 
-/** The budgets at HEAD: its loops/docs-budget.mjs's BUDGETS, else this script's. */
+/** The budgets at HEAD: its loops/docs-budget.ts's BUDGETS, else its .mjs's, else this script's. */
 const budgetsAt = async (/** @type {string} */ repo, /** @type {string} */ head) => {
-  if (!sizeAt(repo, head, "loops/docs-budget.mjs")) return BUDGETS;
+  const ext = ["ts", "mjs"].find((e) => sizeAt(repo, head, `loops/docs-budget.${e}`));
+  if (!ext) return BUDGETS;
   const dir = mkdtempSync(join(tmpdir(), "risa-docs-budget-"));
   try {
-    const file = join(dir, "docs-budget.mjs");
-    writeFileSync(file, git(repo, ["show", `${head}:loops/docs-budget.mjs`]));
+    const file = join(dir, `docs-budget.${ext}`);
+    writeFileSync(file, git(repo, ["show", `${head}:loops/docs-budget.${ext}`]));
     const mod = await import(file);
     return mod.BUDGETS && typeof mod.BUDGETS === "object" ? mod.BUDGETS : BUDGETS;
   } finally {
