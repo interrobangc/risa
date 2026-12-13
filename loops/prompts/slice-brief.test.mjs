@@ -671,7 +671,7 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
   it("a subagent slice asks by a `Question:` last message, never by prd message", () => {
     for (const { text } of subagent) {
       expect(neverEnd(text)).toContain("opening `Question:`");
-      expect(neverEnd(text)).toContain("Never SendMessage it");
+      expect(neverEnd(text)).toContain("Never message it yourself");
       expect(text).not.toMatch(/message \S+ --to prd-/);
     }
   });
