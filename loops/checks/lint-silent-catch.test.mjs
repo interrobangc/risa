@@ -118,6 +118,10 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     });
     git(repo, "checkout", "-q", "slice");
     git(repo, "merge", "-q", "--no-edit", "main");
+    // m.mjs, left under its entry by main with the base as low, passes; a.mjs's entry is the
+    // slice's own to drop (RISA-3456).
+    expect(await failing(repo)).toEqual(["a.mjs"]);
+    write(repo, { "silent-catches.json": '{\n  "m.mjs": 2,\n  "z.mjs": 1\n}\n' });
     expect(await failing(repo)).toEqual([]);
     write(repo, { "z.mjs": SILENT + SILENT });
     expect(await failing(repo)).toEqual(["z.mjs"]);
@@ -130,7 +134,22 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     git(repo, "checkout", "-qb", "slice");
     write(repo, { "a.mjs": SILENT + SILENT });
     expect(await failing(repo)).toEqual(["a.mjs"]);
+    write(repo, { "a.mjs": "g();\n", "silent-catches.json": "{}\n" });
+    expect(await failing(repo)).toEqual([]);
+  });
+
+  it("fails a branch removing a listed file's catches and leaving its entry, until it lowers or deletes it (RISA-3456)", async () => {
+    const repo = folder({});
+    git(repo, "init", "-q", "-b", "main");
+    write(repo, { "a.mjs": SILENT + SILENT, "silent-catches.json": '{\n  "a.mjs": 2\n}\n' });
+    git(repo, "checkout", "-qb", "slice");
+    write(repo, { "a.mjs": SILENT });
+    expect(await failing(repo)).toEqual(["a.mjs"]);
+    write(repo, { "silent-catches.json": '{\n  "a.mjs": 1\n}\n' });
+    expect(await failing(repo)).toEqual([]);
     write(repo, { "a.mjs": "g();\n" });
+    expect(await failing(repo)).toEqual(["a.mjs"]);
+    write(repo, { "silent-catches.json": "{}\n" });
     expect(await failing(repo)).toEqual([]);
   });
 

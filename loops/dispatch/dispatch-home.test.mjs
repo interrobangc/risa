@@ -1,9 +1,9 @@
 // The home gate between ticks (RISA-1083): a running dispatcher stats its config each
 // tick and gates a project moved to an inbox store. Pure: no dispatch fixture repo.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
+import { loadHome, optionalImport, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -69,12 +69,31 @@ describe("the home gate between ticks (RISA-1083)", () => {
     expect(reads).toBe(0);
   });
 
-  it("a config that doesn't load keeps the gate and is read again next tick", async () => {
+  it("a config that doesn't load keeps the gate, says so once naming the file, and is read again next tick", async () => {
     writeConfig(true);
     const home = await loadHome(env);
     writeFileSync(cfg, "{ half");
-    expect(await refreshHome(env)).toBe(home);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await refreshHome(env)).toBe(home);
+      expect(await refreshHome(env)).toBe(home);
+      // Read again each tick, told once for the one stamp (RISA-3460).
+      expect(err.mock.calls.filter((c) => String(c[0]).includes(cfg))).toHaveLength(1);
+    } finally {
+      err.mockRestore();
+    }
     writeConfig(false);
     expect(await refreshHome(env)).toBeNull();
+  });
+
+  it("optionalImport: null for a module that isn't there, a syntax error in one that is throws (RISA-3460)", async () => {
+    expect(await optionalImport(() => import(join(dir, "gone.mjs")), "gone.mjs")).toBeNull();
+    const bad = join(dir, "broken.mjs");
+    writeFileSync(bad, "export const = ;\n");
+    await expect(optionalImport(() => import(bad), "broken.mjs")).rejects.toThrow();
+    // A module that is there but imports one that isn't throws too: the missing one isn't it.
+    const outer = join(dir, "outer.mjs");
+    writeFileSync(outer, 'import "./gone.mjs";\n');
+    await expect(optionalImport(() => import(outer), "outer.mjs")).rejects.toThrow();
   });
 });

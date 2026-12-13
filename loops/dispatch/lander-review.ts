@@ -129,11 +129,14 @@ function itemNotes(deps: any, id: string | null) {
     .slice(0, 20);
 }
 
-const readText = (f: string) => {
+/** F's text; null when it isn't there, and LOG names any other read error (RISA-3441). */
+const readText = (f: string, log: (line: string) => void) => {
   try {
     return readFileSync(f, "utf8");
-  } catch {
+  } catch (e) {
     // fallback: no plan, no criteria
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      log(`lander review: ${f} unreadable: ${(e as Error).message}`);
     return null;
   }
 };
@@ -208,7 +211,7 @@ export const steps = {
       ? `git diff ${slice.mergeSha}^1 ${slice.mergeSha}`
       : `git diff ${branchKinds(config).branch("prd", topic)}...${step.head}`;
     const plans = config.paths?.plans ?? "plans";
-    const plan = readText(join(deps.topicDir(topic), plans, `${topic}-plan.md`));
+    const plan = readText(join(deps.topicDir(topic), plans, `${topic}-plan.md`), deps.log);
     const prompt = reviewPrompt({
       topic,
       n: slice.n,

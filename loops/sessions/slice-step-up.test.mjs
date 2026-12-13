@@ -80,6 +80,13 @@ describe("stepUp", () => {
     }
   });
 
+  it("in a folder that isn't a git repo, refuses with git's own message, not 'no branch' (RISA-3443)", () => {
+    const bare = realpathSync(tempDir("step-up-no-repo-"));
+    const call = () => stepUp({ worktree: bare, why: "stuck", env });
+    expect(call).toThrow(StepUpRefusal);
+    expect(call).toThrow(/not a git repository/);
+  });
+
   it("the rerun log takes stepped-up", async () => {
     await recordRedo(main, "t", 4, "stepped-up", { env, rows: [] });
     const last = readFileSync(redoPath(main, "t", env), "utf8")

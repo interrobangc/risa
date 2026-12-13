@@ -73,7 +73,10 @@
 // A headless record is live to the watch only while Claude Code's daemon has its row
 // (sessionLive, RISA-3453): its pid alone, running on after the session ended (a husk
 // kept by a child it left, a `messages --wait`), read it live, that child its `running`.
-// Gone, it runs nothing of its own: such a child is never its command.
+// Gone, it runs nothing of its own: such a child is never its command. A working in-session
+// agent in its worktree (a named agent's heartbeat with no stop, running, or active after its
+// stop: the slice respawned `--continue`) reads the slice by the subagent rules, not stopped
+// or handoff-missing, until that agent's stop is recorded (RISA-2778).
 //
 // A slice's own running job (a `risa job` record whose id is named after its worktree,
 // `<topic>-<n>-<yyyymmdd>-<hhmmss>-<hex>`, or whose owner is the worktree's name; its
@@ -335,7 +338,18 @@ export function watchFacts({
       (ms(f.lastProgressAt) ?? -Infinity) > Math.max(...stops);
     const allStopped =
       agents.length > 0 && agents.every((a) => a.stoppedAt && !a.running.length) && !workSinceStop;
-    const gone = f.headless ? !f.headless.live : allStopped;
+    // A working in-session agent over an ended headless record (RISA-2778): the slice respawned
+    // as a `--continue` agent in the same worktree. Named agents only: the dead session's own
+    // beats and a child it left never count.
+    const agentLive = f.agents.some(
+      (a) =>
+        a.agent &&
+        (!a.stoppedAt ||
+          a.running.length > 0 ||
+          (ms(a.lastActivityAt) ?? -Infinity) > (ms(a.stoppedAt) ?? Infinity)),
+    );
+    const headlessGone = Boolean(f.headless && !f.headless.live && !agentLive);
+    const gone = f.headless ? headlessGone : allStopped;
     // A headless session that ended with no final hand-off of HEAD is one too, checked or not
     // (RISA-2752, RISA-2417): its record's stop alone woke no one.
     const checked = head !== null && checks[n]?.checked === head;
@@ -353,10 +367,9 @@ export function watchFacts({
       status: plan[n] ?? null,
       // A headless slice whose session is gone has ended, its `ended` written or not (RISA-3016).
       unknown: f.headless && !f.headless.live ? false : f.unknown,
-      stopped: f.headless ? !f.headless.live : !job && !wait && allStopped,
+      stopped: f.headless ? headlessGone : !job && !wait && allStopped,
       headless: own ? { name: own, restart: restartLine(topic, n) } : null,
-      ended:
-        f.headless && !f.headless.live ? { name: f.headless.name, restart: restartLine(topic, n) } : null,
+      ended: headlessGone ? { name: f.headless!.name, restart: restartLine(topic, n) } : null,
       // Marked rotating within the grace: its fresh session is on its way (RISA-3511).
       rotating: Boolean(f.headless?.rotating),
       handoff: h,
