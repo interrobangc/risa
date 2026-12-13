@@ -1,10 +1,10 @@
 // `risa db state` (loops/fleet/state-view.ts stateView, renderState, and loops/store/db-cli.ts state):
 // made-up facts rows, and the command as a child process on a hub (freshHub: a test Postgres
-// database, else a PGlite folder; a PGlite folder for the hub migrated short of the facts table).
+// database, else a PGlite folder; another, with { migrate: false }, migrated short of the facts table).
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.mjs";
 import { OPS } from "../store/hub-ops.mjs";
 import { FACTS_SCHEMA } from "./state-facts.ts";
@@ -239,7 +239,9 @@ describe("risa db state", () => {
     mkdirSync(dir, { recursive: true });
     for (const f of migrationFiles().filter((f) => f.n < FACTS_SCHEMA))
       copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const url = `pglite:${join(testTempDir("state-view-old-"), "hub")}`;
+    const old = await freshHub(join(testTempDir("state-view-old-"), "hub"), undefined, { migrate: false });
+    onTestFinished(() => old.drop());
+    const { url } = old;
     const hub = await connect(url);
     try {
       await migrate(hub, { dir });
