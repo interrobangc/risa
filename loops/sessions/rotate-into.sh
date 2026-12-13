@@ -66,9 +66,11 @@
 # needs its live headless record of kind slice at that pid. Step 2 is the
 # headless stop as above; step 3 is `sessions/slice-session.ts start <topic> <n>
 # --continue --rotation [--brief <file>]` in its worktree: a fresh headless session, the
-# brief leading its prompt (deleted once it started). A start that fails clears
-# rotating and leaves its reason in the refusal file, as a refusal before step 1
-# does, and keeps the brief: `risa slice <topic> <n> --restart` starts it again.
+# brief leading its prompt (deleted once it started). Before step 1 it claims the slice's
+# slot while the old session holds it (RISA-3646), so the successor's --continue prompt waits
+# for no slot. A start that fails clears rotating, gives the claim back and leaves its reason
+# in the refusal file, as a refusal before step 1 does, and keeps the brief: `risa slice
+# <topic> <n> --restart` starts it again.
 # A planner (plan-<topic>, RISA-1395: rotate --self from its own session) needs
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
@@ -176,6 +178,28 @@ if [[ -n $waiter ]] && ! alive "$waiter"; then
   echo "$why" >&2
   exit 0
 fi
+# A slice's successor starts on its predecessor's slot (RISA-3646): the slot is claimed for the
+# slice's worktree while the old session still holds it (dispatch/slice-budget.ts --claim, the
+# queue folder prompts/slice.sh reads), so the --continue prompt finds the claim in force and
+# waits for none; the successor's start spends it. A claim not taken says so: the prompt waits.
+slot_queue="" slot_path=""
+release_slot() {
+  [[ -z $slot_path ]] || node "$bin/dispatch/slice-budget.ts" --release "$slot_path" --state "$slot_queue" >/dev/null 2>&1 || true
+}
+if [[ $kind == slice ]]; then
+  slot_queue=${RISA_SLICE_QUEUE-}
+  [[ -n $slot_queue ]] || slot_queue="$(dirname "${machine_file:-$loops/machine.json}")/.slice-queue"
+  slot_path=$(field "$before" dir)
+  [[ -n $slot_path ]] || slot_path=$dir
+  slot_line=$(node "$bin/dispatch/slice-budget.ts" --main "$main" --claim "$slot_path" --state "$slot_queue") || slot_line=""
+  case ${slot_line%% *} in
+    held | ok) ;;
+    *)
+      echo "rotate-into: couldn't carry $name's slice slot to its successor (${slot_line:-the claim failed}): its --continue prompt may wait for one" >&2
+      slot_path=""
+      ;;
+  esac
+fi
 if [[ -n $before ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
 refused=""
 case $kind in
@@ -207,7 +231,7 @@ if alive "$old"; then
   for ((i = 0; i < 50; i++)); do alive "$old" || break; sleep 0.2; done
   if alive "$old"; then
     # This rotation is over: marked still, the --restart it names would wait out the grace (RISA-3511).
-    [[ $kind != slice ]] || sessions set "$name" rotating= >/dev/null 2>&1 || true
+    [[ $kind != slice ]] || { sessions set "$name" rotating= >/dev/null 2>&1 || true; release_slot; }
     [[ $kind == slice ]] && die "rotate-into: pid $old is still running; no fresh session was started (${prd_cmd} slice $topic $slice_n --restart starts it again)"
     die "rotate-into: pid $old is still running; $name is left marked rotating (${prd_cmd} open ${topic:-$name} starts it fresh)"
   fi
@@ -256,6 +280,7 @@ if [[ $kind == slice ]]; then
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
   sessions set "$name" rotating= >/dev/null 2>&1 || true
+  release_slot
   refused=$RISA_SESSIONS_DIR/$name.refused
   die "rotate-into: the fresh start of $name failed (${why:-exit $code}); pid $old was stopped: ${prd_cmd} slice $topic $slice_n --restart starts it again"
 fi

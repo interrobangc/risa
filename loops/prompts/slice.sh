@@ -81,7 +81,8 @@ fi
 # RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
 # The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
 # A start through commands/new.sh waited there already (RISA_SLICE_SLOT_HELD, RISA-3527): it
-# waits once, and new.sh's exit hands its claim on.
+# waits once, and new.sh's exit hands its claim on. A rotation's successor finds the claim
+# sessions/rotate-into.sh took while its predecessor held the slot (RISA-3646): held, no wait.
 if [[ -n $continuing && -z ${RISA_SLICE_SLOT_HELD:-} ]]; then
   budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
   if [[ ! -f $budget_cli ]]; then
