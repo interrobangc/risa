@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MAP_PATH, mapProblems, moduleFiles } from "./context-map.mjs";
+import { MAP_PATH, mapProblems, moduleFiles } from "./context-map.ts";
 import { crossImports } from "./checks/context-report.ts";
 import { reachable } from "./test-support/test-backlog-files.mjs";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
@@ -21,7 +21,7 @@ const repoWith = (files) => {
   return repo;
 };
 
-/** @param {Record<string, string[]>} byName @returns {import("./context-map.mjs").ContextMap} */
+/** @param {Record<string, string[]>} byName @returns {import("./context-map.ts").ContextMap} */
 const mapOf = (byName) => ({
   contexts: Object.entries(byName).map(([name, modules]) => ({ name, purpose: `${name} things`, modules })),
 });

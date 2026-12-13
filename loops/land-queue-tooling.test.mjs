@@ -227,10 +227,10 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     git("checkout", "-q", "dev");
     mkdirSync(join(repo, "loops"), { recursive: true });
     writeFileSync(
-      join(repo, "loops", "context-map.mjs"),
+      join(repo, "loops", "context-map.ts"),
       "export const hotPrefixes = (hot) => hot;\n" +
         "export const loadMapOrNull = () => null;\n" +
-        "if (process.argv[1]?.endsWith('context-map.mjs')) {\n" +
+        "if (process.argv[1]?.endsWith('context-map.ts')) {\n" +
         '  console.log("contexts: stub");\n' +
         "  process.exit(Number(process.env.CONTEXT_RC ?? 0));\n" +
         "}\n",

@@ -1105,7 +1105,7 @@ trunk_needs_sync() {
 # context_gate (RISA-2444) → before every tier's gate: the context map (check-plan.mjs's
 # CONTEXT_MAP) is docs to the tiers, the tooling tests and a carried CI verdict, so a
 # landing whose diff against the trunk changes it, in a repo whose tip holds its reader
-# (loops/context-map.mjs: Risa's own), runs the context check in the branch's worktree
+# (loops/context-map.ts: Risa's own), runs the context check in the branch's worktree
 # on its tip, once a tip: it is what catches a bad merge of the map. No worktree there,
 # at the tip and clean, refuses; red refuses as a red gate does (exit 5).
 context_map=docs/context-map.json
@@ -1130,13 +1130,16 @@ context_gate() {
     die "couldn't read $branch's changed files for the context check: nothing landed"
   }
   grep -qxF "$context_map" <<< "$changed" || return 0
-  git -C "$main" cat-file -e "$tip:loops/context-map.mjs" 2> /dev/null || return 0
+  # a tip cut before mjs-to-ts holds the reader as .mjs
+  local reader=loops/context-map.ts
+  git -C "$main" cat-file -e "$tip:$reader" 2> /dev/null || reader=loops/context-map.mjs
+  git -C "$main" cat-file -e "$tip:$reader" 2> /dev/null || return 0
   [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
     refuse_cause=ci
     die "$branch changes $context_map, whose context check runs in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
   }
   context_refs=""
-  out=$(cd "$dir" && node loops/context-map.mjs --check 2>&1) || {
+  out=$(cd "$dir" && node "$reader" --check 2>&1) || {
     refuse_cause=ci
     echo "$out" >&2
     refuse_why="$branch's $context_map fails the context check on ${tip:0:7}: nothing landed"

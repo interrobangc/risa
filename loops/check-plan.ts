@@ -49,7 +49,7 @@
 //   quick  a prd/ or hotfix/ branch: the same, plus the integration tests related
 //          to the diff. What a diff needs beyond that is the landing's tier.
 //   full   pnpm check and the build budget.
-// A package.json that changed only its `scripts` asks for no tier (package-diff.mjs).
+// A package.json that changed only its `scripts` asks for no tier (package-diff.ts).
 // The CLI needs --base to tell: without it, any package.json proposes full.
 //
 // This is the engine; the rules are the project's data: the file its config's
@@ -81,7 +81,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
+import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.ts";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.mjs";
 import { landingsOf, slicesLeft } from "./landing/landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
@@ -105,12 +105,12 @@ import {
   namesCommand,
   repoOptionChanges,
   repoUsageChange,
-} from "./prd-commands.mjs";
-import type { PrdChange } from "./prd-commands.mjs";
-import { importerTests } from "./importer-tests.mjs";
+} from "./prd-commands.ts";
+import type { PrdChange } from "./prd-commands.ts";
+import { importerTests } from "./importer-tests.ts";
 import { isStanding, runningTopics } from "./asks/card-gate.mjs";
-import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
-import type { ContextMap } from "./context-map.mjs";
+import { hotPrefixes, loadMapOrNull } from "./context-map.ts";
+import type { ContextMap } from "./context-map.ts";
 
 /** A check plan's mode (the header's three). */
 type CheckMode = "slice" | "quick" | "full";
@@ -525,14 +525,14 @@ export function checkPlanFor(
 }
 
 /**
- * Risa's context map (context-map.mjs's MAP_PATH): documentation to the test gates
+ * Risa's context map (context-map.ts's MAP_PATH): documentation to the test gates
  * (RISA-2444). A merge resolving a conflict in it asks no tier and pulls in no tests;
  * the context check (`pnpm contexts`, in the static step and the land gate) still reads it.
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 /**
  * Whether a changed file is documentation to the test gates: Markdown but a prompt's
- * words (package-diff.mjs), or the context map.
+ * words (package-diff.ts), or the context map.
  */
 export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONTEXT_MAP;
 
@@ -674,13 +674,13 @@ export function guardTests(
  * starting a command by the front door (FRONT_DOOR, startsCommand, RISA-1940), themselves
  * or through a fixture they import; a changed help-text module (USAGE_TS) with USAGE (its
  * usage text's commands, usageChange) the tests prdTests picks for them, without it every
- * test starting a command. A changed command file in ROUTES (prd-commands.mjs's
+ * test starting a command. A changed command file in ROUTES (prd-commands.ts's
  * commandRoutes, RISA-3697) adds the tests starting a command that name one of its
  * command words (namesCommand): the ones bin/risa or cli.ts start it in, which import
  * nothing of it. Capped like the script tests, not kept like the guards, but for one naming
  * the command file's own basename too (`arms-checkout` for loops/commands/arms-checkout.ts, a
  * whole word), which goes in `pins` (RISA-3697): a shared word alone pins none. A changed command file whose
- * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
+ * options or usage lines changed (HELP, prd-commands.ts's repoOptionChanges) adds the
  * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module or record harness (FIXTURE, `recover-fixture.mjs`, `arms-record.ts`)
  * that runs the script
@@ -905,7 +905,7 @@ export const FRONT_DOOR = ["loops/commands/cli.ts", "bin/risa"];
 export const startsCommand = (test: TestText) => FRONT_DOOR.some((script) => runsScript(test, script));
 
 /**
- * The command tests a help-text diff reaches when prd-commands.mjs's usageChange read the
+ * The command tests a help-text diff reaches when prd-commands.ts's usageChange read the
  * commands it touched (RISA-1515, RISA-1570): the tests starting a command (startsCommand)
  * that run help and those naming the commands. None of them: every test starting a command.
  */

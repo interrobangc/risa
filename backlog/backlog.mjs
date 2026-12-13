@@ -246,13 +246,7 @@ import {
   toolCmd,
 } from "../loops/config/config.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.mjs";
-import {
-  MAP_PATH,
-  hasContextClaim,
-  hotPrefixes,
-  loadMapOrNull,
-  unknownAreas,
-} from "../loops/context-map.mjs";
+import { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.ts";
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
@@ -1952,7 +1946,7 @@ function refuseFiling(preamble, items) {
   }
 }
 
-/** The repo's context map (context-map.mjs), read once when first asked; null with none (RISA-1908). */
+/** The repo's context map (context-map.ts), read once when first asked; null with none (RISA-1908). */
 let contextMap;
 const repoMap = () => (contextMap === undefined ? (contextMap = loadMapOrNull(mainCheckout)) : contextMap);
 

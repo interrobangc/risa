@@ -26,7 +26,7 @@ import {
   workFiles,
 } from "./check-plan.ts";
 import { hotTopics } from "./asks/card-gate.mjs";
-import { commandFiles, commandRoutes } from "./prd-commands.mjs";
+import { commandFiles, commandRoutes } from "./prd-commands.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";

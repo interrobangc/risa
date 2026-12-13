@@ -16,8 +16,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MAP_PATH, contextOf, loadMap } from "../context-map.mjs";
-import type { ContextMap } from "../context-map.mjs";
+import { MAP_PATH, contextOf, loadMap } from "../context-map.ts";
+import type { ContextMap } from "../context-map.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One tsc error line: `path(line,col): error TSnnnn: message`. */

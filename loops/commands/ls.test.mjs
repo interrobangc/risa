@@ -56,7 +56,7 @@ const repoAt = (/** @type {string} */ dir) => {
   // the other Node parts ls.sh calls stay out (each prints nothing when it fails), so
   // the machine's own sessions and workers never reach the output.
   // landing/pin.mjs and what it imports, with every script, not the modules they run (shell: false),
-  // and the loops/ modules the backlog command imports (context-map.mjs, RISA-1908).
+  // and the loops/ modules the backlog command imports (context-map.ts, RISA-1908).
   copyLoops(dir, {
     roots: ["loops/landing/pin.mjs", "backlog/backlog.mjs"],
     extra: [
