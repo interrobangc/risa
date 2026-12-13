@@ -16,6 +16,8 @@ import { isMain } from "../shared/is-main.mjs";
 export interface Stage {
   words: string[];
   subs: string[];
+  /** Whether a heredoc (`<<`) feeds it (stdin-guard.ts reads it; its word and body are dropped). */
+  heredoc?: boolean;
 }
 
 /** The commands that kill by pattern, refused wherever they stand. */
@@ -147,6 +149,7 @@ export function parse(command: string): Stage[][] {
       endWord();
       const doc = heredocWord(command, i + 2);
       heredocs.push(doc);
+      stage.heredoc = true;
       i = doc.end - 1;
     } else if ((ch === "$" || ch === "<" || ch === ">") && next === "(") {
       const end = closeParen(command, i + 2);

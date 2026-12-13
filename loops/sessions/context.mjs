@@ -1459,9 +1459,12 @@ const SUBAGENT_GUARD = {
   field: "command",
 };
 
+/** The guard every Bash call runs through after the kill guard: a command that waits on stdin, which a session's shell never closes (RISA-3452). */
+const STDIN_GUARD = { file: "stdin-guard.ts", name: "stdin guard", field: "command" };
+
 /**
  * A PreToolUse call a guard refuses: a Bash command that kills by pattern (kill-guard.ts,
- * RISA-2850), a subagent's Bash `message` send, which goes out as its orchestrator
+ * RISA-2850) or waits on stdin (stdin-guard.ts, RISA-3452), a subagent's Bash `message` send, which goes out as its orchestrator
  * (subagent-message-guard.ts, RISA-2669: only a call whose input has `agent_id`, never
  * the session's own nor a headless slice's), or an Agent or Task prompt the agent can't
  * get as meant, a `$(…)` or a placeholder (agent-prompt-guard.ts, RISA-1619). The hook's
@@ -1480,7 +1483,8 @@ function guardDenial(raw) {
     const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
-    guards = guard === GUARDS.Bash && claudeInput(input)?.agent ? [guard, SUBAGENT_GUARD] : [guard];
+    guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD];
+    if (guard === GUARDS.Bash && claudeInput(input)?.agent) guards.push(SUBAGENT_GUARD);
   } catch {
     // fallback: not this hook's payload: nothing to guard
     return "";
