@@ -3,7 +3,7 @@
 // versions; never this machine's link, releases folder or hub.
 import { existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { machineBusy } from "./machine-busy.mjs";
 import { LOCK_STALE_MS, moveDue, moveStep, readMoveState, runMove, takeMoveLock } from "./machine-move.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -189,6 +189,20 @@ describe("moveStep", () => {
     expect(moveStep({ main: m.dir }, o)).toBe(null);
     expect(jobs).toHaveLength(0);
     expect(lines).toHaveLength(1);
+  });
+
+  it("reports a machine config followOff can't read, and moves anyway", () => {
+    const m = machine();
+    const config = join(m.dir, "machine.json");
+    writeFileSync(config, "{ fictional");
+    const { o } = opts({ ...m.env, RISA_MACHINE_CONFIG: config });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(moveStep({ main: m.dir }, o)).toBe("4.2.0");
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("machine-move: "));
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it('"followReleases": false in the machine config, or RISA_MOVE=off, starts nothing', () => {

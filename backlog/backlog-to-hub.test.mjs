@@ -21,6 +21,8 @@ import { normal, toRows, toTexts } from "./backlog-rows.mjs";
 import { moveToHub, refreeze } from "./backlog-to-hub.mjs";
 import * as fmt from "./format.mjs";
 import { storeFor } from "./inbox-store.mjs";
+import { hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
@@ -86,6 +88,7 @@ const envOf = (/** @type {Record<string, string>} */ over = {}) => ({
   RISA_CONFIG: side.config,
   RISA_INBOX_STORE: side.clones,
   RISA_HUB_URL: hubUrl(),
+  ...hubInProcEnv(),
   ...over,
 });
 const config = () => loadConfig({ path: side.config, env: envOf() }).config;
@@ -145,14 +148,19 @@ function backlog(
   return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
 }
 
+/** @type {() => void} */ let ownHub;
 beforeAll(() => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-to-hub-"));
   const b = fmt.parse(SEED);
   const a = fmt.parse(`${fmt.ARCHIVE_PREAMBLE}\n\n## Items\n\n${ITEM(3, "Rake the gravel path", "landed")}`);
   texts = { backlog: fmt.render(b), archive: fmt.render(a) };
   expect(normal(texts)).toBe(true);
 });
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(async () => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
@@ -571,7 +579,8 @@ describe("backlog to-hub, as a child", () => {
       "records",
       quiet,
     );
-    const env = { HOME: home };
+    // The release's own hub child, never this checkout's in-process run.
+    const env = { HOME: home, T_HUB_INPROC: "" };
     const r = backlog(["to-hub"], env, cli);
     expect({ status: r.status, out: r.out }, r.err).toEqual({
       status: 0,

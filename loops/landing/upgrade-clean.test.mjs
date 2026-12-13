@@ -1,9 +1,13 @@
 // `risa upgrade`'s `clean` step (RISA-3369): a main checkout off its trunk (another branch or
 // a detached HEAD) or a trunk ahead of origin refuses with exit 2 before `risa install`. A
-// fake `run` answers git; the project (a sample config in a temp folder) is fictional.
+// fake `run` answers git; the project (a sample config in a temp folder) is fictional. The env
+// is hermeticEnv's with a test home of its own, so a child's send never reaches the real ~/.risa.
 import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { cacheDir } from "../store/live-backend.mjs";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
+import { hermeticEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { upgrade } from "./upgrade.ts";
 
@@ -15,17 +19,21 @@ import { upgrade } from "./upgrade.ts";
 const attempt = async ({ branch, ahead = 0, behind = 0 }) => {
   const cwd = realpathSync(testTempDir("upgrade-clean-"));
   const trunk = JSON.parse(readFileSync(sampleFoldersConfig(cwd), "utf8")).branches.trunk;
+  const home = testTempDir("upgrade-clean-home-");
   /** @type {string[]} */
   const calls = [];
+  /** @type {string[]} where each child's ~/.risa writes (its outbox, its outage marks) would land */
+  const caches = [];
   const code = await upgrade({
     cwd,
     version: "1.2.3",
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, RISA_BIN_LINK: "" },
+    env: hermeticEnv(process.env, { home }),
     out: () => {},
     err: () => {},
     peers: () => [],
-    run: (cmd, args) => {
+    run: (cmd, args, { env }) => {
       calls.push(`${cmd} ${args.join(" ")}`);
+      caches.push(cacheDir(env));
       const ok = (/** @type {string} */ out) => ({ ok: true, code: 0, out });
       if (cmd !== "git") return { ok: false, code: 1, out: "install failed" };
       if (args[0] === "symbolic-ref") {
@@ -36,7 +44,7 @@ const attempt = async ({ branch, ahead = 0, behind = 0 }) => {
       return ok("");
     },
   });
-  return { code, installed: calls.includes("risa install 1.2.3") };
+  return { code, installed: calls.includes("risa install 1.2.3"), home, caches };
 };
 
 describe("upgrade's clean step", () => {
@@ -50,5 +58,11 @@ describe("upgrade's clean step", () => {
   it("goes on to install on the trunk, level with origin", async () => {
     const { installed } = await attempt({});
     expect(installed).toBe(true);
+  });
+
+  it("gives every child a ~/.risa under the test home, never the real one (RISA-3607)", async () => {
+    const { home, caches } = await attempt({});
+    expect(caches.length).toBeGreaterThan(0);
+    for (const dir of caches) expect(dir.startsWith(join(home, "/"))).toBe(true);
   });
 });

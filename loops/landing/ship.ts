@@ -368,7 +368,10 @@ const finishedVersions = (dir: string): string[] => {
   let names: string[];
   try {
     names = readdirSync(dir);
-  } catch {
+  } catch (e) {
+    // A missing ships folder is a project with no ship yet.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      warn(`ship: ships folder unread: ${e instanceof Error ? e.message : String(e)}`);
     return [];
   }
   return names.flatMap((f) => {
@@ -376,7 +379,8 @@ const finishedVersions = (dir: string): string[] => {
     if (!v) return [];
     try {
       return readRecord(dir, v)?.doneAt ? [v] : [];
-    } catch {
+    } catch (e) {
+      warn(`ship: ship record ${f} unread: ${e instanceof Error ? e.message : String(e)}`);
       return [];
     }
   });
@@ -482,7 +486,7 @@ export async function headlessPush(
       }),
     );
   } catch {
-    /* an unreadable sessions folder: no sessions */
+    // fallback: an unreadable sessions folder counts as no sessions
   }
   return goBetweenLive({ sessions }) ? "go-between" : "dispatcher";
 }

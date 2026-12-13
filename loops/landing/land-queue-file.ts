@@ -37,7 +37,7 @@ function locked<T>(file: string, fn: () => T): T {
       try {
         if (Date.now() - statSync(lock).mtimeMs > STALE_MS) rmSync(lock, { recursive: true, force: true });
       } catch {
-        // Gone already: try again.
+        // fallback: another process removed the stale lock first (a lost race); try again
       }
       pause(10);
     }

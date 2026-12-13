@@ -46,6 +46,7 @@ const real = (p) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't exist yet is only made absolute
     return resolve(p);
   }
 };
@@ -63,7 +64,8 @@ export function runningRelease(root, home = homedir()) {
   if (/^v?\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(tag)) return tag;
   try {
     return String(JSON.parse(readFileSync(join(r, "package.json"), "utf8")).version || "") || null;
-  } catch {
+  } catch (e) {
+    console.error(`pin: couldn't read the release's version: ${/** @type {Error} */ (e).message}`);
     return null;
   }
 }
@@ -102,7 +104,9 @@ export function pinWarningAt(root, env = process.env) {
   let pin;
   try {
     pin = pinIn(configPath(env));
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`pin: couldn't read the project's pin: ${/** @type {Error} */ (e).message}`);
     return null;
   }
   return pinWarning(pin, runningRelease(root, env.HOME || homedir()));

@@ -208,7 +208,8 @@ export function proposalText({
 export function tagHere(env: NodeJS.ProcessEnv = process.env) {
   try {
     return loadConfig({ env }).config.tool?.self === true;
-  } catch {
+  } catch (e) {
+    console.error(`tag-proposal: config unread: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
 }
@@ -228,8 +229,10 @@ function updateStateFile(file: string, fn: StateFn) {
   let s: Record<string, any> = {};
   try {
     s = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    /* none yet */
+  } catch (e) {
+    // A missing file is "none yet".
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tag-proposal: dispatcher state unread: ${e instanceof Error ? e.message : String(e)}`);
   }
   fn(s);
   mkdirSync(dirname(file), { recursive: true });
