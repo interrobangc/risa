@@ -96,17 +96,19 @@ describe("risa skeptic run", () => {
 
   it("gives the skeptic nothing that makes its risa calls act as the session running it", () => {
     const { run, childEnv } = setup();
-    const r = run([], {
+    const parent = {
       RISA_SESSION: "prd-demo",
       RISA_SESSION_NAME: "prd-demo",
+      RISA_SESSION_PID: "4242",
+      RISA_SESSION_ID: "launch-1",
       RISA_JOB_ID: "demo-1",
       RISA_CONTEXT_HOOK: "/t/loops/sessions/context.mjs",
-    });
+    };
+    const r = run([], parent);
     expect(r.status, r.stderr).toBe(0);
     const names = Object.keys(childEnv());
     expect(names).toContain("RISA_MACHINE_CONFIG");
-    for (const name of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_JOB_ID", "RISA_CONTEXT_HOOK"])
-      expect(names).not.toContain(name);
+    for (const name of Object.keys(parent)) expect(names).not.toContain(name);
   });
 });
 

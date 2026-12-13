@@ -14,7 +14,14 @@ const NO_HUB =
   "`risa` reads of the hub aren't available in this run: the evidence holds what they would give.";
 
 /** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
-const PARENT_SESSION = ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_JOB_ID", "RISA_CONTEXT_HOOK"];
+const PARENT_SESSION = [
+  "RISA_SESSION",
+  "RISA_SESSION_NAME",
+  "RISA_SESSION_PID",
+  "RISA_SESSION_ID",
+  "RISA_JOB_ID",
+  "RISA_CONTEXT_HOOK",
+];
 
 const machineHere = () => {
   try {
