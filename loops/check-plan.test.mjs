@@ -1639,7 +1639,7 @@ describe("planRules and --plan before the skeptic", () => {
       const { main, env } = hotRegistry(root);
       const file = join(drafts, "sample-plan.md");
       writeFileSync(file, budgetPlan(hot));
-      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
+      const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: main, env });
       expect(r.stderr).not.toContain("weren't checked");
       expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
       expect(r.status).toBe(1);
@@ -1654,7 +1654,7 @@ describe("planRules and --plan before the skeptic", () => {
     try {
       const file = join(dir, "sample-plan.md");
       writeFileSync(file, budgetPlan(slice(1, " · Blocked by: none · Check: web/1.test.js")));
-      const r = spawnSync("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir });
+      const r = runGroup("node", [CLI, "--plan", file], { encoding: "utf8", cwd: dir });
       const note = r.stderr.split("\n").find((l) => l.includes("weren't checked")) ?? "";
       expect(note).toContain("not a git repository");
       expect(note).not.toContain("node:internal");
