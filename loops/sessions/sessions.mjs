@@ -847,6 +847,8 @@ export function startHolder(
  * wrappers stalled before the claim, and the other got through first). A dead claim is taken over.
  * ALONE (RISA-3511) also refuses while NAME has any other holder (startHolder, its words as
  * `why`), whenever it started: `rotation` is the rotation's own start, `start` any other.
+ * BEGUN (RISA-1973) is PID's begin in ms as the wrapper read it itself (session.sh's start_t0),
+ * used in place of ps's second-precision start when given.
  * @returns {{ ok: true } | { held: number, why?: string }}
  */
 export function claimPending(
@@ -856,12 +858,13 @@ export function claimPending(
   procOf = processOf,
   now = Date.now(),
   /** @type {"start" | "rotation" | undefined} */ alone = undefined,
+  /** @type {number | undefined} */ begun = undefined,
 ) {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
-  const own = procOf(pid, now);
-  const startedMs = own ? own.startedMs : now;
+  const own = begun === undefined ? procOf(pid, now) : null;
+  const startedMs = begun ?? (own ? own.startedMs : now);
   const got = takeClaim(dir, name, pid, startedMs, procOf, now);
   if ("held" in got) return got;
   const why = alone ? startHolder(dir, name, { rotation: alone === "rotation", pid }) : null;
@@ -872,9 +875,12 @@ export function claimPending(
   // Checked with the claim held: a wrapper that ran ahead writes its record before it drops its
   // claim, so once this one holds the claim, a session that started meanwhile is on record.
   const r = readRecord(dir, name);
-  // ps gives PID's start to the second, rounded late (startedMs is never before it), and the
-  // record's `started` is cut to the second (never after it): so a record later than startedMs
-  // surely began after PID, and a session already running when PID began never reads so.
+  // With BEGUN, startedMs is PID's begin to the ms, and session.sh writes the record's `started`
+  // to the ms (RISA-1973): a record later than it began after PID, even under a second apart.
+  // Without it (a start by hand, other callers), ps gives PID's start to the second, rounded late
+  // (startedMs is never before it), and a record's `started` may be cut to the second (never
+  // after it): a record later than startedMs surely began after PID, and a session already
+  // running when PID began never reads so, but two begun under about 2 s apart can both pass.
   if (
     r?.pid &&
     r.pid !== pid &&
@@ -1266,11 +1272,18 @@ if (isMain(import.meta.url)) {
       }
       case "claim":
       case "release": {
-        const [name, p, flag, alone] = args;
+        const [name, p, ...flags] = args;
         const pid = Number(p);
         if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.mjs ${cmd} <name> <pid>`, 2);
-        if (flag !== undefined && (flag !== "--alone" || (alone !== "start" && alone !== "rotation")))
-          fail("usage: sessions.mjs claim <name> <pid> [--alone start|rotation]", 2);
+        /** @type {string | undefined} */ let alone;
+        /** @type {number | undefined} */ let begun;
+        const claimUsage = "usage: sessions.mjs claim <name> <pid> [--alone start|rotation] [--begun <ms>]";
+        for (let i = 0; i < flags.length; i += 2) {
+          const [flag, value] = [flags[i], flags[i + 1]];
+          if (flag === "--alone" && (value === "start" || value === "rotation")) alone = value;
+          else if (flag === "--begun" && /^\d+$/.test(value ?? "")) begun = Number(value);
+          else fail(claimUsage, 2);
+        }
         if (cmd === "release") releasePending(dir, name, pid);
         else {
           const c = claimPending(
@@ -1280,6 +1293,7 @@ if (isMain(import.meta.url)) {
             processOf,
             Date.now(),
             /** @type {"start" | "rotation" | undefined} */ (alone),
+            begun,
           );
           if ("held" in c)
             fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);

@@ -4,14 +4,14 @@
 // files of its own under OUT, so session.sh applies them in its old order, with its old
 // refusals, and a step that never answers is named by the files it never wrote.
 //
-//   node session-start.ts --out <dir> --claim <name> <pid> [--alone start|rotation]
+//   node session-start.ts --out <dir> --claim <name> <pid> [--alone start|rotation] [--begun <ms>]
 //     [--session-id] [--release <package.json>] [--mode] [--claude-version <bin>] [--agents]
 //     [--claude-session <kind> <main> <session> <dir>]
 //     [--names <name> <kind> <remote> <project> <role>]
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
-// (sessions.mjs claimPending: exit 3 refused, its pid or why; a refusal or failure ends the
-// run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
+// (sessions.mjs claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
+// exit 3 refused, its pid or why; a refusal or failure ends the run), session-id (a fresh UUID), release (package.json's version, empty when unreadable),
 // permission-mode (machine.mjs; 2: the config didn't load), claude-version (BIN --version
 // against skeptic-agents.ts's minimum), agents (the skeptic definitions as JSON),
 // claude-session (host.mjs sessionLines; 2 on a failure) and session-names
@@ -38,6 +38,7 @@ export function parseArgs(argv: string[]): Map<string, string[]> {
     "--out": 1,
     "--claim": 2,
     "--alone": 1,
+    "--begun": 1,
     "--session-id": 0,
     "--release": 1,
     "--mode": 0,
@@ -66,12 +67,15 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
   const steps: Step[] = [];
   const [name = "", p = ""] = opts.get("--claim") ?? [];
   const alone = opts.get("--alone")?.[0];
+  const begunWord = opts.get("--begun")?.[0];
   steps.push({
     step: "claim",
     run: async () => {
       const { claimPending, defaultDir } = await import("./sessions.mjs");
       const pid = Number(p);
       if (!Number.isInteger(pid) || pid <= 0) return { code: 2, out: `bad pid ${p}` };
+      if (begunWord !== undefined && !/^\d+$/.test(begunWord))
+        return { code: 2, out: `bad begin ${begunWord}` };
       try {
         const got = claimPending(
           defaultDir(),
@@ -80,6 +84,7 @@ function stepsOf(opts: Map<string, string[]>): Step[] {
           undefined,
           Date.now(),
           alone as "start" | "rotation" | undefined,
+          begunWord === undefined ? undefined : Number(begunWord),
         );
         if ("held" in got)
           return {
