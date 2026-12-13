@@ -461,7 +461,7 @@ describe("pnpm prd rotate --self", () => {
       const mid = await selfSession("plan-w", { cwd: planDir(), args: "--mid-wave" });
       expect(mid.code).toBe("1");
       expect(mid.out).toContain("--mid-wave is for an orchestrator; plan-w is a planner");
-      expect(spawnSync("kill", ["-0", String(mid.pid)]).status).toBe(0);
+      expect(() => process.kill(mid.pid, 0)).not.toThrow();
       await within("the session's end", finish(mid));
     });
   });
