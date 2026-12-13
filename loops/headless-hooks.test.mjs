@@ -9,6 +9,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { runHook } from "./sessions/context.mjs";
 import { sessionPidFor } from "./sessions/heartbeat.mjs";
 import { runStatusLine } from "./cost/usage.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const PID = 99_999_998;
 const SESSION_ID = "0f1e2d3c-0000-4000-8000-00000000fic1";
@@ -45,16 +46,17 @@ const record = (fields) =>
     JSON.stringify({ pid: PID, kind: "plan", started: new Date().toISOString(), ...fields }),
   );
 const headless = () => record({ headless: "true", sessionId: SESSION_ID, bgId: SESSION_ID.slice(0, 8) });
-const env = (extra = {}) => ({
-  PATH: process.env.PATH,
-  HOME: home,
-  RISA_CONFIG: process.env.RISA_CONFIG,
-  RISA_SESSIONS_DIR: sessions,
-  RISA_SESSION_NAME: NAME,
-  RISA_SESSION_ID: SESSION_ID,
-  RISA_SESSION_PID: "",
-  ...extra,
-});
+const env = (extra = {}) =>
+  childEnv({
+    PATH: process.env.PATH,
+    HOME: home,
+    RISA_CONFIG: process.env.RISA_CONFIG,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_SESSION_NAME: NAME,
+    RISA_SESSION_ID: SESSION_ID,
+    RISA_SESSION_PID: "",
+    ...extra,
+  });
 const post = (sessionId) =>
   JSON.stringify({
     hook_event_name: "PostToolUse",

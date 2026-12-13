@@ -14,6 +14,7 @@ import { writePlans } from "../backlog/plan-home.mjs";
 import { loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const TOOL_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const IDENTITY = {
@@ -65,7 +66,7 @@ beforeEach(() => {
     recursive: true,
     filter: (src) => !src.endsWith(".test.mjs"),
   });
-  env = {
+  env = childEnv({
     PATH: /** @type {string} */ (process.env.PATH),
     HOME: home,
     ...IDENTITY,
@@ -76,7 +77,7 @@ beforeEach(() => {
     RISA_TOOL_DIR: TOOL_DIR,
     BACKLOG_BY: "",
     BACKLOG_PICKUP: "off",
-  };
+  });
   configure(true);
   const config = loadConfig({ path: join(main, "risa.json"), env }).config;
   writePlans(
