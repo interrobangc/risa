@@ -81,11 +81,15 @@ Any other: {{> report-how}} the fix topic its kind names (the `fixes-<cat>` list
 ## The ask skeptic
 
 {{fragment skeptic}}
-**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, print the brief with `{{prd}} prompt skeptic ask --evidence <file>`, {{^skeptic-run}}and give it to one fresh agent on Opus (`subagent_type: "risa-skeptic"`, `model: "opus"`){{/skeptic-run}}{{#skeptic-run}}and {{> skeptic-run}}{{/skeptic-run}}. Record its answer: `{{prd}} skeptic record --kind ask --verdict <decide|ask> --why "<its line>" --question "<text>" --offer "<a>" --offer "<b>" --defaults` (or `--waits`; add `--option "<a>"` for a decide), which prints its id. On **ask**, file the question with `--skeptic <id>`: the same text, the same options in the same order, the same `--defaults` or `--waits` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: `{{prd}} ask --decided --skeptic <id> --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --chose "<a>"` files it for the user to veto under "decided for you", with no PushNotification and no wait, and you carry on with that option. A `--waits` question is never decided. Each verdict is used once; a land `no` or a plan's non-`go` already counts as this skeptic, so pass its id.
+**A fresh skeptic reads every question first.** Write the question, its options, your recommendation and the evidence to a file outside the worktree, {{^skeptic-run}}print the brief with `{{prd}} prompt skeptic ask --evidence <file>`, and give it to one fresh agent on Opus (`subagent_type: "risa-skeptic"`, `model: "opus"`){{/skeptic-run}}{{#skeptic-run}}{{> skeptic-paste}}, print the brief with `{{prd}} prompt skeptic ask --evidence <file> > <brief file>`, and {{> skeptic-run}}{{/skeptic-run}}. Record its answer: `{{prd}} skeptic record --kind ask --verdict <decide|ask> --why "<its line>" --question "<text>" --offer "<a>" --offer "<b>" --defaults` (or `--waits`; add `--option "<a>"` for a decide), which prints its id. On **ask**, file the question with `--skeptic <id>`: the same text, the same options in the same order, the same `--defaults` or `--waits` (if it tightened the wording, record and file the tightened one). On **decide**, ask nothing: `{{prd}} ask --decided --skeptic <id> --topic {{topic}} --question "<text>" --option "<a>" --option "<b>" --chose "<a>"` files it for the user to veto under "decided for you", with no PushNotification and no wait, and you carry on with that option. A `--waits` question is never decided. Each verdict is used once; a land `no` or a plan's non-`go` already counts as this skeptic, so pass its id.
+{{/fragment}}
+
+{{fragment skeptic-paste}}
+first paste into the evidence file what the skeptic would read from the hub (`{{backlog}} show` of the items, `{{prd}} research show`, `{{backlog}} prd list`)
 {{/fragment}}
 
 {{fragment skeptic-run}}
-paste into the evidence what the skeptic would read from the hub (`{{backlog}} show` of the items, `{{prd}} research show`, `{{backlog}} prd list`), save the brief to a file outside the worktree and run `{{prd}} skeptic run --brief <that file> --out <answer file>`; its answer is the skeptic's
+run `{{prd}} skeptic run --brief <brief file> --out <answer file>` with `run_in_background` (it blocks until the skeptic ends) and read the `--out` file when it ends; its answer is the skeptic's
 {{/fragment}}
 
 ## Worktrees
