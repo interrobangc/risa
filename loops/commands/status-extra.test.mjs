@@ -744,7 +744,7 @@ describe("the bound on each part (RISA-1031)", () => {
     rmSync(pids, { force: true });
     const ownAsks = join(base, "asks");
     mkdirSync(ownAsks);
-    createAsk(ownAsks, { kind: "report", topic: "alpha", text: "Wave landed", now: Date.now() });
+    createAsk(ownAsks, { kind: "report", topic: "alpha", text: "Wave landed", now: Date.now() - 2 * H_MS });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       // A case that failed before its bound passed: the blocked parts are killed here.
@@ -768,8 +768,9 @@ describe("the bound on each part (RISA-1031)", () => {
     );
     expect(dispatcher).toContain("last: 2026-11-21T08:59:00Z start alpha");
     expect(skippedSessions).toBe("status: sessions skipped after 7s\n\n");
-    expect(openAsks).toContain("OPEN ASKS: 1");
-    expect(openAsks).toBe(partText("asks", env({ RISA_ASKS_DIR: ownAsks })));
+    expect(openAsks).toMatch(
+      /^OPEN ASKS: 1 \(.+\): 1 report\noldest: a1 report alpha, 2h ago: Wave landed\n\n$/,
+    );
     expect(skippedWorkers).toBe("status: workers skipped after 7s\n\n");
     // Each stuck ps goes with its part's process group. A SIGKILL lands when the killed
     // process next runs, and its reaper collects it later still (RISA-1286), so this waits
