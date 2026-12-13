@@ -297,14 +297,14 @@ describe("nodeModulesTs", () => {
   });
 
   it('makes a $(cd "$here" && pwd)/ start a root, its .ts reach failing', () => {
-    const text = 'since="--x $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"\n';
-    expect(scriptStarts(text, "here")).toEqual(["./loops/changed-list.mjs"]);
+    const text = 'since="--x $(printf %q "$(cd "$here" && pwd)/vcs-list.mjs")"\n';
+    expect(scriptStarts(text, "here")).toEqual(["./loops/vcs-list.mjs"]);
     const dir = repo({
       "loops/run.sh": text,
-      "loops/changed-list.mjs": 'import "./x.ts";',
+      "loops/vcs-list.mjs": 'import "./x.ts";',
       "loops/x.ts": TS,
     });
-    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./loops/changed-list.mjs"]);
+    expect(nodeModulesTs(dir, RUN).map((f) => f.path)).toEqual(["./loops/vcs-list.mjs"]);
   });
 
   it("ends on a start cycle and reports no start missing on disk", () => {

@@ -69,9 +69,7 @@
     "loops/asks/skeptics.mjs",
     "loops/config/account.mjs",
     "loops/asks/asks.mjs",
-    "loops/check-budget.mjs",
     "loops/check-plan.mjs",
-    "loops/check-times.mjs",
     "loops/commands/inventory.mjs",
     "loops/config/host.mjs",
     "loops/cost/metrics.mjs",
@@ -95,7 +93,6 @@
     "loops/landing/run-log.mjs",
     "loops/prompts/slice-fields.mjs",
     "loops/commands/status-extra.mjs",
-    "loops/test-support/test-limits.mjs",
     "loops/test-support/test-progress.mjs",
     "loops/test-support/test-temp.mjs"
   ]

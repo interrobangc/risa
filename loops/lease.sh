@@ -50,7 +50,7 @@
 #
 # Shortest expected first (RISA-1516): a take with RISA_LEASE_EXPECT=<seconds>
 # is one expected to hold its lease that long (prd.sh check sets it from the
-# check log's usual time, check-budget.mjs --expect). Its waiting mark and its
+# check log's usual time, check-budget.ts --expect). Its waiting mark and its
 # lease record expect=; the queue orders each class by the time a waiter queued
 # plus its expected time (none recorded: RISA_<KIND>_EXPECT, else 600 s), so a
 # short check goes ahead of a long one queued less than their difference before

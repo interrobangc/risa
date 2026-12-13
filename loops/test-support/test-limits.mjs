@@ -4,7 +4,7 @@
 // 20 s and 60 s: a hook gets a minute, since about 54 files boot PGlite and run
 // the whole migrate in a beforeAll, 8 s on a green CI shard and up to 21 s on a
 // slow one (RISA-2300). Above it the scale is twice as steep as the check budget's
-// (loadScale in check-budget.mjs: the load against 15): 1 + 2 × (load/15 − 1),
+// (loadScale in check-budget.ts: the load against 15): 1 + 2 × (load/15 − 1),
 // at most 5 times (RISA-1096). The load is read once, before the run, which then
 // adds its own: beside a CPU burner, ten of the slowest files took a 1-minute
 // load of 27-33 past 200 within two minutes, and their tests and waits slowed
@@ -28,7 +28,7 @@
 // dozen. Vitest's own count (null) only at 1 slot and a load of 15 or under.
 import { readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { loadScale } from "../check-budget.mjs";
+import { loadScale } from "../check-budget.ts";
 import { MIN_WORKERS, workerBudget } from "../dispatch/load-gate.mjs";
 
 export const BASE = Object.freeze({ testTimeout: 20_000, hookTimeout: 60_000 });

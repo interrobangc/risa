@@ -1217,7 +1217,7 @@ describe(
 );
 
 describe("a slice check's leased times place it in the short slot (RISA-1614)", SLOW, () => {
-  const BUDGET = new URL("./check-budget.mjs", import.meta.url).pathname;
+  const BUDGET = new URL("./check-budget.ts", import.meta.url).pathname;
   // A fictional check log: passing slice checks of the same steps, their seconds
   // the time each ran under the lease; mostly long ones of 50 test files, and
   // four short ones of 5, so all slice checks' median is long.

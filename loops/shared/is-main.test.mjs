@@ -11,13 +11,13 @@ import { gitMissingPath, headOf, isMain } from "./is-main.mjs";
 
 const HELPER = fileURLToPath(new URL("./is-main.mjs", import.meta.url));
 const HELPER_URL = new URL("./is-main.mjs", import.meta.url).href;
-const BUDGET = fileURLToPath(new URL("../check-budget.mjs", import.meta.url));
+const BUDGET = fileURLToPath(new URL("../check-budget.ts", import.meta.url));
 
 let dir = "";
 beforeAll(() => {
   dir = tempDir("is-main-");
   symlinkSync(HELPER, join(dir, "is-main.mjs"));
-  symlinkSync(BUDGET, join(dir, "check-budget.mjs"));
+  symlinkSync(BUDGET, join(dir, "check-budget.ts"));
 });
 afterAll(() => removeTemp(dir));
 
@@ -45,7 +45,7 @@ describe("an entry point run through a symlink", () => {
   it("does its work instead of exiting 0 silently", () => {
     const r = spawnSync(
       process.execPath,
-      [join(dir, "check-budget.mjs"), "--mode", "slice", "--branch", "slice/sample/1"],
+      [join(dir, "check-budget.ts"), "--mode", "slice", "--branch", "slice/sample/1"],
       { encoding: "utf8" },
     );
     expect(r.status).toBe(0);
