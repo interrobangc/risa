@@ -9,7 +9,9 @@
 //              remote-tracking update, no FETCH_HEAD), so it can't race a landing's or a
 //              sync's fetch. Met by a commit on WAIT_REF not in `since` whose full SHA
 //              starts with the text (7 to 40 hex characters), or whose subject or body
-//              holds the text as a whole word (RISA-2108, RISA-3253). The log is read
+//              holds the text as a whole word (RISA-2108, RISA-3253): a boundary is
+//              needed only at an end of the text that is a letter, digit or `-`, so
+//              `(fixes-perf)` is met by `feat(fixes-perf): …` (RISA-3663). The log is read
 //              in pages that stay under the runner's OUT_CAP, newest first.
 //   ciMet      a requested run's verdict, else the trunk's own run's, else a completed
 //              run that isn't cancelled (its conclusion).
@@ -37,12 +39,20 @@ export type Git = (args: string[]) => Promise<Ran> | Ran;
 const short = (sha: string) => String(sha ?? "").slice(0, 8);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const WORDISH = /[A-Za-z0-9-]/;
+
 /**
- * Whether SUBJECT holds TEXT as a whole word: no letter, digit or `-` right before or
- * after it (`RISA-150` is not in `RISA-1500`).
+ * Whether SUBJECT holds TEXT as a whole word: no letter, digit or `-` right before it
+ * when TEXT starts with one, nor right after it when TEXT ends with one (`RISA-150` is
+ * not in `RISA-1500`; `(fixes-perf)` is in `feat(fixes-perf): …`, RISA-3663).
  */
 export const holdsWord = (subject: string, text: string) =>
-  !!text && new RegExp(`(?<![A-Za-z0-9-])${escape(text)}(?![A-Za-z0-9-])`).test(subject);
+  !!text &&
+  new RegExp(
+    `${WORDISH.test(text[0] ?? "") ? "(?<![A-Za-z0-9-])" : ""}${escape(text)}${
+      WORDISH.test(text.at(-1) ?? "") ? "(?![A-Za-z0-9-])" : ""
+    }`,
+  ).test(subject);
 
 /**
  * `commit:<text>`: the short SHA and subject of a commit on origin's TRUNK, not in SINCE,

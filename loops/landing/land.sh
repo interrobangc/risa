@@ -221,7 +221,7 @@ what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 proposal="" proposal_why="" tierline="" gate_base="" gate_run="" gate_flakes="" gate_kind="" to_test_file="" to_test_stem="" to_test_name=""
 unsynced="" unsynced_tc="" unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped=""
 resync_why="" land_syncs=0 synced_report="" gate_reruns=0 gate_rerun="" rerun_report="" land_here=$(cd "$(dirname "$0")" && pwd)
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" stale_pushed="" resume="" journal_at="" noticed="" split_filed="" head_pushed="" closing=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 sync_reread="" verdict_before="" hot="" bycoord="" hot_by="" queue_back="" queue_losses=0 QUEUE_LOSS_MAX=3 queue_joined="" quarantined=""
 queue_cli=$land_here/land-queue-cli.ts
@@ -2465,32 +2465,40 @@ pr_ready() {
   tip=$(git -C "$main" rev-parse "$branch")
   ((land_syncs == 0)) || poll=1
   pr_read_head "$poll" "gh couldn't read PR #$number"
-  # A stale PR head: under --no-review there's no Codex verdict to protect, nor on a
-  # topic wave, whose code review names the local tip, so land pushes the tip (never
-  # forced) and reads the PR again; else it refuses.
+  # A stale PR head: land pushes the tip (never forced) and reads the PR again. Under
+  # --no-review there's no Codex verdict to protect, nor on a topic wave, whose code
+  # review names the local tip; else (stale_pushed, RISA-3669) Codex is asked about the
+  # pushed tip below (rereview_synced), as after a sync. A failed push refuses.
   local pushed_for="--no-review"
   code_gated && pushed_for="its code review names the local tip" || true
+  stale_pushed=""
   if [[ $head != "$tip" ]]; then
-    [[ -n $noreview || $pushed_for != --no-review ]] || {
-      refuse_cause=stale-head
-      die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}: push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`), then land"
-    }
+    [[ -n $noreview || $pushed_for != --no-review ]] || stale_pushed=1
     git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
+      local next="if origin's copy has moved, find out why first"
+      [[ -z $stale_pushed ]] ||
+        next+=", then push it (\`${prd_cmd} pr $what\`), let Codex review it (\`${prd_cmd} review $what --wait\`) and land"
       refuse_cause=stale-head
-      die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: if origin's copy has moved, find out why first)"
+      die "PR #$number's head is ${head:0:7}, not $branch's local tip ${tip:0:7}, and the push failed (it is never forced: $next)"
     }
-    head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it ($pushed_for)"
-    echo "$head_pushed"
+    if [[ -n $stale_pushed ]]; then
+      echo "PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it, for Codex to review"
+    else
+      head_pushed="PR #$number's head was ${head:0:7}: land pushed $branch's local tip ${tip:0:7} to it ($pushed_for)"
+      echo "$head_pushed"
+    fi
     pr_read_head 1 "gh couldn't read PR #$number after the push"
     [[ $head == "$tip" ]] || refuse_cause=stale-head
     [[ $head == "$tip" ]] ||
       die "PR #$number's head is ${head:0:7} after the push, not $branch's local tip ${tip:0:7}: nothing landed; run land again"
   fi
   line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
-  # A clean verdict that only land's own sync staled (RISA-2245): ask Codex again and
-  # wait here, the queue's place held, rather than refuse and rejoin at the back.
-  if [[ $state == stale && -n ${sync_reread:-} && ${verdict_before:-} == clean && -z $noreview &&
-    $pushed_for == --no-review ]] && ! { [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; }; then
+  # A clean verdict that only land's own sync staled (RISA-2245), or a verdict on the
+  # stale head land just pushed over (RISA-3669): ask Codex again and wait here, the
+  # queue's place held, rather than refuse and rejoin at the back.
+  if [[ $state == stale && -z $noreview && $pushed_for == --no-review ]] &&
+    [[ -n $stale_pushed || (-n ${sync_reread:-} && ${verdict_before:-} == clean) ]] &&
+    ! { [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$branch"; }; then
     rereview_synced
   fi
   verdict_before=$state
@@ -2553,17 +2561,23 @@ credits_gate() {
   die "${out/"$said"/$instead}"
 }
 # rereview_synced → the review `review --again --wait` makes (landing/review.sh), of the synced
-# head, waited for inside this landing (up to RISA_LAND_REVIEW_WAIT minutes, 20), so
-# the queue's holder keeps its place; then the PR read again. A finding, a timeout or
-# out of credits refuses, naming this step.
+# head (or the tip land pushed over a stale head, stale_pushed), waited for inside this
+# landing (up to RISA_LAND_REVIEW_WAIT minutes, 20), so the queue's holder keeps its
+# place; then the PR read again. A finding, a timeout or out of credits refuses, naming
+# this step.
 rereview_synced() {
-  local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why
-  echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
+  local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why after="its sync"
+  [[ -z $stale_pushed ]] || after="its push"
+  if [[ -n $stale_pushed ]]; then
+    echo "$line: land pushed the local tip over a stale PR head, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
+  else
+    echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
+  fi
   _gh_repo=${_gh_repo:-} bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
   pr_read_head 1 "gh couldn't read PR #$number after Codex's review"
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
-    die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's synced tip ${tip:0:7}: nothing landed; find out why, then land again"
+    die "PR #$number's head moved to ${head:0:7} while Codex reviewed $branch's tip ${tip:0:7}: nothing landed; find out why, then land again"
   line=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" --line <<< "$raw")
   [[ $state != clean ]] || return 0
   case $rc in
@@ -2573,7 +2587,7 @@ rereview_synced() {
     *) why="review.sh exited $rc" ;;
   esac
   refuse_cause=codex
-  die "the re-review land asked for after its sync isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
+  die "the re-review land asked for after $after isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
 }
 pr_ready
 code_gate

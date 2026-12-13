@@ -12,7 +12,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.mjs";
-import { overBudget } from "../docs-budget.mjs";
+import { ENFORCED, overBudget } from "../docs-budget.mjs";
 import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 import {
   DocError,
@@ -385,8 +385,10 @@ describe("a denied command in the loop and orchestrator docs (RISA-1702)", () =>
   });
 
   it("both docs stay within their budgets and keep their last headings", () => {
-    expect(overBudget(GENERIC_DIR).filter((l) => /\/(loop|orchestrator)\.md:/.test(l))).toEqual([]);
-    for (const name of ["loop.md", "orchestrator.md"])
+    expect(overBudget(GENERIC_DIR).filter((l) => ENFORCED.some((name) => l.includes(`/${name}:`)))).toEqual(
+      [],
+    );
+    for (const name of ENFORCED)
       expect(lastHeading(read(name)), name).toBe(
         LAST_HEADINGS[/** @type {keyof typeof LAST_HEADINGS} */ (name)],
       );

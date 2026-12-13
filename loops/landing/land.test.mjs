@@ -175,6 +175,109 @@ describe.concurrent("land.sh on the PR path", () => {
   });
 });
 
+// RISA-3669: a code PR whose head is behind the local tip (a review fix merged after
+// Codex's clean verdict) isn't refused as stale-head: land pushes the tip, asks Codex
+// through review.sh (stubbed here: it logs its call and, with REVIEW_SAYS=clean, leaves
+// Codex's clean summary on origin's head, which the stub gh reads from COMMENTS_FILE),
+// and lands on a clean verdict, else refuses with cause codex.
+describe.concurrent("land.sh over a stale PR head with a review due", () => {
+  const REVIEW_STUB = `#!/usr/bin/env bash
+echo "$*" >> "$REVIEW_LOG"
+case $REVIEW_SAYS in
+  clean) sha=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
+    printf '[{"author":{"login":"chatgpt-codex-connector"},"body":"<!-- codex-review-state:v1 {\\\\"code_review\\\\":{\\\\"commit_sha\\\\":\\\\"%s\\\\",\\\\"status\\\\":\\\\"completed\\\\"}} -->","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}]' "$sha" > "$COMMENTS_FILE" ;;
+  finding) exit 1 ;;
+  *) exit 75 ;;
+esac
+`;
+  /** prd/throwaway-x pushed and reviewed clean at its first commit, then a local fix on top. */
+  const staleHead = (c) => {
+    const { git, commit, branch, root } = c;
+    commit({ "loops/landing/review.sh": REVIEW_STUB }, "chore: stub review.sh");
+    git("push", "-q", "origin", "dev");
+    branch({ "web/b.ts": "2" });
+    const reviewed = git("rev-parse", "prd/throwaway-x");
+    git("push", "-q", "origin", "prd/throwaway-x");
+    git("checkout", "-q", "prd/throwaway-x");
+    commit({ "web/b.ts": "3" }, "fix: the review's finding");
+    git("checkout", "-q", "dev");
+    const gh = join(root, "bin", "gh");
+    writeFileSync(
+      gh,
+      readFileSync(gh, "utf8").replace(
+        "\n",
+        `\n[[ ! -s "$COMMENTS_FILE" ]] || PR_COMMENTS=$(cat "$COMMENTS_FILE")\n`,
+      ),
+    );
+    // Codex's clean verdict on the reviewed head, which the push stales.
+    const clean = {
+      author: { login: "chatgpt-codex-connector" },
+      body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: reviewed, status: "completed" } })} -->`,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    writeFileSync(join(root, "comments.json"), JSON.stringify([clean]));
+    return { reviewed, tip: git("rev-parse", "prd/throwaway-x") };
+  };
+  const landStale = async (c, says) => {
+    const { root, landWith } = c;
+    const r = await landWith(
+      {
+        PR_HEAD_REMOTE: "1",
+        RISA_LAND_HEAD_SLEEP: "0",
+        REVIEW_SAYS: says,
+        REVIEW_LOG: join(root, "review.log"),
+        COMMENTS_FILE: join(root, "comments.json"),
+      },
+      "--force",
+      "--by-user",
+    );
+    const log = join(root, "review.log");
+    const reviews = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+    const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "land-end");
+    return { r, reviews, end: ends.at(-1) };
+  };
+
+  it("pushes the tip, asks Codex and goes on to the merge pinned to the tip on a clean verdict", async (context) => {
+    const c = setup(context);
+    const { tip } = staleHead(c);
+    const { r, reviews } = await landStale(c, "clean");
+    c.expect(r.status, r.stdout + r.stderr).toBe(0);
+    c.expect(c.git("ls-remote", "origin", "refs/heads/prd/throwaway-x").split(/\s+/)[0]).toBe(tip);
+    c.expect(reviews).toEqual(["prd/throwaway-x --again --wait 20"]);
+    c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
+  });
+
+  it.for(["finding", "timeout"])(
+    "refuses with cause codex when the review answers %s",
+    async (says, context) => {
+      const c = setup(context);
+      staleHead(c);
+      const { r, reviews, end } = await landStale(c, says);
+      c.expect(r.status).not.toBe(0);
+      c.expect(reviews).toHaveLength(1);
+      c.expect(end?.cause).toBe("codex");
+      c.expect(r.stdout).not.toContain("--match-head-commit");
+    },
+  );
+
+  it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
+    const c = setup(context);
+    const { reviewed } = staleHead(c);
+    // origin's copy moved elsewhere, off the local tip: the never-forced push is refused.
+    const other = c.git("commit-tree", `${reviewed}^{tree}`, "-p", reviewed, "-m", "elsewhere");
+    c.git("push", "-q", "-f", "origin", `${other}:refs/heads/prd/throwaway-x`);
+    const { r, reviews, end } = await landStale(c, "clean");
+    c.expect(r.status).not.toBe(0);
+    c.expect(end?.cause).toBe("stale-head");
+    c.expect(reviews).toEqual([]);
+  });
+});
+
 // The migration clash check (landing/land-migrations.ts) in land's last gate: a branch's new
 // migration must number above the trunk's, even under --force --by-user. The project's
 // folder is set (paths.migrations), apart from the template's copied db/migrations.

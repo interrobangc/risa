@@ -355,6 +355,28 @@ const gitOut = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
 /**
+ * The paths the working tree changed against BASE, and each renamed file's new path to its old.
+ */
+function changes(repo: string, base: string): { changed: Set<string>; renamedFrom: Map<string, string> } {
+  const fields = gitOut(repo, ["diff", "--name-status", "-M", "-z", base, "--"]).split("\0");
+  const changed = new Set<string>();
+  const renamedFrom = new Map<string, string>();
+  for (let i = 0; i < fields.length - 1;) {
+    const status = fields[i];
+    if (status.startsWith("R") || status.startsWith("C")) {
+      const [from, to] = [fields[i + 1], fields[i + 2]];
+      changed.add(to);
+      if (status.startsWith("R")) renamedFrom.set(to, from);
+      i += 3;
+    } else {
+      changed.add(fields[i + 1]);
+      i += 2;
+    }
+  }
+  return { changed, renamedFrom };
+}
+
+/**
  * A failure per test file of FILES (paths in REPO, outside the test-support folder) starting
  * more child processes raw than it did at HEAD's merge base with origin/TRUNK, else TRUNK: a
  * new file with any, a changed one over its base count. `skipped` with neither ref.
@@ -368,22 +390,25 @@ export function rawChild(
   if (!ref) return { failures: [], skipped: true };
   const base = gitOut(repo, ["merge-base", ref, "HEAD"]).trim();
   const atBase = new Set(gitOut(repo, ["ls-tree", "-r", "-z", "--name-only", base]).split("\0"));
-  // The working tree against the base: a file the branch never touched keeps its count.
-  const changed = new Set(gitOut(repo, ["diff", "--name-only", "-z", base, "--"]).split("\0"));
+  // The working tree against the base: a file the branch never touched keeps its count, and a
+  // renamed one is read at its old path (RISA-3726).
+  const { changed, renamedFrom } = changes(repo, base);
   const failures: Failure[] = [];
   for (const path of files) {
     if (!TEST_FILE.test(path) || path.startsWith(SUPPORT)) continue;
     if (atBase.has(path) && !changed.has(path)) continue;
     const count = rawChildCount(readFileSync(join(repo, path), "utf8"));
     if (!count) continue;
-    const was = atBase.has(path) ? rawChildCount(gitOut(repo, ["show", `${base}:${path}`])) : 0;
+    const old = renamedFrom.get(path) ?? path;
+    const known = atBase.has(old);
+    const was = known ? rawChildCount(gitOut(repo, ["show", `${base}:${old}`])) : 0;
     if (count <= was) continue;
     failures.push({
       check: "raw-child",
       path,
       why:
         `${count} raw child_process call(s), ${was} at the merge base with ${trunk}` +
-        `${atBase.has(path) ? "" : " (a new file)"}: start it through runGroup ` +
+        `${known ? (old === path ? "" : ` (as ${old})`) : " (a new file)"}: start it through runGroup ` +
         "(loops/test-support/test-temp.mjs), or mark a call kept with `// raw-child: <why>`",
     });
   }

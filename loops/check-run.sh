@@ -56,6 +56,11 @@
 # hook picks its own tests; RISA-2799): "(the hook picks its own tests)" in the
 # list's place, and the log's test files run only the command's own report.
 # If check-budget.mjs fails, the hard limit and the default silence apply.
+# A hook that picks its own tests reports their count as it starts them (the counts
+# file, "<run> <all>"): a count above RISA_CHECK_FILES's raises the budget and the
+# silence limit to check-budget.mjs's for it, never lowers them, and says so on a
+# line of its own; the breach message names the new count. An unreadable counts
+# file or a failed check-budget.mjs changes nothing (RISA-3671).
 #
 # Fields: start (UTC), worktree, branch, mode, reason, seconds, 5-minute load
 # at start, load at end, exit code, test files run, test files in all (those
@@ -173,7 +178,8 @@ branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
 to_run=${RISA_CHECK_FILES:-}
 [[ $to_run =~ ^[0-9]+$ ]] || to_run=""
-budget_args=(--mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" --steps "${RISA_CHECK_STEPS:-}")
+budget_base=(--mode "$mode" --branch "$branch" --log "$log" --load "${RISA_CHECK_BUDGET_LOAD:-$l0}" --steps "${RISA_CHECK_STEPS:-}")
+budget_args=("${budget_base[@]}")
 [[ -z $to_run ]] || budget_args+=(--files "$to_run")
 basis=""
 { read -r b s; read -r said; read -r basis; } < <(node "$here/check-budget.mjs" "${budget_args[@]}" 2>/dev/null) || true
@@ -253,8 +259,26 @@ lease_beat() {
   lease_paused=$((w_done + sum + s))
   ((lease_paused <= 2 * hard)) || lease_paused=$((2 * hard))
 }
+# The hook's own count of the files it runs (RISA-3671): a count above the preview's
+# raises the budget and the silence limit, never lowers them.
+counted=""
+raise_budget() {
+  local c rb rs rbasis
+  c=""; read -r c _ < "$counts" 2> /dev/null || [[ -n $c ]] || return 0
+  [[ $c =~ ^[0-9]+$ && $c != "$counted" ]] || return 0
+  counted=$c
+  ((c > ${to_run:-0})) || return 0
+  { read -r rb rs; read -r _; read -r rbasis; } < <(node "$here/check-budget.mjs" "${budget_base[@]}" --files "$c" 2>/dev/null) || return 0
+  [[ ${rb:-} =~ ^[0-9]+$ && ${rs:-} =~ ^[0-9]+$ ]] || return 0
+  ((rs <= silence)) || silence=$rs
+  if ((rb > budget)); then
+    budget=$rb basis=$rbasis
+    echo "Check budget raised to ${budget}s: the hook reports $c test files to run"
+  fi
+}
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
+  raise_budget
   # A long gap between two readings: the machine slept (or the clock jumped).
   if ((t - last > sleep_gap)); then slept=$((slept + t - last)); heard=$t; fi
   last=$t

@@ -1,5 +1,5 @@
 // The hub's database module and migrator (loops/store/hub-db.mjs), on PGlite.
-import { copyFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -195,6 +195,28 @@ describe("connect", () => {
     expect(r.stdout).toMatch(
       /^HubDown: the postgres package isn't installed: run `npm install --prefix loops .* postgres`/,
     );
+  });
+
+  it("a package there that fails to load: HubDown names its real error, not a missing install (RISA-3731)", () => {
+    const dir = testTempDir("hub-db-broken-");
+    copyLoops(dir, { roots: ["loops/store/hub-db.mjs"] });
+    const pkg = join(dir, "node_modules", "postgres");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "postgres", type: "module", main: "index.js" }),
+    );
+    writeFileSync(join(pkg, "index.js"), "export default function (\n");
+    const script = `import("./loops/store/hub-db.mjs").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
+      () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
+    const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: dir,
+      encoding: "utf8",
+      limit: 30,
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^HubDown: .*postgres.*(SyntaxError|Unexpected)/);
+    expect(r.stdout).not.toContain("isn't installed");
   });
 
   it("rejects with HubDown naming PGlite on a pglite folder that can't be opened", async () => {

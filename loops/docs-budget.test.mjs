@@ -1,5 +1,6 @@
 // The doc budget, as a module (overBudget), as a plain script and as the docBudget hook
-// on a throwaway repo whose trunk already holds a role doc over its budget: every
+// on a throwaway repo whose trunk already holds a role doc over its budget: the script
+// fails only on a doc the tests enforce (RISA-3694); in the hook every
 // overrun is a warning and the hook exits 0, whether the branch leaves it alone, grows
 // it, grows another doc past its budget or adds a doc with no budget (RISA-2885). The
 // cases check outcomes, the exit code and which files a run flags, never wording. A
@@ -89,6 +90,17 @@ describe("docs-budget.mjs as a script", () => {
     for (const [name, text] of Object.entries(docs)) writeFileSync(join(dir, "docs", name), text);
     return runGroup("node", [join(dir, "docs-budget.mjs")], { cwd: dir, encoding: "utf8", limit: 30 });
   };
+
+  it("fails on an enforced doc over its budget, naming the test, and warns on another (RISA-3694)", () => {
+    const loop = script({ "loop.md": "x".repeat(BUDGETS["loop.md"] + 1) });
+    expect(loop.status).toBe(1);
+    expect(String(loop.stdout)).toContain("loops/prompts/doc.test.mjs");
+    expect(flagged(String(loop.stdout))).toEqual(["loops/docs/loop.md"]);
+    const hub = script({ "hub.md": "x".repeat(BUDGETS["hub.md"] + 1) });
+    expect(hub.status).toBe(0);
+    expect(String(hub.stdout)).not.toContain("loops/prompts/doc.test.mjs");
+    expect(flagged(String(hub.stdout))).toEqual(["loops/docs/hub.md"]);
+  });
 
   it("flags an over-budget doc and exits 0, and flags nothing within (RISA-2885)", () => {
     const over = script({ "orchestration.md": "x".repeat(BUDGETS["orchestration.md"] + 1) });
