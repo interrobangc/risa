@@ -339,7 +339,7 @@ describe("session.sh's temp folder (RISA-2522)", () => {
 });
 
 describe("session.sh's start steps (RISA-1963)", () => {
-  /** Runs FN with the tool copy's session-names.mjs replaced by SOURCE, then puts the real one back. */
+  /** Runs FN with the tool copy's session-names.mjs replaced by SOURCE (its startNamed, the start's answer), then puts the real one back. */
   const withNames = (/** @type {string} */ source, /** @type {() => ReturnType<typeof runGroup>} */ fn) => {
     const names = join(tool, "loops/sessions/session-names.mjs");
     const real = readFileSync(names, "utf8");
@@ -355,7 +355,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     // The tool's session-names.mjs marks that it was entered, then never answers.
     const mark = join(state, "names-entered");
     const r = withNames(
-      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(mark)}, "");\nsetInterval(() => {}, 1 << 30);\n`,
+      `import { writeFileSync } from "node:fs";\nexport function startNamed() {\n  writeFileSync(${JSON.stringify(mark)}, "");\n  return new Promise(() => setInterval(() => {}, 1 << 30));\n}\n`,
       () =>
         runGroup(
           "bash",
@@ -370,19 +370,21 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(readFileSync(join(state, "args"), "utf8")).toContain("quay (project)");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
     expect(log).toMatch(/start: session-names gave no answer/);
-    for (const step of ["lib.sh", "permission-mode", "session-names", "claude-session", "record"])
+    for (const step of ["lib.sh", "answers", "claim", "permission-mode", "claude-session", "record"])
       expect(log).toMatch(new RegExp(`start: ${step.replace(".", "\\.")} \\d+ms$`, "m"));
     expect(log).toMatch(/start: exec \d+ms since begun$/m);
   });
 
   it("a start step that fails keeps its stderr in the trace, and the start says it stopped (RISA-2308)", () => {
-    // The tool's session-names.mjs fails with a reason on stderr.
-    const r = withNames(`console.error("names: the flavor file is gone");\nprocess.exit(1);\n`, () =>
-      runGroup(
-        "bash",
-        [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
-        { cwd: project, encoding: "utf8", env },
-      ),
+    // The tool's session-names.mjs fails with a reason.
+    const r = withNames(
+      `export function startNamed() {\n  throw new Error("names: the flavor file is gone");\n}\n`,
+      () =>
+        runGroup(
+          "bash",
+          [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
+          { cwd: project, encoding: "utf8", env },
+        ),
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
@@ -395,7 +397,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
 
   it("a stop of the script's own (die) names its reason in the trace (RISA-2311)", () => {
     // The tool's session-names.mjs answers nothing: no name to go by, so the start stops.
-    const r = withNames("", () =>
+    const r = withNames(`export const startNamed = () => ({ display: "", persona: "" });\n`, () =>
       runGroup(
         "bash",
         [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", "--remote-control", "quay", "a prompt"],
@@ -411,12 +413,13 @@ describe("session.sh's start steps (RISA-1963)", () => {
   });
 
   it("a node on PATH older than 24 stops the start at once, naming it, and never switches it (RISA-2311)", () => {
-    // A Node 20 ahead of the PATH that would run every step (as mmm's tab default did).
+    // A Node 20 ahead of the PATH (as mmm's tab default was): lib.sh's .mjs steps run, but it
+    // can't load the start's TypeScript answers (session-start.ts), as a real Node 20 can't.
     const old = join(root, "old-node");
     mkdirSync(old, { recursive: true });
     writeFileSync(
       join(old, "node"),
-      `#!/usr/bin/env bash\ncase "$*" in -v) echo v20.14.0 ;; *) exec ${JSON.stringify(process.execPath)} "$@" ;; esac\n`,
+      `#!/usr/bin/env bash\ncase "$*" in -v) echo v20.14.0 ;; *.ts*) echo 'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".ts"' >&2; exit 1 ;; *) exec ${JSON.stringify(process.execPath)} "$@" ;; esac\n`,
     );
     chmodSync(join(old, "node"), 0o755);
     const r = runGroup(
@@ -430,48 +433,6 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(r.stderr).toContain(line);
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
     expect(log).toContain(`start: ${line}`);
-  });
-});
-
-describe("session.sh's conversation id when its step times out (RISA-1974)", () => {
-  it("a fresh hotfix clears the record's last id; a continuation keeps it", () => {
-    // A node on PATH whose id step (randomUUID) marks that it was entered, then never answers.
-    const shim = join(root, "node-shim");
-    const mark = join(state, "id-entered");
-    mkdirSync(shim, { recursive: true });
-    writeFileSync(
-      join(shim, "node"),
-      `#!/usr/bin/env bash\ncase "$*" in *randomUUID*) : > "$ID_MARK"; exec ${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1 << 30)' ;; esac\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
-    );
-    chmodSync(join(shim, "node"), 0o755);
-    const sessions = join(root, "sessions-1974");
-    const old = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
-    const run = (/** @type {string[]} */ args) =>
-      runGroup("bash", [join(tool, "loops/sessions/session.sh"), "hotfix-trim", "--", ...args], {
-        cwd: project,
-        encoding: "utf8",
-        env: {
-          ...env,
-          PATH: `${shim}:${env.PATH}`,
-          ID_MARK: mark,
-          RISA_SESSIONS_DIR: sessions,
-          RISA_START_STEP_TIMEOUT: "1",
-        },
-      });
-    const rec = () => JSON.parse(readFileSync(join(sessions, "hotfix-trim.json"), "utf8"));
-
-    writeRecord(sessions, "hotfix-trim", { kind: "hotfix", session: old });
-    const fresh = run(["a prompt"]);
-    expect(existsSync(mark)).toBe(true);
-    expect(fresh.stderr).toMatch(/start step session-id gave no answer in 1s/);
-    expect(fresh.status).toBe(0);
-    expect(rec().session).toBeUndefined();
-
-    rmSync(mark);
-    writeRecord(sessions, "hotfix-trim", { session: old });
-    expect(run(["--continue"]).status).toBe(0);
-    expect(existsSync(mark)).toBe(false);
-    expect(rec().session).toBe(old);
   });
 });
 
@@ -564,7 +525,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
       read("sessions/rotate-into.sh").match(/"\$bin\/sessions\/session\.sh" "\$name"/g)?.length,
     ).toBeGreaterThanOrEqual(3);
     expect(read("sessions/session.sh")).toMatch(
-      /host\.mjs" claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
+      /--claude-session "\$host_kind" "\$\{main:-\$\(pwd -P\)\}" "\$name" "\$\(pwd -P\)"/,
     );
   });
 });
@@ -615,5 +576,43 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     expect(real(MIN_CLAUDE).status).toBe(0);
     expect(args()).toContain("--agents");
     expect(log()).toMatch(/start: claude-version \d+ms$/m);
+  });
+});
+
+describe("session.sh's node starts (RISA-3588)", () => {
+  it("a start and its end run at most half the node processes they did, with the record, claim and names as before", () => {
+    // A node on PATH that counts its starts. Before the fold a fresh hotfix with a Remote Control
+    // name ran thirteen: lib.sh's two, then node -v, claim, permission-mode, agents, session-id,
+    // release, session-names, claude-session, record, release and end.
+    const shim = join(root, "node-count");
+    const starts = join(state, "node-starts");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\necho x >> "$NODE_STARTS"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const name = "hotfix-lantern-wicks";
+    const r = runGroup(
+      "bash",
+      [join(tool, "loops/sessions/session.sh"), name, "--", "--remote-control", name, "a prompt"],
+      { cwd: project, encoding: "utf8", env: { ...env, PATH: `${shim}:${env.PATH}`, NODE_STARTS: starts } },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
+    const sessions = join(project, ".loops/.sessions");
+    const rec = JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8"));
+    expect(rec).toMatchObject({ kind: "hotfix", topic: "lantern-wicks", remote: name, exit: 0 });
+    // The fixture's tool has no package.json: the record's release is left empty.
+    expect(existsSync(join(tool, "package.json"))).toBe(false);
+    expect(rec.release).toBeUndefined();
+    expect(rec.ended).toBeTruthy();
+    const given = readFileSync(join(state, "args"), "utf8").split("\n");
+    expect(given.slice(0, 2)).toEqual(["--session-id", rec.session]);
+    expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto", "--agents"]));
+    expect(given).toContain(`Lcdr ${personaFor("hotfix", name)?.name} · ${name} (project)`);
+    // The claim went with the record's write.
+    expect(existsSync(join(sessions, `${name}.pending`))).toBe(false);
   });
 });

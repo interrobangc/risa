@@ -40,7 +40,10 @@
 //                                             the fields) writes only while the
 //                                             record's pid is PID, else exit 3
 //                                             and leaves it (a wrapper ending a
-//                                             session a newer one replaced)
+//                                             session a newer one replaced);
+//                                             --release <pid> (after it) then drops
+//                                             the start claim PID holds (session.sh's
+//                                             record and release in one step)
 //   node sessions.mjs get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
 //                                             unset; a hotfix's `by`) (exit 1: none)
@@ -1079,17 +1082,31 @@ if (isMain(import.meta.url)) {
     switch (cmd) {
       case "set": {
         const [name, ...rest] = args;
-        if (!name) fail("usage: sessions.mjs set <name> [--if-pid <pid>] key=value…", 2);
+        if (!name) fail("usage: sessions.mjs set <name> [--if-pid <pid>] [--release <pid>] key=value…", 2);
         let ifPid;
         if (rest[0] === "--if-pid") {
           ifPid = Number(rest[1]);
           if (!Number.isInteger(ifPid) || ifPid <= 0) fail("set: --if-pid <pid>", 2);
           rest.splice(0, 2);
         }
+        let claimPid;
+        if (rest[0] === "--release") {
+          claimPid = Number(rest[1]);
+          if (!Number.isInteger(claimPid) || claimPid <= 0) fail("set: --release <pid>", 2);
+          rest.splice(0, 2);
+        }
         if (!writeRecord(dir, name, parseFields(rest), { ifPid })) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
+        // The start claim goes once the record is written, never before (session.sh, RISA-3588);
+        // a claim that won't go is the wrapper's EXIT trap's to retry, never the record's failure.
+        if (claimPid !== undefined)
+          try {
+            releasePending(dir, name, claimPid);
+          } catch {
+            // left for the wrapper's exit
+          }
         break;
       }
       case "get": {
