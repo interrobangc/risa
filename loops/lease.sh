@@ -63,6 +63,16 @@
 # with its time left by its usual time, and the waiters ahead) and the expected
 # wait, counting usual times slowed by a load over the cores (RISA-1844). `run`
 # drops the variable for its command, as the priority one.
+# A long wait re-estimates itself (RISA-3508): once a waiter has waited its
+# expected wait plus 60 s (at most RISA_LEASE_REESTIMATE), and then every
+# RISA_LEASE_REESTIMATE seconds (default 300), it says it is still waiting,
+# with the last estimate, and prints the holders and a fresh estimate. An
+# unknown first estimate is never re-estimated.
+#
+# A claim checks the queue again once made (RISA-3706): a waiter that marked
+# itself between a take's look at the queue and its claim (a landing's check,
+# say) is ahead of it still, so the take gives the slot back and waits. One
+# that marks itself after the claim queued after it: the slot is the take's.
 #
 # A queued take meets no load gate (RISA-2611): `run` gives its command
 # RISA_LEASE_QUEUED=1 when the take waited in the queue, and check-run.sh then
@@ -1059,11 +1069,14 @@ lease_short_ok() {
 # no usual time, the wait is unknown. Under load (RISA-1844): with the 1-minute
 # load over the cores, each usual time counts as that many times longer (a
 # holder past its usual time still has its slowed time left), and the line says
-# so. A queued check meets no load gate after its turn (RISA-2611).
+# so. A queued check meets no load gate after its turn (RISA-2611). The wait
+# is kept in lease_behind_wait, in seconds (empty when unknown; RISA-3508).
+lease_behind_wait=""
 lease_behind() {
   local kind=$1 dir now d n e s left held="" ahead="" passed=0 known=1 k mine rank i best wait slots after nums
   local slow=100 l1 c note="" all w v1 v2
   local -a free=() queue=()
+  lease_behind_wait=""
   lease_clock
   now=$lease_now
   lease_dir_to dir "$kind"
@@ -1132,6 +1145,7 @@ lease_behind() {
     done < <(printf '%s\n' ${queue[@]+"${queue[@]}"} | sort -n)
     wait=${free[0]:-0}
     for i in "${free[@]}"; do if ((i < wait)); then wait=$i; fi; done
+    lease_behind_wait=$wait
     ((slow == 100)) || note=", usual times at $((slow / 100)).$(printf '%02d' $((slow % 100)))x for the 1-minute load $((l1 / 100)).$(printf '%02d' $((l1 % 100))) on $c cores"
   fi
   printf 'Waiting behind %s' "${held:+${held#; }}"
@@ -1511,6 +1525,7 @@ lease_wait() {
 lease_take() {
   local kind=$1 label=$2 wait_max=${3:-} dir slots poll n free old waited=0 announced="" ahead="" yielded="" prio_ahead=""
   local all short="" sahead="" sfree after loadfree efree t0 joining="" g key v held
+  local est="" reest_at="" reest grace
   lease_queued="" # set once this take waits in the queue (RISA-2611)
   lease_start_ms # (waited: wall milliseconds since t0, lease_poll_sleep)
   lease_valid_kind "$kind" || { echo "lease: not a kind: $kind" >&2; return 64; }
@@ -1520,8 +1535,8 @@ lease_take() {
   fi
   if [[ $kind == check && ${RISA_LEASE_NO_TESTS:-} == 1 ]]; then
     lease_kind=$kind lease_path="" lease_n=0
+    lease_unleased_mark "$kind" "$label" # before the line: `lease wait` finds it once it shows (RISA-3707)
     echo "The check runs no test files: it takes no check lease (RISA-2939)." >&2
-    lease_unleased_mark "$kind" "$label"
     return 0
   fi
   lease_dir_to dir "$kind"
@@ -1601,6 +1616,7 @@ lease_take() {
     fi
     [[ -n $ahead ]] || ((old > 0)) || for ((n = 1; n <= slots; n++)); do # (with old holders, only the counted take)
       if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
+        lease_claim_yields "$kind" lease_ahead_to && continue 2
         lease_waiting_clear
         if [[ -n $announced ]]; then
           echo "Took $kind lease $n of $slots after waiting $(fmt_secs $((waited / 1000)))." >&2
@@ -1617,6 +1633,7 @@ lease_take() {
       loadfree=1
       for ((n = slots + 1; n <= after; n++)); do
         if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
+          lease_claim_yields "$kind" lease_ahead_to && continue 2
           lease_waiting_clear
           lease_free_cores_to v
           lease_cores_to held
@@ -1633,6 +1650,7 @@ lease_take() {
       lease_ahead_short_to sahead "$kind" || :
       [[ -n $sahead ]] || for ((n = after + 1; n <= all; n++)); do
         if lease_claim "$kind" "$dir" "$n" && lease_write "$label"; then
+          lease_claim_yields "$kind" lease_ahead_short_to && continue 2
           lease_waiting_clear
           lease_expect_to v
           lease_short_max_to held
@@ -1678,6 +1696,12 @@ lease_take() {
       lease_list_old "$kind" >&2
       lease_behind "$kind" >&2
       announced=1 lease_queued=1
+      # A long wait re-estimates itself (RISA-3508): first past the estimate
+      # plus a grace (60 s, at most the period), then every period.
+      est=$lease_behind_wait reest_at=""
+      lease_reestimate_to reest
+      grace=$((reest < 60 ? reest : 60))
+      [[ -z $est ]] || reest_at=$(((est + grace) * 1000))
     fi
     if [[ -n $prio_ahead && -z $yielded ]]; then
       lease_line_to v "$ahead"
@@ -1686,6 +1710,15 @@ lease_take() {
     fi
     lease_clock
     waited=$((lease_now_ms - t0))
+    if [[ -n $reest_at ]] && ((waited >= reest_at)); then
+      v=unknown
+      [[ -z $est ]] || v="about $(fmt_secs "$est")"
+      echo "Still waiting after $(fmt_secs $((waited / 1000))) (the last estimate: $v):" >&2
+      lease_list "$kind" >&2
+      lease_behind "$kind" >&2
+      est=$lease_behind_wait
+      reest_at=$((waited + reest * 1000))
+    fi
     if ((waited >= wait_max * 1000)); then
       echo "Gave up after $(fmt_secs $((waited / 1000))) waiting for a $kind lease (the limit: --wait, else $(lease_var "$kind" WAIT)). Holders:" >&2
       lease_list "$kind" >&2
@@ -1695,6 +1728,30 @@ lease_take() {
     lease_wait_beat "$kind" $((waited / 1000))
     lease_poll_sleep "$poll" $((wait_max * 1000)) "$t0" || true # past the limit: the next round gives up
   done
+}
+
+# lease_claim_yields KIND AHEAD_FN → after a claim and its name file: give the
+# slot back and say true when a waiter is ahead of this take now (AHEAD_FN:
+# lease_ahead_to, or lease_ahead_short_to for the short slot; RISA-3706). The
+# queue was read before the claim, so a waiter that marked itself between that
+# read and the claim (a landing's check, under load) would be passed; one that
+# marks itself after this read queued after the claim, and the slot is ours.
+# Our waiting mark stays: the next round waits in the queue as before.
+lease_claim_yields() {
+  local _la
+  "$2" _la "$1" || :
+  [[ -n $_la ]] || return 1
+  rm -f "$lease_path/name"
+  rm -rf "$lease_path"
+  lease_path="" lease_n=""
+  return 0
+}
+
+# lease_reestimate → RISA_LEASE_REESTIMATE in whole seconds (default 300, at least 1).
+lease_reestimate_to() {
+  local _lv=${RISA_LEASE_REESTIMATE:-300}
+  [[ $_lv =~ ^[0-9]+$ ]] && ((10#$_lv > 0)) || _lv=300
+  printf -v "$1" '%d' "$((10#$_lv))"
 }
 
 # lease_wait_beat KIND WAITED → inside a check (RISA_CHECK_STATE, check-run.sh),
