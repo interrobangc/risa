@@ -118,6 +118,7 @@
       "modules": [
         "loops/test-support/arms-logic-record.ts",
         "loops/test-support/arms-record.ts",
+        "loops/test-support/check-hook-fixture.ts",
         "loops/test-support/config-fixture.mjs",
         "loops/dispatch/dispatch-fixture.mjs",
         "loops/test-support/git-init.mjs",
