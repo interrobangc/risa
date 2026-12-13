@@ -60,9 +60,9 @@ if (cmd === "show") {
 
 /** sessions.mjs: run, get and set on STUB_SESSIONS's JSON (get of no record fails); imported, the real one. */
 const SESSIONS_STUB = `import * as fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../shared/is-main.mjs";
 export * from "./sessions-real.mjs";
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   ${NODE_LINES}
   const file = env.STUB_SESSIONS;
   const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};

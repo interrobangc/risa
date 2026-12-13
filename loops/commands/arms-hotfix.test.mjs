@@ -8,9 +8,8 @@
 // (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
 // open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
-// (backlog/backlog.mjs: `show`
-// answers an item whose status STUB_ITEM picks, `add` answers as STUB_ADD says, `set` succeeds)
-// and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
+// (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
+// STUB_ADD says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (open-session.sh given its
 // command, session.sh run here or headless, or the command printed for the user: folder, name,
