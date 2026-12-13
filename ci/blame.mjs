@@ -37,7 +37,7 @@ const MAX_NOTICE = 200;
 export const MAX_NOTE = 1500;
 
 /**
- * @typedef {{ job?: string, file?: string, name?: string | null, message?: string, diff?: string }} Failure
+ * @typedef {{ job?: string, file?: string, name?: string | null, message?: string, diff?: string, unhandled?: boolean }} Failure
  * @typedef {Failure & { key: string, brake: boolean, absent?: boolean }} Placed
  * @typedef {{ dev: Placed[], branch: Placed[], unknown: Placed[] }} Split
  */
@@ -49,9 +49,13 @@ export const HUNG_MESSAGE = "hung: still running when its test step's watchdog s
  * What a verdict says still fails: named tests, files with no named test, and
  * failed check jobs. `partial` means the list can't be the whole story. `hung`:
  * the files a stopped test step was stuck on (a verdict before them has none).
+ * `causes` (job-causes.mjs's jobCauses) explain unnamed jobs (RISA-1624): an
+ * unhandled error adds its test file to `files` and its message to `unhandled`
+ * (only for a file nothing else names); a setup step's failure goes to `setup`.
  * @param {any} v
+ * @param {import("./job-causes.mjs").JobCause[]} [causes]
  */
-export function verdictFailures(v) {
+export function verdictFailures(v, causes = []) {
   const after = v.afterRerun ?? v.failed ?? {};
   /** @type {{ job?: string, file: string, name: string, message?: string }[]} */ const tests =
     after.tests ?? [];
@@ -59,6 +63,18 @@ export function verdictFailures(v) {
   /** @type {string[]} */ const files = (after.files ?? []).filter(
     (/** @type {string} */ f) => !named.has(f),
   );
+  /** @type {Map<string, string>} */ const unhandled = new Map();
+  /** @type {{ job: string, step: string }[]} */ const setup = [];
+  for (const c of causes) {
+    if ("setup" in c) setup.push({ job: c.job, step: c.setup });
+    else
+      for (const u of c.unhandled) {
+        if (named.has(u.file) || (files.includes(u.file) && !unhandled.has(u.file))) continue;
+        if (!files.includes(u.file)) files.push(u.file);
+        if (!unhandled.has(u.file)) unhandled.set(u.file, u.message);
+      }
+  }
+  const caused = new Set(causes.map((c) => c.job));
   /** @type {string[]} */ const jobs = v.brake?.jobs ?? [];
   // A flake explains a job only when the verdict says the job has no unnamed
   // failure: a job can fail for something else after its flake passed the rerun.
@@ -70,7 +86,12 @@ export function verdictFailures(v) {
   const explained = (/** @type {string} */ job) =>
     jobs.includes(job) ||
     tests.some((t) => t.job === job) ||
-    files.some((f) => job.startsWith(ciTiers().isBrowserCheckFile(f) ? "browser" : ciTiers().fileTier(f))) ||
+    caused.has(job) ||
+    files.some(
+      (f) =>
+        !unhandled.has(f) &&
+        job.startsWith(ciTiers().isBrowserCheckFile(f) ? "browser" : ciTiers().fileTier(f)),
+    ) ||
     flakeExplains(job);
   const unnamed = (v.failed?.jobs ?? []).some((/** @type {string} */ job) => !explained(job));
   /** @type {string[]} */ const hung = Array.isArray(v.failed?.hung) ? v.failed.hung : [];
@@ -79,6 +100,8 @@ export function verdictFailures(v) {
     files,
     jobs,
     hung: files.filter((f) => hung.includes(f)),
+    unhandled,
+    setup,
     partial: !!v.failed?.truncated || !!v.infra?.jobs?.length || unnamed,
   };
 }
@@ -111,16 +134,24 @@ export function devRunPlan(failures, onDev, tiers = ciTiers()) {
 }
 
 /**
+ * Whether a trunk verdict's list can be compared with: not partial, and no job of it
+ * failed in its setup step, which ran none of that job's tests (RISA-1624).
+ * @param {ReturnType<typeof verdictFailures>} fails
+ */
+const comparable = (fails) => !fails.partial && !fails.setup.length;
+
+/**
  * Whether a dev verdict can say anything about the planned run.
  * @param {any} dev
  * @param {string} devSha
  * @param {{ tier?: string, files: string[], whole: boolean }} run
+ * @param {import("./job-causes.mjs").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
  */
-export function devResultUsable(dev, devSha, run) {
+export function devResultUsable(dev, devSha, run, causes = []) {
   if (!dev || !["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
-  if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
+  if ((dev.target ?? dev.commit) !== devSha || !comparable(verdictFailures(dev, causes))) return false;
   if (run.whole) return !dev.narrowed;
-  if (!dev.narrowed) return !!run.tier && devVerdictCovers(dev, devSha, run);
+  if (!dev.narrowed) return !!run.tier && devVerdictCovers(dev, devSha, run, causes);
   return run.files.every((f) => (dev.narrowedFiles ?? []).includes(f));
 }
 
@@ -132,11 +163,12 @@ export function devResultUsable(dev, devSha, run) {
  * @param {any} dev
  * @param {string} devSha
  * @param {{ tier?: string, files: string[], whole: boolean }} run
+ * @param {import("./job-causes.mjs").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
  */
-export function devVerdictCovers(dev, devSha, run) {
+export function devVerdictCovers(dev, devSha, run, causes = []) {
   if (!dev || dev.narrowed || dev.forcedFlake || !run.tier) return false;
   if (!["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
-  if ((dev.target ?? dev.commit) !== devSha || verdictFailures(dev).partial) return false;
+  if ((dev.target ?? dev.commit) !== devSha || !comparable(verdictFailures(dev, causes))) return false;
   const ran = ciTiers().TIERS.indexOf(dev.ranTier ?? dev.tier);
   const needed = ciTiers().TIERS.indexOf(/** @type {any} */ (run.tier));
   return ran >= 0 && needed >= 0 && ran >= needed;
@@ -147,11 +179,12 @@ export function devVerdictCovers(dev, devSha, run) {
  * @param {ReturnType<typeof verdictFailures>} failures
  * @param {any} dev null when dev didn't run or can't be read
  * @param {string[]} absent test files dev doesn't have
+ * @param {import("./job-causes.mjs").JobCause[]} [devCauses] the dev verdict's unnamed jobs' causes
  * @returns {Split}
  */
-export function splitFailures(failures, dev, absent) {
+export function splitFailures(failures, dev, absent, devCauses = []) {
   /** @type {Split} */ const split = { dev: [], branch: [], unknown: [] };
-  const devFails = dev ? verdictFailures(dev) : null;
+  const devFails = dev ? verdictFailures(dev, devCauses) : null;
   const braked = (/** @type {Failure} */ f) =>
     !!dev &&
     (f.file
@@ -190,7 +223,13 @@ export function splitFailures(failures, dev, absent) {
     const key = findingKey(f);
     if (f.file && absent.includes(f.file)) split.branch.push({ ...f, key, brake: false, absent: true });
     else if (!dev) split.unknown.push({ ...f, key, brake: false });
-    else if (f.job && !f.file)
+    else if (f.unhandled) {
+      // An unhandled error is dev's only when dev fails the file too: one clean trunk
+      // run can't clear a teardown race, so a pass there leaves it unknown (RISA-1624).
+      const onDev =
+        !!f.file && (devFails?.files.includes(f.file) || devFails?.tests.some((t) => t.file === f.file));
+      (onDev ? split.dev : split.unknown).push({ ...f, key, brake: onDev ? braked(f) : false });
+    } else if (f.job && !f.file)
       (devFails?.jobs.includes(f.job) ? split.dev : split.branch).push({ ...f, key, brake: braked(f) });
     else if (failsOnDev(f)) split.dev.push({ ...f, key, brake: braked(f) });
     else if (flakyOnDev(f) || notCompared(f)) split.unknown.push({ ...f, key, brake: false });
@@ -198,15 +237,32 @@ export function splitFailures(failures, dev, absent) {
   };
   for (const t of failures.tests)
     place({ job: t.job, file: t.file, name: t.name, ...(t.message ? { message: t.message } : {}) });
-  for (const file of failures.files)
-    place({ file, name: null, ...(failures.hung?.includes(file) ? { message: HUNG_MESSAGE } : {}) });
+  for (const file of failures.files) {
+    const unhandled = failures.unhandled?.get(file);
+    place({
+      file,
+      name: null,
+      ...(unhandled !== undefined
+        ? { message: `unhandled: ${unhandled}`, unhandled: true }
+        : failures.hung?.includes(file)
+          ? { message: HUNG_MESSAGE }
+          : {}),
+    });
+  }
   for (const job of failures.jobs) place({ job });
   return split;
 }
 
-/** 0 all dev's, 2 some the branch's, 5 unknown: a definite branch failure outranks the unknown rest. */
-export const blameExit = (/** @type {Split} */ s, partial = false) =>
-  s.branch.length ? 2 : s.unknown.length || partial ? 5 : 0;
+/**
+ * 0 all dev's, 2 some the branch's, 5 unknown: a definite branch failure outranks the
+ * unknown rest. 4 (infra) when nothing is placed and every unnamed job failed in its
+ * setup step (`setup`: verdictFailures's, RISA-1624).
+ */
+export const blameExit = (
+  /** @type {Split} */ s,
+  partial = false,
+  /** @type {{ job: string, step: string }[]} */ setup = [],
+) => (s.branch.length ? 2 : s.unknown.length || partial ? 5 : setup.length && !s.dev.length ? 4 : 0);
 
 export const label = (/** @type {Failure} */ f) =>
   f.file ? `${f.file}${f.name ? `: ${f.name}` : ""}` : `the ${f.job} job`;

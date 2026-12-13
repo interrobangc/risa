@@ -1635,4 +1635,26 @@ describe("runHook's kill guard", () => {
       call("PreToolUse", "Bash", "kill 123"),
     ]).toEqual(["", "", ""]);
   });
+
+  // RISA-1619: the Agent tool runs no shell, so a `$(cat …)` prompt reaches the agent as text.
+  const agent = (event, tool, prompt) =>
+    runHook(JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: { prompt } }), env, NOW);
+
+  it("denies a PreToolUse Agent or Task call whose prompt is a $(cat …)", () => {
+    for (const tool of ["Agent", "Task"]) {
+      const out = JSON.parse(agent("PreToolUse", tool, "$(cat /tmp/p.txt)"));
+      expect(out.hookSpecificOutput, tool).toMatchObject({
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+      });
+      expect(typeof out.hookSpecificOutput.permissionDecisionReason, tool).toBe("string");
+    }
+  });
+
+  it("leaves an Agent call with a file-pointer prompt and a PostToolUse Agent call as before", () => {
+    expect([
+      agent("PreToolUse", "Agent", "Read /Users/x/.risa/tmp/s3.md whole first and follow it"),
+      agent("PostToolUse", "Agent", "$(cat /tmp/p.txt)"),
+    ]).toEqual(["", ""]);
+  });
 });

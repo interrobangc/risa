@@ -9,8 +9,9 @@
 // feeds the heartbeat (heartbeat.mjs); an orchestrator's SubagentStop writes a subagent
 // slice's hand-off (slice-handoff.mjs runSubagentHandoff); only PostToolUse is sized. The hook reads the transcript
 // it is handed, writes the size record and stays silent under the limit. Over
-// it, it adds a reminder to the agent's context. It never blocks a tool call
-// and any error in it is swallowed (exit 0, no output). Whose session the hook
+// it, it adds a reminder to the agent's context. It blocks only a PreToolUse call a
+// guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
+// `$(…)` or a placeholder), and any error in it is swallowed (exit 0, no output). Whose session the hook
 // runs for, a tab's or a headless one's, is heartbeat.mjs sessionPidFor's rule.
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
@@ -1393,7 +1394,7 @@ export function runHook(/** @type {string} */ raw, env = process.env, now = Date
  */
 export function hookTurn(raw, env = process.env, now = Date.now()) {
   const quiet = { output: "", told: null, toldMail: null };
-  const denied = killDenial(raw);
+  const denied = guardDenial(raw);
   if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
@@ -1443,29 +1444,40 @@ export function hookTurn(raw, env = process.env, now = Date.now()) {
   return { ...choice, output };
 }
 
+/** The guards a PreToolUse call runs through, by tool: the guard's file, its name in a failure line, and the input it reads. */
+const GUARDS = /** @type {Record<string, { file: string, name: string, field: string }>} */ ({
+  Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
+  Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+  Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
+});
+
 /**
- * A PreToolUse Bash call that kills by pattern (kill-guard.ts): the hook's deny decision,
- * or "" (RISA-2850). The guard runs as its own process: a module backlog.mjs reaches
- * imports no .ts, and a copy of the scripts without it has none. A guard that fails
- * allows the call and says so on stderr, which context-link.sh shows the session as
- * the hook's systemMessage (RISA-2928).
+ * A PreToolUse call a guard refuses: a Bash command that kills by pattern (kill-guard.ts,
+ * RISA-2850), or an Agent or Task prompt the agent can't get as meant, a `$(…)` or a
+ * placeholder (agent-prompt-guard.ts, RISA-1619). The hook's deny decision, or "". The
+ * guard runs as its own process: a module backlog.mjs reaches imports no .ts, and a copy
+ * of the scripts without it has none. A guard that fails allows the call and says so on
+ * stderr, which context-link.sh shows the session as the hook's systemMessage (RISA-2928).
  * @param {string} raw
  */
-function killDenial(raw) {
-  let command;
+function guardDenial(raw) {
+  let text;
+  let guard;
   try {
     const input = JSON.parse(raw);
-    if (input?.hook_event_name !== "PreToolUse" || input?.tool_name !== "Bash") return "";
-    command = input?.tool_input?.command;
+    if (input?.hook_event_name !== "PreToolUse") return "";
+    guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
+    if (!guard) return "";
+    text = input?.tool_input?.[guard.field];
   } catch {
     // fallback: not this hook's payload: nothing to guard
     return "";
   }
-  if (typeof command !== "string") return "";
+  if (typeof text !== "string") return "";
   let why;
   try {
-    why = execFileSync(process.execPath, [join(HERE, "kill-guard.ts")], {
-      input: command,
+    why = execFileSync(process.execPath, [join(HERE, guard.file)], {
+      input: text,
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       timeout: 5000,
@@ -1477,7 +1489,7 @@ function killDenial(raw) {
       .trim()
       .split("\n");
     const detail = lines.find((l) => /\bError\b/.test(l)) ?? lines[0];
-    process.stderr.write(`context: the kill guard failed, the call is allowed: ${detail}\n`);
+    process.stderr.write(`context: the ${guard.name} failed, the call is allowed: ${detail}\n`);
     return "";
   }
   if (!why) return "";

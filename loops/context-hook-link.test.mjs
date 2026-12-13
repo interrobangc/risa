@@ -195,7 +195,11 @@ describe("the kill guard's failure reaches the session", () => {
   /** A copy of the context hook and its kill guard in REPO/loops; returns the hook. */
   const hookIn = (/** @type {string} */ repo) => {
     copyLoops(repo, {
-      roots: ["loops/sessions/context.mjs", "loops/sessions/kill-guard.ts"],
+      roots: [
+        "loops/sessions/context.mjs",
+        "loops/sessions/kill-guard.ts",
+        "loops/sessions/agent-prompt-guard.ts",
+      ],
       extra: ["sessions/context-link.sh"],
     });
     return join(repo, "loops", "sessions", "context.mjs");
@@ -211,6 +215,14 @@ describe("the kill guard's failure reaches the session", () => {
     const ok = run(hookCommand, { RISA_CONTEXT_HOOK: hookIn(join(root, "ok")) }, pre);
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe("");
+    // RISA-1619: the Agent prompt guard runs from the same copy.
+    const agent = JSON.stringify({
+      hook_event_name: "PreToolUse",
+      tool_name: "Agent",
+      tool_input: { prompt: "$(cat /tmp/p.txt)" },
+    });
+    const denied = run(hookCommand, { RISA_CONTEXT_HOOK: hookIn(join(root, "ok")) }, agent);
+    expect(JSON.parse(denied.stdout).hookSpecificOutput?.permissionDecision).toBe("deny");
     const broken = run(hookCommand, { RISA_CONTEXT_HOOK: hookIn(join(root, "node_modules", "risa")) }, pre);
     expect(broken.status).toBe(0);
     const out = JSON.parse(broken.stdout);
