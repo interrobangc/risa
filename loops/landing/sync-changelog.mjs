@@ -28,8 +28,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { isMain } from "../shared/is-main.mjs";
-import { gitMissingPath } from "./git-missing-path.ts";
+import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 
 const UNRELEASED = "## Unreleased";
 
