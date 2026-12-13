@@ -34,6 +34,7 @@ import { describe, expect, it } from "vitest";
 import { prefixesOf } from "./here.ts";
 import { defaultStarter, hotfixArms } from "../sessions/hotfix-arm.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -576,7 +577,7 @@ describe("risa hotfix's refused arguments", () => {
       main: root,
       loops,
       dir: root,
-      env: { PATH: process.env.PATH ?? "" },
+      env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
       config: SAMPLE,
       prefixes: prefixesOf(SAMPLE),
     };

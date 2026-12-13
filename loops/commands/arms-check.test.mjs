@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { checkoutArms } from "./arms-checkout.ts";
 import { prefixesOf } from "./here.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -374,7 +375,7 @@ describe("check's refused arguments", () => {
       main: root,
       loops,
       dir,
-      env: { PATH: process.env.PATH ?? "" },
+      env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
       config: SAMPLE,
       prefixes: prefixesOf(SAMPLE),
     };
