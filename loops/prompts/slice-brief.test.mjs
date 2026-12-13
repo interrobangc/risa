@@ -664,4 +664,30 @@ describe("a slice's wait on a long check, headless or a subagent", () => {
       expect(text).not.toMatch(/job wait <id>` once, in the background/);
     }
   });
+
+  // RISA-3382: a subagent slice can't SendMessage its parent; it asks by ending its turn.
+  const neverEnd = (text) => text.split("\n").find((line) => line.includes("Never end your turn"));
+
+  it("a subagent slice asks by a `Question:` last message, never by prd message", () => {
+    for (const { text } of subagent) {
+      expect(neverEnd(text)).toContain("opening `Question:`");
+      expect(neverEnd(text)).toContain("Never SendMessage it");
+      expect(text).not.toMatch(/message \S+ --to prd-/);
+    }
+  });
+
+  it("a headless slice asks by prd message, with no `Question:` exception", () => {
+    for (const { text } of headless) {
+      expect(neverEnd(text)).toMatch(/message \S+ --to prd-T "<question>"/);
+      expect(text).not.toContain("`Question:`");
+    }
+  });
+
+  it("names orchestrator:T only in the job watch --tell command", () => {
+    for (const { text } of [...headless, ...subagent]) {
+      const outside = text.replaceAll("job watch --tell orchestrator:T`", "");
+      expect(text).toContain("job watch --tell orchestrator:T`");
+      expect(outside).not.toContain("orchestrator:T");
+    }
+  });
 });
