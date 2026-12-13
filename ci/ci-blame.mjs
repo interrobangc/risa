@@ -24,7 +24,7 @@ import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
-import { jobCauses } from "./job-causes.ts";
+import { jobCauses } from "./job-causes.mjs";
 import {
   findLandedVerdict,
   findTrunkVerdict,
@@ -224,7 +224,7 @@ export async function splitAgainstDev(
   const at = `${trunk} ${devSha.slice(0, 8)}`;
   /** @type {any} */ let dev = null;
   /** @type {any} */ let ran = null;
-  /** @type {import("./job-causes.ts").JobCause[]} */ let devCauses = [];
+  /** @type {import("./job-causes.mjs").JobCause[]} */ let devCauses = [];
   let readAt = devSha;
   if (!plan && absent.length) io.log(`  no run on ${at}: no failing test file is there`);
   if (plan) {
@@ -291,12 +291,12 @@ export async function splitAgainstDev(
 }
 
 /**
- * Why a verdict's unnamed jobs failed (job-causes.ts), read from its run only when
+ * Why a verdict's unnamed jobs failed (job-causes.mjs), read from its run only when
  * it has any (RISA-1624).
  * @param {Io} io
  * @param {any} v
  * @param {number | string | undefined} runId
- * @returns {import("./job-causes.ts").JobCause[]}
+ * @returns {import("./job-causes.mjs").JobCause[]}
  */
 function causesOf(io, v, runId) {
   /** @type {string[]} */ const jobs = v?.failed?.unnamedJobs ?? [];

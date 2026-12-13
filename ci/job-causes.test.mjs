@@ -1,7 +1,7 @@
 // Why a verdict's unnamed jobs failed, read from a fake gh (RISA-1624).
 import { describe, expect, it } from "vitest";
 
-import { jobCauses, parseUnhandled } from "./job-causes.ts";
+import { jobCauses, parseUnhandled } from "./job-causes.mjs";
 
 const STAMP = "2026-11-22T10:04:31.1234567Z ";
 const PREFIX = `components (2)\tRun tests\t${STAMP}`;
