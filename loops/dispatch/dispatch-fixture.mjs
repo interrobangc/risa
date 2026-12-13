@@ -59,7 +59,8 @@ const TIDY = `import { appendFileSync } from "node:fs";
 appendFileSync(process.env.STUB_STATE + "/tidy.calls", process.argv.slice(2).join(" ") + "\\n");
 console.log("removed 0 safe ones");
 `;
-// The backlog: prd list --json prints the rows file; prd set writes flags into it; list
+// The backlog: prd list --json prints the rows file (with --items, { rows, items, blocked }:
+// the items file's open items and its blocked count); prd set writes flags into it; list
 // --json prints the items file STUB_ITEMS names (none: no items); unblock records its
 // flags in unblock.calls and prints the file STUB_UNBLOCK names (none: nothing flipped),
 // or fails with STUB_UNBLOCK_FAIL.
@@ -76,6 +77,11 @@ if (process.env.STUB_BACKLOG_EXIT) {
 if (a === "prd" && b === "list" && process.env.STUB_BACKLOG_HANG) {
   writeFileSync(process.env.STUB_STATE + "/backlog.hang", String(process.pid));
   setInterval(() => {}, 1000);
+} else if (a === "prd" && b === "list" && process.argv.includes("--items")) {
+  const all = process.env.STUB_ITEMS ? JSON.parse(readFileSync(process.env.STUB_ITEMS, "utf8")) : [];
+  const items = all.filter((i) => !["live", "dropped"].includes(i.status));
+  const blocked = all.filter((i) => i.status === "blocked").length;
+  console.log(JSON.stringify({ rows: JSON.parse(readFileSync(file, "utf8")), items, blocked }));
 } else if (a === "prd" && b === "list") console.log(readFileSync(file, "utf8"));
 else if (a === "list" && b === "--json")
   console.log(process.env.STUB_ITEMS ? readFileSync(process.env.STUB_ITEMS, "utf8") : "[]");

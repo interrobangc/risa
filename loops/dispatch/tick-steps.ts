@@ -19,6 +19,7 @@ import type { DispatchState } from "./state.ts";
 import { headlessNames, nowOf, run } from "./run.ts";
 import { gather } from "./facts.ts";
 import { jobStep } from "./steps.ts";
+import { jobsDir, readRecords as readJobRecords } from "./job.mjs";
 import { accountsNow, autoSwapOf, drainOf, drainStep, swapOf } from "./drain.ts";
 import { resumeActs, resumePrep } from "./resume.ts";
 import {
@@ -709,11 +710,25 @@ export function drainJobsStep(
     out(`usage: ${e instanceof Error ? e.message : String(e)}`);
   }
   try {
-    jobStep(p, g.facts.drain?.state ?? "normal", { dryRun, env, out });
+    if (jobsToTick(p, env)) jobStep(p, g.facts.drain?.state ?? "normal", { dryRun, env, out });
   } catch (e) {
     out(`jobs: ${e instanceof Error ? e.message : String(e)}`);
   }
   return watched;
+}
+
+/**
+ * Whether the job tick has a job to look at (RISA-3725): with none in the jobs folder
+ * (job.mjs readRecords) it acts on nothing and prints nothing, so no child starts, as the
+ * lander's (RISA-3006). A folder that can't be read is true: the child runs and says what failed.
+ */
+export function jobsToTick(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEnv) {
+  try {
+    return readJobRecords(jobsDir(env, p.main)).length > 0;
+  } catch {
+    // fallback: the job tick's child reads it again and reports the failure
+    return true;
+  }
 }
 
 /**

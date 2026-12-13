@@ -195,7 +195,10 @@
 //                                            (--all: listed; --json: always), and a hot-file list past
 //                                            HOT_SHOWN + 1 cut to its first HOT_SHOWN and a count (prd show
 //                                            has it whole; RISA-1999); --pending: only rows neither done nor
-//                                            held, no hot files, then a count of the rest (RISA-1969)
+//                                            held, no hot files, then a count of the rest (RISA-1969);
+//                                            --json --items: { rows, items, blocked }, the open items'
+//                                            id, status and prd (an in-progress one's notes too) and
+//                                            the blocked count unblock reads (the tick's one read, RISA-3725)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //                                            an archived standing topic is brought back: its row, not
@@ -434,6 +437,7 @@ function parseArgs(argv) {
         "quiet",
         "notes",
         "undo",
+        "items",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -2012,6 +2016,19 @@ function prd(pos, opts) {
       // grew with every topic finished); --json keeps them, for its readers' state checks.
       const left = opts.pending ? ["done", "hold"] : opts.all || opts.json ? [] : ["done"];
       const out = all.filter((r) => !left.includes(r.state));
+      // --items: the dispatcher's tick reads its rows and items in this one child (RISA-3725):
+      // the open items as `list --json` has them (id, status, prd), an in-progress one with its
+      // notes (a hotfix's claim), and the count `unblock` would look at (its blocked items).
+      if (opts.json && opts.items) {
+        const status = containment(false);
+        status.prime(b.items);
+        const items = b.items
+          .map((i) => ({ id: i.id, status: status(i), prd: i.prd, notes: i.notes }))
+          .filter((i) => !["live", "dropped"].includes(i.status))
+          .map(({ notes, ...i }) => (i.status === "in-progress" && notes ? { ...i, notes } : i));
+        const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
+        return console.log(JSON.stringify({ rows: out, items, blocked }));
+      }
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
       const show = out.map((r) => ({
