@@ -204,6 +204,19 @@ describe("risa service in a worktree", () => {
     const r = await run(wt, ["restart", "web"]);
     expect(r.code).toBe(2);
     expect(r.err).toContain("web has no worktreePorts range");
+    expect(r.err).not.toContain("restartOnLand");
+    expect(logged()).toEqual([]);
+    expect(existsSync(join(main, ".loops", ".services", "ports.json"))).toBe(false);
+  });
+
+  it("restart of a restartOnLand service with no range refuses, naming that the landing restarts it (RISA-2741)", async () => {
+    optIn({ web: { port: 5175, restartOnLand: true } });
+    const wt = worktreeAdd("wt-one");
+    const r = await run(wt, ["restart", "web"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("web has no worktreePorts range");
+    expect(r.err).toContain("restartOnLand");
+    expect(r.err).toContain("restarted web on <sha7>");
     expect(logged()).toEqual([]);
     expect(existsSync(join(main, ".loops", ".services", "ports.json"))).toBe(false);
   });

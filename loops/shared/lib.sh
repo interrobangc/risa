@@ -826,14 +826,21 @@ migrations_current() {
 # logged in the worktree's served file (served_file) as "<kind> <start> <end>",
 # its kind built (--built), dev (--dev), else the last call's (else dev), so the
 # browser checks can tell a server serve started from any other (RISA-1337).
-# With no serve hook it says so and succeeds (RISA-1394). A start in a .loops
+# With no serve hook it says so and succeeds (RISA-1394), naming each service of
+# the main checkout's `risa service status --json` that sets restartOnLand: the
+# landing restarts it, so there is nothing to serve by hand (RISA-2741); a failing
+# or empty status adds nothing. A start in a .loops
 # worktree records the server it left listening (serve_record_write), and a
 # --stop stops what that record names after the hook's own stop; with the
 # worktree gone, the hook isn't run and the record alone is stopped
 # (serve_stop_recorded), or it says nothing was recorded; both succeed (RISA-3335).
 serve_stack() {
   local name=${1:-} dir a kind="" start rc=0 f
-  has_hook serve || { echo "No dev server: the project config sets no hooks.serve; nothing to serve."; return 0; }
+  has_hook serve || {
+    echo "No dev server: the project config sets no hooks.serve; nothing to serve."
+    serve_landed_services
+    return 0
+  }
   if [[ -z $name || $name == -* ]]; then
     [[ $# -gt 0 && -z $name ]] && shift
     name=$(here_name)
@@ -875,6 +882,25 @@ serve_stack() {
   fi
   ((rc != 0)) || [[ -z $name || ! -d $dir ]] || serve_record_write "$name" "$dir" || true
   return "$rc"
+}
+
+# serve_landed_services → a line per service of this machine's services file
+# that sets restartOnLand for the main checkout (`risa service status --json`):
+# the landing restarts it and its notice says so. Nothing when the status fails,
+# lists none or isn't JSON; never fails (serve_stack, RISA-2741).
+serve_landed_services() {
+  local out
+  out=$(cd "$main" && node "$loops_lib_dir/config/service-cli.ts" status --json 2>/dev/null) || [[ -n $out ]] || return 0
+  node -e '
+let s = "";
+process.stdin.on("data", (d) => (s += d)).on("end", () => {
+  let recs = [];
+  try { recs = JSON.parse(s); } catch { return; }
+  if (!Array.isArray(recs)) return;
+  for (const r of recs)
+    if (r && r.worktree === null && r.restartOnLand === true)
+      console.log(`Service ${r.name}: the landing restarts it itself (restartOnLand); land, then wait for its notice "restarted ${r.name} on <sha7>".`);
+});' <<< "$out" 2>/dev/null || true
 }
 
 # serve_record NAME → the record of the dev server serve started for the .loops

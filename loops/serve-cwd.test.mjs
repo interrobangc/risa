@@ -6,7 +6,7 @@
 // the worktree reaches the hook the same way.
 // Tests ./shared/lib.sh through the front door, ./commands/cli.ts serve.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
@@ -144,5 +144,59 @@ describe("serve with no serve hook (RISA-1394)", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/No dev server/);
     expect(r.stderr).not.toMatch(/no value for hooks\.serve/);
+  });
+});
+
+describe("serve with no serve hook names a service the landing restarts (RISA-2741)", () => {
+  let svcRepo, servicesFile, svcEnv;
+  beforeAll(() => {
+    // A config declaring a service, no hooks.serve; a temp services file and a stub
+    // launchctl (every service down), so no real ~/.risa or launchd is read.
+    const config = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    delete config.hooks?.serve;
+    config.services = { web: { command: "pnpm dev" }, docs: { command: "pnpm docs" } };
+    const configFile = join(tmp, "svc-risa.json");
+    writeFileSync(configFile, JSON.stringify(config));
+    svcRepo = join(tmp, "svc");
+    makeRepo(svcRepo, { config: configFile });
+    servicesFile = join(tmp, "services.json");
+    const launchctl = join(tmp, "launchctl");
+    writeFileSync(launchctl, "#!/bin/sh\nexit 113\n");
+    chmodSync(launchctl, 0o755);
+    svcEnv = {
+      ...env,
+      RISA_SERVICES_CONFIG: servicesFile,
+      RISA_SERVICES_DIR: join(tmp, "services"),
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: join(tmp, "LaunchAgents"),
+      RISA_LAUNCHCTL: launchctl,
+      RISA_TAILSCALE: join(tmp, "no-tailscale"),
+    };
+  });
+  const optIn = (/** @type {Record<string, any>} */ services) =>
+    writeFileSync(servicesFile, JSON.stringify({ repos: [{ path: svcRepo, services }] }));
+  const serveBare = () =>
+    spawnSync(process.execPath, [join(svcRepo, "loops/commands/cli.ts"), "serve", "--restart"], {
+      cwd: svcRepo,
+      env: svcEnv,
+      encoding: "utf8",
+    });
+
+  it("names the restartOnLand service, and only it", () => {
+    optIn({ web: { port: 5175, restartOnLand: true }, docs: { port: 5176 } });
+    const r = serveBare();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/No dev server/);
+    expect(r.stdout).toMatch(/restarted web on/);
+    expect(r.stdout).not.toMatch(/docs/);
+    expect(r.stderr).not.toMatch(/no value for hooks\.serve/);
+  });
+
+  it("names none when no service opts in", () => {
+    optIn({ web: { port: 5175 } });
+    const r = serveBare();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/No dev server/);
+    expect(r.stdout).not.toMatch(/restartOnLand/);
   });
 });
