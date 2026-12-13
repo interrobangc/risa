@@ -1100,12 +1100,15 @@ if (isMain(import.meta.url)) {
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
         // The start claim goes once the record is written, never before (session.sh, RISA-3588);
-        // a claim that won't go is the wrapper's EXIT trap's to retry, never the record's failure.
+        // a claim that won't go is one line and the wrapper's EXIT trap's to retry, never the
+        // record's failure.
         if (claimPid !== undefined)
           try {
             releasePending(dir, name, claimPid);
-          } catch {
-            // left for the wrapper's exit
+          } catch (e) {
+            console.error(
+              `set: ${name}'s start claim stays for its wrapper's exit: ${e instanceof Error ? e.message : String(e)}`,
+            );
           }
         break;
       }
