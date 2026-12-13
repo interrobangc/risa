@@ -45,10 +45,13 @@ import { toolCmd } from "../config/config.mjs";
 import {
   copyFileSync,
   linkSync,
+  closeSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -369,12 +372,67 @@ function writeRequest(dir: string, file: string, next: object) {
   renameSync(tmp, file);
 }
 
-/** Stamps a request's openingAt (now), atomically: before the opener runs, so its session's start can be told from an earlier one. */
+/** How long a request's lock is waited for before the act gives up (RISA-3790). */
+export const LOCK_WAIT_MS = 50;
+/** A lock older than this is a crashed holder's: it is removed and taken over. */
+export const LOCK_STALE_MS = 5_000;
+
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Runs FN holding request ID's lock (`<id>.lock` in DIR, taken by exclusive create),
+ * so a cancel and the dispatcher's opening stamp never both win (RISA-3790). Waits
+ * up to LOCK_WAIT_MS for a live lock, then throws RequestError; takes over one older
+ * than LOCK_STALE_MS; always removes its own lock.
+ */
+export function withRequestLock<T>(dir: string, id: string, fn: () => T): T {
+  const lock = join(dir, `${id}.lock`);
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"));
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    let age: number;
+    try {
+      age = Date.now() - statSync(lock).mtimeMs;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
+    }
+    if (age > LOCK_STALE_MS) {
+      gone(lock);
+      continue;
+    }
+    if (Date.now() >= until) throw new RequestError(`request ${id} is busy (locked); try again`);
+    pause(5);
+  }
+  try {
+    return fn();
+  } finally {
+    gone(lock);
+  }
+}
+
+/**
+ * Stamps a request's openingAt (now), atomically: before the opener runs, so its session's
+ * start can be told from an earlier one. Under the request's lock, it refuses (RequestError)
+ * a request no longer pending or already stamped: cancelled since the dispatcher read it.
+ */
 export function stampRequest(dir: string, id: string, now = Date.now()) {
   const file = join(dir, `${id}.json`);
-  const next = { ...JSON.parse(readFileSync(file, "utf8")), openingAt: new Date(now).toISOString() };
-  writeRequest(dir, file, next);
-  return next;
+  return withRequestLock(dir, id, () => {
+    const current = JSON.parse(readFileSync(file, "utf8"));
+    if (current.state !== "pending" || current.openingAt)
+      throw new RequestError(
+        `request ${id} is no longer pending (${current.openingAt && current.state === "pending" ? `opening since ${current.openingAt}` : current.state})`,
+      );
+    const next = { ...current, openingAt: new Date(now).toISOString() };
+    writeRequest(dir, file, next);
+    return next;
+  });
 }
 
 /** Settles a request as opened, refused, failed or cancelled, atomically. */
@@ -426,12 +484,17 @@ export function cancelRequest(
     if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new RequestError(`no request ${id}`);
     throw e;
   }
-  if (r.state !== "pending") throw new RequestError(`request ${id} is already ${r.state}; nothing to cancel`);
-  if (r.openingAt)
-    throw new RequestError(
-      `request ${id} is being opened (since ${r.openingAt}); it can't be withdrawn now: stop its session, ${r.session}, instead`,
-    );
-  return settleRequest(dir, id, { state: "cancelled", why, now });
+  // Re-read under the lock: the dispatcher's stamp takes the same one (RISA-3790).
+  return withRequestLock(dir, id, () => {
+    r = JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
+    if (r.state !== "pending")
+      throw new RequestError(`request ${id} is already ${r.state}; nothing to cancel`);
+    if (r.openingAt)
+      throw new RequestError(
+        `request ${id} is being opened (since ${r.openingAt}); it can't be withdrawn now: stop its session, ${r.session}, instead`,
+      );
+    return settleRequest(dir, id, { state: "cancelled", why, now });
+  });
 }
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
@@ -738,8 +801,8 @@ export function watchDecision({
 /**
  * Writes the watch's decisions, each only while its file still reads as decided
  * on (opened, unconfirmed, the same openingAt to the second): confirm stamps
- * confirmedAt; retry puts it back to pending with retried 1 (the request step
- * reopens it); fail settles it failed with why. A wait writes nothing. Returns
+ * confirmedAt; retry puts it back to pending with retried 1 and no openingAt (the
+ * request step reopens it); fail settles it failed with why. A wait writes nothing. Returns
  * the decisions written.
  */
 export function applyWatch(dir: string, decisions: WatchDecision[], now: number = Date.now()) {
@@ -767,7 +830,8 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     if (d.action === "confirm")
       writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString() });
     else if (d.action === "retry") {
-      const { doneAt: _done, why: _why, ...rest } = current;
+      // Its old stamp goes too: pending again, the reopen stamps it afresh (RISA-3790).
+      const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
       writeRequest(dir, file, { ...rest, state: "pending", retried: 1 });
     } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
     done.push(d);
