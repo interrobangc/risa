@@ -1479,7 +1479,8 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
     if (mark) out.push({ slice: n, text: mark });
     const update = vitestUpdateMark(body);
     if (update) out.push({ slice: n, text: update });
-    for (const file of workFiles(body))
+    // The Check field's files too: the slice writes its test (RISA-3654).
+    for (const file of new Set([...workFiles(body), ...f.check]))
       for (const r of running) {
         const hot = hotPrefixes(liveHot(r.hot), map).find((h) => file.startsWith(h)); // a path prefix, as the registry keeps it
         if (hot)
@@ -1577,6 +1578,16 @@ export function planBudget(planText, { merged = mergedSlices([planText]), tracke
         slice: n,
         text: `Build changes ${files.length} files (budget: about ${BUILD_FILES}): split it`,
       });
+    if (tracked)
+      for (const file of f.check) {
+        if (tracked.has(file) || f.checkNew.includes(file) || files.includes(file)) continue;
+        const base = basename(file);
+        const twin = [...tracked].find((t) => basename(t) === base);
+        warnings.push({
+          slice: n,
+          text: `Check names ${file}, which the repo doesn't track${twin ? ` (${twin} does)` : ""}: fix the path, or mark it (new)`,
+        });
+      }
     if (!f.given.includes("check")) warnings.push({ slice: n, text: "no Check field (its one test file)" });
     else if (f.check.length !== 1 && !(checkIsNone(body) && !f.tests.length))
       warnings.push({ slice: n, text: `Check names ${f.check.length} test files, not one` });

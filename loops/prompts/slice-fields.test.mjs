@@ -103,6 +103,16 @@ Stack: no | Reads: none | Tests: integration
 `;
 
 describe("sliceFields", () => {
+  it("reads a Stack value with a note as its yes or no (RISA-3451)", () => {
+    const stack = (/** @type {string} */ v) =>
+      sliceFields(`## Slice 1: x\n\nStack: ${v} · Reads: none · Tests: unit\n`, 1);
+    expect(stack("yes (needs the hub)")).toMatchObject({ stack: true, warnings: [] });
+    expect(stack("no (docs only)")).toMatchObject({ stack: false, warnings: [] });
+    const maybe = stack("maybe");
+    expect(maybe.stack).toBe(false);
+    expect(maybe.warnings).toHaveLength(1);
+  });
+
   it("reads the real slice past a fenced slice heading (RISA-2919)", () => {
     const text = "```\n### Slice 1: example\n\nStack: no\n```\n\n## Slice 1: real\n\nStack: yes\n";
     expect(sliceFields(text, 1).stack).toBe(true);
