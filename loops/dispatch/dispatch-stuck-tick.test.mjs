@@ -30,6 +30,11 @@ import {
 
 useDispatchRepo();
 
+// What the decision makes of the facts (an answer, a retry's wait, a heartbeat never written, a
+// session opened by hand, a paused dispatcher) is dispatch-stuck-decision.test.mjs's, in process.
+// The ticks here show the dispatcher reading the facts and acting: each dispatcher run is
+// seconds of node children (RISA-3644), so no case ticks only to see a decision hold again.
+
 const ROTATE_SH = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_STATE/rotate.calls"
 [[ ! -e $STUB_STATE/refuse ]] || { echo "rotate: plan has uncommitted changes" >&2; exit 1; }
@@ -104,9 +109,7 @@ describe("the stuck tick", () => {
     expect(a.text).toContain("prd-x looks stuck");
     expect(openCalls().filter((c) => c.includes(HELPER_SESSION))).toHaveLength(1);
     expect(dstate().stuck.sessions["prd-x"]).toMatchObject({ pid, askId: a.id });
-    setClock(T0 + 60);
-    ok();
-    // Never defaults, however long it waits.
+    // Never defaults, however long it waits, and isn't asked again.
     setClock(T0 + 24 * 3600);
     writeFileSync(
       join(loops, ".dispatch.json"),
@@ -125,8 +128,6 @@ describe("the stuck tick", () => {
     answer(stuckAsks()[0].id, STUCK_OPTIONS[0]);
     setClock(T0 + 60);
     expect(ok()).toContain("stuck: rotating prd-x was refused");
-    setClock(T0 + 120);
-    ok();
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
     const reports = stuckAsks().filter((a) => a.kind === "report");
     expect(reports).toHaveLength(1);
@@ -149,8 +150,6 @@ describe("the stuck tick", () => {
     answer(stuckAsks()[0].id, STUCK_OPTIONS[1]);
     setClock(T0 + 60);
     expect(ok()).toContain("means leave it for prd-x");
-    setClock(T0 + 120);
-    ok();
     expect(calls("rotate")).toEqual([]);
     expect(stuckAsks()).toHaveLength(1);
     beat(pid, T0 + 100);
@@ -215,13 +214,15 @@ describe("the stuck tick", () => {
     expect(ok()).toContain("stuck: prd-x asked");
   });
 
-  it("asks about a hung slice agent's session and a watch action left unhandled, from their files", () => {
+  it("asks about a hung slice agent's session, from its heartbeat file", () => {
     const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
     beat(pid, T0 - 90 * 60, "a1.json", { running: { t1: { tool: "Bash", at: iso(T0 - 90 * 60) } } });
     expect(ok()).toContain("stuck: prd-x asked");
-    rmSync(join(loops, ".dispatch.json"), { force: true });
-    rmSync(asks, { recursive: true, force: true });
+  });
+
+  it("asks about a watch action left unhandled, from the watch's file, while its slice's worktree stands", () => {
+    const pid = liveOrchestrator();
     beat(pid, T0 - 60);
     mkdirSync(join(loops, ".watch", "x"), { recursive: true });
     writeFileSync(
@@ -235,18 +236,26 @@ describe("the stuck tick", () => {
     expect(stuckAsks()[0].text).toContain("slice 2's watch action (restart)");
   });
 
-  it("leaves alone a recent agent, no heartbeat ever, a session opened by hand, and a paused dispatcher", () => {
+  it("leaves alone a recent agent and a session opened by hand, read from their files", () => {
     let pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
     beat(pid, T0 - 5 * 60, "a1.json");
     expect(ok()).not.toContain("stuck:");
     rmSync(heartbeats(), { recursive: true, force: true });
-    expect(ok()).not.toContain("stuck:");
     pid = liveOrchestrator(undefined, { managed: false });
     beat(pid, T0 - 40 * 60);
     expect(ok()).not.toContain("stuck:");
-    pid = liveOrchestrator();
+    expect(tryAsks()).toEqual([]);
+  });
+
+  it("a paused dispatcher asks nothing and writes no clock, but its own tick time moves", () => {
+    const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
+    // The clocks a tick at T0 leaves, written.
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ lastTickAt: T0 * 1000, stuck: { lastTickAt: T0 * 1000, clockFrom: null } }),
+    );
     ok(["--pause", "t"]);
     setClock(T0 + 60);
     expect(ok()).not.toContain("stuck:");
@@ -267,16 +276,14 @@ describe("the stuck tick", () => {
     expect(ok()).not.toContain("stuck:");
     expect(dstate().stuck.clockFrom).toBe(T0 * 1000);
     // The ticks between, written not run (each dispatcher run is a child, RISA-2805):
-    // the last a minute ago, so no gap resets the clock again.
-    setClock(T0 + 29 * 60);
+    // the last a minute ago, so no gap resets the clock, and at 30 minutes from the wake it asks.
+    setClock(T0 + 30 * 60);
     writeFileSync(
       join(loops, ".dispatch.json"),
-      JSON.stringify({ ...dstate(), stuck: { ...dstate().stuck, lastTickAt: (T0 + 28 * 60) * 1000 } }),
+      JSON.stringify({ ...dstate(), stuck: { ...dstate().stuck, lastTickAt: (T0 + 29 * 60) * 1000 } }),
     );
-    expect(ok()).not.toContain("stuck:");
-    expect(dstate().stuck.clockFrom).toBe(T0 * 1000);
-    setClock(T0 + 30 * 60);
     expect(ok()).toContain("stuck: prd-x asked");
+    expect(dstate().stuck.clockFrom).toBe(T0 * 1000);
   });
 
   // RISA-2225: a managed planner idle on its Agent call, its plan skeptic dead.
@@ -315,9 +322,6 @@ describe("the stuck tick", () => {
     const [a] = stuckAsks();
     expect(a).toMatchObject({ kind: "question", topic: "t", options: STUCK_PLAN_OPTIONS, defaults: false });
     expect(a.options).not.toContain(STUCK_OPTIONS[0]);
-    setClock(T0 + 60);
-    ok();
-    expect(stuckAsks()).toHaveLength(1);
     // Active again: the stall clears and its question is dismissed.
     planBeat(T0 + 100);
     setClock(T0 + 180);
