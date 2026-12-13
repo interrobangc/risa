@@ -116,13 +116,11 @@ if [[ -n $continuing ]]; then
   [[ $sb_state == full ]] || node "$budget_cli" --keep "$wt" --state "$sb_queue" ||
     echo "slice $topic-$n: couldn't hand on the slot claim in $sb_queue/.claims: it holds a slot until it expires" >&2
 fi
-# The slice's section and what it needs from the plan and PRD (prd_file, topic.sh's); empty
-# when the plan has no such slice, and then the agent reads the files.
-# Both slice-brief.ts calls read the ids with the config this prompt reads (config_at),
-# the project's whose plan it is, never the tool's own (RISA-3202).
-config_where || true
-brief_config=${config_at:-${RISA_CONFIG:-}}
-brief=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" ${prd_file:+--prd "$prd_file"} <<<"$plan_text" 2>/dev/null || true)
+# One node start writes both the brief and the commit subject's end (RISA-3619).
+# The brief is the slice's section and what it needs from the plan and PRD (prd_file,
+# topic.sh's); empty when the plan has no such slice, and then the agent reads the files.
+# The ids are read with the config this prompt reads (config_at), the project's whose
+# plan it is, never the tool's own (RISA-3202).
 # How a commit subject ends: the slice's backlog ids from its heading, Item line or Build
 # label, else the topic's open item whose notes name the slice, else its one open item (the
 # main checkout's backlog, a side's slice included), else, with none open, its one finished
@@ -142,7 +140,12 @@ if ! topic_items=$(cd "$main" && backlog_run list --prd "$topic" --json --notes 
   topic_arg=(--topic-items-error)
 fi
 rm -f "$topic_items_err"
-commit_tail=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+config_where || true
+brief_config=${config_at:-${RISA_CONFIG:-}}
+brief_file=$(mktemp "${TMPDIR:-/tmp}/slice-brief.XXXXXX")
+commit_tail=$(RISA_CONFIG=$brief_config node "$(dirname "$0")/prompts/slice-brief.ts" "$n" "$topic" --commit --brief-out "$brief_file" ${prd_file:+--prd "$prd_file"} "${topic_arg[@]}" "$topic_items" <<<"$plan_text" || true)
+brief=$(<"$brief_file")
+rm -f "$brief_file"
 # Once the worktree exists, what it really has wins (commands/new.sh decides).
 if [[ -f $wt/.env.loop ]]; then
   if grep -q '^SLOT=[0-9]' "$wt/.env.loop"; then stack=yes; else stack=no; fi
@@ -162,8 +165,10 @@ if [[ -n $side_config ]]; then test_file=$(side_get commands.testFile); else tes
 # whose log and branches are the slice's (a side's for a side slice); a failed read says so
 # on stderr and the prompt treats the slice as not rerun.
 rerun_main=${side_main:-$main}
+# The same node start reads a code-blocker rerun's brief (below): RISA-3619.
 rr_rc=0
-rerun=$(node "$(dirname "$0")/sessions/slice-redo.ts" model "$rerun_main" "$scope" "$n") || rr_rc=$?
+redo_state=$(node "$(dirname "$0")/sessions/slice-redo.ts" state "$rerun_main" "$scope" "$n") || rr_rc=$?
+rerun=$(sed -n 's/^model=//p' <<<"$redo_state")
 if ((rr_rc != 0)); then
   echo "slice $topic-$n: couldn't read whether its rerun is recorded (sessions/slice-redo.ts model exited $rr_rc): the prompt treats it as not rerun; check $topic's rerun log before starting" >&2
   rerun=""
@@ -186,11 +191,11 @@ fi
 # start that leads with its text (RISA_REDO_BRIEF_LED) doesn't name it again.
 redo_brief=""
 if [[ -z ${RISA_REDO_BRIEF_LED:-} ]]; then
-  # Empty output means no brief; a failed read says so on stderr, never passing as none.
-  rb_rc=0
-  redo_brief=$(node "$(dirname "$0")/sessions/slice-redo.ts" brief "$rerun_main" "$scope" "$n") || rb_rc=$?
-  ((rb_rc == 0)) ||
-    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rb_rc): the prompt names none; check $topic's rerun log before starting" >&2
+  # No brief= path means no brief; a read that printed no line says so on stderr, never
+  # passing as none.
+  redo_brief=$(sed -n 's/^brief=//p' <<<"$redo_state")
+  grep -q '^brief=' <<<"$redo_state" ||
+    echo "slice $topic-$n: couldn't read whether a code-blocker redo brief is recorded (sessions/slice-redo.ts brief exited $rr_rc): the prompt names none; check $topic's rerun log before starting" >&2
 fi
 fill n "$n"
 fill topic "$topic"

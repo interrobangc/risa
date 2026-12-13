@@ -21,6 +21,8 @@
 //   node slice-brief.ts <n> <topic> [--prd <file>]   (the plan on stdin)
 //     prints the blocks, or nothing (exit 1) when the plan has no such slice
 //   node slice-brief.ts <n> <topic> --commit            (the plan on stdin)
+//     [--brief-out <file> [--prd <file>]] also writes the blocks above to <file> (nothing
+//     for a slice the plan lacks), so slice.sh starts node once for both (RISA-3619)
 //     [--topic-items <json> | --topic-items-error <cause>]  prints what the prompt's
 //     commit-subject line ends with: the slice's backlog ids (the plan's _Status_
 //     "Commit ids per slice", else its heading, its first Item line ("Item: RISA-12."),
@@ -32,7 +34,7 @@
 //     an id the slice's text merely mentions; a backlog read that failed, or a topic
 //     with no item to take, is said, never guessed past (RISA-2002, RISA-2394,
 //     RISA-2644, RISA-3256, RISA-2090, RISA-3397, RISA-3447)
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogIds } from "../config/config.mjs";
 import { codeRead, fragmentText } from "./prompt-text.ts";
@@ -665,6 +667,12 @@ function main(argv: string[]) {
   }
   const ci = args.indexOf("--commit");
   if (ci >= 0) args.splice(ci, 1);
+  let briefOut = "";
+  const bi = args.indexOf("--brief-out");
+  if (bi >= 0) {
+    briefOut = args[bi + 1] ?? "";
+    args.splice(bi, 2);
+  }
   let topicJson = "";
   const ti = args.indexOf("--topic-items");
   if (ti >= 0) {
@@ -680,12 +688,29 @@ function main(argv: string[]) {
   const [n, topic] = args;
   if (!n || !/^\d+$/.test(n) || !topic) {
     process.stderr.write(
-      "usage: slice-brief.ts <n> <topic> [--prd <file> | --commit [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
+      "usage: slice-brief.ts <n> <topic> [--prd <file> | --commit [--brief-out <file>] [--topic-items <json> | --topic-items-error <cause>]]  (the plan on stdin)\n",
     );
     return 2;
   }
   const planText = readFileSync(0, "utf8");
+  const briefOf = () => {
+    let prdText = "";
+    if (prd) {
+      try {
+        prdText = readFileSync(prd, "utf8");
+      } catch {
+        prdText = "";
+      }
+    }
+    return sliceBrief({ planText, prdText, n, topic });
+  };
   if (ci >= 0) {
+    // A brief that fails costs only itself, never the commit tail: the agent reads the files.
+    if (briefOut) {
+      try {
+        writeFileSync(briefOut, briefOf() ?? "");
+      } catch {}
+    }
     const topic = topicRows(topicJson, (cause) => {
       process.stderr.write(`slice-brief: no backlog items for the commit tail: ${cause}\n`);
       failed ||= `the list ${cause}`;
@@ -696,15 +721,7 @@ function main(argv: string[]) {
     process.stdout.write(`${commitTail(n, items, topic, failed, section)}\n`);
     return 0;
   }
-  let prdText = "";
-  if (prd) {
-    try {
-      prdText = readFileSync(prd, "utf8");
-    } catch {
-      prdText = "";
-    }
-  }
-  const brief = sliceBrief({ planText, prdText, n, topic });
+  const brief = briefOf();
   if (!brief) return 1;
   process.stdout.write(brief);
   return 0;
