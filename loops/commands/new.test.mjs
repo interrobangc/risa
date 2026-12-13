@@ -88,6 +88,30 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(existsSync(join(loops, "t-2"))).toBe(true);
   });
 
+  it("makes a stackless review worktree from the trunk, keeping an existing review branch's commits (RISA-3776)", () => {
+    const wt = join(loops, "review-demo");
+    let r = newSh("review", "demo");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("(no stack)");
+    expect(git(wt, "branch", "--show-current")).toBe("review/demo");
+    expect(git(main, "rev-parse", "review/demo")).toBe(git(main, "rev-parse", "dev"));
+
+    git(wt, "commit", "-q", "--allow-empty", "-m", "feat: by hand");
+    const kept = git(wt, "rev-parse", "HEAD");
+    git(main, "worktree", "remove", "--force", wt);
+    r = newSh("review", "demo");
+    expect(r.status, r.out).toBe(0);
+    expect(git(wt, "rev-parse", "HEAD")).toBe(kept);
+
+    r = newSh("--stack", "review", "other");
+    expect(r.status, r.out).not.toBe(0);
+    expect(branch("review/other")).toBe("");
+
+    r = newSh("nonsense", "other");
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/kind must be .*review/);
+  });
+
   it("refuses a topic that starts with a dash, making no worktree and no branch (RISA-1070)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
     for (const [kind, topic] of [
