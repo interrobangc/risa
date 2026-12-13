@@ -33,7 +33,8 @@
     "rules:check": "node loops/checks/rule-checks.ts",
     "typecheck": "node loops/checks/typecheck.ts",
     "contexts": "node loops/checks/context-report.ts",
-    "static": "pnpm format:check && pnpm lint && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts",
+    "times:missing": "node ci/test-times.mjs missing",
+    "static": "pnpm format:check && pnpm lint && pnpm docs:headings && pnpm lines:check && pnpm modules:check && pnpm rules:check && pnpm typecheck && pnpm contexts && pnpm times:missing",
     "check": "pnpm docs:budget && pnpm static && pnpm test"
   },
   "devDependencies": {

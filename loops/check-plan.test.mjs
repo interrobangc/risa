@@ -865,7 +865,6 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     const changed = ["bin/risa", "loops/dispatch/x.mjs"];
     const pins = ["loops/commands/routes.test.mjs", "loops/dispatch/job-agent.test.mjs"];
     expect(pinTests(changed, tests)).toEqual(pins);
-    expect(pinTests(changed, tests, (f) => f !== "bin/risa")).toEqual(["loops/dispatch/job-agent.test.mjs"]);
     const picked = {
       mode: /** @type {const} */ ("narrow"),
       tests: ["loops/a.test.mjs", "loops/b.test.mjs", "loops/c.test.mjs", ...pins, ...ALWAYS].sort(),
@@ -874,6 +873,25 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       pins,
     };
     expect(capScriptTests(picked, 2).tests).toEqual([...pins, ...ALWAYS].sort());
+  });
+
+  it("pinTests pins a test still running a changed file gone from the checkout; the cap keeps it (RISA-3330)", () => {
+    const tests = [
+      { file: "loops/commands/new.test.mjs", text: 'spawnSync("bash", [join(root, "loops/x.sh")]);\n' },
+      { file: "loops/other.test.mjs", text: 'spawnSync("bash", [join(root, "loops/y.sh")]);\n' },
+    ];
+    const changed = ["loops/x.sh"];
+    expect(pinTests(changed, tests, () => false)).toEqual(["loops/commands/new.test.mjs"]);
+    expect(pinTests(changed, tests, () => true)).toEqual([]);
+    const pins = pinTests(changed, tests, () => false);
+    const picked = {
+      mode: /** @type {const} */ ("narrow"),
+      tests: ["loops/a.test.mjs", "loops/b.test.mjs", ...pins].sort(),
+      unnamed: [],
+      mentioned: [],
+      pins,
+    };
+    expect(capScriptTests(picked, 1).tests).toEqual(pins);
   });
 
   it("a change to a file no guard reads picks no guard by its reads", () => {

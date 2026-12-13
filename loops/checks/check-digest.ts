@@ -21,6 +21,11 @@
 //   the test-file command with the file; "and N more files" past five;
 // - nothing recognised: the last 20 lines;
 // - the last line: `full log: <path>`.
+//
+// formatOnly(output): whether the output's only recognised section is format (a
+// Prettier list, no typecheck, lint or test lines; RISA-3204); the CLI's
+// --format-only --out <file> exits 0 when it holds, else 1, printing nothing
+// (check-run.sh logs a static failure that holds as step `format`).
 import { readFileSync } from "node:fs";
 
 import { isMain } from "../shared/is-main.mjs";
@@ -144,6 +149,18 @@ function tests(lines: string[], { failed, testFile }: { failed: string[]; testFi
   return out;
 }
 
+/** Whether OUTPUT's only recognised section is format: a Prettier list, and no typecheck, lint or test lines. */
+export function formatOnly(output: string) {
+  const lines = linesOf(output);
+  return (
+    format(lines, "").length > 0 &&
+    !typecheck(lines).length &&
+    !lint(lines).length &&
+    !vitestFailures(lines).length &&
+    !lines.some((l) => VITEST_SUMMARY.test(l))
+  );
+}
+
 /**
  * A failed check's digest: at most 30 lines, the first naming the step and the
  * exit code, the last the full log's path.
@@ -190,7 +207,10 @@ if (isMain(import.meta.url)) {
   // node check-digest.ts --out <file> [--step <s>] --exit <n> [--failed <a,b>]
   //   [--test-file <cmd>] [--format <cmd>] --log <path>
   //   --failed: comma-separated, or newline-separated (a command may hold commas).
+  //   node check-digest.ts --format-only --out <file>: exits 0 when formatOnly holds, else 1.
   const args = process.argv.slice(2);
+  const only = args.indexOf("--format-only");
+  if (only >= 0) args.splice(only, 1);
   const opt: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
   let output: string;
@@ -199,6 +219,7 @@ if (isMain(import.meta.url)) {
   } catch {
     output = "";
   }
+  if (only >= 0) process.exit(formatOnly(output) ? 0 : 1);
   const failed = opt.failed ?? "";
   const lines = digest({
     output,

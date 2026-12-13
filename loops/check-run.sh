@@ -100,7 +100,14 @@
 # another check's line follows it; they never change the exit.
 # A failed `slice hand-off` check then runs sessions/slice-failures.ts after-check: at a
 # Sonnet slice's second real failure its last line says to hand off with `rerun on opus`,
-# or, when a failure that only timed out passes alone, to hand off as usual (RISA-3217).
+# or, when a failure that only timed out passes alone, to hand off as usual (RISA-3217);
+# at the second it writes the slice's rerun-due file, and a `slice hand-off` check then
+# runs sessions/slice-failures.ts before-check first: with the file and no rerun recorded
+# it prints the rerun line and the check exits 3, running nothing and logging no line, so
+# there is no third check (RISA-3285).
+# A failed slice check whose step is `static` and whose output's only section is
+# Prettier's list (checks/check-digest.ts --format-only) logs step `format`: no real
+# failure for the rerun count (RISA-3204).
 # Env: RISA_CHECK_LOG (default: .loops/.check-times.log in the main checkout).
 set -uo pipefail
 here=$(dirname "${BASH_SOURCE[0]}")
@@ -116,6 +123,12 @@ sleep_gap=${RISA_CHECK_SLEEP_GAP:-30}
 [[ $sleep_gap =~ ^[0-9]+$ ]] || sleep_gap=30
 poll=${RISA_CHECK_POLL:-0.2}
 [[ $poll =~ ^[0-9]*\.?[0-9]+$ ]] || poll=0.2
+# A Sonnet slice told to hand off for its rerun gets no third check.
+if [[ $why == "slice hand-off" ]]; then
+  node "$here/sessions/slice-failures.ts" before-check "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+  due=$?
+  ((due != 3)) || exit 3
+fi
 
 # now → epoch seconds: the clock, or RISA_CLOCK_FILE's (tests).
 now() {
@@ -318,6 +331,11 @@ if [[ -z $breach ]] && ((code)); then
   timed_out=$(list "$state/timed-out")
 fi
 if [[ -n $breach ]]; then failed=""; elif ((code)); then failed=$(list "$state/failed"); else step=""; fi
+# Prettier's list alone: step format, no real failure for the rerun count (RISA-3204).
+if [[ $mode == slice && -z $breach && $step == static ]] && ((code)) &&
+  node "$here/checks/check-digest.ts" --format-only --out "$out" 2> /dev/null; then
+  step=format
+fi
 flaky=$(list "$state/flaky")
 read -r crun call < "$counts" 2>/dev/null || true; rm -f "$counts"
 estimate=$to_run

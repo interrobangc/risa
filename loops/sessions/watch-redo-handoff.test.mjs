@@ -11,6 +11,7 @@ import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { handoffPath } from "./slice-handoff.mjs";
 import { decide, hasAction, nextState, settingsFrom, stateAfterRead } from "./watch.ts";
+import { recordRedo, rerunDuePath } from "./slice-redo.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const M = 60_000;
@@ -194,5 +195,36 @@ describe("a merged slice's fix round (RISA-3537)", () => {
     // Merged: nothing left to read.
     mergeSlice();
     expect(reading()).toMatchObject({ action: "none" });
+  });
+});
+
+describe("a due rerun at --handoff (RISA-3285)", () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+
+  it("names the redo for a slice whose check failed twice, whatever its hand-off says, until the rerun is recorded", async () => {
+    const root = realpathSync(testTempDir("watch-due-"));
+    const main = join(root, "main");
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_WATCH_DIR: join(root, "watch") };
+    const file = handoffPath(main, "T", 4);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({ at: at(5), head: "c".repeat(40), final: true, text: "Hand-off: slice 4\n\nbuilt" }),
+    );
+    const due = rerunDuePath(main, "T", 4, env);
+    mkdirSync(dirname(due), { recursive: true });
+    writeFileSync(due, "2026-12-08T10:00:00Z\n2026-12-08T11:00:00Z\n");
+    const said = () => {
+      const r = runGroup("node", [join(HERE, "watch.ts"), "T", "--handoff", "4"], { encoding: "utf8", env });
+      expect(r.status).toBe(0);
+      return String(r.stdout);
+    };
+    expect(said()).toMatch(
+      /the check failed twice \(2026-12-08T10:00:00Z, 2026-12-08T11:00:00Z\): run .* slice T 4 --redo check-failed-twice/,
+    );
+    await recordRedo(main, "T", 4, "check-failed-twice", { env, rows: [] });
+    expect(said()).not.toContain("--redo");
   });
 });

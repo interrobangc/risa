@@ -139,7 +139,15 @@
 // Pure: decide, watchFacts, planStates, readingClock, parseUntil. The rest
 // gathers, reads and writes; a failed state write never fails the watch.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
@@ -161,6 +169,7 @@ import { readRecords as readJobRecords, runnerAlive } from "../dispatch/job.mjs"
 import { liveJobs } from "../dispatch/dispatch-stuck.ts";
 import { readBranchMerged } from "./slice-merged.ts";
 import { stackDownAtHandoff } from "./handoff-stack.ts";
+import { redoModel, rerunDuePath } from "./slice-redo.ts";
 import { sayUnread } from "../dispatch/slice-budget.ts";
 import { branchKinds, toolCmd } from "../config/config.mjs";
 
@@ -1237,6 +1246,14 @@ async function main(argv: string[]) {
     // The earlier hand-offs of the same head it replaced (RISA-3010), newest first.
     for (const e of Array.isArray(h.earlier) ? h.earlier : [])
       process.stdout.write(`\nearlier hand-off (${e?.at ?? "?"})\n\n${String(e?.text ?? "").trimEnd()}\n`);
+    // A Sonnet slice whose check failed twice reruns, whatever its hand-off says (RISA-3285).
+    const due = rerunDuePath(mainDir, topic, String(n), env);
+    if (existsSync(due) && !redoModel(mainDir, topic, String(n), env)) {
+      const starts = readFileSync(due, "utf8").split("\n").filter(Boolean).join(", ");
+      process.stdout.write(
+        `\nthe check failed twice (${starts}): run ${toolCmd.prd} slice ${topic} ${n} --redo check-failed-twice\n`,
+      );
+    }
     // A final hand-off releases the slice's stack (RISA-3108): quiet with none.
     if (h.final === true) {
       const down = stackDownAtHandoff(mainDir, topic, String(n));

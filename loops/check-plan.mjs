@@ -20,8 +20,9 @@
 //     adds a fourth line: how many it dropped, 0 when it kept them (RISA-1802)
 //   node check-plan.mjs --guard-tests [--repo DIR] < changed-files
 //   → one line: the guard tests the changed files select among the repo's tracked test
-//     files (guardTests) and the tests pinning a live changed file by its path (pinTests,
-//     RISA-3241, RISA-3553), space-separated; check-hook.sh keeps them past its cap and
+//     files (guardTests) and the tests pinning a changed file by its path (pinTests,
+//     RISA-3241, RISA-3553: reading or copying a live one, running a gone one, RISA-3330),
+//     space-separated; check-hook.sh keeps them past its cap and
 //     bound, which may drop the other tests running a changed file (RISA-2131)
 //   node check-plan.mjs --propose [--declared <tier>] [--repo DIR --base REF [--head REF]
 //       [--branch NAME [--standing]]]
@@ -721,7 +722,9 @@ const PIN_DIRS = ["loops", "ci", "bin", "backlog"];
  * The tests pinning a changed file by its path (RISA-3241, RISA-3553), which neither the
  * cap nor the importer bound may drop: for each live changed non-test file under loops/,
  * ci/, bin/ or backlog/, a test reading its source (readsScript: routes.test.mjs reads
- * bin/risa) or copying it (copiesFile: job-agent.test.mjs copies dispatch/job-watch-rules.mjs).
+ * bin/risa) or copying it (copiesFile: job-agent.test.mjs copies dispatch/job-watch-rules.mjs);
+ * for each one no longer in the checkout (deleted or moved away), a test still running it
+ * (runsScript, RISA-3330: new.test.mjs spawning a moved loops/rm.sh), which fails for sure.
  * A changed test is left out: it runs anyway.
  * @param {string[]} changed files changed against the base
  * @param {{ file: string, text: string }[]} tests every test file and its text
@@ -731,12 +734,15 @@ const PIN_DIRS = ["loops", "ci", "bin", "backlog"];
 export function pinTests(changed, tests, live = () => true) {
   const own = new Set(changed);
   const files = changed.filter(
-    (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/") && !TEST_FILE.test(f) && live(f),
+    (f) => PIN_DIRS.includes(f.split("/")[0] ?? "") && f.includes("/") && !TEST_FILE.test(f),
   );
+  const here = files.filter((f) => live(f));
+  const gone = files.filter((f) => !live(f));
   const pins = new Set();
   for (const t of tests) {
     if (own.has(t.file)) continue;
-    if (files.some((f) => readsScript(t, f) || copiesFile(t, f))) pins.add(t.file);
+    if (here.some((f) => readsScript(t, f) || copiesFile(t, f)) || gone.some((f) => runsScript(t, f)))
+      pins.add(t.file);
   }
   return [...pins].sort();
 }
@@ -1118,7 +1124,7 @@ function testTexts(repo, files) {
 }
 
 /**
- * `--guard-tests`: the guard tests the changed files select and the tests pinning a live
+ * `--guard-tests`: the guard tests the changed files select and the tests pinning a
  * changed file (pinTests), which check-hook.sh keeps past its cap and bound alike.
  * @param {string} repo
  * @param {string[]} changed

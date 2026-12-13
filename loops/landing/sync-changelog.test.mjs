@@ -6,7 +6,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { applyBudgetsInMerge, applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
+import {
+  applyBudgetsInMerge,
+  applyInMerge,
+  applyTimesInMerge,
+  rebuildChangelog,
+  resolvesInMerge,
+} from "./sync-changelog.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HEAD = "# Changelog\n\nEach release's changes.\n\n";
@@ -131,23 +137,41 @@ describe("applyInMerge", () => {
   });
 });
 
+/** git ARGS in DIR, as a fictional committer, its stdout. */
+const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "T",
+      GIT_AUTHOR_EMAIL: "t@example.com",
+      GIT_COMMITTER_NAME: "T",
+      GIT_COMMITTER_EMAIL: "t@example.com",
+    },
+  });
+
+/** `sync-changelog.mjs resolves DIR main prd/x FILE`'s exit code. */
+function resolvesCli(/** @type {string} */ dir, /** @type {string} */ file) {
+  try {
+    execFileSync(
+      "node",
+      [join(import.meta.dirname, "sync-changelog.mjs"), "resolves", dir, "main", "prd/x", file],
+      {
+        stdio: "ignore",
+      },
+    );
+    return 0;
+  } catch (e) {
+    return /** @type {{ status: number }} */ (e).status;
+  }
+}
+
 // Two topics raising different docs' budgets on adjacent lines of BUDGETS conflict at
 // sync; apply keeps each doc's higher budget (RISA-2250). The budgets are fictional.
 describe("applyBudgetsInMerge", () => {
   const FILE = "loops/docs-budget.mjs";
-  const CLI = join(import.meta.dirname, "sync-changelog.mjs");
-  const run = (/** @type {string} */ dir, /** @type {string[]} */ ...args) =>
-    execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "T",
-        GIT_AUTHOR_EMAIL: "t@example.com",
-        GIT_COMMITTER_NAME: "T",
-        GIT_COMMITTER_EMAIL: "t@example.com",
-      },
-    });
+  const run = git;
   const budgets = (/** @type {Record<string, string>} */ b, tail = "") =>
     `const KB = 1024;\n\nexport const BUDGETS = {\n${Object.entries(b)
       .map(([k, v]) => `  "${k}": ${v},`)
@@ -177,14 +201,7 @@ describe("applyBudgetsInMerge", () => {
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     return dir;
   };
-  const resolves = (/** @type {string} */ dir) => {
-    try {
-      execFileSync("node", [CLI, "resolves", dir, "main", "prd/x", FILE], { stdio: "ignore" });
-      return 0;
-    } catch (e) {
-      return /** @type {{ status: number }} */ (e).status;
-    }
-  };
+  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
 
   it("keeps both raises on adjacent docs, staged, so the merge commits it", () => {
     const dir = merging(
@@ -223,5 +240,77 @@ describe("applyBudgetsInMerge", () => {
     expect(applyBudgetsInMerge(dir)).toBe(false);
     expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
     expect(readFileSync(join(dir, FILE), "utf8")).toContain("<<<<<<<");
+  });
+});
+
+// Two topics refreshing the durations table conflict at sync; apply keeps both sides'
+// rows and the lower ceilings (RISA-3708). The test files and seconds are fictional.
+describe("applyTimesInMerge", () => {
+  const FILE = "ci/test-times.json";
+  const run = git;
+  const table = (/** @type {any} */ t) => `${JSON.stringify(t, null, 2)}\n`;
+  const BASE = {
+    ceiling: 120,
+    tiers: { "core:unit": { ceiling: 100 } },
+    files: { "src/old.test.mjs": 5, "src/re.test.mjs": 7 },
+  };
+  const save = (/** @type {string} */ dir, /** @type {string} */ text, /** @type {string} */ msg) => {
+    writeFileSync(join(dir, FILE), text);
+    run(dir, "add", FILE);
+    run(dir, "commit", "-qm", msg);
+  };
+  /** A repo whose prd/x and main changed the table from BASE, mid-merge of main into prd/x. */
+  const merging = (/** @type {string} */ branch, /** @type {string} */ trunk) => {
+    const dir = testTempDir("sync-times-");
+    run(dir, "init", "-q", "-b", "main");
+    mkdirSync(join(dir, "ci"));
+    save(dir, table(BASE), "base");
+    run(dir, "checkout", "-qb", "prd/x");
+    save(dir, branch, "branch refresh");
+    run(dir, "checkout", "-q", "main");
+    save(dir, trunk, "trunk refresh");
+    run(dir, "checkout", "-q", "prd/x");
+    try {
+      run(dir, "merge", "--no-ff", "--no-commit", "main");
+    } catch {
+      /* the conflict leaves the merge started */
+    }
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
+    return dir;
+  };
+  const resolves = (/** @type {string} */ dir) => resolvesCli(dir, FILE);
+
+  it("keeps both sides' new rows, the branch's re-measured row and the lower ceilings, staged", () => {
+    const dir = merging(
+      table({
+        ceiling: 110,
+        tiers: { "core:unit": { ceiling: 90 } },
+        files: { "src/a.test.mjs": 3, "src/old.test.mjs": 5, "src/re.test.mjs": 9 },
+      }),
+      table({
+        ceiling: 120,
+        tiers: { "core:unit": { ceiling: 80 } },
+        files: { "src/b.test.mjs": 4, "src/old.test.mjs": 6, "src/re.test.mjs": 8 },
+      }),
+    );
+    expect(resolves(dir)).toBe(0);
+    expect(applyTimesInMerge(dir)).toBe(true);
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toBe("");
+    run(dir, "commit", "-q", "--no-edit");
+    expect(JSON.parse(run(dir, "show", `HEAD:${FILE}`))).toEqual({
+      ceiling: 110,
+      tiers: { "core:unit": { ceiling: 80 } },
+      files: { "src/a.test.mjs": 3, "src/b.test.mjs": 4, "src/old.test.mjs": 6, "src/re.test.mjs": 9 },
+    });
+  });
+
+  it("leaves a table that doesn't parse conflicted, and resolves refuses it", () => {
+    const dir = merging(
+      `${table({ ...BASE, ceiling: 110 }).slice(0, -3)}\n`,
+      table({ ...BASE, ceiling: 100, files: { ...BASE.files, "src/b.test.mjs": 4 } }),
+    );
+    expect(resolves(dir)).toBe(1);
+    expect(applyTimesInMerge(dir)).toBe(false);
+    expect(run(dir, "diff", "--name-only", "--diff-filter=U")).toContain(FILE);
   });
 });
