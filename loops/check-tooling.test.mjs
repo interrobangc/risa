@@ -648,6 +648,28 @@ describe("capScriptTests: a slice quick check's script tests under its cap (RISA
     expect(capScriptTests(found, 6, PLATFORM).tests).toEqual(RUN_LAND);
   });
 
+  // RISA-3697: arms-check.test.mjs, testing ./arms-checkout.ts through bin/risa, was capped
+  // with the tests that only start `check`, and the slice changing that file never ran it.
+  it("past the cap keeps a front-door test naming the changed command file's basename", () => {
+    const file = "loops/commands/arms-checkout.ts";
+    const bin = (/** @type {string} */ extra) =>
+      `${extra}spawnSync(join(ROOT, "bin", "risa"), ["check", "--quick"]);\n`;
+    const tests = [
+      {
+        file: "loops/commands/arms-check.test.mjs",
+        text: bin("// Tests ./arms-checkout.ts through bin/risa\n"),
+      },
+      // a longer name holding the basename is not it
+      { file: "loops/arms-x.test.mjs", text: bin("// arms-checkout-plan's case\n") },
+      ...Array.from({ length: 13 }, (_, i) => ({ file: `loops/word${i}.test.mjs`, text: bin("") })),
+    ];
+    const found = scriptTests([file], tests, [], [], null, [], () => true, new Map([[file, ["check"]]]));
+    expect(found.tests).toHaveLength(15);
+    const capped = capScriptTests(found, 12, []);
+    expect(capped.tests).toEqual(["loops/commands/arms-check.test.mjs"]);
+    expect(capped.capped).toBe(14);
+  });
+
   it("selects none for a file no tooling test names", () => {
     const found = scriptTests(["loops/notes.txt"], ALL, PLATFORM);
     expect(capScriptTests(found, 12, PLATFORM).tests).toEqual([]);
