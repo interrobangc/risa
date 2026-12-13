@@ -110,6 +110,25 @@ describe("risa skeptic run", () => {
     expect(names).toContain("RISA_MACHINE_CONFIG");
     for (const name of Object.keys(parent)) expect(names).not.toContain(name);
   });
+
+  it("gives a claude skeptic none of the parent's Claude Code session and marks it no session (RISA-3760)", () => {
+    const { run, childEnv } = setup();
+    const parent = {
+      CLAUDECODE: "1",
+      CLAUDE_CODE_SESSION_ID: "parent-session",
+      CLAUDE_CODE_MESSAGING_SOCKET: "/t/parent.sock",
+      CLAUDE_CODE_MESSAGING_TOKEN: "parent-token",
+      CLAUDE_CONFIG_DIR: "/t/claude-personal",
+    };
+    const r = run([], parent);
+    expect(r.status, r.stderr).toBe(0);
+    const env = childEnv();
+    for (const name of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET"])
+      expect(env).not.toHaveProperty(name);
+    expect(env).not.toHaveProperty("CLAUDE_CODE_MESSAGING_TOKEN");
+    expect(env.CLAUDE_CONFIG_DIR).toBe("/t/claude-personal");
+    expect(env.RISA_NO_SESSION).toBe("1");
+  });
 });
 
 describe("risa ask with no --skeptic", () => {
