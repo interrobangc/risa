@@ -166,7 +166,11 @@ export function readMarker(sideMain: string, sideTopic: string): Marker | null {
   let raw;
   try {
     raw = JSON.parse(readFileSync(markerPath(sideMain, sideTopic), "utf8"));
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(
+        `cross: can't read the marker ${markerPath(sideMain, sideTopic)}: ${(e as Error).message}`,
+      );
     return null;
   }
   const ok = ["home", "homeMain", "topic"].every((k) => typeof raw?.[k] === "string");

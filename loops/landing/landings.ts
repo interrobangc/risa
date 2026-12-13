@@ -184,6 +184,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path that resolves: not run directly
     return false;
   }
 };

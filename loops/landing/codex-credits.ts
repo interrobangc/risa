@@ -42,7 +42,9 @@ export const realReview = (v: Verdict) => v.state === "findings" || (v.state ===
 const readMark = (file: string): Mark | null => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`codex-credits: can't read the mark ${file}: ${(e as Error).message}`);
     return existsSync(file) ? {} : null;
   }
 };
@@ -52,7 +54,9 @@ export function landingsSince(log: string, since: string) {
   let text: string;
   try {
     text = readFileSync(log, "utf8");
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`codex-credits: can't read the run log ${log}: ${(e as Error).message}`);
     return null;
   }
   let n = 0;
@@ -63,7 +67,7 @@ export function landingsSince(log: string, since: string) {
       if (e.kind === "land-end" && e.landed === true && e.path === "pr" && String(e.time) >= String(since))
         n++;
     } catch {
-      // A torn line counts for nothing.
+      // fallback: a torn line counts for nothing
     }
   }
   return n;

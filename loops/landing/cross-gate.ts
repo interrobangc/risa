@@ -47,14 +47,19 @@ import { CrossError, markerFor, projectNamed, sideNames, sideRepos, sliceRepos }
 import { lastLanding, sliceStates, slicesAfter } from "./landed.mjs";
 import { planText as planOf } from "../../backlog/plan-home.mjs";
 
-/** git in REPO: its trimmed output, or null when it fails. */
+/** git in REPO: its trimmed output, or null when it fails (said on stderr, past exit 1 and a missing path). */
 const git = (repo: string, args: string[]): string | null => {
   try {
     return execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     }).trim();
-  } catch {
+  } catch (e) {
+    const { status, stderr, message } = e as { status?: number; stderr?: string; message: string };
+    const said = String(stderr ?? "").trim() || message;
+    // Exit 1 is git's "no"; a `show` of a config file the branch lacks exits 128.
+    if (status !== 1 && !/^fatal: path .* (does not exist|exists on disk)/.test(said))
+      console.error(`cross-gate: git ${args[0]} in ${repo} failed: ${said.split("\n")[0]}`);
     return null;
   }
 };
@@ -176,7 +181,8 @@ export function risaVersionAt(main: string, branch: string): string | null {
     try {
       const v = JSON.parse(text).risaVersion;
       return v ? String(v).replace(/^v/, "") : null;
-    } catch {
+    } catch (e) {
+      console.error(`cross-gate: can't parse ${branch}:${file}: ${(e as Error).message}`);
       return null;
     }
   }

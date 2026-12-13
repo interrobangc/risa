@@ -123,6 +123,7 @@ const real = (p) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't exist resolves lexically
     return resolve(p);
   }
 };
@@ -171,7 +172,11 @@ export function optionalPeers(dir) {
   let pkg;
   try {
     pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(
+        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return [];
   }
   const peers = pkg?.peerDependencies;
@@ -208,7 +213,11 @@ function releaseVersion(dir) {
   try {
     const v = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))?.version;
     return typeof v === "string" && VERSION.test(v) ? v : null;
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(
+        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return null;
   }
 }
@@ -225,7 +234,7 @@ async function usesPostgresHub(env) {
   try {
     machine = loadMachineConfig({ env });
   } catch {
-    // An unreadable config: the machine check below says so.
+    // fallback: an unreadable config counts as none; the machine check below says so
   }
   return /^postgres(ql)?:/.test(hubUrlOf(machine, env) ?? "");
 }
@@ -307,7 +316,9 @@ async function autostartJob(folder, env) {
   try {
     w = a.where(env);
     text = readFileSync(w.file, "utf8");
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`install: reading the autostart job failed: ${/** @type {Error} */ (e).message}`);
     return null;
   }
   const main = a.jobMainOf(w.kind, text);
