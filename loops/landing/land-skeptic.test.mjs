@@ -1,14 +1,13 @@
 // --no-review on the code skeptic's go (RISA-2656): with Codex out of credits a code go
 // for the tip stands in, found on its own or given by --skeptic; one for another tip is
 // refused naming it; with credits a code verdict alone stays refused.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { creditsGo, landGo } from "./land-skeptic.ts";
 import { getRecord, recordVerdict } from "../asks/skeptics.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const TOPIC = "throwaway-x";
 
@@ -17,8 +16,13 @@ function setup() {
   const repo = join(root, "repo");
   const store = join(root, "skeptic");
   mkdirSync(store);
-  const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-  execFileSync("git", ["init", "-q", "-b", "dev", repo]);
+  const git = (...a) => {
+    const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  mkdirSync(repo);
+  git("init", "-q", "-b", "dev");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
