@@ -22,6 +22,9 @@ export interface Stage {
   outputs?: number[];
   /** The indexes in subs of its `( … )` groups, the rest being substitutions (stdin-guard.ts reads it). */
   groups?: number[];
+  /** Parallel to words: the offsets in each word of each `<`, `>` or `&` of `&>` met unquoted and
+   * unescaped, where a joined redirect may start (stdin-guard.ts splits only there; RISA-3772). */
+  cuts?: number[][];
 }
 
 /** The commands that kill by pattern, refused wherever they stand. */
@@ -136,21 +139,27 @@ export function heredocEnd(s: string, start: number, delim: string, dash: boolea
 export function parse(command: string): Stage[][] {
   const pipelines: Stage[][] = [];
   let stages: Stage[] = [];
-  let stage: Stage = { words: [], subs: [] };
+  let stage: Stage = { words: [], subs: [], cuts: [] };
   let word = "";
+  /** The current word's unquoted operator offsets (Stage.cuts). */
+  let cuts: number[] = [];
   let inWord = false;
   let quote: "" | '"' = "";
   /** The heredocs opened on this line, whose bodies (data, not commands) start after its newline. */
   let heredocs: { delim: string; dash: boolean }[] = [];
   const endWord = () => {
-    if (inWord) stage.words.push(word);
+    if (inWord) {
+      stage.words.push(word);
+      (stage.cuts ??= []).push(cuts);
+    }
+    cuts = [];
     word = "";
     inWord = false;
   };
   const endStage = () => {
     endWord();
     if (stage.words.length || stage.subs.length) stages.push(stage);
-    stage = { words: [], subs: [] };
+    stage = { words: [], subs: [], cuts: [] };
   };
   const endPipeline = () => {
     endStage();
@@ -169,6 +178,7 @@ export function parse(command: string): Stage[][] {
       const fd = inWord && /^\d+$/.test(word) ? word : "";
       if (fd) {
         word = "";
+        cuts = [];
         inWord = false;
       }
       endWord();
@@ -219,6 +229,7 @@ export function parse(command: string): Stage[][] {
     } else if (ch === "&" && next !== ">" && command[i - 1] !== ">" && command[i - 1] !== "<") endPipeline();
     else if (ch === " " || ch === "\t") endWord();
     else {
+      if (ch === "<" || ch === ">" || (ch === "&" && next === ">")) cuts.push(word.length);
       word += ch;
       inWord = true;
     }
