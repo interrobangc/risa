@@ -1,4 +1,4 @@
-// check-plan-format.mjs through check-hook.sh, on the sample project with its check a bare
+// check-plan-format.ts through check-hook.sh, on the sample project with its check a bare
 // `prettier --check .`: a slice worktree holding an unformatted store plan copy, untracked
 // and in the repo's info/exclude with its base recorded, passes the check, and the copy is
 // still saved after (RISA-1343, RISA-1348). Prettier is this checkout's, linked in.
@@ -17,7 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { status } from "../backlog/plan-copy.mjs";
-import { formatPlanCopies, loadPrettier } from "./check-plan-format.mjs";
+import { formatPlanCopies, loadPrettier } from "./check-plan-format.ts";
 import { loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { main } from "./store/status-trim.ts";

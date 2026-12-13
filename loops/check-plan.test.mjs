@@ -24,12 +24,13 @@ import {
   startsCommand,
   sliceWaves,
   workFiles,
-} from "./check-plan.mjs";
+} from "./check-plan.ts";
 import { hotTopics } from "./asks/card-gate.mjs";
-import { commandFiles, commandRoutes } from "./prd-commands.mjs";
+import { commandFiles, commandRoutes } from "./prd-commands.ts";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
-import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
+import { nodeModulesCopy } from "./test-support/node-modules-copy.ts";
+import { tempDir, removeTemp, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -1777,6 +1778,22 @@ describe("planRules and --plan before the skeptic", () => {
       removeTemp(root);
     }
   });
+  it("--plan prints and exits the same through its door under node_modules, where Node strips no types", () => {
+    const root = testTempDir("check-plan-door-");
+    const { main, env } = hotRegistry(root);
+    const file = join(main, "work/plans/sample-plan.md");
+    writeFileSync(file, budgetPlan([noBlock, hot, over].join("\n")));
+    const copy = nodeModulesCopy(["loops/check-plan.mjs", "backlog/backlog.mjs"]);
+    const run = (/** @type {string} */ script) => {
+      const r = runGroup("node", [script, "--plan", file], { encoding: "utf8", cwd: main, env, limit: 30 });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+    };
+    const direct = run(join(HERE, "check-plan.ts"));
+    expect(direct.status).toBe(1);
+    expect(direct.stdout).toContain("3 to fix");
+    expect(run(join(copy, "loops/check-plan.mjs"))).toEqual(direct);
+  });
+
   it("--plan on a draft in no checkout reads the running topics from its caller's (RISA-2853, RISA-3292)", () => {
     const root = tempDir("check-plan-draft-");
     const drafts = tempDir("check-plan-drafts-");

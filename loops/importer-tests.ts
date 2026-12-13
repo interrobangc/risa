@@ -23,7 +23,7 @@
 // The unit step (--moves, RISA-3535) drops a test follower too, but one named like a moved
 // file (old or new path): a move of config.mjs in 302 files ran each test whose only change
 // followed it (405 files, 1200 s). A test changing a line beyond a path stays a changed test.
-// Plain JavaScript: check-hook.sh starts it from a project's node_modules.
+// check-hook.sh starts it from a project's node_modules, lib.sh preloading Risa's ts hook there.
 //
 // A bound (RISA-2597): a content change to a widely imported module (loops/asks/asks.mjs, 33
 // importing tests, ~590 s) ran them all while they stayed under the cap. Past the bound
@@ -55,13 +55,13 @@
 // They are bounded as any file's importers. A slice changing shared.sh had its script tests
 // capped and never ran coordinator-prompt.test.mjs for its coordinator.md change.
 //
-// CLI: node importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
+// CLI: node importer-tests.ts [--repo DIR] [--cap N [--bound K [--named "TESTS"]]] < changed-files
 //   → one line: the tracked test files importing a changed file, space-separated;
 //     with --cap, a second: the count cappedImporters dropped; with --bound, a third:
 //     the tests past the bound (a file's importers and the tests reaching it through
 //     other modules past its bound, none another file keeps), and two more: the tests of --named (those
 //     naming a changed script) within the bound and past it
-//      node importer-tests.mjs [--repo DIR] --moves BASE < changed-files
+//      node importer-tests.ts [--repo DIR] --moves BASE < changed-files
 //   → the changed files less those BASE...HEAD's moves drop (test followers too), one a
 //     line, as given; exit 2 when git can't read the diff, 3 when a dropped test follower's
 //     relative import names no file (brokenImports, RISA-3628), each said on stderr
@@ -69,6 +69,24 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isMain } from "./shared/is-main.mjs";
+
+/** A tracked file and its text. */
+type Entry = { file: string; text: string };
+/** A file git found moved. */
+type Move = { from: string; to: string };
+/** A diff's pure moves and the files only following them. */
+export type Moves = { moved: Move[]; followers: string[] };
+/** One file's part of a diff (from === to unless moved). */
+type FileDiff = {
+  from: string;
+  to: string;
+  similarity: number | null;
+  removed: string[];
+  added: string[];
+  binary: boolean;
+  created: boolean;
+  deleted: boolean;
+};
 
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 /** A static import or re-export's specifier, a side-effect import's, or a dynamic import's literal one. */
@@ -88,9 +106,8 @@ const PROMPT_TEST = /(^|\/)[^/]*prompt[^/]*\.test\.mjs$|^loops\/prompts\/[^/]+\.
 /**
  * Whether TEST is a prompt test naming the prompt file FILE (RISA-3617): its file name as a
  * word (coordinator.md) or its kind as a whole string literal ("coordinator").
- * @param {{ file: string, text: string }} test @param {string} file
  */
-export function namesPrompt(test, file) {
+export function namesPrompt(test: Entry, file: string) {
   const kind = PROMPT_FILE.exec(file)?.[1];
   if (!kind || !PROMPT_TEST.test(test.file)) return false;
   const name = posix.basename(file).replace(/[.-]/g, "\\$&");
@@ -100,11 +117,10 @@ export function namesPrompt(test, file) {
   );
 }
 
-/** Each entry's imports (importsOf), read once. @type {WeakMap<{ file: string, text: string }, string[]>} */
-const IMPORTS = new WeakMap();
+/** Each entry's imports (importsOf), read once. */
+const IMPORTS = new WeakMap<Entry, string[]>();
 
-/** @param {{ file: string, text: string }} t */
-function entryImports(t) {
+function entryImports(t: Entry) {
   let out = IMPORTS.get(t);
   if (!out) IMPORTS.set(t, (out = importsOf(t.file, t.text)));
   return out;
@@ -113,16 +129,12 @@ function entryImports(t) {
 /**
  * The modules TEXT (the test file FILE's) imports by a relative path, as repo paths, and
  * those its fixture copies bring in (copiedModules).
- * @param {string} file
- * @param {string} text
- * @returns {string[]}
  */
-export function importsOf(file, text) {
+export function importsOf(file: string, text: string): string[] {
   const dir = posix.dirname(file);
-  /** @type {string[]} */
-  const out = [];
+  const out: string[] = [];
   for (const m of text.matchAll(SPECIFIER)) {
-    const spec = /** @type {string} */ (m[1]);
+    const spec = m[1] as string;
     if (spec.startsWith(".")) out.push(posix.normalize(posix.join(dir, spec)));
   }
   return [...out, ...copiedModules(text)];
@@ -131,26 +143,22 @@ export function importsOf(file, text) {
 /**
  * The modules TEXT's fixture copies bring in (RISA-3085): backlog/backlog.mjs for each
  * copyBacklog call, and the repo paths each copyBacklog or copyLoops call names literally.
- * @param {string} text
- * @returns {string[]}
  */
-export function copiedModules(text) {
-  /** @type {string[]} */
-  const out = [];
+export function copiedModules(text: string): string[] {
+  const out: string[] = [];
   for (const m of text.matchAll(COPY_CALL)) {
     if (/\bfunction\s*$/.test(text.slice(Math.max(0, (m.index ?? 0) - 20), m.index))) continue;
     if (m[1] === "copyBacklog") out.push("backlog/backlog.mjs");
     const args = callArgs(text, (m.index ?? 0) + m[0].length);
-    for (const l of args.matchAll(MODULE_LITERAL)) out.push(posix.normalize(/** @type {string} */ (l[1])));
+    for (const l of args.matchAll(MODULE_LITERAL)) out.push(posix.normalize(l[1] as string));
   }
   return out;
 }
 
 /**
  * TEXT's call arguments from START (just past the opening parenthesis) to its closing one.
- * @param {string} text @param {number} start
  */
-function callArgs(text, start) {
+function callArgs(text: string, start: number) {
   let depth = 1;
   for (let i = start; i < text.length; i++) {
     const c = text[i];
@@ -163,11 +171,10 @@ function callArgs(text, start) {
 /**
  * The tests that import a changed file directly, and the prompt tests naming a changed prompt
  * file (namesPrompt), sorted; the changed tests themselves left out.
- * @param {string[]} changed files changed against the base
- * @param {{ file: string, text: string }[]} tests every test file and its text
- * @returns {string[]}
+ * @param changed files changed against the base
+ * @param tests every test file and its text
  */
-export function importerTests(changed, tests) {
+export function importerTests(changed: string[], tests: Entry[]): string[] {
   const own = new Set(changed);
   const modules = new Set(changed.filter((f) => !TEST_FILE.test(f)));
   for (const f of [...modules]) {
@@ -175,7 +182,7 @@ export function importerTests(changed, tests) {
     if (posix.dirname(folder) === ".") continue;
     modules.add(`${folder}.mjs`).add(`${folder}.ts`);
   }
-  const hits = (/** @type {string} */ path) =>
+  const hits = (path: string) =>
     EXTENSIONS.some((e) => modules.has(path + e) || (e && modules.has(`${path}/index${e}`)));
   const prompts = changed.filter((f) => PROMPT_FILE.test(f));
   return tests
@@ -188,26 +195,30 @@ export function importerTests(changed, tests) {
  * importerTests past the slice check's cap (RISA-2416): each changed file's importers,
  * those of a file that alone has more than CAP dropped, so one widely imported module
  * (test-temp.mjs) sheds its hundreds and a module beside it keeps its own tests.
- * @param {string[]} changed files changed against the base
- * @param {{ file: string, text: string }[]} tests every test file and its text
+ * @param changed files changed against the base
+ * @param tests every test file and its text
  * A file whose importers stay within CAP but pass BOUND keeps its own and the cheapest by
  * SECONDS (boundTests, RISA-2597), `skipped` naming the rest and every test reaching it
  * through other modules; one whose importers stay within BOUND keeps them, then the cheapest
  * of those reaching it through others up to BOUND (RISA-3381), `skipped` naming the rest.
- * @param {number} cap
- * @param {number} [bound]
- * @param {Record<string, number>} [seconds]
- * @param {{ file: string, text: string }[]} [modules] every non-test module and its text, for
+ * @param modules every non-test module and its text, for
  *   the tests reaching a file through others (reachTests); none: its importers alone
- * @returns {{ tests: string[], dropped: number, skipped: string[] }} the kept tests, sorted,
+ * @returns the kept tests, sorted,
  *   how many tests only a dropped file's importers named, and those past the bound
  */
-export function cappedImporters(changed, tests, cap, bound = Infinity, seconds = {}, modules = []) {
+export function cappedImporters(
+  changed: string[],
+  tests: Entry[],
+  cap: number,
+  bound = Infinity,
+  seconds: Record<string, number> = {},
+  modules: Entry[] = [],
+): { tests: string[]; dropped: number; skipped: string[] } {
   const own = new Set(changed);
-  const kept = new Set();
-  const gone = new Set();
-  const past = new Set();
-  const whole = new Set();
+  const kept = new Set<string>();
+  const gone = new Set<string>();
+  const past = new Set<string>();
+  const whole = new Set<string>();
   for (const f of changed) {
     const hits = importerTests([f], tests).filter((t) => !own.has(t));
     if (hits.length > cap) for (const h of hits) gone.add(h);
@@ -232,11 +243,10 @@ export function cappedImporters(changed, tests, cap, bound = Infinity, seconds =
 /**
  * The tests reaching FILE through any chain of MODULES' relative imports (RISA-2628), its
  * direct importers among them: what `vitest related` runs for it, read without Vitest.
- * @param {string} file @param {{ file: string, text: string }[]} tests
- * @param {{ file: string, text: string }[]} modules every non-test module and its text
- * @returns {string[]} sorted
+ * @param modules every non-test module and its text
+ * @returns sorted
  */
-export function reachTests(file, tests, modules) {
+export function reachTests(file: string, tests: Entry[], modules: Entry[]): string[] {
   const reached = new Set([file]);
   let frontier = [file];
   while (frontier.length) {
@@ -251,17 +261,21 @@ export function reachTests(file, tests, modules) {
  * (RISA-2628): each changed module's importers among them bound on their own, as
  * cappedImporters bounds a file's, so a deleted module keeps its tests beside a script's
  * many; the rest (a script's tests) bound as one.
- * @param {string[]} changed @param {string[]} named
- * @param {{ file: string, text: string }[]} tests every test file and its text
- * @param {number} bound @param {Record<string, number>} seconds
- * @returns {{ kept: string[], skipped: string[] }} both sorted
+ * @param tests every test file and its text
+ * @returns both sorted
  */
-export function boundNamed(changed, named, tests, bound, seconds) {
+export function boundNamed(
+  changed: string[],
+  named: string[],
+  tests: Entry[],
+  bound: number,
+  seconds: Record<string, number>,
+): { kept: string[]; skipped: string[] } {
   const entries = tests.filter((t) => named.includes(t.file));
-  const kept = new Set();
-  const past = new Set();
-  const claimed = new Set();
-  const add = (/** @type {{ kept: string[], skipped: string[] }} */ b) => {
+  const kept = new Set<string>();
+  const past = new Set<string>();
+  const claimed = new Set<string>();
+  const add = (b: { kept: string[]; skipped: string[] }) => {
     for (const t of b.kept) kept.add(t);
     for (const t of b.skipped) past.add(t);
   };
@@ -281,25 +295,28 @@ export function boundNamed(changed, named, tests, bound, seconds) {
   return { kept: [...kept].sort(), skipped: [...past].filter((t) => !kept.has(t)).sort() };
 }
 
-/** A test's path less its test suffix: loops/asks/asks.test.mjs → loops/asks/asks. @param {string} t */
-const testStem = (t) => t.replace(TEST_FILE, "");
-/** A file's path less its extension: loops/asks/asks.mjs → loops/asks/asks. @param {string} f */
-const fileStem = (f) => f.replace(/\.[^./]*$/, "");
+/** A test's path less its test suffix: loops/asks/asks.test.mjs → loops/asks/asks. */
+const testStem = (t: string) => t.replace(TEST_FILE, "");
+/** A file's path less its extension: loops/asks/asks.mjs → loops/asks/asks. */
+const fileStem = (f: string) => f.replace(/\.[^./]*$/, "");
 
 /**
  * TESTS (those a changed file reaches) within BOUND (RISA-2597): the changed files' own
  * tests (named like one: loops/asks/asks.test.mjs for loops/asks/asks.mjs, loops/landing/land.test.mjs for
  * loops/landing/land.sh) always, then the cheapest of the rest by SECONDS (ci/test-times.json's
  * files; an untimed test after the timed ones) until BOUND are kept; the rest skipped.
- * @param {string[]} changed @param {string[]} tests @param {number} bound
- * @param {Record<string, number>} seconds
- * @returns {{ kept: string[], skipped: string[] }} both sorted
+ * @returns both sorted
  */
-export function boundTests(changed, tests, bound, seconds) {
+export function boundTests(
+  changed: string[],
+  tests: string[],
+  bound: number,
+  seconds: Record<string, number>,
+): { kept: string[]; skipped: string[] } {
   if (tests.length <= bound) return { kept: [...tests].sort(), skipped: [] };
   const stems = new Set(changed.map(fileStem));
   const own = tests.filter((t) => stems.has(testStem(t)));
-  const cost = (/** @type {string} */ t) => seconds[t] ?? Infinity;
+  const cost = (t: string) => seconds[t] ?? Infinity;
   const rest = tests
     .filter((t) => !own.includes(t))
     .sort((a, b) => cost(a) - cost(b) || (a < b ? -1 : a > b ? 1 : 0));
@@ -310,9 +327,11 @@ export function boundTests(changed, tests, bound, seconds) {
 /**
  * REPO's ci/test-times.json files' seconds, or none, said once on stderr (RISA-2628): with
  * no table the bound keeps the first tests by name, not the cheapest.
- * @param {string} repo @param {(line: string) => void} [say] @returns {Record<string, number>}
  */
-export function testSeconds(repo, say = console.error) {
+export function testSeconds(
+  repo: string,
+  say: (line: string) => void = console.error,
+): Record<string, number> {
   const path = join(repo, "ci/test-times.json");
   try {
     const files = JSON.parse(readFileSync(path, "utf8")).files;
@@ -334,26 +353,18 @@ const EXTENSION = /\.(?:[cm]?[jt]sx?|d\.ts|sh|json|md|ya?ml|sql|html|css)$/;
 /** A path-like run in a line: a word, a dotted name or a relative or folder path. */
 const PATHISH = /[\w.@-]+(?:\/[\w.@-]+)*/g;
 
-/** @typedef {{ from: string, to: string }} Move a file git found moved */
-/** @typedef {{ moved: Move[], followers: string[] }} Moves a diff's pure moves and the files only following them */
-/**
- * @typedef {{ from: string, to: string, similarity: number | null, removed: string[], added: string[],
- *   binary: boolean, created: boolean, deleted: boolean }} FileDiff one file's part of a diff (from === to unless moved)
- */
+/** A path's name without its extension: loops/land-fence.mjs → land-fence. */
+const stem = (path: string) => posix.basename(path).replace(EXTENSION, "");
 
-/** A path's name without its extension: loops/land-fence.mjs → land-fence. @param {string} path */
-const stem = (path) => posix.basename(path).replace(EXTENSION, "");
-
-/** Whether a token is a path: it has a slash or a file's extension. @param {string} token */
-const isPath = (token) => token.includes("/") || EXTENSION.test(token);
+/** Whether a token is a path: it has a slash or a file's extension. */
+const isPath = (token: string) => token.includes("/") || EXTENSION.test(token);
 
 /**
  * LINE with each path in it made comparable across a move: a relative path resolved
  * against DIR (the file's own folder, given for a moved file), and a path whose name is a
  * moved file's (old or new) the move's mark.
- * @param {string} line @param {Move[]} moves @param {string | null} dir
  */
-function canonical(line, moves, dir) {
+function canonical(line: string, moves: Move[], dir: string | null) {
   return line.replace(PATHISH, (token) => {
     if (!isPath(token)) return token;
     const path =
@@ -371,9 +382,8 @@ function canonical(line, moves, dir) {
  * (canonical), are the same lines; a moved file's relative paths resolve against its old
  * folder on the removed side and its new one on the added side. No changed line: only a
  * move at 100% is.
- * @param {FileDiff} d @param {Move[]} moves
  */
-export function onlyPaths(d, moves) {
+export function onlyPaths(d: FileDiff, moves: Move[]) {
   if (d.binary || d.created || d.deleted) return false;
   if (!d.removed.length && !d.added.length) return d.from !== d.to && d.similarity === 100;
   if (d.removed.length !== d.added.length) return false;
@@ -383,8 +393,8 @@ export function onlyPaths(d, moves) {
   return was.every((l, i) => l === is[i]);
 }
 
-/** A diff's pure moves and followers, from its files' diffs. @param {FileDiff[]} diffs @returns {Moves} */
-export function movesOf(diffs) {
+/** A diff's pure moves and followers, from its files' diffs. */
+export function movesOf(diffs: FileDiff[]): Moves {
   const all = diffs.filter((d) => d.from !== d.to).map((d) => ({ from: d.from, to: d.to }));
   const moved = all.filter((m) => {
     const d = diffs.find((x) => x.from === m.from && x.to === m.to);
@@ -399,11 +409,10 @@ export function movesOf(diffs) {
  * CHANGED (a diff's files, read with no rename detection) less what MOVES drops: each pure
  * move's old path and each follower that isn't a test file; with TESTS (the unit step's,
  * RISA-3535) each test follower too, but one named like a moved file's old or new path.
- * @param {string[]} changed @param {Moves} moves @param {boolean} [tests] @returns {string[]}
  */
-export function movedChanges(changed, { moved, followers }, tests = false) {
+export function movedChanges(changed: string[], { moved, followers }: Moves, tests = false): string[] {
   const own = new Set(moved.flatMap((m) => [fileStem(m.from), fileStem(m.to)]));
-  const dropped = (/** @type {string} */ f) => !TEST_FILE.test(f) || (tests && !own.has(testStem(f)));
+  const dropped = (f: string) => !TEST_FILE.test(f) || (tests && !own.has(testStem(f)));
   const drop = new Set([...moved.map((m) => m.from), ...followers.filter(dropped)]);
   return changed.filter((f) => !drop.has(f));
 }
@@ -416,8 +425,7 @@ export function movedChanges(changed, { moved, followers }, tests = false) {
 const RELATIVE_IMPORT =
   /\/\/.*|\/\*[\s\S]*?\*\/|(?:\bfrom\s*|\bimport\s*(?:\(\s*(?=["'][^"'\n]*["']\s*[,)]))?)["'](\.\.?(?:\/[^"'\n]*)?)["']|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`|(?<=[(=,:[!&|?{};]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//g;
 
-/** @param {string} path */
-function isFile(path) {
+function isFile(path: string) {
   try {
     return statSync(path).isFile();
   } catch {
@@ -431,12 +439,9 @@ function isFile(path) {
  * test a move's check leaves to CI is never run here, and no type check reads it. An
  * extensionless specifier or a folder's resolves as importers do (EXTENSIONS), and a .js
  * one may name its TypeScript source.
- * @param {string} root @param {string[]} files
- * @returns {{ file: string, spec: string, path: string }[]}
  */
-export function brokenImports(root, files) {
-  /** @type {{ file: string, spec: string, path: string }[]} */
-  const out = [];
+export function brokenImports(root: string, files: string[]): { file: string; spec: string; path: string }[] {
+  const out: { file: string; spec: string; path: string }[] = [];
   for (const file of files)
     for (const m of readFileSync(join(root, file), "utf8").matchAll(RELATIVE_IMPORT)) {
       const spec = m[1];
@@ -451,12 +456,10 @@ export function brokenImports(root, files) {
   return out;
 }
 
-/** The files of `git diff -U0 -M --no-prefix` output. @param {string} text @returns {FileDiff[]} */
-export function parseDiff(text) {
-  /** @type {FileDiff[]} */
-  const out = [];
-  /** @type {FileDiff | null} */
-  let cur = null;
+/** The files of `git diff -U0 -M --no-prefix` output. */
+export function parseDiff(text: string): FileDiff[] {
+  const out: FileDiff[] = [];
+  let cur: FileDiff | null = null;
   let inHunk = false;
   for (const line of text.split("\n")) {
     const head = /^diff --git (\S+) (\S+)$/.exec(line);
@@ -493,9 +496,8 @@ export function parseDiff(text) {
 /**
  * The Moves of ROOT's diff against BASE (`BASE...HEAD`), among CHANGED only (a slice's
  * own changes when it merged the trunk); null when git can't tell.
- * @param {string} root @param {string} base @param {string[]} changed @returns {Moves | null}
  */
-export function repoMoves(root, base, changed) {
+export function repoMoves(root: string, base: string, changed: string[]): Moves | null {
   if (!changed.length) return { moved: [], followers: [] };
   const r = spawnSync(
     "git",
@@ -521,18 +523,16 @@ export function repoMoves(root, base, changed) {
 
 /**
  * REPO's tracked test files and, read when asked, its non-test modules, each with its text.
- * @param {string} repo
  */
-export function repoTexts(repo) {
+export function repoTexts(repo: string) {
   const ls = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 });
   if (ls.status !== 0) {
     console.error(`importer-tests: can't list the test files in ${repo} (${ls.stderr.trim()})`);
     process.exit(2);
   }
-  const files = ls.stdout.split("\0");
-  /** @param {string[]} list @returns {{ file: string, text: string }[]} */
-  const read = (list) => {
-    const out = [];
+  const files: string[] = ls.stdout.split("\0");
+  const read = (list: string[]): Entry[] => {
+    const out: Entry[] = [];
     for (const file of list)
       try {
         out.push({ file, text: readFileSync(join(repo, file), "utf8") });
@@ -550,10 +550,8 @@ export function repoTexts(repo) {
 /**
  * The CLI: importerTests (cappedImporters with CAP, and BOUND) on the repo's tracked test
  * files, read once each; NAMED (tests naming a changed script) bounded too.
- * @param {string} repo @param {string[]} changed @param {number | null} cap
- * @param {number | null} bound @param {string[]} named
  */
-function cli(repo, changed, cap, bound, named) {
+function cli(repo: string, changed: string[], cap: number | null, bound: number | null, named: string[]) {
   const { tests, modules } = repoTexts(repo);
   if (cap === null) return console.log(importerTests(changed, tests).join(" "));
   if (bound === null) {
@@ -569,14 +567,10 @@ function cli(repo, changed, cap, bound, named) {
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   let repo = ".";
-  /** @type {number | null} */
-  let cap = null;
-  /** @type {number | null} */
-  let bound = null;
-  /** @type {string[]} */
-  let named = [];
-  /** @type {string | null} */
-  let moves = null;
+  let cap: number | null = null;
+  let bound: number | null = null;
+  let named: string[] = [];
+  let moves: string | null = null;
   for (let i = 0; i < args.length; i += 2) {
     const v = args[i + 1];
     if (args[i] === "--repo" && v) repo = v;
@@ -586,7 +580,7 @@ if (isMain(import.meta.url)) {
     else if (args[i] === "--moves" && v) moves = v;
     else {
       console.error(
-        'usage: importer-tests.mjs [--repo DIR] [--cap N [--bound K [--named "TESTS"]] | --moves BASE] < changed-files',
+        'usage: importer-tests.ts [--repo DIR] [--cap N [--bound K [--named "TESTS"]] | --moves BASE] < changed-files',
       );
       process.exit(2);
     }
@@ -595,7 +589,8 @@ if (isMain(import.meta.url)) {
   for await (const chunk of process.stdin) piped += chunk;
   const changed = piped.split("\n").filter(Boolean);
   if (moves !== null) {
-    const found = repoMoves(repo, moves, changed);
+    // process is untyped, so its exit narrows nothing
+    const found = repoMoves(repo, moves, changed) as Moves;
     if (!found) {
       console.error(`importer-tests: can't read the moves of ${repo}'s diff against ${moves}`);
       process.exit(2);

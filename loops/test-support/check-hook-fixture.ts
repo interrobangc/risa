@@ -10,11 +10,11 @@ import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
 
 /**
  * The sample repo at DIR, with the backlog/ modules (and their loops/ ones) that
- * check-plan-format.mjs, which the hook runs before any step, imports: found from
+ * check-plan-format.ts, which the hook runs before any step, imports: found from
  * it, not listed (RISA-1557), committed with the rest.
  */
 export const makeRepo = (dir: string, opts: { files?: Record<string, string> } = {}) => {
-  copyBacklog(dir, { roots: ["loops/check-plan-format.mjs"] });
+  copyBacklog(dir, { roots: ["loops/check-plan-format.ts"] });
   return makeSampleRepo(dir, opts);
 };
 

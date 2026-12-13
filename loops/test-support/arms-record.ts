@@ -7,8 +7,8 @@
 // branch with a commit of its own, and a slice's worktree .loops/t-1 on its branch with one more.
 // Every program the commands start or read is a stub: the serve and migrationsBehind hooks
 // (tools/serve.sh, tools/migrations.sh), the plan checker (check-plan.mjs), the check hook script
-// (check-hook.sh), the budget (check-budget.mjs), the lease (lease.sh) and the times summary
-// (check-times.mjs). A stub prints its path, its arguments, its folder, each RISA_* variable and
+// (check-hook.sh), the budget (check-budget.ts), the lease (lease.sh) and the times summary
+// (check-times.ts). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines (and its stdin)
 // to a log the block holds. The two doors must print the same. Temp paths read <root>; a commit
@@ -193,8 +193,8 @@ function installTool(dir: string): void {
   };
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("loops/check-hook.sh", CHECK_HOOK);
-  stub("loops/check-budget.mjs", BUDGET_STUB);
-  stub("loops/check-times.mjs", TIMES_STUB);
+  stub("loops/check-budget.ts", BUDGET_STUB);
+  stub("loops/check-times.ts", TIMES_STUB);
   stub("loops/lease.sh", LEASE);
   // The notice board runs in the front door: silenced, and no part of a block.
   stub("loops/asks/notice.ts", "// The notice board, silenced.\n");
