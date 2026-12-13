@@ -10,8 +10,9 @@
 //
 // Hand-offs (RISA-912): each slice worktree's hand-off file (slice-handoff.mjs
 // readHandoff; none for a slice with no worktree), a headless slice's Stop hook's or,
-// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352; an interim stop with
-// background work out is not final, RISA-1411). A final one whose `at` is newer
+// for a subagent slice, its orchestrator's SubagentStop's (RISA-1352). Either is final only
+// with its own `Hand-off: slice <n>` line (RISA-1484; a subagent's also with no background
+// work out, RISA-1411). A final one whose `at` is newer
 // than the one last raised for that slice (state.json's `handoffs`) is action
 // `handoff`, shown before any other action for the slice; `--wait` returns on it
 // and raises it, as `--handoff <slice>` does, which prints the hand-off's `at`,
@@ -31,7 +32,12 @@
 // final one without a hand-off line of its own (a `Hand-off: slice <n>` line, isFinal, or a
 // SubagentHandback) is the resumed agent's interim stop, inferred final from the old check
 // record or commits: it isn't raised, and the slice reads as any active one. A new hand-off
-// line is raised as before.
+// line is raised as before. Since RISA-1484 no writer infers a final so; only a file an
+// older release wrote still carries one.
+//
+// A final hand-off that replaced an earlier final with the same `head` keeps the earlier
+// ones' texts (RISA-3010); `--handoff` prints each after the current one, under an
+// `earlier hand-off (<at>)` line, newest first.
 //
 // A raise no one read (RISA-3316): `--wait` records each hand-off it raises as unread too
 // (state.json's `handoffsUnread`), and only `--handoff <slice>` clears it. A headless slice's
@@ -135,6 +141,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, write
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
+import { passProbe } from "./live-pass.ts";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
 import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
@@ -934,21 +941,20 @@ export function sliceMergedAt(dir: string, topic: string) {
 /**
  * DIR's HEAD and the commit its passing check record names (the first word of the
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
- * unreadable (RISA-2557).
+ * unreadable (RISA-2557). One git call (RISA-3417).
  */
 export function checkedHeadOf(dir: string) {
-  const git = (args: string[]) => {
-    try {
-      return execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const head = git(["rev-parse", "HEAD"]);
-  const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+  let head: string | null = null;
+  let gitDir: string | null = null;
+  try {
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "HEAD", "--absolute-git-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    [head = null, gitDir = null] = out.trim().split("\n");
+  } catch {
+    /* no commit, or no repo: neither known */
+  }
   let checked = null;
   try {
     const marker = gitDir ? readdirSync(gitDir).find((f: string) => f.endsWith("-checked")) : undefined;
@@ -964,7 +970,8 @@ export function checkedHeadOf(dir: string) {
  * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
  * too, is not live, its pid running or not: a session the daemon dropped can leave its
  * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * DAEMON and LIVE stand in for daemonPid and recordLive (tests).
+ * PROBE is the pass's process probe (live-pass.ts); DAEMON and LIVE stand in for daemonPid and
+ * recordLive (tests).
  */
 export function sessionLive(
   record: Record<string, any> | null | undefined,
@@ -972,10 +979,12 @@ export function sessionLive(
     now = Date.now(),
     daemon = daemonPid,
     live = recordLive,
+    probe,
   }: {
     now?: number;
+    probe?: ReturnType<typeof passProbe>;
     daemon?: (record: any, opts?: { since?: number }) => { state: string };
-    live?: (record: any, opts?: { now?: number }) => boolean;
+    live?: (record: any, opts?: { now?: number; probe?: ReturnType<typeof passProbe> }) => boolean;
   } = {},
 ) {
   if (!record?.pid) return false;
@@ -983,7 +992,7 @@ export function sessionLive(
     const since = freshSince(record);
     if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
   }
-  return live(record, { now });
+  return live(record, { now, probe });
 }
 
 /**
@@ -1006,10 +1015,13 @@ export function reading({
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
+  const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
+  const read = readRecords(sessionsDir);
+  const probe = passProbe(read, now);
+  const records = read.map(({ name, record }: any) => ({
     name,
     record,
-    live: sessionLive(record, { now }),
+    live: sessionLive(record, { now, probe }),
     rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
@@ -1021,6 +1033,10 @@ export function reading({
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
+    // Its own topic's worktrees alone, the orchestrator's with no git (RISA-3417): watchFacts
+    // reads no other, and only the orchestrator's heartbeats from its own.
+    only: (name: string) => name === topic || ownSlice.test(name),
+    progress: (name: string) => name !== topic,
   });
   let plan = {};
   try {
@@ -1179,6 +1195,9 @@ async function main(argv: string[]) {
     process.stdout.write(
       `hand-off of ${topic}-${n}${h.final === true ? "" : " (not final: its last turn)"}\nat: ${h.at ?? "?"}\nhead: ${h.head ?? "?"}\n\n${String(h.text ?? "").trimEnd()}\n`,
     );
+    // The earlier hand-offs of the same head it replaced (RISA-3010), newest first.
+    for (const e of Array.isArray(h.earlier) ? h.earlier : [])
+      process.stdout.write(`\nearlier hand-off (${e?.at ?? "?"})\n\n${String(e?.text ?? "").trimEnd()}\n`);
     // A final hand-off releases the slice's stack (RISA-3108): quiet with none.
     if (h.final === true) {
       const down = stackDownAtHandoff(mainDir, topic, String(n));

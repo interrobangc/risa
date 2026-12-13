@@ -69,7 +69,8 @@
 //                                             can't be read (rotate as now)
 //   node rotate.ts  replan-close <topic>      stdin: the registry's `list --json`;
 //                                             exit 0 when the hand-over closes
-//                                             the topic for a replan; exit 1 not
+//                                             the topic for a replan; exit 3 not;
+//                                             any other code: the check failed
 //   node rotate.ts  handoff-wait <name> <pid> <secs>
 //                                             waits up to SECS for the hand-off to
 //                                             start: exit 0 started; exit 1 refused,
@@ -438,7 +439,8 @@ if (isMain(import.meta.url)) {
       } catch {
         /* unreadable: no close */
       }
-      process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 1);
+      // 3, not 1, for "not": a crash exits 1, and new.sh refuses on it (RISA-3565).
+      process.exit(Array.isArray(rows) && replanClose(rows, arg ?? "") ? 0 : 3);
       break;
     }
     case "handoff-wait": {

@@ -14,38 +14,58 @@
 // It acts only for the record of RISA_SESSION_NAME in RISA_SESSIONS_DIR when that is a
 // headless slice (`slice-<topic>-<n>`) whose `sessionId` is the input's `session_id`. A
 // non-final turn never overwrites a final hand-off newer than the slice's last commit.
-// The file is written atomically (a temp file, then rename). It never fails the hook:
-// any error exits 0.
+// A final turn that replaces a final hand-off with the same `head` keeps the earlier one's
+// `{ at, text }` in `earlier`, newest first, at most three (RISA-3010: a later "nothing
+// changed since my hand-off" no longer hides the real one). The file is written
+// atomically (a temp file, then rename). It never fails the hook: any error exits 0.
 //
 // A subagent slice (RISA-1352: one the orchestrator runs with its Agent tool) has no
 // Stop hook of its own: its end is the orchestrator's SubagentStop, which the
 // orchestrator's context hook hands to runSubagentHandoff. A background agent's
 // SubagentStop also fires on each interim stop (a turn ended to wait on its own
-// background work). It writes the same file when the agent's own transcript opens with
-// its slice prompt (subagentSlice: the generated prompt, or a hand-written one naming
-// `slice <n> of the <topic> PRD` or its worktree, or the brief file it points at and the
-// agent reads) and holds a report (reportOf): its
-// SubagentHandback call's `message` when that ended the run (`via: "handback"`), else
-// the input's `last_assistant_message`, else its last assistant text (`via: "text"`).
-// What marks it `final` (RISA-1411): a SubagentHandback report always; a text report
-// only with no background work still out (backgroundOut: a background command, a
-// Monitor or an async agent with no task notification yet), and, unless it opens
-// `Hand-off: slice <n>` (isFinal), with a commit past prd/<topic> or a check result (the
-// worktree's `*-checked` marker). A non-final report never overwrites a final hand-off
-// newer than the slice's last commit, as for a headless slice.
+// background work), and the stops of every other subagent: a stall skeptic's or a
+// helper's brief names the slice's worktree too. The agent's slice comes from its
+// transcript (subagentSlice: the generated prompt, a hand-written one naming `slice <n>
+// of the <topic> PRD` or its worktree, or the brief file it points at and the agent
+// reads), else from its report's own `Hand-off: slice <n>` line when its prompt names the
+// topic (handoffSlice; RISA-3186). Its report (reportOf) is its SubagentHandback call's
+// `message` when that ended the run (`via: "handback"`), else the input's
+// `last_assistant_message`, else its last assistant text (`via: "text"`).
+// One rule marks it `final` (RISA-1484): the report carries its own hand-off line
+// (isFinal), and a text report has no background work still out (backgroundOut: a
+// background command, a Monitor or an async agent with no task notification yet;
+// RISA-1411). No commit, check result or SubagentHandback makes a report final without it:
+// a skeptic's verdict, a helper's audit, a proposal or an interim stop is none.
+// A non-final report is written only for the slice's own agent (ownSlice: the slice
+// prompt or `prompt slice <topic> <n>`, never a worktree alone), and never over a final
+// hand-off newer than the slice's last commit, as for a headless slice.
 // `head` is the slice worktree's (<main>/.loops/<topic>-<n>), `sessionId` the agent's id,
 // `firstFinalAt` the `at` of the slice's first final hand-off, kept by later writes
 // (RISA-2666: the watch counts a mark after it as an act on a hand-off).
 //
 //   node slice-handoff.mjs     the hook (stdin: the Stop hook's input)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { readRecord } from "./sessions.mjs";
 
 /** How many non-blank lines isFinal reads for the hand-off line (RISA-2464). */
 const HEADER_LINES = 5;
+
+/** TEXT's first five non-blank lines, as headerLine reads them. Pure. */
+const headerLines = (/** @type {string} */ text) =>
+  text
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .slice(0, HEADER_LINES)
+    .map(headerLine);
+
+/** The number in a header LINE that is a hand-off line (`hand-off: slice <n>`), or null. Pure. */
+const lineSlice = (/** @type {string} */ line) => {
+  const m = /^hand-off: slice (\d+)(?:$|[^\w.-])/.exec(line);
+  return m ? m[1] : null;
+};
 
 /**
  * Whether TEXT is slice N's final hand-off: a line `Hand-off: slice <n>` (heading marks,
@@ -56,15 +76,21 @@ const HEADER_LINES = 5;
  */
 export function isFinal(/** @type {unknown} */ text, /** @type {number | string} */ n) {
   if (typeof text !== "string") return false;
-  const want = `hand-off: slice ${String(n).trim()}`;
-  return text
-    .split("\n")
-    .filter((l) => l.trim() !== "")
-    .slice(0, HEADER_LINES)
-    .some((l) => {
-      const line = headerLine(l);
-      return line.startsWith(want) && /^(?:$|[^\w.-])/.test(line.slice(want.length));
-    });
+  const want = String(n).trim();
+  return headerLines(text).some((l) => lineSlice(l) === want);
+}
+
+/**
+ * The slice number TEXT's own hand-off line names (the first `Hand-off: slice <n>` among
+ * its first five non-blank lines, as isFinal reads them), or null (RISA-3186). Pure.
+ */
+export function handoffSlice(/** @type {unknown} */ text) {
+  if (typeof text !== "string") return null;
+  for (const l of headerLines(text)) {
+    const n = lineSlice(l);
+    if (n !== null) return Number(n);
+  }
+  return null;
 }
 
 /** LINE without its heading marks, bold and trailing punctuation, lower-cased. Pure. */
@@ -142,14 +168,39 @@ const entriesOf = (/** @type {string} */ text) =>
  * agent's Read of that file: its result holds the slice prompt. Pure.
  */
 export function subagentSlice(/** @type {string} */ text, /** @type {string} */ topic) {
+  return promptSlice(text, topic, true);
+}
+
+/**
+ * The slice number of topic TOPIC whose own agent a subagent transcript (JSONL TEXT) is,
+ * or null: as subagentSlice, but by the slice prompt or `prompt slice <topic> <n>` only,
+ * never by a worktree alone, which a skeptic's or a helper's brief names too (RISA-1484).
+ * Pure.
+ */
+export function ownSlice(/** @type {string} */ text, /** @type {string} */ topic) {
+  return promptSlice(text, topic, false);
+}
+
+/** The first user message of a subagent transcript's ENTRIES, as text. Pure. */
+const firstPrompt = (/** @type {any[]} */ entries) =>
+  textOf(entries.find((e) => e.type === "user" || e.message?.role === "user")?.message?.content);
+
+/** TOPIC escaped for a RegExp. Pure. */
+const escaped = (/** @type {string} */ topic) => topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** subagentSlice (WORKTREE) or ownSlice (not). Pure. */
+function promptSlice(
+  /** @type {string} */ text,
+  /** @type {string} */ topic,
+  /** @type {boolean} */ worktree,
+) {
   const entries = entriesOf(text);
-  const first = entries.find((e) => e.type === "user" || e.message?.role === "user");
-  const prompt = textOf(first?.message?.content);
+  const prompt = firstPrompt(entries);
   if (!prompt || !topic) return null;
-  const t = topic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const t = escaped(topic);
   const res = [
     new RegExp(`agent for slice (\\d+) of the "?${t}"? PRD`),
-    new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`),
+    ...(worktree ? [new RegExp(`[Ww]orktree(?: is|:)? \\S*/\\.loops/${t}-(\\d+)\\b`)] : []),
     new RegExp(`\\bprompt slice ${t} (\\d+)\\b`),
   ];
   const match = (/** @type {string} */ s) => {
@@ -322,17 +373,27 @@ export function runSubagentHandoff(
   } catch {
     return null;
   }
-  const n = subagentSlice(text, topic);
-  if (n === null) return null;
   const report = reportOf(text, input.last_assistant_message);
   if (!report) return null;
+  // RISA-3186: a hand-written prompt the regexes miss still names the topic; its report's
+  // own hand-off line names the slice.
+  const t = escaped(topic);
+  const n =
+    subagentSlice(text, topic) ??
+    (new RegExp(`\\.loops/${t}-\\d|"${t}" PRD`).test(firstPrompt(entriesOf(text)))
+      ? handoffSlice(report.text)
+      : null);
+  if (n === null) return null;
   const mainDir = dirname(dirname(sessions));
   const tree = join(mainDir, ".loops", `${topic}-${n}`);
   const file = handoffPath(mainDir, topic, n);
-  const final = report.via === "handback" || textFinal(text, report.text, tree, topic, n);
-  if (!final && !staleFinal(mainDir, topic, n, tree)) return null;
+  // RISA-1484: only the report's own hand-off line makes it final.
+  const final = isFinal(report.text, n) && (report.via === "handback" || backgroundOut(text).length === 0);
+  // A non-final report is the slice's own agent's last turn, never a skeptic's or a helper's.
+  if (!final && (ownSlice(text, topic) !== n || !staleFinal(mainDir, topic, n, tree))) return null;
   const at = new Date(now).toISOString();
   const old = readHandoff(mainDir, topic, n);
+  const head = git(tree, ["rev-parse", "HEAD"]);
   // When the slice first handed off, kept across later stops: a watch mark after it is an
   // act on a hand-off, one before it isn't (RISA-2666).
   const firstFinalAt =
@@ -341,39 +402,29 @@ export function runSubagentHandoff(
     (final ? at : null);
   writeAtomic(file, {
     at,
-    head: git(tree, ["rev-parse", "HEAD"]),
+    head,
     sessionId: agent,
     text: report.text,
     final,
     via: report.via,
     ...(firstFinalAt ? { firstFinalAt } : {}),
+    ...earlierOf(old, final, head),
   });
   return file;
 }
 
+/** How many earlier hand-offs of the same head a hand-off file keeps (RISA-3010). */
+const EARLIER = 3;
+
 /**
- * Whether a subagent's text report REPORT (no SubagentHandback) is its hand-off (RISA-1411):
- * no background work out in its transcript TEXT, and it carries `Hand-off: slice <n>` near its top or its
- * worktree TREE has a commit past prd/<topic> or a check result (a `*-checked` marker in
- * its git dir). A git that can't answer counts as a commit: the stop then reads as before.
+ * The `earlier` key a final hand-off with HEAD keeps from the hand-off OLD it replaces
+ * (RISA-3010): OLD's `{ at, text }` and its own `earlier`, newest first, at most three,
+ * when both are final with the same head; else none. Pure.
  */
-function textFinal(
-  /** @type {string} */ text,
-  /** @type {string} */ report,
-  /** @type {string} */ tree,
-  /** @type {string} */ topic,
-  /** @type {number} */ n,
-) {
-  if (backgroundOut(text).length) return false;
-  if (isFinal(report, n)) return true;
-  const ahead = git(tree, ["rev-list", "--count", `prd/${topic}..HEAD`]);
-  if (ahead === null || ahead !== "0") return true;
-  const gitDir = git(tree, ["rev-parse", "--absolute-git-dir"]);
-  try {
-    return gitDir !== null && readdirSync(gitDir).some((f) => f.endsWith("-checked"));
-  } catch {
-    return false;
-  }
+function earlierOf(/** @type {any} */ old, /** @type {boolean} */ final, /** @type {string | null} */ head) {
+  if (!final || old?.final !== true || !head || old.head !== head) return {};
+  const kept = Array.isArray(old.earlier) ? old.earlier : [];
+  return { earlier: [{ at: old.at ?? null, text: old.text ?? "" }, ...kept].slice(0, EARLIER) };
 }
 
 /** Whether slice N has no final hand-off newer than TREE's last commit (a non-final may write). */
@@ -424,12 +475,14 @@ export function runHandoffHook(/** @type {string} */ raw, env = process.env, now
   const mainDir = dirname(dirname(sessions));
   const file = handoffPath(mainDir, slice.topic, slice.n);
   if (!final && !staleFinal(mainDir, slice.topic, slice.n, cwd)) return null;
+  const head = git(cwd, ["rev-parse", "HEAD"]);
   const body = {
     at: new Date(now).toISOString(),
-    head: git(cwd, ["rev-parse", "HEAD"]),
+    head,
     sessionId,
     text,
     final,
+    ...earlierOf(readHandoff(mainDir, slice.topic, slice.n), final, head),
   };
   writeAtomic(file, body);
   return file;

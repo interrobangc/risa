@@ -57,6 +57,10 @@ Stack: no · Tests: unit · blocked  BY: none · Colour: blue
 
 Blocked by: 2, later · Stack: no · Reads: none · Tests: unit
 
+## Slice 21: Blocked by none, with a note
+
+Stack: no · Reads: none · Tests: unit · Blocked by: none (slice 3 landed another way)
+
 ## Slice 10: Check
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/x.test.mjs
@@ -176,6 +180,10 @@ describe("sliceFields", () => {
     const f = sliceFields(plan, 8);
     expect(f).toMatchObject({ tests: ["unit"], blockedBy: [2], missing: [] });
     expect(f.warnings).toEqual(['Blocked by takes slice numbers, not "later"']);
+  });
+
+  it("reads a Blocked by of none with a note as no blocker (RISA-3311)", () => {
+    expect(sliceFields(plan, 21)).toMatchObject({ blockedBy: [], warnings: [] });
   });
 
   it("knows Check: the fields parse complete, with its file", () => {

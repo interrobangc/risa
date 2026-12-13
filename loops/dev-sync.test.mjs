@@ -2,7 +2,7 @@
 // bare origin. Nothing here reaches the real repository.
 // Tests ./shared/lib.sh
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
@@ -37,8 +37,8 @@ const remote = (files, msg = "chore: remote") => {
   return sha;
 };
 const local = (files, msg = `chore(backlog): local${TRAILER}`) => commitIn(repo, files, msg);
-const run = (fn) =>
-  spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${fn}`], { cwd: repo, encoding: "utf8" });
+const run = (fn, env = process.env) =>
+  spawnSync("bash", ["-c", `source loops/shared/lib.sh && ${fn}`], { cwd: repo, encoding: "utf8", env });
 const sync = () => run("dev_sync test");
 const read = (path = INBOX) => readFileSync(join(repo, path), "utf8");
 const committed = (path = INBOX) => git("show", `dev:${path}`);
@@ -213,5 +213,59 @@ describe("the push of dev", () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("nothing landed");
     expect(r.stderr).toContain("b.txt");
+  });
+});
+
+describe("dev-sync's fetch of origin/dev (RISA-1934)", () => {
+  const LOCK = "fatal: cannot lock ref 'refs/remotes/origin/dev': is at 1111111 but expected 2222222";
+  const realGit = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  /** dev_sync under a git shim whose first `fails` fetches print `err` and exit 1. */
+  const syncShimmed = (fails, err) => {
+    const bin = join(root, "shim");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/bash
+for a in "$@"; do
+  [[ $a == fetch ]] || continue
+  n=$(( $(cat "$SHIM_DIR/count" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" >"$SHIM_DIR/count"
+  echo fetch >>"$SHIM_DIR/log"
+  if (( n <= ${fails} )); then echo "$SHIM_ERR" >&2; exit 1; fi
+  break
+done
+exec "${realGit}" "$@"
+`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SHIM_DIR: bin, SHIM_ERR: err };
+    const r = run("dev_sync test", env);
+    const fetches = readFileSync(join(bin, "log"), "utf8").trim().split("\n").length;
+    return { ...r, fetches };
+  };
+
+  it("tries again on git's ref-lock race and fast-forwards", () => {
+    remote({ "b.txt": "b\n" });
+    const r = syncShimmed(2, LOCK);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.fetches).toBe(3);
+    expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
+  });
+
+  it("gives up after five lock failures, dev unmoved", () => {
+    remote({ "b.txt": "b\n" });
+    const before = git("rev-parse", "dev");
+    const r = syncShimmed(99, LOCK);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't fetch origin/dev");
+    expect(r.fetches).toBe(5);
+    expect(git("rev-parse", "dev")).toBe(before);
+  });
+
+  it("fails at once on any other fetch error", () => {
+    const r = syncShimmed(99, "fatal: unable to access origin: could not resolve host");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("couldn't fetch origin/dev");
+    expect(r.fetches).toBe(1);
   });
 });

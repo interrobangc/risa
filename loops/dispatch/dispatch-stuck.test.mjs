@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   STUCK_SESSION,
+  backgroundSessions,
   liveJobs,
   notifiedAtOf,
   stuckDecision,
@@ -342,5 +343,110 @@ describe("a landed slice's watch action (RISA-1581)", () => {
     expect(stuck.filter((a) => a.type === "clear")).toEqual([]);
     const gone = decide(facts([], { entries, asks: [question] }));
     expect(gone).toEqual([{ type: "clear", session: "prd-x", askId: "a9" }]);
+  });
+});
+
+describe("a busy orchestrator's background work, its slices' agents and a user hold (RISA-2643)", () => {
+  // Quiet for 40 minutes, no notification: only the quiet rule can fire.
+  const orch = sess({ notifiedAt: null });
+  const quiet = own({ lastStart: ago(41), lastEnd: ago(40.5), stoppedAt: ago(40) });
+  const bg = (/** @type {string} */ command, /** @type {object} */ extra = {}) =>
+    own({ ...extra, background: { t1: { command, at: ago(41), taskId: "b1" } } });
+  const shell = (/** @type {string} */ command) =>
+    new Map([[200, { ppid: 100, args: `/bin/zsh -c eval '${command}' < /dev/null` }]]);
+  /** The quiet stall's asks, with the background set built as stuckStep builds it. */
+  const stalls = (
+    /** @type {any[]} */ heartbeats,
+    /** @type {Map<number, any> | null} */ table = new Map(),
+    /** @type {object} */ facts = {},
+  ) => {
+    const sessions = /** @type {any} */ (facts).sessions ?? [orch];
+    const background = backgroundSessions([orch], sessions, heartbeats, table);
+    return asks({ sessions, heartbeats, background, ...facts });
+  };
+
+  it("a backgrounded loop of slice calls, a git fetch loop, or an agent's, holds it while its process runs", () => {
+    const slices = "for n in 1 2 3; do risa slice x $n; done";
+    const fetch = "while :; do git fetch origin; sleep 60; done";
+    expect(stalls([quiet, bg(slices)], shell(slices))).toEqual([]);
+    expect(stalls([quiet, bg(slices)])).toHaveLength(1);
+    expect(stalls([quiet, bg(fetch)], shell(fetch))).toEqual([]);
+    expect(stalls([quiet, bg(fetch)])).toHaveLength(1);
+    // RISA-2603: the entry on an agent of it (its fix agent), quiet too.
+    const fixer = bg(fetch, { agent: "fix1", lastStart: ago(45), lastEnd: ago(45), stoppedAt: ago(44) });
+    expect(stalls([quiet, fixer], shell(fetch))).toEqual([]);
+    expect(stalls([quiet, fixer])).toHaveLength(1);
+  });
+
+  it("only waits in the background: still a stall", () => {
+    const waits = own({
+      lastStart: ago(41),
+      lastEnd: ago(40.5),
+      stoppedAt: ago(40),
+      background: {
+        t1: { command: "risa watch x --wait", at: ago(41), taskId: "b1" },
+        t2: { command: "risa messages --wait", at: ago(41), taskId: "b2" },
+      },
+    });
+    const table = new Map([
+      [200, { ppid: 100, args: "/bin/zsh -c eval 'risa watch x --wait'" }],
+      [201, { ppid: 100, args: "/bin/zsh -c eval 'risa messages --wait'" }],
+    ]);
+    expect(stalls([waits], table)).toHaveLength(1);
+  });
+
+  it("a live headless slice whose agent or Agent call is at work holds it; an ended one doesn't", () => {
+    const slice = { name: "slice-x-3", pid: 300, kind: "slice", topic: "x", live: true };
+    const sliceOwn = own({
+      session: "slice-x-3",
+      pid: 300,
+      lastStart: ago(41),
+      lastEnd: ago(40.5),
+      stoppedAt: ago(40),
+    });
+    const skeptic = own({
+      session: "slice-x-3",
+      pid: 300,
+      agent: "sk1",
+      firstAt: ago(5),
+      lastStart: ago(5),
+      lastEnd: null,
+      stoppedAt: null,
+    });
+    expect(stalls([quiet, sliceOwn, skeptic], new Map(), { sessions: [orch, slice] })).toEqual([]);
+    expect(stalls([quiet, sliceOwn], new Map(), { sessions: [orch, slice] })).toHaveLength(1);
+    expect(
+      stalls([quiet, sliceOwn, skeptic], new Map(), { sessions: [orch, { ...slice, live: false }] }),
+    ).toHaveLength(1);
+    // Its own turn parked on an Agent call whose agent moved inside the limit.
+    const parked = own({
+      session: "slice-x-3",
+      pid: 300,
+      lastStart: ago(50),
+      lastEnd: ago(51),
+      stoppedAt: null,
+      running: { a1: { tool: "Agent", at: ago(50) } },
+    });
+    const working = {
+      ...skeptic,
+      firstAt: ago(50),
+      lastStart: ago(50),
+      lastEnd: ago(50),
+      stoppedAt: ago(20),
+    };
+    expect(stalls([quiet, parked, working], new Map(), { sessions: [orch, slice] })).toEqual([]);
+    // Its own background check, still running.
+    const checking = {
+      ...sliceOwn,
+      background: { t1: { command: "risa check --quick hand-off", at: ago(41), taskId: "b1" } },
+    };
+    const table = new Map([[301, { ppid: 300, args: "/bin/zsh -c eval 'risa check --quick hand-off'" }]]);
+    expect(stalls([quiet, checking], table, { sessions: [orch, slice] })).toEqual([]);
+    expect(stalls([quiet, checking], new Map(), { sessions: [orch, slice] })).toHaveLength(1);
+  });
+
+  it("a topic the user holds with no slice worktree raises no quiet stall (RISA-3144)", () => {
+    expect(stalls([quiet], new Map(), { held: new Set(["x"]) })).toEqual([]);
+    expect(stalls([quiet], new Map(), { held: new Set() })).toHaveLength(1);
   });
 });

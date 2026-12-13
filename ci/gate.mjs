@@ -150,6 +150,31 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
   return { verdict: null, run: null, carried: base, need, vouched };
 }
 
+/**
+ * The trunk's side of a sync's vouch, for a sync that BROUGHT no file the branch
+ * TOUCHED (one that did is never vouched for): walking the trunk's first parent from the sync's
+ * second parent, the newest commit with a verdict `verdictAt` takes, past only commits
+ * whose own diff keeps one (`keeps`). A landing merge with no verdict of its own reads
+ * its landed branch tip's (`landedAt`: the merge's second parent when the two share a
+ * tree, else no verdict), since its push run may never come (RISA-3320).
+ * `verdictAt` and `landedAt` are null when GitHub can't be read.
+ * @param {{ brought: string[], touched: string[], commits: string[], verdictAt: (sha: string) => Found | null,
+ *   landedAt: (sha: string) => Found | null, keeps: (sha: string) => boolean }} request
+ * @returns {{ tip: string, kind: string, ranTier: string } | null} null when it can't vouch
+ */
+export function trunkVouch({ brought, touched, commits, verdictAt, landedAt, keeps }) {
+  if (brought.some((f) => touched.includes(f))) return null;
+  for (const commit of commits) {
+    let found = verdictAt(commit);
+    if (found && !found.verdict) found = landedAt(commit);
+    if (found === null) return null;
+    const v = found.verdict;
+    if (v) return { tip: String(v.commit), kind: v.kind, ranTier: v.ranTier };
+    if (!keeps(commit)) return null;
+  }
+  return null;
+}
+
 /** Blame is worth running only on a failure that a flake in the branch's files hasn't already refused. */
 export const needsBlame = (/** @type {any} */ v, /** @type {string[]} */ touched) =>
   (v.kind === "file" || v.kind === "brake") && !touchedFlakes(v, touched).length;

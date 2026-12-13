@@ -886,6 +886,49 @@ describe("pnpm prd open", () => {
   });
 });
 
+describe("reading the chooser's answer (RISA-3499)", () => {
+  // A node on PATH that logs each -e start and, with $FAKE_CHOICE set, answers for open-session.ts.
+  const shimmed = (choice) => {
+    const bin = join(root, "node-shim");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "node"),
+      `#!/usr/bin/env bash
+[[ $1 != -e ]] || echo "node -e" >> "$FAKE_LOG"
+if [[ -n \${FAKE_CHOICE:-} && $1 == */open-session.ts ]]; then exec cat "$FAKE_CHOICE"; fi
+exec '${process.execPath}' "$@"
+`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    const file = join(root, "choice.json");
+    if (choice) writeFileSync(file, JSON.stringify(choice));
+    return { PATH: `${bin}:${env.PATH}`, FAKE_CHOICE: choice ? file : "" };
+  };
+  /** A command writing WORDS (newlines, quotes) to $FAKE_STATE/launched. */
+  const words = `one "two"\n  it's three`;
+  const command = `printf '%s' 'one "two"\n  it'\\''s three' > "$FAKE_STATE/launched"`;
+  const choice = { session: "prd-auto", mode: "fresh", command };
+
+  it("starts node once to read it", () => {
+    ok(["auto"], shimmed());
+    expect(calls().match(/^node -e$/gm)).toHaveLength(1);
+  });
+
+  it("a command holding newlines and quotes reaches the tab and the headless launch whole", () => {
+    ok(["auto"], shimmed(choice));
+    expect(readFileSync(join(state, "osascript-args"), "utf8")).toContain(`exec ${command}\n`);
+    ok(["auto"], shimmed({ ...choice, headless: true }));
+    expect(readFileSync(join(state, "launched"), "utf8")).toBe(words);
+  });
+
+  it("a failed headless launch opens the fallback", () => {
+    writeRecord("prd-auto", { headless: "true" });
+    const out = ok(["auto"], shimmed({ ...choice, command: "exit 3", headless: true, fallback: command }));
+    expect(out).toMatch(/headless reopen failed \(exit 3\); opened in a tab/);
+    expect(readFileSync(join(state, "osascript-args"), "utf8")).toContain(`exec ${command}\n`);
+  });
+});
+
 describe("the opened session's start (RISA-1470)", () => {
   const sessions = () => join(loops, ".sessions");
 

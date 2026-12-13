@@ -44,6 +44,11 @@ let root, repo, calls, state;
 const STUB = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "list" && args.includes("--project") && !args.some((a) => a.startsWith("--json="))) {
+  if (!process.env.STUB_LIST) process.exit(1);
+  for (const f of process.env.STUB_LIST.split(",")) console.log("[tools:unit] " + f);
+  process.exit(0);
+}
 if (args[0] === "list" && args.includes("--changed")) {
   for (const f of (process.env.STUB_LIST || "").split(",").filter(Boolean)) console.log("[tools:unit] " + f);
   process.exit(0);
@@ -697,6 +702,32 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     }
   });
 
+  it("--files adds the tooling projects' files to the unit tier, never every tracked test (RISA-3489)", () => {
+    git("checkout", "-q", "-B", "part/t/9", base);
+    const before = readFileSync(join(aff, "risa.json"), "utf8");
+    const cfg = JSON.parse(before);
+    const { affectedTests: _a, ...commands } = cfg.commands;
+    writeFileSync(join(aff, "risa.json"), JSON.stringify({ ...cfg, commands }));
+    const table = join(aff, "ci/test-times.json");
+    try {
+      writeFileSync(table, JSON.stringify({ files: { "src/old.test.mjs": 5 } }));
+      // a file in both the tier and a tooling project counts once
+      const STUB_LIST = "src/old.test.mjs,tools/a.test.mjs,tools/b.test.mjs";
+      const listed = join(root, "files-list-9");
+      const extra = { STUB_LIST, RISA_CHECK_FILES_LIST: listed };
+      const r = on("part/t/9", ["--files", "slice", base, "1"], extra);
+      expect(r).toMatchObject({ status: 0, count: 3 });
+      expect(readFileSync(listed, "utf8").trim().split("\n").sort()).toEqual(STUB_LIST.split(",").sort());
+      rmSync(listed);
+      rmSync(`${listed}.hook`);
+      // a list Vitest can't give: no count
+      expect(on("part/t/9", ["--files", "slice", base, "1"])).toMatchObject({ status: 1, count: null });
+    } finally {
+      writeFileSync(join(aff, "risa.json"), before);
+      rmSync(table, { force: true });
+    }
+  });
+
   it("runs the hook as now with affectedTests unset", () => {
     const cfg = JSON.parse(readFileSync(join(aff, "risa.json"), "utf8"));
     const { affectedTests: _a, ...commands } = cfg.commands;
@@ -1055,9 +1086,12 @@ describe("a slice check narrows affected tests past the cap (RISA-1464)", () => 
 describe("a slice check's importer bound, per file, through the hook (RISA-2640)", () => {
   // The slice changes src/wide.mjs, whose own test and four others reach it (w4 through
   // src/wmid.mjs), past a bound of 2, and src/narrow.mjs, which n1 imports and n2 reaches
-  // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs. The repo's
-  // loops/importer-tests.mjs runs the real module, made to fail on $STUB_FAIL's read:
-  // `moves` and `targets` hand it a ref git can't read, `bound` a cap it refuses.
+  // through src/nmid.mjs, within it; slice 2 also moves src/solo.mjs, slice 3 src/mod.mjs,
+  // which its own test and 20 others import. The repo's loops/importer-tests.mjs runs the
+  // real module, made to fail on $STUB_FAIL's read: `moves` hands it a ref git can't read,
+  // `bound` a cap it refuses.
+  const MOVED = Array.from({ length: 20 }, (_, i) => `src/m${String(i).padStart(2, "0")}.test.mjs`);
+  const MOD_TESTS = ["src/mod.test.mjs", ...MOVED];
   const PLAN =
     "# T plan\n\n## Slice 1: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 2: two modules and a move\n\nStack: no · Reads: a · Tests: unit\n";
@@ -1069,7 +1103,7 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "if (isMain(import.meta.url)) {",
     "  const args = process.argv.slice(2);",
     "  const fail = process.env.STUB_FAIL;",
-    '  const mode = args.includes("--targets") ? "targets" : args.includes("--moves") ? "moves" : args.includes("--bound") ? "bound" : "";',
+    '  const mode = args.includes("--moves") ? "moves" : args.includes("--bound") ? "bound" : "";',
     "  if (fail && fail === mode) {",
     '    const at = args.indexOf(mode === "bound" ? "--cap" : "--moves");',
     '    args[at + 1] = mode === "bound" ? "x" : "no-such-ref";',
@@ -1088,6 +1122,13 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "src/w3.test.mjs",
     "src/w4.test.mjs",
     "src/wide.test.mjs",
+  ];
+  // Guard tests (check-plan.mjs GUARD_TESTS) that slice 3's new loops/ module selects:
+  // three of them, past the bound of 2 (RISA-2131).
+  const GUARDS = [
+    "loops/checks/rule-checks.test.mjs",
+    "loops/silent-catches.test.mjs",
+    "loops/ts-modules.test.mjs",
   ];
   let dir, base;
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -1116,6 +1157,9 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
         "src/w4.test.mjs": 'import { wide } from "./wmid.mjs";\n',
         "src/n1.test.mjs": 'import { narrow } from "./narrow.mjs";\n',
         "src/n2.test.mjs": 'import { narrow } from "./nmid.mjs";\n',
+        "src/mod.mjs": "export const mod = 1;\n",
+        ...Object.fromEntries(MOD_TESTS.map((t) => [t, 'import { mod } from "./mod.mjs";\n'])),
+        ...Object.fromEntries(GUARDS.map((g) => [g, "// a guard\n"])),
       },
     });
     const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
@@ -1139,6 +1183,15 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     mkdirSync(join(dir, "src/lib"));
     git("mv", "src/solo.mjs", "src/lib/solo.mjs");
     git("commit", "-qm", "a move");
+    git("checkout", "-q", "-B", "part/t/3", base);
+    mkdirSync(join(dir, "src/lib"));
+    git("mv", "src/mod.mjs", "src/lib/mod.mjs");
+    for (const t of MOD_TESTS) writeFileSync(join(dir, t), 'import { mod } from "./lib/mod.mjs";\n');
+    git("commit", "-qam", "a widely imported move");
+    git("checkout", "-q", "-B", "part/t/4", "part/t/1");
+    writeFileSync(join(dir, "loops/fixture-guarded.ts"), "export const guarded = 1;\n");
+    git("add", "-A");
+    git("commit", "-qm", "a module the guards read");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
@@ -1173,13 +1226,20 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     }
   });
 
-  it("selects the full set with the bound off, when the moved files' new paths can't be read", () => {
-    const r = on("part/t/2", ["slice", base, "0"], { STUB_FAIL: "targets" });
+  it("keeps the guard tests a change selects though `named` passes the bound (RISA-2131)", () => {
+    const r = on("part/t/4", ["slice", base, "0"]);
     expect(r.status, r.err).toBe(0);
-    expect(why(r.err)).toHaveLength(1);
-    expect(left(r.out)).toEqual([]);
-    expect(r.affected).toEqual(FULL);
-    expect(on("part/t/2", ["--files", "slice", base, "0"], { STUB_FAIL: "targets" }).count).toBe(LIST.length);
+    expect(r.affected).toEqual(expect.arrayContaining(GUARDS));
+  });
+
+  it("runs a widely imported move's own test and at most the bound of its 20 test followers, naming the rest (RISA-3535)", () => {
+    const extra = { STUB_LIST: MOD_TESTS.join(",") };
+    const r = on("part/t/3", ["slice", base, "0"], extra);
+    expect(r.status, r.err).toBe(0);
+    expect(r.affected).toContain("src/mod.test.mjs");
+    expect(r.affected).toHaveLength(3);
+    expect([...(r.affected ?? []), ...left(r.out)].sort()).toEqual([...MOD_TESTS].sort());
+    expect(on("part/t/3", ["--files", "slice", base, "0"], extra).count).toBe(3);
   });
 
   it("falls back to the full list when the moves read or the bound fails, saying why (the moves once)", () => {

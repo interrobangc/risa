@@ -4,7 +4,8 @@
 // before. prd.sh's <command> --help prints that command's usage and its commands/new.sh
 // wrappers refuse an unknown flag, making nothing (RISA-1086). A new slice of a topic
 // flagged replan in the registry is refused, taking no slot; an unflagged topic, no
-// registry, or a resumed slice branch starts as before (RISA-998). A slice whose plan
+// registry, or a resumed slice branch starts as before (RISA-998); a replan check that
+// crashes refuses too, making nothing (RISA-3565). A slice whose plan
 // names another project (`Repo: side`) is made in that side, from a Risa (tool.self)
 // home only: the side's topic worktree and marker, then its slice worktree; an
 // unlisted side, one with work off, a home that isn't Risa's own, or the side's PRD
@@ -290,6 +291,49 @@ describe("commands/new.sh slice and the committed plan", () => {
     }
   });
 
+  it("reads a new slice's fields in one node start, refusing an unknown Model (RISA-3586)", () => {
+    const shim = join(root, "node-shim");
+    const log = join(root, "node-log");
+    mkdirSync(shim);
+    writeFileSync(
+      join(shim, "node"),
+      `#!/usr/bin/env bash\necho "$*" >>"${log}"\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(shim, "node"), 0o755);
+    const plan = join(root, "f-plan.md");
+    writeFileSync(
+      plan,
+      "## Slice 1: Stacked\n\nStack: yes · Reads: none · Tests: unit\n\n## Slice 2: Haiku\n\nStack: no · Model: haiku\n",
+    );
+    git(main, "branch", "prd/f", "dev");
+    const start = (n) => {
+      writeFileSync(log, "");
+      const r = spawnSync(
+        "bash",
+        [join(main, "loops/commands/new.sh"), "--plan-file", plan, "slice", "f", n],
+        {
+          cwd: main,
+          env: { ...env, PATH: `${shim}:${env.PATH}` },
+          encoding: "utf8",
+        },
+      );
+      const reads = readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l.includes("slice-fields.mjs"));
+      return { status: r.status, out: `${r.stdout}${r.stderr}`, reads };
+    };
+
+    let r = start("1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("plan: slice 1 says Stack: yes");
+    expect(r.reads).toHaveLength(1);
+
+    r = start("2");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain('error: slice 2: Model must be opus or sonnet, not "haiku"');
+    expect(branch("slice/f/2")).toBe("");
+  });
+
   describe("a topic flagged replan (RISA-998)", () => {
     const REFUSED =
       "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
@@ -325,6 +369,24 @@ Intro.
       expect(heads()).toBe(before.heads);
       expect(loopsDirs()).toEqual(before.dirs);
       expect(leases()).toEqual(before.leases);
+    });
+
+    it("refuses a new slice when the replan check crashes, making nothing (RISA-3565)", () => {
+      putRegistry("—");
+      const rotateTs = join(main, "loops/sessions/rotate.ts");
+      const saved = readFileSync(rotateTs, "utf8");
+      writeFileSync(rotateTs, 'throw new Error("rotate broke");\n');
+      try {
+        const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
+        const r = newSlice("r", 1);
+        expect(r.status, r.out).toBe(1);
+        expect(r.out).toContain("refused: can't tell whether r is flagged replan");
+        expect(heads()).toBe(before.heads);
+        expect(loopsDirs()).toEqual(before.dirs);
+        expect(leases()).toEqual(before.leases);
+      } finally {
+        writeFileSync(rotateTs, saved);
+      }
     });
 
     it("resumes an existing slice branch of a flagged topic, as before", () => {

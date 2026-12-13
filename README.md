@@ -135,6 +135,10 @@ repo. It syncs both ways before each session starts and after a tab session ends
 `RISA_MEMORY_SYNC=off` turns it off for a shell. Two machines changing one file keep both:
 the other copy lands beside it as `<name>.<machine>.md` with an index line, and
 `risa backlog memory status` lists those copies for a session to fold in.
+Once a project has moved its entries, `risa backlog memory retire` retires its auto memory
+(`--undo` turns it back). Sessions Risa launches for that project, on every machine, then
+neither read nor write it; a `claude` you start yourself keeps it. Nothing is deleted: the
+files stay on disk and in the store.
 
 **Session temp files:** each session Risa starts gets its own temp folder,
 `~/.risa/tmp/<session>` (`RISA_TMP_ROOT` moves the root), as its `TMPDIR` and as
@@ -158,9 +162,10 @@ In a repo with no config, `risa init --name <slug> [--trunk <branch>] [--check <
 `--check`, and the branch prefixes each `--prefix` names, of `prd`, `slice`, `plan` and
 `hotfix`, over the defaults `prd/`, `slice/`, `plan/`, `hotfix/`), the folder's tier data
 and check plan rules, an empty backlog, inbox and archive under `plans/`, and, keeping any
-already there, the skeptic brief's docs (`docs/preferences.md`, `docs/planner.md`,
-`plans/fixes-rules.md`), adds `.loops/` and `to-test/` to `.gitignore` when missing, then prints the steps it can't guess, the machine config line to
-add and the commit to make:
+already there, the skeptic brief's docs (`docs/preferences.md` (in the planning store for a
+project that has one: `risa backlog prefs show`), `docs/planner.md`,
+`plans/fixes-rules.md`), adds `.loops/` and `to-test/` to `.gitignore` when missing, then prints
+the steps it can't guess, the machine config line to add and the commit to make:
 
 ```sh
 cd ~/git/app

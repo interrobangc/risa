@@ -275,14 +275,27 @@ case $kind in
     # A topic flagged `replan` gets no new slice (RISA-998): its slices in flight
     # merge, the wave lands, and rotate's next hand-over closes it for the replan.
     # The registry's rows answer it as they answer rotate's close (sessions/rotate.ts
-    # replan-close); an unreadable registry never refuses, and resuming an existing
-    # slice branch is never refused.
+    # replan-close: 0 flagged, 3 not); an unreadable registry never refuses, and
+    # resuming an existing slice branch is never refused. A check that crashes (any
+    # other code: a missing module, a throw) can't tell, so it refuses too, naming the
+    # failure, rather than cutting the slice as if unflagged (RISA-3565).
     # A rerun (--redo) restarts a slice in flight, as a resume does.
     if [[ -z $redo ]] && ! git -C "$main" show-ref --verify --quiet "refs/heads/$slice_prefix$topic/$n" &&
-      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null) &&
-      node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" >/dev/null 2>&1; then
-      echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
-      exit 1
+      rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
+      replan_rc=0
+      replan_err=$(node "$(dirname "$0")/../sessions/rotate.ts" replan-close "$topic" <<<"$rows" 2>&1 >/dev/null) ||
+        replan_rc=$?
+      case $replan_rc in
+        0)
+          echo "refused: $topic is flagged replan: land what is merged, then rotate (no new slice until it is replanned)" >&2
+          exit 1
+          ;;
+        3) ;;
+        *)
+          echo "refused: can't tell whether $topic is flagged replan (sessions/rotate.ts replan-close exited $replan_rc): ${replan_err%%$'\n'*}" >&2
+          exit 1
+          ;;
+      esac
     fi
     # The plan's Stack field (`doc planner "The plan's shape"`) decides: a stack only
     # for Stack: yes, or --stack. Missing, or no plan: no stack.
@@ -319,18 +332,29 @@ case $kind in
         fi
         exit 1
       fi
-      planned=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
-      # The Model field: the model its agent is spawned on; an unknown one refuses.
-      if ! model=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get model <<<"$plan_text" 2>/dev/null); then
-        node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
+      # One node start reads all the fields (RISA-3586): the default output's Stack,
+      # Model and Repo lines. A wrong field (an unknown Model) refuses with its error.
+      fields_err=$(mktemp "${TMPDIR:-/tmp}/risa-slice-fields.XXXXXX")
+      if ! fields=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" <<<"$plan_text" 2>"$fields_err"); then
+        grep '^error' "$fields_err" >&2 || true
+        rm -f "$fields_err"
         exit 1
       fi
-      # The Repo field, read as Stack and Model are: a slice in another project (a
+      rm -f "$fields_err"
+      repo=""
+      while IFS= read -r line; do
+        case $line in
+          "Stack: "*) planned=${line#Stack: } ;;
+          # The Model field: the model its agent is spawned on.
+          "Model: "*) model=${line#Model: } ;;
+          "Repo: "*) repo=${line#Repo: } ;;
+        esac
+      done <<<"$fields"
+      # The Repo field: a slice in another project (a
       # side) is made there, by this file run from the side's main checkout
       # (landing/cross.ts finds and names it), and this run ends with its status. In the
       # side, a Repo naming the side itself is its own. No Repo: nothing here runs,
       # so a slice without one needs neither landing/cross.ts nor a machine config.
-      repo=$(node "$(dirname "$0")/../prompts/slice-fields.mjs" "$n" --get repo <<<"$plan_text") || exit 1
       if [[ -n $repo && $repo != "$project_name" ]]; then
         if [[ $(config_get tool.self 2>/dev/null || true) != true ]]; then
           echo "refused: slice $topic-$n: Repo: $repo is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first" >&2

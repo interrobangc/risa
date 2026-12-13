@@ -151,7 +151,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * can't be read changes nothing, and neither does a row written since it was read. The copy is written only where it is still what was read: a command
  * given meanwhile wins, and a pause it dropped while this sent it is taken off the hub again. A copy
  * whose lift was begun here (`pauseLifting`, drain.ts holdStep) is left to holdStep once the row is
- * gone: it files the report. FOLLOWER: mark on the hub, once, that MACHINE's dispatcher reads it.
+ * gone: it files the report; so is one whose lift began after this read the state (RISA-3532).
+ * FOLLOWER: mark on the hub, once, that MACHINE's dispatcher reads it.
  */
 export function syncPause({
   state,
@@ -203,17 +204,19 @@ export function syncPause({
   }
 
   if (sent || !same(copy, next)) {
-    const found: { paused: Copy | null } = { paused: null };
+    const found: { paused: Copy | null; lifting: boolean } = { paused: null, lifting: false };
     updateState(state, (s) => {
       found.paused = s.paused ?? null;
       if (!same(found.paused, copy)) return;
+      // holdStep began this copy's lift after the read: the row went by its hand, the rest is its.
+      if (!row && !sent && copy?.hub && s.pauseLifting === copy.at) return void (found.lifting = true);
       s.paused = next;
       if (s.pauseLifting !== next?.at) delete s.pauseLifting;
     });
     if (!same(found.paused, copy)) return sent ? [...lines, ...unsend(found.paused)] : lines;
     if (sent) lines.push(`pause: sent to the hub: ${sent.why || BY_HAND} (set here ${sent.at})`);
     if (!copy && next) lines.push(pauseText(next));
-    if (copy && !next) lines.push(HUB_RESUMED);
+    if (copy && !next && !found.lifting) lines.push(HUB_RESUMED);
   }
 
   if (follower && before.pauseFollower !== machine)

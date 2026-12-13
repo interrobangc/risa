@@ -1,24 +1,23 @@
 // The frozen files' check (fleet-backlog slice 6): a fictional moved project (its store
 // holds the switch file, written here with the two files' hashes as the move writes it) on
-// a PGlite hub. Another clone of the store stands in for an older release that still writes
-// the frozen backlog file. A hub folder is migrated once for the file and copied for each
-// test, never open while a child runs; hub calls on it run in process (test-hub-inproc.mjs).
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+// a hub of its own for each test (freshHub: a database on the test Postgres), seeded with the
+// backlog. Another clone of the store stands in for an older release that still writes the
+// frozen backlog file.
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
-import { connect, migrate } from "../loops/store/hub-db.mjs";
+import { connect } from "../loops/store/hub-db.mjs";
 import { OPS } from "../loops/store/hub-ops.mjs";
 import { hubCall } from "../loops/store/hub.mjs";
 import { MAX_TEXT } from "../loops/asks/messages.mjs";
+import { freshHub } from "../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { frozenDrift, hashOf } from "./backlog-frozen.mjs";
 import { ON_HUB } from "./backlog-home.mjs";
 import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { BRANCH, TRACKING, storeFor } from "./inbox-store.mjs";
-import { hubInProcEnv } from "./test-hub-hook.mjs";
-import { inProcHub } from "./test-hub-inproc.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
@@ -53,7 +52,8 @@ function git(cwd, ...args) {
 }
 
 /** @type {string} */ let root;
-/** @type {string} */ let template;
+/** @type {string} this test's hub */ let hubUrl;
+/** @type {() => Promise<void>} */ let dropHub;
 /** @type {string} */ let texts;
 /** @type {{ base: string, dir: string, remote: string, config: string, clones: string, box: string, clock: string }} */
 let side;
@@ -74,11 +74,10 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_INBOX_STORE: side.clones,
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
-    RISA_HUB_URL: `pglite:${join(root, "hub")}`,
+    RISA_HUB_URL: hubUrl,
     // A send's outbox and machine key are the test's, never ~/.risa.
     HOME: join(root, "home"),
     RISA_MACHINE_KEY: join(root, "shed-mac.key"),
-    ...hubInProcEnv(),
     ...over,
   };
 }
@@ -91,11 +90,8 @@ function backlog(/** @type {string[]} */ args, /** @type {Record<string, string>
 
 /** The messages to sample on the hub its pickup hasn't taken: every send goes through the hub. */
 const told = () =>
-  hubCall(
-    "messages.untaken",
-    { project: "sample" },
-    { env: { ...process.env, RISA_HUB_URL: `pglite:${join(root, "hub")}` } },
-  ).records;
+  hubCall("messages.untaken", { project: "sample" }, { env: { ...process.env, RISA_HUB_URL: hubUrl } })
+    .records;
 
 /** The store as another machine's clone sees it (an older release's writes come from here). */
 const elsewhere = () => storeFor(side.remote, { env: { RISA_INBOX_STORE: join(side.base, "other-clones") } });
@@ -160,33 +156,25 @@ function olderWrites(n) {
   return shas;
 }
 
-/** @type {() => void} */ let ownHub;
-beforeAll(async () => {
-  ownHub = inProcHub();
+beforeAll(() => {
   root = realpathSync(tempDir("backlog-frozen-"));
   texts = fmt.render(fmt.parse(SEED));
-  template = join(root, "template-hub");
-  const db = await connect(`pglite:${template}`);
+});
+afterAll(() => removeTemp(root));
+
+beforeEach(async () => {
+  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
+  mkdirSync(base);
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(base, "hub")));
+  const db = await connect(hubUrl);
   try {
-    await migrate(db);
     await OPS["backlog.import"](db, { project: "sample", ...toRows({ backlog: texts, archive: null }) });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();
   }
-}, 180_000);
-afterAll(() => {
-  ownHub?.();
-  removeTemp(root);
-});
-
-beforeEach(() => {
-  const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
-  mkdirSync(base);
-  rmSync(join(root, "hub"), { recursive: true, force: true });
   // A fresh outbox: it keeps a synced entry until taken, and would sync it to the fresh hub.
   rmSync(join(root, "home"), { recursive: true, force: true });
-  cpSync(template, join(root, "hub"), { recursive: true });
   const remote = join(base, "store.git");
   git(base, "init", "-q", "--bare", remote);
   const dir = join(base, "sample");
@@ -228,6 +216,8 @@ beforeEach(() => {
     log: () => {},
   });
 });
+
+afterEach(() => dropHub());
 
 describe("a moved project's frozen files", () => {
   beforeEach(() => {
@@ -326,7 +316,7 @@ describe("a project with no switch file", () => {
     const items = hubCall(
       "backlog.read",
       { project: "sample", archived: true },
-      { env: { ...process.env, RISA_HUB_URL: `pglite:${join(root, "hub")}` } },
+      { env: { ...process.env, RISA_HUB_URL: hubUrl } },
     ).items;
     expect(items.map((/** @type {any} */ x) => x.id)).toEqual(["B-1", "B-2"]);
   }, 180_000);

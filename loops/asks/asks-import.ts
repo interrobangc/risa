@@ -55,6 +55,7 @@ import { homeOf } from "../fleet/home.mjs";
 import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
 import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
+import { passProbe } from "../sessions/live-pass.ts";
 
 /** This release's loops folder: a script elsewhere is another release's. */
 const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -173,8 +174,10 @@ function waitOf(args: string) {
 function liveSessionPids(dir: string, env: NodeJS.ProcessEnv) {
   const now = Date.now();
   try {
-    return readRecords(factsPaths(dir, env).sessionsDir)
-      .map(({ record }: { record: any }) => liveState(record, { now }))
+    const records = readRecords(factsPaths(dir, env).sessionsDir);
+    const probe = passProbe(records, now);
+    return records
+      .map(({ record }: { record: any }) => liveState(record, { now, probe }))
       .flatMap((s: any) => (s.state === "live" ? [s.pid] : []));
   } catch {
     return [];

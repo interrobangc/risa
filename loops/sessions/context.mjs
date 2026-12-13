@@ -103,6 +103,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.mjs";
+import { passProbe } from "./live-pass.ts";
 import { accountKey, claudeAccount, claudeChoiceFor, claudeInput, roleOfKind } from "../config/host.mjs";
 import { defaultDir, processTable, readRecord, readRecords, recordLive } from "./sessions.mjs";
 import { branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
@@ -1671,10 +1672,10 @@ export function liveSizes(
   /** @type {Map<string, any>} */
   const beats = new Map();
   for (const r of readHeartbeats(heartbeatDirOf(sessions))) if (!r.agent) beats.set(r.session, r);
-  // Each process's start by its own ps call's clock: a `now` taken before every call
-  // would date the later ones earlier by however long the calls took under load.
-  return readRecords(sessions)
-    .filter(({ record }) => recordLive(record, { now }))
+  const records = readRecords(sessions);
+  const probe = passProbe(records, now);
+  return records
+    .filter(({ record }) => recordLive(record, { now, probe }))
     .map(({ name, record }) => {
       const size = sizeRecord(dir, name, record.pid ?? 0);
       const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;

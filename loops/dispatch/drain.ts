@@ -627,6 +627,8 @@ export function holdStep(
   }
   if (!release) return;
   let lifted: ReturnType<typeof liftPause> = "lifted";
+  // This machine's lift got no answer, and the row is gone now: lifted, maybe elsewhere first.
+  let unanswered = false;
   if (paused.hub)
     try {
       const project = projectOf(env);
@@ -643,7 +645,10 @@ export function holdStep(
           if (s.paused?.at === paused.at) s.pauseLifting = paused.at;
         });
       lifted = liftPause(project, { notAfter: paused.at }, { env, ...(hub ? { hub } : {}) });
-      if (lifted === "none" && begun) lifted = "lifted";
+      if (lifted === "none" && begun) {
+        lifted = "lifted";
+        unanswered = true;
+      }
     } catch (e) {
       out(
         `pause kept: couldn't lift it on the hub for ${paused.until} (${e instanceof Error ? e.message : String(e)})`,
@@ -672,8 +677,13 @@ export function holdStep(
     out(`pause cleared: the hub's, for ${paused.until} (in ${version}), was lifted already${still}`);
     return;
   }
-  out(`pause lifted: ${paused.until} is in ${version}${still}`);
-  const text = `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
+  const maybe = unanswered
+    ? " (this machine's lift got no answer: it may have been lifted elsewhere first)"
+    : "";
+  out(`pause lifted: ${paused.until} is in ${version}${maybe}${still}`);
+  const text = unanswered
+    ? `The dispatcher's pause (${paused.why}) is lifted: ${paused.until} is in ${release.project} ${version}${maybe}.`
+    : `The dispatcher's pause (${paused.why}) lifted itself: ${paused.until} is in ${release.project} ${version}.`;
   const r = run(
     "node",
     [join(HERE, "asks", "ask.ts"), "ask", "--topic", "dispatch", "--report", text, "--session", HOLD_SESSION],
