@@ -1122,6 +1122,49 @@ describe("message --to (direct-messaging)", () => {
     expect(queuedWith("fix the format")).toMatchObject([{ session: "slice-t1-5" }]);
   });
 
+  it("a live headless slice whose heartbeat is idle is sent to, and stderr says nothing reads it until woken; one at work or with no heartbeat isn't (RISA-3762)", () => {
+    const sessions = join(sample, ".loops", ".sessions");
+    const me = processOf(process.pid);
+    if (!me) throw new Error("no ps reading of the test's own process");
+    writeFileSync(
+      join(sessions, "slice-t1-5.json"),
+      JSON.stringify({
+        pid: process.pid,
+        kind: "slice",
+        topic: "t1",
+        headless: "true",
+        started: new Date(me.startedMs).toISOString(),
+      }),
+    );
+    const beats = join(sample, ".loops", ".heartbeat", "slice-t1-5");
+    mkdirSync(beats, { recursive: true });
+    onTestFinished(() => rmSync(beats, { recursive: true, force: true }));
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const beat = (/** @type {Record<string, unknown>} */ extra) =>
+      writeFileSync(
+        join(beats, "session.json"),
+        JSON.stringify({ pid: process.pid, firstAt: at, busyAt: at, stoppedAt: at, running: {}, ...extra }),
+      );
+
+    beat({});
+    const idle = run(["message", "sample", "the lint again", "--to", "slice-t1-5"]);
+    expect(idle.status).toBe(0);
+    expect(queuedWith("the lint again")).toMatchObject([{ session: "slice-t1-5" }]);
+    expect(idle.stderr).toContain("slice-t1-5 is idle");
+    expect(idle.stderr).toContain("slice t1 5 --restart");
+
+    beat({ running: { call1: { tool: "Bash", command: "pnpm test", at } } });
+    const busy = run(["message", "sample", "the format again", "--to", "slice-t1-5"]);
+    expect(unnoticed(busy.stderr)).toBe("");
+    expect(busy.status).toBe(0);
+    expect(queuedWith("the format again")).toMatchObject([{ session: "slice-t1-5" }]);
+
+    rmSync(join(beats, "session.json"));
+    const none = run(["message", "sample", "the types again", "--to", "slice-t1-5"]);
+    expect(unnoticed(none.stderr)).toBe("");
+    expect(none.status).toBe(0);
+  });
+
   it("names a fleet claims read error, never 'no live session' (RISA-2727)", () => {
     const store = storeFor(remote, { env });
     const kept = store.read(CLAIMS_FILE);
