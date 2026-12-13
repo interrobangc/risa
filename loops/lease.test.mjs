@@ -1990,7 +1990,7 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     const mutex = join(kindDir, ".takeover");
     // A second waiter's take-over of a lease that isn't there: it takes and drops the mutex, or leaves it.
     const waiter = (unreadable) =>
-      spawnSync(
+      runGroup(
         "bash",
         [
           "-c",
