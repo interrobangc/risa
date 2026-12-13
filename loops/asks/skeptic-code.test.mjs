@@ -18,7 +18,7 @@ import {
   recordVerdict,
 } from "./skeptics.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
 const TIP = "a".repeat(40);
@@ -245,6 +245,38 @@ describe("rounds and the brief, in a repo", () => {
     );
     expect(record(wave1, 1, "blockers", answer).code).toBe(0);
     expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual(["blocker", "follow-up"]);
+  });
+
+  it("the brief asks for the answer as the final message, which the session saves and records; the agent writes no file (RISA-3377)", () => {
+    const r = brief(wave1, 1);
+    expect(r.err).toBe("");
+    const answer = r.out.split("## Your answer")[1].split("\n## ")[0];
+    expect(answer).toContain("your final message");
+    expect(answer).toMatch(
+      /the session saves that message to a file and records it with `.* --findings <that file>`/,
+    );
+    expect(answer).not.toContain("your answer's file");
+  });
+
+  it("a final message saved byte for byte records every finding; a missing file records nothing and names it (RISA-3377)", () => {
+    const answers = testTempDir("skeptic-code-answer-");
+    const gone = join(answers, "no-such-answer.md");
+    const missing = record(wave1, 1, "blockers", gone);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain(gone);
+    expect(listRecords(dir)).toHaveLength(0);
+    // As the agent returns it: no trailing newline, a finding with a range and a slice.
+    const message =
+      "blockers\nwhy it fails\nblocker loops/x.mjs:3-7 slice 1: ONE\nfollow-up loops/y.mjs:2 TWO\ntest-pruning loops/z.test.mjs:9 THREE";
+    const saved = join(answers, "answer.md");
+    writeFileSync(saved, message);
+    expect(record(wave1, 1, "blockers", saved).code).toBe(0);
+    expect(listRecords(dir)[0].findings.map((f) => f.level)).toEqual([
+      "blocker",
+      "follow-up",
+      "test-pruning",
+    ]);
+    expect(listRecords(dir)).toHaveLength(1);
   });
 
   it("blockers on a sonnet and an opus slice print each one's slice and model, and one --redo line (RISA-2117)", () => {

@@ -119,6 +119,14 @@ describe("the blocked status", () => {
     expect(cli(main, "show", "B-2")).not.toContain("waits:");
   });
 
+  it("prd list --json --items counts it blocked beside the rows and the open items (RISA-3725)", () => {
+    // The dispatcher's tick starts no unblock pass on a count of 0: a miscount strands B-1.
+    const read = JSON.parse(cli(main, "prd", "list", "--json", "--items"));
+    expect(read.blocked).toBe(1);
+    expect(read.rows.map((r) => r.topic)).toEqual(["alpha"]);
+    expect(read.items.find((i) => i.id === "B-1")).toEqual({ id: "B-1", status: "blocked", prd: "alpha" });
+  });
+
   it("add refuses --status blocked: it has no wait to give", () => {
     expect(cliFails(main, "add", "bug", "No", "wait", "--status", "blocked")).toMatch(
       /status blocked needs what it waits on/,

@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
 
 /** One command of a pipeline: its words (a substitution leaves a placeholder) and the inner text of each substitution or group in it. */
-interface Stage {
+export interface Stage {
   words: string[];
   subs: string[];
 }
@@ -111,8 +111,8 @@ function heredocEnd(s: string, start: number, delim: string, dash: boolean): num
   return s.length;
 }
 
-/** COMMAND as pipelines (each a list of stages), split at `;`, `&&`, `||`, `&` and newlines. */
-function parse(command: string): Stage[][] {
+/** COMMAND as pipelines (each a list of stages; heredoc bodies and quoted text are data, subagent-message-guard.ts reads them too), split at `;`, `&&`, `||`, `&` and newlines. */
+export function parse(command: string): Stage[][] {
   const pipelines: Stage[][] = [];
   let stages: Stage[] = [];
   let stage: Stage = { words: [], subs: [] };
@@ -197,10 +197,10 @@ function parse(command: string): Stage[][] {
   return pipelines;
 }
 
-const base = (word: string) => word.slice(word.lastIndexOf("/") + 1);
+export const base = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 
 /** The commands STAGE runs, outermost first: its command word, then each a wrapper runs (`sudo pkill` gives sudo, pkill). */
-function commandWords(stage: Stage): string[] {
+export function commandWords(stage: Stage): string[] {
   const out: string[] = [];
   let i = 0;
   const words = stage.words;
@@ -220,7 +220,7 @@ function commandWords(stage: Stage): string[] {
 }
 
 /** The text a shell in STAGE runs with `-c`, or null. */
-function shellText(stage: Stage, names: string[]): string | null {
+export function shellText(stage: Stage, names: string[]): string | null {
   const shell = names.at(-1);
   if (!shell || !SHELLS.has(shell)) return null;
   const at = stage.words.indexOf("-c");

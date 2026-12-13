@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.mjs";
-import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { runShort, testTempDir } from "../loops/test-support/test-temp.mjs";
 
 import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
@@ -326,7 +326,7 @@ done
     writeFileSync(join(repo, "check.sh"), CHECK);
     writeFileSync(join(repo, "risa.json"), JSON.stringify(raw));
     const git = (/** @type {string[]} */ ...a) =>
-      runGroup("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.test", ...a]);
+      runShort("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@example.test", ...a]);
     git("init", "-q", "-b", "dev");
     git("add", ".");
     git("commit", "-q", "--no-verify", "-m", "init");
