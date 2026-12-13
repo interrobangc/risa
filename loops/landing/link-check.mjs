@@ -102,6 +102,7 @@ const present = (/** @type {string} */ p) => {
     lstatSync(p);
     return true;
   } catch {
+    // fallback: nothing there is not present
     return false;
   }
 };
@@ -111,6 +112,7 @@ const resolved = (/** @type {string} */ p) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a missing or dangling path doesn't resolve
     return null;
   }
 };
@@ -122,7 +124,9 @@ export function linkedVersion(/** @type {string} */ link) {
   try {
     const v = JSON.parse(readFileSync(join(dirname(dirname(to)), "package.json"), "utf8")).version;
     return typeof v === "string" && versionParts(v) ? bare(v) : null;
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`link-check: couldn't read the linked version: ${/** @type {Error} */ (e).message}`);
     return null;
   }
 }
@@ -311,7 +315,9 @@ export function newestInstalled(/** @type {string} */ dir) {
   let names;
   try {
     names = readdirSync(dir);
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`link-check: couldn't list the releases folder: ${/** @type {Error} */ (e).message}`);
     return null;
   }
   let best = null;

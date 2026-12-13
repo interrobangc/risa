@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { applyBudgetsInMerge, applyInMerge, rebuildChangelog, resolvesInMerge } from "./sync-changelog.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -88,6 +88,16 @@ describe("applyInMerge", () => {
     run(dir, "commit", "-q", "--no-edit");
     expect(readFileSync(join(dir, "CHANGELOG.md"), "utf8")).toBe(EXPECTED);
     expect(run(dir, "show", "HEAD:CHANGELOG.md")).toBe(EXPECTED);
+  });
+
+  it("says which git call failed, and changes nothing", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(applyInMerge(join(testTempDir("sync-changelog-"), "gone"))).toBe(false);
+      expect(said.mock.calls.join("\n")).toContain("sync-changelog: git show");
+    } finally {
+      said.mockRestore();
+    }
   });
 
   it("does nothing when main didn't change the CHANGELOG", () => {

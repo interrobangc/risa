@@ -86,6 +86,7 @@ export function holds(text, event, keys) {
     try {
       e = JSON.parse(line);
     } catch {
+      // fallback: a torn line is skipped
       continue;
     }
     if (e && e.kind === event.kind && sameOn(e, event, keys)) return true;
@@ -109,7 +110,7 @@ export function appendEvent(file, kind, fields = {}, { once = [], now } = {}) {
       try {
         text = readFileSync(file, "utf8");
       } catch {
-        // no log yet
+        // fallback: no log yet
       }
       if (holds(text, event, once)) return false;
     }
@@ -117,6 +118,7 @@ export function appendEvent(file, kind, fields = {}, { once = [], now } = {}) {
     appendFileSync(file, `${JSON.stringify(event)}\n`);
     return true;
   } catch {
+    // fallback: a signal never fails its caller
     return false;
   }
 }
@@ -132,6 +134,7 @@ export function parseFields(args) {
       try {
         fields[m[1]] = JSON.parse(m[3]);
       } catch {
+        // fallback: not JSON: kept as the string
         fields[m[1]] = m[3];
       }
   }
@@ -153,7 +156,7 @@ if (isMain(import.meta.url)) {
       appendEvent(file, kind, parseFields(args), { once });
     }
   } catch {
-    // never fail the caller
+    // fallback: never fail the caller
   }
   process.exit(0);
 }

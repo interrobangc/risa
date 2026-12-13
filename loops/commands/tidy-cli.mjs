@@ -7,6 +7,8 @@
 //   --facts  the raw facts as JSON
 //   --yes    remove the safe ones (rm.sh, the testDb hook's drop-db, git fetch
 //            --prune, the stackLeftovers hook's remove, deleting tickets, logs and ended records,
+//            `ended` on a dead headless record (markEnded: only while its pid is the one read
+//            and a second liveState still finds it dead),
 //            an old ended job's record, log and result file (`<id>.json`, `.log`,
 //            `.result.json` in the jobs dir), backlog archive for finished items, a moved
 //            asks folder's sent ask files the hub holds (asks/asks-import.ts clearSentAsks: a
@@ -55,10 +57,14 @@ import { landedTopics } from "../landing/landed.mjs";
 import {
   claudeName,
   cwdOf as cwdOfPid,
+  isHeadless,
   liveIn,
+  liveState,
   processTable,
+  readRecord,
   readRecords,
   recordLive,
+  writeRecord,
 } from "../sessions/sessions.mjs";
 import { LOOSE_FILE_DAYS, RELEASE_NAME, SESSION_TMP_SECS, formatTidy, reportText, tidy } from "./tidy.mjs";
 import { factList, runHook } from "../config/hooks.mjs";
@@ -688,15 +694,26 @@ export function collectTidyFacts({
     const m = /^(prd|plan|hotfix)-(.+)$/.exec(name);
     const worktree = m ? (m[1] === "prd" ? m[2] : `${m[1]}-${m[2]}`) : null;
     const w = worktree ? byName.get(worktree) : undefined;
+    const path = join(sessionsDir, `${name}.json`);
+    const state = liveState(record, { now }).state;
+    const mtime = mtimeOf(path);
+    const startedMs = Date.parse(record.started ?? "");
+    const changed = Math.max(mtime ?? NaN, Number.isNaN(startedMs) ? -Infinity : startedMs);
     return {
       name,
-      live: recordLive(record, { now }),
+      // An unknown read is never taken for a dead session (recordLive).
+      live: state !== "dead",
+      state,
+      headless: isHeadless(record),
+      ended: !!record.ended,
+      ...(record.pid ? { pid: record.pid } : {}),
+      ageSecs: mtime === null ? null : Math.floor((now - changed) / 1000),
       rotating: !!record.rotating,
       worktree,
       worktreeless: record.kind === "backlog" || record.kind === "recovery",
       worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
       ...(w ? { branch: w.branch, landed: w.landed } : {}),
-      path: join(sessionsDir, `${name}.json`),
+      path,
     };
   });
 
@@ -1219,6 +1236,9 @@ export function act(
           });
         break;
       }
+      case "ended":
+        markEnded(f, label, step);
+        break;
       case "record":
       case "hang-log":
       case "slot":
@@ -1233,6 +1253,32 @@ export function act(
     }
   }
   return failed;
+}
+
+/**
+ * Sets `ended` on a dead headless record's file (sessions.mjs writeRecord), only while its pid is
+ * the finding's and a second liveState, made now, still finds it dead: a session the daemon
+ * resumed since the read stays open, and one that took the name again keeps its record.
+ * @param {import("./tidy.mjs").Finding} f @param {string} label
+ * @param {(label: string, fn: () => boolean, done?: string) => void} step
+ */
+function markEnded(f, label, step) {
+  const dir = dirname(f.path ?? "");
+  const name = basename(f.path ?? "", ".json");
+  const record = readRecord(dir, name);
+  if (!record || record.ended) return console.log(`marked ${label} (already ended)`);
+  if (record.pid !== f.pid)
+    return console.log(`kept ${label}: its record names another pid since it was read`);
+  const state = liveState(record).state;
+  if (state !== "dead")
+    return console.log(
+      `kept ${label}: ${state === "live" ? "it runs again" : "its state can't be read now"}`,
+    );
+  step(
+    label,
+    () => !!writeRecord(dir, name, { ended: new Date().toISOString() }, { ifPid: f.pid }),
+    "marked ended",
+  );
 }
 
 function main() {

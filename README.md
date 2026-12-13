@@ -135,6 +135,10 @@ repo. It syncs both ways before each session starts and after a tab session ends
 `RISA_MEMORY_SYNC=off` turns it off for a shell. Two machines changing one file keep both:
 the other copy lands beside it as `<name>.<machine>.md` with an index line, and
 `risa backlog memory status` lists those copies for a session to fold in.
+Once a project has moved its entries, `risa backlog memory retire` retires its auto memory
+(`--undo` turns it back). Sessions Risa launches for that project, on every machine, then
+neither read nor write it; a `claude` you start yourself keeps it. Nothing is deleted: the
+files stay on disk and in the store.
 
 **Session temp files:** each session Risa starts gets its own temp folder,
 `~/.risa/tmp/<session>` (`RISA_TMP_ROOT` moves the root), as its `TMPDIR` and as

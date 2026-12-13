@@ -474,6 +474,25 @@ describe("a clean verdict carried over dev merges", () => {
     expect(codeGo(store, "x", evil, "dev", repo).ok).toBe(false);
   });
 
+  // RISA-3113: only plain merges, but dev made one of the PR's own changes, so its +/- lines differ.
+  it("doesn't carry the code skeptic's go when dev made one of the PR's own changes", () => {
+    const both = commit({ "mine.txt": lines(1, 5) }, "second change");
+    const store = testTempDir("code-go-");
+    recordVerdict(store, {
+      kind: "code",
+      verdict: "go",
+      why: "holds up",
+      topic: "x",
+      tip: both,
+      round: 1,
+    });
+    const synced = mergeDev({ "mine.txt": lines(5) });
+    expect(carryRefusal(repo, "dev", both, synced, undefined, { overlap: true })).toBe(
+      "the PR's diff against dev changed",
+    );
+    expect(codeGo(store, "x", synced, "dev", repo).ok).toBe(false);
+  });
+
   it("doesn't carry over a merge with a conflict resolved", () => {
     git("checkout", "-q", "dev");
     commit({ "mine.txt": lines().replace("line 1", "line 1 by dev") }, "dev work");

@@ -1,8 +1,9 @@
 // The session prompts (prompt.sh) against a throwaway repo with the scripts
 // copied in: the plain prompts, the resume and continue variants, and the
 // every-step _Status_ rule. Nothing here starts a session.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -12,13 +13,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { roleDoc } from "./prompts/doc.mjs";
 import { readClaims, slicePath } from "./dispatch/slice-claims.ts";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -138,13 +140,6 @@ if (a === "list") {
 if (a !== "prd" || b !== "show" || mode === undefined) process.exit(1);
 console.log(JSON.stringify({ topic, flags: mode ? mode.split(",") : [], state: "idle" }));
 `;
-const prompt = (...args) => {
-  const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
-    cwd: main,
-    encoding: "utf8",
-  });
-  return { code: r.status, out: r.stdout, err: r.stderr };
-};
 // The backlog guide's task parts (RISA-1321).
 const GUIDE_TASKS = ["prd", "run", "issue", "handoff", "session", "directive"];
 
@@ -194,33 +189,104 @@ afterAll(() => {
 // cases from the orchestrator block through the plan and backlog block check which blocks a
 // prompt printed, never their words; data that drives the text (paths, branches, the plan's
 // parts) by its value.
+// A render is one bash and about fifteen node starts (prompt.sh and the prompt modules it runs),
+// a second or two each and far more under load: one at a time, the file took minutes and its cases
+// timed out (RISA-3454, RISA-2828, RISA-2907). So each describe's beforeAll renders what its cases
+// read at once, a few at a time (warm), and each case reads the result (rendered, prompt). A case
+// whose prompt depends on anything else (the dispatcher's lock, a claimed slot, a module set
+// aside) renders on its own (sectionedNow, renderedNow).
+/** @typedef {{ code: number | null, out: string, err: string, sections: string[] }} Render */
 let sectionsRun = 0;
-const sectioned = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
-  const file = join(root, `sections-${++sectionsRun}`);
+const sectionsFile = () => join(root, `sections-${++sectionsRun}`);
+const readSections = (/** @type {string} */ file) =>
+  existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+/** @returns {Render} */
+const sectionedNow = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const file = sectionsFile();
   const r = runGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
     env: { ...process.env, ...env, RISA_PROMPT_SECTIONS: file },
   });
-  const sections = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
-  return { code: r.status, out: r.stdout, err: r.stderr, sections };
+  return { code: r.status, out: String(r.stdout), err: String(r.stderr), sections: readSections(file) };
 };
-const renderedNow = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
-  const r = sectioned(args, env);
+// At most this many renders run at once: enough to overlap their node starts, few enough that a
+// busy machine's file doesn't add a dozen processes to its load.
+const RENDERS_AT_ONCE = Math.max(2, Math.min(6, Math.floor(availableParallelism() / 2)));
+let running = 0;
+/** @type {(() => void)[]} */
+const queued = [];
+/** @returns {Promise<Render>} */
+const sectionedLater = async (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env) => {
+  if (running >= RENDERS_AT_ONCE) await new Promise((go) => queued.push(() => go(undefined)));
+  running++;
+  try {
+    const file = sectionsFile();
+    const child = spawnGroup("bash", [join(main, "loops/prompt.sh"), ...args], {
+      cwd: main,
+      env: { ...process.env, ...env, RISA_PROMPT_SECTIONS: file },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout?.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr?.setEncoding("utf8").on("data", (d) => (err += d));
+    /** @type {number | null} */
+    const code = await new Promise((done, fail) => {
+      child.on("error", fail);
+      child.on("close", (c) => done(c));
+    });
+    child.stopGroup();
+    return { code, out, err, sections: readSections(file) };
+  } finally {
+    running--;
+    queued.shift()?.();
+  }
+};
+// One render per arguments and environment, shared by every case that reads it.
+/** @type {Map<string, Render>} */
+const renders = new Map();
+const keyOf = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env) =>
+  JSON.stringify([args, env]);
+/** @typedef {{ args: string[], env: Record<string, string> }} Wanted */
+/** @returns {Wanted} */
+const want = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => ({
+  args,
+  env,
+});
+/** Render each wanted prompt not rendered yet, a few at a time; a beforeAll awaits it. */
+const warm = async (/** @type {Wanted[]} */ list) => {
+  const todo = new Map(list.map(({ args, env }) => [keyOf(args, env), { args, env }]));
+  await Promise.all(
+    [...todo]
+      .filter(([key]) => !renders.has(key))
+      .map(async ([key, { args, env }]) => renders.set(key, await sectionedLater(args, env))),
+  );
+};
+/** The render of ARGS in ENV, warmed or rendered now; a refusal too. */
+const sectioned = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+  const key = keyOf(args, env);
+  const r = renders.get(key) ?? sectionedNow(args, env);
+  renders.set(key, r);
+  return r;
+};
+const prompt = (/** @type {string[]} */ ...args) => sectioned(args);
+const ok = (/** @type {Render} */ r) => {
   expect(r.err).toBe("");
   expect(r.code).toBe(0);
   return r;
 };
-// One render per arguments and environment, shared by every case that reads it: a render is one
-// bash and several node starts. A case whose prompt depends on anything else (the dispatcher's
-// lock) uses renderedNow.
-/** @type {Map<string, ReturnType<typeof sectioned>>} */
-const renders = new Map();
-const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
-  const key = JSON.stringify([args, env]);
-  const r = renders.get(key) ?? renderedNow(args, env);
-  renders.set(key, r);
-  return r;
+const renderedNow = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) =>
+  ok(sectionedNow(args, env));
+const rendered = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) =>
+  ok(sectioned(args, env));
+/** The environment naming NAME.json, the fixture's config edited; the same file each call. */
+const configEnv = (/** @type {string} */ name, /** @type {(c: any) => void} */ edit) => {
+  const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  edit(config);
+  const file = join(root, `${name}.json`);
+  writeFileSync(file, JSON.stringify(config));
+  return { RISA_CONFIG: file };
 };
 /** Whether section A comes before section B, both present. */
 const inOrder = (/** @type {string[]} */ sections, /** @type {string} */ a, /** @type {string} */ b) =>
@@ -237,6 +303,20 @@ const PLAN_AUTO_ARGS = ["plan", "T", "B-1", "--auto"];
 const HOTFIX_ARGS = ["hotfix", "trim", "Trim the day summary"];
 
 describe("orchestrator", () => {
+  beforeAll(() =>
+    warm([
+      want(["orchestrator", "T"]),
+      ...["standing", "design-fable", "code-skeptic-fable", "skeptic-fable"].map((row) =>
+        want(["orchestrator", "T"], { FAKE_PRD_SHOW: row }),
+      ),
+      want(["orchestrator", "T"], ORCHESTRATOR_OPUS_ROW),
+      ...[["--auto"], ["--resume"], ["--resume", "--auto"], ["--auto", "--resume"]].map((f) =>
+        want(["orchestrator", "T", ...f]),
+      ),
+      want(["orchestrator", "T", "--bogus"]),
+    ]),
+  );
+
   it("plain: attended, asks for a landing mode last, neither resumes nor runs through; reads the topic's plan and PRD", () => {
     const { out, sections } = rendered(["orchestrator", "T"]);
     expect(sections[0]).toBe("orchestrator");
@@ -311,6 +391,24 @@ describe("orchestrator", () => {
 });
 
 describe("slice", () => {
+  const testFileEnv = () =>
+    configEnv("testfile-config", (c) => (c.commands = { ...c.commands, testFile: "echo test file:" }));
+  beforeAll(() =>
+    warm([
+      ...[
+        ["T", "1"],
+        ["T", "2"],
+        ["T", "2", "--continue"],
+        ["fixes-w", "4"],
+        ["V", "1"],
+        ["T", "9"],
+      ].map((a) => want(["slice", ...a])),
+      want(["slice", "fixes-w", "99"]),
+      want(["slice", "fixes-unread", "1"]),
+      want(["slice", "T", "1"], testFileEnv()),
+    ]),
+  );
+
   it("plain: its fields, the slice's own section last, no continue", () => {
     const { out, sections } = rendered(["slice", "T", "1"]);
     expect(sections[0]).toBe("slice");
@@ -382,13 +480,33 @@ describe("slice", () => {
     expect(r.err).not.toContain("is not in plans/");
   });
 
+  it("starts slice-fields.mjs once, keeping the warning and the unknown-Model refusal (RISA-3505)", () => {
+    const bin = join(root, "node-shim");
+    const log = join(bin, "starts");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\ncase "$*" in *slice-fields.mjs*) echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    writeFileSync(
+      join(main, "plans/W-plan.md"),
+      "# Plan: W\n\n## Slice 1: No tests named\n\nStack: no · Reads: none\n\n## Slice 2: Bad model\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n",
+    );
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    const { out, sections } = renderedNow(["slice", "W", "1"], env);
+    expect(readFileSync(log, "utf8")).toBe("start\n");
+    expect(sections).toContain("fields-warning");
+    expect(out).toContain("no Tests field");
+    const bad = sectionedNow(["slice", "W", "2"], env);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toBe("");
+    expect(bad.err).toContain('error: slice 2: Model must be opus or sonnet, not "tiny"');
+  });
+
   it("names the Check: field's test files only when the config runs one file (RISA-1381)", () => {
     expect(rendered(["slice", "T", "1"]).sections).not.toContain("test-file");
-    const cfg = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    cfg.commands = { ...cfg.commands, testFile: "echo test file:" };
-    const file = join(root, "testfile-config.json");
-    writeFileSync(file, JSON.stringify(cfg, null, 2));
-    expect(rendered(["slice", "T", "1"], { RISA_CONFIG: file }).sections).toContain("test-file");
+    expect(rendered(["slice", "T", "1"], testFileEnv()).sections).toContain("test-file");
   });
 
   // A Sonnet slice (RISA-2851, RISA-2852): S-1 was cut after slice 9 merged, committed, merged
@@ -448,6 +566,13 @@ describe("slice", () => {
       mkdirSync(join(watch, "S"), { recursive: true });
       writeFileSync(join(watch, "S/redo.jsonl"), `${JSON.stringify({ slice: 1, why: "stepped-up" })}\n`);
       rerun.RISA_WATCH_DIR = watch;
+      const none = { RISA_WATCH_DIR: join(root, "watch-none") };
+      return warm([
+        want(["slice", "S", "1"], none),
+        want(["slice", "S", "1", "--continue"], none),
+        want(["slice", "S", "1"], rerun),
+        want(["slice", "S", "1", "--continue"], rerun),
+      ]);
     });
 
     it("not yet rerun, is told how to step up; an Opus slice and a rerun are not", () => {
@@ -508,11 +633,12 @@ describe("slice in a subproject", () => {
   let side, machineFile;
   const xPrompt = (/** @type {string[]} */ ...args) => rendered(args, { RISA_MACHINE_CONFIG: machineFile });
   // Slice 2 continued with the budget on: one render, its text and its claim read by a case each.
-  const continued = () => {
-    const queue = join(root, "queue-side");
-    const env = { RISA_MACHINE_CONFIG: machineFile, RISA_SLICE_QUEUE: queue, ...BUDGET_ON };
-    return { ...rendered(["slice", "X", "2", "--continue"], env), queue };
-  };
+  const queue = () => join(root, "queue-side");
+  const continuedEnv = () => ({ RISA_MACHINE_CONFIG: machineFile, RISA_SLICE_QUEUE: queue(), ...BUDGET_ON });
+  const continued = () => ({
+    ...rendered(["slice", "X", "2", "--continue"], continuedEnv()),
+    queue: queue(),
+  });
 
   beforeAll(() => {
     writeFileSync(join(main, "plans/X-plan.md"), X_PLAN);
@@ -531,6 +657,11 @@ describe("slice in a subproject", () => {
     writeFileSync(join(side, "risa.json"), JSON.stringify(config, null, 2));
     machineFile = join(root, "machine-x.json");
     writeFileSync(machineFile, JSON.stringify({ repos: [{ path: main }, { path: side, work: true }] }));
+    const env = { RISA_MACHINE_CONFIG: machineFile };
+    return warm([
+      ...["1", "2", "3"].map((n) => want(["slice", "X", n], env)),
+      want(["slice", "X", "2", "--continue"], continuedEnv()),
+    ]);
   });
 
   it("names the side's worktree, branches, this topic's Risa and the side's check and formatter", () => {
@@ -592,28 +723,27 @@ describe("--continue and the slice budget", () => {
       encoding: "utf8",
       env: { ...process.env, ...BUDGET_ON, RISA_MAX_SLICES: "1" },
     });
+  const CONTINUE = ["slice", "T", "1", "--continue"];
+  const freeEnv = () => ({ RISA_SLICE_QUEUE: join(root, "queue-free"), RISA_MAX_SLICES: "1", ...BUDGET_ON });
+  // The full queue's one slot is T-9's, claimed before its render.
+  const fullEnv = () => ({ ...freeEnv(), RISA_SLICE_QUEUE: join(root, "queue-full"), RISA_SLICE_WAIT: "0" });
+
+  beforeAll(() => {
+    budget("--claim", join(loops, "T-9"), "--state", fullEnv().RISA_SLICE_QUEUE);
+    return warm([want(CONTINUE, freeEnv()), want(CONTINUE, fullEnv())]);
+  });
 
   it("with a slot free, claims it on the slice's worktree and hands it on until the agent is live", () => {
-    const queue = join(root, "queue-free");
-    rendered(["slice", "T", "1", "--continue"], {
-      RISA_SLICE_QUEUE: queue,
-      RISA_MAX_SLICES: "1",
-      ...BUDGET_ON,
-    });
+    const queue = freeEnv().RISA_SLICE_QUEUE;
+    rendered(CONTINUE, freeEnv());
     const claims = readClaims(queue);
     expect(claims.map((c) => c.path)).toEqual([slicePath(join(loops, "T-1"))]);
     expect(claims[0]?.untilLive).toBe(true);
   });
 
   it("with the budget full, waits, names the slot's holder, and takes no slot", () => {
-    const queue = join(root, "queue-full");
-    budget("--claim", join(loops, "T-9"), "--state", queue);
-    const r = sectioned(["slice", "T", "1", "--continue"], {
-      RISA_SLICE_QUEUE: queue,
-      RISA_MAX_SLICES: "1",
-      RISA_SLICE_WAIT: "0",
-      ...BUDGET_ON,
-    });
+    const queue = fullEnv().RISA_SLICE_QUEUE;
+    const r = sectioned(CONTINUE, fullEnv());
     expect(r.code).toBe(0);
     expect(r.err).toContain("T-9(starting)");
     expect(r.sections).toContain("continue");
@@ -625,9 +755,7 @@ describe("--continue and the slice budget", () => {
     const aside = `${cli}.aside`;
     renameSync(cli, aside);
     try {
-      const r = sectioned(["slice", "T", "1", "--continue"], {
-        RISA_SLICE_QUEUE: join(root, "queue-missing"),
-      });
+      const r = sectionedNow(CONTINUE, { RISA_SLICE_QUEUE: join(root, "queue-missing") });
       expect(r.code).toBe(1);
       expect(r.out).toBe("");
       expect(r.err).toContain(cli);
@@ -652,6 +780,57 @@ describe("sending failures back", () => {
 });
 
 describe("plan and backlog", () => {
+  // No preferences doc beside the config: the checklist verb fails.
+  const noChecklistEnv = () => configEnv("no-checklist", () => {});
+  const formerPrefixEnv = () =>
+    configEnv("former-prefix", (c) =>
+      Object.assign(c.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" }),
+    );
+  /** The backlog prompt's brief file NAME, holding TEXT. */
+  const brief = (/** @type {string} */ name, /** @type {string} */ text) => {
+    const file = join(root, `${name}-brief.md`);
+    writeFileSync(file, text);
+    return file;
+  };
+  const quotedLine = '- 2026-01-05: "File the fictional export bug, then write its PRD."';
+  const BRIEFS = {
+    quoted: `## From the user\n\n${quotedLine}\n\nIn hand: a fictional label tidy.\n`,
+    // A brief written before the heading was renamed still counts.
+    legacy: "In hand: a tidy.\n\n## Directives\n\n- File the fictional bug.\n",
+    plain: "In hand: a fictional label tidy.\n\n## Next\n\n- Review a plan.\n",
+    // An empty brief is refused.
+    empty: "\n",
+  };
+  /** The backlog prompt's arguments with brief KIND. */
+  const briefArgs = (/** @type {keyof typeof BRIEFS} */ kind) => [
+    "backlog",
+    "--brief",
+    brief(kind, BRIEFS[kind]),
+  ];
+
+  beforeAll(() =>
+    warm([
+      ...[PLAN_ARGS, PLAN_AUTO_ARGS, ["plan", "T", "--auto", "B-1"], ["plan", "T", "--resume"]].map((a) =>
+        want(a),
+      ),
+      want(["backlog"]),
+      want(PLAN_ARGS, noChecklistEnv()),
+      want(["plan", "T", "B-1", "RISA-2"], formerPrefixEnv()),
+      want(["plan", "T", "C-1"], formerPrefixEnv()),
+      want(["plan", "T"]),
+      want(["plan", "T"], PLAN_OPUS_ROW),
+      ...["design-fable", "plan-skeptic-fable", "skeptic-fable"].map((row) =>
+        want(["plan", "T"], { FAKE_PRD_SHOW: row }),
+      ),
+      want(["orchestrator", "fixes-ui"]),
+      want(["backlog", "--guide"]),
+      ...GUIDE_TASKS.map((t) => want(["backlog", "--guide", t])),
+      want(["backlog", "--guide", "bogus"]),
+      want(["backlog", "--guide", "prd", "run"]),
+      ...Object.keys(BRIEFS).map((kind) => want(briefArgs(/** @type {keyof typeof BRIEFS} */ (kind)))),
+    ]),
+  );
+
   it("plan: its ids by value, attended and fresh; the backlog opening is the backlog's", () => {
     const { out, sections } = rendered(PLAN_ARGS);
     expect(sections[0]).toBe("plan");
@@ -676,11 +855,7 @@ describe("plan and backlog", () => {
 
   it("plan: the skeptic's checklist is its own block; with the checklist verb failing only it drops (RISA-1661)", () => {
     for (const args of [PLAN_ARGS, PLAN_AUTO_ARGS]) expect(rendered(args).sections).toContain("checklist");
-    // No preferences doc beside the config: the checklist verb fails.
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    const file = join(root, "no-checklist.json");
-    writeFileSync(file, JSON.stringify(config));
-    const { sections } = rendered(PLAN_ARGS, { RISA_CONFIG: file });
+    const { sections } = rendered(PLAN_ARGS, noChecklistEnv());
     expect(sections[0]).toBe("plan");
     expect(sections).not.toContain("checklist");
   });
@@ -705,11 +880,7 @@ describe("plan and backlog", () => {
   });
 
   it("plan reads a former id prefix's ids as the current prefix's and refuses another prefix", () => {
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    Object.assign(config.backlog, { idPrefix: "RISA", formerIdPrefix: "B", zoneOverflowItem: "RISA-750" });
-    const file = join(root, "former-prefix.json");
-    writeFileSync(file, JSON.stringify(config));
-    const env = { RISA_CONFIG: file };
+    const env = formerPrefixEnv();
     expect(rendered(["plan", "T", "B-1", "RISA-2"], env).out).toContain("RISA-1 RISA-2");
     const r = sectioned(["plan", "T", "C-1"], env);
     expect(r.code).not.toBe(0);
@@ -737,7 +908,7 @@ describe("plan and backlog", () => {
     expect(rendered(["orchestrator", "T"]).sections).not.toContain("fixes-topic");
   });
 
-  it("the backlog guide reads the dispatcher only while its lock's pid is live", () => {
+  it("the backlog guide reads the dispatcher only while its lock's pid is live", async () => {
     // With no lock the guide and its parts are the same renders the task parts' case reads.
     const guides = [
       ["backlog", "--guide"],
@@ -749,7 +920,8 @@ describe("plan and backlog", () => {
     mkdirSync(loops, { recursive: true });
     writeFileSync(lock, `${process.pid}\n`);
     try {
-      const [guide, ...parts] = guides.map((args) => renderedNow(args));
+      // At once, as the warm renders are: nothing else runs while the lock is there.
+      const [guide, ...parts] = (await Promise.all(guides.map((args) => sectionedLater(args, {})))).map(ok);
       for (const { sections } of [guide, ...parts]) expect(sections).toContain("dispatcher");
       expect(guide.out).toContain(`pid ${process.pid}`);
     } finally {
@@ -765,38 +937,18 @@ describe("plan and backlog", () => {
   });
 
   it("a brief quoting the user (either heading) carries its lines in place of the poll; a plain brief keeps the poll", () => {
-    const write = (/** @type {string} */ name, /** @type {string} */ text) => {
-      const file = join(root, name);
-      writeFileSync(file, text);
-      return file;
-    };
-    const quotedLine = '- 2026-01-05: "File the fictional export bug, then write its PRD."';
-    const quoted = write(
-      "quoted-brief.md",
-      `## From the user\n\n${quotedLine}\n\nIn hand: a fictional label tidy.\n`,
-    );
-    // A brief written before the heading was renamed still counts.
-    const legacy = write(
-      "legacy-brief.md",
-      "In hand: a tidy.\n\n## Directives\n\n- File the fictional bug.\n",
-    );
-    const plain = write(
-      "plain-brief.md",
-      "In hand: a fictional label tidy.\n\n## Next\n\n- Review a plan.\n",
-    );
-    const withQuoted = rendered(["backlog", "--brief", quoted]);
+    const withQuoted = rendered(briefArgs("quoted"));
     expect(withQuoted.sections).toEqual(expect.arrayContaining(["brief", "from-the-user"]));
     expect(withQuoted.out).toContain(quotedLine);
-    expect(rendered(["backlog", "--brief", legacy]).sections).toContain("from-the-user");
-    const withPlain = rendered(["backlog", "--brief", plain]);
+    expect(rendered(briefArgs("legacy")).sections).toContain("from-the-user");
+    const withPlain = rendered(briefArgs("plain"));
     expect(withPlain.sections).toContain("brief");
     expect(withPlain.sections).not.toContain("from-the-user");
     expect(withPlain.out).toContain("In hand: a fictional label tidy.");
     const none = rendered(["backlog"]).sections;
     expect(none).not.toContain("brief");
     expect(none).not.toContain("from-the-user");
-    // An empty brief is refused.
-    const r = prompt("backlog", "--brief", write("empty-brief.md", "\n"));
+    const r = sectioned(briefArgs("empty"));
     expect(r.code).not.toBe(0);
     expect(r.out).toBe("");
   });
@@ -822,6 +974,8 @@ describe("plan and backlog", () => {
 // From here on the same rule (RISA-2879): which blocks a prompt chose, and the data it
 // carries by value (paths, branches, the commands a session runs), never its words.
 describe("inbox", () => {
+  beforeAll(() => warm([want(["inbox"]), want(["inbox", "T"])]));
+
   it("runs its commands on the main checkout, carries no optional block", () => {
     const { out, sections } = rendered(["inbox"]);
     expect(sections).toEqual(["inbox"]);
@@ -837,6 +991,16 @@ describe("inbox", () => {
 });
 
 describe("bye", () => {
+  const noRolesEnv = () => configEnv("no-roles", (c) => delete c.roles);
+  beforeAll(() =>
+    warm([
+      ...[["orchestrator", "T"], PLAN_ARGS, HOTFIX_ARGS, ["backlog"], ["recover"], ["tidy"]].map((a) =>
+        want(a),
+      ),
+      ...[["orchestrator", "T"], HOTFIX_ARGS].map((a) => want(a, noRolesEnv())),
+    ]),
+  );
+
   it.each([
     [["orchestrator", "T"], "orchestrator"],
     [PLAN_ARGS, "planner"],
@@ -855,11 +1019,7 @@ describe("bye", () => {
     [["orchestrator", "T"], "orchestrator"],
     [HOTFIX_ARGS, "hotfix"],
   ])("%j: a role the config names no doc for still carries it, with the doc command", (args, role) => {
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    delete config.roles;
-    const file = join(root, "no-roles.json");
-    writeFileSync(file, JSON.stringify(config));
-    const { out, sections } = rendered(args, { RISA_CONFIG: file });
+    const { out, sections } = rendered(args, noRolesEnv());
     expect(sections).toContain("bye");
     expect(out).toContain(`\`pnpm prd doc ${role}\``);
   });
@@ -874,7 +1034,8 @@ describe("the report rule (RISA-1289)", () => {
   const reports = (/** @type {string} */ out, /** @type {string} */ cmd) =>
     out.split(`\`${cmd} report "`).length - 1;
 
-  it.each([
+  /** @type {[string[], string | null][]} */
+  const CASES = [
     [PLAN_ARGS, "pnpm prd"],
     [["orchestrator", "T"], "pnpm prd"],
     [["slice", "T", "1"], "pnpm prd"],
@@ -883,12 +1044,17 @@ describe("the report rule (RISA-1289)", () => {
     [["tender"], "pnpm prd"],
     [["recover"], "pnpm prd"],
     [["tidy"], "pnpm prd"],
-  ])("%j names the report command, the inbox's on the main checkout", (args, cmd) => {
+  ];
+  beforeAll(() => warm(CASES.map(([args]) => want(args))));
+
+  it.each(CASES)("%j names the report command, the inbox's on the main checkout", (args, cmd) => {
     expect(reports(rendered(args).out, cmd ?? `pnpm -s -C ${main} prd`)).toBeGreaterThan(0);
   });
 });
 
 describe("recover and tidy", () => {
+  beforeAll(() => warm([want(["recover"]), want(["recover", "ignored"]), want(["tidy"])]));
+
   it("the recovery agent runs in the main checkout, reads the inventory and ignores a topic", () => {
     for (const args of [["recover"], ["recover", "ignored"]]) {
       const { out, sections } = rendered(args);
@@ -906,18 +1072,36 @@ describe("recover and tidy", () => {
   });
 });
 
-/** The hotfix a `by` started: its record (prd.sh hotfix --by, --item) in a records' folder of its own. */
-const started = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) => {
+/** The environment of the hotfix a `by` started: its record (prd.sh hotfix --by, --item) in a records' folder of its own. */
+const startedEnv = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) => {
   const dir = join(root, ["sessions", by, ...Object.values(extra)].join("-"));
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "hotfix-trim.json"),
     JSON.stringify({ kind: "hotfix", topic: "trim", by, ...extra }),
   );
-  return rendered(HOTFIX_ARGS, { RISA_SESSIONS_DIR: dir });
+  return { RISA_SESSIONS_DIR: dir };
 };
+const started = (/** @type {string} */ by, /** @type {Record<string, string>} */ extra = {}) =>
+  rendered(HOTFIX_ARGS, startedEnv(by, extra));
 
 describe("hotfix", () => {
+  const replacedEnv = () =>
+    configEnv(
+      "hotfix-replaced",
+      (c) => (c.roles = { ...c.roles, hotfix: { replacement: "handbook/hotfix.md" } }),
+    );
+  beforeAll(() =>
+    warm([
+      ...["user", "coordinator", "orchestrator"].map((by) => want(HOTFIX_ARGS, startedEnv(by))),
+      want(HOTFIX_ARGS, startedEnv("coordinator", { item: "RISA-77" })),
+      want(HOTFIX_ARGS),
+      want(["hotfix", "trim"]),
+      want(["hotfix"]),
+      want(["hotfix", "trim"], replacedEnv()),
+    ]),
+  );
+
   it("the user's, or one with no record, asks first, in its own worktree and branch, with the fix", () => {
     for (const { out, sections } of [started("user"), rendered(HOTFIX_ARGS)]) {
       expect(sections).toContain("ask-first");
@@ -953,11 +1137,7 @@ describe("hotfix", () => {
   });
 
   it("with a replaced hotfix doc, the prompt carries the landing block itself (RISA-1728)", () => {
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    config.roles = { ...config.roles, hotfix: { replacement: "handbook/hotfix.md" } };
-    const file = join(root, "hotfix-replaced.json");
-    writeFileSync(file, JSON.stringify(config));
-    const { out, sections } = rendered(["hotfix", "trim"], { RISA_CONFIG: file });
+    const { out, sections } = rendered(["hotfix", "trim"], replacedEnv());
     expect(sections).toContain("replaced");
     expect(out).toContain("`pnpm prd land hotfix/trim --pr`");
     expect(out).toContain("`pnpm prd rm hotfix-trim`");
@@ -973,23 +1153,26 @@ describe("hotfix", () => {
 });
 
 describe("the preferences in the hotfix and orchestrator prompts (RISA-1679)", () => {
-  const PROMPTS = {
-    "hotfix (user)": (/** @type {Record<string, string>} */ env) => rendered(HOTFIX_ARGS, env),
-    orchestrator: (/** @type {Record<string, string>} */ env) => rendered(["orchestrator", "T"], env),
-  };
-  /** The environment naming a config edited from the fixture's. */
-  const edited = (/** @type {string} */ name, /** @type {(c: any) => void} */ edit) => {
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    edit(config);
-    const file = join(root, `prefs-${name}.json`);
-    writeFileSync(file, JSON.stringify(config));
-    return { RISA_CONFIG: file };
-  };
+  const ARGS = { "hotfix (user)": HOTFIX_ARGS, orchestrator: ["orchestrator", "T"] };
+  const PROMPTS = Object.fromEntries(
+    Object.entries(ARGS).map(([kind, args]) => [
+      kind,
+      (/** @type {Record<string, string>} */ env) => rendered(args, env),
+    ]),
+  );
+  const planningEnv = () =>
+    configEnv("prefs-planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true }));
+  const noneEnv = () => configEnv("prefs-none", (c) => delete c.paths.preferences);
+  beforeAll(() =>
+    warm(
+      Object.values(ARGS).flatMap((args) => [want(args), want(args, planningEnv()), want(args, noneEnv())]),
+    ),
+  );
 
   it("each names the preferences doc, or `prefs show` with inbox.planning on, and none with no doc configured", () => {
     const doc = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")).paths.preferences;
-    const planning = edited("planning", (c) => (c.inbox = { repo: join(root, "store.git"), planning: true }));
-    const none = edited("none", (c) => delete c.paths.preferences);
+    const planning = planningEnv();
+    const none = noneEnv();
     for (const [kind, render] of Object.entries(PROMPTS)) {
       const named = render({});
       expect(named.sections, kind).toContain("prefs-doc");

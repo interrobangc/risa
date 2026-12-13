@@ -205,18 +205,23 @@ cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
 breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
-# The lease waits: the takes done (seconds), the current take's key and seconds,
-# the kinds waited for, and the seconds the budget leaves out.
-w_done=0 w_key="" w_cur=0 w_kinds="" paused=0
+# The lease waits: the takes closed (seconds), each take still beating ("pid
+# kind seconds", the highest seen), the kinds waited for, and the seconds the
+# budget leaves out. Takes queued at once beat in turns (RISA-3122).
+w_done=0 w_live="" w_kinds="" paused=0
 lease_beat() {
-  local p k s
+  local p k s lp lk ls rest="" sum=0
   read -r p k s <<< "$1"
   [[ $s =~ ^[0-9]+$ && -n $k ]] || return 0
-  if [[ "$p $k" == "$w_key" ]] && ((s >= w_cur)); then w_cur=$s; else
-    w_done=$((w_done + w_cur)) w_key="$p $k" w_cur=$s
-  fi
+  while read -r lp lk ls; do
+    [[ -n $ls ]] || continue
+    # Fewer seconds than before: a new take by the same pid and kind.
+    if [[ "$lp $lk" == "$p $k" ]]; then ((s >= ls)) || w_done=$((w_done + ls)); continue; fi
+    rest+="$lp $lk $ls"$'\n' sum=$((sum + ls))
+  done <<< "$w_live"
+  w_live="$rest$p $k $s"$'\n'
   [[ " $w_kinds " == *" $k "* ]] || w_kinds+="${w_kinds:+ }$k"
-  paused=$((w_done + w_cur))
+  paused=$((w_done + sum + s))
   ((paused <= 2 * hard)) || paused=$((2 * hard))
 }
 while kill -0 "$child" 2>/dev/null; do

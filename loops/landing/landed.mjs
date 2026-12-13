@@ -84,7 +84,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMarkdownDoc } from "../package-diff.mjs";
-import { isMain } from "../shared/is-main.mjs";
+import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 
@@ -157,13 +157,17 @@ const ITEM_FINISHED = ["landed", "staging", "live", "dropped"];
 const git = (/** @type {string} */ repo, /** @type {string[]} */ args) =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
 const tryGit = (/** @type {string} */ repo, /** @type {string[]} */ args) => {
   try {
     return git(repo, args);
-  } catch {
+  } catch (e) {
+    // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
+    const { status, stderr, message } = /** @type {Error & { status?: number, stderr?: string }} */ (e);
+    if (status !== 1 && !gitMissingPath(stderr ?? ""))
+      console.error(`landed: git ${args[0]} failed: ${message}`);
     return null;
   }
 };
@@ -328,7 +332,10 @@ export function planAt(repo, branch, topic, planning) {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
     });
-  } catch {
+  } catch (e) {
+    const { status, message } = /** @type {Error & { status?: number }} */ (e);
+    // `plans show` exits 1 for a missing plan.
+    if (status !== 1) console.error(`landed: couldn't read the plan of ${topic}: ${message}`);
     return "";
   }
 }
@@ -362,7 +369,7 @@ export function landedTopics(repo, topics, trunk) {
       if (left && !left.length) out[topic] = { sha: tail.landing };
     }
   } catch {
-    /* the repo can't be read: no guard, as before */
+    // fallback: the repo can't be read: no guard, as before
   }
   return out;
 }
@@ -411,7 +418,8 @@ export function itemsOf(repo, topic, env = process.env) {
       maxBuffer: 64 * 1024 * 1024,
     });
     return JSON.parse(out);
-  } catch {
+  } catch (e) {
+    console.error(`landed: couldn't list the items of ${topic}: ${/** @type {Error} */ (e).message}`);
     return null;
   }
 }
@@ -436,8 +444,10 @@ if (isMain(import.meta.url)) {
     let text = "";
     try {
       text = readFileSync(args[0] === "-" ? 0 : (args[0] ?? ""), "utf8");
-    } catch {
-      /* no plan: no table */
+    } catch (e) {
+      // fallback: no plan: no table
+      const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+      if (code !== "ENOENT") console.error(`landed: couldn't read the plan: ${message}`);
     }
     const [repo, branch, trunk] = args.slice(1);
     const left = repo && branch && trunk ? planLeft(repo, branch, trunk, text) : slicesLeft(text);

@@ -11,8 +11,9 @@
 //   T_HUB_LOSE      a file: the first backlog.write (the file absent) is stored, then its
 //                   answer is lost as a timeout (HubDown); the file marks it done
 //   T_HUB_ON_WRITE  a shell command run before each backlog.write
-//   T_HUB_INPROC    set, with no order above but T_HUB_LOG: each call on a PGlite hub runs in
-//                   this process (test-hub-inproc.mjs), not a child (hubInProcEnv)
+//   T_HUB_INPROC    set, with no order above but T_HUB_LOG: each call on a test hub (a PGlite
+//                   one or freshHub's Postgres database) runs in this process
+//                   (test-hub-inproc.mjs inProcUrl), not a child (hubInProcEnv)
 //
 // With none set it changes nothing.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -23,7 +24,7 @@ import { inProcExec, inProcUrl } from "./test-hub-inproc.mjs";
 export const hubHookEnv = () => ({
   NODE_OPTIONS: `--import=${import.meta.url}`,
 });
-/** The environment that runs a node child's hub calls on a PGlite hub in its own process. */
+/** The environment that runs a node child's hub calls on a test hub in its own process. */
 export const hubInProcEnv = () => ({ ...hubHookEnv(), T_HUB_INPROC: "1" });
 
 const require = createRequire(import.meta.url);

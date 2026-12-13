@@ -106,7 +106,7 @@ import {
   staleUndone,
   undoneMinOf,
 } from "../asks/messages.mjs";
-import { liveState, readRecords } from "./sessions.mjs";
+import { liveState, readRecords, passProbe } from "./sessions.mjs";
 import { thisMachine } from "../store/live-backend.mjs";
 import { storeNameOf } from "../fleet/peers.mjs";
 import { lockPid } from "../commands/status-extra.mjs";
@@ -392,7 +392,10 @@ const readJson = (file: string) => {
   try {
     const v = JSON.parse(readFileSync(file, "utf8"));
     return v && typeof v === "object" ? v : {};
-  } catch {
+  } catch (e) {
+    // A file not written yet is normal.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tend: can't read ${file}: ${(e as Error).message}`);
     return {};
   }
 };
@@ -441,31 +444,35 @@ async function gather(p: ReturnType<typeof tendPaths>, env = process.env, { fetc
   let sessions = [];
   let liveRecords: LiveRecord[] = [];
   try {
-    const records = readRecords(p.sessions).map((r: any) => {
-      const st = liveState(r.record, { now });
+    const read = readRecords(p.sessions);
+    const probe = passProbe(read, now);
+    const records = read.map((r: any) => {
+      const st = liveState(r.record, { now, probe });
       return { ...r, live: st.state !== "dead", pid: st.state === "live" ? st.pid : undefined };
     });
     sessions = records.map(({ name, record, live }: any) => ({ name, kind: record.kind, live }));
-    // The waiting pass reuses this probe (RISA-2528): one ps per pid and one daemon read a
+    // The waiting pass reuses this probe (RISA-2528): one ps and one daemon read a
     // poll; a moved headless session's live pid finds its heartbeat (RISA-3357).
     liveRecords = records
       .filter((r: any) => r.live)
       .map(({ name, record, pid }: any) => ({ name, record, ...(pid ? { pid } : {}) }));
-  } catch {
-    // an unreadable sessions folder: none live
+  } catch (e) {
+    console.error(`tend: can't list the sessions, so none count as live: ${(e as Error).message}`);
   }
   let asks = [];
   try {
     // This machine's dispatcher's only (RISA-1798): another's stall question is its own tender's.
     asks = listAsks(p.asks).filter((a) => a.session === STUCK_SESSION && fromHere(a, thisMachine(env)));
-  } catch {
-    // no asks folder: no open questions
+  } catch (e) {
+    // No asks folder is normal: no open questions.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`tend: can't list the asks: ${(e as Error).message}`);
   }
   let project;
   try {
     project = storeNameOf(loadConfig({ env }).config);
   } catch {
-    // no loadable config: the line names a placeholder
+    // fallback: no loadable config: the line names a placeholder
   }
   const coordinator = coordinatorLive({ sessions });
   let reports: { id: string; text: string }[] = [];
@@ -581,7 +588,7 @@ async function main(argv: string[]) {
         try {
           hub = storeFor(p.asks).form === "hub";
         } catch {
-          // an unreadable config: poll as on files
+          // fallback: an unreadable config: poll as on files
         }
         if (hub) {
           waiter ??= asksWaiter({ project: asksProjectOf(p.asks, process.env), env: process.env });

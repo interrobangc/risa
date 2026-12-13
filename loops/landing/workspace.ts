@@ -96,6 +96,7 @@ const real = (p: string) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't resolve stands as given
     return p;
   }
 };
@@ -106,7 +107,9 @@ function autostartTool(env: Env): string | null {
     const w = where(env as NodeJS.ProcessEnv);
     const prd = jobToolOf(w.kind, readFileSync(w.file, "utf8"));
     return prd ? dirname(dirname(prd)) : null;
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace: can't read the autostart job: ${e instanceof Error ? e.message : e}`);
     return null;
   }
 }
@@ -125,7 +128,8 @@ function loadedServices(dir: string, env: Env): { name: string; pid: number | nu
         pid: stateOf(svc, { host: host as any, env: own }).pid,
       }))
       .filter((s) => s.pid);
-  } catch {
+  } catch (e) {
+    console.error(`workspace: can't list the services of ${dir}: ${e instanceof Error ? e.message : e}`);
     return [];
   }
 }
@@ -162,7 +166,8 @@ export function blockers({
   let procs;
   try {
     procs = table();
-  } catch {
+  } catch (e) {
+    console.error(`workspace: can't read the process table: ${e instanceof Error ? e.message : e}`);
     procs = new Map();
   }
   for (const [pid, p] of procs) {
@@ -172,6 +177,7 @@ export function blockers({
       try {
         at = cwdOf(pid);
       } catch {
+        // fallback: the process is gone or its folder is hidden: reported as unreadable
         at = null;
       }
       out.push(
@@ -196,7 +202,8 @@ export function blockers({
   let why: string | null;
   try {
     why = busy(env);
-  } catch {
+  } catch (e) {
+    console.error(`workspace: can't tell whether the machine is busy: ${e instanceof Error ? e.message : e}`);
     why = null;
   }
   if (why)
@@ -226,7 +233,7 @@ function claudeHomesOf(env: Env) {
   try {
     machine = loadMachineConfig({ env });
   } catch {
-    // No machine config to read: the homes the environment names.
+    // fallback: no machine config to read: the homes the environment names
   }
   return claudeHomes({ machine, env });
 }
@@ -251,7 +258,7 @@ export function otherMentions(plan: Plan, env: Env = process.env): string[] {
     for (const n of readdirSync(risaDir).sort())
       if (n.endsWith(".json") && !skip.has(real(join(risaDir, n)))) files.push(join(risaDir, n));
   } catch {
-    // No ~/.risa.
+    // fallback: no ~/.risa: no files of it to search
   }
   files.push(join(home, ".claude", "CLAUDE.md"));
   for (const d of claudeHomesOf(env)) files.push(join(d, "settings.json"));
@@ -260,7 +267,9 @@ export function otherMentions(plan: Plan, env: Env = process.env): string[] {
   return [...new Set(files)].filter((f) => {
     try {
       return pattern.test(readFileSync(f, "utf8"));
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`workspace: can't read ${f}: ${e instanceof Error ? e.message : e}`);
       return false;
     }
   });
@@ -390,7 +399,9 @@ function hookLines(dir: string) {
     let text;
     try {
       text = readFileSync(file, "utf8");
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`workspace: can't read ${file}: ${e instanceof Error ? e.message : e}`);
       continue;
     }
     let hooks;
@@ -520,7 +531,8 @@ function addMain(
   let config;
   try {
     config = configIn(dest);
-  } catch {
+  } catch (e) {
+    console.error(`workspace: can't tell the config of ${dest}: ${e instanceof Error ? e.message : e}`);
     config = "both forms";
   }
   if (!config) out(`  cd ${dest} && risa init   (it has no Risa config)`);
@@ -585,7 +597,7 @@ function writeDocFor(root: string, env: Env, out: (s: string) => void) {
   try {
     machine = loadMachineConfig({ env });
   } catch {
-    // Read as none: the doc lists no project.
+    // fallback: read as none: the doc lists no project
   }
   const result = writeFleetDoc(root, { machine, env });
   if (result === "kept") out(`${join(root, "CLAUDE.md")} is not Risa's (no marker line): left as it is`);
@@ -601,7 +613,9 @@ function serviceNames(dir: string, env: Env): string[] {
       ? repos.find((r: any) => typeof r?.path === "string" && resolve(r.path) === dir)
       : null;
     return entry?.services && typeof entry.services === "object" ? Object.keys(entry.services) : [];
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace: can't read the services file: ${e instanceof Error ? e.message : e}`);
     return [];
   }
 }

@@ -84,6 +84,42 @@ describe("importerTests on fixture copies (RISA-3085)", () => {
   });
 });
 
+// Prompt tests rendering prompts through the shell (RISA-3617), and tests naming a prompt that aren't prompt tests.
+const PROMPTS = [
+  { file: "loops/coordinator-prompt.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
+  { file: "loops/prompts/prompt-text.test.mjs", text: 'readFileSync(join(dir, "shared.md"));\n' },
+  { file: "loops/tender-prompt.test.mjs", text: 'run(["loops/prompt.sh", "tender"]); // the coordinator\n' },
+  { file: "loops/prompt-store.test.mjs", text: 'import { s } from "./store.mjs";\nrun("backlog-x.md");\n' },
+  { file: "loops/coordinator.test.mjs", text: 'run(["loops/prompt.sh", "coordinator"]);\n' },
+];
+
+describe("importerTests on prompt files (RISA-3617)", () => {
+  it("picks the prompt tests naming a changed prompt file or rendering its kind, and none other", () => {
+    expect(importerTests(["loops/prompts/coordinator.md"], PROMPTS)).toEqual([
+      "loops/coordinator-prompt.test.mjs",
+    ]);
+    expect(importerTests(["loops/prompts/shared.md"], PROMPTS)).toEqual([
+      "loops/prompts/prompt-text.test.mjs",
+    ]);
+    expect(importerTests(["loops/prompts/backlog.sh"], PROMPTS)).toEqual([]);
+  });
+
+  it("leaves a change outside loops/prompts/ to its importers", () => {
+    expect(importerTests(["loops/coordinator.md", "loops/store.mjs"], PROMPTS)).toEqual([
+      "loops/prompt-store.test.mjs",
+    ]);
+  });
+
+  it("bounds a prompt file's tests as any file's importers", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      file: `loops/p${i}-prompt.test.mjs`,
+      text: 'run("coordinator");\n',
+    }));
+    const r = cappedImporters(["loops/prompts/coordinator.sh"], many, 40, 3, {});
+    expect([r.tests.length, r.skipped.length]).toEqual([3, 2]);
+  });
+});
+
 // A hub with its own test and five more importing it, and a module two tests import.
 const HUB = [
   { file: "src/hub.test.mjs", text: 'import { h } from "./hub.mjs";\n' },
@@ -115,21 +151,6 @@ describe("cappedImporters past the bound (RISA-2597)", () => {
     expect(r.tests).toEqual(expect.arrayContaining(["src/f.test.mjs", "src/g.test.mjs"]));
     expect(r.tests).toHaveLength(5);
   });
-
-  it("leaves a pure move's new path whole", () => {
-    expect(cappedImporters(["src/hub.mjs"], HUB, 40, 3, SECONDS, ["src/hub.mjs"])).toEqual({
-      tests: [
-        "src/a.test.mjs",
-        "src/b.test.mjs",
-        "src/c.test.mjs",
-        "src/d.test.mjs",
-        "src/e.test.mjs",
-        "src/hub.test.mjs",
-      ],
-      dropped: 0,
-      skipped: [],
-    });
-  });
 });
 
 // RISA-2628: few.mjs reaches m and both through mid.mjs; hub.mjs reaches v and both through via.mjs.
@@ -145,11 +166,11 @@ const REACH = [
 ];
 
 describe("the bound per file (RISA-2628)", () => {
-  it("names every test a bounded file reaches past the bound, and none a file within it reaches", () => {
-    expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], REACH, 40, 3, SECONDS, [], MODULES)).toEqual({
+  it("names every test a bounded file reaches past the bound, and none another file keeps within its own", () => {
+    expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], REACH, 40, 3, SECONDS, MODULES)).toEqual({
       tests: ["src/b.test.mjs", "src/d.test.mjs", "src/f.test.mjs", "src/g.test.mjs", "src/hub.test.mjs"],
       dropped: 0,
-      skipped: ["src/a.test.mjs", "src/c.test.mjs", "src/e.test.mjs", "src/v.test.mjs"],
+      skipped: ["src/a.test.mjs", "src/c.test.mjs", "src/e.test.mjs", "src/m.test.mjs", "src/v.test.mjs"],
     });
   });
 
@@ -177,6 +198,31 @@ describe("the bound per file (RISA-2628)", () => {
   });
 });
 
+// RISA-3381: core.mjs has 3 importing tests and reaches 30 more through link.mjs, t00 the dearest.
+const CORE = [
+  ...["c1", "c2", "c3"].map((n) => ({ file: `src/${n}.test.mjs`, text: 'import "./core.mjs";\n' })),
+  ...Array.from({ length: 30 }, (_, i) => ({
+    file: `src/t${String(i).padStart(2, "0")}.test.mjs`,
+    text: 'import "./link.mjs";\n',
+  })),
+];
+const LINK = [{ file: "src/link.mjs", text: 'import "./core.mjs";\n' }];
+const COST = Object.fromEntries(CORE.map((t, i) => [t.file, 100 - i]));
+
+describe("the bound over a file's whole reach (RISA-3381)", () => {
+  it("keeps a file's importers and the cheapest of the tests reaching it through others up to the bound, naming the rest", () => {
+    expect(cappedImporters(["src/core.mjs"], CORE, 40, 12, COST, LINK)).toEqual({
+      tests: ["src/c1.test.mjs", "src/c2.test.mjs", "src/c3.test.mjs"],
+      dropped: 0,
+      skipped: Array.from({ length: 21 }, (_, i) => `src/t${String(i).padStart(2, "0")}.test.mjs`),
+    });
+  });
+
+  it("keeps a file's whole reach within the bound", () => {
+    expect(cappedImporters(["src/core.mjs"], CORE, 40, 33, COST, LINK).skipped).toEqual([]);
+  });
+});
+
 /** A committed repo holding HUB and src/hub.mjs, with ci/test-times.json's TIMES when given. @param {string | null} times */
 function hubRepo(times) {
   const repo = testTempDir("importer-tests-");
@@ -192,7 +238,7 @@ function hubRepo(times) {
   git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
   const run = (/** @type {string[]} */ args, /** @type {string} */ input) =>
     runGroup(process.execPath, [CLI, "--repo", repo, ...args], { input, encoding: "utf8", limit: 30 });
-  return { git, run };
+  return { git, run, repo };
 }
 
 describe("the CLI", () => {
@@ -214,8 +260,8 @@ describe("the CLI", () => {
     expect(r.stdout.trim()).toBe("loops/dispatch.test.mjs");
   });
 
-  it("bounds by the repo's test times and lists a pure move's new path (RISA-2597)", () => {
-    const { git, run } = hubRepo(JSON.stringify({ files: SECONDS }));
+  it("bounds by the repo's test times (RISA-2597)", () => {
+    const { run } = hubRepo(JSON.stringify({ files: SECONDS }));
     const bounded = run(
       ["--cap", "40", "--bound", "3", "--named", "src/a.test.mjs src/hub.test.mjs"],
       "src/hub.mjs\n",
@@ -228,11 +274,64 @@ describe("the CLI", () => {
       "src/a.test.mjs src/hub.test.mjs",
       "",
     ]);
+  });
+
+  it("bounds a pure move's 30 test followers as any changed file's importers, its own test and a test changing more staying (RISA-3535)", () => {
+    const { git, run, repo } = hubRepo(JSON.stringify({ files: {} }));
+    const followers = Array.from({ length: 30 }, (_, i) => `src/t${String(i).padStart(2, "0")}.test.mjs`);
+    const move = (/** @type {string} */ extra) => `import { h } from "./lib/hub.mjs";\n${extra}`;
+    for (const t of followers) writeFileSync(join(repo, t), 'import { h } from "./hub.mjs";\n');
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "followers");
     git("checkout", "-qb", "move");
-    git("mv", "src/hub.mjs", "src/core.mjs");
+    mkdirSync(join(repo, "src/lib"));
+    git("mv", "src/hub.mjs", "src/lib/hub.mjs");
+    for (const t of [...followers, ...HUB.filter((h) => h.text.includes("hub")).map((h) => h.file)])
+      writeFileSync(join(repo, t), move(""));
+    writeFileSync(join(repo, "src/a.test.mjs"), move("h();\n"));
+    git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "move");
-    const targets = run(["--moves", "main", "--targets"], "src/core.mjs\nsrc/hub.mjs\n");
-    expect(targets.stdout.trim()).toBe("src/core.mjs");
+    const changed = runGroup("git", ["-C", repo, "diff", "--name-only", "--no-renames", "main...HEAD"], {
+      encoding: "utf8",
+      limit: 30,
+    }).stdout;
+    const moves = run(["--moves", "main"], changed);
+    expect(moves.status, moves.stderr).toBe(0);
+    const own = moves.stdout.trim().split("\n");
+    expect(own).toEqual(["src/a.test.mjs", "src/hub.test.mjs", "src/lib/hub.mjs"]);
+    const bounded = run(["--cap", "40", "--bound", "3"], `${own.join("\n")}\n`);
+    expect(bounded.status, bounded.stderr).toBe(0);
+    const [kept, , skipped] = bounded.stdout.split("\n").map((l) => l.split(" ").filter(Boolean));
+    expect(kept).toHaveLength(3);
+    expect([...(kept ?? []), ...(skipped ?? [])].sort()).toEqual(
+      [...followers, ...["b", "c", "d", "e"].map((n) => `src/${n}.test.mjs`)].sort(),
+    );
+  });
+
+  it("fails a move whose dropped follower imports a missing relative path, naming it (RISA-3628)", () => {
+    const { git, run, repo } = hubRepo(null);
+    const commit = (/** @type {string} */ message) => {
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", message);
+    };
+    // An import written in a string is a fixture's, not the follower's.
+    const fixture = `const text = 'import "./gone.mjs";';\n`;
+    const load = (/** @type {string} */ path) => `const h = await import("${path}");\n`;
+    writeFileSync(join(repo, "src/a.test.mjs"), `import { h } from "./hub.mjs";\n${fixture}`);
+    writeFileSync(join(repo, "src/b.test.mjs"), load("./hub.mjs"));
+    commit("followers");
+    git("checkout", "-qb", "move");
+    mkdirSync(join(repo, "src/lib"));
+    git("mv", "src/hub.mjs", "src/lib/hub.mjs");
+    writeFileSync(join(repo, "src/a.test.mjs"), `import { h } from "./lib/hub";\n${fixture}`);
+    writeFileSync(join(repo, "src/b.test.mjs"), load("./lbi/hub.mjs"));
+    commit("move");
+    const r = run(["--moves", "main"], "src/hub.mjs\nsrc/lib/hub.mjs\nsrc/a.test.mjs\nsrc/b.test.mjs\n");
+    expect(r.status, r.stderr).toBe(3);
+    expect(r.stdout.trim()).toBe("src/lib/hub.mjs");
+    expect(r.stderr.trim().split("\n")).toEqual([expect.stringContaining("src/b.test.mjs")]);
+    expect(r.stderr).toContain('"./lbi/hub.mjs"');
+    expect(r.stderr).toContain("tried src/lbi/hub.mjs");
   });
 
   it.each([

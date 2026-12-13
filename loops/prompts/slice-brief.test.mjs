@@ -1,7 +1,17 @@
 // The slice brief (what a slice prompt embeds of its plan and PRD), through
 // its exports and its command line. The prompt itself: ../prompt.test.mjs.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.mjs";
@@ -21,6 +31,7 @@ import {
 } from "./slice-brief.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 
 const CLI = new URL("./slice-brief.ts", import.meta.url).pathname;
 
@@ -580,5 +591,46 @@ describe("the slice prompt's started paths", () => {
     expect(paths).toContain("prompts/slice-brief.ts");
     // prompt.sh sources slice.sh, so "$0" is its folder, loops/.
     expect(paths.filter((p) => !existsSync(new URL(`../${p}`, import.meta.url)))).toEqual([]);
+  });
+});
+
+describe("a slice render's node starts (RISA-3619)", () => {
+  it("runs slice-brief and slice-redo once each, keeping the brief and the commit tail", () => {
+    const root = realpathSync(tempDir("slice-render-"));
+    const main = join(root, "main");
+    const prompts = readdirSync(new URL(".", import.meta.url))
+      .filter((f) => /\.(md|sh)$/.test(f))
+      .map((f) => `prompts/${f}`);
+    copyLoops(main, {
+      roots: ["loops/prompts/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...prompts],
+    });
+    mkdirSync(join(main, "plans"));
+    mkdirSync(join(main, "backlog"));
+    writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
+    writeFileSync(
+      join(main, "plans/T-plan.md"),
+      `# Plan: T\n\n## Slice 1: A (${backlogIds().prefix}12)\n\nStack: no · Reads: none · Tests: unit\n\nSlice one's text.\n`,
+    );
+    const git = (...args) => expect(runGroup("git", args, { cwd: main }).status).toBe(0);
+    git("init", "-q", "-b", "dev");
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], flavor: "none" }));
+    const bin = join(root, "bin");
+    const log = join(bin, "starts");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "node"), `#!/bin/sh\necho "$1" >>"${log}"\nexec "${process.execPath}" "$@"\n`);
+    chmodSync(join(bin, "node"), 0o755);
+    const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "T", "1"], {
+      cwd: main,
+      env: { ...process.env, RISA_MACHINE_CONFIG: machine, PATH: `${bin}:${process.env.PATH}` },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Slice one's text.");
+    expect(r.stdout).toContain(`(slice 1, ${backlogIds().prefix}12)`);
+    const starts = readFileSync(log, "utf8").trim().split("\n");
+    expect(starts.filter((s) => s.endsWith("/slice-brief.ts"))).toHaveLength(1);
+    expect(starts.filter((s) => s.endsWith("/slice-redo.ts"))).toHaveLength(1);
   });
 });

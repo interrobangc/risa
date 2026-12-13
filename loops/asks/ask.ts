@@ -221,12 +221,11 @@ import { machineFlavor } from "../sessions/captain.mjs";
 import { sessionLabel } from "../sessions/session-names.mjs";
 import {
   defaultDir,
-  processLookup,
-  processProbe,
   processTable,
   readRecord,
   readRecords,
   recordLive,
+  passProbe,
 } from "../sessions/sessions.mjs";
 import { lastPrompt } from "../sessions/heartbeat.mjs";
 import { headOf } from "../shared/is-main.mjs";
@@ -491,7 +490,11 @@ async function ask(argv: string[]) {
   // A live tender takes the dispatcher's stall questions first (asks.mjs heldForTender),
   // filed for the go-between, live or not, for when it hands one over or its window ends.
   const open = kind === "question" && !opts.decided;
-  const sessions = open ? gatherSessions(dir) : [];
+  // Only the go-between's and the tender's records decide the push: a pass over every record
+  // asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422).
+  const sessions = open
+    ? gatherSessions(dir, ["backlog", ...(session === TENDER_ASKER ? ["tender"] : [])])
+    : [];
   const tender = open && session === TENDER_ASKER && tenderLive({ sessions });
   const relayed = open && (tender || goBetweenLive({ sessions }));
   const record = createAsk(dir, {
@@ -592,25 +595,17 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
 }
 
 /**
- * The session records of DIR's sessions folder (factsPaths), each with its liveness; none
- * when the folder can't be read.
+ * The session records of DIR's sessions folder (factsPaths), each with its liveness, only
+ * those named in NAMES when given; none when the folder can't be read.
  */
-function gatherSessions(dir: string): SessionFact[] {
+function gatherSessions(dir: string, names?: string[]): SessionFact[] {
   const now = Date.now();
   try {
-    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir);
-    const probed = (r: any) => !r.ended && r.pid;
-    // One ps for every record's pid (RISA-2985); a ps that fails so probes each, said on stderr.
-    const pids = new Set(
-      records.filter(({ record }) => probed(record)).map(({ record }) => Number(record.pid)),
+    const records: { name: string; record: any }[] = readRecords(factsPaths(dir).sessionsDir).filter(
+      ({ name }: { name: string }) => !names || names.includes(name),
     );
-    const procOf = processLookup([...pids], now);
-    // The one ps answers the records' pids; a moved headless session's daemon pid is probed alone (RISA-3355).
-    const probe = (pid: number, at: number) => {
-      if (!pids.has(Number(pid))) return processProbe(pid, at);
-      const proc = procOf(pid);
-      return proc ? { state: "running" as const, proc } : { state: "gone" as const };
-    };
+    // One ps for every record's pid (RISA-2985).
+    const probe = passProbe(records, now);
     return records.map(({ name, record }) => ({
       name,
       kind: record.kind,
@@ -753,7 +748,7 @@ async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenLive({ sessions: gatherSessions(dir) }) ? "live" : "none");
+    console.log(goBetweenLive({ sessions: gatherSessions(dir, ["backlog"]) }) ? "live" : "none");
     return;
   }
   if (opts.watch) return watch(dir);

@@ -31,7 +31,7 @@ import {
 } from "./message-pickup.mjs";
 import { mailboxDir, movedBox, readNote, undoneFiles, writeMarker } from "./messages.mjs";
 import { releaseOf } from "../sessions/release-cycle.mjs";
-import { liveState, processTable, readRecords } from "../sessions/sessions.mjs";
+import { liveState, processTable, readRecords, passProbe } from "../sessions/sessions.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { cacheDir, defaultHub, hubEnv, viaHub } from "../store/live-backend.mjs";
 
@@ -75,12 +75,13 @@ function older(main: string, table: () => Table): string[] {
   const own = releaseOf(join(LOOPS, ".."));
   if (!own) throw new Error(`no version in the package.json of ${join(LOOPS, "..")}`);
   const watcher = liveHolder(watchLockOf(main));
-  const live = readRecords(join(main, ".loops", ".sessions")).flatMap(
-    ({ name, record }: { name: string; record: any }) => {
-      const s = liveState(record);
-      return s.state === "dead" ? [] : [{ name, record, pid: s.state === "live" ? s.pid : record?.pid }];
-    },
-  );
+  const records = readRecords(join(main, ".loops", ".sessions"));
+  const now = Date.now();
+  const probe = passProbe(records, now);
+  const live = records.flatMap(({ name, record }: { name: string; record: any }) => {
+    const s = liveState(record, { now, probe });
+    return s.state === "dead" ? [] : [{ name, record, pid: s.state === "live" ? s.pid : record?.pid }];
+  });
   if (!watcher && !live.length) return lines;
   const t = table();
   const picker = watcher && otherRelease(t.get(watcher)?.args ?? "", PICKER);

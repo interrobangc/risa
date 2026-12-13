@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   CONFIG_CAP,
+  cappedLine,
   diffHunks,
   diffTests,
   helpCommands,
@@ -383,6 +384,22 @@ describe("diffTests: the tooling tests a slice's diff reaches (RISA-1515)", () =
       mode: "narrow",
       tests: ["loops/f03.test.mjs"],
     });
+  });
+
+  it("keeps a config's readers when other changes fill the cap, and names a reader past it (RISA-3121)", () => {
+    const others = Array.from({ length: CONFIG_CAP }, (_, i) => ({ file: `loops/o${i}.test.mjs`, text: "" }));
+    const readers = Array.from({ length: CONFIG_CAP + 1 }, (_, i) => ({
+      file: `loops/r${String(i).padStart(2, "0")}.test.mjs`,
+      text: `readFileSync("tsconfig.json")`,
+    }));
+    const spare = { file: "loops/spare.test.mjs", text: "" };
+    const seconds = Object.fromEntries(readers.map((t, i) => [t.file, i + 1]));
+    const changed = ["tsconfig.json", ...others.map((t) => t.file)];
+    const r = diffTests(changed, [...others, ...readers, spare], { guards: [], seconds });
+    if (r.mode !== "narrow") throw new Error(`went ${r.mode}`);
+    const kept = [...others, ...readers.slice(0, CONFIG_CAP)].map((t) => t.file);
+    expect(r.tests).toEqual(kept.sort());
+    expect(cappedLine(r.left ?? [], r.unread)).toContain("(loops/r12.test.mjs) and 1 other(s)");
   });
 
   it("places a JSON file under loops/ by the tests reading it by a relative name, not by one naming its path", () => {

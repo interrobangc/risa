@@ -1,11 +1,10 @@
 // checkpoint-due.ts: the held follow-on rows due their checkpoint, pure and as a command
 // on a throwaway repo's registry (the fixture project's config, RISA_CONFIG).
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKPOINT_MARKER, dueCheckpoints, dueLine } from "./checkpoint-due.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
 
@@ -99,10 +98,18 @@ const ARCHIVE = `# Backlog archive\n\n## PRDs\n\nDone PRDs.\n\n${TABLE(["| `omeg
 const held = (topic, after, why) =>
   `| \`${topic}\` | hold (2026-11-30: ${why}) | ${after.map((a) => `\`${a}\``).join(", ")} | — | — |`;
 
+/** CMD ARGS's stdout, in a bounded process group of its own; throws on a failure. */
+const exec = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts = {}) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", ...opts });
+  if (r.status !== 0)
+    throw new Error(`${cmd} ${args.join(" ")}: ${r.error?.message ?? r.signal ?? r.status}\n${r.stderr}`);
+  return String(r.stdout);
+};
+
 /** A throwaway repo whose registry has ROWS and an archive with `omega`. */
 function repo(rows) {
   const dir = testTempDir("checkpoint-due-");
-  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const git = (...a) => exec("git", ["-C", dir, ...a]);
   git("init", "-q", "-b", "dev");
   git("config", "user.email", "test@example.com");
   git("config", "user.name", "Test");
@@ -115,7 +122,7 @@ function repo(rows) {
   return dir;
 }
 const run = (dir, ...args) =>
-  execFileSync(process.execPath, [CLI, ...args], {
+  exec(process.execPath, [CLI, ...args], {
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, BACKLOG_BY: "" },

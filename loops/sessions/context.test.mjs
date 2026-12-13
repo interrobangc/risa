@@ -41,6 +41,7 @@ import { toolCmd } from "../config/config.mjs";
 import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.mjs";
+import { hermeticEnv } from "../test-support/test-env.mjs";
 import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
@@ -923,7 +924,8 @@ describe("the hook as a command", () => {
     const own = spawnSync("node", [CONTEXT, "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
-      env: { PATH: process.env.PATH },
+      // No session's variables, and a test home, so nothing the child writes reaches ~/.risa.
+      env: hermeticEnv(process.env, { home: join(root, "test-home") }),
     });
     expect([own.status, own.stdout]).toEqual([0, ""]);
     expect(hook({ transcript_path: transcript }, { RISA_SESSION_PID: "77" }).stdout).toBe("");
@@ -1213,6 +1215,25 @@ describe("pnpm prd context", () => {
     } finally {
       child.kill();
     }
+  });
+
+  it("--all reads many records' processes with one ps", () => {
+    // A ps on PATH that logs its calls and calls every pid asked a just-started process.
+    const bin = join(root, "bin");
+    const calls = join(root, "ps-calls");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "ps"),
+      `#!/bin/sh\necho "$*" >>"${calls}"\nfor last; do :; done\nfor p in $(echo "$last" | tr , ' '); do echo "$p S 00:00"; done\n`,
+    );
+    chmodSync(join(bin, "ps"), 0o755);
+    const started = new Date().toISOString();
+    const names = Array.from({ length: 30 }, (_, i) => `prd-many-${i}`);
+    for (const [i, name] of names.entries())
+      writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ pid: 2000 + i, kind: "prd", started }));
+    const out = cli(["--all", "--json"], { PATH: `${bin}:${process.env.PATH}` }).stdout;
+    expect(JSON.parse(out).map((r) => r.name)).toEqual(expect.arrayContaining(names));
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toHaveLength(1);
   });
 
   it("--all never takes the test sessions' fixed pid for a live process", () => {

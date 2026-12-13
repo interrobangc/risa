@@ -270,6 +270,41 @@ describe("walls", () => {
     expect(m.lines).toEqual([expect.stringMatching(/^run 1 /)]);
     expect(m.calls).toContainEqual(["git", "fetch", "--quiet", "origin", "5".repeat(40)]);
   });
+
+  it("with --since reads no run older than the commit, and says how to get runs", () => {
+    const root = repo([], null);
+    const old = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, head: "7".repeat(40), jobs: shards(1) }));
+    // The fake's runs are created in 2030-01-01's first hour; the commit is made at :30.
+    const committed = Date.UTC(2030, 0, 1, 0, 30) / 1000;
+    const since = (/** @type {ReturnType<typeof machine>} */ m) => {
+      const git = m.deps.git;
+      m.deps.git = (args) => (args[0] === "log" ? { ok: true, out: `${committed}\n` } : git(args));
+      return main(["walls", "--runs", "3", "--since", SINCE], m.deps);
+    };
+    // All 100 moved to the day before it.
+    const stale = machine(root, old);
+    stale.deps.gh = ((gh) => (/** @type {string[]} */ args) => {
+      const r = gh(args);
+      if (args[1] !== "list") return r;
+      const list = JSON.parse(r.out).map((/** @type {any} */ x) => ({
+        ...x,
+        createdAt: "2029-12-31T00:00:00Z",
+      }));
+      return { ok: true, out: JSON.stringify(list) };
+    })(stale.deps.gh);
+    expect(since(stale)).toBe(1);
+    expect(stale.calls.filter((c) => c[0] === "gh").map((c) => c[2])).toEqual(["list"]);
+    expect(stale.calls.some((c) => c[1] === "fetch")).toBe(false);
+    expect(stale.lines).toEqual([expect.stringContaining("risa ci run unit --ref main --wait")]);
+
+    const fresh = machine(root, old.slice(0, 3));
+    expect(since(fresh)).toBe(0);
+    expect(fresh.lines).toEqual([
+      expect.stringMatching(/^run 1 /),
+      expect.stringMatching(/^run 2 /),
+      expect.stringMatching(/^run 3 /),
+    ]);
+  });
 });
 
 describe("tiers", () => {
