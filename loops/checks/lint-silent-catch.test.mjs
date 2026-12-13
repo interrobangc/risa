@@ -134,10 +134,31 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     expect(await failing(repo)).toEqual([]);
   });
 
-  it("says once on stderr that it skips the merge-base ratchet with no main (RISA-3056)", async () => {
+  /** A config naming `trunk` as the trunk. */
+  const trunkConfig = () => {
+    const config = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
+    config.branches.trunk = "trunk";
+    return JSON.stringify(config);
+  };
+
+  it("holds a branch to the configured trunk's merge-base, with no main (RISA-3120)", async () => {
     const repo = folder({});
     git(repo, "init", "-q", "-b", "trunk");
     write(repo, {
+      "risa.json": trunkConfig(),
+      "a.mjs": SILENT,
+      "silent-catches.json": '{\n  "a.mjs": 2\n}\n',
+    });
+    git(repo, "checkout", "-qb", "slice");
+    write(repo, { "a.mjs": SILENT + SILENT });
+    expect(await failing(repo)).toEqual(["a.mjs"]);
+  });
+
+  it("says once on stderr that it skips the ratchet, naming the configured trunk (RISA-3056)", async () => {
+    const repo = folder({});
+    git(repo, "init", "-q", "-b", "other");
+    write(repo, {
+      "risa.json": trunkConfig(),
       "a.mjs": SILENT,
       "b.mjs": SILENT,
       "silent-catches.json": '{\n  "a.mjs": 2,\n  "b.mjs": 2\n}\n',
@@ -146,7 +167,7 @@ describe("the silent-catch list on a branch (RISA-2941)", () => {
     try {
       expect(await failing(repo)).toEqual([]);
       const said = errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes("ratchet skipped"));
-      expect(said).toEqual([expect.stringContaining("no origin/main or main")]);
+      expect(said).toEqual([expect.stringContaining("no origin/trunk or trunk")]);
     } finally {
       errors.mockRestore();
     }

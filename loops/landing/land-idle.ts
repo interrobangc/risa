@@ -236,7 +236,7 @@ export function gatherLandIdle(opts: {
   try {
     text = readFileSync(opts.runLog ?? (env.RISA_RUN_LOG || join(main, ".loops", ".run-log.jsonl")), "utf8");
   } catch {
-    /* no log yet */
+    // fallback: no log yet
   }
   const { events } = parseRunLog(text) as { events: Record<string, any>[]; skipped: number };
   const asks = openQuestions(pickFacts.asks ?? []);
@@ -301,6 +301,7 @@ export function standingIdleWhy(
     const ids = claimed ? claimed(topic) : claimedItems(main, topic);
     return ids.length ? null : standingClose(pickFacts, topic, { claimed: ids });
   } catch {
+    // fallback: unreadable, so something may be runnable; the tick's gather reports a backlog that won't list
     return null;
   }
 }

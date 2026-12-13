@@ -217,11 +217,19 @@ describe("the dispatcher's home gate", () => {
     expect(out).toContain("home: claimed inbox for mac-a");
     expect(out).toContain("keep-alive inbox: open (no live inbox session)");
     expect(homes()).toMatchObject({ first: { machine: "mac-a" }, inbox: { machine: "mac-a" } });
-    expect(dispatch("first", "mac-a")).toContain("start a:");
+    // That the claimed home lets a start through is the dry run below, at T0 + 60.
   });
 
   it("a second repo with inbox claims its own home and leaves the inbox session to the keeper", () => {
-    const out = dispatch("second", "mac-a", ["--once"]);
+    // The claim is homeTick's, in process (the dispatcher's own claim is the case above);
+    // the keep-alive line is the dispatcher's, one dry run.
+    const out = homeTick({
+      main: repos.second,
+      now: T0 * 1000,
+      env: machine("mac-a"),
+      config: JSON.parse(readFileSync(join(repos.second, "risa.json"), "utf8")),
+      report: () => false,
+    }).lines.join("\n");
     expect(out).toContain("home: claimed second for mac-a");
     expect(out).not.toContain("claimed inbox");
     expect(out).toContain(`home: the inbox session is left to ${repos.first}`);
@@ -237,7 +245,9 @@ describe("the dispatcher's home gate", () => {
     expect(homes()).toEqual(before);
   });
 
-  it("after another machine takes the project, the next tick past the refetch skips it and files one report", () => {
+  // One story in two cases, so neither holds three dispatcher runs: the take and the tick
+  // within the refetch window, then the ticks past it.
+  it("after another machine takes the project, a tick within the refetch still starts from its own copy", () => {
     setClock(T0 + 30);
     const took = spawnSync("node", [join(tool, "loops/fleet/home.mjs"), "take", "first"], {
       cwd: root,
@@ -251,22 +261,30 @@ describe("the dispatcher's home gate", () => {
     // Within five minutes of its last fetch, machine A still reads its own copy.
     setClock(T0 + 60);
     expect(dispatch("first", "mac-a")).toContain("start a:");
+  });
+
+  it("after another machine takes the project, the next tick past the refetch skips it and files one report", () => {
     // Past it, A fetches and stops: nothing starts and one report, but A still holds the
-    // inbox home, so the inbox session is the only thing it keeps (RISA-1079).
+    // inbox home, so the inbox session is the only thing it keeps (RISA-1079). A dry run
+    // would only report it: homeTick's dry run says so in process (no dispatcher run).
     setClock(T0 + REFETCH_MS / 1000 + 1);
-    const dry = dispatch("first", "mac-a");
-    expect(dry).toContain(
-      "nothing: first's home is mac-b, not mac-a (pnpm prd home take first moves it here)",
-    );
-    expect(dry).toContain("  a: waits: first's home is mac-b");
-    expect(dry).toMatch(/^keep-alive inbox: open \(/m);
-    expect(dry).not.toContain("keep-alive inbox: first's home is mac-b");
-    expect(dry).toContain("home: would report first is mac-b's");
+    const config = JSON.parse(readFileSync(join(repos.first, "risa.json"), "utf8"));
+    const env = machine("mac-a");
+    const now = (T0 + REFETCH_MS / 1000 + 1) * 1000;
+    const dryLines = homeTick({ main: repos.first, now, env, config, dryRun: true }).lines;
+    expect(dryLines).toContain("home: would report first is mac-b's");
     expect(reports("first")).toEqual([]);
     const opens = () =>
       existsSync(join(root, "state/open.calls")) ? readFileSync(join(root, "state/open.calls"), "utf8") : "";
     const opened = opens();
-    expect(dispatch("first", "mac-a", ["--once"], "planned")).toContain("home: reported first is mac-b's");
+    const once = dispatch("first", "mac-a", ["--once"], "planned");
+    expect(once).toMatch(
+      /^\S+ nothing: first's home is mac-b, not mac-a \(pnpm prd home take first moves it here\)$/m,
+    );
+    expect(once).toContain("  a: waits: first's home is mac-b");
+    expect(once).toMatch(/^keep-alive inbox: open \(/m);
+    expect(once).not.toContain("keep-alive inbox: first's home is mac-b");
+    expect(once).toContain("home: reported first is mac-b's");
     dispatch("first", "mac-a", ["--once"], "planned");
     const filed = reports("first");
     expect(filed).toHaveLength(1);
@@ -312,15 +330,27 @@ describe("the dispatcher's home gate", () => {
       { path: repos.idle, work: true },
       { path: repos.spare, work: true },
     ]);
-    // Work off: no claim, and the line says why; RISA_WORK_SELF doesn't change that.
-    for (const name of ["idle", "spare"]) {
-      const out = dispatch(name, "mac-c", ["--once"], "none", { ...off, RISA_WORK_SELF: "1" });
-      expect(out).toContain(`home: claims no home for ${name}: the work switch is off ("work": false`);
-      expect(out).toContain(`home: ${name}'s home isn't claimed here (the work switch is off`);
-      expect(out).not.toContain("home: claimed");
-      expect(homes()[name]).toBeUndefined();
-    }
-    expect(dispatch("idle", "mac-c", ["--dry-run"], "planned", off)).not.toContain("would claim");
+    // Work off: no claim, and the line says why; RISA_WORK_SELF doesn't change that. One
+    // dispatcher tick shows it; the dry run's lines come from homeTick in process.
+    const out = dispatch("idle", "mac-c", ["--once"], "none", { ...off, RISA_WORK_SELF: "1" });
+    expect(out).toContain(`home: claims no home for idle: the work switch is off ("work": false`);
+    expect(out).toContain(`home: idle's home isn't claimed here (the work switch is off`);
+    expect(out).not.toContain("home: claimed");
+    const offTick = (/** @type {string} */ name) =>
+      homeTick({
+        main: repos[name],
+        now: T0 * 1000,
+        env: { ...machine("mac-c"), ...off, RISA_WORK_SELF: "1" },
+        config: JSON.parse(readFileSync(join(repos[name], "risa.json"), "utf8")),
+        dryRun: true,
+      });
+    const spareOff = offTick("spare");
+    expect(spareOff.lines.join("\n")).toContain(
+      'home: claims no home for spare: the work switch is off ("work": false',
+    );
+    expect(offTick("idle").lines.join("\n")).not.toContain("would claim");
+    expect(homes().idle).toBeUndefined();
+    expect(homes().spare).toBeUndefined();
     // Work on: the first tick claims as before.
     expect(dispatch("spare", "mac-d", ["--once"], "none", on)).toContain("home: claimed spare for mac-d");
     expect(homes().spare.machine).toBe("mac-d");
@@ -333,10 +363,9 @@ describe("the dispatcher's home gate", () => {
     expect(took.stderr).toBe("");
     expect(took.stdout).toMatch(/^idle's home is now mac-d: on .* homes\.json as [0-9a-f]{7}\n$/);
     // The work-off machine then reads it as away, like any machine that doesn't hold it.
-    setClock(T0 + (3 * REFETCH_MS) / 1000);
-    expect(dispatch("idle", "mac-c", ["--dry-run"], "planned", off)).toContain(
-      "home: idle's home is mac-d, not mac-c",
-    );
+    const away = offTick("idle");
+    expect(away.away).toEqual({ idle: "mac-d" });
+    expect(away.lines.join("\n")).toContain("home: idle's home is mac-d, not mac-c");
   });
 });
 
@@ -454,6 +483,9 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
       report: () => false,
     });
   const dry = () => dispatch("keeper", "mac-a", ["--dry-run"], "planned", only);
+  // The dispatcher runs only where its keep-alive lines could part from homeTick's facts:
+  // one home away and the other here, each way round. Both away and an unreadable file
+  // are homeTick's facts alone, read in process (a dispatcher tick is seconds of children).
   const cases = [
     {
       name: "project home away, inbox home here",
@@ -461,6 +493,7 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
       inbox: "mac-a",
       backlog: false,
       kept: true,
+      dispatcher: true,
     },
     {
       name: "project home here, inbox home away",
@@ -468,8 +501,9 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
       inbox: "mac-b",
       backlog: true,
       kept: false,
+      dispatcher: true,
     },
-    { name: "both away", keeper: "mac-b", inbox: "mac-b", backlog: false, kept: false },
+    { name: "both away", keeper: "mac-b", inbox: "mac-b", backlog: false, kept: false, dispatcher: false },
   ];
   for (const c of cases)
     it(`${c.name}: the inbox session is ${c.kept ? "" : "not "}kept here, the backlog session ${c.backlog ? "is" : "isn't"}`, () => {
@@ -479,6 +513,8 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
       expect(h?.inboxWhy ?? null).toBe(
         c.kept ? null : "the inbox home is mac-b, not mac-a (pnpm prd home take inbox moves it here)",
       );
+      if (!c.backlog) expect(h?.blocked).toMatch(/^keeper's home is mac-b/);
+      if (!c.dispatcher) return;
       const out = dry();
       const inbox = out.split("\n").find((l) => l.startsWith("keep-alive inbox:"));
       const backlog = out.split("\n").find((l) => l.startsWith("keep-alive backlog:"));
@@ -497,9 +533,6 @@ describe("the inbox session is kept by the inbox home alone (RISA-1079)", () => 
     const h = tick();
     expect(h?.blocked).toMatch(/keeper's home isn't known \(the homes file is unreadable/);
     expect(h?.inboxWhy).toMatch(/^the inbox home isn't known \(the homes file is unreadable/);
-    const out = dry();
-    expect(out).toMatch(/^keep-alive inbox: the inbox home isn't known \(the homes file is unreadable/m);
-    expect(out).toMatch(/^keep-alive backlog: keeper's home isn't known \(the homes file is unreadable/m);
   });
 });
 

@@ -211,6 +211,7 @@ import {
   readRecord,
   readRecordStrict,
   readRecords,
+  passProbe,
 } from "../sessions/sessions.mjs";
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
@@ -482,10 +483,12 @@ export class EndedSliceError extends MessageError {
 function addressFacts(main, own, env) {
   const sessions = (own && env.RISA_SESSIONS_DIR) || join(main, ".loops", ".sessions");
   const now = Date.now();
-  const records = readRecords(sessions).map(({ name, record }) => ({
+  const read = readRecords(sessions);
+  const probe = passProbe(read, now);
+  const records = read.map(({ name, record }) => ({
     name,
     record,
-    live: recordLive(record, { now }),
+    live: recordLive(record, { now, probe }),
   }));
   const live = new Set(records.filter((r) => r.live).map(({ name }) => name));
   const ended = (/** @type {string} */ name) => {
@@ -1144,8 +1147,10 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
   const signed = parseConsole(raw);
   const sessions = join(main, ".loops", ".sessions");
   const now = hubOpts.now ?? Date.now();
+  const read = readRecords(sessions);
+  const probe = passProbe(read, now);
   const records = new Map(
-    readRecords(sessions).map(({ name, record }) => [name, { record, live: recordLive(record, { now }) }]),
+    read.map(({ name, record }) => [name, { record, live: recordLive(record, { now, probe }) }]),
   );
   /** @type {ReturnType<typeof gather> | null} */
   let facts = null;

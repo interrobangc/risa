@@ -112,7 +112,8 @@ export function recordRescue(
       },
       { env: { ...env, RISA_RUN_LOG: file }, cwd, now },
     );
-  } catch {
+  } catch (e) {
+    console.error(`land-retry: couldn't record the ${command} rescue: ${(e as Error).message}`);
     return null;
   }
 }
@@ -132,7 +133,8 @@ export function signalRetries(
     const signal = retrySignal(landRetries(readRunLog(file), branch), branch);
     if (!signal) return null;
     return signalReport(signal, { env: { ...env, RISA_RUN_LOG: file }, cwd, now });
-  } catch {
+  } catch (e) {
+    console.error(`land-retry: couldn't signal ${branch}'s retries: ${(e as Error).message}`);
     return null;
   }
 }
@@ -151,7 +153,7 @@ if (isMain(import.meta.url)) {
     else console.error(USAGE);
     for (const line of r?.lines ?? []) console.log(line);
   } catch {
-    // a signal never fails its caller
+    // fallback: a signal never fails its caller
   }
   process.exit(0);
 }

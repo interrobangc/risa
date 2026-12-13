@@ -22,7 +22,8 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { installPlan, tagCommit } from "./install.mjs";
+import { installPlan, reinstallAutostart, tagCommit } from "./install.mjs";
+import { LABEL, plist } from "../dispatch/autostart.ts";
 import { relink } from "./link-check.mjs";
 import { keepAliveDecision } from "../dispatch/keep-alive.mjs";
 import { cycleAfterRelink, cycledEntry, cycleSessions, cycleTarget } from "../sessions/release-cycle.mjs";
@@ -634,5 +635,54 @@ describe("a new release cycles a managed tender and coordinator on an older prom
       now: now + 5_000,
     });
     expect(after.map((d) => d.action)).toEqual(["open"]);
+  });
+});
+
+describe("a relink's autostart job (RISA-1785)", () => {
+  it("reports a pin-following job of a pinned project current and reinstalls nothing; reinstalls an old --no-pin job on another release, and a pin-following one of an unpinned project", async () => {
+    const dir = tempDir("install-autostart-");
+    try {
+      const agents = join(dir, "agents");
+      mkdirSync(agents);
+      const release = join(dir, "home", ".risa", "releases", "v0.5.0");
+      mkdirSync(join(release, "bin"), { recursive: true });
+      writeFileSync(join(release, "bin", "risa"), "");
+      const env = {
+        HOME: join(dir, "home"),
+        VITEST: "true",
+        RISA_HOST_AUTOSTART: "launchd",
+        RISA_LAUNCH_AGENTS_DIR: agents,
+        RISA_LAUNCHCTL: join(dir, "no-launchctl"),
+      };
+      const main = join(dir, "main");
+      mkdirSync(join(main, ".git"), { recursive: true });
+      writeFileSync(join(main, "risa.json"), JSON.stringify({ risaVersion: "0.5.0" }));
+      const file = join(agents, `${LABEL}.plist`);
+      /** @type {string[][]} */
+      const runs = [];
+      const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+        runs.push(args);
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      // Installed from v0.5.0, relinked to this checkout's release: it follows the pin.
+      const job = plist({ main, path: "/usr/bin", tool: join(release, "loops") });
+      writeFileSync(file, job);
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=current ${main}`);
+      expect(runs).toEqual([]);
+      writeFileSync(
+        file,
+        job.replace("<string>watchdog</string>", "<string>--no-pin</string>\n    <string>watchdog</string>"),
+      );
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=reinstalled ${main}`);
+      const reinstall = [join(HERE, "loops", "dispatch", "autostart.ts"), "install", "--main", main];
+      expect(runs).toEqual([reinstall]);
+      // A project with no pin: the launcher runs its own, older release, so it is reinstalled.
+      writeFileSync(file, job);
+      writeFileSync(join(main, "risa.json"), "{}");
+      expect(await reinstallAutostart(HERE, { env, run })).toBe(`autostart=reinstalled ${main}`);
+      expect(runs).toEqual([reinstall, reinstall]);
+    } finally {
+      removeTemp(dir);
+    }
   });
 });

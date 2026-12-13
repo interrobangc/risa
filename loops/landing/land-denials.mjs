@@ -176,6 +176,7 @@ export function landDenials(transcriptText, { prdBranch = (t) => branchKinds().b
     try {
       record = JSON.parse(line);
     } catch {
+      // fallback: a torn line in a transcript still being written
       continue;
     }
     const content = record?.message?.content;
@@ -209,7 +210,9 @@ function transcripts(/** @type {string} */ dir) {
   let ents;
   try {
     ents = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`land-denials: listing ${dir} failed: ${/** @type {Error} */ (e).message}`);
     return out;
   }
   for (const e of ents) {
@@ -240,7 +243,9 @@ export function readDenials(projects, folders, { since, prdBranch } = {}) {
       try {
         if (statSync(file).mtimeMs < cutoff) continue;
         text = readFileSync(file, "utf8");
-      } catch {
+      } catch (e) {
+        if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+          console.error(`land-denials: reading ${file} failed: ${/** @type {Error} */ (e).message}`);
         continue;
       }
       if (!text.includes(" land")) continue;
@@ -265,7 +270,9 @@ export function projectFolders(projects, main, projectFolder) {
   const loops = `${projectFolder(join(main, ".loops"))}-`;
   try {
     return readdirSync(projects).filter((n) => n === own || n.startsWith(loops));
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`land-denials: listing ${projects} failed: ${/** @type {Error} */ (e).message}`);
     return [];
   }
 }

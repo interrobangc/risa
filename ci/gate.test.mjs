@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-import { decideGate, needsBlame, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
 
 const failing = { job: "unit", file: "a.test.ts", name: "fails" };
 const placed = { ...failing, key: "k", brake: false };
@@ -349,6 +349,54 @@ describe("walkVerdicts", () => {
       );
       expect(vouchedAsked).toEqual([]);
       expect(result).toMatchObject({ verdict: null, need: "integration", vouched: [] });
+    });
+  });
+
+  describe("a sync whose trunk tip is a landing merge (RISA-3320)", () => {
+    // The hotfix's tip merges a trunk whose tip is a landing merge with no push run of
+    // its own; its only verdict is the landed branch tip's, which holds the same tree.
+    const hotfixGreen = {
+      verdict: { commit: "hotfix", ranTier: "full", kind: "green", flaky: [] },
+      run: null,
+    };
+    const landedGreen = {
+      verdict: { commit: "landed", ranTier: "full", kind: "green", flaky: [] },
+      run: null,
+    };
+    const gateWalk = (/** @type {string[]} */ brought) => {
+      const vouchedAsked = /** @type {string[]} */ ([]);
+      const result = walkVerdicts({
+        commits: ["sync", "hotfix"],
+        tier: "full",
+        touched: ["risa.json", "package.json"],
+        verdictAt: (sha) => (sha === "hotfix" ? hotfixGreen : { verdict: null, run: null }),
+        changeOf: (sha) => (sha === "sync" ? { tier: "full", sync: true } : null),
+        vouches: () =>
+          trunkVouch({
+            brought,
+            touched: ["risa.json", "package.json"],
+            commits: ["landing", "older"],
+            verdictAt: () => ({ verdict: null, run: null }),
+            landedAt: (sha) => {
+              vouchedAsked.push(sha);
+              return sha === "landing" ? landedGreen : { verdict: null, run: null };
+            },
+            keeps: () => false,
+          }),
+      });
+      return { result, vouchedAsked };
+    };
+
+    it("carries the hotfix's verdict through the landed tip's, with no run", () => {
+      const { result, vouchedAsked } = gateWalk(["web/documents.ts"]);
+      expect(vouchedAsked).toEqual(["landing"]);
+      expect(result).toMatchObject({ verdict: { commit: "hotfix" }, carried: null, need: "full" });
+      expect(result?.vouched).toEqual([{ sync: "sync", tip: "landed", kind: "green", ranTier: "full" }]);
+    });
+
+    it("still asks the whole tier when the sync brought a file the branch touched", () => {
+      const { result } = gateWalk(["web/documents.ts", "package.json"]);
+      expect(result).toMatchObject({ verdict: null, carried: null, need: "full", vouched: [] });
     });
   });
 

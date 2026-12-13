@@ -24,7 +24,7 @@
 // Pure: factsOf (the facts from what was gathered). The gatherers: readLeases,
 // gitProgress, processCwds, and workerFacts, which runs them all.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
 import { parseEtime } from "../sessions/sessions.mjs";
@@ -120,18 +120,13 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
 /**
  * A worktree's progress: its branch, last commit and its tracked or unignored changed
  * files, with the latest change's time (a deleted file's: its folder's). Ignored
- * files never show.
+ * files never show. Two git calls (RISA-3417): one status names the branch too.
  * @param {string} dir
  * @returns {{ branch: string, lastCommitAt: string | null, changes: string[], lastChangeAt: string | null }}
  */
 export function gitProgress(dir) {
   let branch = "";
   let lastCommitAt = null;
-  try {
-    branch = git(dir, ["branch", "--show-current"]).trim();
-  } catch {
-    /* not a worktree */
-  }
   try {
     const ct = Number(git(dir, ["log", "-1", "--format=%ct"]).trim());
     if (ct > 0) lastCommitAt = iso(ct * 1000);
@@ -142,14 +137,22 @@ export function gitProgress(dir) {
   const changes = [];
   let lastChangeMs = 0;
   try {
-    const out = git(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    const out = git(dir, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]);
     const parts = out.split("\0");
     for (let i = 0; i < parts.length; i++) {
       const entry = parts[i];
-      if (entry.length < 4) continue;
-      const path = entry.slice(3);
-      // A rename's source follows it.
-      if (entry[0] === "R" || entry[0] === "C") i++;
+      if (entry.startsWith("# branch.head ")) {
+        const head = entry.slice("# branch.head ".length);
+        branch = head === "(detached)" ? "" : head;
+        continue;
+      }
+      // v2's fields before the path: 8 for a change, 9 for a rename or copy (its source
+      // follows it), 10 for an unmerged path, 1 for an untracked one.
+      const skip = { 1: 8, 2: 9, u: 10, "?": 1 }[entry[0]];
+      if (!skip || entry[1] !== " ") continue;
+      const path = entry.split(" ").slice(skip).join(" ");
+      if (!path) continue;
+      if (entry[0] === "2") i++;
       changes.push(path);
       for (const p of [join(dir, path), dirname(join(dir, path))]) {
         try {
@@ -192,7 +195,7 @@ export function processCwds() {
   if (existsSync("/proc/self/cwd")) {
     for (const pid of table.keys()) {
       try {
-        cwds.set(pid, execFileSync("readlink", [`/proc/${pid}/cwd`], { encoding: "utf8" }).trim());
+        cwds.set(pid, readlinkSync(`/proc/${pid}/cwd`));
       } catch {
         /* gone, or not ours */
       }
@@ -335,9 +338,14 @@ export function selfOf(/** @type {number} */ pid, /** @type {{ pid: number, ppid
  * Every worker's facts, gathered.
  * @param {{ loops: string, sessionsDir: string, leaseRoot?: string, browserRoot?: string,
  *   live?: (session: string, pid: number) => boolean, processes?: ReturnType<typeof processCwds>,
- *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[], now?: number }} where
+ *   records?: { name: string, record: Record<string, any>, live: boolean, rotating?: boolean }[], now?: number,
+ *   only?: (name: string) => boolean, progress?: (name: string) => boolean }} where
  *   `live`: whether a heartbeat's session is the live one (default: all); `records`: the
- *   session records with whether each is live (default: none, so no slice is headless)
+ *   session records with whether each is live (default: none, so no slice is headless);
+ *   `only`: the worktrees to read (default: all); `progress`: those of them whose git
+ *   progress is read (default: all; the rest have no branch, commit or changes). A watch
+ *   reads its own topic's alone (RISA-3417): git in every worktree under .loops, a just-made
+ *   one's first status refreshing its whole index, cost a reading minutes.
  */
 export function workerFacts({
   loops,
@@ -348,6 +356,8 @@ export function workerFacts({
   processes,
   records = [],
   now = Date.now(),
+  only = () => true,
+  progress = () => true,
 }) {
   /** @type {Parameters<typeof factsOf>[0]["worktrees"]} */
   const worktrees = [];
@@ -355,8 +365,14 @@ export function workerFacts({
     for (const d of readdirSync(loops, { withFileTypes: true })) {
       if (!d.isDirectory() || d.name.startsWith(".")) continue;
       const dir = join(loops, d.name);
-      if (!existsSync(join(dir, ".git"))) continue;
-      worktrees.push({ name: d.name, dir, ...gitProgress(dir) });
+      if (!only(d.name) || !existsSync(join(dir, ".git"))) continue;
+      worktrees.push({
+        name: d.name,
+        dir,
+        ...(progress(d.name)
+          ? gitProgress(dir)
+          : { branch: "", lastCommitAt: null, changes: [], lastChangeAt: null }),
+      });
     }
   } catch {
     /* no .loops */

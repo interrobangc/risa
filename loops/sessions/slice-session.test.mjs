@@ -18,10 +18,11 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { claimSlot, readClaims, slicePath } from "../dispatch/slice-claims.ts";
 import { configDirFor, handoffMarker, handoffPath, headlessPrompt, recordName } from "./slice-session.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -198,8 +199,13 @@ describe("commands/new.sh slice and slice-session.ts", () => {
       copyFileSync(join(HERE, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
     cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
-    // The stub prompt.sh: which prompt it was asked for.
-    writeFileSync(join(main, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
+    // The stub prompt.sh: which prompt it was asked for; with STUB_REAL_PROMPT, the real one's
+    // (STUB_DROP_CLAIMS first removes the slot claims, as a racing start of the slice spends them).
+    copyFileSync(join(HERE, "prompt.sh"), join(main, "loops/prompt-real.sh"));
+    writeFileSync(
+      join(main, "loops/prompt.sh"),
+      '#!/usr/bin/env bash\n[[ -z $STUB_DROP_CLAIMS ]] || rm -rf "$RISA_SLICE_QUEUE/.claims"\n[[ -z $STUB_REAL_PROMPT ]] || exec bash "$(dirname "$0")/prompt-real.sh" "$@"\necho "PROMPT $*"\n',
+    );
     const backlogDir = join(HERE, "../backlog");
     mkdirSync(join(main, "backlog"));
     for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
@@ -397,5 +403,49 @@ describe("commands/new.sh slice and slice-session.ts", () => {
     expect(free.status, free.out).toBe(0);
     expect(free.out).not.toMatch(/slice slot/);
     expect(free.stdout).toContain("started headless: slice-t-8");
+  });
+
+  // RISA-3527: a --continue start through commands/new.sh waited for its slot there, then again in
+  // the slice prompt, whose wait lines slice-session.ts swallowed.
+  describe("a --continue start's slot wait", () => {
+    const full = (/** @type {string} */ queue) => ({
+      RISA_LOAD_GATE: "",
+      RISA_LEASES: "",
+      RISA_LOAD_BUSY: "100000",
+      RISA_MAX_SLICES: "1",
+      RISA_SLICE_WAIT: "2",
+      RISA_LOAD_POLL: "0.1",
+      RISA_SLICE_QUEUE: queue,
+      STUB_REAL_PROMPT: "1",
+    });
+
+    it("through commands/new.sh, holding its own claim with the budget full of others, waits no second time", () => {
+      expect(launcher(["live", "t", "2"]).status).toBe(0);
+      const queue = join(root, "queue-held");
+      claimSlot(queue, join(loops, "t-3"), () => ({ state: "ok", budget: 1, held: [] }));
+      expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(loops, "t-3"))]);
+      // The claim new.sh found is gone by the prompt (a racing start of the slice spent it):
+      // the prompt reads the budget no second time.
+      const r = newSh(["slice", "t", "3", "--continue"], { ...full(queue), STUB_DROP_CLAIMS: "1" });
+      expect(r.status, r.out).toBe(0);
+      expect(r.stdout).toContain("started headless: slice-t-3");
+      expect(r.out).not.toMatch(/slice slot/);
+      expect(bgCalls().at(-1).args.at(-3)).toContain("t-3");
+    });
+
+    it("run alone with no claim, the slice prompt still waits, and its wait line reaches stderr", () => {
+      const r = runGroup(
+        "node",
+        [join(main, "loops/sessions/slice-session.ts"), "start", "t", "4", "--continue"],
+        {
+          cwd: main,
+          env: { ...env, ...full(join(root, "queue-alone")), RISA_SLICE_WAIT: "1" },
+          encoding: "utf8",
+        },
+      );
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).toContain("started headless: slice-t-4");
+      expect(r.stderr).toMatch(/slice t-4: waiting up to 1s for a slice slot/);
+    });
   });
 });

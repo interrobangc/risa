@@ -152,8 +152,12 @@ export function readRequests(dir: string) {
     if (!ID_FILE.test(f)) continue;
     try {
       out.push(JSON.parse(readFileSync(join(dir, f), "utf8")));
-    } catch {
-      /* unreadable: never taken */
+    } catch (e) {
+      // A request gone since the listing is a lost race; any other unreadable one is never taken.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(
+          `session-requests: request ${f} didn't read: ${e instanceof Error ? e.message : String(e)}`,
+        );
     }
   }
   return out.sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || idOf(a) - idOf(b));
@@ -712,7 +716,12 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     let current: SessionRequest;
     try {
       current = JSON.parse(readFileSync(file, "utf8"));
-    } catch {
+    } catch (e) {
+      // A request gone since the watch read it is a lost race; any other unreadable one is skipped.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(
+          `session-requests: request ${d.request.id} didn't re-read: ${e instanceof Error ? e.message : String(e)}`,
+        );
       continue;
     }
     if (
@@ -809,6 +818,7 @@ function callerName(sessionsDir: string | undefined) {
       )?.name ?? null
     );
   } catch {
+    // fallback: no live holder found (no Claude ancestor, no records) is the usual answer
     return null;
   }
 }

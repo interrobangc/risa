@@ -143,7 +143,15 @@ import { isMain } from "../shared/is-main.mjs";
 import { restartLine } from "./headless.mjs";
 import { awaitsAnswer, getAsk, listAsks, shorten, span } from "../asks/asks.mjs";
 import { readData, usualTime } from "../cost/metrics.mjs";
-import { daemonPid, freshSince, isHeadless, readRecords, recordLive, rotatingNow } from "./sessions.mjs";
+import {
+  daemonPid,
+  freshSince,
+  isHeadless,
+  readRecords,
+  recordLive,
+  rotatingNow,
+  passProbe,
+} from "./sessions.mjs";
 import { isShownTo, listMessages, mayHold, sessionMailbox } from "../asks/messages.mjs";
 import { isFinal, readHandoff } from "./slice-handoff.mjs";
 import { workerFacts } from "../commands/workers.mjs";
@@ -703,7 +711,9 @@ export function readMarks(dir: string, topic: string) {
   let text;
   try {
     text = readFileSync(join(topicDir(dir, topic), "marks.jsonl"), "utf8");
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`watch: reading the marks: ${(e as Error).message}`);
     return out;
   }
   for (const line of text.split("\n")) {
@@ -711,7 +721,7 @@ export function readMarks(dir: string, topic: string) {
       const m = JSON.parse(line);
       if (m && MARKS.includes(m.mark) && /^\d+$/.test(String(m.slice))) (out[String(m.slice)] ??= []).push(m);
     } catch {
-      /* not a mark */
+      // fallback: a torn or foreign line is not a mark
     }
   }
   return out;
@@ -739,7 +749,9 @@ export function writeMark(
 export function readState(dir: string, topic: string) {
   try {
     return JSON.parse(readFileSync(join(topicDir(dir, topic), "state.json"), "utf8"));
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`watch: reading the state: ${(e as Error).message}`);
     return null;
   }
 }
@@ -797,8 +809,9 @@ function writeState(dir: string, topic: string, state: any) {
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
     renameSync(tmp, file);
-  } catch {
-    /* watching never hurts the work */
+  } catch (e) {
+    // Watching never hurts the work: reported, not thrown.
+    console.error(`watch: writing the state: ${(e as Error).message}`);
   }
 }
 
@@ -813,6 +826,7 @@ function wakeTime(env: NodeJS.ProcessEnv) {
     const sec = Number(/sec = (\d+)/.exec(out)?.[1]);
     return sec > 0 ? sec * 1000 : null;
   } catch {
+    // fallback: no kern.waketime (not macOS): no wake time
     return null;
   }
 }
@@ -856,9 +870,14 @@ const sayLeftOut = (leftOut: { slice: string; error: string }[]) =>
 /** Whether a worktree has a merge under way. */
 function mergingIn(dir: string) {
   try {
-    execFileSync("git", ["-C", dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"], { stdio: "ignore" });
+    execFileSync("git", ["-C", dir, "rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
     return true;
-  } catch {
+  } catch (e) {
+    // Exit 1: no MERGE_HEAD, no merge under way.
+    if ((e as { status?: number }).status !== 1)
+      console.error(`watch: reading MERGE_HEAD: ${(e as Error).message}`);
     return false;
   }
 }
@@ -870,11 +889,14 @@ function mergedInto(dir: string, head: string, topic: string) {
       "git",
       ["-C", dir, "merge-base", "--is-ancestor", head, branchKinds().branch("prd", topic)],
       {
-        stdio: "ignore",
+        stdio: ["ignore", "ignore", "pipe"],
       },
     );
     return true;
-  } catch {
+  } catch (e) {
+    // Exit 1: not an ancestor.
+    if ((e as { status?: number }).status !== 1)
+      console.error(`watch: reading whether a hand-off's head is merged: ${(e as Error).message}`);
     return false;
   }
 }
@@ -933,6 +955,7 @@ export function sliceMergedAt(dir: string, topic: string) {
     }
     return null;
   } catch {
+    // fallback: no branch or reflog, or no PRD branch to read: no earlier merge
     return null;
   }
 }
@@ -940,27 +963,26 @@ export function sliceMergedAt(dir: string, topic: string) {
 /**
  * DIR's HEAD and the commit its passing check record names (the first word of the
  * `*-checked` marker in its git dir, which `check` writes on a pass), each null when
- * unreadable (RISA-2557).
+ * unreadable (RISA-2557). One git call (RISA-3417).
  */
 export function checkedHeadOf(dir: string) {
-  const git = (args: string[]) => {
-    try {
-      return execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const head = git(["rev-parse", "HEAD"]);
-  const gitDir = git(["rev-parse", "--absolute-git-dir"]);
+  let head: string | null = null;
+  let gitDir: string | null = null;
+  try {
+    const out = execFileSync("git", ["-C", dir, "rev-parse", "HEAD", "--absolute-git-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    [head = null, gitDir = null] = out.trim().split("\n");
+  } catch {
+    // fallback: no commit, or no repo: neither known
+  }
   let checked = null;
   try {
     const marker = gitDir ? readdirSync(gitDir).find((f: string) => f.endsWith("-checked")) : undefined;
     if (gitDir && marker) checked = readFileSync(join(gitDir, marker), "utf8").trim().split(/\s+/)[0] || null;
   } catch {
-    /* no record: none */
+    // fallback: no readable check marker: no record
   }
   return { head: head || null, checked };
 }
@@ -970,7 +992,8 @@ export function checkedHeadOf(dir: string) {
  * headless record (with a bgId, not ended) whose daemon row is gone, on a second, fresh read
  * too, is not live, its pid running or not: a session the daemon dropped can leave its
  * process running under a child that outlived it. A failed daemon read goes by recordLive.
- * DAEMON and LIVE stand in for daemonPid and recordLive (tests).
+ * PROBE is the pass's process probe (sessions.mjs); DAEMON and LIVE stand in for daemonPid and
+ * recordLive (tests).
  */
 export function sessionLive(
   record: Record<string, any> | null | undefined,
@@ -978,10 +1001,12 @@ export function sessionLive(
     now = Date.now(),
     daemon = daemonPid,
     live = recordLive,
+    probe,
   }: {
     now?: number;
+    probe?: ReturnType<typeof passProbe>;
     daemon?: (record: any, opts?: { since?: number }) => { state: string };
-    live?: (record: any, opts?: { now?: number }) => boolean;
+    live?: (record: any, opts?: { now?: number; probe?: ReturnType<typeof passProbe> }) => boolean;
   } = {},
 ) {
   if (!record?.pid) return false;
@@ -989,7 +1014,7 @@ export function sessionLive(
     const since = freshSince(record);
     if (daemon(record).state === "gone" && daemon(record, { since }).state === "gone") return false;
   }
-  return live(record, { now });
+  return live(record, { now, probe });
 }
 
 /**
@@ -1012,10 +1037,13 @@ export function reading({
   const watchDir = env.RISA_WATCH_DIR || join(loops, ".watch");
   const asksDir = env.RISA_ASKS_DIR || join(loops, ".asks");
   const live: Map<number, string> = new Map();
-  const records = readRecords(sessionsDir).map(({ name, record }: any) => ({
+  const ownSlice = new RegExp(`^${escapeRe(topic)}-\\d+$`);
+  const read = readRecords(sessionsDir);
+  const probe = passProbe(read, now);
+  const records = read.map(({ name, record }: any) => ({
     name,
     record,
-    live: sessionLive(record, { now }),
+    live: sessionLive(record, { now, probe }),
     rotating: rotatingNow(sessionsDir, name, record, now),
   }));
   for (const { name, record, live: up } of records) if (up) live.set(record.pid, name);
@@ -1027,18 +1055,26 @@ export function reading({
     live: (session, pid) => live.get(pid) === session,
     records,
     now,
+    // Its own topic's worktrees alone, the orchestrator's with no git (RISA-3417): watchFacts
+    // reads no other, and only the orchestrator's heartbeats from its own.
+    only: (name: string) => name === topic || ownSlice.test(name),
+    progress: (name: string) => name !== topic,
   });
   let plan = {};
   try {
     plan = planStates(readFileSync(join(loops, topic, "plans", `${topic}-plan.md`), "utf8"));
-  } catch {
-    /* no plan: no _Status_ states */
+  } catch (e) {
+    // No plan: no _Status_ states.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`watch: reading the plan's status: ${(e as Error).message}`);
   }
   let asks: any[] = [];
   try {
     asks = listAsks(asksDir).filter((a) => a.topic === topic && awaitsAnswer(a));
-  } catch {
-    /* unreadable asks: none known */
+  } catch (e) {
+    // No asks folder: none known.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`watch: reading the asks: ${(e as Error).message}`);
   }
   const merging: Record<string, boolean> = {};
   for (const f of facts)
@@ -1071,8 +1107,10 @@ export function reading({
   let jobs: ReturnType<typeof liveJobs> = [];
   try {
     jobs = liveJobs(readJobRecords(env.RISA_JOBS_DIR || join(loops, ".jobs")), runnerAlive);
-  } catch {
-    /* no jobs folder: no jobs */
+  } catch (e) {
+    // No jobs folder: no jobs.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`watch: reading the jobs: ${(e as Error).message}`);
   }
   const { workers, orchestrator } = watchFacts({
     topic,
@@ -1107,7 +1145,8 @@ export function reading({
       try {
         const a = getAsk(asksDir, id);
         return a ? awaitsAnswer(a) : false;
-      } catch {
+      } catch (e) {
+        console.error(`watch: reading ask ${id}: ${(e as Error).message}`);
         return true;
       }
     },

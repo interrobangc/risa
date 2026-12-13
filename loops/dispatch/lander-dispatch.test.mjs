@@ -1,8 +1,8 @@
 // The dispatcher and the lander (fix-lander slice 8, RISA-2064): rule 2's lander cases in the
 // pick, the opener's fresh start for a marked record, the lander tick's session mark by marker,
-// and the dispatcher's lander tick (after the job tick; never paused, never in the outage tick;
+// and the dispatcher's lander tick (after the job tick; paused or not, RISA-2305; never in the outage tick;
 // a failure or a timeout one line) on dispatch-fixture.mjs's repo, with a stand-in lander.ts
-// and, for a wave stepped after `risa lander start`, the real one on a PGlite hub. All
+// and, for a wave stepped after `risa lander start`, the real one on a hub (freshHub). All
 // fictional: a bakery project, topic `crust`, machine oven-a.
 import {
   chmodSync,
@@ -37,7 +37,7 @@ import {
   useDispatchRepo,
   worktree,
 } from "./dispatch-fixture.mjs";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { newWave } from "./lander-plan.ts";
 import { commands as startCommands } from "./lander-start.ts";
 import { readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
@@ -46,6 +46,7 @@ import { chooseCommand } from "../sessions/open-session.ts";
 import { readRecord, writeRecord } from "../sessions/sessions.mjs";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-04T09:00:00.000Z");
@@ -313,18 +314,13 @@ describe("the lander tick's session mark, by marker", () => {
 
 useDispatchRepo();
 
-// One PGlite hub for the file, for the real lander's wave.
+// One hub for the file (freshHub: a test Postgres database, else a PGlite folder), for the real lander's wave.
 const hubRoot = tempDir("lander-dispatch-hub-");
 let hubUrl = "";
+let dropHub = async () => {};
+afterAll(() => dropHub());
 beforeAll(async () => {
-  const folder = join(hubRoot, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hubUrl = `pglite:${folder}`;
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(hubRoot, "hub")));
   // The hub child the copy's store spawns, the hub's migrations it reads its schema from, and
   // the packages it loads.
   copyLoops(main, { roots: ["loops/store/hub-ops.mjs"] });
@@ -428,7 +424,7 @@ function lostJob(/** @type {string} */ dir) {
 }
 
 describe("the dispatcher's lander tick", () => {
-  it("runs once after the job tick and logs its line; not on a paused tick", async () => {
+  it("runs once after the job tick and logs its line; a paused tick too", async () => {
     useStub();
     const jobs = join(hubRoot, "jobs-proof");
     lostJob(jobs);
@@ -440,8 +436,9 @@ describe("the dispatcher's lander tick", () => {
     expect(landerAt).toBeGreaterThan(jobAt);
 
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), paused: { why: "baking" } }));
-    await tick();
-    expect(calls("lander")).toHaveLength(1);
+    const paused = await tick();
+    expect(calls("lander")).toEqual(["tick --drain normal", "tick --drain normal"]);
+    expect(paused.lines).toContain("lander: lander crust: stepped");
   }, 60_000);
 
   it("the outage tick doesn't run it, and still drains jobs", async () => {

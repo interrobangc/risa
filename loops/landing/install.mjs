@@ -123,6 +123,7 @@ const real = (p) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't exist resolves lexically
     return resolve(p);
   }
 };
@@ -171,7 +172,11 @@ export function optionalPeers(dir) {
   let pkg;
   try {
     pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(
+        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return [];
   }
   const peers = pkg?.peerDependencies;
@@ -208,7 +213,11 @@ function releaseVersion(dir) {
   try {
     const v = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))?.version;
     return typeof v === "string" && VERSION.test(v) ? v : null;
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(
+        `install: reading ${join(dir, "package.json")} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return null;
   }
 }
@@ -225,7 +234,7 @@ async function usesPostgresHub(env) {
   try {
     machine = loadMachineConfig({ env });
   } catch {
-    // An unreadable config: the machine check below says so.
+    // fallback: an unreadable config counts as none; the machine check below says so
   }
   return /^postgres(ql)?:/.test(hubUrlOf(machine, env) ?? "");
 }
@@ -293,7 +302,10 @@ export function autostartScript(loopsDir) {
 
 /**
  * The installed autostart job as FOLDER's release sees it (the release's autostart
- * installer: where, runsRelease, jobMainOf), or null when none is installed, the host
+ * installer: where, runsRelease, jobMainOf): current for a pin-following job whose
+ * launcher exists under HOME's installed releases, whatever release it names (RISA-1785;
+ * a checkout's launcher doesn't follow the pin), so a relink reinstalls only
+ * an old-form job (moving it to the new form), or null when none is installed, the host
  * has no autostart or FOLDER has no autostart installer.
  * @param {string} folder @param {Record<string, string | undefined>} env
  * @returns {Promise<AutostartJob | null>}
@@ -307,11 +319,14 @@ async function autostartJob(folder, env) {
   try {
     w = a.where(env);
     text = readFileSync(w.file, "utf8");
-  } catch {
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT")
+      console.error(`install: reading the autostart job failed: ${/** @type {Error} */ (e).message}`);
     return null;
   }
   const main = a.jobMainOf(w.kind, text);
-  if (a.runsRelease(w.kind, text, join(folder, "loops"))) return { main, current: true };
+  if (a.runsRelease(w.kind, text, join(folder, "loops"), env.HOME || homedir()))
+    return { main, current: true };
   return { main, was: a.jobToolOf(w.kind, text) ?? w.file };
 }
 

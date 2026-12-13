@@ -40,7 +40,10 @@
 //                                             the fields) writes only while the
 //                                             record's pid is PID, else exit 3
 //                                             and leaves it (a wrapper ending a
-//                                             session a newer one replaced)
+//                                             session a newer one replaced);
+//                                             --release <pid> (after it) then drops
+//                                             the start claim PID holds (session.sh's
+//                                             record and release in one step)
 //   node sessions.mjs get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
 //                                             unset; a hotfix's `by`) (exit 1: none)
@@ -304,13 +307,14 @@ export function cwdOf(/** @type {number} */ pid) {
     try {
       return realpathSync(p);
     } catch {
+      // fallback: a cwd that no longer resolves (deleted) stands as lsof gave it
       return p;
     }
   };
   try {
     return realpathSync(`/proc/${pid}/cwd`);
   } catch {
-    // Not Linux: lsof.
+    // fallback: not Linux (no /proc), or the process is gone: lsof answers
   }
   try {
     const out = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
@@ -319,7 +323,10 @@ export function cwdOf(/** @type {number} */ pid) {
     });
     const line = out.split("\n").find((l) => l.startsWith("n"));
     return line ? real(line.slice(1)) : null;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    // lsof's exit 1 is a gone process (or one it may not read): anything else is a failed read.
+    if (err?.status !== 1) console.error(`sessions: reading pid ${pid}'s directory failed: ${err?.message}`);
     return null;
   }
 }
@@ -653,6 +660,33 @@ export function processLookup(
   return (pid) => probe(pid, now);
 }
 
+/**
+ * A liveState probe for RECORDS (readRecords' rows), read at NOW: one `ps` over the pids of
+ * the un-ended ones (liveState's default probe runs one a record, RISA-3430). A pid outside
+ * them (a moved headless session's daemon pid) is probed alone. When the one `ps` fails each
+ * pid asked is probed alone, said once on stderr, so a read that fails stays `unknown`. PS
+ * stands in for ps (tests).
+ * @param {readonly { record: any }[]} records @param {number} [now]
+ * @param {{ ps?: (args: string[]) => string, warn?: (line: string) => void }} [deps]
+ * @returns {(pid: number, at: number) => ProcessState}
+ */
+export function passProbe(records, now = Date.now(), { ps, warn = (line) => console.error(line) } = {}) {
+  const pids = new Set(
+    records.filter(({ record }) => record?.pid && !record.ended).map(({ record }) => Number(record.pid)),
+  );
+  const alone = (/** @type {number} */ pid, /** @type {number} */ at) => processProbe(pid, at, ps);
+  const procs = processesOf([...pids], now, ps);
+  if (!procs) {
+    warn(`sessions: one ps for ${pids.size} pids failed: each probed alone`);
+    return alone;
+  }
+  return (pid, at) => {
+    if (!pids.has(Number(pid))) return alone(pid, at);
+    const proc = procs.get(Number(pid));
+    return proc ? { state: "running", proc } : { state: "gone" };
+  };
+}
+
 /** The name claude's processes show (the host layer's). */
 export const claudeName = () => hostClaudeName();
 
@@ -695,7 +729,9 @@ export function readRecord(/** @type {string} */ dir, /** @type {string} */ name
   fileOf(dir, name);
   try {
     return readRecordStrict(dir, name);
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT") console.error(`sessions: reading ${name}'s record failed: ${err?.message}`);
     return null;
   }
 }
@@ -717,7 +753,10 @@ export function readPending(/** @type {string} */ dir, /** @type {string} */ nam
   try {
     const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
     return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT")
+      console.error(`sessions: reading ${name}'s start claim failed: ${err?.message}`);
     return null;
   }
 }
@@ -835,12 +874,13 @@ function dropStaleGuard(/** @type {string} */ guard, /** @type {string} */ text,
   try {
     renameSync(guard, aside);
   } catch {
-    return; // gone: another wrapper dropped it
+    // fallback: gone: another wrapper dropped it
+    return;
   }
   try {
     if (readFileSync(aside, "utf8") !== text) linkSync(aside, guard);
   } catch {
-    /* a newer guard is in place already */
+    // fallback: a newer guard is in place already
   } finally {
     unlinkSync(aside);
   }
@@ -915,7 +955,7 @@ function takeClaim(
       text = readFileSync(guard, "utf8");
       holder = JSON.parse(text);
     } catch {
-      /* gone, or not yet written */
+      // fallback: gone, or not yet written
     }
     if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
       dropStaleGuard(guard, text, pid);
@@ -936,7 +976,10 @@ export function releasePending(
   try {
     unlinkSync(pendingFileOf(dir, name));
     return true;
-  } catch {
+  } catch (e) {
+    const err = /** @type {any} */ (e);
+    if (err?.code !== "ENOENT")
+      console.error(`sessions: dropping ${name}'s start claim failed: ${err?.message}`);
     return false;
   }
 }
@@ -1052,17 +1095,34 @@ if (isMain(import.meta.url)) {
     switch (cmd) {
       case "set": {
         const [name, ...rest] = args;
-        if (!name) fail("usage: sessions.mjs set <name> [--if-pid <pid>] key=value…", 2);
+        if (!name) fail("usage: sessions.mjs set <name> [--if-pid <pid>] [--release <pid>] key=value…", 2);
         let ifPid;
         if (rest[0] === "--if-pid") {
           ifPid = Number(rest[1]);
           if (!Number.isInteger(ifPid) || ifPid <= 0) fail("set: --if-pid <pid>", 2);
           rest.splice(0, 2);
         }
+        let claimPid;
+        if (rest[0] === "--release") {
+          claimPid = Number(rest[1]);
+          if (!Number.isInteger(claimPid) || claimPid <= 0) fail("set: --release <pid>", 2);
+          rest.splice(0, 2);
+        }
         if (!writeRecord(dir, name, parseFields(rest), { ifPid })) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
+        // The start claim goes once the record is written, never before (session.sh, RISA-3588);
+        // a claim that won't go is one line and the wrapper's EXIT trap's to retry, never the
+        // record's failure.
+        if (claimPid !== undefined)
+          try {
+            releasePending(dir, name, claimPid);
+          } catch (e) {
+            console.error(
+              `set: ${name}'s start claim stays for its wrapper's exit: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
         break;
       }
       case "get": {

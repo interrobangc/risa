@@ -54,7 +54,8 @@
 //       refuses. Each line ends `(after waiting
 //       <RISA_SLICE_WAITED>)` when commands/new.sh says what it waited on before the worktree
 //       (the slice budget, the load gate), so a caller keeping only the last line
-//       reads it (RISA-2275).
+//       reads it (RISA-2275). prompt.sh's stderr is this command's as it is written: a
+//       --continue prompt's slot wait shows while it waits (RISA-3527).
 //   node slice-session.ts restart <topic> <n> [--was <id>]
 //       `headless.mjs stop <name>` (a stop that fails on a live session exits 1),
 //       then `start --continue`. A rotation under way, or a live session other than ID (what
@@ -191,7 +192,7 @@ export function stampAccount(
   try {
     accounts = accountsOf(loadMachineConfig({ env }));
   } catch {
-    /* a machine config that doesn't load lists none: claude-session says so */
+    // fallback: a machine config that doesn't load lists none: claude-session says so
   }
   const name = recordName(topic, n);
   const made = !readRecord(sessions, name);
@@ -380,7 +381,8 @@ function start(
       try {
         brief = readFileSync(draft, "utf8");
         fromDraft = true;
-      } catch {
+      } catch (e) {
+        warn(`can't read the draft brief ${draft}: ${e instanceof Error ? e.message : String(e)}`);
         brief = null;
       }
     }
@@ -400,6 +402,8 @@ function start(
     dropStored(w.main, w.name, "left there, a fresh start never reads it");
   }
   // A brief this start leads with isn't named again: it goes once the session starts.
+  // prompt.sh's stderr is this command's as it is written (RISA-3527): a --continue prompt's
+  // slot wait says so while it waits, and a failure's reason is above the line naming it.
   const p = spawnSync(
     "bash",
     [join(HERE, "..", "prompt.sh"), "slice", topic, n, ...(opts.continuing ? ["--continue"] : [])],
@@ -407,11 +411,11 @@ function start(
       cwd: w.worktree,
       env: fromRedo ? { ...process.env, RISA_REDO_BRIEF_LED: "1" } : process.env,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "inherit"],
     },
   );
   if (p.status !== 0 || !p.stdout.trim())
-    throw new Failure(`prompt.sh slice ${topic} ${n}: ${lastLine(p.stderr) || `exit ${p.status}`}`);
+    throw new Failure(`prompt.sh slice ${topic} ${n} exited ${p.status ?? p.signal} (its stderr above)`);
   // The --continue prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();
   const model = modelOf(w.main, w.worktree, topic, n);
@@ -419,6 +423,7 @@ function start(
   const configDir = configDirFor(readRecords(w.sessions), topic, process.env);
   const env = { ...process.env, RISA_SESSIONS_DIR: w.sessions };
   delete env.RISA_SLICE_WAITED;
+  delete env.RISA_SLICE_SLOT_HELD;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const stamp = stampAccount(w.sessions, topic, n, { continuing: opts.continuing, configDir });
   if (stamp.dir) env.CLAUDE_CONFIG_DIR = stamp.dir;
@@ -529,6 +534,7 @@ function gitOr(dir: string, ...args: string[]) {
   try {
     return git(dir, ...args);
   } catch {
+    // fallback: its callers ask for a ref that may not exist (rev-parse --verify -q)
     return null;
   }
 }
@@ -619,15 +625,17 @@ if (isMain(import.meta.url)) {
     let kinds: string[] = [];
     try {
       kinds = headlessKinds(loadMachineConfig());
-    } catch {
-      /* a machine config that doesn't load lists nothing */
+    } catch (e) {
+      // A machine config that doesn't load lists nothing.
+      warn(`can't load the machine config: ${e instanceof Error ? e.message : String(e)}`);
     }
     process.exitCode = (kinds as string[]).includes("slice") ? 0 : 1;
   } else if (cmd === "live") {
     try {
       const w = where(topic as string, n as string);
       process.exitCode = liveHeadless(w.sessions, w.name) ? 0 : 1;
-    } catch {
+    } catch (e) {
+      warn(`live ${topic} ${n}: ${e instanceof Error ? e.message : String(e)}`);
       process.exitCode = 1;
     }
   } else if (cmd === "holder") {

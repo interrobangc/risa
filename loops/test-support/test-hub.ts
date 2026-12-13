@@ -4,25 +4,29 @@
 // risa_hub_test_p<pid>_…, outside test-db.mjs's worktree prefix (risa_test_), carrying the
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
+import { cpSync, rmSync } from "node:fs";
 import { connect, migrate } from "../store/hub-db.mjs";
 import { hubDbName } from "./test-db.mjs";
 
 /**
  * A migrated hub (empty with `{ migrate: false }`): its URL, and `drop`, which removes its database (nothing for a PGlite
- * FOLDER, which goes with the test's temp folder). SERVER: the test Postgres's URL.
+ * FOLDER, which goes with the test's temp folder). SERVER: the test Postgres's URL. TEMPLATE: an earlier hub's URL
+ * (on the same SERVER, closed), copied as it stands instead of migrated: `create database … template` on the server,
+ * its folder copied to FOLDER (replacing it) for PGlite.
  */
 export async function freshHub(
   folder: string,
   server: string = process.env.RISA_TEST_PG_URL ?? "",
-  { migrate: doMigrate = true }: { migrate?: boolean } = {},
+  { migrate: doMigrate = true, template = "" }: { migrate?: boolean; template?: string } = {},
 ): Promise<{ url: string; drop: () => Promise<void> }> {
   let url = `pglite:${folder}`;
   let drop = async () => {};
   if (server) {
     const name = hubDbName(process.pid);
+    const from = template ? ` template ${new URL(template).pathname.slice(1)}` : "";
     const admin = await connect(server);
     try {
-      await admin.query(`create database ${name}`);
+      await admin.query(`create database ${name}${from}`);
     } finally {
       await admin.end();
     }
@@ -37,8 +41,11 @@ export async function freshHub(
     const u = new URL(server);
     u.pathname = `/${name}`;
     url = u.toString();
+  } else if (template) {
+    rmSync(folder, { recursive: true, force: true });
+    cpSync(template.slice("pglite:".length), folder, { recursive: true });
   }
-  if (doMigrate) {
+  if (doMigrate && !template) {
     const db = await connect(url);
     try {
       await migrate(db);

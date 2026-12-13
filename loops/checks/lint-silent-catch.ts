@@ -7,11 +7,14 @@
 // an unlisted file one error per silent catch; under it nothing is reported, so a list made before the trunk lost a catch, or
 // a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
 // A listed file under its ceiling is held to its count at HEAD's merge-base with
-// origin/main, else main, too: a branch may not spend a slack main left (RISA-3056). With
+// origin/<trunk>, else <trunk> (the project's branches.trunk, main when no config loads),
+// too: a branch may not spend a slack the trunk left (RISA-3056, RISA-3120). With
 // neither ref the ceiling alone holds, and stderr says so once per repo.
 import type { Rule } from "eslint";
 import { execFileSync } from "node:child_process";
 import { relative, sep } from "node:path";
+import { configIn, loadConfig } from "../config/config.mjs";
+import { firstRef } from "./git-refs.ts";
 
 const MARK = /^\s*fallback:[ \t]*\S/;
 
@@ -62,8 +65,6 @@ const isSilentStatement = (node: any): boolean => {
 const isSilentCatch = (node: any, comments: any[]): boolean =>
   node.body.body.every(isSilentStatement) && !comments.some((c) => MARK.test(c.value));
 
-const TRUNK = "main";
-
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], {
@@ -75,23 +76,29 @@ const git = (repo: string, args: string[]): string =>
 type Base = { sha: string; paths: Set<string> } | null;
 const bases = new Map<string, Base>();
 
-/** REPO's merge-base of HEAD with origin/main, else main, and the paths it holds; null with neither. */
+/** The trunk of REPO's project (branches.trunk), "main" when no config loads. */
+const trunkOf = (repo: string): string => {
+  try {
+    const path = configIn(repo); // the repo's own, never the environment's
+    return path ? loadConfig({ path }).config.branches.trunk : "main";
+  } catch (e) {
+    console.error(`silent-catch: no config for ${repo}, trunk taken as main: ${(e as Error).message}`);
+    return "main";
+  }
+};
+
+/** REPO's merge-base of HEAD with origin/<trunk>, else <trunk>, and the paths it holds; null with neither. */
 const baseOf = (repo: string): Base => {
   if (bases.has(repo)) return bases.get(repo) ?? null;
   let base: Base = null;
-  for (const ref of [`origin/${TRUNK}`, TRUNK]) {
-    try {
-      git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-    } catch {
-      continue; // fallback: no such ref here, the next; with none the ceiling alone holds
-    }
+  const trunk = trunkOf(repo);
+  const ref = firstRef(repo, [`origin/${trunk}`, trunk]);
+  if (ref) {
     const sha = git(repo, ["merge-base", ref, "HEAD"]).trim();
     base = { sha, paths: new Set(git(repo, ["ls-tree", "-r", "-z", "--name-only", sha]).split("\0")) };
-    break;
-  }
-  if (!base)
+  } else
     console.error(
-      `silent-catch: merge-base ratchet skipped in ${repo}, no origin/${TRUNK} or ${TRUNK} to compare HEAD with`,
+      `silent-catch: merge-base ratchet skipped in ${repo}, no origin/${trunk} or ${trunk} to compare HEAD with`,
     );
   bases.set(repo, base);
   return base;

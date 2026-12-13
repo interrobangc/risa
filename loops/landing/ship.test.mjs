@@ -287,6 +287,16 @@ describe("prd ship", () => {
     expect(reports()[0].text).toContain("- smoke: skipped (no hooks.shipSmoke)");
   });
 
+  it("says which ship record it couldn't read and still reads the others", () => {
+    writeFileSync(join(ships, "1.0.0.json"), "{");
+    writeFileSync(join(ships, "1.2.2.json"), JSON.stringify({ version: "1.2.2", doneAt: AT, phases: [] }));
+    const r = ship(["1.2.4", "--by", "coordinator", "--for", "RISA-1"]);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("ship: ship record 1.0.0.json unread");
+    // 1.2.2's record still counts as the last ship.
+    expect(r.stderr).toContain("isn't the next patch of 1.2.2");
+  });
+
   it("exits 2 before any hook with no hooks.ship, or a bad version", () => {
     configure(["shipCheck", "shipSmoke", "shipNotify"]);
     const none = ship(["1.2.3"]);

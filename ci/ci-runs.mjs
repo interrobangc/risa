@@ -3,7 +3,7 @@
 // rerun once; a verdict missing when the run completes is reread a few times, as
 // the artifact can lag the run), reading its verdict artifact, writing the commit status, and
 // finding a commit's verdict (findVerdict, latestVerdict, findTipVerdict,
-// findTrunkVerdict).
+// findTrunkVerdict, findLandedVerdict).
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -485,6 +485,24 @@ export function findTrunkVerdict({ sha, accept = () => true, trunk = branchKinds
     return { verdict, run: r };
   }
   return { verdict: null, run: null };
+}
+
+/**
+ * A landing merge's verdict from its landed branch tip: the merge's second parent,
+ * when the two share a tree (RISA-3320), as findVerdict reads it, with that tip's
+ * sha. No verdict for any other commit; null when GitHub can't be read. The gate's
+ * trunk walk and blame's trunk read both use it (RISA-3627).
+ * @param {{ sha: string, accept?: (v: any, landed: string) => boolean }} request
+ * @param {Io} io
+ * @returns {{ verdict: any, run: Run | null, sha?: string } | null}
+ */
+export function findLandedVerdict({ sha, accept = () => true }, io) {
+  // The second parent and the two trees, in one read.
+  const read = io.git(["rev-parse", `${sha}^2`, `${sha}^{tree}`, `${sha}^2^{tree}`]);
+  const [landed, tree, landedTree] = read.ok ? read.out.split("\n") : [];
+  if (!landed || !tree || tree !== landedTree) return { verdict: null, run: null };
+  const found = findVerdict({ sha: landed, accept: (v) => accept(v, landed) }, io);
+  return found && { ...found, sha: landed };
 }
 
 /**

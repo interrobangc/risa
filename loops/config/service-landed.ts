@@ -25,6 +25,8 @@
 //   bootstrap refused past its window, RISA-3299) is tried once more after the others,
 //   after a fresh unload; only one that fails again posts "<name> not restarted on
 //   <sha7>: <why>". One that fails before the load posts that at once, unloading nothing.
+//   Each unit runs the main checkout's pinned release's runner when it is installed
+//   (restartRoot, RISA-3551), else this release's.
 //
 // Notices go through asks/notice.ts (`notice --for 360`, no session) into
 // RISA_NOTICES_DIR, which request hands the waiter (its own, else
@@ -36,7 +38,8 @@
 //   node service-landed.ts wait --main M --id I
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, configPath, loadConfig } from "./config.mjs";
@@ -45,7 +48,8 @@ import { isMain } from "../shared/is-main.mjs";
 import { loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
 import { stateOf } from "./service-state.ts";
-import { LoadError, NEED_SECS, restart } from "./service.ts";
+import { LoadError, NEED_SECS, ROOT, restart } from "./service.ts";
+import { pinIn, pinnedConfig } from "../landing/pin.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const NOTICE = fileURLToPath(new URL("../asks/notice.ts", import.meta.url));
@@ -253,6 +257,25 @@ function preflight(
   return { ok: true };
 }
 
+/**
+ * The release whose runner a landing's restart writes (RISA-3551): MAIN's pinned
+ * release, ~/.risa/releases/v<pin> (pinnedConfig, pinIn), when its
+ * loops/service-run.sh exists, else ROOT. A landing that moved the pin ran from the old
+ * one, so ROOT alone would write the old release's runner.
+ */
+export function restartRoot(main: string, env: NodeJS.ProcessEnv = process.env): string {
+  let pin: string | null = null;
+  try {
+    const file = pinnedConfig(env, main);
+    pin = file ? pinIn(file) : null;
+  } catch {
+    // fallback: no pin readable (no config, one that doesn't parse): this release's runner
+  }
+  if (!pin) return ROOT;
+  const folder = join(env.HOME || homedir(), ".risa", "releases", `v${pin.replace(/^v/, "")}`);
+  return existsSync(join(folder, "loops", "service-run.sh")) ? folder : ROOT;
+}
+
 const whyOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -293,6 +316,7 @@ export async function wait({
   const { services } = optedIn(home, env);
   const h = host ?? (services.length ? serviceHost(env) : null);
   const failed: Service[] = [];
+  const root = services.length ? restartRoot(home, env) : ROOT;
   /** A restarted SVC: its health polled, then its notice. */
   const started = async (svc: Service) => {
     restarted.push(svc.name);
@@ -326,7 +350,7 @@ export async function wait({
       return { restarted, stopped: true };
     }
     try {
-      restart(svc, { env, host: h });
+      restart(svc, { env, host: h, root });
     } catch (e) {
       const why = whyOf(e);
       if (e instanceof LoadError) {
@@ -352,7 +376,7 @@ export async function wait({
     }
     h.unload(svc.label);
     try {
-      restart(svc, { env, host: h });
+      restart(svc, { env, host: h, root });
     } catch (e) {
       const why = whyOf(e);
       say(`${svc.name}: restart failed again: ${why}`);

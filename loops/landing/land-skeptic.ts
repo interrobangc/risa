@@ -103,7 +103,8 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
       ["-C", repo, "rev-list", "-1", `${from}..${to}`, "--not", trunk, "--", TEST_TIMES],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
     ).trim();
-  } catch {
+  } catch (e) {
+    console.error(`land-skeptic: git rev-list for the ${TEST_TIMES} refresh failed: ${(e as Error).message}`);
     return false;
   }
 }

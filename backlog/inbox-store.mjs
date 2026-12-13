@@ -55,6 +55,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -142,6 +143,35 @@ const sleepSync = (/** @type {number} */ ms) => {
 const writing = new Set();
 
 /**
+ * Repeat reads a command makes of one clone, answered without a git child (RISA-3645): a
+ * backlog command reads the switch file and the tip many times over. TIPS holds each clone's
+ * last `rev-parse` of the tracking ref with the stamp of the files git keeps it in (the loose
+ * ref and packed-refs: a ref update renames a new file into place), so any update since is
+ * read again; a reftable clone isn't stamped. BLOBS holds `show`'s answers by full commit id,
+ * which never change, at most BLOB_CAP of them; null is kept only for a path git says the
+ * commit doesn't have. Only the default exec reads them: a test's exec sees every call.
+ */
+const TIPS = new Map();
+const BLOBS = new Map();
+const BLOB_CAP = 256;
+/** @param {string} dir @returns {string | null} */
+const refStamp = (dir) => {
+  if (existsSync(join(dir, "reftable"))) return null;
+  return [join(dir, TRACKING), join(dir, "packed-refs")]
+    .map((f) => {
+      const st = statSync(f, { bigint: true, throwIfNoEntry: false });
+      return st ? `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}` : "-";
+    })
+    .join("|");
+};
+/** git's error for a path the commit doesn't hold. @param {unknown} e */
+const noSuchPath = (e) =>
+  !(/** @type {any} */ (e)?.signal) &&
+  /does not exist in|exists on disk, but not in/.test(String(/** @type {any} */ (e)?.stderr ?? ""));
+/** The git options that keep a write's own fetch and push from starting auto maintenance. */
+const NO_MAINTENANCE = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+
+/**
  * The folder the clones are in: RISA_INBOX_STORE, else ~/.risa/inbox-store.
  * @param {Record<string, string | undefined>} [env]
  */
@@ -210,7 +240,8 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       input,
       extraEnv,
       raw = false,
-    } = /** @type {{ input?: string, extraEnv?: Record<string, string>, raw?: boolean }} */ ({}),
+      quiet = false,
+    } = /** @type {{ input?: string, extraEnv?: Record<string, string>, raw?: boolean, quiet?: boolean }} */ ({}),
   ) => {
     step = args[0];
     const inFile = input === undefined ? null : join(dir, `inbox-store-input-${process.pid}-${++inputs}`);
@@ -220,7 +251,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
         writeFileSync(inFile, /** @type {string} */ (input));
         fd = openSync(inFile, "r");
       }
-      return exec("git", ["-C", dir, ...args], {
+      return exec("git", ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args], {
         encoding: raw ? undefined : "utf8",
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
@@ -277,11 +308,16 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
    * first push came between them) fetches once more.
    */
   let fetchError = "";
-  const fetch = ({ sleep = sleepSync } = /** @type {{ sleep?: (ms: number) => void }} */ ({})) => {
+  const fetch = (
+    {
+      sleep = sleepSync,
+      quiet = false,
+    } = /** @type {{ sleep?: (ms: number) => void, quiet?: boolean }} */ ({}),
+  ) => {
     fetchError = "";
     for (let tries = 1; tries <= FETCH_TRIES; tries++) {
       try {
-        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
         return true;
       } catch (e) {
         fetchError = gitError(e);
@@ -294,7 +330,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       // The branch was born between the fetch and ls-remote: another writer's first
       // push (RISA-1441). Fetch it now.
       try {
-        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`]);
+        run(["fetch", "--quiet", REMOTE, `+refs/heads/${BRANCH}:${TRACKING}`], { quiet });
         fetchError = "";
         return true;
       } catch (e) {
@@ -306,7 +342,16 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     tryRun(["update-ref", "-d", TRACKING]);
     return true;
   };
-  const tip = () => tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
+  const cached = exec === execFileSync;
+  const tip = () => {
+    const stamp = cached ? refStamp(dir) : null;
+    const was = stamp && TIPS.get(dir);
+    if (was && was.stamp === stamp) return was.tip;
+    const at = tryRun(["rev-parse", "--verify", "--quiet", TRACKING]) || null;
+    // A stamp taken before the read: a ref moved meanwhile is read again next time.
+    if (stamp) TIPS.set(dir, { stamp, tip: at });
+    return at;
+  };
   /**
    * The inbox files at AT (a tip, or null for none): each `.md` but the readme, sorted, in
    * one ls-tree (`files` and `view` list by it).
@@ -326,12 +371,24 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     if (doFetch && !fetch() && strict && !tip())
       throw new StoreError(`couldn't read the store (${repo}): ${fetchError || "the fetch failed"}`);
   };
+  /** BLOBS' key for FILE at REV: a full commit id only. @param {string} rev @param {string} file */
+  const blobKey = (rev, file) => (cached && /^[0-9a-f]{40,64}$/.test(rev) ? `${dir}\0${rev}\0${file}` : null);
+  const keepBlob = (/** @type {string | null} */ key, /** @type {string | null} */ text) => {
+    if (!key) return;
+    if (BLOBS.size >= BLOB_CAP) BLOBS.clear();
+    BLOBS.set(key, text);
+  };
   /** The file at a commit, or null. */
   const show = (rev, file) => {
     if (!rev) return null;
+    const key = blobKey(rev, file);
+    if (key && BLOBS.has(key)) return BLOBS.get(key);
     try {
-      return run(["show", `${rev}:${file}`]);
-    } catch {
+      const text = run(["show", `${rev}:${file}`]);
+      keepBlob(key, text);
+      return text;
+    } catch (e) {
+      if (noSuchPath(e)) keepBlob(key, null);
       return null;
     }
   };
@@ -343,17 +400,29 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
   const showMany = (rev, files) => {
     /** @type {Record<string, string | null>} */
     const texts = Object.fromEntries(files.map((f) => [f, null]));
-    if (!rev || !files.length) return texts;
+    if (!rev) return texts;
+    // Files read before at this commit come from BLOBS; the rest from one cat-file.
+    const todo = files.filter((f) => {
+      const key = blobKey(rev, f);
+      if (key && BLOBS.has(key)) texts[f] = BLOBS.get(key);
+      else return true;
+      return false;
+    });
+    if (!todo.length) return texts;
+    // The wake-up's marker rides along, unasked, for a write's wake-up to find (moved).
+    const marker = wakeUp?.MARKER_FILE;
+    const markerKey = marker && !files.includes(marker) ? blobKey(rev, marker) : null;
+    const batch = markerKey && !BLOBS.has(markerKey) ? [...todo, /** @type {string} */ (marker)] : todo;
     const out = /** @type {InstanceType<typeof Buffer>} */ (
       /** @type {unknown} */ (
         run(["cat-file", "--batch"], {
-          input: files.map((f) => `${rev}:${f}\n`).join(""),
+          input: batch.map((f) => `${rev}:${f}\n`).join(""),
           raw: true,
         })
       )
     );
     let at = 0;
-    for (const file of files) {
+    for (const file of batch) {
       const eol = out.indexOf(10, at);
       if (eol < 0) break;
       const line = out.toString("utf8", at, eol);
@@ -361,9 +430,16 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
       // `<name> missing` (or ambiguous) has no body; the name may hold spaces, so a
       // found object is told by its whole `<oid> <type> <size>` shape (RISA-2801).
       const header = /^[0-9a-f]+ (\S+) (\d+)$/.exec(line);
-      if (!header) continue;
+      if (!header) {
+        if (line === `${rev}:${file} missing`) keepBlob(blobKey(rev, file), null);
+        continue;
+      }
       const end = at + Number(header[2]);
-      if (header[1] === "blob") texts[file] = out.toString("utf8", at, end);
+      if (header[1] === "blob") {
+        const text = out.toString("utf8", at, end);
+        if (file in texts) texts[file] = text;
+        keepBlob(blobKey(rev, file), text);
+      }
       at = end + 1;
     }
     return texts;
@@ -407,12 +483,14 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
    * The store-moved wake-up after a push of COMMIT: only while its marker lists `messages`
    * and the hub state doesn't say down; every error swallowed, no state written.
    * @param {string} commit
+   * @param {string | null} markerAt a commit with COMMIT's marker (its parent, when the
+   *   write left the marker alone), whose copy may be read already
    */
-  const moved = (commit) => {
+  const moved = (commit, markerAt = commit) => {
     const w = wakeUp;
     if (!w) return;
     try {
-      if (!w.parseMarker(show(commit, w.MARKER_FILE)).kinds.includes("messages")) return;
+      if (!w.parseMarker(show(markerAt, w.MARKER_FILE)).kinds.includes("messages")) return;
       const procEnv = /** @type {NodeJS.ProcessEnv} */ (env);
       if (w.hubQuiet({ dir: w.cacheDir(procEnv) })) return;
       let call = hub;
@@ -482,8 +560,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     let pending = null;
     /** EDIT on BASE's files: what it changes, or null when nothing. */
     const editOn = (/** @type {string | null} */ base) => {
-      /** @type {Record<string, string | null>} */
-      const texts = Object.fromEntries(files.map((file) => [file, show(base, file)]));
+      const texts = showMany(base, files);
       const next = edit({ ...texts }) ?? {};
       const changed = files.filter((file) => {
         const text = next[file];
@@ -514,7 +591,7 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
     };
     try {
       for (let tries = 1; tries <= TRIES; tries++) {
-        if (!fetch({ sleep })) {
+        if (!fetch({ sleep, quiet: true })) {
           // Offline before any edit: the edit on the last fetched copy is what to keep.
           /** @type {unknown} */
           let editError;
@@ -560,9 +637,12 @@ export function storeFor(repo, { env = process.env, hub, exec = execFileSync } =
           throw failed(`the inbox store (${repo}) failed: ${timedOut(e) ?? gitError(e)}`);
         }
         try {
-          run(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`]);
-          tryRun(["update-ref", TRACKING, commit]);
-          moved(commit);
+          const before = cached ? refStamp(dir) : null;
+          run(["push", "--quiet", REMOTE, `${commit}:refs/heads/${BRANCH}`], { quiet: true });
+          // The push moves the tracking ref itself (the remote's fetch refspec); only a ref it
+          // left alone is set here.
+          if (!before || refStamp(dir) === before) tryRun(["update-ref", TRACKING, commit]);
+          moved(commit, wakeUp && changed.includes(wakeUp.MARKER_FILE) ? commit : base);
           return commit;
         } catch (e) {
           pushError = timedOut(e) ?? refusal(e);

@@ -73,7 +73,8 @@ export const isCaptain = (/** @type {unknown} */ name) =>
 function machineOrNull() {
   try {
     return loadMachineConfig();
-  } catch {
+  } catch (e) {
+    console.error(`captain: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
@@ -167,7 +168,8 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
   try {
     record = sessions ? readRecord(sessions, name) : null;
   } catch {
-    record = null; // Not a session name readRecord takes.
+    // fallback: not a session name readRecord takes
+    record = null;
   }
   const kept = typeof record?.persona === "string" ? record.persona : null;
   const entry = kept && !held.includes(kept) ? poolOf(role, flavor).find((q) => q.name === kept) : null;
@@ -177,8 +179,9 @@ export function machinePersona(role, name, flavor = machineFlavor(), facts = {})
   if (record && sessions && keep !== (kept ?? undefined)) {
     try {
       writeRecord(sessions, name, { persona: keep });
-    } catch {
-      // A folder it can't write: the persona still stands for this call.
+    } catch (e) {
+      // The persona still stands for this call.
+      console.error(`captain: ${name}'s persona didn't save: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return p;

@@ -1,7 +1,7 @@
 // Machine records on the hub (fleet-state-2-2 slice 3): fleet-machine.mjs machineStep and
 // machinesNow, and fleet.mjs machineFiles and `risa fleet machines`, against a temp bare
-// repo standing in for the inbox store and a `pglite:` hub folder reached through hubCall's
-// child. HOME, RISA_HUB_URL and RISA_MACHINE_CONFIG are the test's own; the machines
+// repo standing in for the inbox store and a hub (freshHub: a test Postgres database, else a
+// `pglite:` folder) reached through hubCall's child. HOME, RISA_HUB_URL and RISA_MACHINE_CONFIG are the test's own; the machines
 // (galley, pantry) and the project (bakery) are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -18,10 +18,11 @@ import {
   machinesNow,
 } from "../fleet/fleet-machine.mjs";
 import { machineFiles } from "../fleet/fleet.mjs";
-import { HubDown, connect, migrate } from "./hub-db.mjs";
+import { HubDown, connect } from "./hub-db.mjs";
 import { OPS } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
@@ -39,17 +40,12 @@ const MIN = 60_000;
 const root = realpathSync(tempDir("hub-machines-"));
 afterAll(() => removeTemp(root));
 
-/** The hub: one migrated PGlite folder for the file (a new one takes about 2 s). */
+/** The hub: one migrated hub for the file (a new PGlite folder takes about 2 s). */
 let hubUrl = "";
+let dropHub = async () => {};
+afterAll(() => dropHub());
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hubUrl = `pglite:${folder}`;
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub")));
 }, 60_000);
 
 /** The hub's machine rows' keys (PGlite serves one process at a time: closed after). */

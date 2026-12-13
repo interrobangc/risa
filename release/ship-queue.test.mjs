@@ -1,14 +1,17 @@
 // The ship's merge-back through the landing queue (release/ship.ts, landing-queue slice 6):
 // ship() in this process against a throwaway repo with a bare origin, fake CI as
 // release/ship.test.mjs fakes it, the queue on a file (RISA_LAND_QUEUE_FILE) or, for the
-// migrate, on a PGlite hub. Nothing here pushes to the real origin or reaches the real hub.
+// migrate, on a hub of its own (freshHub: the test Postgres, else a PGlite folder). Nothing here pushes to the real origin or reaches the real hub.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.mjs";
 import { runOp } from "../loops/store/hub-ops.mjs";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { freshHub } from "../loops/test-support/test-hub.ts";
+import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { readHubSchema, ship } from "./ship.ts";
 
@@ -325,7 +328,11 @@ describe("the ship's merge-back with the queue live", () => {
 
 describe("the ship's migrate before the queue", () => {
   it("migrates a hub one short of the queue's migration from the release worktree, then merges back", async () => {
-    const url = `pglite:${join(root, "hub")}`;
+    // On the test Postgres: the hold child's hub calls (a process each) run beside this
+    // process's, and two PGlite instances on one folder lose each other's transaction ids,
+    // so the leave could miss the entry the commit wrote (RISA-3647).
+    const { url, drop } = await freshHub(join(root, "hub"), undefined, { migrate: false });
+    onTestFinished(drop);
     const db = await connect(url);
     await migrate(db, { dir: migrationsTo(QUEUE_MIGRATION - 1) });
     await db.end();
@@ -375,6 +382,68 @@ describe("the ship's migrate before the queue", () => {
     expect(rec.calls).toEqual([]);
     expect(tagOn()).toBe(releaseOn());
     expect(bare("rev-parse", "main")).toBe(before);
+  });
+});
+
+describe("the ship's hold on a hub", () => {
+  it("kills the hub call its hold is making when the hold outlasts its stop, the queue left empty (RISA-1745)", async () => {
+    const url = `pglite:${join(root, "hub")}`;
+    const db = await connect(url);
+    await migrate(db);
+    await db.end();
+    // Every hub call the hold child makes (loops/store/hub-ops.mjs, a child of its own) hangs,
+    // so the hold is still renewing when the merge-back stops it.
+    const pids = join(root, "hub-pids");
+    put(root, {
+      "slow-hub.mjs":
+        'import { appendFileSync } from "node:fs";\n' +
+        'if (process.argv[1]?.endsWith("hub-ops.mjs")) {\n' +
+        "  appendFileSync(process.env.SHIP_SLOW_HUB_PIDS, `${process.pid}\\n`);\n" +
+        "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);\n" +
+        "}\n",
+    });
+    const env = {
+      ...envOf({ hub: url, nofile: true }),
+      NODE_OPTIONS: `--import=${pathToFileURL(join(root, "slow-hub.mjs")).href}`,
+      SHIP_SLOW_HUB_PIDS: pids,
+    };
+    const started = () => (existsSync(pids) ? readFileSync(pids, "utf8").trim().split("\n").map(Number) : []);
+    const alive = (/** @type {number} */ pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    /** Poll until DONE, at most a load-scaled MS. */
+    const until = async (/** @type {() => boolean} */ done, /** @type {number} */ ms) => {
+      const end = Date.now() + scaledWait(ms);
+      while (!done() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    };
+    const call = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      // The push waits for the hold's first hub call: the stop finds it inside one.
+      if (args?.edit === "commit") await until(() => started().length > 0, 15_000);
+      const r = await runOp(url, { op, args });
+      if (!r.ok) throw Object.assign(new Error(r.error.message), { name: r.error.name });
+      return r.result;
+    };
+    const before = bare("rev-parse", "main");
+    try {
+      await ship(VERSION, depsOf({ env, live: true, call }));
+      expect(started().length).toBeGreaterThan(0);
+      await until(() => !started().some(alive), 5_000);
+      expect(started().filter(alive)).toEqual([]);
+      expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${releaseOn()}`);
+      const after = await connect(url);
+      try {
+        expect(await after.query("select count(*)::int as n from landing_queue")).toEqual([{ n: 0 }]);
+      } finally {
+        await after.end();
+      }
+    } finally {
+      for (const pid of started()) if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
   });
 });
 
