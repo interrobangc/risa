@@ -49,11 +49,11 @@ export const HUNG_MESSAGE = "hung: still running when its test step's watchdog s
  * What a verdict says still fails: named tests, files with no named test, and
  * failed check jobs. `partial` means the list can't be the whole story. `hung`:
  * the files a stopped test step was stuck on (a verdict before them has none).
- * `causes` (job-causes.ts's jobCauses) explain unnamed jobs (RISA-1624): an
+ * `causes` (job-causes.mjs's jobCauses) explain unnamed jobs (RISA-1624): an
  * unhandled error adds its test file to `files` and its message to `unhandled`
  * (only for a file nothing else names); a setup step's failure goes to `setup`.
  * @param {any} v
- * @param {import("./job-causes.ts").JobCause[]} [causes]
+ * @param {import("./job-causes.mjs").JobCause[]} [causes]
  */
 export function verdictFailures(v, causes = []) {
   const after = v.afterRerun ?? v.failed ?? {};
@@ -138,7 +138,7 @@ export function devRunPlan(failures, onDev, tiers = ciTiers()) {
  * @param {any} dev
  * @param {string} devSha
  * @param {{ tier?: string, files: string[], whole: boolean }} run
- * @param {import("./job-causes.ts").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
+ * @param {import("./job-causes.mjs").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
  */
 export function devResultUsable(dev, devSha, run, causes = []) {
   if (!dev || !["green", "flake", "file", "brake"].includes(kindOf(dev))) return false;
@@ -156,7 +156,7 @@ export function devResultUsable(dev, devSha, run, causes = []) {
  * @param {any} dev
  * @param {string} devSha
  * @param {{ tier?: string, files: string[], whole: boolean }} run
- * @param {import("./job-causes.ts").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
+ * @param {import("./job-causes.mjs").JobCause[]} [causes] the dev verdict's unnamed jobs' causes
  */
 export function devVerdictCovers(dev, devSha, run, causes = []) {
   if (!dev || dev.narrowed || dev.forcedFlake || !run.tier) return false;
@@ -172,7 +172,7 @@ export function devVerdictCovers(dev, devSha, run, causes = []) {
  * @param {ReturnType<typeof verdictFailures>} failures
  * @param {any} dev null when dev didn't run or can't be read
  * @param {string[]} absent test files dev doesn't have
- * @param {import("./job-causes.ts").JobCause[]} [devCauses] the dev verdict's unnamed jobs' causes
+ * @param {import("./job-causes.mjs").JobCause[]} [devCauses] the dev verdict's unnamed jobs' causes
  * @returns {Split}
  */
 export function splitFailures(failures, dev, absent, devCauses = []) {
