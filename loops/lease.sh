@@ -4,6 +4,7 @@
 #   lease.sh take <kind> [--wait S] [--label L] [--pid P]   take one for process P (default: the caller),
 #                                                           print its directory, and exit
 #   lease.sh release <kind> [N] [--pid P]                   release lease N, or every one P holds
+#   lease.sh give <kind> N --pid P                          give back P's lease N while P runs on
 #   lease.sh run <kind> [--wait S] [--label L] -- cmd…      hold one while cmd runs; exits with its code
 #   lease.sh hold <kind> [--wait S] [--label L] [--watch P] hold one until stdin closes, P exits, or a
 #                                                           TERM/INT; prints "lease <N> <dir>" once held
@@ -112,6 +113,17 @@
 # (RISA-2949); it counts against no limit and queues no taker. `run` drops the
 # variable for its command, as the priority one.
 #
+# Giving a lease back mid-run (RISA-3674): `run` hands its command the lease it
+# holds as RISA_LEASE_HELD ("<kind> <N> <pid>", the pid its own; none when it
+# holds none or joined another's), and `give <kind> N --pid P` frees lease N
+# while P runs on: P's name file moves to <dir>/.unleased/P/ (counted against
+# no limit, as a check with no tests, so `lease wait` still waits for P and
+# reads its result from the same offset), then the lease is released as P's,
+# going to a joiner or the queue. Nothing is given unless lease N is P's (exit
+# 1). `run`'s exit clears that record. A slice check waiting on CI's unit tier
+# (check-tooling.mjs's wideStep) gives its check lease back for the wait, so the
+# slot isn't idle while other checks queue.
+#
 # Where: the main checkout's .loops/.lease/<kind>/, browser included.
 # RISA_LEASE_ROOT moves every kind (tests use a temp dir);
 # RISA_BROWSER_LEASES moves the browser kind alone. RISA_LEASES=off
@@ -144,8 +156,10 @@ lease_t0=""
 # shellcheck source=shared/lib.sh
 if ! declare -F _mkdir_excl >/dev/null; then
   lib_base_only=1
-  source "$(dirname "${BASH_SOURCE[0]}")/shared/lib.sh"
-  unset lib_base_only
+  # This file's folder by its name (no dirname start, RISA-3616).
+  if [[ ${BASH_SOURCE[0]} == */* ]]; then _lsrc=${BASH_SOURCE[0]%/*}; else _lsrc=.; fi
+  source "${_lsrc:-/}/shared/lib.sh"
+  unset lib_base_only _lsrc
 fi
 
 # The lease this process holds (lease_take sets them; lease_release clears them).
@@ -461,7 +475,7 @@ lease_here_to() {
   local _ltop
   if [[ $lease_here_at != "$PWD" ]]; then
     lease_here_at=$PWD
-    if _ltop=$(git rev-parse --show-toplevel 2>/dev/null); then
+    if git_top_to _ltop "$PWD"; then
       if [[ $_ltop == "$main" ]]; then lease_here_v=main; else lease_here_v=${_ltop##*/}; fi
     else
       lease_here_v=${PWD##*/}
@@ -1783,14 +1797,14 @@ lease_kill_tree() {
   for c in $kids; do lease_kill_tree "$c"; done
 }
 
-lease_usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+lease_usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 lease_main() {
   set -euo pipefail
   local cmd=${1:-help} kind="" wait="" label="" pid="" watch="" num="" child="" rc worktree="" timeout=160
   (($#)) && shift
   case $cmd in
-    take | release | run | hold | wait)
+    take | release | give | run | hold | wait)
       kind=${1:-}
       lease_valid_kind "$kind" || die "lease $cmd: give a kind (browser, check, …)"
       shift
@@ -1805,7 +1819,7 @@ lease_main() {
       --worktree) [[ $cmd =~ ^(wait|take|run|hold)$ ]] || die "lease $cmd: unknown argument $1"; worktree=${2:?--worktree W}; shift 2 ;;
       --timeout) [[ $cmd == wait ]] || die "lease $cmd: unknown argument $1"; timeout=${2:?--timeout S}; shift 2 ;;
       --) shift; break ;;
-      [0-9]*) [[ $cmd == release ]] || die "lease $cmd: unexpected $1"; num=$1; shift ;;
+      [0-9]*) [[ $cmd == release || $cmd == give ]] || die "lease $cmd: unexpected $1"; num=$1; shift ;;
       *) [[ $cmd == holders ]] || die "lease $cmd: unknown argument $1"; break ;;
     esac
   done
@@ -1839,6 +1853,24 @@ lease_main() {
         done
       fi
       ;;
+    give)
+      local dir owner u
+      [[ -n $num && -n $pid ]] || die "lease give: give the lease's number and --pid P"
+      lease_pid=$pid lease_kind=$kind
+      lease_dir_to dir "$kind"
+      lease_path=$dir/$num lease_n=$num
+      lease_field_to owner "$lease_path" pid
+      [[ -f $lease_path/name && $owner == "$pid" ]] || {
+        lease_path="" lease_n=""
+        echo "lease give: $kind lease $num isn't pid $pid's; nothing given" >&2
+        exit 1
+      }
+      # P's record first, so `lease wait` never sees P gone between the two.
+      u=$dir/.unleased/$pid
+      mkdir -p "$u" && grep -vE '^(expect|group)=' "$lease_path/name" > "$u/name.tmp.$$" &&
+        mv -f "$u/name.tmp.$$" "$u/name" || { rm -rf "$u"; die "lease give: can't record pid $pid's run in $u"; }
+      lease_release
+      ;;
     run)
       (($#)) || die "lease run: give a command after --"
       trap lease_release EXIT
@@ -1846,8 +1878,18 @@ lease_main() {
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 130' INT
       lease_take "$kind" "${label:-$*}" "$wait" || exit
       unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
+      # A check's load gate passes one expected under the short take's bound with no
+      # durations table (load-gate.mjs, RISA-3322): the bound, read here alone.
+      if [[ $kind == check ]]; then lease_short_max_to short_max; export RISA_LOAD_CHECK_SHORT=$short_max; fi
       # A take that queued: its command (check-run.sh) skips the load gate (RISA-2611).
       if [[ -n ${lease_queued:-} ]]; then export RISA_LEASE_QUEUED=1; else unset RISA_LEASE_QUEUED; fi
+      # The lease its command may give back mid-run (give, RISA-3674); a give's record goes at our exit.
+      if [[ -n $lease_path && -z $lease_joined ]]; then
+        export RISA_LEASE_HELD="$kind $lease_n $$"
+        lease_unleased=${lease_path%/*}/.unleased/$$
+      else
+        unset RISA_LEASE_HELD
+      fi
       "$@" <&0 &
       child=$!
       set +e

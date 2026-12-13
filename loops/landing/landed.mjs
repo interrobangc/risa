@@ -62,6 +62,12 @@
 //     (itemsLeft still lists them). Inbox and triaged items stay left.
 //   - planAt(repo, branch, topic, planning): the topic's plan at BRANCH, as
 //     landedTopics reads it ("" when missing).
+//   - localBranches(repo): every local branch and its sha, one `git for-each-ref`
+//     (RISA-3585): landedTopics and finish's landedWithCode read a topic's branch
+//     there, never a `rev-parse` per topic.
+//   - trunkFactsAt(repo, trunk, heads): the trunk's history the landing search reads,
+//     once per trunk sha within withTickMemo (a dispatcher tick: its gather, resume
+//     and finish), never kept past it.
 //
 // CLI:
 //   node landed.mjs tail <repo> <branch> <trunk> <topic>
@@ -184,6 +190,57 @@ function trunkFacts(repo, trunk) {
       (l) => l.split(" "),
     ),
   };
+}
+
+/**
+ * Every local branch of REPO and its sha, by short name, from one `git for-each-ref`
+ * (RISA-3585): a topic's branch is looked up here, never with a `rev-parse` per topic.
+ * Throws when REPO can't be read.
+ * @param {string} repo @returns {Map<string, string>}
+ */
+export function localBranches(repo) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  for (const l of lines(git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"]))) {
+    const at = l.indexOf(" ");
+    out.set(l.slice(at + 1).replace(/^refs\/heads\//, ""), l.slice(0, at));
+  }
+  return out;
+}
+
+/** The open tick's trunk facts, by repo and trunk sha (withTickMemo); null: none open. */
+/** @type {Map<string, ReturnType<typeof trunkFacts>> | null} */
+let tickMemo = null;
+
+/**
+ * FN's result, with the trunk's facts (trunkFactsAt) read once per trunk sha while it runs:
+ * a dispatcher tick's gather, resume and finish share them (RISA-3585). Keyed by the sha, so
+ * a trunk moved mid-tick is read again; dropped when FN returns, never kept across ticks.
+ * A call inside an open one shares it.
+ * @template T @param {() => T} fn @returns {T}
+ */
+export function withTickMemo(fn) {
+  if (tickMemo) return fn();
+  tickMemo = new Map();
+  try {
+    return fn();
+  } finally {
+    tickMemo = null;
+  }
+}
+
+/**
+ * The trunk's facts (trunkFacts) at the sha HEADS (localBranches) gives TRUNK: within
+ * withTickMemo read once per sha; a trunk that isn't a local branch is read each time.
+ * @param {string} repo @param {string} trunk @param {Map<string, string>} heads
+ */
+export function trunkFactsAt(repo, trunk, heads) {
+  const sha = heads.get(trunk);
+  if (!tickMemo || !sha) return trunkFacts(repo, trunk);
+  const key = `${repo}\0${sha}`;
+  let t = tickMemo.get(key);
+  if (!t) tickMemo.set(key, (t = trunkFacts(repo, sha)));
+  return t;
 }
 
 /**
@@ -358,11 +415,12 @@ export function landedTopics(repo, topics, trunk) {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
     const planning = planningStore(loadConfig().config) !== null;
+    const heads = localBranches(repo);
     let t = null;
     for (const topic of topics) {
       const branch = kinds.branch("prd", topic);
-      if (!tryGit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) continue;
-      t ??= trunkFacts(repo, tr);
+      if (!heads.has(branch)) continue;
+      t ??= trunkFactsAt(repo, tr, heads);
       const tail = tailOf(repo, branch, tr, topic, t);
       if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
       const left = planLeft(repo, branch, tr, planAt(repo, branch, topic, planning), t);

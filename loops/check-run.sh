@@ -2,12 +2,19 @@
 # check-run.sh MODE WHY -- COMMAND…: run COMMAND in the current directory and
 # append one tab-separated line to the check log, pass or fail, then exit with
 # COMMAND's status. prd.sh check runs it inside the check lease, so the seconds
-# leave out the wait for a lease. First it waits while the machine is busy (the
-# load gate: load_gate_wait in lib.sh, at most RISA_LOAD_WAIT, 600 s, then
-# it goes ahead and says so); the seconds leave that out too, and the log
-# records it. A check whose lease take queued (RISA_LEASE_QUEUED=1, lease.sh
-# run) skips it: it took a slot another check freed, adding no load, and a
-# gate waited inside the lease holds the slot idle (RISA-2611).
+# leave out the wait for a lease. COMMAND (check-hook.sh) waits while the machine
+# is busy (the load gate: lib.sh's check_gate, load_gate_wait, at most
+# RISA_LOAD_WAIT, 600 s, less once the load isn't falling (RISA_LOAD_TREND), then
+# it goes ahead and says so) after its static step and before its tests
+# (RISA-3445), so a static failure ends the check without a wait: this script
+# hands it the gate's lane in RISA_CHECK_GATE (full for a full check, else light)
+# and the test-file list in RISA_CHECK_GATE_LIST, and the gate's beats in the
+# state's `load-wait` (the seconds waited) count as output, never against the
+# budget or the silence limit, nor in the seconds logged; the log records them as
+# the load waited, and a line after the command says so. A check whose lease take
+# queued (RISA_LEASE_QUEUED=1, lease.sh run) gets no lane: it took a slot another
+# check freed, adding no load, and a gate waited inside the lease holds the slot
+# idle (RISA-2611).
 #
 # The budget and the silence limit (check-budget.mjs): the budget from the
 # usual time of passing checks like this one, scaled for load, between 10
@@ -61,7 +68,9 @@
 # limit that stopped it (budget or silence; none for a check that ended), the
 # time gate's verdict and the step times (`<step>:<seconds>`, comma-separated,
 # in the order they ran; a step run twice is summed), and the failed test files
-# that only timed out (comma-separated; RISA-3217): the command's own list (the
+# that only timed out (comma-separated; RISA-3217), and `trend` when the
+# load gate started the check because the load wasn't falling (else empty;
+# RISA-3676). The timed-out files are the command's own list (the
 # tooling step's), else read from the Vitest output of the step that failed
 # (checks/timed-out.ts), which then names the failed files too. The command reports
 # the step, the failed and flaky files and the step times in the directory named by
@@ -138,13 +147,18 @@ stop_tree() {
 
 # Quick and slice checks are short: they wait only above the light limit (30).
 # A check whose test files' ci/test-times.json seconds are small doesn't wait
-# at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714).
-if [[ -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then export RISA_LOAD_CHECK_LIST=$RISA_CHECK_FILES_LIST; fi
+# at all (load-gate.mjs, RISA_LOAD_CHECK_LIST; RISA-2714), nor, with no table, one
+# expected to be short (RISA_LOAD_CHECK_EXPECT under lease.sh's RISA_LOAD_CHECK_SHORT; RISA-3322).
+# The gate itself waits in COMMAND, after its static step (RISA-3445; check_gate).
+unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST
 if [[ ${RISA_LEASE_QUEUED:-} == 1 ]]; then
   echo "The check queued for its lease and took a slot another check freed: no load gate wait (RISA-2611)."
-elif [[ $mode == full ]]; then load_gate_wait "the check"; else RISA_LOAD_LANE=light load_gate_wait "the check"; fi
+elif [[ $mode == full ]]; then export RISA_CHECK_GATE=full; else export RISA_CHECK_GATE=light; fi
+if [[ -n ${RISA_CHECK_GATE:-} && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
+  export RISA_CHECK_GATE_LIST=$RISA_CHECK_FILES_LIST
+fi
 unset RISA_LEASE_QUEUED
-unset RISA_LOAD_CHECK_LIST
+load_waited=0 load_gated=""
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
@@ -208,7 +222,13 @@ breach="" slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step
 # The lease waits: the takes closed (seconds), each take still beating ("pid
 # kind seconds", the highest seen), the kinds waited for, and the seconds the
 # budget leaves out. Takes queued at once beat in turns (RISA-3122).
-w_done=0 w_live="" w_kinds="" paused=0
+# The load gate's wait (check_gate's beats): its seconds so far, and the last beat.
+w_done=0 w_live="" w_kinds="" paused=0 lease_paused=0 lw_load=""
+load_beat() {
+  [[ $1 =~ ^[0-9]+$ ]] || return 0
+  load_waited=$1
+  ((load_waited <= 2 * hard)) || load_waited=$((2 * hard))
+}
 lease_beat() {
   local p k s lp lk ls rest="" sum=0
   read -r p k s <<< "$1"
@@ -221,8 +241,8 @@ lease_beat() {
   done <<< "$w_live"
   w_live="$rest$p $k $s"$'\n'
   [[ " $w_kinds " == *" $k "* ]] || w_kinds+="${w_kinds:+ }$k"
-  paused=$((w_done + sum + s))
-  ((paused <= 2 * hard)) || paused=$((2 * hard))
+  lease_paused=$((w_done + sum + s))
+  ((lease_paused <= 2 * hard)) || lease_paused=$((2 * hard))
 }
 while kill -0 "$child" 2>/dev/null; do
   t=$(now)
@@ -236,6 +256,9 @@ while kill -0 "$child" 2>/dev/null; do
   if [[ -n $st && $st != "$now_step" ]]; then [[ -z $now_step ]] || step_at=$size; now_step=$st; fi
   lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
   if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; lease_beat "$lw"; fi
+  lw=""; [[ ! -f $state/load-wait ]] || read -r lw < "$state/load-wait" 2>/dev/null
+  if [[ -n $lw && $lw != "$lw_load" ]]; then lw_load=$lw; heard=$t; load_beat "$lw"; fi
+  paused=$((lease_paused + load_waited))
   if ((t - t0 - slept - paused >= budget)); then breach=budget; break; fi
   if ((t - heard > silence)); then breach=silence; break; fi  # whole seconds: over, not at
   sleep "$poll"
@@ -248,7 +271,13 @@ trap - TERM INT
 # A last beat the loop missed (the take ended between two readings).
 lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
 [[ -z $lw || $lw == "$beat" ]] || lease_beat "$lw"
-((paused == 0)) || echo "Waited $(fmt_secs "$paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
+lw=""; [[ ! -f $state/load-wait ]] || read -r lw < "$state/load-wait" 2>/dev/null
+[[ -z $lw || $lw == "$lw_load" ]] || load_beat "$lw"
+paused=$((lease_paused + load_waited))
+# Why the command's gate started (check_gate's `load-gated`: trend, RISA-3314).
+[[ ! -f $state/load-gated ]] || read -r load_gated < "$state/load-gated" 2>/dev/null
+((lease_paused == 0)) || echo "Waited $(fmt_secs "$lease_paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
+((load_waited == 0)) || echo "Waited $(fmt_secs "$load_waited") for the load before the tests; the budget, the silence limit and the seconds logged left it out."
 step=$(cat "$state/step" 2>/dev/null || true)
 top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 last_log=$top/.loops/.check-last.log
@@ -313,10 +342,10 @@ if [[ $mode == slice && -z $breach ]] && ((code != 0 && code != 124)); then
 fi
 rm -rf "$state"
 clean() { printf '%s' "$1" | tr '\t\n' '  '; }
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
   "$start" "$(basename "$top")" "$(clean "$branch")" "$mode" "$(clean "$why")" \
   "$secs" "$l0" "$l1" "$code" "$files_run" "$files_all" "$load_waited" \
-  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" >> "$log"
+  "$(clean "$step")" "$(clean "$failed")" "$(clean "$flaky")" "$breach" "$verdict" "$(clean "$step_times")" "$(clean "$timed_out")" "$load_gated" >> "$log"
 # The check's signals (a limit, a slow run, a flake) report themselves, judging this run's
 # line by its identity (start, checkout), not the log's last; the exit is unchanged.
 node "$here/check-times.mjs" signals --log "$log" --start "$start" --checkout "$(basename "$top")" \

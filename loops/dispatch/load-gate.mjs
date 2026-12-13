@@ -14,7 +14,11 @@
 // runs in seconds, so waiting minutes for a load built for long runs costs more
 // than it spares. A file the table lacks, no table, or an empty list (a check
 // with no test files still runs eslint and the type check, RISA-2762) gives no
-// estimate: the gate as before.
+// estimate. With none, the check's expected seconds (RISA_LOAD_CHECK_EXPECT, the
+// check lease's own, arms-checkout.ts) under RISA_LOAD_CHECK_SHORT (the short
+// slot's bound, lease.sh's lease_short_max, which `lease.sh run` hands a check)
+// make it small too (RISA-3322: a project with no table); with neither, the gate
+// as before. A table estimate wins.
 //
 //   node load-gate.mjs          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
 //   node load-gate.mjs --say    one line for people (status)
@@ -28,7 +32,7 @@ import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
 /** @typedef {{ busy: boolean, off: boolean, load: number | null, threshold: number, cores: number,
- *   setting: boolean, estimate: number | null, small: boolean }} Gate */
+ *   setting: boolean, estimate: number | null, expect: number | null, small: boolean }} Gate */
 
 /**
  * The durations table, relative to the checkout: its one name (RISA-2781). ci/test-times.mjs and
@@ -59,7 +63,10 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
   const threshold = set ?? (env.RISA_LOAD_LANE === "light" ? LIGHT_BUSY : 2 * cores);
   const readable = typeof load === "number" && Number.isFinite(load);
   const known = typeof estimate === "number" && Number.isFinite(estimate) && estimate >= 0;
-  const small = known && estimate <= (positive(env.RISA_LOAD_SMALL_SECS) ?? SMALL_CHECK_SECS);
+  const expect = positive(env.RISA_LOAD_CHECK_EXPECT);
+  const small = known
+    ? estimate <= (positive(env.RISA_LOAD_SMALL_SECS) ?? SMALL_CHECK_SECS)
+    : expect !== null && expect < (positive(env.RISA_LOAD_CHECK_SHORT) ?? 0);
   return {
     busy: !off && readable && load > threshold && !small,
     off,
@@ -68,6 +75,7 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
     cores,
     setting: set !== null,
     estimate: known ? estimate : null,
+    expect,
     small,
   };
 }
@@ -421,7 +429,7 @@ export function sayGate(g, env = {}) {
     ? "checks and slice starts wait"
     : `full checks wait (quick checks and slices above ${LIGHT_BUSY})`;
   if (g.small && g.load !== null && g.load > g.threshold)
-    return `load gate: 5-minute load ${fmt(g.load)} over ${against}, but the check's tests take about ${fmt(g.estimate)}s: no wait`;
+    return `load gate: 5-minute load ${fmt(g.load)} over ${against}, but ${g.estimate === null ? `the check takes about ${fmt(g.expect)}s` : `the check's tests take about ${fmt(g.estimate)}s`}: no wait`;
   return g.busy
     ? `load gate: 5-minute load ${fmt(g.load)} over ${against}: BUSY, ${waiting} up to ${wait}s`
     : `load gate: 5-minute load ${fmt(g.load)} against ${against}: not busy`;
