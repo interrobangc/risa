@@ -1,5 +1,6 @@
 // docs-headings.ts: a generic role doc's heading change since the newest v* tag
-// needs a CHANGELOG.md line under "## Unreleased" naming the doc and the heading.
+// needs a CHANGELOG.md line under "## Unreleased" naming the doc and the heading,
+// and a HubReader member added or removed one naming HubReader and the member.
 // On throwaway git repos in the OS temp dir.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -123,6 +124,58 @@ describe("unloggedHeadingChanges", () => {
     expect(unloggedHeadingChanges(dir)).toEqual([
       expect.stringMatching(/^loops\/docs\/new\.md: "Only" is new since v0\.1\.0/),
     ]);
+  });
+});
+
+describe("the HubReader interface (RISA-3768)", () => {
+  const READER = (/** @type {string} */ extra = "", /** @type {string} */ after = "") =>
+    `export interface ClaimRow {\n  id: string;\n}\n\nexport interface HubReader {\n  claims(): Promise<ClaimRow[]>;\n  messages(): Promise<unknown[]>;\n${extra}}\n${after}`;
+  /** A repo tagged v1.0.0 with types/hub-read.d.mts holding a two-member HubReader. */
+  const readerRepo = (/** @type {{ tag?: boolean }} */ { tag = true } = {}) => {
+    const dir = repo({ tag: false });
+    mkdirSync(join(dir, "types"), { recursive: true });
+    write(dir, "types/hub-read.d.mts", READER());
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "reader");
+    if (tag) git(dir, "tag", "v1.0.0");
+    return dir;
+  };
+
+  it("reports an added member naming HubReader and it, and a line naming both clears it", () => {
+    const dir = readerRepo();
+    write(dir, "types/hub-read.d.mts", READER("  sends(): Promise<unknown[]>;\n"));
+    const out = unloggedHeadingChanges(dir);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/HubReader gained sends\(\) since v1\.0\.0/);
+    write(dir, "CHANGELOG.md", "# C\n\n## Unreleased\n\n- sends only.\n");
+    expect(unloggedHeadingChanges(dir)).toHaveLength(1);
+    write(dir, "CHANGELOG.md", "# C\n\n## Unreleased\n\n- **HubReader gained sends:** fakes add it.\n");
+    expect(unloggedHeadingChanges(dir)).toEqual([]);
+  });
+
+  it("reports a removed member", () => {
+    const dir = readerRepo();
+    write(dir, "types/hub-read.d.mts", READER().replace("  messages(): Promise<unknown[]>;\n", ""));
+    expect(unloggedHeadingChanges(dir)).toEqual([
+      expect.stringMatching(/HubReader lost messages\(\) since v1\.0\.0/),
+    ]);
+  });
+
+  it("reports nothing for an unchanged interface or an added non-member type", () => {
+    const dir = readerRepo();
+    expect(unloggedHeadingChanges(dir)).toEqual([]);
+    write(dir, "types/hub-read.d.mts", READER("", "\nexport interface Other {\n  extra(): void;\n}\n"));
+    expect(unloggedHeadingChanges(dir)).toEqual([]);
+  });
+
+  it("reports nothing with no tag, or no reader file at the tag", () => {
+    const untagged = readerRepo({ tag: false });
+    write(untagged, "types/hub-read.d.mts", READER("  sends(): Promise<unknown[]>;\n"));
+    expect(unloggedHeadingChanges(untagged)).toEqual([]);
+    const dir = repo();
+    mkdirSync(join(dir, "types"), { recursive: true });
+    write(dir, "types/hub-read.d.mts", READER("  sends(): Promise<unknown[]>;\n"));
+    expect(unloggedHeadingChanges(dir)).toEqual([]);
   });
 });
 

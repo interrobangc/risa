@@ -11,6 +11,11 @@
 // continue the last section), so the script also prints each loops/docs/*.md with no
 // LAST_HEADINGS entry or not ending with its own (unpinnedDocs, RISA-1368): a new doc
 // needs its row here as well as in docs-budget.mjs's BUDGETS.
+// It covers the reader type too (readerChanges, RISA-3768): a member added to or
+// removed from the HubReader interface in types/hub-read.d.mts since the tag needs an
+// Unreleased (or pending) line naming HubReader and the member, as a project's own fake
+// reader must change with it. Only HubReader is guarded: other exported types a project
+// implements still get their CHANGELOG line by hand.
 //   node loops/checks/docs-headings.ts
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -177,9 +182,50 @@ export function pendingLines(root: string) {
   return sectionLines(root, new RegExp(`^${escaped}$`));
 }
 
+const READER = "types/hub-read.d.mts";
+
+/**
+ * The member names of TEXT's `HubReader` interface, in order (none without one).
+ */
+export function readerMembers(text: string): string[] {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /^\s*(export\s+)?interface\s+HubReader\b/.test(l));
+  if (start < 0) return [];
+  const out: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*}/.test(line)) break;
+    const m = /^\s+(\w+)\(/.exec(line);
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Each HubReader member added or removed since the newest tag, with a line naming it
+ * and HubReader; none with no tag or no reader file at the tag.
+ * `root` is the repo.
+ */
+export function readerChanges(root: string, tag = latestTag(root)): { member: string; line: string }[] {
+  if (!tag) return [];
+  const old = git(root, "show", `${tag}:${READER}`);
+  if (old.status !== 0) return [];
+  const file = join(root, READER);
+  const before = readerMembers(old.stdout);
+  const after = existsSync(file) ? readerMembers(readFileSync(file, "utf8")) : [];
+  const note = `no CHANGELOG.md line under "## Unreleased" names HubReader and`;
+  return [
+    ...before
+      .filter((m) => !after.includes(m))
+      .map((m) => ({ member: m, line: `${READER}: HubReader lost ${m}() since ${tag}; ${note} ${m}` })),
+    ...after
+      .filter((m) => !before.includes(m))
+      .map((m) => ({ member: m, line: `${READER}: HubReader gained ${m}() since ${tag}; ${note} ${m}` })),
+  ];
+}
+
 /**
  * The heading changes since the newest tag that no unreleased CHANGELOG line names,
- * one line each; none without a tag.
+ * one line each, then the HubReader members likewise (readerChanges); none without a tag.
  * `root` is the repo.
  */
 export function unloggedHeadingChanges(root: string): string[] {
@@ -205,6 +251,8 @@ export function unloggedHeadingChanges(root: string): string[] {
         );
     }
   }
+  for (const c of readerChanges(root, tag))
+    if (!logged.some((l) => l.includes("HubReader") && l.includes(c.member))) out.push(c.line);
   return out;
 }
 
@@ -224,6 +272,6 @@ if (isMain()) {
     process.exit(1);
   }
   console.log(
-    "docs headings: every generic role doc ends with its pinned heading, and each heading change since the last tag is in CHANGELOG.md",
+    "docs headings: every generic role doc ends with its pinned heading, and each heading or HubReader change since the last tag is in CHANGELOG.md",
   );
 }

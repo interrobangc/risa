@@ -781,6 +781,29 @@ describe("a narrowed run", () => {
     expect(() => parseRunArgs(["unit", "--files"])).toThrow(/at least one/);
   });
 
+  it("reads a comma list after --files as separate files, a repeat once (RISA-1803)", () => {
+    const want = ["a.test.ts", "b.test.ts", "c.test.ts"];
+    const files = (/** @type {string[]} */ words) => parseRunArgs(["unit", "--files", ...words]).files;
+    expect(parseRunArgs(["unit", "--files", "a.test.ts,b.test.ts", "--wait"])).toMatchObject({
+      files: ["a.test.ts", "b.test.ts"],
+      waitMin: 30,
+    });
+    expect(files(["a.test.ts,b.test.ts,c.test.ts"])).toEqual(want);
+    expect(files(["a.test.ts,b.test.ts", "c.test.ts"])).toEqual(want);
+    expect(files(["a.test.ts,,b.test.ts,", "a.test.ts", "c.test.ts,b.test.ts"])).toEqual(want);
+    expect(() => parseRunArgs(["unit", "--files", ","])).toThrow(/at least one/);
+  });
+
+  it("narrows a run to every file of a comma list (RISA-1803)", async () => {
+    const w = narrowing();
+    expect(await main(["run", "unit", "--files", "a.test.ts,b.test.ts"], w.io)).toBe(EXIT.green);
+    expect(JSON.parse(w.inputs["hash-object"] ?? "")).toEqual({
+      target: SHA,
+      files: ["a.test.ts", "b.test.ts"],
+    });
+    expect(w.pushes()[0]).toContain(`${NARROWED}:refs/heads/ci/unit/slice-t-2-narrowed-`);
+  });
+
   it("commits the list on top of the target and pushes it to its own ref", () => {
     const w = narrowing();
     expect(narrowedCommit({ tier: "unit", sha: SHA, files: ["a.test.ts"] }, w.io)).toBe(NARROWED);
