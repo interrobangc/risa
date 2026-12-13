@@ -87,6 +87,7 @@ import { isMarkdownDoc } from "../package-diff.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds, loadConfig, planningStore } from "../config/config.mjs";
 import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
+import { gitMissingPath } from "./git-missing-path.ts";
 
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
@@ -166,7 +167,7 @@ const tryGit = (/** @type {string} */ repo, /** @type {string[]} */ args) => {
   } catch (e) {
     // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
     const { status, stderr, message } = /** @type {Error & { status?: number, stderr?: string }} */ (e);
-    if (status !== 1 && !/does not exist in|exists on disk, but not in/.test(stderr ?? ""))
+    if (status !== 1 && !gitMissingPath(stderr ?? ""))
       console.error(`landed: git ${args[0]} failed: ${message}`);
     return null;
   }
