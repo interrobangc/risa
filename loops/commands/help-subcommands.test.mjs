@@ -15,7 +15,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { BARE_WORD, commandUsage, usage } from "./usage.ts";
+import { BARE_WORD, commandUsage, shortList, usage } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
 const GROUP = 8;
@@ -152,6 +152,18 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
 
 describe("--help after a subcommand prints its lines", () => {
   const { list, skipped } = pairs();
+
+  it("ci candidate has its own lines, and the short list names cutting and promoting (RISA-3681)", () => {
+    const entries = commandUsage(NAMES, "ci", "candidate")
+      .split("\n")
+      .filter((l) => /^ {2,4}\S/.test(l));
+    expect(entries.map((l) => l.trim().split(/[ \t]+/)[1])).toEqual(entries.map(() => "candidate"));
+    expect(entries.join("\n")).toMatch(/\bcut\b/);
+    const line = shortList(NAMES)
+      .split("\n")
+      .find((l) => /^\s+ci\b/.test(l));
+    expect(line).toMatch(/promote.*candidate|candidate.*promote/);
+  });
 
   it("the skip list names only pairs the text has", () => {
     expect(skipped.sort()).toEqual(Object.keys(SKIP).sort());
