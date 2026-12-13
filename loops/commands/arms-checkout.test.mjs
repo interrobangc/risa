@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withFilesList } from "./arms-checkout.ts";
 import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test-support/arms-record.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
@@ -234,14 +235,18 @@ function check(/** @type {CheckoutCase} */ c, /** @type {Seen} */ seen) {
 }
 
 describe("what serve and dev-sync start and do", () => {
-  it("each case does what it should; one of each command, the same through both doors", async () => {
-    const cases = [...SERVE, ...DEV_SYNC].map((c) => ({ ...c, frontOnly: !BOTH.includes(c.name) }));
-    const { seen, differ } = await runs(
-      cases.map((c, i) => /** @type {[string, Case]} */ ([i < SERVE.length ? "serve" : "dev-sync", c])),
-    );
-    expect(differ).toEqual([]);
-    cases.forEach((c, i) => check(c, seen[i]));
-  }, 150_000);
+  it(
+    "each case does what it should; one of each command, the same through both doors",
+    async () => {
+      const cases = [...SERVE, ...DEV_SYNC].map((c) => ({ ...c, frontOnly: !BOTH.includes(c.name) }));
+      const { seen, differ } = await runs(
+        cases.map((c, i) => /** @type {[string, Case]} */ ([i < SERVE.length ? "serve" : "dev-sync", c])),
+      );
+      expect(differ).toEqual([]);
+      cases.forEach((c, i) => check(c, seen[i]));
+    },
+    scaledWait(90_000),
+  );
 });
 
 describe("the check's file-list folder (RISA-2718)", () => {

@@ -1,11 +1,13 @@
 // The help text and `risa help`'s short list (loops/commands/usage.ts), `<command> --help`, and an
 // unknown command.
-import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { routes } from "./routes.ts";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 
@@ -18,13 +20,19 @@ const STUBS = {
   "loops/lease-run.sh": `#!/usr/bin/env bash\nprintf 'lease %s\\n' "$*" >>"$STUB_LOG"\n`,
 };
 
-/** A temp repo with this checkout's bin/, loops/, backlog/ and ci/, STUBS in place; its paths. */
+/**
+ * A temp repo (makeRepo copies loops/) with this checkout's bin/risa, the backlog/ and ci/
+ * modules the front door and its launcher reach (RISA-1978: never whole trees), STUBS in
+ * place; its paths.
+ */
 function stubbed() {
   const root = realpathSync(testTempDir("prd-help-"));
   const repo = join(root, "repo");
   makeRepo(repo);
-  for (const d of ["bin", "loops", "backlog", "ci"])
-    cpSync(join(HERE, d), join(repo, d), { recursive: true, filter: (p) => !p.includes("node_modules") });
+  mkdirSync(join(repo, "bin"));
+  copyFileSync(join(HERE, "bin/risa"), join(repo, "bin/risa"));
+  copyLoops(repo, { roots: ["loops/commands/cli.ts", "loops/commands/launch.ts"] });
+  copyBacklog(repo);
   for (const [rel, text] of Object.entries(STUBS)) writeFileSync(join(repo, rel), text, { mode: 0o755 });
   const home = join(root, "home");
   mkdirSync(home);
@@ -51,6 +59,15 @@ function run(
 }
 
 describe("the front door's <command> --help and an unknown command", () => {
+  it("runs on a copy of the modules it reaches, never a whole tree with its tests (RISA-1978)", () => {
+    const { repo } = stubbed();
+    const files = readdirSync(repo, { recursive: true, encoding: "utf8" }).filter(
+      (f) => !f.startsWith(".git"),
+    );
+    expect(files.filter((f) => f.includes(".test."))).toEqual([]);
+    expect(files).toEqual(expect.arrayContaining(["bin/risa", "backlog/backlog.mjs"]));
+  });
+
   it("account --help and lease --help print their usage lines and start nothing; doc gets --help itself", () => {
     const f = stubbed();
     const account = run(f, "loops/commands/cli.ts", ["account", "--help"]);

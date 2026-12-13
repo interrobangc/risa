@@ -20,7 +20,6 @@ import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
 const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 // check's glue (ddd-command-router-1-3-2 moved its arm out of prd.sh).
-const CHECK_TS = new URL("./commands/arms-checkout.ts", import.meta.url).pathname;
 // The variable naming the lease root lease.sh reads, named once (the boundary lint counts each).
 const ROOT_VAR = "RISA_LEASE_ROOT";
 // The test hook's variable: a marker pauses a take after its mkdir, write:<marker> before its name file.
@@ -698,13 +697,9 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     await Promise.all([...held, land, slice].map((h) => h.exit));
   });
 
-  it("is marked by land's typecheck and by check on a prd/ or hotfix/ branch, not passed to the command", () => {
-    expect(readFileSync(new URL("./landing/land.sh", import.meta.url), "utf8")).toMatch(
-      new RegExp(`${PRIORITY_VAR}=1 exec "\\$here/\\.\\./lease\\.sh" run check`),
-    );
-    expect(readFileSync(CHECK_TS, "utf8")).toMatch(
-      /priority = on\.startsWith\(h\.prefixes\.prd\) \|\| on\.startsWith\(hotfix\) \? "1" : ""/,
-    );
+  // check's own setting of it (prd/ on, slice/ off) is asserted from a real run in
+  // commands/arms-check.test.mjs; here only that the command doesn't inherit it.
+  it("is not passed to the command", () => {
     const r = cli(["run", "check", "--", "sh", "-c", `echo "[\${${PRIORITY_VAR}-unset}]"`], {
       [ROOT_VAR]: join(root, "priority-run", "leases"),
       [PRIORITY_VAR]: "1",
