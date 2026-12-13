@@ -1338,7 +1338,9 @@ function real(path) {
  * record whose `dir` is CWD's checkout top, when
  * exactly one is and it isn't `backlog`, `coordinator` or `tender`; else null. A hotfix
  * session runs without RISA_SESSION_NAME (session.sh sets it only for kinds with hooks), so
- * its sends name it and its reads take its own folder by its worktree.
+ * its sends name it and its reads take its own folder by its worktree. RISA_NO_SESSION set
+ * skips the checkout step alone: a process that is no session, e.g. a skeptic run's child,
+ * never takes its checkout's session (RISA-3760).
  * @param {string} main @param {Record<string, string | undefined>} env @param {string} [cwd]
  * @returns {string | null}
  */
@@ -1355,6 +1357,7 @@ export function callerSession(main, env, cwd = process.cwd()) {
     );
     if (mine.length === 1) return mine[0].name;
   }
+  if (env.RISA_NO_SESSION) return null;
   const withDir = records.filter((r) => typeof r.record?.dir === "string" && r.record.dir);
   if (!withDir.length) return null;
   let top;

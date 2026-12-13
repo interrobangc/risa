@@ -65,6 +65,10 @@ Stack: no · Reads: none · Tests: unit · Blocked by: none (slice 3 landed anot
 
 Stack: no · Reads: plans/fixes-rules.md · Tests: unit · Blocked by: none · Check: loops/x.test.mjs
 
+## Slice 22: Tests none
+
+Stack: no · Reads: none · Tests: none
+
 ## Slice 15: Check none with a note
 
 Stack: no · Reads: none · Tests: unit · Check: none (Markdown only: pnpm docs:budget)
@@ -175,6 +179,10 @@ describe("sliceFields", () => {
         "no Reads field",
       ]),
     );
+  });
+
+  it("reads Tests: none as no tests, with no warning (RISA-1952)", () => {
+    expect(sliceFields(plan, 22)).toMatchObject({ tests: [], warnings: [] });
   });
 
   it("knows Blocked by, parses its value and still warns on an unknown field", () => {

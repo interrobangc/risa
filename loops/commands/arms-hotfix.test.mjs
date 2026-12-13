@@ -9,7 +9,7 @@
 // open-session.sh (exit STUB_OPEN: 0, 67, 124 or a failure), session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), dispatch/run.ts (--tabs-hung), the backlog command
 // (backlog/backlog.mjs: `show` answers an item whose status STUB_ITEM picks, `add` answers as
-// STUB_ADD says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
+// STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.mjs (`get` and `set` on a JSON file, STUB_SESSIONS; imported, it is the real
 // module). Each stub logs what it was given. Each case checks what it did, read from those logs
 // and the files after the run: the exit code; the sessions started (open-session.sh given its
 // command, session.sh run here or headless, or the command printed for the user: folder, name,
@@ -33,6 +33,7 @@ import { describe, expect, it } from "vitest";
 import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
@@ -107,6 +108,16 @@ const heldByDead = (/** @type {Project} */ f) => {
 /** The sessions records before the run. */
 const records = (/** @type {object} */ record) => (/** @type {Project} */ f) =>
   writeFileSync(join(f.root, "sessions.json"), JSON.stringify(record));
+/** The filing queue's module in F's tool, which a rerun with a recorded filing loads. */
+const queueModule = (/** @type {Project} */ f) =>
+  copyBacklog(f.repo, { roots: ["backlog/backlog-queue.mjs"], cli: false });
+/** Entry f3 still waiting in F's filing queue. */
+const queued = (/** @type {Project} */ f) => {
+  queueModule(f);
+  const dir = join(loopsOf(f), ".backlog-queue");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "f3.json"), JSON.stringify({ n: 3, argv: ["add"], at: 0 }));
+};
 const worktree = (/** @type {string} */ name) => (/** @type {Project} */ f) =>
   mkdirSync(join(loopsOf(f), name), { recursive: true });
 
@@ -202,7 +213,39 @@ const CASES = [
     name: "a queued filing already recorded",
     want: { code: 1, made: true, sessions: { "hotfix-x": { by: "agent", filing: "f3" } } },
     args: ["hotfix", "x", "Fix it"],
-    setup: records({ "hotfix-x": { by: "agent", filing: "f3" } }),
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queued(f);
+    },
+    env: { STUB_LIST: "filed" },
+  },
+  {
+    // The queue drained (RISA-3712): the item its claim note names is taken, as --item takes it.
+    name: "a recorded filing the queue has filed",
+    want: {
+      code: 0,
+      launch: [HINT],
+      prompt: P("SAM-90: Fix it"),
+      made: true,
+      items: [],
+      sessions: { "hotfix-x": { by: "agent", item: "SAM-90", filing: "" } },
+    },
+    args: ["hotfix", "x", "Fix it"],
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queueModule(f);
+    },
+    env: { STUB_LIST: "filed", STUB_ITEM: "mine" },
+  },
+  {
+    name: "a recorded filing the queue has filed, with no item of its",
+    want: { code: 1, sessions: { "hotfix-x": { by: "agent", filing: "f3" } } },
+    args: ["hotfix", "x", "Fix it"],
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queueModule(f);
+    },
+    env: { STUB_LIST: "none" },
   },
   {
     name: "the urgent item's filing fails",
@@ -435,7 +478,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   ).toEqual(w.made ? [[["hotfix", "x"], w.at ?? "repo"]] : []);
   expect(
     ran("backlog/backlog.mjs")
-      .filter((s) => s.args[0] !== "show")
+      .filter((s) => !["show", "list"].includes(s.args[0] ?? ""))
       .map((s) => [s.args, rel(s.pwd)]),
     `${at}the backlog written`,
   ).toEqual((w.backlog ?? []).map((a) => [a, "repo"]));

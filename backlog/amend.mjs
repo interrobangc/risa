@@ -16,6 +16,16 @@ export const WINDOW_MS = 10 * 60 * 1000;
 const SUBJECT_MAX = 72;
 
 /**
+ * The trunk backlog's own tracked files, the only ones a backlog commit changes: the
+ * config's paths.backlog, paths.inbox (when set) and paths.archive. `risa upgrade`'s clean
+ * step lets a trunk ahead of origin by these alone pass (RISA-3711).
+ * @param {Record<string, any>} config a valid config
+ * @returns {string[]}
+ */
+export const backlogFiles = (config) =>
+  /** @type {string[]} */ ([config.paths.backlog, config.paths.inbox, config.paths.archive].filter(Boolean));
+
+/**
  * @typedef {object} AmendFacts
  * @property {boolean} trailer HEAD is a backlog commit (the subject prefix and the tool's trailers)
  * @property {boolean} singleParent HEAD has exactly one parent

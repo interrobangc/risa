@@ -294,7 +294,8 @@ describe("risa job", () => {
     expect(t.err).toBe(`job ${first} (already running: attached)`);
     const r = cli(["run", "--label", "slice check", "--timeout", "5", "--", ...cmd]);
     expect(r.err).toBe(`job ${first} (already running: attached)`);
-    expect(r.out).toBe("hi\n");
+    // The twin's id first on stdout, before its log (RISA-1629).
+    expect(r.out).toBe(`job ${first}\nhi\n`);
     expect(r.status).toBe(4);
     expect(readRecords(dir).map((j) => j.id)).toEqual([first]);
     expect(readFileSync(marker, "utf8")).toBe("x\n");
@@ -397,7 +398,7 @@ describe("risa job", () => {
     ]);
     const id = r.err.replace(/^job /, "");
     expect(r.status).toBe(75);
-    expect(r.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
+    expect(r.out).toBe(`job ${id}\nstarted\njob ${id} still running: risa job wait ${id} again\n`);
     expect(readRecord(dir, id)).toMatchObject({ state: "running", label: "slow" });
     const w = cli(["wait", id]);
     expect(w.status).toBe(6);
@@ -407,7 +408,16 @@ describe("risa job", () => {
   it("run --timeout on a quick command exits with its code", () => {
     const r = cli(["run", "--timeout", "5", "--", "bash", "-c", "echo hi; exit 3"]);
     expect(r.status).toBe(3);
-    expect(r.out).toBe("hi\n");
+    expect(r.out).toBe(`${r.err}\nhi\n`);
+  });
+
+  it("run prints its id first on stdout, before the command's output, as well as on stderr (RISA-1629)", () => {
+    const r = cli(["run", "--", "bash", "-c", "echo one; echo two; exit 5"]);
+    expect(r.status).toBe(5);
+    const [id] = readRecords(dir).map((j) => j.id);
+    expect(r.out.split("\n")).toEqual([`job ${id}`, "one", "two", ""]);
+    expect(r.err).toBe(`job ${id}`);
+    expect(cli(["wait", id]).status).toBe(5);
   });
 
   it("runs through bin/risa", () => {
