@@ -140,7 +140,12 @@ fleet_line=$(node "$(dirname "$0")/fleet/fleet.mjs" prompt-lines --main "$main" 
 # install's backlog CLI. No line or an error adds nothing. The CLI is told the project's
 # config: from another checkout it would read its own (config.mjs's configPath).
 memory_config=${RISA_CONFIG:-$(node "$loops_lib_dir/config/config.mjs" where "$main" 2>/dev/null || true)}
-memory_line=$(cd "$main" && RISA_CONFIG=$memory_config node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/backlog.mjs" memory notice 2>/dev/null || true)
+# With no inbox.repo there is no store, so no line and no node start (RISA-3624);
+# asked only where this shell's config_get reads the file the CLI would.
+memory_line=""
+if [[ -z ${RISA_CONFIG:-} && $memory_config != "$config_at" ]] || config_get inbox.repo >/dev/null 2>&1; then
+  memory_line=$(cd "$main" && RISA_CONFIG=$memory_config node "${RISA_TOOL_DIR:-${loops_lib_dir%/*}}/backlog/backlog.mjs" memory notice 2>/dev/null || true)
+fi
 [[ -z $memory_line ]] || {
   section memory-notice
   fill memory_line "$memory_line"
