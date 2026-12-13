@@ -801,8 +801,8 @@ export function watchDecision({
 /**
  * Writes the watch's decisions, each only while its file still reads as decided
  * on (opened, unconfirmed, the same openingAt to the second): confirm stamps
- * confirmedAt; retry puts it back to pending with retried 1 (the request step
- * reopens it); fail settles it failed with why. A wait writes nothing. Returns
+ * confirmedAt; retry puts it back to pending with retried 1 and no openingAt (the
+ * request step reopens it); fail settles it failed with why. A wait writes nothing. Returns
  * the decisions written.
  */
 export function applyWatch(dir: string, decisions: WatchDecision[], now: number = Date.now()) {
@@ -830,7 +830,8 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     if (d.action === "confirm")
       writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString() });
     else if (d.action === "retry") {
-      const { doneAt: _done, why: _why, ...rest } = current;
+      // Its old stamp goes too: pending again, the reopen stamps it afresh (RISA-3790).
+      const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
       writeRequest(dir, file, { ...rest, state: "pending", retried: 1 });
     } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
     done.push(d);
