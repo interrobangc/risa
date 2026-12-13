@@ -30,6 +30,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { defaultStarter } from "../sessions/hotfix-arm.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 
@@ -269,6 +270,22 @@ const CASES = [
     name: "no --by, from a terminal: the user's",
     want: { code: 0, launch: [HINT], prompt: P("Fix the export"), made: true, sessions: BY_USER },
     args: ["hotfix", "x", "Fix the export"],
+    env: { CLAUDECODE: "" },
+    tty: true,
+  },
+  {
+    // An agent's Bash shell can pass the terminal test; a Claude session's is never the user's (RISA-2446).
+    name: "no --by, from a terminal in a Claude session: an agent's",
+    want: {
+      code: 0,
+      launch: [HINT],
+      prompt: P("SAM-90: Fix the export"),
+      made: true,
+      backlog: [ADD("Fix the export")],
+      sessions: FILED(),
+    },
+    args: ["hotfix", "x", "Fix the export"],
+    env: { CLAUDECODE: "1" },
     tty: true,
   },
   {
@@ -553,4 +570,13 @@ describe("what risa hotfix starts and writes", () => {
     expect(differ.join("\n")).toBe("");
     CASES.forEach((c, i) => check(c, seen[i]));
   }, 170_000);
+});
+
+describe("who started a hotfix given no --by", () => {
+  it("is the user only from a terminal outside a Claude session", () => {
+    expect(defaultStarter(true, true, {})).toBe("user");
+    expect(defaultStarter(true, true, { CLAUDECODE: "1" })).toBe("agent");
+    expect(defaultStarter(false, true, {})).toBe("agent");
+    expect(defaultStarter(true, false, {})).toBe("agent");
+  });
 });
