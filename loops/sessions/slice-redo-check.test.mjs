@@ -1,15 +1,21 @@
 // The second real check failure (slice-failures.ts, RISA-2117): which failed hand-off
 // checks count, when the check runner prints the rerun line, and the orchestrator's rule
 // for a `rerun on opus` hand-off; and a failure that only timed out, judged by a run
-// alone (RISA-3217), a stub vitest in the worktree standing in for it.
+// alone (RISA-3217), a stub vitest in the worktree standing in for it; a failure judged at
+// the slice's base (RISA-3566) on a throwaway git repo, and the rerun-due file that
+// refuses a third check (RISA-3285).
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseLog } from "../check-times.mjs";
 import { isFinal } from "./slice-handoff.mjs";
 import {
   afterCheck,
   aloneRunner,
+  beforeCheck,
+  judgeCheck,
+  writeRerunDue,
   realFailures,
   RERUN_LINE,
   rerunHandoff,
@@ -18,6 +24,8 @@ import {
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { gitInit, GIT_IDENTITY } from "../test-support/git-init.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 /** One check log line: the twenty fields, these overriding a failed hand-off run of t-2. */
 const line = (o = {}) => {
@@ -57,6 +65,7 @@ const LOG = [
   line({ waited: 120 }), // the load gate gave up at RISA_LOAD_WAIT below
   line({ exit: 125, failed: "", step: "", verdict: "fail" }), // a time breach: its tests passed
   line({ reason: "slice fix" }), // not a hand-off check
+  line({ step: "format", failed: "" }), // Prettier's list alone (RISA-3204)
   line({ failed: "loops/a.test.mjs,loops/b.test.mjs", flaky: "loops/a.test.mjs" }), // one real failure
 ].join("\n");
 
@@ -178,9 +187,105 @@ else {
   });
 });
 
+describe("after-check at the slice's base (RISA-3566) and the rerun-due file (RISA-3285)", () => {
+  // A vitest that fails a file holding "broken" and passes any other; it logs each run's folder.
+  const STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const file = process.argv.slice(2).find((a) => a.endsWith(".test.mjs"));
+fs.appendFileSync(process.env.RUNS_LOG, process.cwd() + " " + file + "\\n");
+const out = process.argv.find((a) => a.startsWith("--outputFile.json=")).split("=")[1];
+const ok = !fs.readFileSync(file, "utf8").includes("broken");
+const report = { testResults: [{ name: process.cwd() + "/" + file, status: ok ? "passed" : "failed", assertionResults: [{ status: ok ? "passed" : "failed" }] }] };
+fs.writeFileSync(out, JSON.stringify(report));
+process.exit(ok ? 0 : 1);
+`;
+  const SELF = join(dirname(fileURLToPath(import.meta.url)), "slice-failures.ts");
+  /** prd/t with old.test.mjs already broken, then slice/t/2 breaking new.test.mjs too. */
+  const setup = () => {
+    const main = tempDir("slice-base-");
+    const worktree = join(main, ".loops", "t-2");
+    const env = { ...childEnv({ PATH: process.env.PATH, RISA_WATCH_DIR: "" }), ...GIT_IDENTITY };
+    gitInit(["-q", "-b", "prd/t", worktree]);
+    const git = (...args) => {
+      const r = runGroup("git", ["-C", worktree, ...args], { encoding: "utf8", env });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return String(r.stdout).trim();
+    };
+    const bin = join(worktree, "node_modules/.bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "vitest"), STUB);
+    chmodSync(join(bin, "vitest"), 0o755);
+    writeFileSync(join(worktree, ".gitignore"), "node_modules\n");
+    writeFileSync(join(worktree, "old.test.mjs"), "broken");
+    writeFileSync(join(worktree, "new.test.mjs"), "fine");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    git("checkout", "-qb", "slice/t/2");
+    writeFileSync(join(worktree, "new.test.mjs"), "broken");
+    git("commit", "-qam", "the slice");
+    const runs = join(main, "runs");
+    const judged = (lines) => {
+      const log = join(main, "check.log");
+      writeFileSync(log, `${lines.join("\n")}\n`);
+      return judgeCheck({
+        ...{ main, worktree, log, branch: "slice/t/2", model: () => "sonnet" },
+        env: { ...env, RUNS_LOG: runs },
+      });
+    };
+    const ran = () => (existsSync(runs) ? readFileSync(runs, "utf8").trimEnd().split("\n") : []);
+    const cli = () =>
+      runGroup(process.execPath, [SELF, "before-check", worktree], {
+        encoding: "utf8",
+        env: { ...env, RISA_MAIN: main },
+      });
+    return { main, worktree, env, git, judged, ran, cli };
+  };
+  const failed = (file, start) => line({ failed: file, ...(start ? { start } : {}) });
+
+  it("leaves out a failure whose every file fails at the base too, running it there once and removing the temp worktree", async () => {
+    const t = setup();
+    expect((await t.judged([failed("old.test.mjs"), failed("new.test.mjs")])).line).toBeNull();
+    expect(t.ran().map((l) => l.split(" ")[1])).toEqual(["old.test.mjs", "new.test.mjs"]);
+    expect(t.ran().every((l) => !l.startsWith(t.worktree))).toBe(true);
+    expect(t.git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  });
+
+  it("counts a file that passes at the base, and a static failure with no files, unjudged", async () => {
+    const t = setup();
+    const two = await t.judged([
+      failed("new.test.mjs", "2026-12-08T10:00:00Z"),
+      failed("new.test.mjs", "2026-12-08T11:00:00Z"),
+    ]);
+    expect(two).toEqual({ line: RERUN_LINE(2), starts: ["2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z"] });
+    const s = setup();
+    const statics = await s.judged([
+      line({ failed: "", step: "static" }),
+      line({ failed: "", step: "static" }),
+    ]);
+    expect(statics.line).toBe(RERUN_LINE(2));
+    expect(s.ran()).toEqual([]);
+  });
+
+  it("refuses the check once the rerun line is due, until the rerun is recorded", async () => {
+    const t = setup();
+    const said = () => {
+      const r = t.cli();
+      return [r.status, String(r.stdout).trim()];
+    };
+    expect(said()).toEqual([0, ""]);
+    writeRerunDue(t.main, "slice/t/2", ["2026-12-08T10:00:00Z", "2026-12-08T11:00:00Z"], t.env);
+    expect(said()).toEqual([3, RERUN_LINE(2)]);
+    await recordRedo(t.main, "t", 2, "check-failed-twice", { env: t.env, rows: [] });
+    expect(said()).toEqual([0, ""]);
+    expect(beforeCheck({ main: t.main, branch: "slice/t/2", env: t.env })).toBeNull();
+  });
+});
+
 describe("the orchestrator's rerun rule", () => {
   it("runs --redo check-failed-twice for a `rerun on opus` hand-off", () => {
     const text = readFileSync(new URL("../prompts/orchestrator.md", import.meta.url), "utf8");
     expect(text).toMatch(/rerun on opus[^\n]*slice \{\{topic\}\} <n> --redo check-failed-twice/);
+    // The watch's line for a due rerun is handled the same way (RISA-3285).
+    expect(text).toMatch(/rerun on opus[^\n]*`the check failed twice[^`]*--redo check-failed-twice`/);
   });
 });
