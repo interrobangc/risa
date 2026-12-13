@@ -45,6 +45,9 @@ import {
   until,
 } from "./dispatch-fixture.mjs";
 import { parse } from "./main.ts";
+import { prdCapOf } from "./state.ts";
+import { waveMinOf } from "./wave-min.mjs";
+import { workSwitch } from "../config/machine.mjs";
 
 useDispatchRepo();
 
@@ -150,19 +153,15 @@ describe("one tick per action", () => {
   });
 
   it("the PRD cap defaults to four, and RISA_MAX_PRDS overrides it", () => {
+    // The cap's value is prdCapOf's, in process; the dry run shows a tick reads it and holds a
+    // start at it (a dispatcher run is seconds of children, RISA-3644).
+    const capFile = join(loops, ".prd-cap");
+    expect(prdCapOf(capFile, {}).cap).toBe(4);
+    expect(prdCapOf(capFile, { RISA_MAX_PRDS: "5" }).cap).toBe(5);
     const names = ["w", "x", "y"];
     for (const n of names) worktree(n, `prd/${n}`);
-    const running = names.map((topic) => ({ topic, state: "running" }));
-    setRows([...running, { topic: "a", state: "planned" }]);
-    expect(dry()).toMatchObject({ pick: { action: "start", topic: "a" }, caps: { prds: 4 } });
+    setRows([...names.map((topic) => ({ topic, state: "running" })), { topic: "a", state: "planned" }]);
     expect(dry({ RISA_MAX_PRDS: "3" })).toMatchObject({ pick: { action: "none" }, caps: { prds: 3 } });
-    worktree("z", "prd/z");
-    setRows([...running, { topic: "z", state: "running" }, { topic: "a", state: "planned" }]);
-    expect(dry()).toMatchObject({ pick: { action: "none" }, caps: { prds: 4 } });
-    expect(dry({ RISA_MAX_PRDS: "5" })).toMatchObject({
-      pick: { action: "start", topic: "a" },
-      caps: { prds: 5 },
-    });
   });
 
   it("--cap stores the PRD cap, read every tick over RISA_MAX_PRDS; default clears it", () => {
@@ -175,12 +174,12 @@ describe("one tick per action", () => {
     // Lowering ends nothing: the running three stay, and no start.
     expect(dry({ RISA_MAX_PRDS: "6" })).toMatchObject({ pick: { action: "none" }, caps: { prds: 2 } });
     expect(calls("rm")).toEqual([]);
-    ok(["--cap", "6"]);
-    expect(dry()).toMatchObject({ pick: { action: "start", topic: "a" }, caps: { prds: 6 } });
+    // Raised or cleared, the stored cap is prdCapOf's read, in process: the dry run above
+    // shows a tick reads it (each dispatcher run is seconds of children, RISA-3644).
     ok(["--cap", "default"]);
     expect(existsSync(join(loops, ".prd-cap"))).toBe(false);
-    expect(dry({ RISA_MAX_PRDS: "3" })).toMatchObject({ pick: { action: "none" }, caps: { prds: 3 } });
-    for (const bad of ["0", "20", "two", ""]) expect(dispatch(["--cap", bad]).status).toBe(2);
+    expect(prdCapOf(join(loops, ".prd-cap"), { RISA_MAX_PRDS: "3" })).toMatchObject({ cap: 3 });
+    for (const bad of ["0", "20", "two", ""]) expect(() => parse(["--cap", bad])).toThrow();
   });
 
   it("a failed worktree opens nothing", () => {
@@ -230,12 +229,10 @@ describe("one tick per action", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
-    // Three: counted, the third would be an ask, not a reopen.
-    for (let i = 0; i < 3; i++) {
-      const res = result(["--once"], { STUB_OPEN_FAIL: "a" });
-      expect(res.pick).toMatchObject({ action: "reopen", session: "prd-a" });
-    }
-    expect(openCalls()).toHaveLength(3);
+    // One failed open: no count (a count would reach the ask at the third), no ask.
+    const res = result(["--once"], { STUB_OPEN_FAIL: "a" });
+    expect(res.pick).toMatchObject({ action: "reopen", session: "prd-a" });
+    expect(openCalls()).toHaveLength(1);
     expect(dstate().reopens ?? {}).toEqual({});
     expect(existsSync(asks)).toBe(false);
     expect(calls("rm")).toEqual([]);
@@ -287,16 +284,13 @@ describe("one tick per action", () => {
     ]);
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
-    const off = dry({ RISA_MACHINE_CONFIG: machine });
+    const off = result(["--once"], { RISA_MACHINE_CONFIG: machine });
     expect(off).toMatchObject({ pick: { action: "none" }, work: { on: false } });
     expect(passed(off)).toEqual(["a", "p"]);
-    ok(["--once"], { RISA_MACHINE_CONFIG: machine });
     expect(calls("new")).toEqual([]);
     expect(openCalls()).toEqual([]);
-    expect(dry({ RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "1" })).toMatchObject({
-      pick: { action: "start", topic: "a" },
-      work: { on: true },
-    });
+    // RISA_WORK_SELF=1 is workSwitch's, in process: the tick above reads the same switch.
+    expect(workSwitch({ main, env: { RISA_MACHINE_CONFIG: machine, RISA_WORK_SELF: "1" } }).on).toBe(true);
     // A bad machine config: nothing started.
     writeFileSync(machine, JSON.stringify({ repos: [{ path: "repo", work: "no" }] }));
     ok(["--once"], { RISA_MACHINE_CONFIG: machine });
@@ -399,7 +393,8 @@ describe("the load gate and the rules through a tick", () => {
     const two = result(undefined, { RISA_FIXES_MIN: "2" });
     expect(two).toMatchObject({ pick: { action: "none" }, caps: { fixesMin: 2 } });
     expect(passed(two)).toEqual(["fixes-a"]);
-    expect(dry()).toMatchObject({ pick: { action: "none" }, caps: { fixesMin: 3 } });
+    // The default is waveMinOf's, in process: the tick above reads the same.
+    expect(waveMinOf(join(loops, ".wave-min"), {})).toEqual({ min: 3, from: "default" });
     expect(result(undefined, { RISA_FIXES_MIN: "1" }).pick).toMatchObject({
       action: "start",
       topic: "fixes-a",
@@ -427,13 +422,13 @@ describe("the load gate and the rules through a tick", () => {
   it("--wave-go starts one wave below the wave minimum, logged with who and why, and is spent (RISA-1658)", () => {
     setRows([{ topic: "fixes-a", state: "planned", flags: ["standing"], waiting: 1 }]);
     const goFile = join(loops, ".wave-go", "fixes-a.json");
+    // A refused form is parse's, in process (the door exits 2 on what it throws).
     for (const args of [
       ["--wave-go", "fixes-a"],
       ["--wave-go", "fixes-a", "--by", "bot", "--why", "x"],
       ["--by", "user", "--why", "x"],
     ])
-      expect(dispatch(args).status).toBe(2);
-    expect(existsSync(goFile)).toBe(false);
+      expect(() => parse(args)).toThrow();
     ok(["--wave-go", "fixes-a", "--by", "coordinator", "--why", "a release waits on it"]);
     expect(JSON.parse(readFileSync(goFile, "utf8"))).toMatchObject({
       by: "coordinator",
@@ -441,7 +436,6 @@ describe("the load gate and the rules through a tick", () => {
     });
     ok(["--wave-go", "fixes-a", "none"]);
     expect(existsSync(goFile)).toBe(false);
-    expect(dry().pick.action).toBe("none");
     ok(["--wave-go", "fixes-a", "--by", "user", "--why", "ship it"]);
     expect(result()).toMatchObject({ pick: { action: "start", topic: "fixes-a" }, caps: { fixesMin: 3 } });
     expect(existsSync(goFile)).toBe(false);

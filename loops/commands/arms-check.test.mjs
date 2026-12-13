@@ -1,5 +1,7 @@
-// What check starts and does (ddd-command-router-1-3-2 slice 1, US 7), each case through both
-// doors (bin/risa and the front door, `node loops/commands/cli.ts`), which must print the same. The harness, its temp
+// What check starts and does (ddd-command-router-1-3-2 slice 1, US 7), each case through the front
+// door (`node loops/commands/cli.ts`), and one of each kind (BOTH) through bin/risa too, which must
+// print the same (that the doors hand on alike is arms-starts.test.mjs's); the arguments refused
+// before the checkout is read run in-process (RISA-2943). The harness, its temp
 // project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; the helpers it ran and where (the plan checker, the check hook's --budget, --steps and --files, the
 // budget, the times summary), each with its arguments; the lease it started (the check's mode,
@@ -7,9 +9,16 @@
 // left in the worktree, its commits as markers. Every start is told the main checkout (RISA_MAIN),
 // with CDPATH unset and PATH as given. No output is compared as text.
 // Tests ./arms-checkout.ts through bin/risa and ./cli.ts
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkoutArms } from "./arms-checkout.ts";
+import { prefixesOf } from "./here.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   PRD,
   SAMPLE,
@@ -25,6 +34,7 @@ import {
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
 /** @typedef {import("../test-support/arms-record.ts").Case} Case */
 /** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
+/** @typedef {import("./here.ts").Here} Here */
 /**
  * A check that reached its plan: MODE (full, quick, slice), BASE its marker, WHY, in worktree WT
  * (t or t-1), the plan run from FROM (default: the worktree); TOOLING the tooling's test files
@@ -74,28 +84,8 @@ const CHECK = [
     at: "wt",
     env: (f) => ({ RISA_CHECK_LOG: join(f.root, "times.log") }),
   },
-  {
-    name: "--times, --since with no date",
-    want: { code: 1 },
-    args: ["check", "--times", "--since"],
-    at: "wt",
-  },
-  {
-    name: "--times with another flag",
-    want: { code: 1 },
-    args: ["check", "--times", "--quick", "x"],
-    at: "wt",
-  },
   { name: "outside a worktree", want: { code: 1 }, args: ["check"] },
   { name: "outside any repo", want: { code: 1 }, args: ["check"], at: "outside" },
-  { name: "an unknown argument", want: { code: 1 }, args: ["check", "--bogus"], at: "wt" },
-  { name: "--quick with no why", want: { code: 1 }, args: ["check", "--quick"], at: "wt" },
-  {
-    name: "--quick with a flag for a why",
-    want: { code: 1 },
-    args: ["check", "--quick", "--force"],
-    at: "wt",
-  },
   {
     name: "a dirty tree",
     want: { code: 1, record: null },
@@ -117,14 +107,6 @@ const CHECK = [
     args: ["check"],
     at: "wt",
     env: failing,
-    after: inWt,
-  },
-  {
-    name: "full, passing, a record there before",
-    want: { code: 0, ran: full, record: "<topic> full" },
-    args: ["check"],
-    at: "wt",
-    setup: (f) => writeFileSync(join(gitDir(f.wt), `${SAMPLE.name}-checked`), "0000000 full\n"),
     after: inWt,
   },
   {
@@ -359,34 +341,102 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
   if (w.record !== undefined) expect(JSON.parse(seen.after), `${at}the record`).toBe(w.record);
 }
 
+/** The cases through bin/risa too, which must print the same: that the doors hand on alike is arms-starts.test.mjs's. */
+const BOTH = ["--times", "full, passing", "slice, passing"];
+
 describe("what check starts and does", () => {
-  it("each case does what it should, the same through both doors", async () => {
-    const { seen, differ } = await runs(CHECK.map((c) => /** @type {[string, Case]} */ (["check", c])));
-    expect(differ).toEqual([]);
-    CHECK.forEach((c, i) => check(c, seen[i]));
-  }, 150_000);
+  it(
+    "each case does what it should; one of each kind, the same through both doors",
+    async () => {
+      const { seen, differ } = await runs(
+        CHECK.map(
+          (c) => /** @type {[string, Case]} */ (["check", { ...c, frontOnly: !BOTH.includes(c.name) }]),
+        ),
+      );
+      expect(differ).toEqual([]);
+      CHECK.forEach((c, i) => check(c, seen[i]));
+    },
+    scaledWait(90_000),
+  );
+});
+
+// The arguments refused before the command reads its checkout, in-process: a door's child adds
+// nothing to them. Nothing starts and the code is 1.
+describe("check's refused arguments", () => {
+  it("each ends with 1, starting nothing", () => {
+    const root = testTempDir("arms-check-args-");
+    const loops = join(root, ".loops");
+    const dir = join(loops, "t");
+    git(root, "init", "-q");
+    mkdirSync(dir, { recursive: true });
+    git(dir, "init", "-q");
+    /** @type {Here} */
+    const h = {
+      main: root,
+      loops,
+      dir,
+      env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
+      config: SAMPLE,
+      prefixes: prefixesOf(SAMPLE),
+    };
+    /** @type {import("./commands.ts").Start} */
+    const start = (file) => {
+      throw new Error(`started ${file}`);
+    };
+    const run = checkoutArms.find(([w]) => w === "check")?.[1];
+    if (!run) throw new Error("no check arm");
+    for (const args of [
+      ["--times", "--since"],
+      ["--times", "--quick", "x"],
+      ["--bogus"],
+      ["--quick"],
+      ["--quick", "--force"],
+    ])
+      expect(run("check", args, h, start), args.join(" ")).toBe(1);
+  });
 });
 
 // A slice that merged the trunk past its base with no file of its own changed: the library's
 // slice_own_changes finds nothing (its grep fails under pipefail), which the arm read with
-// errexit off, so the slice check ran on an empty list rather than refusing (s581).
+// errexit off, so the slice check ran on an empty list rather than refusing (s581). The real
+// check-plan.mjs reads the list here: the trunk's merge brings the plan's rules, a tooling path
+// (tools/) and an own test (*.slow.test.js), so the full diff in its place would give tooling 1
+// and that test, and no list at all no check.
 describe("a slice check with no changes of its own", () => {
-  it("reaches the check after merging the trunk", async () => {
-    /** @type {CheckCase} */
-    const c = {
-      name: "slice, only the trunk's changes merged",
-      want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
-      args: ["check", "--quick", "slice hand-off"],
-      at: "slice",
-      setup: (/** @type {Project} */ f) => {
-        git(f.slice, "reset", "-q", "--hard", "HEAD~1");
-        local(f, "m.txt", "m\n");
-        git(f.slice, "merge", "-q", "--no-ff", "-m", "chore: merge the trunk", TRUNK);
-      },
-      after: inSlice,
-    };
-    const { seen, differ } = await runs([["check", c]]);
-    expect(differ).toEqual([]);
-    check(c, seen[0]);
-  }, 60_000);
+  it(
+    "hands the real plan the empty list after merging the trunk",
+    async () => {
+      /** @type {CheckCase} */
+      const c = {
+        name: "slice, only the trunk's changes merged",
+        want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
+        args: ["check", "--quick", "slice hand-off"],
+        at: "slice",
+        frontOnly: true,
+        setup: (/** @type {Project} */ f) => {
+          git(f.slice, "reset", "-q", "--hard", "HEAD~1");
+          for (const rel of [SAMPLE.paths.checkPlanRules, SAMPLE.paths.tierData])
+            writeFileSync(join(f.repo, rel), readFileSync(join(dirname(SAMPLE_CONFIG), rel)));
+          local(f, "x.slow.test.js", "x\n");
+          git(f.slice, "merge", "-q", "--no-ff", "-m", "chore: merge the trunk", TRUNK);
+          copyLoops(f.repo, { roots: ["loops/check-plan.mjs"] });
+        },
+        after: inSlice,
+      };
+      const { seen } = await runs([["check", c]]);
+      const s = seen[0];
+      expect(s.code, `exit code (stderr: ${s.err})`).toBe(0);
+      expect(JSON.parse(s.after), "the record").toBe(c.want.record);
+      // The real plan logs nothing: what the stub's line would be goes from the want.
+      const want = expected(slice);
+      expect(want.logged[0]?.[0]).toBe("loops/check-plan.mjs");
+      const flat = (/** @type {import("../test-support/arms-record.ts").Start} */ r) =>
+        [r.file, r.pwd, ...r.args].map((a) =>
+          a.replaceAll("<root>/repo/loops/", "loops/").replaceAll("<root>/", ""),
+        );
+      expect(s.logged.map(flat), "the helpers run").toEqual(want.logged.slice(1));
+      expect(s.started.map(flat), "the lease").toEqual(want.started);
+    },
+    scaledWait(30_000),
+  );
 });

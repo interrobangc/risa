@@ -1,5 +1,6 @@
 // What `risa hotfix` starts and writes (ddd-command-router-1-3-3 slice 2). Each case runs through the
-// front door, `node loops/commands/cli.ts`, and the one from a terminal through bin/risa too, which
+// front door, `node loops/commands/cli.ts`, and the one from a terminal through bin/risa too (the
+// arguments refused before anything is read run in-process, RISA-3507), which
 // must print the same (that the doors hand on alike is arms-starts.test.mjs's), each in a fresh temp
 // project of its own (test-support/arms-record.ts's harness, as plan and inbox's): a git repo with the sample
 // config, a copy of loops/ and bin/risa, a topic's worktree .loops/t, a real
@@ -30,9 +31,12 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { defaultStarter } from "../sessions/hotfix-arm.ts";
+import { prefixesOf } from "./here.ts";
+import { defaultStarter, hotfixArms } from "../sessions/hotfix-arm.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
 /** @typedef {import("../test-support/arms-record.ts").Seen} Seen */
@@ -205,14 +209,6 @@ const worktree = (/** @type {string} */ name) => (/** @type {Project} */ f) =>
 
 /** @type {HotfixCase[]} */
 const CASES = [
-  // The refusals: names, --by, options, the fix as more than one argument.
-  { name: "no name", want: { code: 1 }, args: ["hotfix"] },
-  { name: "--by someone else", want: { code: 1 }, args: ["hotfix", "x", "--by", "boss"] },
-  { name: "--item with no id", want: { code: 1 }, args: ["hotfix", "x", "--item"] },
-  { name: "--item followed by a flag", want: { code: 1 }, args: ["hotfix", "x", "--item", "--open"] },
-  { name: "--model with no model", want: { code: 1 }, args: ["hotfix", "x", "--model"] },
-  { name: "--model= empty", want: { code: 1 }, args: ["hotfix", "x", "--model="] },
-  { name: "the fix as two arguments", want: { code: 1 }, args: ["hotfix", "x", "Fix it", "now"] },
   // Without --open: the printed start line; who started it; the urgent item.
   {
     name: "by the user, no fix, --model sonnet",
@@ -287,12 +283,6 @@ const CASES = [
     args: ["hotfix", "x", "Fix the export"],
     env: { CLAUDECODE: "1" },
     tty: true,
-  },
-  {
-    name: "no --by, a rerun keeps the record's",
-    want: { code: 0, launch: [HINT], prompt: P("Fix the export"), made: true, sessions: BY_USER },
-    args: ["hotfix", "x", "Fix the export"],
-    setup: records({ "hotfix-x": { kind: "hotfix", topic: "x", by: "user" } }),
   },
   {
     name: "the urgent item queued by the hub",
@@ -562,14 +552,52 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
 }
 
 describe("what risa hotfix starts and writes", () => {
-  it("each case does what it should; one from a terminal, the same through both doors", async () => {
-    pids.dead = Number(
-      String(runGroup("bash", ["-c", "true & echo $!; wait"], { encoding: "utf8" }).stdout).trim(),
-    );
-    const { seen, differ } = await runs(CASES.map((c) => ["hotfix", harnessCase(c)]));
-    expect(differ.join("\n")).toBe("");
-    CASES.forEach((c, i) => check(c, seen[i]));
-  }, 170_000);
+  it(
+    "each case does what it should; one from a terminal, the same through both doors",
+    async () => {
+      pids.dead = Number(
+        String(runGroup("bash", ["-c", "true & echo $!; wait"], { encoding: "utf8" }).stdout).trim(),
+      );
+      const { seen, differ } = await runs(CASES.map((c) => ["hotfix", harnessCase(c)]));
+      expect(differ.join("\n")).toBe("");
+      CASES.forEach((c, i) => check(c, seen[i]));
+    },
+    scaledWait(90_000),
+  );
+});
+
+// The refusals before the command reads anything (names, --by, options, the fix as more than one
+// argument), in-process: a door's child adds nothing to them. Nothing starts and the code is 1.
+describe("risa hotfix's refused arguments", () => {
+  it("each ends with 1, starting nothing", () => {
+    const root = testTempDir("arms-hotfix-args-");
+    const loops = join(root, ".loops");
+    /** @type {import("./here.ts").Here} */
+    const h = {
+      main: root,
+      loops,
+      dir: root,
+      env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
+      config: SAMPLE,
+      prefixes: prefixesOf(SAMPLE),
+    };
+    /** @type {import("./commands.ts").Start} */
+    const start = (file) => {
+      throw new Error(`started ${file}`);
+    };
+    const run = hotfixArms[0][1];
+    for (const args of [
+      [],
+      ["x", "--by", "boss"],
+      ["x", "--item"],
+      ["x", "--item", "--open"],
+      ["x", "--model"],
+      ["x", "--model="],
+      ["x", "Fix it", "now"],
+    ])
+      expect(run("hotfix", args, h, start), args.join(" ")).toBe(1);
+    expect(existsSync(loops), "the .loops folder").toBe(false);
+  });
 });
 
 describe("who started a hotfix given no --by", () => {

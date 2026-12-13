@@ -1023,10 +1023,11 @@ describe("sessions start through the wrapper", () => {
   });
 
   // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
-  // allow flag moved it), and three starts, not six, fit a loaded CI shard's limit.
+  // allow flag moved it). Two starts, not six or three: the second's captain differs from the
+  // first's, and each start is a node and a session.sh run of seconds under load (RISA-3644).
   it("each start of the main backlog session is a new captain, its tab titled the same", () => {
     let last = null;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const r = run("commands/cli.ts", ["plan"], { RISA_TAB_TITLE: "always" });
       expect(r.status).toBe(0);
       const captain = record("backlog").remote;
@@ -1053,12 +1054,18 @@ describe("sessions start through the wrapper", () => {
     expect(record("backlog-notes")).toMatchObject({ kind: "backlog", remote: "backlog - notes" });
   });
 
-  it("pnpm prd hotfix --open records the session; without --open it prints the wrapped command", () => {
-    git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
-    // The machine config's permission mode, as open-session.mjs gives its sessions (RISA-1422).
+  // The hotfix worktree and the machine config's permission mode, as open-session.mjs gives its
+  // sessions (RISA-1422), shared by the two hotfix --open cases below: each run is seconds.
+  const hotfixTrim = () => {
+    if (!existsSync(join(loops, "hotfix-trim")))
+      git(main, "worktree", "add", "-q", "-b", "hotfix/trim", join(loops, "hotfix-trim"), "dev");
     const machine = join(root, "machine-accept.json");
     writeFileSync(machine, JSON.stringify({ repos: [], sessions: { permissionMode: "acceptEdits" } }));
-    const mode = { RISA_MACHINE_CONFIG: machine };
+    return { RISA_MACHINE_CONFIG: machine };
+  };
+
+  it("pnpm prd hotfix without --open prints the wrapped command; --open with no tty opens a background tab", () => {
+    const mode = hotfixTrim();
     const printed = run("commands/cli.ts", ["hotfix", "trim"], mode);
     expect(printed.stdout).toContain(
       `cd ${join(loops, "hotfix-trim")} && ${scripts("sessions/session.sh")} hotfix-trim -- --model opus --permission-mode acceptEdits --remote-control hotfix-trim`,
@@ -1082,6 +1089,10 @@ describe("sessions start through the wrapper", () => {
       " hotfix-trim --kind hotfix --topic trim -- --model sonnet --permission-mode acceptEdits --remote-control hotfix-trim ",
     );
     expect(opened.slice(2, 5)).toEqual(["--title", "hotfix-trim", "--background"]);
+  });
+
+  it("pnpm prd hotfix --open records the session it runs in place", () => {
+    const mode = hotfixTrim();
     // No tty here: RISA_OPEN_HERE keeps the in-place session a terminal would get (RISA-1418).
     expect(
       run("commands/cli.ts", ["hotfix", "trim", "--open", "--model", "sonnet"], {

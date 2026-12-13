@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createAsk } from "../asks/asks.mjs";
+import { createAsk, dismissAsk } from "../asks/asks.mjs";
 import { HELPER_SESSION } from "../dispatch.mjs";
 import { KEEP_SESSION } from "./dispatch-pick.mjs";
 import { KEEP_OPTIONS } from "./keep-alive.mjs";
@@ -46,6 +46,12 @@ import {
   CLAUDE,
 } from "./dispatch-fixture.mjs";
 
+// The keep-alive's decisions (the start grace, the quick deaths, a stop, a trusted folder)
+// are keepAliveDecision's and inboxUntrusted's, read in process in keep-alive.test.mjs and
+// sessions/open-session.test.mjs. The ticks here show the dispatcher acting on them: what it
+// writes, opens and files. Each dispatcher run is seconds of node children (RISA-3644), so a
+// case reaches its state by writing it, not by ticking there.
+
 useDispatchRepo();
 
 describe("the keep-alive tick", () => {
@@ -72,6 +78,7 @@ describe("the keep-alive tick", () => {
       kind: "backlog",
       managed: true,
     });
+    expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: T0 * 1000 });
   });
 
   it("clears an ended record's end and keeps its model", () => {
@@ -96,13 +103,10 @@ describe("the keep-alive tick", () => {
     const out = ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
     expect(out).toContain("  backlog: its tab never opened, not counted as a death");
     expect(dstate().keepAlive.backlog).toEqual(before);
-    // A first open that fails leaves no entry at all.
+    // A first open that fails leaves no entry at all: a later tick opens as from none (the first test).
     rmSync(join(loops, ".dispatch.json"));
     ok(["--once"], { ...on, STUB_OPEN_FAIL: "backlog" });
     expect(dstate().keepAlive?.backlog).toBeUndefined();
-    setClock(T0 + 360);
-    ok(["--once"], on);
-    expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (T0 + 360) * 1000 });
   });
 
   it("counts a session whose session.sh is still starting it (its start claim) as live, recorded or not (RISA-1961)", async () => {
@@ -165,25 +169,27 @@ describe("the keep-alive tick", () => {
     });
   });
 
-  it("doesn't reopen inside the start grace, and asks at the third quick death", () => {
+  // The start grace and the count's arithmetic are keepAliveDecision's (keep-alive.test.mjs).
+  it("counts a quick death and reopens, and asks at the third, pushed, with no open", () => {
     openedAtT0();
-    dieAndTick(T0 + 30);
-    expect(keptOpens()).toEqual([]);
     dieAndTick(T0 + 180);
-    dieAndTick(T0 + 360);
-    expect(keptOpens()).toHaveLength(2);
+    expect(keptOpens()).toHaveLength(1);
+    expect(dstate().keepAlive.backlog).toEqual({ deaths: 1, openedAt: (T0 + 180) * 1000 });
+    // The second death, written: the third is the ask.
+    writeFileSync(
+      join(loops, ".dispatch.json"),
+      JSON.stringify({ keepAlive: { backlog: { deaths: 2, openedAt: (T0 + 360) * 1000 } } }),
+    );
     const out = dieAndTick(T0 + 540);
     expect(out).toContain("keep-alive backlog: ask");
-    expect(keptOpens()).toHaveLength(2);
+    expect(keptOpens()).toHaveLength(1);
     const { id } = dstate().keepAlive.backlog.asked;
     expect(askFile(id)).toMatchObject({ session: "dispatch-keep", defaults: false });
     expect(openCalls().some((c) => c[3] === HELPER_SESSION)).toBe(true);
-    dieAndTick(T0 + 720);
-    expect(keptOpens()).toHaveLength(2);
   });
 
   // Where the test above leaves it (three quick deaths, its question open), written directly:
-  // its four ticks again in each test below would cost each one ~8 s (RISA-1262).
+  // its ticks again in each test below would cost each one seconds (RISA-1262).
   const toQuestion = () => {
     writeFileSync(
       join(loops, ".dispatch.json"),
@@ -210,9 +216,9 @@ describe("the keep-alive tick", () => {
     expect(dstate().keepAlive.backlog.deaths).toBe(0);
   });
 
-  it('"stop keeping it alive" holds across ticks', () => {
+  // That a stop holds on later ticks is keepAliveDecision's (keep-alive.test.mjs).
+  it('"stop keeping it alive" stops it, opening nothing', () => {
     answer(toQuestion(), "stop keeping it alive");
-    dieAndTick(T0 + 600);
     dieAndTick(T0 + 4000);
     expect(keptOpens()).toEqual([]);
     expect(dstate().keepAlive.backlog).toEqual({ stopped: true });
@@ -220,10 +226,7 @@ describe("the keep-alive tick", () => {
 
   it("a dismissed question is asked again, never read as an open", () => {
     const id = toQuestion();
-    execFileSync("node", [scripts("asks/ask.ts"), "asks", "--done", id], {
-      env: { ...env, RISA_ASKS_DIR: asks },
-      encoding: "utf8",
-    });
+    dismissAsk(asks, id, { now: (T0 + 540) * 1000 });
     expect(dieAndTick(T0 + 600)).toContain("asking again");
     expect(keptOpens()).toEqual([]);
     expect(dstate().keepAlive.backlog.asked.id).not.toBe(id);
@@ -280,8 +283,8 @@ describe("the inbox session's keep-alive", () => {
   it("opens nothing while its folder is missing or untrusted, and says why", () => {
     writeFileSync(join(root, "processes"), backlogLive);
     expect(ok(["--dry-run"], on)).toContain(`keep-alive inbox: its directory ${inboxDir} doesn't exist yet`);
+    // Made but untrusted: inboxUntrusted's words (sessions/open-session.test.mjs); the tick opens nothing.
     mkdirSync(inboxDir, { recursive: true });
-    expect(ok(["--dry-run"], on)).toContain("isn't trusted yet: run `pnpm prd inbox` once by hand");
     ok(["--once"], on);
     expect(inboxOpens()).toEqual([]);
     expect(existsSync(join(sessions, "inbox.json"))).toBe(false);
