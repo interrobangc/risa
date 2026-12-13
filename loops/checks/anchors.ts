@@ -62,7 +62,7 @@
 //     marked new after it as a path is ("`x.json` `key` (new)", "`key`, new;",
 //     RISA-3075).
 //     Also each unmerged slice's budget (check-plan.mjs planBudget: its Build
-//     files, its Check field, a Check file shared within a wave), as warnings,
+//     files, only those in <ref>'s tree or named new, its Check field, a Check file shared within a wave), as warnings,
 //     and its fields errors (an unknown Model), as check-plan --plan prints them.
 //     A path the repo's .gitignore ignores (it or a folder it is under, past a
 //     symlink too: a generated `.risa-types/x.mjs`) is not checked against
@@ -560,14 +560,12 @@ function main(argv: string[]) {
   const planText = readFileSync(planFile, "utf8");
   const historyText = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
   const subjects = gitSubjects(repo, ref);
-  const r = checkAnchors({
-    planText,
-    historyText,
-    subjects,
-    topic,
-    base: gitBase(repo, ref, { exclude: inRepo(opts.plans) }),
+  const base = gitBase(repo, ref, { exclude: inRepo(opts.plans) });
+  const r = checkAnchors({ planText, historyText, subjects, topic, base });
+  const budget = planBudget(planText, {
+    merged: mergedSlices([planText, historyText], { subjects, topic }),
+    tracked: new Set(base.files),
   });
-  const budget = planBudget(planText, { merged: mergedSlices([planText, historyText], { subjects, topic }) });
   for (const line of warningLines([...r.warnings, ...budget.warnings])) process.stderr.write(`${line}\n`);
   for (const line of ignoredLines(r.ignored)) process.stdout.write(`${line}\n`);
   for (const line of missLines(r.misses, ref)) process.stdout.write(`${line}\n`);

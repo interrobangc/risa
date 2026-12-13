@@ -483,6 +483,16 @@ describe("the command line", () => {
     expect(r.stdout).toMatch(/^anchors ok on dev \(2 unmerged slices; budget .+\)\n$/);
   });
 
+  it("doesn't flag a slice's budget for a glob as its fifth name (RISA-1770)", () => {
+    writeFileSync(
+      join(repo, "plans/t-plan.md"),
+      `# Plan\n\n## Wave 1\n\n${withCheck("**Build:** edit `scripts/a.mjs` and new `scripts/b.mjs`, `scripts/c.mjs`, `scripts/d.mjs` for `*.scratch.test.mjs`.")}`,
+    );
+    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    expect(r.stderr).not.toMatch(/Build changes/);
+  });
+
   it("prints an unmerged slice's unknown Model after the anchor lines and exits 1", () => {
     const withModel = (/** @type {string} */ m) =>
       plan(
