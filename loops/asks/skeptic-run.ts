@@ -1,0 +1,99 @@
+// `risa skeptic run`: one skeptic as its own process, on the CLI and model the machine
+// config gives the `skeptic` role (sessions/agent-cli.ts), read-only and one-shot.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CLAUDE } from "../config/host.mjs";
+import { MachineConfigError, loadMachineConfig, type Machine } from "../config/machine.mjs";
+import { agentFor, oneShot } from "../sessions/agent-cli.ts";
+import { SkepticError } from "./skeptics.mjs";
+
+/** The brief's closing line: a read-only run can't reach the hub. */
+const NO_HUB =
+  "`risa` reads of the hub aren't available in this run: the evidence holds what they would give.";
+
+/** What makes a hook or a `risa` command act as the session, or the job, it runs in. */
+const PARENT_SESSION = [
+  "RISA_SESSION",
+  "RISA_SESSION_NAME",
+  "RISA_SESSION_PID",
+  "RISA_SESSION_ID",
+  "RISA_JOB_ID",
+  "RISA_CONTEXT_HOOK",
+];
+
+const machineHere = () => {
+  try {
+    return loadMachineConfig();
+  } catch (e) {
+    if (!(e instanceof MachineConfigError)) throw e;
+    throw new SkepticError(`machine config: ${e.problems.join("; ")}`);
+  }
+};
+
+/**
+ * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
+ * when given. A failed run or an empty answer is a SkepticError.
+ */
+export function runSkeptic({
+  brief,
+  out,
+  cwd,
+  machine = machineHere(),
+}: {
+  brief: string;
+  out?: string;
+  cwd: string;
+  machine?: Machine | null;
+}): string {
+  let text;
+  try {
+    text = readFileSync(brief, "utf8");
+  } catch {
+    throw new SkepticError(`can't read the brief file ${brief}`);
+  }
+  const { cli, model = cli === CLAUDE ? "opus" : undefined } = agentFor("skeptic", machine);
+  const dir = mkdtempSync(join(tmpdir(), "risa-skeptic-"));
+  try {
+    const lastMessage = join(dir, "last-message");
+    const [bin, ...args] = oneShot({
+      cli,
+      model,
+      prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
+      cwd,
+      sandbox: "read-only",
+      lastMessage,
+      machine,
+    });
+    // The child is no Risa session: its hooks and `risa` calls must not act as the one that runs it.
+    const env = { ...process.env };
+    for (const name of PARENT_SESSION) delete env[name];
+    const r = spawnSync(bin!, args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.error || r.status !== 0) {
+      const how = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
+      const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
+      throw new SkepticError(`the ${cli} skeptic run failed: ${how}${said ? `\n${said}` : ""}`);
+    }
+    // Codex writes its last message to the file; Claude's is its stdout.
+    let answer = cli === CLAUDE ? r.stdout : "";
+    if (cli !== CLAUDE) {
+      try {
+        answer = readFileSync(lastMessage, "utf8");
+      } catch {
+        throw new SkepticError(`the ${cli} skeptic run left no last message: no answer`);
+      }
+    }
+    if (!answer.trim()) throw new SkepticError(`the ${cli} skeptic run gave an empty answer`);
+    if (out) writeFileSync(out, answer);
+    return answer;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

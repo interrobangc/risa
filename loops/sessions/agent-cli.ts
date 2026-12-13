@@ -52,6 +52,7 @@ export function oneShot({
   cwd,
   sandbox,
   lastMessage,
+  writable = [],
   env = process.env,
   machine,
 }: {
@@ -61,6 +62,8 @@ export function oneShot({
   cwd: string;
   sandbox: "read-only" | "workspace-write";
   lastMessage: string;
+  /** Folders a workspace-write Codex run may write beside CWD and Risa's home; unused otherwise. */
+  writable?: string[];
   env?: Record<string, string | undefined>;
   /** The machine config (default: loadMachineConfig's), for Claude's permission mode. */
   machine?: Machine | null;
@@ -71,13 +74,12 @@ export function oneShot({
   }
   if (!model) throw new Error("oneShot: a codex run needs a model");
   // A workspace-write run reaches the hub and writes under Risa's home (`risa ask`, `risa message`).
-  const writable =
+  const writes =
     sandbox === "workspace-write"
       ? [
           "-c",
           "sandbox_workspace_write.network_access=true",
-          "--add-dir",
-          join(env.HOME || homedir(), MACHINE_DIR),
+          ...[join(env.HOME || homedir(), MACHINE_DIR), ...writable].flatMap((dir) => ["--add-dir", dir]),
         ]
       : [];
   return [
@@ -92,7 +94,7 @@ export function oneShot({
     "--skip-git-repo-check",
     "--output-last-message",
     lastMessage,
-    ...writable,
+    ...writes,
     `${codexPreface()}\n\n${prompt}`,
   ];
 }

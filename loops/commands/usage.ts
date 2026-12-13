@@ -308,8 +308,9 @@ export function usage(n: Names): string {
     job show <id>             its record's fields and its log's last 30 lines
     job stop <id>             stop it (TERM, then KILL); a waiting one ends before it runs; an agent job's
                               session too
-    job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"   side work as a side session
-                              (side-<id>, default opus) in a tab with Remote Control, under a runner; prints the
+    job agent [--label L] [--model M] [--role <role>] [--then "<cmd>"] -- "<prompt>"   side work as a side
+                              session (side-<id>, default opus; --role skeptic, review or planner: the CLI and model
+                              the machine's agents key gives it) in a tab with Remote Control, under a runner; prints the
                               id: its final message reaches the log (job wait <id>). The machine config's
                               headless ignores side
     job tick [--drain <state>] [--dry-run]   re-arm a waiting job whose runner is gone and a lost --rearm
@@ -380,6 +381,8 @@ export function usage(n: Names): string {
                               --kind design refuses, naming the plan pass (the design review is retired);
                               prints the id; counts for $RISA_SKEPTIC_MAX_MIN (60) min
     skeptic [list] [--topic <t>] [--json]   the verdicts, oldest first
+    skeptic run --brief <file> [--out <file>]   run a saved brief as the skeptic role's one-shot and print its
+                              answer (for a machine whose skeptic role isn't Claude)
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
     notice "<text>" [--for <min>] [--topic <t>]   post one line (200 characters at most); prints its id;

@@ -172,12 +172,12 @@ export async function agentEnv(env: NodeJS.ProcessEnv, bin: string = BIN, accoun
  * The command that starts a review agent: this release's `bin/risa job agent`. Pure.
  */
 export function agentCommand(a: { label: string; model: string; prompt: string }): [string, string[]] {
-  return [RISA, ["job", "agent", "--model", a.model, "--label", a.label, "--", a.prompt]];
+  return [RISA, ["job", "agent", "--role", "review", "--model", a.model, "--label", a.label, "--", a.prompt]];
 }
 
 /**
  * Start a side session: DEPS.agent when given (tests), else this release's
- * `risa job agent --model M --label L -- <prompt>` in CWD under ENV. Returns the job's id.
+ * `risa job agent --role review --model M --label L -- <prompt>` in CWD under ENV. Returns the job's id.
  */
 export function startAgent(
   deps: any,

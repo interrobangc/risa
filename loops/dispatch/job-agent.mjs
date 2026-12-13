@@ -4,18 +4,27 @@
 // next session under the same owner re-attaches with `risa job wait`. `job.mjs` owns the
 // records; this module reads and writes them through its reader and writer.
 //
-//   risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"
+//   risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"
 //       writes a record of kind `agent` (session side-<id>, model, default opus, or the
 //       planner kind's (PLANNER_MODELS: card opus, prd fable; --model wins), the
 //       prompt, configDir: the caller's CLAUDE_CONFIG_DIR, null for the default) and
 //       starts its runner as `start` does; prints the id. Refused, one line, where no
 //       terminal tab can open (host.mjs canOpenTabs: iTerm2, else tmux). The machine
-//       config's `headless` has no say: a `side` there is ignored.
+//       config's `headless` has no say: a `side` there is ignored. `--role` (one of
+//       machine.mjs AGENT_ROLES; `--planner` implies `planner`) goes on the record: the
+//       machine config's `agents` entry for it picks the CLI and model (agent-cli.ts
+//       agentFor), the entry's model winning over --model; with no entry, or no role,
+//       the job runs on Claude as described here.
 //   node job-agent.mjs stop-hook
 //       the side session's Stop hook (host.mjs sessionSettings adds it for the kind side):
 //       writes `<jobs dir>/<RISA_JOB_ID>.result.json` ({ at, text }, atomically) when
 //       RISA_SESSION_NAME is that job's session and the turn's message opens with
 //       `Job result: <id>` alone on its first line; else nothing. Never fails the hook.
+//   node job-agent.mjs codex-run <id>
+//       what the tab runs (under `session.sh --plain`) for a role that isn't on Claude, which
+//       has no Stop hook: the CLI's one-shot on the job's prompt as this step's child, in a
+//       process group of its own, then the same result file from the last message it left, or
+//       a failed result (codexRun, codexResult). A TERM, HUP or INT ends the child first.
 //   node job-agent-prompt.ts prompt <jobs dir> <id>
 //       (its own module) prints job ID's prompt with its addendum: the tab's command line
 //       reads it so, never carrying the prompt itself.
@@ -45,6 +54,7 @@
 // the job ending its own agent: the opener's never-signal rule is the opener's.
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   openSync,
@@ -52,6 +62,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -87,6 +98,24 @@ const machineMod = () => require("../config/machine.mjs");
 const sessionsMod = () => require("../sessions/sessions.mjs");
 /** @returns {typeof import("../config/host.mjs")} */
 const hostMod = () => require("../config/host.mjs");
+/**
+ * The URL of a .ts module at PATH from here, ts-hook.mjs loaded first under node_modules,
+ * where Node strips no types. By URL, not a literal specifier, as landing/install.mjs does:
+ * a project's node_modules copy reaches this module, and the node_modules guard
+ * (checks/node-modules-ts.ts) reads a literal, a JSDoc type's too, as a load with no hook.
+ * @param {string} path
+ */
+const tsUrl = (path) => {
+  if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
+  return new URL(path, import.meta.url).href;
+};
+/**
+ * agent-cli.ts, only for a job with a role. This is a dispatch -> sessions import that
+ * checks/context-pairs.json's count leaves out: the context check counts literal import
+ * specifiers, and one for a .ts here fails the node_modules guard (tsUrl).
+ * @returns {{ agentFor: (role: string, machine: import("../config/machine.mjs").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[] }}
+ */
+const agentCliMod = () => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
 
 // A side session's stop, step by step; all of it (about 9 s) fits inside `risa job stop`'s
 // grace (job.mjs RISA_JOB_KILL_GRACE, 10 s), so the runner is never killed halfway.
@@ -104,10 +133,17 @@ export const STOP_END_WAIT = "2";
  * 10 s, and a KILL before then leaves it unarchived (RISA-2531).
  */
 export const CLEAN_END_WAIT = "15";
+/** From a stop's TERM to codexRun's child to the KILL: inside STOP_END_WAIT, after which codexRun itself is killed. */
+const CHILD_KILL_MS = 1000;
+/** How long codexRun reads on after its child's exit, for stderr something it left running holds open. */
+const STDERR_DRAIN_MS = 500;
+/** How much of the child's stderr a failed result keeps: its last lines, and at most this many characters. */
+const STDERR_LINES = 10;
+const STDERR_CHARS = 4000;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
-  'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--then "<cmd>"] -- "<prompt>"';
+  'usage: risa job agent [--label L] [--model M] [--planner card|prd] [--role <role>] [--then "<cmd>"] -- "<prompt>"';
 /** The model an agent job runs on unless told otherwise. */
 export const DEFAULT_MODEL = "opus";
 /** The model `--planner <kind>` gives (RISA-1825): both on Opus (a PRD planner on Fable only for a `design-fable` row, through `plan`). */
@@ -142,6 +178,9 @@ export const sessionOf = (id) => `side-${id}`;
 /** The result file of job ID. @param {string} dir @param {string} id */
 export const resultPath = (dir, id) => join(dir, `${id}.result.json`);
 
+/** Where codexRun's child leaves its last message. @param {string} dir @param {string} id */
+export const lastMessagePath = (dir, id) => join(dir, `${id}.last.md`);
+
 /** The longest outside name a side session's label gives. */
 export const OUTSIDE_NAME_MAX = 60;
 
@@ -169,10 +208,26 @@ const sq = (s) => `'${s.replace(/'/g, "'\\''")}'`;
  * starts from the terminal's environment, not the caller's, so the caller's
  * RISA_MACHINE_CONFIG goes along when it is set, an empty one too (machineConfig
  * undefined: unset, left out). The session goes by its label to the outside
- * (outsideName); session.sh's name stays SESSION. Pure.
- * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string }} o
+ * (outsideName); session.sh's name stays SESSION. ROLE's `agents` entry in MACHINE gives
+ * the CLI and model (agentFor): on Claude its model, when it names one, else MODEL; on
+ * another CLI the line is session.sh's plain mode on `codex-run`, which reads the rest
+ * from the record. Pure.
+ * @param {{ loops: string, cwd: string, id: string, session: string, label?: string, model: string, jobs: string, sessions: string, configDir: string, machineConfig?: string, role?: string, machine?: import("../config/machine.mjs").Machine | null }} o
  */
-export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions, configDir, machineConfig }) {
+export function tabLine({
+  loops,
+  cwd,
+  id,
+  session,
+  label,
+  model,
+  jobs,
+  sessions,
+  configDir,
+  machineConfig,
+  role,
+  machine,
+}) {
   /** @type {Record<string, string>} */
   const vars = {
     RISA_JOB_ID: id,
@@ -182,6 +237,24 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
   };
   if (machineConfig !== undefined) vars.RISA_MACHINE_CONFIG = machineConfig;
   const env = Object.entries(vars).map(([k, v]) => `${k}=${sq(v)}`);
+  const start = [
+    `cd ${sq(cwd)} &&`,
+    "env",
+    ...env,
+    "bash",
+    sq(join(loops, "sessions", "session.sh")),
+    sq(session),
+    "--kind side",
+  ];
+  const agent = role ? agentCliMod().agentFor(role, machine) : null;
+  if (agent && agent.cli !== hostMod().CLAUDE)
+    return [
+      ...start,
+      "--plain -- node",
+      sq(join(loops, "dispatch", "job-agent.mjs")),
+      "codex-run",
+      sq(id),
+    ].join(" ");
   // Node strips no types under node_modules, and this node starts before session.sh adds
   // the hook to the tab's environment.
   const hook = loops.includes("/node_modules/")
@@ -190,14 +263,9 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
   const script = sq(join(loops, "dispatch", "job-agent-prompt.ts"));
   const prompt = `"$(node${hook} ${script} prompt ${sq(jobs)} ${sq(id)})"`;
   return [
-    `cd ${sq(cwd)} &&`,
-    "env",
-    ...env,
-    "bash",
-    sq(join(loops, "sessions", "session.sh")),
-    sq(session),
-    "--kind side --",
-    `--model ${sq(model)}`,
+    ...start,
+    "--",
+    `--model ${sq(agent?.model ?? model)}`,
     `--remote-control ${sq(outsideName(label, session))}`,
     prompt,
   ].join(" ");
@@ -205,14 +273,15 @@ export function tabLine({ loops, cwd, id, session, label, model, jobs, sessions,
 
 /**
  * A new agent record, before its runner starts.
- * @param {{ id: string, label: string, prompt: string, model: string, configDir: string | null, cwd: string, owner: string, now: Date, then?: string }} o
+ * @param {{ id: string, label: string, prompt: string, model: string, role?: string, configDir: string | null, cwd: string, owner: string, now: Date, then?: string }} o
  */
-export const newAgentRecord = ({ id, label, prompt, model, configDir, cwd, owner, now, then }) => ({
+export const newAgentRecord = ({ id, label, prompt, model, role, configDir, cwd, owner, now, then }) => ({
   id,
   kind: "agent",
   label,
   prompt,
   model,
+  ...(role ? { role } : {}),
   session: sessionOf(id),
   configDir,
   cwd,
@@ -425,14 +494,16 @@ export function stopLostAgent(job, env) {
 
 /**
  * `agent`'s options and prompt, parsed; throws a JobRefusal on a bad one. The model: an
- * explicit `--model`, else `--planner`'s (PLANNER_MODELS), else DEFAULT_MODEL.
+ * explicit `--model`, else `--planner`'s (PLANNER_MODELS), else DEFAULT_MODEL. The role:
+ * an explicit `--role`, else `planner` with `--planner`, else undefined.
  * @param {string[]} args
- * @returns {{ label: string, model: string, then: string, prompt: string }}
+ * @returns {{ label: string, model: string, role?: string, then: string, prompt: string }}
  */
 export function parseAgentArgs(args) {
   let label = "";
   let model = "";
   let planner = "";
+  let role = "";
   let then = "";
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
@@ -442,6 +513,11 @@ export function parseAgentArgs(args) {
       planner = args[++i];
       if (!Object.hasOwn(PLANNER_MODELS, planner))
         throw new JobRefusal(`--planner takes card or prd, not ${planner}; ${AGENT_USAGE}`);
+    } else if (args[i] === "--role" && i + 1 < args.length) {
+      role = args[++i];
+      const roles = /** @type {readonly string[]} */ (machineMod().AGENT_ROLES);
+      if (!roles.includes(role))
+        throw new JobRefusal(`--role takes one of ${roles.join(", ")}, not ${role}; ${AGENT_USAGE}`);
     } else if (args[i] === "--then" && i + 1 < args.length) then = args[++i];
     else throw new JobRefusal(unknownOption(args[i], AGENT_USAGE));
   }
@@ -451,7 +527,13 @@ export function parseAgentArgs(args) {
     .trim();
   if (i >= args.length || !prompt) throw new JobRefusal(`give a prompt after --; ${AGENT_USAGE}`);
   const kind = /** @type {keyof typeof PLANNER_MODELS} */ (planner);
-  return { label, model: model || (planner ? PLANNER_MODELS[kind] : DEFAULT_MODEL), then, prompt };
+  return {
+    label,
+    model: model || (planner ? PLANNER_MODELS[kind] : DEFAULT_MODEL),
+    role: role || (planner ? "planner" : undefined),
+    then,
+    prompt,
+  };
 }
 
 /**
@@ -459,12 +541,22 @@ export function parseAgentArgs(args) {
  * @param {string[]} args @param {Record<string, string | undefined>} env @param {string} cwd
  */
 export function startAgent(args, env, cwd) {
-  const { label, model, then, prompt } = parseAgentArgs(args);
+  const { label, model, role, then, prompt } = parseAgentArgs(args);
   // A machine config that doesn't load refuses; its `headless` has no say here (RISA-1926).
+  let machine;
   try {
-    machineMod().loadMachineConfig({ env });
+    machine = machineMod().loadMachineConfig({ env });
   } catch (e) {
     throw new JobRefusal(e instanceof Error ? e.message : String(e));
+  }
+  // Sandboxed, a planner can't write a worktree's own files under the main checkout's
+  // `.git`, so it could neither commit nor land its plan (RISA-3754).
+  if (role === "planner" && agentCliMod().agentFor(role, machine).cli !== hostMod().CLAUDE) {
+    const main = mainCheckout(cwd);
+    if (main && checkoutOf(cwd) !== realpathSync(main))
+      throw new JobRefusal(
+        `a planner job on this machine's planner CLI can't commit or land from a worktree: start it from the main checkout (${main})`,
+      );
   }
   const tabs = hostMod().tabsHost(env);
   if (!tabs.kind) throw new JobRefusal(noTabLine(tabs.where));
@@ -477,6 +569,7 @@ export function startAgent(args, env, cwd) {
       label: label || prompt.replace(/\s+/g, " ").slice(0, 60),
       prompt,
       model,
+      role,
       configDir: env.CLAUDE_CONFIG_DIR || null,
       cwd,
       owner,
@@ -565,6 +658,15 @@ export function superviseAgent(record, env) {
   });
   const configDir = record.configDir || join(env.HOME || homedir(), ".claude");
   let launching = true;
+  /** @type {import("../config/machine.mjs").Machine | null} */
+  let machine = null;
+  if (record.role)
+    try {
+      machine = machineMod().loadMachineConfig({ env });
+    } catch (e) {
+      launching = false;
+      return fail(`job: ${record.session} didn't start: ${e instanceof Error ? e.message : String(e)}`);
+    }
   const line = tabLine({
     loops: join(HERE, ".."),
     cwd,
@@ -576,6 +678,8 @@ export function superviseAgent(record, env) {
     sessions,
     configDir,
     machineConfig: env.RISA_MACHINE_CONFIG,
+    role: record.role,
+    machine,
   });
   const launcher = spawn(
     "bash",
@@ -621,6 +725,9 @@ export function superviseAgent(record, env) {
   launcher.on("exit", (code) => {
     launching = false;
     if (ended || stopping) return;
+    // A codex-run that failed at once (no such CLI, a refused flag) ends before the opener
+    // sees it up, its result saying why.
+    if (code !== 0 && result()) return;
     if (code !== 0)
       return fail(`job: ${record.session} didn't open in a tab (open-session.sh exited ${code})`);
     const opened = Date.now();
@@ -646,6 +753,145 @@ export function superviseAgent(record, env) {
   });
 }
 
+/** Writes TEXT as job ID's result file in DIR, atomically; returns the file. @param {string} dir @param {string} id @param {string} text */
+function writeResult(dir, id, text, now = Date.now()) {
+  const file = resultPath(dir, id);
+  const tmp = join(dir, `.${id}.result.json.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify({ at: new Date(now).toISOString(), text }, null, 2)}\n`);
+  renameSync(tmp, file);
+  return file;
+}
+
+/**
+ * Job ID's result from the last message its one-shot run left in JOBS, by the Stop hook's
+ * rule (isResult), else a failed result saying why, with the message under it: WHY (how the
+ * run itself failed), no message, or one that doesn't open with the result line; then SAID, the
+ * run's last stderr lines. Writes the result file, drops the message's, and returns the
+ * result's text.
+ * @param {string} id @param {string} jobs @param {string} [why] @param {string} [said]
+ */
+export function codexResult(id, jobs, why, said) {
+  const file = lastMessagePath(jobs, id);
+  const message = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (!why && !message.trim()) why = "the run left no last message";
+  if (!why && !isResult(message, id)) why = `the last message doesn't open with "${resultLine(id)}"`;
+  const text = why
+    ? [`${resultLine(id)}\n${failedLine(why)}`, message.trim(), said && `Its last stderr lines:\n${said}`]
+        .filter(Boolean)
+        .join("\n\n")
+    : message;
+  writeResult(jobs, id, text);
+  rmSync(file, { force: true });
+  return text;
+}
+
+/**
+ * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
+ * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
+ * and lands its plan branch), for any other role `.loops/.lander` alone (a review's verdict
+ * takes the topic's lock there). None, with a line in the job's log, when no main checkout
+ * is found. What each could get run outside the sandbox: a planner, a hook or config it
+ * writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs finishJob runs
+ * it with bash); a review, nothing from `.lander`, which holds locks, markers and job ids
+ * only. Both also write Risa's home (agent-cli.ts oneShot), where the installed releases are.
+ * @param {any} job @param {string} jobs
+ */
+const writableFor = (job, jobs) => {
+  const main = mainCheckout(job.cwd);
+  if (!main) {
+    appendFileSync(
+      logPath(jobs, job.id),
+      `job: no main checkout found from ${job.cwd}: the run can't write its .loops\n`,
+    );
+    return [];
+  }
+  const loops = join(main, ".loops");
+  return job.role === "planner" ? [loops, join(main, ".git")] : [join(loops, ".lander")];
+};
+
+/**
+ * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (agent-cli.ts oneShot),
+ * this process's child in a process group of its own, then its result (codexResult), a
+ * failed one with the end of the child's stderr, which also goes on to this step's. A stop
+ * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
+ * outlives its child and writes the result. Returns the exit code: 1 for a failed result.
+ * @param {string} id @param {Record<string, string | undefined>} [env]
+ * @returns {Promise<number>}
+ */
+export async function codexRun(id, env = process.env) {
+  const jobs = jobsDir(env, process.cwd());
+  const job = readRecord(jobs, id);
+  if (job?.kind !== "agent") throw new Error(`no agent job ${id} in ${jobs}`);
+  let stopped = "";
+  let said = "";
+  /** @type {number | undefined} */ let group;
+  // A closed tab takes stderr with it: the result is still written.
+  process.stderr.on("error", () => {});
+  /** @param {NodeJS.Signals} sig */
+  const stop = (sig) => {
+    if (stopped) return;
+    stopped = sig;
+    if (!group) return;
+    const pgid = group;
+    signal(-pgid, "SIGTERM");
+    setTimeout(() => signal(-pgid, "SIGKILL"), CHILD_KILL_MS);
+  };
+  for (const sig of /** @type {const} */ (["SIGTERM", "SIGHUP", "SIGINT"])) process.on(sig, () => stop(sig));
+  const run = async () => {
+    // Imported, not required: it imports this module, which is still loading as the script.
+    /** @type {{ agentPrompt: (prompt: string, id: string) => string }} */
+    const { agentPrompt } = await import(tsUrl("./job-agent-prompt.ts"));
+    const machine = machineMod().loadMachineConfig({ env });
+    const lastMessage = lastMessagePath(jobs, id);
+    rmSync(lastMessage, { force: true });
+    const [cmd, ...args] = agentCliMod().oneShot({
+      ...agentCliMod().agentFor(job.role, machine),
+      prompt: agentPrompt(String(job.prompt ?? ""), id),
+      cwd: job.cwd,
+      sandbox: "workspace-write",
+      lastMessage,
+      writable: writableFor(job, jobs),
+      env,
+      machine,
+    });
+    if (stopped) return "";
+    const child = spawn(cmd, args, {
+      cwd: job.cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", "inherit", "pipe"],
+    });
+    group = child.pid;
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      process.stderr.write(chunk);
+      said = (said + chunk).slice(-STDERR_CHARS);
+    });
+    return new Promise((done) => {
+      child.on("error", (e) => done(`${cmd} didn't start: ${e.message}`));
+      child.on("exit", (code, sig) => {
+        const end = () => done(code === 0 ? "" : `${cmd} ended with ${sig ?? `exit ${code}`}`);
+        // Its stderr may still hold lines; a stop has no time to wait for them.
+        child.on("close", end);
+        setTimeout(end, stopped ? 0 : STDERR_DRAIN_MS);
+      });
+    });
+  };
+  let why = await run().catch((e) => (e instanceof Error ? e.message : String(e)));
+  if (stopped) {
+    why = `stopped (${stopped})`;
+    // What the child started and left behind.
+    if (group) signal(-group, "SIGKILL");
+  }
+  const text = codexResult(
+    id,
+    jobs,
+    why || undefined,
+    said.trim().split("\n").slice(-STDERR_LINES).join("\n"),
+  );
+  console.log(text);
+  return isFailedResult(text) ? 1 : 0;
+}
+
 /**
  * The Stop hook: writes the result file for this turn's message when it is the job's
  * session's and opens with the result line. Returns the file written, or null.
@@ -669,11 +915,7 @@ export function stopHook(input, env = process.env, now = Date.now()) {
   }
   const text = parsed.last_assistant_message;
   if (!isResult(text, id)) return null;
-  const file = resultPath(dir, id);
-  const tmp = join(dir, `.${id}.result.json.${process.pid}.tmp`);
-  writeFileSync(tmp, `${JSON.stringify({ at: new Date(now).toISOString(), text }, null, 2)}\n`);
-  renameSync(tmp, file);
-  return file;
+  return writeResult(dir, id, text, now);
 }
 
 /** Whether this module is the script node runs (through any symlink), as shared/is-main.mjs reads it. */
@@ -686,7 +928,7 @@ const isMain = () => {
 };
 
 if (isMain()) {
-  const [cmd] = process.argv.slice(2);
+  const [cmd, id] = process.argv.slice(2);
   if (cmd === "stop-hook") {
     // The hook can never hurt a session: exit 0 on any error.
     try {
@@ -696,6 +938,16 @@ if (isMain()) {
     }
     process.exit(0);
   }
-  console.error("usage: job-agent.mjs stop-hook");
-  process.exit(1);
+  if (cmd === "codex-run" && id) {
+    codexRun(id).then(
+      (code) => process.exit(code),
+      (e) => {
+        console.error(`job-agent: ${e instanceof Error ? e.message : String(e)}`);
+        process.exit(1);
+      },
+    );
+  } else {
+    console.error("usage: job-agent.mjs stop-hook | codex-run <id>");
+    process.exit(1);
+  }
 }

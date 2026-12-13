@@ -1,10 +1,13 @@
 // `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a waiter
 // with a 60 s interval prints a message made in its mailbox once it has made that folder
 // (just before arming its watch) and past the watch's settle window, and exits inside its run
-// limit, so only the watch can have woken it (RISA-2884: no elapsed bound); with the watch made
-// to throw (a preload replacing fs.watch) the interval still finds one; with a watch that never
+// limit, so only the watch can have woken it (RISA-2884: no elapsed bound). That watch is a
+// preload's stand-in, its notice given by the test once the message is made: macOS under load
+// delivers a live one's seconds late or never (RISA-3752), and no case waits on one. With the
+// watch made to throw (the preload again) the interval still finds one; with a watch that never
 // reports, a message made while it may still be starting is found by the settle window's reads
-// (RISA-3741); a message already undelivered when the wait starts is printed at once. Each waiter runs async through spawnGroup on a temp mailbox, its limits
+// (RISA-3741); a message already undelivered when the wait starts is printed at once. Each
+// waiter runs async through spawnGroup on a temp mailbox, its limits
 // scaled for the load (RISA-1848) but always under the wait's fallback wakes, its 60 s
 // interval and its PICKUP_SEC pickup pass, so neither can stand in for the watch
 // (RISA-3682: the scaled limit passed 60 s at a load of 45); nothing reads ~/.risa or a
@@ -109,21 +112,30 @@ function startWait(root, env, nodeArgs = []) {
 /**
  * A preload in ROOT that, past the waiter's first fs.watch call, writes ARMED on the next
  * turn: the waiter arms its watch and makes its first pass in one turn, so a message made
- * after ARMED can only come to it by the watch or the interval. With WATCH `throw` the watch
- * throws instead; with `silent` it returns a watcher that never reports. Returns the node
- * argument that loads it.
+ * after ARMED can only come to it by the watch or the interval. With WATCH `told` the watch, if
+ * on ROOT's mailbox, reports once the file `${armed}.notice` is there, and only then; with
+ * `silent` it never reports; with `throw` it throws instead. Returns the node argument that
+ * loads it.
  */
-function armedPreload(root, armed, watch = "real") {
+function armedPreload(root, armed, watch) {
   const preload = join(root, "armed.mjs");
   writeFileSync(
     preload,
     `import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
-const real = fs.watch;
-fs.watch = (...args) => {
+const told = (dir, notice) => {
+  if (dir !== ${JSON.stringify(join(root, "box"))}) return;
+  const look = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(`${armed}.notice`)})) return;
+    clearInterval(look);
+    notice("rename", null);
+  }, 20).unref();
+};
+fs.watch = (dir, notice) => {
   setImmediate(() => fs.writeFileSync(${JSON.stringify(armed)}, ""));
-  ${{ real: "return real(...args);", throw: 'throw new Error("no watch on this platform");', silent: "return Object.assign(new EventEmitter(), { close() {} });" }[watch]}
+  ${{ told: "told(dir, notice);", silent: "", throw: 'throw new Error("no watch on this platform");' }[watch]}
+  return Object.assign(new EventEmitter(), { close() {} });
 };
 syncBuiltinESMExports();
 `,
@@ -133,10 +145,11 @@ syncBuiltinESMExports();
 
 /**
  * Waits on ROOT's mailbox BOX with ENV (its watch WATCH, as armedPreload's): once the waiter
- * has armed its watch and made its first pass, and AFTER_MS more, a message is made there;
- * returns what the waiter printed, failing unless it exits 0 with nothing on stderr.
+ * has armed its watch and made its first pass, and AFTER_MS more, a message is made there and
+ * a `told` watch gives its notice; returns what the waiter printed, failing unless it exits 0
+ * with nothing on stderr.
  */
-async function waitAndSend(root, box, env, watch = "real", afterMs = 0) {
+async function waitAndSend(root, box, env, watch, afterMs = 0) {
   const armed = join(root, "armed");
   const { exited } = startWait(root, env, [armedPreload(root, armed, watch)]);
   let done = false;
@@ -145,6 +158,7 @@ async function waitAndSend(root, box, env, watch = "real", afterMs = 0) {
   if (afterMs) await new Promise((resolve) => setTimeout(resolve, afterMs));
   expect(done).toBe(false);
   createMessage(box, { from, to: "lighthouse", text: "the tide is in" });
+  writeFileSync(`${armed}.notice`, "");
   const r = await exited;
   expect(r.stderr).toBe("");
   expect(r).toMatchObject({ code: 0, signal: null });
@@ -156,7 +170,7 @@ describe("messages --wait", () => {
     const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
     // Past the settle window and its last read, so its reads can't stand in for the watch.
-    const out = await waitAndSend(root, box, env, "real", WATCH_SETTLE_MS + 2 * WATCH_SETTLE_POLL_MS);
+    const out = await waitAndSend(root, box, env, "told", WATCH_SETTLE_MS + 2 * WATCH_SETTLE_POLL_MS);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });

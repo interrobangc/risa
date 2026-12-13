@@ -151,6 +151,10 @@ prefs_start_section() {
   section prefs-start
   switch "$prefs_source"
 }
+# The skeptic rules of the prompts (skeptic-run): on a machine whose skeptic role isn't
+# Claude they run `skeptic run` in place of the subagent. A read that fails leaves Claude's.
+skeptic_cli=$(node "$loops_lib_dir/sessions/agent-cli.ts" cli skeptic || true)
+[[ -z $skeptic_cli || $skeptic_cli == claude ]] || section skeptic-run
 # Why the rules of shared.md exist, and who prints them. default and skeptic go into the
 # unattended prompts (run-through orchestrators, --auto planners): what silence means for
 # a question, and the skeptic it goes past first. The skeptic's topic is the prompt's own
