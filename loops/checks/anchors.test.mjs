@@ -6,6 +6,7 @@ import {
   asPath,
   checkAnchors,
   codeSpans,
+  foreignLines,
   mergedSlices,
   missLines,
   summaryLine,
@@ -159,6 +160,7 @@ describe("checkAnchors", () => {
       misses: [],
       warnings: [],
       ignored: [{ slice: 1, path: ".loops/.sessions/x.json" }],
+      otherRepo: [],
     });
   });
 
@@ -294,6 +296,7 @@ describe("checkAnchors", () => {
       misses: [],
       warnings: [],
       ignored: [],
+      otherRepo: [],
     });
     const { "loops/db-cli.mjs": _, ...without } = files;
     expect(checkAnchors({ planText: plan(body), base: fakeBase(without) }).misses).toEqual([
@@ -368,6 +371,53 @@ describe("checkAnchors", () => {
       { slice: 1, kind: "symbol", path: "loops/x.mjs", symbol: "realFn" },
     ]);
     expect(misses("`loops/x.mjs` `fn` (new) covers it.")).toEqual([]);
+  });
+
+  it("counts a path a later slice creates when the slice is blocked by it, transitively (RISA-1923)", () => {
+    const head = (n, blocked) =>
+      `### Slice ${n}: s${n}\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: ${blocked} · Check: none\n\n`;
+    const uses = "Call `loops/new-thing.mjs`.\n";
+    const makes = "Add a new `loops/new-thing.mjs`.\n";
+    const misses = (/** @type {string[]} */ parts) =>
+      checkAnchors({ planText: `# Plan\n\n## Wave 1\n\n${parts.join("\n")}`, base }).misses;
+    expect(misses([head(1, "2") + uses, head(2, "none") + makes])).toEqual([]);
+    expect(misses([head(1, "none") + uses, head(2, "none") + makes])).toEqual([
+      { slice: 1, kind: "path", path: "loops/new-thing.mjs" },
+    ]);
+    expect(misses([head(1, "3") + uses, head(2, "none") + makes, head(3, "2") + "Then.\n"])).toEqual([]);
+    const cycle = [head(1, "3") + uses, head(2, "1") + "Then.\n", head(3, "2") + "Then.\n"];
+    expect(misses(cycle)).toEqual([{ slice: 1, kind: "path", path: "loops/new-thing.mjs" }]);
+  });
+
+  it("does not check a path on a line naming another repo, that line only (RISA-1982)", () => {
+    const body = "Reads the clone's `.claude/settings.json`.\nThen edit `.claude/settings.json` here.";
+    const r = checkAnchors({ planText: plan(body), base });
+    expect(r.misses).toEqual([{ slice: 1, kind: "path", path: ".claude/settings.json" }]);
+    expect(r.otherRepo).toEqual([{ slice: 1, path: ".claude/settings.json", why: "another repo" }]);
+    const alone = checkAnchors({ planText: plan("Reads the clone's `.claude/settings.json`."), base });
+    expect(alone.misses).toEqual([]);
+    expect(foreignLines(alone.otherRepo)).toEqual([
+      "slice 1: not checked (another repo): `.claude/settings.json`",
+    ]);
+  });
+
+  it("does not check or warn on paths a line calls fictional, but checks them without the word (RISA-2054)", () => {
+    const fictional = checkAnchors({
+      planText: plan("A fictional plan naming `loops/a/b/c.ts` and `../loops.mjs`."),
+      base,
+    });
+    expect(fictional.misses).toEqual([]);
+    expect(fictional.warnings).toEqual([]);
+    expect(fictional.otherRepo.map((o) => [o.path, o.why])).toEqual([
+      ["loops/a/b/c.ts", "fictional"],
+      ["../loops.mjs", "fictional"],
+    ]);
+    const real = checkAnchors({ planText: plan("A plan naming `loops/a/b/c.ts` and `../loops.mjs`."), base });
+    expect(real.misses).toEqual([
+      { slice: 1, kind: "path", path: "loops/a/b/c.ts" },
+      { slice: 1, kind: "path", path: "loops/a/loops.mjs" },
+    ]);
+    expect(real.otherRepo).toEqual([]);
   });
 
   it("skips a slice with no table row that a merge subject for its topic names", () => {
