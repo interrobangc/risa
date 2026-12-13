@@ -17,9 +17,13 @@
 //                         hold the queue file's lock), leaving the entry: exit 143
 //   place --id N          exit 0 head, 1 waiting, 2 gone
 //   commit --id N         exit 0, or 1 refused
-//   leave --id N          exit 0; a hub that fails to connect is tried again a few times,
-//                         about two minutes (landing/hub-retry.ts), then its line names
-//                         the entry and the command that removes it once the hub answers
+//   leave --id N          exit 0; once the hub's retries are spent, its line names the entry
+//                         and the command that removes it once the hub answers
+//
+// enter, place, commit and leave try a hub call that fails to connect again a few times,
+// about two minutes (landing/hub-retry.ts, RISA-3412, RISA-3413): each edit is safe to repeat
+// (a join hands the same branch its own entry back, a renew only stamps, a commit keeps its
+// stamp). hold rides out a down hub on its own poll; note, keep and list try once.
 //   note <text…>          one coordinator note for the project (notes.add)
 //   list                  one line an entry: place, branch, kind, machine (session), hot and by
 //                         whom, minutes waiting or holding; none:
@@ -163,6 +167,12 @@ export async function main(
   const live = io.live ?? (named ? true : queueLive({ config, store: io.store, env }));
   const call = io.call ?? defaultCall(env);
   const base = { project, env, call, live };
+  const retried = withRetry(call as (op: string, args?: any) => any, {
+    what: "land: the landing queue's hub",
+    log: err,
+    ...io.retry,
+  });
+  const sure = { ...base, call: retried };
 
   try {
     if (verb === "enter") {
@@ -176,7 +186,7 @@ export async function main(
       if (!hot && by) return usage("--by goes with --hot");
       const keepFile = typeof opts["keep-file"] === "string" ? opts["keep-file"] : "";
       const r = await enter({
-        ...base,
+        ...sure,
         branch,
         kind,
         hot,
@@ -235,19 +245,14 @@ export async function main(
       );
       return 0;
     }
-    if (verb === "place") return { head: 0, waiting: 1, gone: 2 }[await place({ ...base, id })];
+    if (verb === "place") return { head: 0, waiting: 1, gone: 2 }[await place({ ...sure, id })];
     if (verb === "commit") {
-      const r = await commit({ ...base, id });
+      const r = await commit({ ...sure, id });
       if (!r.ok) err(`land: ${r.refused}`);
       return r.ok ? 0 : 1;
     }
-    const retried = withRetry(call as (op: string, args?: any) => any, {
-      what: "land: the landing queue's hub",
-      log: err,
-      ...io.retry,
-    });
     try {
-      await leave({ ...base, call: retried, id });
+      await leave({ ...sure, id });
     } catch (e) {
       if (!(e instanceof QueueDown)) throw e;
       err(`${e.message}\n${leaveLine(id, project)}`);

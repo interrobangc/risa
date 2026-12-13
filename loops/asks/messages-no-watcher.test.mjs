@@ -12,7 +12,7 @@ import { HubDown } from "../store/hub-db.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { sentList } from "./message.mjs";
-import { pickupPass, watchLockOf } from "./message-pickup.mjs";
+import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass, watchLockOf } from "./message-pickup.mjs";
 import { listMessages, mailboxDir } from "./messages.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -113,6 +113,47 @@ describe("risa messages with no pickup watcher", () => {
     expect((await pass())?.hubDown).toBe(true);
     expect(err.length).toBeGreaterThan(said);
     expect(listMessages(mailboxDir(p.main)).map((m) => m.storeId)).toEqual(["beta-1-bbbbbb"]);
+  });
+
+  it("on the hub: one failed connect is tried again and the pass files the row (RISA-3446)", async () => {
+    const p = project();
+    const rows = [row("beta-3-dddddd", "is the fictional hull sealed?")];
+    let untaken = 0;
+    let always = false;
+    const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "messages.untaken") {
+        if (always || ++untaken === 1)
+          throw new HubDown(
+            "the hub at postgres://fleet:***@127.0.0.1:1/fleet doesn't answer: write CONNECT_TIMEOUT",
+          );
+        return { records: rows, imported: rows.map((m) => m.id) };
+      }
+      if (op === "messages.taken") return { taken: args.ids.length };
+      throw new Error(`fake hub: no ${op}`);
+    };
+    const pass = () =>
+      pickupPass({
+        main: p.main,
+        env: p.env,
+        hub,
+        stateDir: p.stateDir,
+        err: () => {},
+        retry: { sleep: () => {} },
+      });
+
+    const r = await pass();
+    expect(r?.hubDown).toBeFalsy();
+    expect(listMessages(mailboxDir(p.main)).map((m) => m.storeId)).toEqual(["beta-3-dddddd"]);
+
+    always = true;
+    expect((await pass())?.hubDown).toBe(true);
+  });
+
+  it("after a pass the hub couldn't serve, the next comes sooner (RISA-3446)", () => {
+    expect(nextPassSec({ hubDown: true })).toBe(PICKUP_DOWN_SEC);
+    expect(PICKUP_DOWN_SEC).toBeLessThan(PICKUP_SEC);
+    expect(nextPassSec({ hubDown: false })).toBe(PICKUP_SEC);
+    expect(nextPassSec(null)).toBe(PICKUP_SEC);
   });
 });
 

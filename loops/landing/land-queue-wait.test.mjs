@@ -189,6 +189,57 @@ describe("the wait on a hub", () => {
     expect(said).toContain(`\`node ${CLI} leave --id 41 --project ${PROJECT}\``);
   });
 
+  const connectDown = () =>
+    new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer: write CONNECT_TIMEOUT");
+  const cli = async (argv, fake) => {
+    const out = [];
+    const err = [];
+    const code = await main(argv, {
+      env,
+      call: fake,
+      config: withStore,
+      store: onHub,
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      retry: { sleep: () => {} },
+    });
+    return { code, out, err };
+  };
+
+  it("an enter whose renew fails to connect once retries and answers the head (RISA-3413)", async () => {
+    let renews = 0;
+    const fake = (op, args) => {
+      if (op === "landing.list") return [{ branch: "prd/oat" }];
+      if (args.edit === "join") return { id: 7, place: 1 };
+      if (args.edit === "renew" && ++renews === 1) throw connectDown();
+      return { id: 7, place: 0 };
+    };
+    const r = await cli(["enter", "--branch", "prd/rye"], fake);
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["7"]);
+    expect(r.err.filter((l) => l.includes("retry 1 of"))).toHaveLength(1);
+  });
+
+  it("a commit that fails to connect once retries and is granted (RISA-3413)", async () => {
+    let tries = 0;
+    const fake = () => {
+      if (++tries === 1) throw connectDown();
+      return { ok: true };
+    };
+    expect((await cli(["commit", "--id", "7"], fake)).code).toBe(0);
+    expect(tries).toBe(2);
+  });
+
+  it("an enter over a hub that never connects tries again, then exits 75 (RISA-3413)", async () => {
+    let tries = 0;
+    const fake = () => {
+      tries++;
+      throw connectDown();
+    };
+    expect((await cli(["enter", "--branch", "prd/rye"], fake)).code).toBe(75);
+    expect(tries).toBeGreaterThan(1);
+  });
+
   it("fails with the fence's wording on a down hub; not live, answers at once with no call", async () => {
     const down = () => {
       throw new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer");
@@ -205,15 +256,20 @@ describe("the wait on a hub", () => {
     await expect(place({ ...dead, id: 1 })).rejects.toThrow(wording);
     await expect(commit({ ...dead, id: 1 })).rejects.toThrow(wording);
     const err = [];
+    let placeTries = 0;
     const code = await main(["place", "--id", "1"], {
       env,
-      call: down,
+      call: () => {
+        placeTries++;
+        return down();
+      },
       config: withStore,
       store: onHub,
       out: () => {},
       err: (l) => err.push(l),
     });
     expect(code).toBe(75);
+    expect(placeTries).toBe(1);
     expect(err.join("\n")).toMatch(wording);
 
     const never = (op) => {

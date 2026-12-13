@@ -59,7 +59,7 @@
     "landing -> fleet": 6,
     "landing -> prompts": 4,
     "landing -> sessions": 13,
-    "landing -> store": 24,
+    "landing -> store": 25,
     "prompts -> config": 3,
     "prompts -> sessions": 1,
     "sessions -> asks": 14,

@@ -87,7 +87,10 @@
 // it and a watcher never pick up at once. It picks up as the watcher's mode would (home when
 // the homes file names this machine, else away) and drains the outbox first in a moved checkout,
 // never in another. A store it can't
-// reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr.
+// reach, or a hub that can't serve (the pickup's `hubDown`), is a line on stderr. Its hub calls
+// try a failed connect again twice, 2 and 5 s later (store/hub-db.mjs withRetry, RISA-3446), so one
+// failed connect never marks the hub down for the machine; after a `hubDown` pass the wait's
+// next pass comes PICKUP_DOWN_SEC later, not PICKUP_SEC (nextPassSec).
 import {
   appendFileSync,
   mkdirSync,
@@ -104,7 +107,7 @@ import { storeFor, storeIdOf } from "../../backlog/inbox-store.mjs";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.mjs";
 import { verifyEnvelope } from "./envelope.mjs";
 import { homeOf, machineName } from "../fleet/home.mjs";
-import { connect as connectHub } from "../store/hub-db.mjs";
+import { connect as connectHub, withRetry } from "../store/hub-db.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { MARKER_FILE, cacheDir, defaultHub, hubEnv, parseMarker, viaHub } from "../store/live-backend.mjs";
 import { HUB_VAR } from "../config/machine.mjs";
@@ -136,6 +139,15 @@ export const WATCH_SEC = 2;
 export const BACKOFF_MAX_SEC = 60;
 /** On the hub: seconds between pickups with no notification. */
 export const PICKUP_SEC = 60;
+/** On the hub: seconds to a reader's next pass after one the hub couldn't serve (RISA-3446). */
+export const PICKUP_DOWN_SEC = 15;
+
+/**
+ * Seconds to a reader's next pass after one that answered RESULT: PICKUP_DOWN_SEC after a
+ * `hubDown` pass, else PICKUP_SEC.
+ * @param {{ hubDown?: boolean } | null | undefined} result
+ */
+export const nextPassSec = (result) => (result?.hubDown ? PICKUP_DOWN_SEC : PICKUP_SEC);
 /** On the hub: seconds between fetches of the store (its head check). */
 export const HEAD_SEC = 30;
 /** On the hub: with all of these in the marker, the store is fetched only when it moved. */
@@ -1056,9 +1068,10 @@ export const watcherLive = (main) => liveHolder(watchLockOf(main)) !== null;
  * checkout's mailboxes as the watcher does (never RISA_MESSAGES_DIR's), a moved checkout's
  * outbox drained first, so one pass sends what an outage queued and files it. Its lines go to ERR:
  * a hub that can't serve (`hubDown`) and a failure (a store it can't reach) each say so there,
- * returning the result, or null for a failure. HUB and STATEDIR as pickup's.
+ * returning the result, or null for a failure. HUB and STATEDIR as pickup's; each hub call is
+ * tried again on a failed connect (RETRY: withRetry's options, for tests).
  * @param {{ main: string, env?: Record<string, string | undefined>, hub?: (op: string, args?: any) => any,
- *   stateDir?: string, err?: (line: string) => void }} opts
+ *   stateDir?: string, err?: (line: string) => void, retry?: import("../store/hub-db.mjs").RetryOpts }} opts
  * @returns {Promise<PickupResult | null>}
  */
 export async function pickupPass({
@@ -1067,6 +1080,7 @@ export async function pickupPass({
   hub,
   stateDir,
   err = (l) => void process.stderr.write(`${l}\n`),
+  retry,
 }) {
   if (env.RISA_MESSAGES_WATCH === "off" || watcherLive(main)) return null;
   const { RISA_MESSAGES_DIR: _own, ...penv } = env;
@@ -1089,15 +1103,21 @@ export async function pickupPass({
   try {
     const store = storeFor(where.repo, { env: penv });
     const home = homeOf(store, project) === machineName(/** @type {NodeJS.ProcessEnv} */ (penv));
+    const call = withRetry(hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (penv)), {
+      delays: [2, 5],
+      budgetMs: 15_000,
+      what: "messages: the hub",
+      log: err,
+      ...retry,
+    });
     if (movedBox(mailboxDir(main)))
       try {
-        const call = hub ?? defaultHub(/** @type {NodeJS.ProcessEnv} */ (penv));
         const dir = stateDir ?? cacheDir(/** @type {NodeJS.ProcessEnv} */ (penv));
         await drainOutbox({ env: penv, call, out: err, stateDir: dir, now: Date.now() });
       } catch (e) {
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
       }
-    const r = await pickup({ main, project, out: err, env: penv, hub, stateDir, home });
+    const r = await pickup({ main, project, out: err, env: penv, hub: call, stateDir, home });
     if (r.hubDown)
       err(
         `messages: the pickup pass couldn't reach the hub: ${project}'s queued messages wait there until it answers`,
