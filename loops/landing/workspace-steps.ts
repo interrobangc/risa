@@ -167,12 +167,15 @@ export function autostartState(env: Env = process.env): AutostartState | null {
   try {
     w = where(env as NodeJS.ProcessEnv);
   } catch {
+    // fallback: the host can't be told: no autostart job
     return null;
   }
   let text;
   try {
     text = readFileSync(w.file, "utf8");
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace-steps: can't read the autostart job: ${e instanceof Error ? e.message : e}`);
     return null;
   }
   const entry = jobToolOf(w.kind, text);
@@ -205,7 +208,7 @@ export function projectName(path: string, env: Env = process.env) {
       if (typeof name === "string" && name) return name;
     }
   } catch {
-    // A config that won't load: the folder's name.
+    // fallback: a config that won't load: the folder's name
   }
   return basename(resolve(path));
 }
@@ -242,7 +245,9 @@ function servicesRepoPaths(file: string | null): string[] {
     return Array.isArray(raw?.repos)
       ? raw.repos.map((r: any) => r?.path).filter((p: unknown) => typeof p === "string")
       : [];
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
     return [];
   }
 }
@@ -256,7 +261,9 @@ export function readJournal(env: Env = process.env): Journal | null {
   try {
     const j = JSON.parse(readFileSync(journalPath(env), "utf8"));
     return j && Array.isArray(j.repos) ? { ...j, worktrees: j.worktrees ?? {} } : null;
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace-steps: can't read the journal: ${e instanceof Error ? e.message : e}`);
     return null;
   }
 }
@@ -517,6 +524,7 @@ function claudeEntries(projects: string, { from, to }: { from: string; to: strin
   try {
     names = readdirSync(projects).sort();
   } catch {
+    // fallback: no projects folder in this Claude home: no entries
     names = [];
   }
   const pairs = movePairs(from, to);
@@ -541,6 +549,7 @@ function present(p: string) {
     lstatSync(p);
     return true;
   } catch {
+    // fallback: nothing at the path
     return false;
   }
 }
@@ -586,6 +595,7 @@ function repointMemory(projects: string, step: ClaudeStep) {
   try {
     names = readdirSync(projects);
   } catch {
+    // fallback: no projects folder in this Claude home: no links
     return 0;
   }
   for (const name of names) {
@@ -595,6 +605,7 @@ function repointMemory(projects: string, step: ClaudeStep) {
       if (!lstatSync(link).isSymbolicLink()) continue;
       target = resolve(dirname(link), readlinkSync(link));
     } catch {
+      // fallback: an entry with no memory link
       continue;
     }
     for (const base of bases) {
@@ -633,7 +644,8 @@ function renameTrust(step: ClaudeStep) {
   let value;
   try {
     value = JSON.parse(readFileSync(step.state, "utf8"));
-  } catch {
+  } catch (e) {
+    console.error(`workspace-steps: can't read ${step.state}: ${e instanceof Error ? e.message : e}`);
     return 0;
   }
   const known = projectsOf(value);
@@ -684,7 +696,8 @@ function pointer(file: string) {
       .trim()
       .replace(/^gitdir:\s*/, "");
     return text ? resolve(dirname(file), text) : null;
-  } catch {
+  } catch (e) {
+    console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
     return null;
   }
 }
@@ -745,7 +758,9 @@ function stateFiles(dir: string) {
     let entries;
     try {
       entries = readdirSync(at, { withFileTypes: true });
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`workspace-steps: can't list ${at}: ${e instanceof Error ? e.message : e}`);
       return;
     }
     for (const e of entries) {
@@ -791,7 +806,9 @@ function doState({ from, to }: { from: string; to: string }) {
     try {
       text = readFileSync(file, "utf8");
       value = JSON.parse(text);
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
       continue;
     }
     const next = rewrite(value, subs);
@@ -815,7 +832,9 @@ function renameRunLogTranscripts(file: string, map: (name: string) => string | n
   let text;
   try {
     text = readFileSync(file, "utf8");
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`workspace-steps: can't read ${file}: ${e instanceof Error ? e.message : e}`);
     return 0;
   }
   let any = false;
@@ -825,6 +844,7 @@ function renameRunLogTranscripts(file: string, map: (name: string) => string | n
     try {
       event = JSON.parse(line);
     } catch {
+      // fallback: a torn line stays as it is
       return line;
     }
     if (event?.kind !== "session-claude" || typeof event.transcript !== "string") return line;
