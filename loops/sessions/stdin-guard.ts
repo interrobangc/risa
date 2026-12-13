@@ -9,8 +9,8 @@
 // and `sh -c` text are read as commands of their own, fed when the stage holding them is
 // (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
 // it runs before its stage's redirects (`echo "$(cat)" < f` hangs); an output process
-// substitution, `>(tee x)`, always (it reads a pipe). A `{ …; }` group reads as `( …; )` and a redirect
-// joined to the command word (`cat>>/dev/null`) as one apart from it (RISA-3764). The context hook (context.mjs runHook)
+// substitution, `>(tee x)`, always (it reads a pipe). A `{ …; }` group reads as `( …; )` and each redirect
+// joined to the command word or another redirect (`cat>out</dev/null`) as one apart from it (RISA-3764). The context hook (context.mjs runHook)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //
@@ -37,18 +37,36 @@ const REDIRECT = /^(\d*|&)(<<<|<>|<&|<|>>|>\||>&|&>>|&>|>)(.*)$/s;
 
 /** Operands naming stdin itself, for `cat`. */
 const STDIN_FILES = new Set(["-", "/dev/stdin", "/dev/fd/0"]);
-/** A leading word with a redirect joined to it (`cat>>/dev/null`): the command word and the redirect. */
-const JOINED = /^([A-Za-z0-9_./+-]+?)(&?[<>].*)$/s;
 /** Words after which a `{` still opens a command. */
 const OPENERS = new Set(["{", "!", "then", "do", "else", "elif", "if", "while", "until", "time"]);
 
-/** STAGE's words with a redirect joined to its leading word split off (`cat>>/dev/null` reads
- * as `cat >>/dev/null`; RISA-3764). */
+/** A word's pieces at each redirect operator joined into it (`cat>out</dev/null` gives `cat`,
+ * `>out`, `</dev/null`); a digit piece before one is its file descriptor (`2>&1` stays whole). */
+function redirectPieces(word: string): string[] {
+  const pieces: string[] = [];
+  let begin = 0;
+  for (let i = 1; i < word.length; i++) {
+    const ch = word[i];
+    const opens = ch === "<" || ch === ">" || (ch === "&" && word[i + 1] === ">");
+    if (!opens || "<>&".includes(word[i - 1])) continue;
+    pieces.push(word.slice(begin, i));
+    begin = i;
+  }
+  pieces.push(word.slice(begin));
+  const out: string[] = [];
+  for (const piece of pieces) {
+    const prev = out.at(-1);
+    if (prev !== undefined && /^\d+$/.test(prev) && REDIRECT.test(piece)) out[out.length - 1] = prev + piece;
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** STAGE's words with each redirect joined to its leading word or to a redirect word split off
+ * (`cat>>/dev/null` reads as `cat >>/dev/null`, `>out</dev/null` as `>out </dev/null`; RISA-3764).
+ * Other words stay whole: a quoted `<` there is data. */
 function splitJoined(stage: Stage): string[] {
-  const [first, ...rest] = stage.words;
-  const m = first === undefined ? null : JOINED.exec(first);
-  if (!m || /^\d+$/.test(m[1]) || !REDIRECT.test(m[2])) return stage.words;
-  return [m[1], m[2], ...rest];
+  return stage.words.flatMap((word, i) => (i === 0 || REDIRECT.test(word) ? redirectPieces(word) : [word]));
 }
 
 /** COMMAND with each `{ …; }` group outside parentheses written as `( …; )`, which parse reads
@@ -191,7 +209,7 @@ function refusal(command: string, depth: number, fed: boolean): string | null {
         (name === "tee" || ops.stdin || !ops.file)
       )
         return `${name} with no file reads stdin, which a session's shell never closes, so the call waits forever: give it a file, or \`< /dev/null\``;
-      const inner = shellText(stage, names);
+      const inner = shellText(parsed, names);
       for (const [at, text] of stage.subs.entries()) {
         // An output process substitution, `>( … )`, reads what its stage writes: a pipe.
         const fedSub = stage.outputs?.includes(at) || (stage.groups?.includes(at) ? stdin : given);
