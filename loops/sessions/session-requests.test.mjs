@@ -1,7 +1,17 @@
 // Named backlog sessions on request (session-requests.ts): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +23,7 @@ import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.mjs";
 import { entries, outboxDir } from "../asks/outbox.mjs";
 import {
   KEEP_SETTLED_MS,
+  LOCK_STALE_MS,
   RequestError,
   backlogRemoteOf,
   cancelRequest,
@@ -27,9 +38,10 @@ import {
   stampRequest,
   validName,
   waitOutcome,
+  withRequestLock,
 } from "./session-requests.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -759,6 +771,74 @@ describe("withdrawing a request (RISA-3766)", () => {
   });
 });
 
+describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
+  const stored = (d, id) => JSON.parse(readFileSync(join(d, `${id}.json`), "utf8"));
+  const locks = (d) => readdirSync(d).filter((f) => f.endsWith(".lock"));
+
+  it("refuses a stamp over a request cancelled after the dispatcher read it pending", () => {
+    const r = createRequest(dir, { name: "raced", now: NOW });
+    expect(
+      readRequests(dir)
+        .filter((x) => x.state === "pending")
+        .map((x) => x.id),
+    ).toEqual([r.id]);
+    cancelRequest(dir, r.id, "superseded", NOW);
+    expect(() => stampRequest(dir, r.id, NOW)).toThrow(RequestError);
+    const after = stored(dir, r.id);
+    expect(after.state).toBe("cancelled");
+    expect(after.openingAt).toBeUndefined();
+    expect(readRequests(dir).filter((x) => x.state === "pending")).toEqual([]);
+    expect(locks(dir)).toEqual([]);
+  });
+
+  it("stamps a crashed stamp again (pending with an old openingAt), so the dispatcher still opens it", () => {
+    const r = createRequest(dir, { name: "crashed-stamp", now: NOW });
+    stampRequest(dir, r.id, NOW - 60_000);
+    // The dispatcher died before the opener settled it: still pending, stamped.
+    const [read] = readRequests(dir).filter((x) => x.id === r.id);
+    expect(read).toMatchObject({ state: "pending", openingAt: new Date(NOW - 60_000).toISOString() });
+    expect(decide({ requests: [read] })).toMatchObject({ action: "open", request: { id: r.id } });
+    const next = stampRequest(dir, r.id, NOW);
+    expect(next.openingAt).toBe(new Date(NOW).toISOString());
+    expect(stored(dir, r.id)).toMatchObject({ state: "pending", openingAt: new Date(NOW).toISOString() });
+    expect(locks(dir)).toEqual([]);
+  });
+
+  it("leaves no lock after a stamp, a cancel or a refused cancel, and readRequests passes a lock file by", () => {
+    const a = createRequest(dir, { name: "stamped", now: NOW });
+    stampRequest(dir, a.id, NOW);
+    expect(locks(dir)).toEqual([]);
+    expect(() => cancelRequest(dir, a.id, undefined, NOW)).toThrow(RequestError);
+    expect(locks(dir)).toEqual([]);
+    const b = createRequest(dir, { name: "withdrawn", now: NOW });
+    cancelRequest(dir, b.id, undefined, NOW);
+    expect(locks(dir)).toEqual([]);
+    writeFileSync(join(dir, "r99.lock"), "");
+    expect(readRequests(dir).map((x) => x.id)).toEqual([a.id, b.id]);
+  });
+
+  it("waits out a live lock without writing, settles once it is released, and takes over a stale one", () => {
+    const d = testTempDir("request-lock-");
+    const r = createRequest(d, { name: "held", now: NOW });
+    const before = readFileSync(join(d, `${r.id}.json`), "utf8");
+    const lock = join(d, `${r.id}.lock`);
+    writeFileSync(lock, "");
+    expect(() => cancelRequest(d, r.id, undefined, NOW)).toThrow(RequestError);
+    expect(readFileSync(join(d, `${r.id}.json`), "utf8")).toBe(before);
+    rmSync(lock);
+    cancelRequest(d, r.id, undefined, NOW);
+    expect(stored(d, r.id).state).toBe("cancelled");
+    const s = createRequest(d, { name: "crashed", now: NOW });
+    writeFileSync(join(d, `${s.id}.lock`), "");
+    const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+    utimesSync(join(d, `${s.id}.lock`), old, old);
+    expect(withRequestLock(d, s.id, () => "ran")).toBe("ran");
+    cancelRequest(d, s.id, undefined, NOW);
+    expect(stored(d, s.id).state).toBe("cancelled");
+    expect(locks(d)).toEqual([]);
+  });
+});
+
 describe("session.sh's role (through the wrapper)", () => {
   // A throwaway tool repo (these scripts copied in) with a stub claude: the
   // record is what the wrapper writes before claude starts.
@@ -877,6 +957,31 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     createRequest(p.requests, { name: "ebb", from: "backlog", now: NOW });
     expect(refuse(p, env)).toBe(true);
     expect(box()).toHaveLength(1);
+  });
+
+  it("passes over a request cancelled between the tick's read and its stamp: no opener, no settle", () => {
+    const { p, env } = project("raced");
+    const r = createRequest(p.requests, { name: "tides", now: NOW });
+    const lines = [];
+    // The decision reads the limit after the requests: the cancel lands there, after the read.
+    const racing = Object.defineProperty({ ...env }, "RISA_MAX_BACKLOG_SESSIONS", {
+      get: () => {
+        cancelRequest(p.requests, r.id, "superseded", NOW);
+        return "4";
+      },
+      enumerable: true,
+    });
+    const acted = requestStep(
+      p,
+      /** @type {any} */ ({ facts: { now: NOW, work: { on: true, why: "" } }, records: [] }),
+      { dryRun: false, env: racing, out: (l) => lines.push(l), starting: [] },
+    );
+    expect(acted).toBe(false);
+    const after = JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8"));
+    expect(after.state).toBe("cancelled");
+    expect(after.openingAt).toBeUndefined();
+    expect(lines.some((l) => l.includes(r.id) && l.includes("cancelled"))).toBe(true);
+    expect(listNotices(p.notices, { now: NOW })).toHaveLength(0);
   });
 
   it("notes a failed send on the request", () => {
