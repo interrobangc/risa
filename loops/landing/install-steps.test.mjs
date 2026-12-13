@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
 import { isLandCommand, machineBusy } from "./machine-busy.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
 const fixture = () => {
@@ -232,7 +232,7 @@ describe("machineBusy", () => {
     );
     try {
       const pid = String(r.stdout).trim();
-      const listed = spawnSync("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], { encoding: "utf8" }).stdout;
+      const listed = runShort("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], { encoding: "utf8" }).stdout;
       expect(listed.split("\n").some((l) => l.trim().split(/\s+/)[0] === pid)).toBe(true);
       // A real landing elsewhere on this machine may still read busy; the child never does.
       const busy = machineBusy({ env: {}, holders: idleHolders });
