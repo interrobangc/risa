@@ -14,5 +14,4 @@ loops/sessions/slice-session.test.mjs	commands/new.sh slice and slice-session.ts
 loops/commands/recover-down-stuck.test.mjs	down when the dispatcher won't stop the retry, with a dispatcher that stops, stops them all	RISA-3148
 loops/dispatch/job-watch-stop.test.mjs	job stop on a wait still ends stopped when a re-arm slipped in under it and wrote over the stamp	RISA-3182
 loops/sessions/rotate.test.mjs	pnpm prd rotate holds a mid-wave context rotation for a slice still at work, until the hard limit	RISA-3409
-loops/store/db-clear.test.mjs	risa db clear the verb, the status line, and risa fleet claims the same before and after	RISA-3640
 release/ship-queue.test.mjs	the ship's migrate before the queue migrates a hub one short of the queue's migration from the release worktree, then merges back	RISA-3647

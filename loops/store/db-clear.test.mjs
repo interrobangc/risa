@@ -1,7 +1,9 @@
 // `risa db clear <kind>` (loops/store/db-cutover.ts clear, and its verb in db-cli.ts;
-// fleet-state-3-5, RISA-1407): a temp bare repo standing in for the inbox store, a
-// hub (freshHub: a test Postgres database, else a `pglite:` folder) shared by the tests (each test resets the rows it reads), and a hub
-// that doesn't answer. All projects, machines and messages are fictional.
+// fleet-state-3-5, RISA-1407): a temp bare repo standing in for the inbox store, a hub
+// shared by the tests (freshHub: a test Postgres database, else a `pglite:` folder; each test
+// resets the rows it reads), and a hub that doesn't answer. The `db` verbs and `fleet claims`
+// run in process, but for one `risa db clear claims` child (RISA-3640). All projects,
+// machines and messages are fictional.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,11 +16,12 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.mjs";
 import { OPS, recordsSchema } from "./hub-ops.mjs";
 import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { VERBS as FLEET_VERBS } from "../fleet/fleet.mjs";
+import { dbMain } from "./db-cli.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const DB_CLI = fileURLToPath(new URL("./db-cli.ts", import.meta.url));
-const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = "2026-11-30T09:00:00.000Z";
@@ -76,15 +79,17 @@ const FILES = {
 };
 
 const root = realpathSync(tempDir("db-clear-"));
-afterAll(() => removeTemp(root));
 let stores = 0;
 /** @type {string} */
 let HUB;
-
 let dropHub = async () => {};
-afterAll(() => dropHub());
+
 beforeAll(async () => {
   ({ url: HUB, drop: dropHub } = await freshHub(join(root, "hub")));
+});
+afterAll(async () => {
+  await dropHub();
+  removeTemp(root);
 });
 
 /** The hub's db for one step. @template T @param {(db: any) => Promise<T>} fn */
@@ -426,30 +431,53 @@ describe("risa db clear", () => {
       RISA_INBOX_STORE: clones,
       RISA_HUB_URL: HUB,
     };
-    const cli = (/** @type {string} */ file, /** @type {string[]} */ args) => {
-      const r = runGroup(process.execPath, [file, ...args], { encoding: "utf8", env, limit: 60 });
+    // The verb end to end, through its entry point: the one child.
+    const child = (/** @type {string[]} */ args) => {
+      const r = runGroup(process.execPath, [DB_CLI, ...args], { encoding: "utf8", env, limit: 60 });
       return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
     };
-    const db = (/** @type {string[]} */ args) => cli(DB_CLI, args);
-    const claims = () => cli(FLEET, ["--main", dir, "claims"]);
+    const db = async (/** @type {string[]} */ args) => {
+      /** @type {string[]} */
+      const out = [];
+      /** @type {string[]} */
+      const err = [];
+      const status = await dbMain(args, {
+        env,
+        out: (l) => void out.push(`${l}\n`),
+        err: (l) => void err.push(`${l}\n`),
+      });
+      return { status, out: out.join(""), err: err.join("") };
+    };
+    // `risa fleet claims` in process: its verb prints with console.log.
+    const claims = () => {
+      /** @type {string[]} */
+      const out = [];
+      const log = console.log;
+      console.log = (/** @type {unknown[]} */ ...a) => void out.push(`${a.join(" ")}\n`);
+      try {
+        FLEET_VERBS.claims({ main: dir, args: [], env });
+      } finally {
+        console.log = log;
+      }
+      return out.join("");
+    };
 
     for (const args of [["clear"], ["clear", "asks"], ["cutover", "messages"]]) {
-      const r = db(args);
+      const r = await db(args);
       expect(r.status).toBe(2);
       expect(r.err).toMatch(/usage: risa db/);
     }
-    expect(db(["cutover", "messages"]).err).toMatch(/claims, digests, machines, answers/);
-    expect(db(["status"]).out).toContain("leftover files: claims 1 (risa db clear claims)\n");
+    expect((await db(["cutover", "messages"])).err).toMatch(/claims, digests, machines, answers/);
+    expect((await db(["status"])).out).toContain("leftover files: claims 1 (risa db clear claims)\n");
     const before = claims();
-    expect(before.status).toBe(0);
-    expect(before.out).toMatch(/oven-timer/);
+    expect(before).toMatch(/oven-timer/);
 
-    const r = db(["clear", "claims"]);
+    const r = child(["clear", "claims"]);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(store.read(CLAIMS_FILE)).toBeNull();
     expect(parseMarker(store.read(MARKER_FILE)).kinds).toEqual(["claims"]);
-    expect(db(["status"]).out).not.toContain("leftover files:");
-    expect(claims().out).toBe(before.out);
+    expect((await db(["status"])).out).not.toContain("leftover files:");
+    expect(claims()).toBe(before);
   });
 });
