@@ -212,6 +212,15 @@ describe("slicesLeft", () => {
     expect(slicesLeft(`${text}\n${sections(5)}`)).toEqual(["5"]);
     expect(slicesLeft(`${text}\n${sections(4)}`)).toEqual([]);
   });
+
+  it("reads a slice cell with its title after a colon (RISA-1764)", () => {
+    expect(slicesLeft(table("| 1: One | 1 | merged | a |\n| 2: Two | 2 | planned | |"))).toEqual(["2"]);
+    expect(slicesLeft(table("| 1: One | 1 | merged | a |\n| 2: Two | 2 | merged | b |"))).toEqual([]);
+  });
+
+  it("counts a stopped slice as finished, an open one as left (RISA-1819)", () => {
+    expect(slicesLeft(table("| 1 | 1 | stopped | |\n| 2 | 1 | open | |"))).toEqual(["2"]);
+  });
 });
 
 describe("liveIn", () => {

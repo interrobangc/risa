@@ -40,7 +40,9 @@ const RUN_TS = `const fs = process.getBuiltinModule("node:fs");\n${NODE_LINES}\n
 /**
  * The backlog command: show answers ID's item with STUB_ITEM's status (open: triaged; done: ready;
  * claimed, mine: in progress with hotfix-other's, or hotfix-x's, claim note; fail: exit 1), add
- * answers STUB_ADD's way (added SAM-90; queued f3; fail), set succeeds.
+ * answers STUB_ADD's way (added SAM-90; queued f3; fail), list (--json --notes) answers STUB_LIST's
+ * way (filed: SAM-90 with hotfix-x's claim note beside another item; none: only the other item),
+ * set succeeds.
  */
 const BACKLOG_STUB = `import * as fs from "node:fs";
 ${NODE_LINES}
@@ -51,6 +53,10 @@ if (cmd === "show") {
   const status = { open: "triaged", done: "ready", claimed: "in-progress", mine: "in-progress" }[how];
   const notes = { claimed: "- Hotfix hotfix-other opened by agent\\n", mine: "- Hotfix hotfix-x opened by agent\\n" }[how] ?? "- Seen on the export page\\n";
   process.stdout.write(\`\${id} · bug · Widget export drops the last row\\n  status: \${status}\\n  prd: fixes-urgent\\n\\n\${notes}\`);
+} else if (cmd === "list") {
+  const other = { id: "SAM-12", prd: "fixes-urgent", notes: "- Hotfix hotfix-other opened by agent" };
+  const filed = { id: "SAM-90", prd: "fixes-urgent", notes: "- Hotfix hotfix-x opened by agent" };
+  console.log(JSON.stringify(env.STUB_LIST === "filed" ? [other, filed] : [other]));
 } else if (cmd === "add") {
   const add = env.STUB_ADD ?? "added";
   if (add === "fail") { console.log("backlog stub: the backlog is locked"); process.exit(1); }

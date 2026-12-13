@@ -576,7 +576,7 @@ function checkFrozen() {
 const withLock = (fn) => withLockAt(lockDir, fn, { Error: fmt.BacklogError });
 
 /** Every file a backlog write commits. */
-const BACKLOG_FILES = [REL, INBOX_REL, ARCHIVE_REL];
+const BACKLOG_FILES = amend.backlogFiles(config);
 
 /**
  * What shouldAmend needs to know about `head`. `readHead` is the HEAD read at

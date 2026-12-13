@@ -97,7 +97,7 @@ import { mergedSlices, revertedSlices } from "../asks/skeptics.mjs";
 const BACKLOG = join(import.meta.dirname, "../../backlog/backlog.mjs");
 
 /** A State that means the slice has nothing left to run. */
-const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped)\b/i;
+const FINISHED = /^(merged|landed|done|dropped|moved|split out|cut|skipped|stopped)\b/i;
 
 /** A table row's cells: "| a | b |" → ["a", "b"]. */
 const cells = (/** @type {string} */ line) =>
@@ -120,8 +120,9 @@ export function sliceStates(/** @type {string} */ planText) {
     .slice(head + 1)
     .map(cells)
     .flatMap((c) => {
-      // The leading number: a row may carry the slice's title after it (RISA-1248).
-      const n = /^\d+(?=\s|$)/.exec((c[0] ?? "").replace(/[*_`]/g, ""))?.[0];
+      // The leading number: a row may carry the slice's title after it (RISA-1248),
+      // after a colon too ("4: The storage card", RISA-1764).
+      const n = /^\d+(?=[\s:]|$)/.exec((c[0] ?? "").replace(/[*_`]/g, ""))?.[0];
       return n ? [{ slice: n, state: (c[col] ?? "").replace(/[*_`✅]/g, "").trim() }] : [];
     });
 }

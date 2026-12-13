@@ -351,6 +351,10 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
       );
       const first = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
       expect(first.stderr).toContain("queued (f4)");
+      // The entry the hub queued, still waiting: a retry refuses while it is there (RISA-3712).
+      const queue = join(main, ".loops/.backlog-queue");
+      mkdirSync(queue, { recursive: true });
+      writeFileSync(join(queue, "f4.json"), JSON.stringify({ n: 4, argv: ["add"], at: 0 }));
       const again = hotfix("queued", "--by", "coordinator", "--open", "A queued filing");
       expect(again.status).not.toBe(0);
       expect(again.stderr).toContain("still queued (f4)");

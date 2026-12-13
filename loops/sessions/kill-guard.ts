@@ -53,7 +53,7 @@ const VALUE_FLAGS = new Set(["-n", "-I", "-P", "-L", "-s", "-E", "-d", "-J", "-R
 const PLACEHOLDER = "\u0000";
 
 /** The index of the `)` closing the `(` before START in S, or S's length (heredoc bodies skipped). */
-function closeParen(s: string, start: number): number {
+export function closeParen(s: string, start: number): number {
   let depth = 1;
   let heredocs: { delim: string; dash: boolean }[] = [];
   for (let i = start; i < s.length; i++) {
@@ -69,14 +69,29 @@ function closeParen(s: string, start: number): number {
     } else if (ch === "'") {
       const end = s.indexOf("'", i + 1);
       i = end < 0 ? s.length : end;
-    } else if (ch === "(") depth++;
+    } else if (ch === '"') i = closeQuote(s, i + 1);
+    else if (ch === "$" && s[i + 1] === "(") i = closeParen(s, i + 2);
+    else if (ch === "`") i = closeTick(s, i + 1);
+    else if (ch === "(") depth++;
     else if (ch === ")" && --depth === 0) return i;
   }
   return s.length;
 }
 
+/** The index of the double quote closing the one before START in S, or S's length: a `$( … )` or
+ * backtick substitution inside it is skipped whole, so a paren quoted there is data. */
+function closeQuote(s: string, start: number): number {
+  for (let i = start; i < s.length; i++) {
+    if (s[i] === "\\") i++;
+    else if (s[i] === '"') return i;
+    else if (s[i] === "$" && s[i + 1] === "(") i = closeParen(s, i + 2);
+    else if (s[i] === "`") i = closeTick(s, i + 1);
+  }
+  return s.length;
+}
+
 /** The index of the backtick closing the one before START in S, or S's length. */
-function closeTick(s: string, start: number): number {
+export function closeTick(s: string, start: number): number {
   for (let i = start; i < s.length; i++) {
     if (s[i] === "\\") i++;
     else if (s[i] === "`") return i;
@@ -85,7 +100,7 @@ function closeTick(s: string, start: number): number {
 }
 
 /** The heredoc after the `<<` ending before START in S: its delimiter, whether `<<-` strips tabs, and the index past its word. */
-function heredocWord(s: string, start: number): { delim: string; dash: boolean; end: number } {
+export function heredocWord(s: string, start: number): { delim: string; dash: boolean; end: number } {
   let i = start;
   const dash = s[i] === "-";
   if (dash) i++;
@@ -105,7 +120,7 @@ function heredocWord(s: string, start: number): { delim: string; dash: boolean; 
 }
 
 /** The index of the newline ending the line that closes a heredoc on DELIM, its body starting at START in S, or S's length. */
-function heredocEnd(s: string, start: number, delim: string, dash: boolean): number {
+export function heredocEnd(s: string, start: number, delim: string, dash: boolean): number {
   let at = start;
   while (at < s.length) {
     const nl = s.indexOf("\n", at);
