@@ -32,6 +32,13 @@ describe("the quick check's import-load (RISA-1797)", () => {
     expect(loadModules(["a.mjs"], dir).cycles).toHaveLength(1);
   });
 
+  it("only notes a browser module's global that Node lacks, a ReferenceError but no cycle", () => {
+    const dir = project({ "browser-page.mjs": "export const origin = window.location.origin;\n" });
+    const r = loadModules(["browser-page.mjs"], dir);
+    expect(r.cycles).toEqual([]);
+    expect(r.notes).toHaveLength(1);
+  });
+
   it("only notes a module that fails for another reason, and skips tests and scripts", () => {
     const dir = project({
       "gone.mjs": 'import { x } from "./missing.mjs";\nexport const y = x;\n',
