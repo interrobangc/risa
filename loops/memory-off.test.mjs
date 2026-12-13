@@ -333,7 +333,9 @@ describe("either config form, and the reader's failures", () => {
     expect(memoryOff(project, env, { script: join(stubs, "gone.mjs") })).toBe(false);
     // Not retired, missing (a host layer with no backlog/) or answered: silent.
     expect(said).not.toHaveBeenCalled();
-    expect(memoryOff(project, env, { script: reader("boom.mjs", "throw new Error('x');\n") })).toBe(false);
+    expect(
+      memoryOff(project, env, { script: reader("boom.mjs", "console.error('x');\nprocess.exit(3);\n") }),
+    ).toBe(false);
     expect(
       memoryOff(project, env, { script: reader("kill.mjs", "process.kill(process.pid, 'SIGKILL');\n") }),
     ).toBe(false);

@@ -278,6 +278,27 @@ describe("memoryNotice", () => {
   });
 });
 
+describe("memoryNotice on a hand-broken memory file (RISA-3612, RISA-3615)", () => {
+  it("drops a numeric entry text and still notices the string entries", () => {
+    shared("a");
+    retireOn("alpha");
+    const stored = JSON.parse(other().read(FILE) ?? "{}");
+    storeWrite(FILE, JSON.stringify({ files: { ...stored.files, "b.md": 7, "late.md": "late\n" } }));
+    fetchOn("alpha");
+    const notice = noticeOn("alpha");
+    expect(notice).toContain("late.md");
+    expect(notice).not.toContain("b.md");
+  });
+
+  it("a memory.json that is not an object: null, said in one stderr line", () => {
+    storeWrite(FILE, "42\n");
+    fetchOn("alpha");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(noticeOn("alpha")).toBeNull();
+    expect(said).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("memoryRetired", () => {
   it("reads the last fetched marker with the remote gone", () => {
     shared("a");
