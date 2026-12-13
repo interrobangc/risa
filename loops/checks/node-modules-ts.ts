@@ -73,9 +73,9 @@ const codeOf = (file: string): string =>
     .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
     .join("\n");
 
-/** Whether FILE (absolute) loads the ts hook by an `import(`, as a door does. */
+/** Whether FILE (absolute) loads the ts hook by an `import(` or `require(`, as a door does. */
 const loadsHook = (file: string): boolean =>
-  /\bimport\(\s*["']\.\/commands\/ts-hook\.mjs["']/.test(codeOf(file));
+  /\b(?:import|require)\(\s*["']\.\/commands\/ts-hook\.mjs["']/.test(codeOf(file));
 
 /** The files in REPO reached from START by import, none past a node_modules door that loads the hook. */
 function importReach(start: string, repo: string): Set<string> {

@@ -32,9 +32,12 @@
         "loops/time-gate.mjs",
         "loops/time-gate.ts",
         "loops/tooling-lint.mjs",
+        "loops/tooling-lint.ts",
         "loops/tooling-record.mjs",
+        "loops/tooling-record.ts",
         "loops/tooling-run.ts",
-        "loops/tooling-tests.mjs"
+        "loops/tooling-tests.mjs",
+        "loops/tooling-tests.ts"
       ]
     },
     {
