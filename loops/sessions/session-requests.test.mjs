@@ -791,6 +791,19 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
     expect(locks(dir)).toEqual([]);
   });
 
+  it("stamps a crashed stamp again (pending with an old openingAt), so the dispatcher still opens it", () => {
+    const r = createRequest(dir, { name: "crashed-stamp", now: NOW });
+    stampRequest(dir, r.id, NOW - 60_000);
+    // The dispatcher died before the opener settled it: still pending, stamped.
+    const [read] = readRequests(dir).filter((x) => x.id === r.id);
+    expect(read).toMatchObject({ state: "pending", openingAt: new Date(NOW - 60_000).toISOString() });
+    expect(decide({ requests: [read] })).toMatchObject({ action: "open", request: { id: r.id } });
+    const next = stampRequest(dir, r.id, NOW);
+    expect(next.openingAt).toBe(new Date(NOW).toISOString());
+    expect(stored(dir, r.id)).toMatchObject({ state: "pending", openingAt: new Date(NOW).toISOString() });
+    expect(locks(dir)).toEqual([]);
+  });
+
   it("leaves no lock after a stamp, a cancel or a refused cancel, and readRequests passes a lock file by", () => {
     const a = createRequest(dir, { name: "stamped", now: NOW });
     stampRequest(dir, a.id, NOW);
