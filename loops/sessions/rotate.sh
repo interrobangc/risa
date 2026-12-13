@@ -419,13 +419,38 @@ saved=$(cd "$dir" && backlog_run plans status "$topic" --dir "$dir" 2>/dev/null)
 [[ $saved != unsaved:* ]] ||
   refuse "rotate: $topic's plan has unsaved changes (${saved#unsaved: }): $backlog_cmd plans save $topic first, so the fresh session reads where you are"
 
+# The topic's slice worktrees, by number: the facts below read whether each runs headless.
+slice_dirs=() slice_branches=() slice_nums=()
+for d in "$loops"/*/; do
+  b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
+  [[ $b == "$slice_prefix$topic/"* ]] || continue
+  slice_dirs+=("$d") slice_branches+=("$b") slice_nums+=("${b##*/}")
+done
+# What the rest reads, in one node start (sessions/rotate-facts.ts, RISA-3710: each was its own,
+# ~2 s a rotation): the topic's outstanding runs (not mid-wave), its held slices, which slices run
+# headless, the session's live pid and auto, the plan's run-through mode and the fresh session's
+# Remote Control name. Best effort, each read as its old call's failure read.
+f_out=5 f_runs="" f_held="" f_headless="" f_pid="" f_auto="" f_through=0 f_shown=""
+facts=$(cd "$main" && node "$bin/sessions/rotate-facts.ts" rotation "$topic" "$dir/$plan" "$name" "${project_name:-}" \
+  "$([[ -n $mid_wave ]] && echo - || echo "$dir")" ${slice_nums[@]+"${slice_nums[@]}"} 2>/dev/null) || true
+while IFS=$'\t' read -r k v; do
+  case $k in
+    outstanding) f_out=$v ;;
+    outstanding-runs) f_runs=$v ;;
+    held) f_held=$v ;;
+    headless) f_headless=$v ;;
+    pid) f_pid=$v ;;
+    auto) f_auto=$v ;;
+    run-through) f_through=$v ;;
+    shown) f_shown=$v ;;
+  esac
+done <<<"$facts"
+
 # A wave's run decides whether its slices have more to do: no new session until it's back.
 if [[ -z $mid_wave ]]; then
-  rc=0
-  out=$(node "$bin/../ci/outstanding.mjs" "$topic" "$dir" 2>/dev/null) || rc=$?
-  case $rc in
+  case $f_out in
     0) ;;
-    10) refuse "rotate: $topic has a requested run with no verdict: ${out//$'\n'/, }. Wait for it, or pass --mid-wave on the user's word" ;;
+    10) refuse "rotate: $topic has a requested run with no verdict: $f_runs. Wait for it, or pass --mid-wave on the user's word" ;;
     *) refuse "rotate: can't tell whether $topic has a requested run out (GitHub can't be read). Try again, or pass --mid-wave on the user's word" ;;
   esac
 fi
@@ -441,15 +466,14 @@ fi
 # kept: it stops nothing, and the output names it (RISA-1711).
 slices="" headless="" kept="" counted=()
 # Best effort: a plan that can't be read holds nothing.
-held_nums=" $({ node "$bin/sessions/rotate.ts" held "$dir/$plan" 2>/dev/null || true; } | tr '\n' ' ')"
-for d in "$loops"/*/; do
-  b=$(git -C "$d" branch --show-current 2>/dev/null) || continue
-  [[ $b == "$slice_prefix$topic/"* ]] || continue
+held_nums=" $f_held "
+for i in ${slice_dirs[@]+"${!slice_dirs[@]}"}; do
+  d=${slice_dirs[$i]} b=${slice_branches[$i]}
   dirty=$(git -C "$d" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
   if slice_merged "$d" && ((dirty == 0)); then
     continue
   fi
-  if (cd "$main" && node "$bin/sessions/slice-session.ts" live "$topic" "${b##*/}") >/dev/null 2>&1; then
+  if [[ " $f_headless " == *" ${b##*/} "* ]]; then
     headless+="${headless:+ }$(basename "$d")"
   elif ((dirty == 0)) && [[ $held_nums == *" ${b##*/} "* ]] &&
     [[ -n $(git -C "$d" rev-list -n 1 "$(parent_of "$b")..HEAD" 2>/dev/null) ]]; then
@@ -473,8 +497,8 @@ if [[ -n $slices && -z $mid_wave ]]; then
 fi
 
 # The record's live pid; the ancestor only from the topic's own worktree.
-if pid=$(node "$bin/sessions/sessions.mjs" live "$name" 2>/dev/null); then
-  how="its record"
+if [[ -n $f_pid ]]; then
+  pid=$f_pid how="its record"
 elif [[ $here_topic == "$topic" ]] && found=$(node "$bin/sessions/sessions.mjs" self 2>/dev/null); then
   pid=${found%% *} how="the calling shell's ancestor claude"
 elif [[ $here_topic == "$topic" ]]; then
@@ -500,36 +524,31 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
 fi
 if [[ -n $landed ]] && rows=$(cd "$main" && backlog_run prd list --json 2>/dev/null); then
   # The replan close (RISA-998): only on the trunk, and only for a branch that merges cleanly, so
-  # rm --replan lands its Markdown tail and the branch it deletes is merged.
-  if node "$bin/sessions/rotate.ts" replan-close "$topic" <<<"$rows"; then
-    waits=""
-    on=$(git -C "$main" symbolic-ref --quiet --short HEAD 2>/dev/null) || on=""
-    if [[ $on != "$trunk" ]]; then
-      waits="the main checkout is on ${on:-a detached HEAD}, not $trunk"
-    elif ! git -C "$main" merge-tree --write-tree "$trunk" "$prd_prefix$topic" >/dev/null 2>&1; then
-      waits="$prd_prefix$topic doesn't merge cleanly into $trunk"
+  # rm --replan lands its Markdown tail and the branch it deletes is merged. Its checks and the
+  # standing close's run in one start (sessions/rotate.ts closes, RISA-3710): exit 4 is a replan
+  # now; a replan that waits says why, then the standing close's verdict as standing-close's.
+  rc=0 waits="" why=""
+  closes=$(node "$bin/sessions/rotate.ts" closes "$topic" "$main" "$trunk" "$prd_prefix$topic" <<<"$rows") || rc=$?
+  while IFS=$'\t' read -r k v; do
+    case $k in waits) waits=$v ;; why) why=$v ;; esac
+  done <<<"$closes"
+  [[ -z $waits ]] || echo "The replan of $topic waits: $waits. Rotating as usual."
+  if ((rc == 4)); then
+    rc=0
+    out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
+    if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
+      echo "Replan dropped: $topic is done."
+    elif ((rc == 0)); then
+      echo "Closing $name for a replan: the dispatcher plans $topic again from the trunk."
     fi
-    if [[ -n $waits ]]; then
-      echo "The replan of $topic waits: $waits. Rotating as usual."
-    else
-      rc=0
-      out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
-      if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
-        echo "Replan dropped: $topic is done."
-      elif ((rc == 0)); then
-        echo "Closing $name for a replan: the dispatcher plans $topic again from the trunk."
-      fi
-      [[ -z $out ]] || echo "$out"
-      ((rc == 0)) || refuse "rotate: closing $topic for a replan failed (above); $name was left running"
-      echo "Ending $name (pid $pid): its worktree is gone."
-      # Logged before the end: ending the caller's own session may take this script with it.
-      rotate_log replan
-      end_pid "$pid" "$name"
-      exit 0
-    fi
+    [[ -z $out ]] || echo "$out"
+    ((rc == 0)) || refuse "rotate: closing $topic for a replan failed (above); $name was left running"
+    echo "Ending $name (pid $pid): its worktree is gone."
+    # Logged before the end: ending the caller's own session may take this script with it.
+    rotate_log replan
+    end_pid "$pid" "$name"
+    exit 0
   fi
-  rc=0
-  why=$(node "$bin/sessions/rotate.ts" standing-close "$topic" "$main" <<<"$rows") || rc=$?
   case $rc in
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
@@ -558,10 +577,10 @@ line="cd $(printf %q "$dir") && $(printf %q "$bin/sessions/rotate-into.sh") $nam
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # A run-through orchestrator (the record's auto, else the plan's _Status_, as rotate-into reads
 # them) asks no one: with no tab it may start headless (tab_hung).
-[[ $(node "$bin/sessions/sessions.mjs" get "$name" auto 2>/dev/null) != true ]] || unattended=1
-[[ -n $unattended ]] || ! node "$bin/sessions/rotate.ts" run-through "$dir/$plan" > /dev/null 2>&1 || unattended=1
-# rotate-into.sh opens an orchestrator under its own name.
-as=$(shown "$name" prd "$name")
+[[ $f_auto != true && $f_through != 1 ]] || unattended=1
+# rotate-into.sh opens an orchestrator under its own name (the facts' shown, as shown phrases it).
+as=""
+[[ -z $f_shown ]] || as=$(printf ' as "%s" on Remote Control' "$f_shown")
 echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."
 [[ -z $self ]] || handoff "$line" "$name" "$name" "$pid" "$as"
 open_tab "$line" "$name"

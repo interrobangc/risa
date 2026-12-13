@@ -83,6 +83,13 @@ import { stopLostAgent, workAlive } from "./job-agent.mjs";
 import { resultOf, untold } from "./job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/**
+ * Node's arguments before a .ts module a job starts: under node_modules, the preload of
+ * loops/commands/ts-hook.mjs, as bin/risa gives its own children (RISA-2654); else none.
+ */
+export const TS_HOOK_ARGS = HERE.split(/[\\/]/).includes("node_modules")
+  ? ["--import", join(HERE, "..", "commands", "ts-hook.mjs")]
+  : [];
 /** The signal cut-off's file in the jobs dir: only a failed job ended after it signals. */
 export const SIGNALS_SINCE = ".signals-since";
 /** How many of a job's last log lines a signal's evidence carries. */
@@ -366,7 +373,7 @@ function report(text, env, cwd) {
   if (!asks) return "no asks folder (RISA_ASKS_DIR unset, not in a git repo)";
   const r = spawnSync(
     "node",
-    [join(HERE, "..", "asks", "ask.ts"), "ask", "--topic", "jobs", "--report", text],
+    [...TS_HOOK_ARGS, join(HERE, "..", "asks", "ask.ts"), "ask", "--topic", "jobs", "--report", text],
     {
       cwd,
       env: { ...env, RISA_ASKS_DIR: asks },
@@ -473,6 +480,7 @@ function tellOnce(r, dir, env, cwd, out, probes) {
   if (tries < TELL_TRIES) {
     const [cmd, ...args] = probes.tellCmd?.(r.id) ?? [
       process.execPath,
+      ...TS_HOOK_ARGS,
       join(HERE, "job-watch.ts"),
       "tell",
       r.id,

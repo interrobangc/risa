@@ -125,7 +125,7 @@ Answer **go** when they hold up. Answer **findings** when they hold up once your
 
 {{> plan-skip}}
 
-The evidence's path hints (lines starting `hint:`, at most {{max_hints}}) are a starting point, not a bound. Each finding is one line, marked **fix before build** (the planner applies it) or **your call** (the user's, asked as a card question).
+The evidence's path hints (lines starting `hint:`, at most {{max_hints}}) are a starting point, not a bound. Each finding is one line, marked **fix before build** (the planner applies it) or **your call** (the user's, asked as a plain `--waits` question).
 
 Never list (an assumed decision here must be a question): {{never_list}}.
 {{/fragment}}

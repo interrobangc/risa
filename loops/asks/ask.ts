@@ -229,7 +229,7 @@ import {
 } from "../sessions/sessions.mjs";
 import { lastPrompt } from "../sessions/heartbeat.mjs";
 import { headOf } from "../shared/is-main.mjs";
-import { SkepticError, questionHash, useRecord } from "./skeptics.mjs";
+import { SkepticError, getRecord, questionHash, useRecord } from "./skeptics.mjs";
 
 /** What `ask` prints under a queued ask's id (asks-queue.mjs). */
 const QUEUED_LINE =
@@ -440,6 +440,14 @@ async function ask(argv: string[]) {
   // Everything that can refuse the question comes first: using the record spends it.
   const { chose } = validateAsk(input as Parameters<typeof validateAsk>[0]);
   if (input.card) {
+    // A plan record's `your call` is a plain --waits question, never a second card: read
+    // without spending, before the second-card gate (RISA-2334).
+    const skDir = process.env.RISA_SKEPTIC_DIR;
+    const id = opts.skeptic;
+    if (id != null && skDir && (getRecord(skDir, id) as { kind?: string } | null)?.kind === "plan")
+      fail(
+        `${id} is a plan record: its \`your call\` finding is a plain question, not a card: \`${toolCmd.prd} ask --waits --topic ${input.topic} --skeptic ${id} …\` (drop --card); nothing was filed`,
+      );
     // One card per topic: a reopened planner plans to its answered card (card-gate.mjs).
     const rows = () => {
       try {

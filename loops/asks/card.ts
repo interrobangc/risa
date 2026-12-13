@@ -145,6 +145,14 @@ function chooseCard(
       throw new Refusal(
         `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones)`,
       );
+    // An unanswered --no-wait card on a no-card-wait row attaches as not waited (RISA-2453).
+    if (
+      awaitsAnswer(ask) &&
+      ask.card === true &&
+      ask.unwaited === true &&
+      (rows().find((r) => r.topic === topic)?.flags ?? []).includes(NO_CARD_WAIT)
+    )
+      return { ask, unwaited: true };
     const why = whyNoGo(ask);
     if (why)
       throw new Refusal(

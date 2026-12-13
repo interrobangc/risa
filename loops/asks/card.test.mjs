@@ -256,6 +256,18 @@ describe("risa card", () => {
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
   });
 
+  it("--ask attaches an unanswered --no-wait card as not waited only on a no-card-wait row (RISA-2453)", () => {
+    writeFileSync(prdFile(), PRD);
+    const flagged = { flags: ["draft", "no-card-wait"] };
+    const waited = card("demo");
+    expect(run(["demo", "--ask", waited.id], flagged).code).toBe(1);
+    const c = card("demo", { unwaited: true }, T0 + MIN);
+    expect(run(["demo", "--ask", c.id]).code).toBe(1);
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+    expect(run(["demo", "--ask", c.id], flagged).code).toBe(0);
+    expect(readCard(readFileSync(prdFile(), "utf8"))).toMatchObject({ id: c.id, state: "not waited" });
+  });
+
   it("--show prints the section, or exits 1 with none", () => {
     writeFileSync(prdFile(), PRD);
     expect(run(["demo", "--show"]).code).toBe(1);

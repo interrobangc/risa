@@ -5,9 +5,9 @@
 // the result line; see job-watch.ts for the record's fields and the message text.
 import { fileURLToPath } from "node:url";
 import { JobRefusal, jobState, runnerAlive, settledOf } from "./job.mjs";
-import { parseAt } from "./job-tick.mjs";
+import { parseAt, TS_HOOK_ARGS } from "./job-tick.mjs";
 
-/** The watch module: a wait's command (its poll) and follow-up (its tell) run it. */
+/** The watch module: a wait's command (its poll) and follow-up (its tell) run it, after ts-hook.mjs under node_modules. */
 const SELF = fileURLToPath(new URL("./job-watch.ts", import.meta.url));
 /** The line a met poll prints; the tell reads the result after it. */
 export const RESULT_PREFIX = "wait met: ";
@@ -113,9 +113,9 @@ export function declare(
   const pollFor = condition.kind === "cmd" ? ["cmd", "--", ...condition.cmd] : [condition.text];
   const since = condition.kind === "commit" && head ? ["--since", head] : [];
   return {
-    cmd: [node, SELF, "poll", ...since, "--for", ...pollFor],
+    cmd: [node, ...TS_HOOK_ARGS, SELF, "poll", ...since, "--for", ...pollFor],
     cwd: main,
-    then: `${shellQuote(node)} ${shellQuote(SELF)} tell "$RISA_JOB_ID"`,
+    then: `${[node, ...TS_HOOK_ARGS, SELF].map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`,
     label: opts.label?.trim() || condition.kind,
     rearm: true,
     watch: { condition: condition.text, tell: role, note: opts.note?.trim() ?? "", since: head },
