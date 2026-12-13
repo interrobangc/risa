@@ -35,7 +35,8 @@
 //                                                 nothing); --json: id, from, sentAt,
 //                                                 ageSec, holder, handOverAt each, [] for none
 //   messages --move [--dry-run]                   this checkout's mailboxes to the hub, once
-//                                                 (mailbox-move.ts, in a process of its own)
+//                                                 (mailbox-move.ts, in a process of its own:
+//                                                 no .ts module is imported here)
 //   messages --wait                               block until an undelivered one is here
 //                                                 (a held report is not), print them, mark
 //                                                 them delivered, exit 0
@@ -225,7 +226,6 @@ import {
 import { backlogLiveIn, coordinatorLiveIn } from "../sessions/coordinator.mjs";
 import { daemonPid, isHeadless, launchInFlight, restartLine } from "../sessions/headless.mjs";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/heartbeat.mjs";
-import { activityOf } from "../sessions/activity.ts";
 
 /** The exit code of a `messages --wait` that stops because the session it waits for has ended (RISA-2744). */
 export const WAIT_ENDED_EXIT = 3;
@@ -535,10 +535,11 @@ function addressFacts(main, own, env) {
 
 /**
  * Whether the live session NAME (its RECORD in SESSIONS) sits idle (RISA-3762): its own
- * heartbeat record (heartbeat.mjs, under its record's pid) reads `idle` (activityOf) with no
- * command (a `messages --wait` in the background among them) and no subagent in flight: its
- * idle start, SINCE. No heartbeat, an unreadable one or one under another pid: null, never
- * guessed idle.
+ * heartbeat record (heartbeat.mjs, under its record's pid) reads `idle` by activity.ts
+ * activityOf's rule (read here, as no .ts module is imported here) with no call (a Bash
+ * command, an ask), no background command (a `messages --wait` among them) and no subagent in
+ * flight: its idle start, SINCE (`stoppedAt`, else `firstAt`). No heartbeat, an unreadable one
+ * or one under another pid: null, never guessed idle.
  * @param {string} sessions @param {string} name @param {any} record
  * @returns {{ since: string } | null}
  */
@@ -549,8 +550,13 @@ export function sliceIdle(sessions, name, record) {
     (r) => !r.agent,
   );
   if (!beat) return null;
-  const { state, since, commands, subagents } = activityOf(beat);
-  return state === "idle" && since && !commands.length && !subagents.length ? { since } : null;
+  const some = (/** @type {unknown} */ map) =>
+    !!map && typeof map === "object" && Object.values(map).some((v) => v && typeof v === "object");
+  if (some(beat.running) || some(beat.background) || some(beat.subagents) || beat.waitingAt) return null;
+  const busy = Date.parse(beat.busyAt);
+  if (!Number.isNaN(busy) && (beat.stoppedAt == null || busy > Date.parse(beat.stoppedAt))) return null;
+  const since = beat.stoppedAt ?? beat.firstAt;
+  return typeof since === "string" && since ? { since } : null;
 }
 
 /**
