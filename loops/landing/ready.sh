@@ -84,13 +84,16 @@ fi
 landing_hook try | sed 's/^/- /'
 
 # The branch's last landing (RISA-3297): the newest first-parent merge on the
-# trunk whose second parent the branch holds; both land paths make one. After a
-# landing the PR is merged and its items no longer ready, so the report names them.
+# trunk whose second parent is on the branch's own first-parent chain; both land
+# paths make one. Mere ancestry isn't enough: another topic's merge before the fork
+# reaches the branch too. After a landing the PR is merged and its items no longer
+# ready, so the report names them.
 landing=""
-while IFS= read -r m; do
-  [[ -n $m ]] || continue
-  if git -C "$main" merge-base --is-ancestor "$m^2" "$branch" 2>/dev/null; then landing=$m; break; fi
-done < <(git -C "$main" rev-list --first-parent --merges -n 50 "$trunk" 2>/dev/null || true)
+own=$(git -C "$main" rev-list --first-parent "$branch" 2>/dev/null || true)
+while IFS=' ' read -r m p2; do
+  [[ -n $p2 ]] || continue
+  if grep -qxF "$p2" <<< "$own"; then landing=$m; break; fi
+done < <(git -C "$main" rev-list --first-parent --merges -n 50 --format='%H %P' "$trunk" 2>/dev/null | awk '!/^commit /{print $1, $3}' || true)
 
 echo
 echo "## Pull request"

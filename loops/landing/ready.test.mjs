@@ -138,6 +138,18 @@ esac
       expect(r.stdout).not.toContain("marked done");
     });
 
+    it("names no landing for a branch cut after another topic's merge", () => {
+      git("checkout", "-qb", "prd/other");
+      commit({ "web/o.ts": "o" }, "other work");
+      git("checkout", "-q", "dev");
+      git("merge", "-q", "--no-ff", "-m", "land other", "prd/other");
+      prd({ "web/b.ts": "2" });
+      writeFileSync(join(root, "bin", "gh"), GH_MERGED);
+      const r = ready();
+      expect(r.stdout).toContain("- no PR yet");
+      expect(r.stdout).not.toContain("landed as");
+    });
+
     it("names the landing's merge with no merged PR from GitHub", () => {
       const { merge, env } = landed();
       const r = ready(env);
