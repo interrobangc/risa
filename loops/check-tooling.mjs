@@ -251,7 +251,7 @@ export function diffTests(
 export function diffOwnTests(root, base, list) {
   const git = (/** @type {string[]} */ ...args) =>
     spawnSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  let text = "";
+  let text;
   if (list)
     try {
       text = readFileSync(list, "utf8");
