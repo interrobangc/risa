@@ -196,6 +196,9 @@
 //                                            held, no hot files, then a count of the rest (RISA-1969)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
+//                                            an archived standing topic is brought back: its row, not
+//                                            done, its other cells kept, then the pairs applied; any
+//                                            other archived topic is refused (RISA-3593)
 //   backlog prd set <topic> flags=… after=… hot=… notes=…   comma-separated; — clears
 //                                            hot=context:<name> claims a whole context of the repo's
 //                                            context map, its folder and listed modules (RISA-1908);
@@ -1931,7 +1934,7 @@ function position(opts, fallback) {
 function refuseFiling(preamble, items) {
   if (reg.parseRegistry(preamble).format !== "new") return;
   const rows = reg.rowsOf(preamble);
-  const archived = archivedRows().map((r) => r.topic);
+  const archived = archivedRows();
   for (const it of items) {
     if (!it.prd || !reg.WAITING.includes(it.status)) continue;
     const why = reg.filingRefusal(rows, archived, it.prd);
@@ -2050,10 +2053,26 @@ function prd(pos, opts) {
     case "add": {
       const p = position(opts, { last: true });
       refuseUnknownAreas(pairs);
-      writeRegistry("prd add", `prd add ${topic}`, (rows) =>
-        reg.addRow(rows, topic, pairs, p, { today: today(), archived: archivedRows().map((r) => r.topic) }),
+      const reopened = write(
+        "prd add",
+        (back) => ({ ids: [], text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}` }),
+        (b, c) => {
+          const rows = reg.rowsOf(b.preamble);
+          const archived = archivedRows();
+          const back = reg.reopenRow(rows, archived, topic, pairs, p, { today: today() });
+          const taken = archived.map((r) => r.topic);
+          b.preamble = reg.withRows(
+            b.preamble,
+            back?.rows ?? reg.addRow(rows, topic, pairs, p, { today: today(), archived: taken }),
+          );
+          if (back) {
+            const a = c.archive();
+            a.preamble = reg.withArchivedRows(a.preamble, back.archived);
+          }
+          return back !== null;
+        },
       );
-      return console.log(`added ${topic}`);
+      return console.log(`${reopened ? "reopened" : "added"} ${topic}`);
     }
     case "show": {
       if (!topic) throw new fmt.BacklogError(`usage: ${toolCmd.backlog} prd show <topic> [--json]`);
@@ -2110,7 +2129,9 @@ function prd(pos, opts) {
       refuseUnknownAreas(pairs);
       write("prd set", { ids: [], text: `prd set ${topic}: ${pairs.join(", ")}` }, (b) => {
         const rows = reg.rowsOf(b.preamble);
-        const next = reg.updateRow(rows, topic, pairs, { today: today() });
+        // The archive is read only for a missing row, to name the way back.
+        const archived = rows.some((r) => r.topic === topic) ? [] : archivedRows();
+        const next = reg.updateRow(rows, topic, pairs, { today: today(), archived });
         // A follow-on released empty starts with nothing to build (RISA-2333).
         const left = b.items.filter((i) => i.prd === topic && !fmt.FINISHED.includes(i.status)).length;
         const row = (/** @type {import("./registry.mjs").Row[]} */ r) =>

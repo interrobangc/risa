@@ -18,7 +18,8 @@
 //
 // `prd archive` moves done rows to the same table under the same heading in
 // the item archive's preamble (config.paths.archive): `prd show` and a name
-// already taken still find them, `prd list` leaves them out.
+// already taken still find them, `prd list` leaves them out; `prd add` on an archived
+// standing topic brings its row back (reopenRow, RISA-3593).
 //
 // A design review's go (`skeptic record --kind design`, RISA-1412) rides at the
 // end of the row's notes cell: `notes [review 0123456789ab s12 2026-12-01]`, the
@@ -482,12 +483,42 @@ export function addRow(rows, topic, pairs, pos = { last: true }, opts = {}) {
   checkTopic(topic);
   if (rows.some((r) => r.topic === topic)) throw new BacklogError(`there's already a PRD row "${topic}"`);
   if (opts.archived?.includes(topic))
-    throw new BacklogError(`there's already a PRD row "${topic}" (archived in ${ARCHIVE})`);
+    throw new BacklogError(
+      `there's already a PRD row "${topic}" (archived in ${ARCHIVE}): use a new topic name`,
+    );
   return insert(rows, setRow({ topic, flags: [], after: [], hot: [], notes: "" }, pairs, opts), pos);
 }
 
-/** @param {Row[]} rows @param {string} topic @param {string[]} pairs @param {{ today?: string }} [opts] */
+/** Whether TOPIC is an archived standing one, which `prd add` brings back. @param {Row[]} archived @param {string} topic */
+const canReopen = (archived, topic) =>
+  archived.some((r) => r.topic === topic && r.flags.includes("standing"));
+
+/**
+ * An archived standing topic's row back in the live table (RISA-3593), the reverse of
+ * archiveDone: put at `pos` without `done`, its other cells kept, then `pairs` applied.
+ * Null when the topic isn't one to bring back (addRow then adds or refuses it).
+ * @param {Row[]} rows @param {Row[]} archived @param {string} topic @param {string[]} pairs
+ * @param {Position} pos @param {{ today?: string }} [opts]
+ * @returns {{ rows: Row[], archived: Row[] } | null}
+ */
+export function reopenRow(rows, archived, topic, pairs, pos, opts = {}) {
+  if (rows.some((r) => r.topic === topic) || !canReopen(archived, topic)) return null;
+  const old = /** @type {Row} */ (archived.find((r) => r.topic === topic));
+  const row = setRow({ ...old, flags: old.flags.filter((f) => f !== "done") }, pairs, opts);
+  return { rows: insert(rows, row, pos), archived: archived.filter((r) => r.topic !== topic) };
+}
+
+/**
+ * `opts.archived` (the archive's rows): a missing row that is an archived standing topic's
+ * is refused with the way back.
+ * @param {Row[]} rows @param {string} topic @param {string[]} pairs
+ * @param {{ today?: string, archived?: Row[] }} [opts]
+ */
 export function updateRow(rows, topic, pairs, opts = {}) {
+  if (!rows.some((r) => r.topic === topic) && canReopen(opts.archived ?? [], topic))
+    throw new BacklogError(
+      `no PRD row "${topic}": it is archived in ${ARCHIVE}; bring it back first (${toolCmd.backlog} prd add ${topic})`,
+    );
   const i = indexOf(rows, topic);
   if (!pairs.length) throw new BacklogError("usage: prd set <topic> flags=… after=… hot=… notes=… why=…");
   return rows.map((r, j) => (j === i ? setRow(r, pairs, opts) : r));
@@ -510,14 +541,19 @@ export function moveRow(rows, topic, pos) {
  * Why filing a waiting item into `topic` is refused, or null when it may be filed (RISA-1623):
  * a topic with no row (none, or removed) is one nothing picks up, and a `done` one (archived
  * too: how a retired topic is closed) must not take new work, or a standing one's row starts
- * again with it (rule 5). Each names the topic and where the fix topics are.
- * @param {Row[]} rows @param {string[]} archived the archive's topics @param {string} topic
+ * again with it (rule 5). Each names the topic and where the fix topics are; an archived
+ * standing topic's also names `prd add`, which brings it back (RISA-3593).
+ * @param {Row[]} rows @param {Row[]} archived the archive's rows @param {string} topic
  */
 export function filingRefusal(rows, archived, topic) {
   const where = `file into another topic (the fix topics: ${toolCmd.prd} doc backlog)`;
   const row = rows.find((r) => r.topic === topic);
-  if (row?.flags.includes("done") || (!row && archived.includes(topic)))
-    return `${topic} is done or retired: ${where}`;
+  if (row?.flags.includes("done") || (!row && archived.some((r) => r.topic === topic)))
+    return `${topic} is done or retired: ${where}${
+      !row && canReopen(archived, topic)
+        ? `, or bring it back first (${toolCmd.backlog} prd add ${topic})`
+        : ""
+    }`;
   if (!row)
     return `${topic} has no PRD row, so nothing would pick the item up: ${where}, or add its row first (${toolCmd.backlog} prd add ${topic})`;
   return null;
