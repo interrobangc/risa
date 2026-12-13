@@ -75,9 +75,12 @@ const hubIds = (/** @type {string} */ url) =>
 
 let hub = "";
 let emptyHub = "";
+// The RISA-2434 case's second hub, made here so its migrate counts against the hook's minute, not the case's 20 s.
+let rebuilt = "";
 beforeAll(async () => {
   hub = await newHub("hub");
   emptyHub = await newHub("empty-hub");
+  rebuilt = await newHub("rebuilt-hub");
 }, 60_000);
 
 let n = 0;
@@ -402,7 +405,6 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("republishes the machine key once the hub or the key changes after a publish (RISA-2434)", async () => {
-    const rebuilt = await newHub("rebuilt-hub");
     const s = sender(markerText(["messages"]));
     const env = { ...s.env, RISA_MACHINE_NAME: "mac-d", RISA_MACHINE_KEY: join(s.state, "mac-d.key") };
     /** @type {string[]} */

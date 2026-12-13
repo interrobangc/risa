@@ -4,7 +4,6 @@
 // unreachable, so a send is observed as its signed envelope queued in the machine's outbox
 // (under the test's HOME). RISA_MACHINE_NAME, RISA_INBOX_STORE, RISA_MESSAGES_DIR and
 // RISA_MACHINE_KEY are each test's; nothing reads ~/.risa or the real .loops.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,7 +26,31 @@ import { entries, outboxDir } from "./outbox.mjs";
 import { processOf } from "../sessions/sessions.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { DEFAULT_NAMES, commandUsage } from "../commands/usage.ts";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+
+// Every child's bound, in seconds, scaled for the load: a `messages --wait` that never
+// woke once hung the run for 1h30m (RISA-2672).
+const LIMIT = Math.ceil(scaledWait(30_000) / 1000);
+/**
+ * CMD ARGS run to an end within LIMIT; one killed there throws, naming it and its output.
+ * @param {string} cmd @param {string[]} args
+ * @param {import("node:child_process").SpawnSyncOptions} [opts]
+ */
+const bounded = (cmd, args, opts = {}) => {
+  const r = runGroup(cmd, args, { encoding: "utf8", ...opts, limit: LIMIT });
+  if (r.error || r.signal)
+    throw new Error(
+      `${[cmd, ...args].join(" ")}: ${r.error?.message ?? r.signal} (bound ${LIMIT} s)\n` +
+        `stdout: ${r.stdout}\nstderr: ${r.stderr}`,
+    );
+  return r;
+};
+/** bounded, failing as well on an exit other than 0. @param {string} cmd @param {string[]} args */
+const must = (cmd, args) => {
+  const r = bounded(cmd, args);
+  if (r.status !== 0) throw new Error(`${[cmd, ...args].join(" ")} exited ${r.status}: ${r.stderr}`);
+  return r.stdout;
+};
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message.mjs");
@@ -188,7 +211,7 @@ describe("the CLI", () => {
     return dir;
   };
   const run = (/** @type {string} */ main, /** @type {string[]} */ args, extra = {}) =>
-    spawnSync("node", [CLI, ...args, "--main", main], {
+    bounded("node", [CLI, ...args, "--main", main], {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
@@ -199,7 +222,7 @@ describe("the CLI", () => {
   beforeAll(() => {
     root = realpathSync(tempDir("message-test-"));
     remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    must("git", ["init", "-q", "--bare", "-b", "main", remote]);
     // Every project reads the one inbox store, whose marker puts messages on the hub.
     sender = project("sender", { repo: remote });
     peer = project("plain", { repo: remote });
@@ -347,7 +370,10 @@ describe("the CLI", () => {
     expect(first.status).toBe(0);
     expect(first.stdout).toContain("m1  sender@mac-a");
 
-    const waiter = spawn("node", [CLI, "messages", "--wait", "--main", peer], { env: { ...env, ...asPeer } });
+    const waiter = spawnGroup("node", [CLI, "messages", "--wait", "--main", peer], {
+      env: { ...env, ...asPeer },
+      limit: LIMIT,
+    });
     let out = "";
     waiter.stdout.on("data", (d) => (out += d));
     const exited = new Promise((res) => waiter.on("exit", res));
@@ -356,7 +382,7 @@ describe("the CLI", () => {
     expect(file("answer when you can").id).toBe("m2");
     const timeout = new Promise((res) => setTimeout(() => res("timed out"), scaledWait(15_000)));
     const code = await Promise.race([exited, timeout]);
-    if (code === "timed out") waiter.kill();
+    if (code === "timed out") waiter.stopGroup();
     expect(code).toBe(0);
     expect(out).toContain("m2  sender@mac-a");
     expect(out).toContain("answer when you can");
@@ -392,7 +418,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     return dir;
   };
   const run = (/** @type {string} */ main, /** @type {string[]} */ args, extra = {}) =>
-    runGroup("node", [CLI, ...args, "--main", main], {
+    bounded("node", [CLI, ...args, "--main", main], {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(main, "risa.json"), ...extra },
     });
@@ -406,7 +432,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
   beforeAll(() => {
     root = realpathSync(tempDir("message-parts-"));
     remote = join(root, "store.git");
-    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    must("git", ["init", "-q", "--bare", "-b", "main", remote]);
     sender = project("sender", { repo: remote });
     peer = project("plain", { repo: remote });
     mkdirSync(join(peer, ".loops", ".sessions"), { recursive: true });
@@ -545,7 +571,7 @@ describe("message --console to a session (console-direct)", () => {
   const studio = (marker = markerText(["messages"]), { prd = true } = {}) => {
     const dir = realpathSync(tempDir("message-console-"));
     const remote = join(dir, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    must("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const main = join(dir, "studio");
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
@@ -590,7 +616,7 @@ describe("message --console to a session (console-direct)", () => {
     const store = storeFor(remote, { env });
     store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
     const run = (/** @type {string} */ input) =>
-      spawnSync(process.execPath, [CLI, "message", "--console", "--main", main], {
+      bounded(process.execPath, [CLI, "message", "--console", "--main", main], {
         input,
         encoding: "utf8",
         env,
@@ -748,7 +774,7 @@ describe("message --console to a session (console-direct)", () => {
       RISA_MACHINE_CONFIG: join(s.dir, "machine-lone.json"),
       RISA_INBOX_STORE: join(s.dir, "lone-clones"),
     };
-    const r = spawnSync(process.execPath, [CLI, "message", "--console", "--main", lone], {
+    const r = bounded(process.execPath, [CLI, "message", "--console", "--main", lone], {
       input: signed("prd-zeta"),
       encoding: "utf8",
       env,
@@ -769,7 +795,7 @@ describe("message --console to a session (console-direct)", () => {
       const bin = join(s.dir, "bin");
       const log = join(s.dir, `git-${Math.random().toString(36).slice(2)}.log`);
       if (!existsSync(join(bin, "git"))) {
-        const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+        const real = must("sh", ["-c", "command -v git"]).trim();
         mkdirSync(bin, { recursive: true });
         writeFileSync(
           join(bin, "git"),
@@ -785,7 +811,7 @@ describe("message --console to a session (console-direct)", () => {
             'appendFileSync(process.env.RISA_TEST_GIT_LOG, `node ${process.argv.slice(1).join(" ")}\\n`);\n',
         );
       writeFileSync(log, "");
-      const r = spawnSync(process.execPath, [CLI, "message", "studio", text, "--main", s.main], {
+      const r = bounded(process.execPath, [CLI, "message", "studio", text, "--main", s.main], {
         encoding: "utf8",
         env: {
           ...s.env,
@@ -845,7 +871,7 @@ describe("message --to (direct-messaging)", () => {
   /** @type {Record<string, string | undefined>} */ let env;
 
   const run = (/** @type {string[]} */ args, extra = {}) =>
-    spawnSync("node", [CLI, ...args, "--main", sample], {
+    bounded("node", [CLI, ...args, "--main", sample], {
       encoding: "utf8",
       env: { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra },
     });
@@ -856,7 +882,7 @@ describe("message --to (direct-messaging)", () => {
   beforeAll(() => {
     root = realpathSync(tempDir("message-to-test-"));
     remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+    must("git", ["init", "-q", "--bare", "-b", "main", remote]);
     // Its config name is `sample`, its store name `sample-store` (its inbox file's stem).
     sample = join(root, "sample");
     mkdirSync(join(sample, ".loops", ".sessions"), { recursive: true });
