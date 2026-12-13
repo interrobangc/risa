@@ -65,7 +65,10 @@
 // published to the hub once first) put in the outbox and drained to the hub (outbox.mjs;
 // queued, exit 0, while the hub can't serve). --wait
 // watches the mailbox folder and reads it on each change and every 15 s; where the
-// watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either).
+// watch throws or errors, every second (RISA_MESSAGES_POLL_MS overrides either). Until
+// the watch's first event, and for at most WATCH_SETTLE_MS after arming, it reads every
+// WATCH_SETTLE_POLL_MS whatever the interval: mail filed while the watch is still starting
+// fires no event (RISA-3741).
 // While a coordinator is live (coordinator.mjs coordinatorLiveIn) it is the project
 // mailbox's one reader: `messages --wait` run as the main backlog session (RISA_SESSION_NAME
 // `backlog`, its record of kind `backlog`, in RISA_SESSIONS_DIR, else the main checkout's
@@ -227,6 +230,13 @@ export const WAIT_ENDED_EXIT = 3;
 export const POLL_MS = 1000;
 /** --wait's fallback read, in ms, while the mailbox folder is watched. */
 export const WATCH_POLL_MS = 15_000;
+/**
+ * How long, in ms after arming, --wait's watch may still be starting: on macOS fs.watch reports
+ * only a moment after it returns, and a file written in that gap fires no event (RISA-3741).
+ */
+export const WATCH_SETTLE_MS = 2000;
+/** --wait's poll, in ms, in the settle window (WATCH_SETTLE_MS) before the watch's first event. */
+export const WATCH_SETTLE_POLL_MS = 250;
 
 /**
  * The longest, in ms from the wait's start, a named wait with no record goes on for while its
@@ -790,6 +800,9 @@ function drainLine(to, home, opts) {
 
 export { RISA_SENDER };
 
+/** A message id: a bare decimal N is `m<N>` (the number `messages` prints), else ID as it is (RISA-3603). */
+export const messageId = (/** @type {string} */ id) => (/^\d+$/.test(String(id)) ? `m${id}` : String(id));
+
 /**
  * The message ID in the caller's mailbox (readerOf's, done ones too) and, where it differs,
  * the caller's own folder (sessionMailbox of RISA_SESSION_NAME: the backlog session's, the
@@ -802,6 +815,7 @@ export { RISA_SENDER };
  * @returns {{ dir: string, message: any }}
  */
 export function findForReply(main, id, env, box = null) {
+  id = messageId(id);
   if (box != null && !BOXES.includes(box))
     throw new MessageError(`not sent: --box takes ${BOXES.join(" or ")}, not ${box}`);
   const { dir } = readerOf(main, /** @type {NodeJS.ProcessEnv} */ (env));
@@ -854,6 +868,7 @@ const BOXES = ["project", "own"];
  *   log?: (line: string) => void, outbox?: string, stateDir?: string, now?: number }} args
  */
 export function reply({ main, id, text, box = null, session = null, env = process.env, ...hubOpts }) {
+  id = messageId(id);
   const { dir, message: m } = findForReply(main, id, env, box);
   if (m.from?.session === RISA_SENDER)
     throw new MessageError(`not sent: ${id} is a notice from Risa itself, and it takes no reply`);
@@ -1665,7 +1680,9 @@ function endOnSignal(session, sessions, unsures) {
  * undelivered one), then prints them and stamps them shown (markShown);
  * with READS false before a batch, takes none and keeps waiting (another reader's). Reads on each change in the folder (one watch, closed on return) and
  * every WATCH_POLL_MS; a watch that throws or errors leaves the read every POLL_MS.
- * RISA_MESSAGES_POLL_MS sets the interval either way. A report left to the tender
+ * RISA_MESSAGES_POLL_MS sets the interval either way, but until the watch's first event, for at
+ * most WATCH_SETTLE_MS after arming, the read is every WATCH_SETTLE_POLL_MS (RISA-3741: mail filed
+ * while the watch is still starting fires no event). A report left to the tender
  * (heldReports, over MAIN's records) is not taken: while only such reports wait, the
  * wait's timer is set to the earliest window's end, so it takes each then. OWN, the
  * backlog session's own folder (backlogMailbox), is read first on each pass and watched
@@ -1722,6 +1739,13 @@ export async function waitForMessages(
   let watcher = null;
   /** @type {import("node:fs").FSWatcher | null} */
   let ownWatcher = null;
+  /** The end of the settle window (WATCH_SETTLE_MS), 0 once a watch event came. */
+  let settleUntil = 0;
+  /** A watch event: the watch is live, so the settle window ends. */
+  const event = () => {
+    settleUntil = 0;
+    wake?.();
+  };
   const unwatch = () => {
     watcher?.close();
     watcher = null;
@@ -1738,18 +1762,19 @@ export async function waitForMessages(
     const folder = folderOf(dir);
     const ownFolder = own && folderOf(own);
     // A change during a read wakes the wait after it: the event comes on a later turn.
-    watcher = watch(folder, () => wake?.());
+    watcher = watch(folder, event);
     watcher.on("error", () => {
       unwatch();
       wake?.();
     });
     if (ownFolder && ownFolder !== folder) {
-      ownWatcher = watch(ownFolder, () => wake?.());
+      ownWatcher = watch(ownFolder, event);
       ownWatcher.on("error", () => {
         unwatch();
         wake?.();
       });
     }
+    settleUntil = Date.now() + WATCH_SETTLE_MS;
   } catch {
     unwatch();
   }
@@ -1847,6 +1872,8 @@ export async function waitForMessages(
       if (took === "taken") return "taken";
       if (took === "again") continue;
       let poll = set || (watcher ? WATCH_POLL_MS : POLL_MS);
+      // The watch may still be starting: read often until its first event (RISA-3741).
+      if (watcher && Date.now() < settleUntil) poll = Math.min(poll, WATCH_SETTLE_POLL_MS);
       // A held report: wake at the earliest window's end (a few ms past, so it is over).
       if (held.length) {
         const end = Math.min(...held.map((m) => reportWindowEnd(m, min)));
@@ -1962,7 +1989,7 @@ async function messages(argv, main) {
   // The main backlog session's own folder (backlogMailbox) is its alone: read beside the project's.
   const own = isMainBacklog(main, process.env) ? backlogMailbox(main) : null;
   if (opts.done != null) {
-    const id = String(opts.done);
+    const id = messageId(String(opts.done));
     let m;
     try {
       m = markDone(dir, id);
