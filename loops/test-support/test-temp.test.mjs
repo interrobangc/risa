@@ -144,6 +144,62 @@ describe("spawnGroup", () => {
     expect(await until(() => !alive(worker))).toBe(true);
   }, 15_000);
 
+  // RISA-2145: the watchdog sat in the command's group, so a Ctrl-C to the group ended its
+  // sleep and it SIGKILLed the group, racing the command's trap (about one run in five).
+  it("lets a SIGINT to the group reach the command's trap, twenty runs out of twenty", async () => {
+    const run = () =>
+      new Promise((resolve) => {
+        const child = spawnGroup(
+          "bash",
+          ["-c", 'trap "exit 3" INT; echo ready; while :; do sleep 0.05; done'],
+          { limit: 30, stdio: ["ignore", "pipe", "ignore"] },
+        );
+        child.stdout?.once("data", () => process.kill(-(/** @type {number} */ (child.pid)), "SIGINT"));
+        child.once("exit", (code, signal) => resolve(code ?? signal));
+      });
+    expect(await Promise.all(Array.from({ length: 20 }, run))).toEqual(Array(20).fill(3));
+  }, 30_000);
+
+  // RISA-2857: util-linux script(1) waits on every child, so a watchdog forked by the
+  // command held a script-run case to its limit.
+  it("keeps its watchdog out of the command's group and child tree", async () => {
+    const child = spawnGroup("sleep", ["30"], { limit: 30, stdio: "ignore" });
+    const pid = /** @type {number} */ (child.pid);
+    const rows = () =>
+      spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,command="], { encoding: "utf8" })
+        .stdout.split("\n")
+        .map((l) => l.trim().split(/\s+/))
+        .map(([p, pp, pg, ...cmd]) => ({
+          pid: Number(p),
+          ppid: Number(pp),
+          pgid: Number(pg),
+          cmd: cmd.join(" "),
+        }));
+    // Its own command line and directory: a ps or cwd reader never takes it for the command.
+    const watchdog = (r) =>
+      r.cmd.includes("risa-test-watchdog") && r.cmd.endsWith(` ${pid}`) && !r.cmd.includes("sleep 30");
+    // The watchdog is up once the wrapper has exec'd the command.
+    expect(await until(() => rows().some((r) => r.pid === pid && r.cmd.startsWith("sleep")))).toBe(true);
+    const all = rows();
+    expect(all.filter((r) => r.pid !== pid && (r.ppid === pid || r.pgid === pid))).toEqual([]);
+    child.stopGroup();
+    expect(all.some(watchdog)).toBe(true);
+  });
+
+  it("ends the group at its limit when the process that spawned it is killed", async () => {
+    const dir = testTempDir("risa-temp-spawn-");
+    const file = join(dir, "pid");
+    const script = `import { spawnGroup } from ${JSON.stringify(join(HERE, "test-temp.mjs"))};
+      spawnGroup("bash", ["-c", 'sleep 300 & echo $! > "$0"; wait', ${JSON.stringify(file)}], { limit: 2, stdio: "ignore" });
+      setInterval(() => {}, 1000);`;
+    const owner = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" });
+    expect(await until(() => existsSync(file) && readFileSync(file, "utf8").trim() !== "")).toBe(true);
+    owner.kill("SIGKILL");
+    const worker = Number(readFileSync(file, "utf8").trim());
+    expect(alive(worker)).toBe(true);
+    expect(await until(() => !alive(worker), 10_000)).toBe(true);
+  }, 20_000);
+
   // Vitest's global onTestFinished names the test that started last: a concurrent case's
   // group, spawned while another case ran, died when that case ended (RISA-2241). B's own
   // hook is registered first, so it runs last, after any hook the spawn put on B.

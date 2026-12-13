@@ -164,6 +164,11 @@ describe("tiersFrom", () => {
     expect(tiersFrom({ ...SAMPLE, toolingTier: "tests" }).TOOLING_TIER).toBe("tests");
   });
 
+  it("gives the pin tier the data names, null when it names none (RISA-2889)", () => {
+    expect(t.PIN_TIER).toBeNull();
+    expect(tiersFrom({ ...SAMPLE, pinTier: "tests" }).PIN_TIER).toBe("tests");
+  });
+
   it("gives the wave tier the data names, null when it names none", () => {
     expect(t.WAVE_TIER).toBeNull();
     expect(tiersFrom({ ...SAMPLE, waveTier: "tests" }).WAVE_TIER).toBe("tests");
@@ -218,6 +223,7 @@ describe("tierDataProblems", () => {
       (d) => (d.toolingTier = "nope"),
       "toolingTier: must be one of the tiers",
     ],
+    ["a pin tier the data doesn't list", (d) => (d.pinTier = "nope"), "pinTier: must be one of the tiers"],
     ["a prefix with no slash", (d) => (d.refPrefix = "ci"), "refPrefix: must be a ref prefix"],
     [
       "a gate's aim above its cutoff",

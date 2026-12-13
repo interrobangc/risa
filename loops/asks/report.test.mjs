@@ -15,6 +15,7 @@ import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
 import { entries, outboxDir } from "./outbox.mjs";
 import { DEDUPE_MS, isDuplicate, readRunLog, reportHash, reportMessage, reportTarget } from "./report.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { unnoticed } from "../test-support/hub-notice.ts";
 
 const CLI = join(new URL(".", import.meta.url).pathname, "report.mjs");
 // Nothing listens on port 1: every send queues in the outbox.
@@ -25,9 +26,6 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "Fleet Test",
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
 };
-// A send with no hub reachable says so once on stderr; everything else there is a fault.
-const unnoticed = (/** @type {string} */ stderr) =>
-  stderr.replace(/^fleet: the hub can't serve the messages .*\n/m, "");
 const fixture = () => JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
 
 describe("reportMessage", () => {

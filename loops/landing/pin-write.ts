@@ -11,12 +11,17 @@
 //   risa pin <version>   prints `pin=v<x> risaVersion` and, with a package, `pin=<name> <sha>`;
 //                        exit 0, or 2 on a refusal (its reason on stderr)
 //
+// After a write, a project using the types link (types-link.mjs usesLink) has it relinked
+// to the new pin (RISA-2901): `pin=types <line>`, or a `warning=` line when it can't be
+// (the release not installed, no console types); the pin has moved either way.
+//
 // The runner (git, pnpm) is injected: pinWrite reads and writes only files in CWD.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkoutRoot, configIn, isVersion } from "../config/config.mjs";
+import { link, usesLink } from "../config/types-link.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { gitLine } from "./install.mjs";
 
@@ -179,6 +184,29 @@ function githubRepo(spec: string): string | null {
 const readOrNull = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : null);
 
 /**
+ * After a pin moved in CWD: relink `.risa-types` in a project using it (RISA-2901), one
+ * `pin=types` line, or a `warning=` line when it can't; nothing in a project without it.
+ * The project's own config is the one read, whatever RISA_CONFIG says.
+ */
+function relinkTypes(
+  cwd: string,
+  home: string | undefined,
+  toolRoot: string | undefined,
+  out: (l: string) => void,
+) {
+  if (!usesLink(cwd)) return;
+  const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, ...env } = process.env;
+  let r: { code: number; line: string };
+  try {
+    r = link({ cwd, env, home, toolRoot });
+  } catch (e) {
+    r = { code: 1, line: e instanceof Error ? e.message : String(e) };
+  }
+  if (r.code) out(`warning=.risa-types wasn't relinked (${r.line}): run risa types link`);
+  else out(`pin=types ${r.line}`);
+}
+
+/**
  * Move the project at CWD to Risa VERSION (see the header). ORIGIN: the URL the tag is
  * read from; RUN: the injected git and pnpm. Returns the exit code: 0, or 2 on a refusal.
  */
@@ -189,6 +217,8 @@ export function pinWrite({
   run,
   out = (l) => console.log(l),
   err = (l) => console.error(l),
+  home,
+  toolRoot,
 }: {
   cwd: string;
   version: string;
@@ -196,6 +226,10 @@ export function pinWrite({
   run: PinRun;
   out?: (line: string) => void;
   err?: (line: string) => void;
+  /** The home the types link's releases are read from (default: HOME). */
+  home?: string;
+  /** This tool's root, for a project pinning none (default: the running tool's). */
+  toolRoot?: string;
 }): number {
   const refuse = (why: string) => {
     err(`risa pin: ${why}`);
@@ -247,6 +281,7 @@ export function pinWrite({
   if (typeof pkgName !== "string" || pkgText === null || spec === undefined) {
     writeFileSync(configFile, newConfig);
     out(`pin=v${v} risaVersion`);
+    relinkTypes(cwd, home, toolRoot, out);
     return 0;
   }
 
@@ -280,6 +315,7 @@ export function pinWrite({
   }
   out(`pin=v${v} risaVersion`);
   out(`pin=${pkgName} ${sha}`);
+  relinkTypes(cwd, home, toolRoot, out);
   return 0;
 }
 

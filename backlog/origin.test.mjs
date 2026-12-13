@@ -78,6 +78,8 @@ const cli = (args, env = {}, script = join(repo, "backlog/backlog.mjs")) => {
       GIT_AUTHOR_NAME: "T",
       GIT_COMMITTER_NAME: "T",
       RISA_CONFIG: repoConfig(),
+      // The temp repo is the main checkout, named: never found through `git worktree list` (RISA-3665).
+      RISA_MAIN: repo,
       ...env,
     },
   });

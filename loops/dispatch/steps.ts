@@ -882,7 +882,6 @@ export function requestStep(
     processes: processLines(env, g.processes),
     // The tender and the coordinator are no backlog sessions: their opens never count toward the limit.
     starting: [...starting, ...opening].filter((k) => k !== TENDER_KIND && k !== COORDINATOR_KIND),
-    paused: Boolean(state.paused),
     max: positive(env.RISA_MAX_BACKLOG_SESSIONS, DEFAULT_MAX_BACKLOG_SESSIONS),
     now,
     claude: claudeName(env),
