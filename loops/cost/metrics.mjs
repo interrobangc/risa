@@ -260,7 +260,7 @@ export function summarize(data, { since } = {}) {
   }
   for (const e of events) {
     if (e.kind !== "browser" || !after(e.time) || !e.check) continue;
-    if (["not-run", "missing"].includes(String(e.result).toLowerCase())) continue;
+    if (["not-run", "missing", "none"].includes(String(e.result).toLowerCase())) continue;
     const row = flakeRow(`browser ${checkName(e.check)}`);
     row.runs++;
     if (String(e.result).toLowerCase() === "flaky") row.flaky++;

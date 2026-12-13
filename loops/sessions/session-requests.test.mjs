@@ -840,6 +840,8 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
   });
 
   // RISA-3798: a stale lock is taken over under `<id>.lock.takeover`, one process at a time.
+  // The cross-process test below does not force the race on a stale takeover; the
+  // afterStale tests (RISA-3800) do.
   const makeStale = (file) => {
     writeFileSync(file, "");
     const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
@@ -866,6 +868,57 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
     let runs = 0;
     expect(withRequestLock(d, "r1", () => ++runs)).toBe(1);
     expect(lockFiles(d)).toEqual([]);
+  });
+
+  // RISA-3800: a stale takeover is moved aside by rename and checked by inode and mtime before it is
+  // dropped (Linux reuses a freed inode at once, so the replacement may get the stale one's).
+  it("never drops a live takeover that replaced the stale one after it was read: links it back and waits", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const takeover = `${lock}.takeover`;
+    makeStale(lock);
+    makeStale(takeover);
+    const afterStale = () => {
+      rmSync(takeover);
+      writeFileSync(takeover, "live");
+    };
+    expect(takeOverStaleLock(lock, { afterStale })).toBe(false);
+    expect(readFileSync(takeover, "utf8")).toBe("live");
+    expect(existsSync(lock)).toBe(true);
+    expect(lockFiles(d).sort()).toEqual(["r1.lock", "r1.lock.takeover"]);
+  });
+
+  it("retries when a rival already removed the stale takeover, and the next lock runs once", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    makeStale(`${lock}.takeover`);
+    expect(takeOverStaleLock(lock, { afterStale: () => rmSync(`${lock}.takeover`) })).toBe(true);
+    let runs = 0;
+    expect(withRequestLock(d, "r1", () => ++runs)).toBe(1);
+    expect(lockFiles(d)).toEqual([]);
+  });
+
+  it("lets one of two interleaved takers drop a stale takeover; the other leaves the rival's takeover and fresh lock", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const takeover = `${lock}.takeover`;
+    makeStale(lock);
+    makeStale(takeover);
+    let second;
+    const afterStale = () => {
+      // The second taker drops the stale takeover, then takes the takeover for itself
+      // while a third process's fresh lock replaces the stale one.
+      second = takeOverStaleLock(lock);
+      writeFileSync(takeover, "second", { flag: "wx" });
+      rmSync(lock);
+      writeFileSync(lock, "fresh", { flag: "wx" });
+    };
+    const first = takeOverStaleLock(lock, { afterStale });
+    expect([first, second]).toEqual([false, true]);
+    expect(readFileSync(takeover, "utf8")).toBe("second");
+    expect(readFileSync(lock, "utf8")).toBe("fresh");
+    expect(lockFiles(d).sort()).toEqual(["r1.lock", "r1.lock.takeover"]);
   });
 
   it("re-reads the lock under the takeover lock: one refreshed since it was read stale stays, and is waited for", () => {
