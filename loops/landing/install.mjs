@@ -542,7 +542,8 @@ async function runProjectSteps(version, env, timeoutMs) {
   // a .ts file's types there; this path runs only from a release folder (`risa install`),
   // never node_modules, and the node_modules guard (ts-modules.test.mjs) reads literal
   // specifiers only. Should it run there, ts-hook.mjs strips the types (RISA-2654).
-  if (import.meta.url.includes("/node_modules/")) await import("../commands/ts-hook.mjs");
+  if (import.meta.url.includes("/node_modules/"))
+    await import(new URL("../commands/ts-hook.mjs", import.meta.url).href);
   const hooksUrl = new URL("./install-hooks.ts", import.meta.url).href;
   const { failedWarning, hookEnv, installSteps, runInstallSteps } = await import(hooksUrl);
   const repos = [...new Set(machineRepos(env))];
