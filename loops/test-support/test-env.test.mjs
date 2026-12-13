@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join, relative, isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
 import { hubUrlOf } from "../config/machine.mjs";
@@ -8,9 +9,11 @@ import { servicesPath } from "../config/service-config.ts";
 import { storeRoot } from "../../backlog/inbox-store.mjs";
 import { outboxDir, put } from "../asks/outbox.mjs";
 import { outageFile, seenDir } from "../store/hub-outage.ts";
-import { NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
+import { MAIN_IN_HOME, NO_CLAUDE_STATE, NO_TAILSCALE, hermeticEnv } from "./test-env.mjs";
 import { gitInit } from "./git-init.mjs";
 import { runGroup, tempDir } from "./test-temp.mjs";
+
+const SESSIONS_MJS = fileURLToPath(new URL("../sessions/sessions.mjs", import.meta.url));
 
 // A session's environment: another repo's config and a session's state.
 const SESSION = {
@@ -171,6 +174,34 @@ describe("hermeticEnv", () => {
     const input = { ...SESSION, RISA_TEST_HOME: "/home/sam/elsewhere" };
     expect(hermeticEnv(input, { home: "/tmp/h" }).RISA_TEST_HOME).toBe("/tmp/h");
     expect(hermeticEnv(input)).not.toHaveProperty("RISA_TEST_HOME");
+  });
+
+  it("names a main checkout no real checkout is at on request, never an inherited one, and keeps the caller's (RISA-3656)", () => {
+    // The real main checkout: the first worktree of the repo this file is in.
+    const real = runGroup("git", ["worktree", "list", "--porcelain"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+    })
+      .stdout.split("\n")[0]
+      .replace(/^worktree /, "");
+    const testHome = process.env.RISA_TEST_HOME;
+    expect(testHome).toBeTruthy();
+    const env = hermeticEnv({ ...process.env, ...SESSION }, { home: testHome, main: true });
+    expect(env.RISA_MAIN).toBe(join(testHome, MAIN_IN_HOME));
+    expect(env.RISA_MAIN).not.toBe(real);
+    expect(hermeticEnv(SESSION, { main: "/tmp/m" }).RISA_MAIN).toBe("/tmp/m");
+    // A child with RISA_SESSIONS_DIR dropped reads its records under the test home, never the real checkout's.
+    const r = runGroup(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { defaultDir } from ${JSON.stringify(SESSIONS_MJS)}; console.log(defaultDir())`,
+      ],
+      { env, encoding: "utf8" },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.stdout.trim()).toBe(join(testHome, MAIN_IN_HOME, ".loops", ".sessions"));
   });
 
   it("keeps RISA_TEST_CONFIG as the config", () => {
