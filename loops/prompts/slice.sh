@@ -214,6 +214,10 @@ fill commit_tail "$commit_tail"
   fill redo_brief "$redo_brief"
 }
 [[ -z $test_file ]] || section test-file
+# A slice slice-session.ts starts headless (RISA_SLICE_HEADLESS) waits on a long check in the
+# background, woken by its notification; a subagent slice ends with its turn, so it re-waits in
+# the foreground on each 75 (RISA-3695).
+[[ -z ${RISA_SLICE_HEADLESS:-} ]] || section headless
 if [[ -n $warnings ]]; then
   section fields-warning
   fill warnings "$warnings"
