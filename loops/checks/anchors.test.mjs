@@ -437,6 +437,8 @@ describe("the command line", () => {
     git("init", "-q", "-b", "dev");
     mkdirSync(join(repo, "scripts"));
     writeFileSync(join(repo, "scripts/a.mjs"), "export function here() {}\n");
+    // The slices' Check file: an untracked one is a budget warning (RISA-3641).
+    for (const f of ["a", "a1", "a2"]) writeFileSync(join(repo, `scripts/${f}.test.mjs`), "");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
     mkdirSync(join(repo, "plans"));
@@ -579,6 +581,7 @@ describe("the command line", () => {
     g("init", "-q", "-b", "main");
     mkdirSync(join(own, "scripts"));
     writeFileSync(join(own, "scripts/a.mjs"), "export function here() {}\n");
+    writeFileSync(join(own, "scripts/a.test.mjs"), "");
     writeFileSync(join(own, ".gitignore"), "/.risa-types\n");
     g("add", ".");
     g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
