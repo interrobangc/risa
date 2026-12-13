@@ -37,6 +37,9 @@
 //   Nothing outside the files is created: 001 makes schema_migrations itself.
 // - schemaOf(db): the highest applied number (0 on an empty database).
 // - LOWEST_SCHEMA: the lowest schema this release needs; HubOld says the hub is below it.
+// - connectFailure, retryConnect, withRetry, sleepSync: a hub call that rides out a brief
+//   outage (RISA-3412; here since RISA-3446, so .mjs modules reach it; landing/hub-retry.ts
+//   re-exports them, typed, and says what they do).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +71,98 @@ export class HubOld extends Error {
     this.lowest = lowest;
   }
 }
+
+/** The waits between a connect retry's tries, in seconds. */
+export const RETRY_DELAYS = [5, 10, 20, 40];
+/** The whole connect retry's bound, in ms: no try starts past it. */
+export const RETRY_BUDGET_MS = 120_000;
+
+const CONNECT_FAILED =
+  /CONNECT_TIMEOUT|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|took over \d+ s/;
+
+/**
+ * Whether E is a failure to reach the hub (never a query error or an old schema); by its
+ * name, as store/hub.mjs rethrows a child's HubDown.
+ * @param {unknown} e
+ */
+export const connectFailure = (e) =>
+  /** @type {any} */ (e)?.name === "HubDown" &&
+  CONNECT_FAILED.test(String(/** @type {any} */ (e)?.message ?? ""));
+
+/** Waits MS, blocking: the callers are one-shot commands. @param {number} ms */
+export const sleepSync = (ms) => {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/**
+ * @typedef {{ what?: string, log?: (line: string) => void, sleep?: (ms: number) => void,
+ *   now?: () => number, delays?: number[], budgetMs?: number }} RetryOpts
+ */
+
+/**
+ * FN's answer, FN tried again after each delay while it fails to connect and the budget isn't
+ * spent; a promise's rejection retries the same way.
+ * @template T
+ * @param {() => T} fn
+ * @param {RetryOpts} [opts]
+ * @returns {T}
+ */
+export function retryConnect(fn, opts = {}) {
+  const {
+    what = "the hub",
+    log = (/** @type {string} */ line) => void process.stderr.write(`${line}\n`),
+    sleep = sleepSync,
+    now = Date.now,
+    delays = RETRY_DELAYS,
+    budgetMs = RETRY_BUDGET_MS,
+  } = opts;
+  const start = now();
+  /** The wait before try I+1 after E, or null to give up. @param {unknown} e @param {number} i */
+  const next = (e, i) => {
+    if (!connectFailure(e) || i >= delays.length) return null;
+    const ms = delays[i] * 1000;
+    if (now() - start + ms > budgetMs) return null;
+    const why = e instanceof Error ? e.message : String(e);
+    log(
+      `${what} didn't answer (${why}): trying again in ${delays[i]} s (retry ${i + 1} of ${delays.length})`,
+    );
+    return ms;
+  };
+  /** @param {number} i @returns {T} */
+  const attempt = (i) => {
+    let r;
+    try {
+      r = fn();
+    } catch (e) {
+      const ms = next(e, i);
+      if (ms == null) throw e;
+      sleep(ms);
+      return attempt(i + 1);
+    }
+    if (r && typeof (/** @type {any} */ (r).then) === "function")
+      return /** @type {any} */ (r).then(undefined, (/** @type {unknown} */ e) => {
+        const ms = next(e, i);
+        if (ms == null) throw e;
+        sleep(ms);
+        return attempt(i + 1);
+      });
+    return r;
+  };
+  return attempt(0);
+}
+
+/**
+ * CALL with each call retried while it fails to connect.
+ * @template {any[]} A
+ * @template R
+ * @param {(...args: A) => R} call
+ * @param {RetryOpts} [opts]
+ * @returns {(...args: A) => R}
+ */
+export const withRetry =
+  (call, opts = {}) =>
+  (...args) =>
+    retryConnect(() => call(...args), opts);
 
 /** The URL without its password, for messages. */
 export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@/i, "$1:***@");

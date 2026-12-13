@@ -184,21 +184,39 @@ describe("serve with no serve hook names a service the landing restarts (RISA-27
       limit: 60,
     });
 
-  it("names the restartOnLand service, and only it", () => {
+  it("names the restartOnLand service's landing notice, and the other's restart from main (RISA-3739)", () => {
     optIn({ web: { port: 5175, restartOnLand: true }, docs: { port: 5176 } });
     const r = serveBare();
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/No dev server/);
-    expect(r.stdout).toMatch(/restarted web on/);
-    expect(r.stdout).not.toMatch(/docs/);
+    const lines = r.stdout.split("\n");
+    const web = lines.filter((l) => l.startsWith("Service web:"));
+    const docs = lines.filter((l) => l.startsWith("Service docs:"));
+    expect(web).toHaveLength(1);
+    expect(web[0]).toMatch(/restarted web on/);
+    expect(web[0]).not.toMatch(/risa service restart/);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toContain("risa service restart docs");
+    expect(docs[0]).toContain(svcRepo);
+    expect(docs[0]).not.toMatch(/restarted docs on/);
     expect(r.stderr).not.toMatch(/no value for hooks\.serve/);
   });
 
-  it("names none when no service opts in", () => {
+  it("names a plain service's restart from main, not the landing notice (RISA-3739)", () => {
     optIn({ web: { port: 5175 } });
     const r = serveBare();
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/No dev server/);
-    expect(r.stdout).not.toMatch(/restartOnLand/);
+    expect(r.stdout).toContain("risa service restart web");
+    expect(r.stdout).toContain(svcRepo);
+    expect(r.stdout).not.toMatch(/restarted web on/);
+  });
+
+  it("adds no service line when the services file doesn't parse", () => {
+    writeFileSync(servicesFile, "{ not json");
+    const r = serveBare();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/No dev server/);
+    expect(r.stdout).not.toMatch(/^Service /m);
   });
 });

@@ -108,9 +108,13 @@
 // (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
-// mailbox); any other name with no record here is queued to this project, by the store or
-// the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
-// whichever machine runs the session to pick up (no store: refused).
+// mailbox); a name with no record here whose name gives a topic (`prd-x`, `plan-x`,
+// `slice-x-n`) is refused, naming the topic, unless the fleet claims show another machine
+// running it (RISA-2389); any other name with no record here (and such a claimed one) is
+// queued to this project, by the store or the hub's outbox as a store send is, carrying
+// `session`, `via` and `console`, for whichever machine runs the session to pick up (no
+// store: refused). A name with no topic (`hotfix-…`, `tender`, `inbox`) is queued unasked:
+// the home's drop notice tells the console when no machine picks it up.
 //
 // The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
 // the mailbox the caller's session names (callerSession: RISA_SESSION_NAME, else RISA_SESSION,
@@ -199,7 +203,7 @@ import {
   sessionMailbox,
   speakerOf,
 } from "./messages.mjs";
-import { PICKUP_SEC, pickupPass, watcherLive } from "./message-pickup.mjs";
+import { nextPassSec, pickupPass, watcherLive } from "./message-pickup.mjs";
 import { drain, entries, outboxDir, publishKey, put } from "./outbox.mjs";
 import { repoPeers, storeNameOf } from "../fleet/peers.mjs";
 import {
@@ -1110,7 +1114,7 @@ const topicOf = (/** @type {string} */ name, /** @type {{ topic?: string } | nul
 /**
  * Where a console message to the session TO goes. Pure over this machine's records
  * (RECORDS: each by name, with whether it is live) and CLAIMED (whether another machine
- * runs a topic, asked only for an ended record's).
+ * runs a topic, asked only for an ended record's or a recordless name's).
  * @param {string} to
  * @param {{ records: Map<string, { record: { topic?: string }, live: boolean }>,
  *   claimed: (topic: string) => boolean }} facts
@@ -1131,6 +1135,12 @@ export function consoleTarget(to, { records, claimed }) {
     return {
       kind: "refused",
       why: `${to} has no record while prd-${slice[1]} runs here: it is prd-${slice[1]}'s subagent and can't be addressed; send it to prd-${slice[1]}`,
+    };
+  const topic = topicOf(to, null);
+  if (topic && !claimed(topic))
+    return {
+      kind: "refused",
+      why: `${to} has no record on this machine, and no other machine runs ${topic}`,
     };
   return { kind: "queue" };
 }
@@ -1165,8 +1175,9 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     target = consoleTarget(signed.to, { records, claimed });
   } catch (e) {
     if (!(e instanceof ClaimsError)) throw e;
+    const why = records.has(signed.to) ? "has ended on this machine" : "has no record on this machine";
     throw new MessageError(
-      `not filed: ${signed.to} has ended on this machine, and the fleet claims can't be read to look for it on another: ${e.message}`,
+      `not filed: ${signed.to} ${why}, and the fleet claims can't be read to look for it on another: ${e.message}`,
     );
   }
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
@@ -1669,8 +1680,9 @@ function endOnSignal(session, sessions, unsures) {
  * @param {string} dir @param {NodeJS.ProcessEnv} env
  * @param {string} [main] @param {(() => boolean) | null} [reads] @param {string | null} [own]
  * @param {{ session: string, started: string } | null} [who]
- * @param {(() => Promise<unknown>) | null} [pass] the reader's pickup pass (pickupPass), run every
- *   PICKUP_SEC from the wait's start (the caller ran one just before it)
+ * @param {(() => Promise<any>) | null} [pass] the reader's pickup pass (pickupPass), run again
+ *   nextPassSec of the last pass's result later: PICKUP_SEC, or PICKUP_DOWN_SEC after one the
+ *   hub couldn't serve (RISA-3446); the caller ran one just before the wait
  * @param {string | null} [self] the caller's session name: its own sends (sentBySelf) are
  *   never taken, left for their addressee (RISA-2699)
  * @param {((() => boolean) & { who?: () => { session: string, started: string } | null }) | null} [live]
@@ -1685,6 +1697,7 @@ function endOnSignal(session, sessions, unsures) {
  *   nothing (RISA-3407)
  * @param {Unsure} [unsures] what a stamp on the hub may have taken unsaid, shared with the
  *   caller for a signal's exit (lastWords)
+ * @param {{ hubDown?: boolean } | null} [first] the result of the caller's pass before the wait
  * @returns {Promise<"taken" | "ended" | "orphaned">}
  */
 export async function waitForMessages(
@@ -1699,6 +1712,7 @@ export async function waitForMessages(
   live = null,
   orphaned = null,
   unsures = noneUnsure(),
+  first = null,
 ) {
   const set = Number(env.RISA_MESSAGES_POLL_MS) || 0;
   const min = reportMinOf(env);
@@ -1739,7 +1753,7 @@ export async function waitForMessages(
   } catch {
     unwatch();
   }
-  let passAt = Date.now() + PICKUP_SEC * 1000;
+  let passAt = Date.now() + nextPassSec(first) * 1000;
   const mail = mailCursor(dir);
   const ownMail = own ? mailCursor(own) : null;
   const { box: unsure, own: ownUnsure } = unsures;
@@ -1810,8 +1824,8 @@ export async function waitForMessages(
   try {
     for (;;) {
       if (pass && Date.now() >= passAt) {
-        await pass();
-        passAt = Date.now() + PICKUP_SEC * 1000;
+        const done = await pass();
+        passAt = Date.now() + nextPassSec(done) * 1000;
       }
       if (orphaned?.()) return "orphaned";
       if (live && !live()) return "ended";
@@ -1963,7 +1977,7 @@ async function messages(argv, main) {
   if (opts.wait) endOnSignal(name || "", sessionsDirOf(main, process.env), unsures);
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   const pass = () => pickupPass({ main });
-  await pass();
+  const first = await pass();
   if (opts.wait) {
     // The main backlog session waits on its own folder always, on the project's only while
     // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
@@ -1989,6 +2003,7 @@ async function messages(argv, main) {
       live,
       orphanTest(),
       unsures,
+      first,
     );
     if (how === "orphaned") {
       console.error(

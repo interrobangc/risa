@@ -33,6 +33,7 @@ import {
   consoleSig,
   createMessage,
   listMessages,
+  mailboxDir,
   markDone,
   MessageError,
   sessionMailbox,
@@ -1530,6 +1531,37 @@ describe("the hook's console messages for a session's own mailbox", () => {
     );
     expect(as("prd-alpha", { transcript_path: transcript, agent_id: "a1" }).stdout).toBe("");
     expect(fileOf("prd-alpha", "m1")).toMatchObject({ deliveredAt: null, doneAt: null });
+  });
+
+  it("never gives a record named coordinator of another kind the project mailbox (RISA-2388)", () => {
+    record("coordinator", "prd");
+    send("coordinator", "For the coordinator only");
+    expect(sessionMailbox(main, "coordinator", {})).toBe(mailboxDir(main));
+    const t = turn(
+      { transcript_path: transcript },
+      { RISA_SESSIONS_DIR: records, RISA_SESSION_NAME: "coordinator", RISA_CONSOLE_DIR: keys },
+    );
+    expect(t.toldMail).toBeNull();
+    expect(fileOf("coordinator", "m1").deliveredAt).toBeNull();
+    // Live (this test's process): the coordinator is the project mailbox's one reader.
+    writeFileSync(
+      join(records, "coordinator.json"),
+      JSON.stringify({
+        pid: process.pid,
+        kind: "coordinator",
+        started: new Date(processOf(process.pid)?.startedMs ?? Date.now()).toISOString(),
+      }),
+    );
+    const live = turn(
+      { transcript_path: transcript },
+      {
+        RISA_SESSIONS_DIR: records,
+        RISA_SESSION_NAME: "coordinator",
+        RISA_CONSOLE_DIR: keys,
+        RISA_SESSION_PID: String(process.pid),
+      },
+    );
+    expect(live.toldMail).toEqual({ ...NO_MAIL, user: ["m1"] });
   });
 
   it("never gives backlog another session's message", () => {
