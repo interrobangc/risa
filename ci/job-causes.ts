@@ -1,0 +1,105 @@
+// job-causes.ts: part of `ci` (ci.mjs has the map). Why a verdict's unnamed jobs
+// failed (RISA-1624): a job that failed with no named test is read from GitHub, once
+// per run. Its first failed step a setup step (`Set up job`, or an action, which gh
+// names `Run <owner>/<repo>@<ref>`) is a setup cause, the run's infra; otherwise the
+// unhandled errors vitest printed after its tests, each with the test file it came
+// from. A failed gh call, or a log with nothing parsed, gives no cause: the job stays
+// unexplained, and blame calls the verdict partial as before.
+import type { Io } from "./ci-io.mjs";
+import { MAX_MESSAGE } from "./write-verdict.mjs";
+
+export type Unhandled = { file: string; message: string };
+export type JobCause = { job: string; setup: string } | { job: string; unhandled: Unhandled[] };
+
+type GhStep = { name?: string; conclusion?: string | null; number?: number };
+type GhJob = { databaseId?: number; name?: string; conclusion?: string | null; steps?: GhStep[] };
+
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
+/** gh's `--log-failed` prefix (`<job>\t<step>\t`) and the runner's timestamp. */
+const PREFIX = /^(?:[^\t\n]*\t[^\t\n]*\t)?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?/;
+const BLOCK = /\bUnhandled (?:Rejection|Error)\b/;
+const SECTION = /\bUnhandled Errors\b/;
+const ORIGIN = /This error originated in "([^"]+)" test file/;
+const RULE = /^[\s⎯]+$/;
+
+const cap = (text: string) => (text.length > MAX_MESSAGE ? `${text.slice(0, MAX_MESSAGE - 1)}…` : text);
+
+/**
+ * The unhandled errors in vitest's "Unhandled Errors" section of a job's log: each
+ * block's first error line and the test file it originated in, ANSI codes and the
+ * log's prefixes stripped. A block naming no test file is left out; no section, [].
+ */
+export function parseUnhandled(text: string): Unhandled[] {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(ANSI, "").replace(PREFIX, "").trimEnd());
+  const start = lines.findIndex((l) => SECTION.test(l));
+  if (start < 0) return [];
+  const found: Unhandled[] = [];
+  let message: string | null = null;
+  let inBlock = false;
+  for (const line of lines.slice(start + 1)) {
+    if (BLOCK.test(line) && !SECTION.test(line)) {
+      inBlock = true;
+      message = null;
+      continue;
+    }
+    if (!inBlock) continue;
+    if (message === null) {
+      if (line.trim() && !RULE.test(line)) message = cap(line.trim());
+      continue;
+    }
+    const origin = ORIGIN.exec(line);
+    if (origin?.[1]) {
+      found.push({ file: origin[1], message });
+      inBlock = false;
+    }
+  }
+  return found;
+}
+
+/** A setup step: the runner's own, or an action (gh names it `Run <owner>/<repo>@<ref>`). */
+const isSetupStep = (name: string) => name === "Set up job" || /^Run [\w.-]+\/[\w./-]+@\S+$/.test(name);
+
+/** Whether a GitHub job is one of a verdict job's: its name, or a matrix's `<job> (…)`. */
+const matches = (job: string, name: string) => name === job || name.startsWith(`${job} (`);
+
+const failed = (j: { conclusion?: string | null }) => j.conclusion === "failure";
+
+/** One failed GitHub job's cause, or null when GitHub can't say. */
+function causeOf(io: Io, runId: number | string, job: string, gh: GhJob): JobCause | null {
+  const steps = [...(gh.steps ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  const step = steps.find(failed)?.name;
+  if (step && isSetupStep(step)) return { job, setup: step };
+  if (gh.databaseId === undefined) return null;
+  const log = io.gh(["run", "view", String(runId), "--job", String(gh.databaseId), "--log-failed"]);
+  if (!log.ok) return null;
+  const unhandled = parseUnhandled(log.out);
+  return unhandled.length ? { job, unhandled } : null;
+}
+
+/**
+ * Why each of a verdict's unnamed jobs failed, read from the run's jobs once
+ * (`gh run view <run> --json jobs`): one cause per failed GitHub job it matches. A
+ * verdict job is given causes only when every failed job it matches has one, so a
+ * shard with no reason keeps it unexplained. A failed gh call gives none.
+ */
+export function jobCauses(io: Io, runId: number | string, jobs: string[]): JobCause[] {
+  if (!jobs.length || runId === undefined || runId === null || runId === "") return [];
+  const view = io.gh(["run", "view", String(runId), "--json", "jobs"]);
+  if (!view.ok) return [];
+  let ghJobs: GhJob[];
+  try {
+    const parsed = JSON.parse(view.out);
+    ghJobs = Array.isArray(parsed?.jobs) ? parsed.jobs : [];
+  } catch {
+    // fallback: an unreadable jobs list gives no cause; the job stays partial, as before.
+    return [];
+  }
+  const causes: JobCause[] = [];
+  for (const job of jobs) {
+    const matched = ghJobs.filter((j) => failed(j) && matches(job, j.name ?? ""));
+    if (!matched.length) continue;
+    const found = matched.map((j) => causeOf(io, runId, job, j));
+    if (found.every((c) => c !== null)) causes.push(...(found as JobCause[]));
+  }
+  return causes;
+}
