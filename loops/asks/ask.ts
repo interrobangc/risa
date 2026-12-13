@@ -443,7 +443,11 @@ async function ask(argv: string[]) {
     // A plan record's `your call` is a plain --waits question, never a second card: read
     // without spending, before the second-card gate (RISA-2334).
     const skDir = process.env.RISA_SKEPTIC_DIR;
-    if (opts.skeptic != null && skDir && getRecord(skDir, opts.skeptic)?.kind === "plan")
+    if (
+      opts.skeptic != null &&
+      skDir &&
+      (getRecord(skDir, opts.skeptic) as { kind?: string } | null)?.kind === "plan"
+    )
       fail(
         `${opts.skeptic} is a plan record: its \`your call\` finding is a plain question, not a card: \`${toolCmd.prd} ask --waits --topic ${input.topic} --skeptic ${opts.skeptic} …\` (drop --card); nothing was filed`,
       );
