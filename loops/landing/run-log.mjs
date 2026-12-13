@@ -117,8 +117,8 @@ export function appendEvent(file, kind, fields = {}, { once = [], now } = {}) {
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${JSON.stringify(event)}\n`);
     return true;
-  } catch (e) {
-    console.error(`run-log: couldn't append the ${kind} event: ${/** @type {Error} */ (e).message}`);
+  } catch {
+    // fallback: a signal never fails its caller
     return false;
   }
 }
