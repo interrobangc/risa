@@ -1330,10 +1330,16 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     base = git("rev-parse", "HEAD").stdout.trim();
     git("checkout", "-q", "-B", "part/t/1", base);
     writeFileSync(join(dir, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
-    git("commit", "-qam", "slice 1");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 1");
     git("checkout", "-q", "-B", "part/t/2", base);
     writeFileSync(join(dir, "docs/x.md"), "# X, a\n");
-    git("commit", "-qam", "slice 2");
+    // a non-Markdown file too: a docs-only slice runs no check hook (RISA-3670)
+    writeFileSync(join(dir, "code.txt"), "2\n");
+    git("add", "-A");
+    git("commit", "-qm", "slice 2");
   });
   const on = (n, mode = "slice", extra = {}, ref = `part/t/${n}`) => {
     git("checkout", "-q", ref);
