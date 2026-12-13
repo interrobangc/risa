@@ -27,6 +27,9 @@
 //      context lines beside a reviewed hunk keeps the go (RISA-2947);
 //   3. the dev changes that came in touch none of the files the PR touches
 //      (with --docs, none of its files that aren't docs).
+// loops/checks/context-pairs.json is the exception to 1-3 where the head's copy
+// differs from the reviewed one only in its pairs' counts (no pair added or
+// removed): `pnpm contexts` judges those, so it carries, named (RISA-3672).
 // Incoming code in another file that changes what the PR's code means is left
 // to the check gate. With --docs=<regex> (land.sh passes lib.sh's docs_re:
 // Markdown), it also carries when the head builds on the reviewed commit and
@@ -300,6 +303,24 @@ export const TEST_TIMES = TABLE_FILE;
  */
 export const CONTEXT_MAP = "docs/context-map.json";
 
+/**
+ * Risa's allowed context pairs (context-report.ts's PAIRS_PATH, not imported, as CONTEXT_MAP isn't):
+ * nearly every topic bumps a count there, which `pnpm contexts` judges (RISA-3672).
+ */
+export const CONTEXT_PAIRS = "loops/checks/context-pairs.json";
+
+/** A CONTEXT_PAIRS text without its counts, or null when it isn't one. */
+function pairsShape(text) {
+  try {
+    const { allowed, ...rest } = JSON.parse(text);
+    if (!allowed || !Object.values(allowed).every(Number.isInteger)) return null;
+    return JSON.stringify([rest, Object.keys(allowed)]);
+  } catch {
+    // fallback: not the list's JSON (conflict markers, or no file), so more than counts differ
+    return null;
+  }
+}
+
 /** The files beside docs that carry a review: the durations table and the context map. */
 export const CARRIED_FILES = Object.freeze([TEST_TIMES, CONTEXT_MAP]);
 
@@ -439,9 +460,10 @@ export function carryReport(
  * map (FREE: CONTEXT_MAP when docs cover it) in any copy: `pnpm check` judges its merge.
  * A file CODE says isn't code (the docs rule) may differ too, CHANGELOG.md apart (its
  * rebuild below): a conflict resolved only in docs is plain (RISA-3308); one resolved
- * in a code file still isn't.
+ * in a code file still isn't. So may CONTEXT_PAIRS, where it differs from each side's
+ * only in counts (countsOnly).
  */
-function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new Set(), code = () => true) {
+function plainMerge(git, run, sha, ours, theirs, lists, free, code, countsOnly) {
   let tree;
   try {
     tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
@@ -467,6 +489,7 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
         file &&
         (code(file) || file === CHANGELOG) &&
         !free.has(file) &&
+        !(file === CONTEXT_PAIRS && countsOnly(ours, sha) && countsOnly(theirs, sha)) &&
         !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
     );
   if (!differ.length) return true;
@@ -498,7 +521,8 @@ function gitError(err) {
 /**
  * carryRefusal's answer, { why, merges, docs, lists, map, context }: why is the refusal or null;
  * merges and docs count the plain trunk merges and docs-only commits since; lists
- * names the CI lists (LISTS: ciListPaths) taken from the trunk since; map is whether a
+ * names the CI lists (LISTS: ciListPaths) taken from the trunk since; pairs is whether
+ * CONTEXT_PAIRS, a file of the PR's, carried on counts alone; map is whether a
  * commit since (a merge's own side or the branch's) changed CONTEXT_MAP. A commit's
  * list counts as taken when its copy is one the trunk had since the commit's
  * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
@@ -534,7 +558,14 @@ function carryCheck(
       return false;
     }
   };
-  const counts = { merges: 0, docs: 0, lists: /** @type {string[]} */ ([]), map: false, context: false };
+  const counts = {
+    merges: 0,
+    docs: 0,
+    lists: /** @type {string[]} */ ([]),
+    map: false,
+    pairs: false,
+    context: false,
+  };
   // Set once both commits are known and the head builds on the reviewed one.
   let sameCode = () => false;
   // Whether the head's code is the reviewed code; git's error, when it couldn't compare,
@@ -571,6 +602,14 @@ function carryCheck(
       .split("\n")
       .filter(Boolean)
       .some((c) => blob(c, file) === mine);
+  };
+  /** CONTEXT_PAIRS differs between the two commits, and only in its counts. */
+  const countsOnly = (from, to) => {
+    if (blob(from, CONTEXT_PAIRS) === blob(to, CONTEXT_PAIRS)) return false;
+    const [was, now] = [from, to].map((rev) =>
+      blob(rev, CONTEXT_PAIRS) ? pairsShape(git("show", `${rev}:${CONTEXT_PAIRS}`)) : null,
+    );
+    return was !== null && was === now;
   };
   const some = (files) => `${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
   try {
@@ -613,6 +652,7 @@ function carryCheck(
         docs: 0,
         lists: changed.filter((file) => listSet.has(file)),
         map: false,
+        pairs: false,
         context: false,
       });
       noteMap(changed);
@@ -640,7 +680,7 @@ function carryCheck(
       }
       if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
-      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free, code))
+      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free, code, countsOnly))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
@@ -663,11 +703,14 @@ function carryCheck(
     const madeByTrunk = new Set(
       ownWas.filter((f) => !nowSet.has(f) && blob(headSha, f) === blob(reviewedSha, f)),
     );
-    const left = [...own].filter((f) => !madeByTrunk.has(f));
+    // A PR's context pairs whose counts alone moved since the review leave rules 2 and 3 (RISA-3672).
+    const bumped = own.has(CONTEXT_PAIRS) && countsOnly(reviewedSha, headSha);
+    const aside = new Set([...madeByTrunk, ...(bumped ? [CONTEXT_PAIRS] : [])]);
+    const left = [...own].filter((f) => !aside.has(f));
     const paths = rule
       ? ["--", ...left.map((f) => `:(literal)${f}`)]
-      : madeByTrunk.size
-        ? ["--", ...[...madeByTrunk].map((f) => `:(exclude,literal)${f}`)]
+      : aside.size
+        ? ["--", ...[...aside].map((f) => `:(exclude,literal)${f}`)]
         : [];
     // --verbatim: a +/- line changed only in whitespace is a changed line (RISA-2626).
     const patchId = (base, tip, ...opts) =>
@@ -687,9 +730,13 @@ function carryCheck(
       counts.context = true;
     }
 
+    counts.pairs = bumped;
+
     // 3. What came in from dev touches none of the PR's (code) files (waived by overlap).
     if (overlap) return refuse(null);
-    const shared = names(baseWas, baseNow).filter((file) => own.has(file));
+    const shared = names(baseWas, baseNow).filter(
+      (file) => own.has(file) && !(bumped && file === CONTEXT_PAIRS),
+    );
     if (shared.length) return refuse(`${trunk} changed ${some(shared)}, which the PR touches`);
     return refuse(null);
   } catch {
@@ -763,6 +810,8 @@ export function carried(json, { repo, trunk, docs: docsOnly } = {}) {
   if (!why && seen.lists.length && !seen.why) clean.carriedLists = seen.lists;
   // The context map the carry took, named too (RISA-2711).
   if (!why && seen.map && !seen.why) clean.carriedMap = true;
+  // The context pairs' counts the carry took, named too (RISA-3672).
+  if (!why && seen.pairs && !seen.why) clean.carriedPairs = true;
   delete clean.outOfCreditsAt;
   return clean;
 }
@@ -772,9 +821,10 @@ export function verdictLine(v) {
   switch (v.state) {
     case "clean":
       if (!v.carriedFrom) return `codex: clean on ${short(v.headSha)}`;
-      if (v.carriedLists?.length || v.carriedMap) {
+      if (v.carriedLists?.length || v.carriedMap || v.carriedPairs) {
         const took = [
           v.carriedMap && CONTEXT_MAP,
+          v.carriedPairs && `${CONTEXT_PAIRS} counts`,
           v.carriedLists?.length && `the trunk's CI lists (${v.carriedLists.join(", ")})`,
         ].filter(Boolean);
         return `codex: clean on ${short(v.headSha)} (carried from ${short(v.carriedFrom)}: only plain dev merges, docs and ${took.join(" and ")} since, the PR's code diff unchanged)`;
