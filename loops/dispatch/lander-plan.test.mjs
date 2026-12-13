@@ -1,13 +1,13 @@
 // The lander's steps, exception list and wave record (fix-lander slice 1): nextSteps and
-// applyResult on tables of waves and facts, landRefusal, the record on a PGlite hub, the
+// applyResult on tables of waves and facts, landRefusal, the record on a hub (freshHub: the test Postgres), the
 // per-topic lock, the markers, and paths.judgment in the config's shape. All fictional: a
 // bakery project, topic `crust`.
 import { readFileSync, existsSync, utimesSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { CONFIG_NAME, configProblems } from "../config/config.mjs";
-import { HubDown, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown } from "../store/hub-db.mjs";
 import { EXCEPTIONS, STUCK_MS, WAKE_CAP, exceptionBrief, landRefusal } from "./lander-exceptions.ts";
 import { JOB_KINDS, applyResult, judgmentHits, newWave, nextSteps, writeStatusRows } from "./lander-plan.ts";
 import {
@@ -25,6 +25,7 @@ import {
   writeMarker,
   writeWave,
 } from "./lander-store.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -626,15 +627,10 @@ describe("paths.judgment in the config", () => {
 });
 
 describe("the record on the hub", () => {
-  it("round-trips through a PGlite hub, a request is read under another machine's name, and a dead hub throws HubDown", async () => {
-    const folder = testTempDir("lander-hub-");
-    const db = await connect(`pglite:${folder}`);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
-    const opts = (/** @type {string} */ machine, url = `pglite:${folder}`) => ({
+  it("round-trips through a hub, a request is read under another machine's name, and a dead hub throws HubDown", async () => {
+    const hub = await freshHub(join(testTempDir("lander-hub-"), "hub"));
+    onTestFinished(() => hub.drop());
+    const opts = (/** @type {string} */ machine, url = hub.url) => ({
       env: { ...process.env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: machine },
       dir: testTempDir("lander-cache-"),
       log: () => {},
