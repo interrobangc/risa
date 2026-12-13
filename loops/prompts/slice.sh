@@ -80,7 +80,9 @@ fi
 # main) and waits, saying so on stderr, while the machine's slices fill the budget, at most
 # RISA_SLICE_WAIT seconds; a slot taken is handed on (--keep) to hold until the agent is live.
 # The queue folder is commands/new.sh's. A missing budget module or a reading that fails stops it.
-if [[ -n $continuing ]]; then
+# A start through commands/new.sh waited there already (RISA_SLICE_SLOT_HELD, RISA-3527): it
+# waits once, and new.sh's exit hands its claim on.
+if [[ -n $continuing && -z ${RISA_SLICE_SLOT_HELD:-} ]]; then
   budget_cli=$(dirname "$0")/dispatch/slice-budget.ts
   if [[ ! -f $budget_cli ]]; then
     echo "slice $topic-$n: --continue can't take a slice slot: $budget_cli is missing (reinstall Risa)" >&2
