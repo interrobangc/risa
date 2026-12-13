@@ -3,16 +3,16 @@
 // throwaway repo, a stub claude and a fake command that records its argv.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stopSide } from "../dispatch/job-agent.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const SESSION = join(ROOT, "loops/sessions/session.sh");
+const SESSION = fileURLToPath(new URL("./session.sh", import.meta.url));
 // Records its argv (NUL-separated) and pid; with HOLD set it stays, as an exec'd sleep would.
 const FAKE = `#!/usr/bin/env bash
 printf '%s\\0' "$@" > "$STUB_STATE/$(basename "$0").args"
