@@ -13,6 +13,7 @@ const FAKE = `#!${process.execPath}
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
+fs.writeFileSync(process.env.FAKE_ARGV + ".env", JSON.stringify(process.env));
 if (process.env.FAKE_EXIT) {
   console.error("model overloaded");
   process.exit(Number(process.env.FAKE_EXIT));
@@ -49,7 +50,8 @@ function setup(agents) {
     });
   const argv = () => JSON.parse(readFileSync(argvFile, "utf8"));
   const after = (flag) => argv()[argv().indexOf(flag) + 1];
-  return { dir, run, argv, after };
+  const childEnv = () => JSON.parse(readFileSync(`${argvFile}.env`, "utf8"));
+  return { dir, run, argv, after, childEnv };
 }
 
 const CODEX = { skeptic: { cli: "codex", model: "gpt-test" } };
@@ -90,6 +92,21 @@ describe("risa skeptic run", () => {
     expect(r.stdout.trim()).toBe("decide: keep");
     expect(argv()[0]).toBe("-p");
     expect(after("--model")).toBe("opus");
+  });
+
+  it("gives the skeptic nothing that makes its risa calls act as the session running it", () => {
+    const { run, childEnv } = setup();
+    const r = run([], {
+      RISA_SESSION: "prd-demo",
+      RISA_SESSION_NAME: "prd-demo",
+      RISA_JOB_ID: "demo-1",
+      RISA_CONTEXT_HOOK: "/t/loops/sessions/context.mjs",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const names = Object.keys(childEnv());
+    expect(names).toContain("RISA_MACHINE_CONFIG");
+    for (const name of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_JOB_ID", "RISA_CONTEXT_HOOK"])
+      expect(names).not.toContain(name);
   });
 });
 
