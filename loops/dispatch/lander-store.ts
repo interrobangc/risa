@@ -144,7 +144,7 @@ export function landerDir({
   return join(main, ".loops", ".lander");
 }
 
-export type DirOpts = { env?: NodeJS.ProcessEnv; cwd?: string };
+export type DirOpts = { env?: NodeJS.ProcessEnv; cwd?: string; log?: (line: string) => void };
 
 const markerFile = (topic: string, opts: DirOpts) => join(landerDir(opts), `${topic}.json`);
 
@@ -157,12 +157,25 @@ export function writeMarker(topic: string, marker: { wave: number; startedAt: st
   renameSync(tmp, file);
 }
 
-/** The topic's marker, or null. */
+/**
+ * The topic's marker, or null. A marker that is there but can't be read or isn't JSON is logged
+ * (OPTS.log, console.error by default) and read as none (RISA-3441).
+ */
 export function readMarker(topic: string, opts: DirOpts = {}) {
+  const file = markerFile(topic, opts);
+  let text: string;
   try {
-    return JSON.parse(readFileSync(markerFile(topic, opts), "utf8"));
-  } catch {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
     // fallback: no marker (written by rename, so never half read)
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    (opts.log ?? console.error)(`lander: marker ${file} unreadable: ${(e as Error).message}`);
+    return null;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    (opts.log ?? console.error)(`lander: marker ${file} isn't JSON: ${(e as Error).message}`);
     return null;
   }
 }

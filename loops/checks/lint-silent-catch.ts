@@ -4,8 +4,10 @@
 // inside it is deliberate. The rule's one option is the exceptions list (path from the
 // repo root → how many silent catches that file may hold), a ceiling: over it the file gets
 // one error naming how many it holds over (the rule can't tell which catch is new, RISA-3091),
-// an unlisted file one error per silent catch; under it nothing is reported, so a list made before the trunk lost a catch, or
-// a stale entry, never fails a branch and never needs regenerating to land (RISA-2941).
+// an unlisted file one error per silent catch. Under it, a file under its count at the
+// merge-base too gets one error, the entry stale (this branch removed catches and left it,
+// RISA-3456); one at the base's count, or under its entry with the base as low (a list made
+// before the trunk lost a catch, RISA-2941), passes and never needs regenerating to land.
 // A listed file under its ceiling is held to its count at HEAD's merge-base with
 // origin/<trunk>, else <trunk> (the project's branches.trunk, main when no config loads),
 // too: a branch may not spend a slack the trunk left (RISA-3056, RISA-3120). With
@@ -152,6 +154,9 @@ const silentCatch: Rule.RuleModule = {
         "rule 7, fail loudly: {{found}} silent catches (lines {{lines}}), {{over}} over this file's " +
         "allowance of {{ceiling}}. Log, rethrow or mark `// fallback: <reason>` the new one (the " +
         "allowance is the exceptions list's count, or the count at the trunk's merge-base when lower)",
+      stale:
+        "rule 7, fail loudly: this file holds {{found}} silent catches, under its exceptions entry of " +
+        "{{listed}} and its count at the trunk's merge-base: the entry is stale, {{fix}}",
     },
     schema: [{ type: "object", additionalProperties: { type: "integer", minimum: 1 } }],
   },
@@ -163,11 +168,26 @@ const silentCatch: Rule.RuleModule = {
       CatchClause(node) {
         if (isSilentCatch(node, context.sourceCode.getCommentsInside(node.body))) found.push(node);
       },
-      "Program:exit"() {
+      "Program:exit"(program: any) {
         let ceiling = listed;
-        if (found.length && found.length <= listed)
-          ceiling = Math.min(listed, countAtBase(context, context.cwd, path) ?? listed);
-        if (found.length <= ceiling) return;
+        const base = found.length <= listed && listed ? countAtBase(context, context.cwd, path) : null;
+        if (base !== null) ceiling = Math.min(listed, base);
+        if (found.length <= ceiling) {
+          // Under its entry and its count at the merge-base: this branch removed catches and
+          // left the entry (RISA-3456). Under the entry with the base as low: a merge-from-main's
+          // (RISA-2941), passing.
+          if (base !== null && found.length < listed && found.length < base)
+            context.report({
+              loc: program.loc.start,
+              messageId: "stale",
+              data: {
+                found: String(found.length),
+                listed: String(listed),
+                fix: found.length ? `lower it to ${found.length}` : "delete it",
+              },
+            });
+          return;
+        }
         if (!ceiling) {
           for (const node of found) context.report({ node, messageId: "silent" });
           return;
