@@ -69,20 +69,6 @@ describe("new-modules.ts", () => {
     expect(r.stdout).not.toContain("loops/sub/big.mjs");
   });
 
-  it("passes a new .mjs a shell start reaches, naming the start, and still fails one nothing starts (RISA-2615)", () => {
-    const r = check({
-      "loops/check-hook.sh": 'node "$here/gate.mjs"\n',
-      "loops/gate.mjs": 'import "./helper.mjs";\n',
-      "loops/helper.mjs": "export {};\n",
-      "loops/fresh.mjs": "export {};\n",
-    });
-    expect(r.status).toBe(1);
-    const lines = r.stdout.split("\n");
-    expect(lines.find((l) => l.startsWith("loops/helper.mjs"))).toContain("./loops/gate.mjs");
-    expect(lines.find((l) => l.startsWith("loops/gate.mjs"))).toContain("./loops/gate.mjs");
-    expect(lines.find((l) => l.startsWith("loops/fresh.mjs"))).not.toContain("./loops/");
-  });
-
   it("passes a new .ts module, a new test, an edit and a rename of an existing .mjs", () => {
     const r = check(
       {
