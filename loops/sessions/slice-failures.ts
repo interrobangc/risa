@@ -4,7 +4,8 @@
 //
 // A failure is real when it is a `slice hand-off` check of that worktree that failed, and
 // not: every failed test file flaky; stopped by a limit (`breach`: budget or silence); or
-// run after the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s); or a time-gate
+// run under load: the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s) or started
+// it because the load wasn't falling (`loadGate` "trend", RISA-3676); or a time-gate
 // failure (verdict `fail`: its tests passed but it took too long).
 //
 // A failure whose every failed file only timed out (the log's last field) is judged by a
@@ -57,6 +58,7 @@ type Run = {
   breach: string;
   verdict: string;
   loadWaited: number | null;
+  loadGate: string;
 };
 
 /** The load gate's limit, in seconds (lib.sh load_gate_wait). */
@@ -77,6 +79,7 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
       !r.breach &&
       r.verdict !== "fail" &&
       !(r.loadWaited !== null && r.loadWaited >= limit) &&
+      r.loadGate !== "trend" &&
       !(r.failedFiles.length > 0 && r.failedFiles.every((f) => r.flakyFiles.includes(f))),
   );
 }

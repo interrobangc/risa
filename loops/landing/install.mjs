@@ -302,7 +302,10 @@ export function autostartScript(loopsDir) {
 
 /**
  * The installed autostart job as FOLDER's release sees it (the release's autostart
- * installer: where, runsRelease, jobMainOf), or null when none is installed, the host
+ * installer: where, runsRelease, jobMainOf): current for a pin-following job whose
+ * launcher exists under HOME's installed releases, whatever release it names (RISA-1785;
+ * a checkout's launcher doesn't follow the pin), so a relink reinstalls only
+ * an old-form job (moving it to the new form), or null when none is installed, the host
  * has no autostart or FOLDER has no autostart installer.
  * @param {string} folder @param {Record<string, string | undefined>} env
  * @returns {Promise<AutostartJob | null>}
@@ -322,7 +325,8 @@ async function autostartJob(folder, env) {
     return null;
   }
   const main = a.jobMainOf(w.kind, text);
-  if (a.runsRelease(w.kind, text, join(folder, "loops"))) return { main, current: true };
+  if (a.runsRelease(w.kind, text, join(folder, "loops"), env.HOME || homedir()))
+    return { main, current: true };
   return { main, was: a.jobToolOf(w.kind, text) ?? w.file };
 }
 

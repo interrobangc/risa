@@ -1,12 +1,12 @@
 // `risa pin` (loops/landing/pin-write.ts, RISA-1673): a temp project with an injected git
 // (`ls-remote` answering a fictional origin's tags) and pnpm (writing the lockfile a test
 // gives it). The project, its owner/repo and every commit are fictional.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { pinWrite } from "./pin-write.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ORIGIN = "https://example.com/acme/tool.git";
 const TAG_SHA = "1111111111111111111111111111111111111111";
@@ -51,8 +51,8 @@ snapshots:
   vitest@${vitest}: {}
 `;
 
-/** A temp project holding FILES, and a runner whose pnpm writes AFTER as the lockfile. */
-function project(files, after = null) {
+/** A temp project holding FILES, and a runner whose pnpm writes AFTER as the lockfile; HOME: the types link's. */
+function project(files, after = null, home = undefined) {
   const cwd = testTempDir("pin-write-");
   for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
   /** @type {string[][]} */
@@ -76,9 +76,11 @@ function project(files, after = null) {
   const read = (name) => (existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), "utf8") : null);
   /** @type {string[]} */
   const errs = [];
+  /** @type {string[]} */
+  const outs = [];
   const pin = (version = "0.2.0") =>
-    pinWrite({ cwd, version, origin: ORIGIN, run, out: () => {}, err: (l) => errs.push(l) });
-  return { cwd, calls, read, pin, errs };
+    pinWrite({ cwd, version, origin: ORIGIN, run, out: (l) => outs.push(l), err: (l) => errs.push(l), home });
+  return { cwd, calls, read, pin, errs, outs };
 }
 
 const pnpmRuns = (calls) => calls.filter((c) => c[0] === "pnpm").length;
@@ -137,5 +139,44 @@ describe("risa pin", () => {
     expect(p.errs.join("\n")).toContain(GIT_FATAL);
     for (const [name, text] of Object.entries(files)) expect(p.read(name)).toBe(text);
     expect(pnpmRuns(p.calls)).toBe(0);
+  });
+});
+
+describe("risa pin and the types link (RISA-2901)", () => {
+  /** A git project linked to a fake HOME's v0.1.0 types; v0.2.0 installed, with types when TYPED. */
+  const linked = (typed) => {
+    const home = testTempDir("pin-write-home-");
+    const releases = join(home, ".risa", "releases");
+    for (const [v, hasTypes] of [
+      ["v0.1.0", true],
+      ["v0.2.0", typed],
+    ]) {
+      mkdirSync(join(releases, v, "types"), { recursive: true });
+      if (hasTypes) writeFileSync(join(releases, v, "types", "hub-read.d.mts"), "export {};\n");
+    }
+    const p = project({ "risa.json": config(), ".gitignore": "/.risa-types\n" }, null, home);
+    expect(runGroup("git", ["init", "-q", p.cwd]).status).toBe(0);
+    symlinkSync(join(releases, "v0.1.0", "types"), join(p.cwd, ".risa-types"));
+    return { ...p, releases };
+  };
+
+  it("relinks .risa-types to the new release's types", () => {
+    const p = linked(true);
+    expect(p.pin()).toBe(0);
+    expect(realpathSync(join(p.cwd, ".risa-types"))).toBe(realpathSync(join(p.releases, "v0.2.0", "types")));
+    expect(p.outs.some((l) => l.startsWith("pin=types "))).toBe(true);
+  });
+
+  it("still moves the pin when the new release has no types, with a warning naming risa types link", () => {
+    const p = linked(false);
+    expect(p.pin()).toBe(0);
+    expect(JSON.parse(p.read("risa.json") ?? "").risaVersion).toBe("0.2.0");
+    expect(p.outs.find((l) => l.startsWith("warning="))).toContain("risa types link");
+  });
+
+  it("prints no types line in a project without the link", () => {
+    const p = project({ "risa.json": config() });
+    expect(p.pin()).toBe(0);
+    expect(p.outs.filter((l) => l.startsWith("pin=types") || l.startsWith("warning="))).toEqual([]);
   });
 });

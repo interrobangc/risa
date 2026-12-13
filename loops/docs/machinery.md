@@ -8,7 +8,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The dispatcher
 
-- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub; `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
+- **`{{prd}} dispatch`**, per 60 s: one pick (start, plan, reopen; capped, no hot clash), keep-alive, requests, context, stuck, pickup, hourly `tidy`; asks tidy retires done topics, landed reports; `--pause`/`--resume`: the project's, on the hub (a pause stops starts, plans and reopens; a lander's wave and the kept sessions go on); `--project <p>`: any project's; a resume by a release without `--project` clears only its machine's copy: resume from one that has it. `--until RISA-n` lifts on release.
 - **Draft rows:** no start, no finish ask; `plan` again.
 - **Keep-alive** reopens dead inbox, backlog sessions homed here; cycles a tender/coordinator whose prompt a release changed.
 - **Asks waits:** hub notices (60 s). **Tender** (`RISA_TENDER=off`): `{{prd}} tend`, reports, ingests, stalls to coordinator (hub).
@@ -19,11 +19,11 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa --no-pin watchdog`.
+`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa watchdog` (follows the pin).
 
 ## The load gate
 
-Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting ≤ `RISA_LOAD_WAIT` (600 s); start warns, dispatch waits. Unread: idle. `RISA_LOAD_GATE=off`.
+Busy: 5-min load over `RISA_LOAD_BUSY` (2x cores; 30 checks, starts), waiting ≤ `RISA_LOAD_WAIT` (600 s), less once a `RISA_LOAD_TREND` window (150 s) shows it isn't falling; start warns, dispatch waits. Unread: idle. `RISA_LOAD_GATE=off`.
 
 ## Recorded sessions
 

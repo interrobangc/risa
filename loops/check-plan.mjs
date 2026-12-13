@@ -78,7 +78,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isMarkdownDoc, readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
+import { isMarkdownDoc, pinMoveFiles, readPackages, scriptsOnlyFiles } from "./package-diff.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, branchKinds, liveHot, loadConfig } from "./config/config.mjs";
 import { landingsOf, slicesLeft } from "./landing/landed.mjs";
 import { TierDataError, tierData } from "../ci/tier-data.mjs";
@@ -98,6 +98,9 @@ import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange
 import { importerTests } from "./importer-tests.mjs";
 import { runningTopics } from "./asks/card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
+
+/** The project config's paths at the repo's root, in either form the reader takes. */
+const PROJECT_CONFIGS = [CONFIG_NAME, `${CONFIG_DIR}/${CONFIG_FILE}`];
 
 /** The core's own folders, tooling while they sit in the repo (lib.sh's exempt_re too). */
 const CORE_TOOLING = ["loops", "backlog"];
@@ -271,7 +274,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
       `${file}: can't read the check plan's rules (${e instanceof Error ? e.message : e})`,
     ]);
   }
-  const { TIERS, TOOLING_TIER } = tierData(project);
+  const { TIERS, TOOLING_TIER, PIN_TIER } = tierData(project);
   const problems = checkPlanRulesProblems(data, TIERS);
   if (problems.length) throw new CheckPlanRulesError(problems.map((p) => `${file}: ${p}`));
 
@@ -308,16 +311,32 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
    * landing waits for no tests on (RISA-2223). A project's own rule for it comes first.
    * @param {string} file
    */
-  const isProjectConfig = (file) => file === CONFIG_NAME || file === `${CONFIG_DIR}/${CONFIG_FILE}`;
+  const isProjectConfig = (file) => PROJECT_CONFIGS.includes(file);
 
   /**
    * One file's tier. Docs (isDocsFile) come first, so a note can't match the seeds' pattern;
    * a file no rule covers asks for the suite's.
    * @param {string} file
    * @param {Set<string>} scriptsOnly
+   * @param {Set<string>} pinMoves the files moving the Risa pin (pinMoveFiles): the tier
+   *   data's pinTier is their floor, never a cap (RISA-2889)
    * @returns {{ tier: string, why: string }}
    */
-  const fileProposal = (file, scriptsOnly) => {
+  const fileProposal = (file, scriptsOnly, pinMoves) => {
+    const own = ruleProposal(file, scriptsOnly);
+    const pin = PIN_TIER ?? "none";
+    return pinMoves.has(file) && !isDocsFile(file) && tierRank(pin) > tierRank(own.tier)
+      ? { tier: pin, why: "a Risa pin move" }
+      : own;
+  };
+
+  /**
+   * One file's tier by the rules alone, before a pin move's floor.
+   * @param {string} file
+   * @param {Set<string>} scriptsOnly
+   * @returns {{ tier: string, why: string }}
+   */
+  const ruleProposal = (file, scriptsOnly) => {
     if (isDocsFile(file)) return { tier: "none", why: "docs" };
     if (scriptsOnly.has(file)) return { tier: "none", why: "a package.json's scripts" };
     for (const r of suite) if (r.re.test(file)) return { tier: suiteTier, why: r.why };
@@ -337,6 +356,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
    */
   const proposeTier = (changed, packages = new Map()) => {
     const scriptsOnly = scriptsOnlyFiles(packages);
+    const pinMoves = pinMoveFiles(packages);
     const quiet = !changed.length
       ? "no changes"
       : changed.every(isProjectConfig)
@@ -344,7 +364,7 @@ export function checkPlanFor(project, { repo = project.root } = {}) {
         : "docs and tooling only";
     let top = { tier: "none", reason: quiet };
     for (const file of changed) {
-      const { tier, why } = fileProposal(file, scriptsOnly);
+      const { tier, why } = fileProposal(file, scriptsOnly, pinMoves);
       if (tierRank(tier) > tierRank(top.tier)) top = { tier, reason: `${why} (${file})` };
     }
     return top;
@@ -1531,7 +1551,10 @@ async function capped(wave, { repo, head, branch, standing }) {
   for (const { sha } of landingsOf(repo, branch, kinds.trunk)) {
     const d = git("diff", "--name-only", "--no-renames", `${sha}^1`, sha);
     const files = d.status === 0 ? d.stdout.split("\n").filter(Boolean) : [];
-    const p = proposeTier(files, readPackages(files, { repo, base: `${sha}^1`, head: sha }));
+    const p = proposeTier(
+      files,
+      readPackages(files, { repo, base: `${sha}^1`, head: sha, configs: PROJECT_CONFIGS }),
+    );
     if (tierRank(p.tier) > tierRank(whole.tier)) whole = p;
   }
   return waveProposal({ wave, whole, last, standing, waveTier });
@@ -1691,7 +1714,7 @@ async function cli({ propose, opts }) {
   }
   const changed = text.split("\n").filter(Boolean);
   if (propose) {
-    const wave = proposeTier(changed, readPackages(changed, { repo, base, head }));
+    const wave = proposeTier(changed, readPackages(changed, { repo, base, head, configs: PROJECT_CONFIGS }));
     const { tier, reason } = opts.branch
       ? await capped(wave, { repo, head, branch: opts.branch, standing: !!opts.standing })
       : wave;

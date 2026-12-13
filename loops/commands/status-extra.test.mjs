@@ -19,7 +19,7 @@ import { codeHash, codeTarget } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { createRequest } from "../sessions/session-requests.ts";
 import { processOf } from "../sessions/sessions.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { scaledWait, testLoad } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import {
   againstUsual,
@@ -43,8 +43,6 @@ import {
 } from "./status-extra.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
-// Never the machine's jobs folder (a `risa job run` exports it): its live waits would print.
-delete process.env.RISA_JOBS_DIR;
 // The tool's own code hash: a running dispatcher that started on it is current.
 const TOOL_HASH = codeHash(join(HERE, "../.."));
 const NOW = Date.parse("2026-11-21T12:00:00Z");
@@ -52,6 +50,7 @@ const ago = (ms) => new Date(NOW - ms).toISOString();
 const H = 3600_000;
 
 let root, sessions, asks, empty;
+const inheritedJobs = process.env.RISA_JOBS_DIR;
 const record = (name, fields) => writeFileSync(join(sessions, `${name}.json`), JSON.stringify(fields));
 
 beforeAll(() => {
@@ -60,8 +59,18 @@ beforeAll(() => {
   asks = join(root, "asks");
   empty = join(root, "empty");
   for (const d of [sessions, asks, empty]) mkdirSync(d);
+  // Every case's jobs folder is the test's own, never the machine's (a `risa job run`
+  // exports it, and the CLI's children inherit process.env): a live job watch anywhere on
+  // the machine would print its WAITS block into the dispatcher's and the CLI's output
+  // (RISA-2047, RISA-2094).
+  process.env.RISA_JOBS_DIR = join(root, "jobs");
+  mkdirSync(process.env.RISA_JOBS_DIR);
 });
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  if (inheritedJobs === undefined) delete process.env.RISA_JOBS_DIR;
+  else process.env.RISA_JOBS_DIR = inheritedJobs;
+  removeTemp(root);
+});
 
 /** CMD's stdout, the test failing when it exits non-zero. */
 const stdoutOf = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
@@ -646,7 +655,7 @@ describe("the bound on each part (RISA-1031)", () => {
     pids = join(base, "stub-pids");
     for (const d of [join(main, ".loops"), own, bin]) mkdirSync(d, { recursive: true });
     // A ps that never answers: the probe a dead dispatcher's leftover session record makes.
-    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 30\n`);
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho $$ >> "${pids}"\nexec sleep 60\n`);
     chmodSync(join(bin, "ps"), 0o755);
   });
   const env = (extra = {}) => ({
@@ -705,11 +714,17 @@ describe("the bound on each part (RISA-1031)", () => {
       }),
     );
     // The bound and the run's limit scale with the load (RISA-1138): at a load past
-    // 20 a 1 s bound killed the part before its ps had started.
-    const bound = Math.max(1, Math.round(scaledWait(1000) / 1000));
+    // 20 a 1 s bound killed the part before its ps had started. Each part is a node
+    // child of its own, and on a loaded CI runner a 1 s bound ran out before even the
+    // dispatcher's part had loaded (RISA-2021), so it starts at 4 s. The load is read
+    // once: the bound and the run's limit scaled from two readings, a busy machine's
+    // swing between them could put the bound at the limit. The limit (50 s at most)
+    // stays under the stub ps's 60 s sleep, which a part left unbounded would wait on.
+    const load = testLoad();
+    const bound = Math.max(4, Math.round(scaledWait(4000, { load }) / 1000));
     const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: String(bound) });
     expect(r.status).toBe(0);
-    expect(r.ms).toBeLessThan(scaledWait(10_000));
+    expect(r.ms).toBeLessThan(scaledWait(10_000, { load }));
     expect(r.stdout).toMatch(
       new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
     );
@@ -869,7 +884,7 @@ describe("status --short (RISA-1322)", () => {
     ).toBe("sessions live: 0\nDISPATCHER: running (pid 7), code current\n");
   });
 
-  it("prints the watchdog line with autostart install when the job runs another release's (RISA-1436)", () => {
+  it("prints the watchdog line with autostart install when the job's launcher is gone (RISA-1436, RISA-1785)", () => {
     const dir = join(root, "short-watchdog");
     mkdirSync(dir, { recursive: true });
     const env = {
@@ -887,9 +902,7 @@ describe("status --short (RISA-1322)", () => {
     expect(SHORT_PARTS.watchdog(env)).toBe(""); // this release's
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
     const line = SHORT_PARTS.watchdog(env);
-    expect(line).toMatch(
-      /^watchdog: .*another release's watchdog \(\/old\/risa\/bin\/risa\).* autostart install\n$/,
-    );
+    expect(line).toMatch(/^watchdog: .*launcher \/old\/risa\/bin\/risa is gone.* autostart install\n$/);
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });
 

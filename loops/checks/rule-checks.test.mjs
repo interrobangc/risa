@@ -145,6 +145,13 @@ describe("rawChild", () => {
     expect(rawChildCount(`${RAW}const c = \`\${execFileSync("git", ["log"])} text\`;`)).toBe(2);
   });
 
+  it("reads a slash after a value as a division and after a statement head as a regex (RISA-3673)", () => {
+    const head = `import { spawnSync } from "node:${CP}";\n`;
+    expect(rawChildCount(`${head}count++ / spawnSync("git").status;`)).toBe(1);
+    expect(rawChildCount(`${head}if (ready) /"/.test(text); spawnSync("git");`)).toBe(1);
+    expect(rawChildCount(`${head}const r = f(a) / spawnSync("git").status;`)).toBe(1);
+  });
+
   it("doesn't count a marked call", () => {
     const marked = `${RAW}execFileSync("git", ["log"]); // raw-child: the exit code under test\n`;
     const { repo, files } = branched({ "a/x.test.mjs": RAW }, { "a/x.test.mjs": marked });

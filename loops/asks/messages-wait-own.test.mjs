@@ -20,6 +20,7 @@ import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox 
 import { processOf } from "../sessions/sessions.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { unnoticed } from "../test-support/hub-notice.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
@@ -31,10 +32,8 @@ const PID = 99_999_999;
 // Nothing listens on port 1: every send queues in the outbox.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 // A send or a pickup with no hub reachable says so once on stderr; everything else there is a fault.
-const unnoticed = (/** @type {string} */ stderr) =>
-  stderr
-    .replace(/^fleet: the hub can't serve the messages .*\n/m, "")
-    .replace(/^messages: the pickup pass couldn't reach the hub: .*\n/m, "");
+const quiet = (/** @type {string} */ stderr) =>
+  unnoticed(stderr).replace(/^messages: the pickup pass couldn't reach the hub: .*\n/m, "");
 const from = { project: "harbor", machine: "test-machine", session: null };
 
 /** A temp main checkout, its records (a backlog one), mailbox and own folder, and the env. */
@@ -386,7 +385,7 @@ function sample() {
       limit: 30,
       env: { ...env, RISA_SESSION_NAME: "slice-documents-1" },
     });
-    expect(unnoticed(r.stderr)).toBe("");
+    expect(quiet(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     // Signed in the outbox, addressed to the resolved session; then filed as the pickup does.
     const sent = entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
@@ -520,7 +519,7 @@ syncBuiltinESMExports();
       limit: 30,
       env: s.env,
     });
-    expect(unnoticed(next.stderr)).toBe("");
+    expect(quiet(next.stderr)).toBe("");
     expect(next.status).toBe(0);
     expect(next.stdout).toMatch(/slice 5 is blocked$/m);
   });

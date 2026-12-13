@@ -11,7 +11,7 @@
 // and keeps its output in .loops/.check-last.log; a quick one prints its output.
 // The checks run in a throwaway repo on a named branch, never this checkout, whose
 // branch is empty on a detached one (a GitHub pull_request run, RISA-1085).
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { parseLog } from "./check-times.mjs";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 let root, logFile, loadFile, repo;
@@ -583,7 +583,7 @@ describe("check-run.sh load reading", () => {
     const added = readFileSync(logFile, "utf8").split("\n").slice(before, -1);
     expect(added).toHaveLength(1);
     const fields = added[0].split("\t");
-    expect(fields).toHaveLength(19);
+    expect(fields).toHaveLength(20);
     expect(fields[11]).toBe("0");
     expect(fields[6]).toBe("0.58");
     expect(fields[7]).toBe("0.58");
@@ -593,24 +593,32 @@ describe("check-run.sh load reading", () => {
   });
 });
 
+// A command meeting the load gate as check-hook.sh does after its static step (lib.sh's
+// check_gate, the lane check-run.sh hands it), then running CMD.
+const gated = (cmd) => `source "${join(HERE, "shared/lib.sh")}"; check_gate; ${cmd}`;
+
 describe("check-run.sh and the load gate", () => {
   // The same run, in the background, so a test can change the load meanwhile:
   // done, its end; said(re), once its output matches re (at the latest, its end).
   const start = (why, extra = {}) => {
-    const child = spawn("bash", [join(HERE, "check-run.sh"), "quick", why, "--", "sh", "-c", "echo ran"], {
-      cwd: HERE,
-      env: {
-        ...process.env,
-        RISA_CHECK_LOG: logFile,
-        RISA_LOAD_FILE: loadFile,
-        RISA_LOAD_BUSY: "4",
-        RISA_LOAD_POLL: "0.05",
-        RISA_LOAD_GATE: "",
-        RISA_LEASES: "",
-        RISA_CHECK_POLL: "0.02",
-        ...extra,
+    const child = spawnGroup(
+      "bash",
+      [join(HERE, "check-run.sh"), "quick", why, "--", "bash", "-c", gated("echo ran")],
+      {
+        cwd: HERE,
+        env: {
+          ...process.env,
+          RISA_CHECK_LOG: logFile,
+          RISA_LOAD_FILE: loadFile,
+          RISA_LOAD_BUSY: "4",
+          RISA_LOAD_POLL: "0.05",
+          RISA_LOAD_GATE: "",
+          RISA_LEASES: "",
+          RISA_CHECK_POLL: "0.02",
+          ...extra,
+        },
       },
-    });
+    );
     let out = "";
     const waiting = new Set();
     const heard = (d) => {
@@ -652,9 +660,11 @@ describe("check-run.sh and the load gate", () => {
     quiet();
     const r = await done;
     expect(r.status).toBe(0);
-    expect(r.out).toMatch(/machine is busy \(5-minute load 9, over 4\): waiting up to 600s before the check/);
-    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check/);
-    expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("ran"));
+    expect(r.out).toMatch(
+      /machine is busy \(5-minute load 9, over 4\): waiting up to 600s before the check's tests/,
+    );
+    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
+    expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("\nran\n"));
     expect(last()).toMatchObject({ reason: "waits", exit: 0 });
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
   });
@@ -665,11 +675,43 @@ describe("check-run.sh and the load gate", () => {
     quiet();
     expect(r.status).toBe(0);
     expect(r.out).toMatch(
-      /Gave up waiting for the load after \d+s \(still 9, over 4\): starting the check anyway/,
+      /Gave up waiting for the load after \d+s \(still 9, over 4\): starting the check's tests anyway/,
     );
     expect(r.out).toContain("ran");
     expect(last()).toMatchObject({ reason: "gives up", exit: 0 });
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
+  });
+
+  it("stops waiting once a trend window shows the load isn't falling (RISA-3314)", async () => {
+    busy();
+    const r = await runAsync("steady load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "1" });
+    quiet();
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/load isn't falling \(5-minute load 9, was 9 \d+s ago; 1-minute 9; over 4\)/);
+    expect(r.out).not.toMatch(/Gave up waiting/);
+    expect(r.out.indexOf("isn't falling")).toBeLessThan(r.out.indexOf("\nran\n"));
+    expect(last()).toMatchObject({ reason: "steady load", exit: 0 });
+    expect(last().loadWaited).toBeLessThan(30);
+    expect(last().loadGate).toBe("trend");
+  });
+
+  it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
+    // Each reading lower than the last, the 1-minute load under the 5-minute one.
+    let five = 20;
+    setLoad(`${five - 2} ${five} ${five}\n`);
+    const { done, said } = start("falling load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "2" });
+    await said(BUSY);
+    while (five > 5) {
+      await sleep(250);
+      five -= 1;
+      setLoad(`${five - 2} ${five} ${five}\n`);
+    }
+    quiet();
+    const r = await done;
+    expect(r.status).toBe(0);
+    expect(r.out).not.toMatch(/isn't falling/);
+    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
+    expect(last().loadWaited).toBeGreaterThanOrEqual(2);
   });
 
   it("waits for nothing with RISA_LOAD_GATE=off or RISA_LEASES=off", async () => {
@@ -696,8 +738,8 @@ describe("check-run.sh and the load gate", () => {
     expect(r.status).toBe(0);
     expect(r.out).toMatch(/machine is busy \(5-minute load 9, over 4\)/);
     expect(r.out).not.toMatch(/load dropped to -/);
-    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check/);
-    expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("ran"));
+    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
+    expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("\nran\n"));
     expect(last()).toMatchObject({ reason: "waits through unread", exit: 0 });
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
   });
@@ -883,7 +925,7 @@ describe("the slice's own check (check-hook.sh)", () => {
     });
   });
   const { RISA_CONFIG: _, ...env } = process.env;
-  const sliceCheck = (repo, n) => {
+  const sliceCheck = (repo, n, extra = {}) => {
     execFileSync("git", ["-C", repo, "checkout", "-q", "-B", `part/t/${n}`]);
     const loops = join(repo, "loops");
     return runGroup(
@@ -916,6 +958,7 @@ describe("the slice's own check (check-hook.sh)", () => {
           RISA_CHECK_BUDGET_LOAD: "1",
           RISA_CLOCK_FILE: "",
           SAMPLE_CHECK_EXIT: "",
+          ...extra,
         },
       },
     );
@@ -926,6 +969,58 @@ describe("the slice's own check (check-hook.sh)", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("sample check: slice HEAD\n");
     expect(r.stdout).not.toContain("test file:");
+  });
+
+  // RISA-3445: the load gate waits after the static step, before the tests. A config
+  // with testFile and a static check that exits $STATIC_EXIT, on a busy machine whose
+  // gate gives up after RISA_LOAD_WAIT.
+  it("ends on a static failure with no load wait, and waits after a passing one, leaving the wait out of its seconds", () => {
+    const dir = join(root, "own-gate");
+    makeRepo(dir, {
+      files: {
+        "work/plans/t-plan.md": PLAN,
+        "a.test.mjs": "",
+        "tools/static.sh": 'echo "static check"; exit "${STATIC_EXIT:-0}"\n',
+        "tools/test-file.sh": 'echo "test file: $*"\n',
+      },
+    });
+    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    Object.assign(cfg.commands, { staticCheck: "sh tools/static.sh", testFile: "sh tools/test-file.sh" });
+    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
+    expect(runGroup("git", ["-C", dir, "commit", "-qam", "testFile"]).status).toBe(0);
+    const busyLoad = join(root, "gate-load");
+    writeFileSync(busyLoad, "9 9 9\n");
+    const gateLog = join(root, "gate-log");
+    const gated = (extra) => {
+      const t0 = Date.now();
+      const r = sliceCheck(dir, 3, {
+        RISA_CHECK_LOG: gateLog,
+        RISA_LOAD_FILE: busyLoad,
+        RISA_LOAD_GATE: "",
+        RISA_LOAD_BUSY: "4",
+        RISA_LOAD_WAIT: "2",
+        RISA_LOAD_POLL: "0.1",
+        ...extra,
+      });
+      return {
+        ...r,
+        elapsed: (Date.now() - t0) / 1000,
+        run: parseLog(readFileSync(gateLog, "utf8")).runs.at(-1),
+      };
+    };
+    const failed = gated({ STATIC_EXIT: "3" });
+    expect(failed.status).toBe(3);
+    expect(failed.stdout).toContain("static check\n");
+    expect(failed.stdout + failed.stderr).not.toMatch(/machine is busy|for the load/);
+    expect(failed.run).toMatchObject({ exit: 3, failedStep: "static", loadWaited: 0 });
+
+    const passed = gated({});
+    expect(passed.status, passed.stderr).toBe(0);
+    const out = passed.stdout;
+    expect(out.indexOf("static check")).toBeLessThan(out.indexOf("machine is busy"));
+    expect(out.indexOf("Gave up waiting for the load")).toBeLessThan(out.indexOf("test file: a.test.mjs"));
+    expect(passed.run.loadWaited).toBeGreaterThanOrEqual(2);
+    expect(passed.run.seconds).toBeLessThanOrEqual(passed.elapsed - passed.run.loadWaited + 1);
   });
 });
 

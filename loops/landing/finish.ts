@@ -76,9 +76,11 @@ import {
   itemsLeft,
   itemsOf,
   landedTopics,
+  localBranches,
   planAt,
   planLeft,
   tailOf,
+  trunkFactsAt,
   workItemsLeft,
 } from "./landed.mjs";
 import { claudeName, cwdOf, liveIn, processTable, readRecords, recordLive } from "../sessions/sessions.mjs";
@@ -360,10 +362,12 @@ export function landedWithCode(
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
+    // One read of the branches, not a rev-parse per topic (RISA-3585); no topic, no read.
+    const heads = topics.length ? localBranches(repo) : new Map<string, string>();
     for (const topic of topics) {
       const branch = kinds.branch("prd", topic);
-      if (!tryGit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) continue;
-      const tail = tailOf(repo, branch, tr, topic);
+      if (!heads.has(branch)) continue;
+      const tail = tailOf(repo, branch, tr, topic, trunkFactsAt(repo, tr, heads));
       if (tail.landing && tail.kind === "code") out[topic] = { sha: tail.landing };
     }
   } catch (e) {

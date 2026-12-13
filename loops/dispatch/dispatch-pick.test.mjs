@@ -184,6 +184,40 @@ describe("rule 2: dead sessions", () => {
     }
   });
 
+  // RISA-2571: the hold was read after the lander branches, so a held topic's closer still reopened.
+  it("never reopens a held topic's closer once its lander wave is done; unheld, the closer comes back", () => {
+    const closer = { worktrees: [prdWt("a")], sessions: [session("prd-a", { live: false, lander: "open" })] };
+    const held = go({ ...closer, rows: [row("a", "running", { flags: ["hold"] }), row("b", "planned")] });
+    expect(held.action).toBe("start");
+    expect(whyOf(held, "a")).toBe("on hold; its orchestrator isn't live (not reopened)");
+    expect(go({ ...closer, rows: [row("a", "running"), row("b", "planned")] })).toMatchObject({
+      action: "reopen",
+      topic: "a",
+      counted: false,
+    });
+  });
+
+  // RISA-2902: an orchestrator that signed off with `risa bye` was reopened as a death.
+  it("never reopens or counts an orchestrator that signed off with risa bye; without the mark it reopens", () => {
+    const signedOff = go({
+      ...dead,
+      sessions: [session("prd-a", { live: false, bye: "2026-01-01T00:59:00Z" })],
+    });
+    expect(signedOff).toMatchObject({ action: "start", topic: "b" });
+    expect(whyOf(signedOff, "a")).toMatch(/signed off \(risa bye\): not reopened/);
+    // Not counted: past the reopen limit it is still neither reopened nor asked about.
+    const past = go({
+      ...dead,
+      sessions: [session("prd-a", { live: false, bye: "2026-01-01T00:59:00Z" })],
+      reopens: { "prd-a": MAX_REOPENS },
+    });
+    expect(past.action).toBe("start");
+    expect(go({ ...dead, sessions: [session("prd-a", { live: false })] })).toMatchObject({
+      action: "reopen",
+      why: `prd-a died (reopen 1 of ${MAX_REOPENS})`,
+    });
+  });
+
   // RISA-1193: a died fixes lane with nothing to do only held its slot once reopened.
   it("doesn't reopen a died standing orchestrator with nothing waiting; one with work, or a slice, is", () => {
     const std = (extra = {}) => row("fx", "running", { flags: ["standing"], waiting: 0, ...extra });

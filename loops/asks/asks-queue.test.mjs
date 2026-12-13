@@ -1,17 +1,18 @@
 // The asks queue in the store (fleet-state-3-2 slice 2, RISA-1826): asks folders marked
-// `.on-hub` on one `pglite:` hub reached through hubCall's child (RISA_HUB_URL), or the dead
+// `.on-hub` on one hub (freshHub: a test Postgres database, else a `pglite:` folder) reached
+// through hubCall's child (RISA_HUB_URL), or the dead
 // address for an outage; a fake hub call (the store's `hub`) where a case needs a refusal, a
-// hang or an old schema. Each real hub call is a child opening the folder, so the cases are
-// few. All projects, machines and asks are fictional.
+// hang or an old schema. Each real hub call is a child process, so the cases are few. All projects, machines and asks are fictional.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DRAIN_CALL_MS, MAX_UNFILED, QUEUE, entries, find } from "./asks-queue.mjs";
 import { AskError, ON_HUB, drainQueue, storeFor } from "./asks-store.mjs";
 import { createAsk, getAsk } from "./asks.mjs";
-import { HubDown, HubOld, connect, migrate } from "../store/hub-db.mjs";
+import { HubDown, HubOld } from "../store/hub-db.mjs";
 import { hubCall } from "../store/hub.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 // Nothing listens on port 1.
@@ -19,22 +20,16 @@ const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const T0 = Date.parse("2026-12-01T09:00:00.000Z");
 const MIN = 60_000;
 const DAY = 86_400_000;
-// Each hub call is a child opening the PGlite folder (about a second, more under load).
+// Each hub call is a child (a PGlite one opens the folder: about a second, more under load).
 const CASE_MS = 180_000;
 
 const root = realpathSync(tempDir("asks-queue-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 let hub = "";
+let dropHub = async () => {};
 
 beforeAll(async () => {
-  const folder = join(root, "hub");
-  const db = await connect(`pglite:${folder}`);
-  try {
-    await migrate(db);
-  } finally {
-    await db.end();
-  }
-  hub = `pglite:${folder}`;
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));
   vi.stubEnv("RISA_MACHINE_CONFIG", join(root, "home", "machine.json"));
@@ -43,8 +38,9 @@ beforeAll(async () => {
   vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
   vi.stubEnv("RISA_NOTICES_DIR", join(root, "no-notices"));
 }, 60_000);
-afterAll(() => {
+afterAll(async () => {
   vi.unstubAllEnvs();
+  await dropHub();
   removeTemp(root);
 });
 

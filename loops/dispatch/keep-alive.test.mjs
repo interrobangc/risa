@@ -11,6 +11,7 @@ import {
   hasRemoteControl,
   keepAliveDecision,
   keepAnswerAction,
+  keepOpenStale,
   remoteNamesOf,
   workOffWhy,
 } from "./keep-alive.mjs";
@@ -62,9 +63,22 @@ describe("keepAliveDecision", () => {
     expect(one({ processes: null }).action).toBe("none");
   });
 
-  it("gives nothing while paused or switched off", () => {
-    expect(one({ paused: true }).action).toBe("none");
+  it("gives nothing while the usage drain holds it or switched off, with the drain's why", () => {
+    expect(one({ held: "usage is limited: over the cap" })).toMatchObject({
+      action: "none",
+      why: "usage is limited: over the cap",
+    });
     expect(one({ off: true }).action).toBe("none");
+  });
+
+  it("opens a tender that signed off with risa bye while nothing holds it (a pause doesn't, RISA-2867)", () => {
+    const opened = NOW - 60 * 60_000;
+    const [d] = decide({
+      kinds: ["tender"],
+      keep: { tender: { openedAt: opened } },
+      sessions: [{ name: "tender", live: false, bye: new Date(opened + 60_000).toISOString() }],
+    });
+    expect(d).toMatchObject({ kind: "tender", action: "open", deaths: 0 });
   });
 
   it("opens no kind with the repo's work switch off, saying why, and acts as now with it on", () => {
@@ -249,6 +263,16 @@ describe("hasRemoteControl", () => {
       action: "none",
       why: "live, opened by hand",
     });
+  });
+});
+
+describe("keepOpenStale", () => {
+  it("lets an open through when only the pause changed, and still names an account change", () => {
+    // The dispatcher state as read before and after: a pause set mid-tick (RISA-2867).
+    const tick = /** @type {any} */ ({ paused: false, accountAt: "2026-01-01T00:00:00Z" });
+    const paused = /** @type {any} */ ({ ...tick, paused: { why: "a break" } });
+    expect(keepOpenStale(tick, paused)).toBeNull();
+    expect(keepOpenStale(tick, { accountAt: "2026-01-01T01:00:00Z" })).toMatch(/account/);
   });
 });
 

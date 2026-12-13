@@ -168,18 +168,44 @@ export function stripLiterals(text: string): string {
   const blank = (from: number, to: number) => {
     for (let k = from; k < Math.min(to, n); k++) if (out[k] !== "\n") out[k] = " ";
   };
-  // Whether a `/` at I starts a regex: after an operator, a punctuator or a keyword, not a value.
-  const regexAt = (i: number): boolean => {
+  // The last significant index before I in the stripped text, and the word ending there.
+  const back = (i: number): number => {
     let j = i - 1;
     while (j >= 0 && /\s/.test(out[j]!)) j--;
+    return j;
+  };
+  const wordAt = (j: number): { word: string; from: number } => {
+    let k = j;
+    while (k >= 0 && /[\w$]/.test(out[k]!)) k--;
+    return { word: out.slice(k + 1, j + 1).join(""), from: k + 1 };
+  };
+  // Whether the `)` at J closes an `if`, `while`, `for` or `with` head (so a statement follows).
+  const closesHead = (j: number): boolean => {
+    let depth = 0;
+    let k = j;
+    for (; k >= 0; k--) {
+      if (out[k] === ")") depth++;
+      else if (out[k] === "(" && --depth === 0) break;
+    }
+    const w = back(k);
+    if (k < 0 || w < 0 || !/[\w$]/.test(out[w]!)) return false;
+    const { word, from } = wordAt(w);
+    if (word === "await") {
+      const f = back(from);
+      return f >= 0 && wordAt(f).word === "for";
+    }
+    return ["if", "while", "for", "with"].includes(word);
+  };
+  // Whether a `/` at I starts a regex: after an operator, a punctuator, a keyword or a `)`
+  // closing a statement head; not after a value (a name, a number, `x++`, a `)` or a `]`).
+  const regexAt = (i: number): boolean => {
+    const j = back(i);
     if (j < 0) return true;
     const c = out[j]!;
-    if (/[\w$]/.test(c)) {
-      let k = j;
-      while (k >= 0 && /[\w$]/.test(out[k]!)) k--;
-      return BEFORE_REGEX.has(text.slice(k + 1, j + 1));
-    }
-    return !/[)\]"'`]/.test(c);
+    if (/[\w$]/.test(c)) return BEFORE_REGEX.has(wordAt(j).word);
+    if ((c === "+" || c === "-") && out[j - 1] === c) return false;
+    if (c === ")") return closesHead(j);
+    return !/[\]"'`]/.test(c);
   };
   // Scans template text from I; the index after its closing backtick or its `${`, and which.
   const template = (i: number): { at: number; expr: boolean } => {
@@ -229,8 +255,11 @@ export function stripLiterals(text: string): string {
         else if (text[j] === "]") inClass = false;
         j++;
       }
-      blank(i + 1, j);
-      i = j + 1;
+      // Unclosed on its line, it isn't a regex: leave it as code rather than blank a guess.
+      if (j < n && text[j] === "/") {
+        blank(i + 1, j);
+        i = j + 1;
+      } else i++;
     } else if (c === "{" && depths.length) {
       depths[depths.length - 1]!++;
       i++;

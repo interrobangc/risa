@@ -3,6 +3,9 @@
 // (check-areas.mjs). Anything this can't prove is scripts-only still forces them.
 // A Risa pin bump is tooling too (RISA-1914): a package.json whose only other change
 // is the `risa` dependency's version, and a pnpm-lock.yaml changing only risa's entries.
+// A pin move is narrower (pinMoveFiles, RISA-2889): the risa dependency's version, risa's
+// lock entries or a project config's risaVersion actually moving; the tier data's pinTier
+// says what it asks for.
 // Also which changed Markdown is code (isPromptText, isMarkdownDoc): one rule for the check
 // plan, the tooling tests and the landing. This module imports none of Risa's and is plain
 // JavaScript, so a copy without ci/ loads it, and so does Node under node_modules.
@@ -35,14 +38,8 @@ const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependenc
  * @param {boolean} [risaVersion] blank the `risa` dependency's version too
  */
 function withoutScripts(text, risaVersion = false) {
-  if (typeof text !== "string") return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const parsed = objectOf(text);
+  if (parsed === null) return null;
   delete parsed.scripts;
   if (risaVersion)
     for (const field of DEPENDENCY_FIELDS) {
@@ -113,6 +110,38 @@ export function risaLockChange(base, head) {
   return lockWithoutRisa(base) === lockWithoutRisa(head);
 }
 
+/** A JSON object's text parsed, else null. @param {unknown} text */
+function objectOf(text) {
+  if (typeof text !== "string") return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether two versions of a project config both parse and name different `risaVersion`s. Pure.
+ * @param {string | null | undefined} base
+ * @param {string | null | undefined} head
+ */
+export function risaVersionChange(base, head) {
+  const a = objectOf(base);
+  const b = objectOf(head);
+  return a !== null && b !== null && a.risaVersion !== b.risaVersion;
+}
+
+/** The `risa` dependency's version in a package.json's text, else undefined. @param {unknown} text */
+function risaDep(text) {
+  const parsed = objectOf(text);
+  for (const field of DEPENDENCY_FIELDS) {
+    const v = parsed?.[field]?.[RISA];
+    if (typeof v === "string") return v;
+  }
+  return undefined;
+}
+
 const atRef = (repo, ref, file) => {
   try {
     return execFileSync("git", ["-C", repo, "show", `${ref}:${file}`], {
@@ -133,17 +162,18 @@ const onDisk = (repo, file) => {
 };
 
 /**
- * Both versions of each changed package.json and pnpm-lock.yaml.
+ * Both versions of each changed package.json and pnpm-lock.yaml, and of each changed
+ * file CONFIGS names (the project config's paths, for pinMoveFiles).
  * @param {string[]} changed files changed against the base
- * @param {{ repo: string, base?: string, head?: string }} from no base reads
+ * @param {{ repo: string, base?: string, head?: string, configs?: string[] }} from no base reads
  *   nothing (so every package.json still forces); no head reads the working tree
  * @returns {Map<string, { base: string | null, head: string | null }>}
  */
-export function readPackages(changed, { repo, base, head }) {
+export function readPackages(changed, { repo, base, head, configs = [] }) {
   const packages = new Map();
   if (!base) return packages;
   for (const file of changed)
-    if (PACKAGE_JSON.test(file) || PNPM_LOCK.test(file))
+    if (PACKAGE_JSON.test(file) || PNPM_LOCK.test(file) || configs.includes(file))
       packages.set(file, {
         base: atRef(repo, base, file),
         head: head ? atRef(repo, head, file) : onDisk(repo, file),
@@ -158,7 +188,7 @@ export function readPackages(changed, { repo, base, head }) {
  * @param {{ base: string | null, head: string | null }} v
  */
 const toolingOnly = (file, { base, head }) =>
-  PNPM_LOCK.test(file) ? risaLockChange(base, head) : risaPinChange(base, head);
+  PNPM_LOCK.test(file) ? risaLockChange(base, head) : PACKAGE_JSON.test(file) && risaPinChange(base, head);
 
 /**
  * The package files among `packages` that ask for no tier: package.json files that
@@ -168,3 +198,24 @@ const toolingOnly = (file, { base, head }) =>
  */
 export const scriptsOnlyFiles = (packages) =>
   new Set([...packages].filter(([file, v]) => toolingOnly(file, v)).map(([file]) => file));
+
+/**
+ * The files among `packages` that move the Risa pin (RISA-2889): a package.json whose
+ * risa dependency's version moved and nothing else but its scripts, a lockfile that moved
+ * only risa's entries, and any other file (a project config readPackages read) whose
+ * risaVersion moved.
+ * @param {Map<string, { base: string | null, head: string | null }>} packages
+ * @returns {Set<string>}
+ */
+export const pinMoveFiles = (packages) =>
+  new Set(
+    [...packages]
+      .filter(([file, { base, head }]) =>
+        PNPM_LOCK.test(file)
+          ? risaLockChange(base, head)
+          : PACKAGE_JSON.test(file)
+            ? risaPinChange(base, head) && risaDep(base) !== risaDep(head)
+            : risaVersionChange(base, head),
+      )
+      .map(([file]) => file),
+  );

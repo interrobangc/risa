@@ -71,7 +71,15 @@ import {
 } from "./base.ts";
 import { countRestart, projectName, readState, undeliveredIds, updateState } from "./state.ts";
 import { backlog, fleetModule, homeModule, run } from "./run.ts";
-import { doneTopicsFor, endSuperseded, gather, noPushWhy, noRowLines, pushLineOf } from "./facts.ts";
+import {
+  doneTopicsFor,
+  endSuperseded,
+  gather,
+  noPushWhy,
+  noRowLines,
+  pushLineOf,
+  withTickMemo,
+} from "./facts.ts";
 import {
   contextStep,
   inboxReportStep,
@@ -173,9 +181,12 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
  * One tick: the answers to its asks, the pick, the action, tidy. Returns the
  * lines it printed, the pick and `mail`: the undelivered message ids it saw in its own
  * mailbox (null: unreadable), which the loop's sleep wakes past. With dryRun it only
- * picks and prints.
+ * picks and prints. Its gather, resume and finish read the trunk's landing facts once
+ * (withTickMemo, RISA-3585).
  */
-export function tick(
+export const tick = (...args: Parameters<typeof tickOnce>) => withTickMemo(() => tickOnce(...args));
+
+function tickOnce(
   p: ReturnType<typeof pathsOf>,
   {
     dryRun = false,
@@ -437,8 +448,8 @@ export function tick(
 
   // The usage limits: the drain decision and the account swap (limitsOf).
   const { acct, auto, drain, swap, swapError, limited } = limitsOf(p, g, env, out);
-  // The pause and the account state as this tick read them: a keep-alive open checks them again (RISA-2574).
-  const keepFacts = { paused: facts.paused, accountAt: accountStateAt(env) };
+  // The account state as this tick read it: a keep-alive open checks it again (RISA-2574).
+  const keepFacts = { accountAt: accountStateAt(env) };
   // The home (home.mjs, a project with `inbox` only): another machine's stops this one.
   const { homeLines, homeBlocked, homeInbox, holds, homeMe, keepsInbox, away, homeRead } = homeStepOf(p, g, {
     home,
@@ -850,8 +861,9 @@ export function tick(
 
   // The drain's actions and the job tick: beside the pick; a failure is one line each.
   let watched = drainJobsStep(p, g, { drain, swap, swapError, auto, acct }, { dryRun, env, out });
-  // The lander tick (fix-lander): right after the job tick, never on a paused tick (nor the outage tick's).
-  if (!facts.paused) landerStep(p, drain.state, { dryRun, env, out });
+  // The lander tick (fix-lander): right after the job tick, paused or not (a pause stops new topic
+  // work, not a wave in flight, RISA-2305); never in the outage tick.
+  landerStep(p, drain.state, { dryRun, env, out });
 
   // The home's gates hold the automatic rotations too: no fresh session on a machine that lost it (RISA-1084).
   // Away from the home, placement on: this machine's claimed lanes here are rotated as at home.
@@ -916,8 +928,9 @@ export function tick(
     sessions: facts.sessions,
     processes: processLines(env, g.processes),
     keep: readState(p.state).keepAlive ?? {},
-    // Draining or limited holds it like a pause: a kept session is a reopen.
-    paused: facts.paused || drain.state !== "normal",
+    // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
+    // topic work, not the standing sessions (RISA-2867).
+    held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
     off: env.RISA_KEEP_SESSIONS === "off",
     now,
     claude: claudeName(env),
@@ -1022,11 +1035,8 @@ export function tick(
         out(`  ${d.kind}: came up meanwhile, nothing opened`);
         continue;
       }
-      // A pause or an account swap since the facts were read: nothing opens on stale facts.
-      const stale = keepOpenStale(keepFacts, {
-        paused: Boolean(readState(p.state).paused),
-        accountAt: accountStateAt(env),
-      });
+      // An account swap since the facts were read: nothing opens on stale facts.
+      const stale = keepOpenStale(keepFacts, { accountAt: accountStateAt(env) });
       if (stale) {
         out(`  ${d.kind}: nothing opened (${stale})`);
         continue;

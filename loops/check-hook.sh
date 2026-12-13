@@ -34,6 +34,13 @@
 # (`land BASE --head HEAD --repo TOP`), as the step `budget`, and fail on its
 # breach (exit 1), naming what the hook names; below, where it runs.
 #
+# The load gate (RISA-3445): check-run.sh hands its lane over in RISA_CHECK_GATE
+# (lib.sh's check_gate), and the check waits for the load after its static step and
+# before its tests (with the hook, before the hook), so a typecheck, lint or format
+# failure ends the check at once, never after a load wait. The wait beats in the
+# state's `load-wait`, which check-run.sh leaves out of its budget, its silence
+# limit and its seconds.
+#
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
@@ -93,6 +100,11 @@
 # the files changed since the branch's last merge commit (a slice's merge or a sync;
 # none, BASE), and says the wave's CI run runs the rest. Its full check: the hook.
 #
+# A slice check of a docs-only diff that would run the hook or the affected tests
+# (no Check field through testFile; RISA-3670) runs neither, nor the tooling step:
+# after the doc budget, only Prettier's --check on the changed files (step
+# `static`). --files counts 0 for it, so it takes no check lease.
+#
 # The store's plan copies (RISA-1343): before any step, check-plan-format.mjs formats
 # each excluded copy Prettier would fail, keeping a saved copy saved, so a project's
 # own `prettier --check .` passes a copy it doesn't own.
@@ -147,9 +159,10 @@ here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=shared/lib.sh
 source "$here/shared/lib.sh"
 
-plan_steps=0 plan_files=0
+plan_steps=0 plan_files=0 plan_budget=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
 [[ ${1:-} != --files ]] || { plan_files=1; shift; }
+[[ ${1:-} != --budget ]] || { plan_budget=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
 # The check lease `lease.sh run` holds for this check (RISA-3674): only the tooling
 # step's CI wait may give it back, so no test this check runs inherits it.
@@ -209,6 +222,12 @@ slice_check() {
   files=$(slice_field) || return 1
   [[ -n $files ]] && echo "$files"
 }
+# own_diff: the slice's own changes against BASE, one per line, deleted files too.
+own_diff() {
+  local diff
+  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
+  slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null
+}
 # md_only: whether this is a slice check (one whose Check field names files) whose own changes against BASE (lib.sh's
 # slice_own_changes) are some files and all docs (RISA-2949): no test reads those
 # (check-plan.mjs's isDocsFile, which leaves a prompt's words out, RISA-2659), so the
@@ -217,11 +236,26 @@ slice_check() {
 md_only() {
   local diff
   [[ $mode == slice ]] || return 1
-  diff=$(git -C "$top" diff --name-only --no-renames "$base...HEAD" 2> /dev/null) || return 1
-  diff=$(slice_own_changes "$top" "$base" <<< "$diff" 2> /dev/null) || return 1
+  diff=$(own_diff) || return 1
   [[ -n $diff ]] || return 1
   diff=$(node "$here/check-plan.mjs" --not-docs <<< "$diff" 2> /dev/null) || return 1
   [[ -z $diff ]]
+}
+# docs_alone: whether a slice check of a docs-only diff (md_only) would run the
+# hook or the affected tests, having no Check field through testFile (RISA-3670):
+# it runs the docs guards (docs_guards) in their place and no test, so --files
+# counts 0 and it takes no check lease.
+docs_alone() { ! slice_check > /dev/null && md_only; }
+# docs_guards: the format guard of a docs-only diff, the checkout's Prettier
+# `--check` on its changed files still there (none installed, or no such file:
+# nothing). The Markdown guard is the doc budget, the step before.
+docs_guards() {
+  local f files=()
+  while IFS= read -r f; do
+    [[ -z $f || ! -e $top/$f ]] || files+=("$f")
+  done <<< "$(own_diff)"
+  [[ -x $top/node_modules/.bin/prettier ]] && ((${#files[@]})) || return 0
+  in_top node_modules/.bin/prettier --check --ignore-unknown "${files[@]}"
 }
 # prd_quick: whether this is a quick check on a branch under the prd prefix
 # (RISA-1577): a review or CI fix, which the wave's CI tier runs again anyway.
@@ -252,7 +286,9 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
   [[ -z ${since_merge:-} ]] || base=$since_merge
 fi
 if ((plan_steps)); then
-  if slice_check > /dev/null || affected_check; then steps=static,unit; else steps=check; fi
+  if docs_alone; then steps=static tooling=0
+  elif slice_check > /dev/null || affected_check; then steps=static,unit
+  else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
@@ -260,7 +296,7 @@ fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
 # check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
-if ((!plan_files)) && plans=$(config_get paths.plans 2>/dev/null); then
+if ((!plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
   node "$here/check-plan-format.mjs" "$top" "$plans" || true
 fi
 # timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
@@ -670,7 +706,9 @@ tooling_tests() {
 # it can't tell.
 count_files() {
   local own list entries code
-  if own=$(slice_check); then
+  if docs_alone; then
+    list=""
+  elif own=$(slice_check); then
     IFS=', ' read -r -a entries <<< "$own"
     names_files "${entries[@]}" || return 1
     if md_only; then
@@ -731,26 +769,44 @@ fi
 # the step fails with the hook's lines (the doc, its size, its budget). A doc
 # already over and not grown passes the hook, its lines a warning. Any other exit
 # is a hook that didn't run, and fails the check as it refuses a landing. No hook: none.
-if [[ $mode == slice ]] || prd_quick; then
-  if has_hook docBudget; then
-    [[ -z ${RISA_CHECK_STATE:-} ]] || echo budget > "$RISA_CHECK_STATE/step"
-    budget_rc=0
-    budget_out=$(doc_budget_hook "$budget_base" "$(git -C "$top" rev-parse HEAD)" "$top" 2>&1) || budget_rc=$?
-    if ((budget_rc == 1)); then
-      {
-        echo "The branch grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
-        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-      } >&2
-      exit 1
-    elif ((budget_rc)); then
-      {
-        echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
-        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-      } >&2
-      exit "$budget_rc"
-    fi
-    [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+# Before the lease (RISA-3445): `risa check` runs it first as `--budget` (this step
+# alone, nothing else), outside the check lease, and hands the check
+# RISA_CHECK_BUDGET_DONE=1 when it passed, which skips the step here; a breach ran
+# the whole check without the lease (commands/arms-checkout.ts), so it fails at once,
+# never after a lease queue, and still logs its line.
+budget_step() {
+  [[ $mode == slice ]] || prd_quick || return 0
+  has_hook docBudget || return 0
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo budget > "$RISA_CHECK_STATE/step"
+  budget_rc=0
+  budget_out=$(doc_budget_hook "$budget_base" "$(git -C "$top" rev-parse HEAD)" "$top" 2>&1) || budget_rc=$?
+  if ((budget_rc == 1)); then
+    {
+      echo "The branch grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit 1
+  elif ((budget_rc)); then
+    {
+      echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit "$budget_rc"
   fi
+  [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+}
+if ((plan_budget)); then
+  budget_step
+  exit 0
+fi
+[[ ${RISA_CHECK_BUDGET_DONE:-} == 1 ]] || budget_step
+unset RISA_CHECK_BUDGET_DONE
+# A docs-only diff with no Check files through testFile (RISA-3670): the guards, no hook, no test.
+if docs_alone; then
+  echo "The slice changes only docs, which no test reads: the slice check runs only the format and Markdown guards (RISA-3670)."
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo static > "$RISA_CHECK_STATE/step"
+  timed static docs_guards
+  exit
 fi
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
@@ -879,6 +935,7 @@ if ((${#unit[@]})); then
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   step static
   timed static static_check || exit
+  check_gate
   step unit
   timed unit in_top "${unit[@]}" || {
     code=$?
@@ -886,6 +943,8 @@ if ((${#unit[@]})); then
     exit "$code"
   }
 else
+  # The hook's tests can't be told from its typecheck: the gate goes before it.
+  check_gate
   # lib.sh's run_hook: from the checkout's top, the arguments after the command.
   timed check run_hook check "$mode" "$base" "$@" || exit
 fi
