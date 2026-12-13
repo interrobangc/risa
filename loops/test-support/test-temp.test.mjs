@@ -175,7 +175,9 @@ describe("spawnGroup", () => {
           pgid: Number(pg),
           cmd: cmd.join(" "),
         }));
-    const watchdog = (r) => r.cmd.includes("risa-test-group") && r.cmd.includes(`-- -$$`);
+    // Its own command line and directory: a ps or cwd reader never takes it for the command.
+    const watchdog = (r) =>
+      r.cmd.includes("risa-test-watchdog") && r.cmd.endsWith(` ${pid}`) && !r.cmd.includes("sleep 30");
     // The watchdog is up once the wrapper has exec'd the command.
     expect(await until(() => rows().some((r) => r.pid === pid && r.cmd.startsWith("sleep")))).toBe(true);
     const all = rows();
