@@ -75,9 +75,18 @@ export function isLandCommand(line) {
   return isLand(words.slice(1).find((w) => !w.startsWith("-")));
 }
 
+/**
+ * pgrep's flags for `pid full-command-line` lines on PLATFORM: procps (Linux) lists
+ * only the process name with -l and the full command line with -a; BSD (macOS) lists
+ * the full line with -fl, where -a means ancestors.
+ * @param {string} platform
+ * @returns {string}
+ */
+export const pgrepFullLineFlags = (platform) => (platform === "linux" ? "-fa" : "-fl");
+
 /** The `land.sh` processes other than this one, one `pid command` line each. */
 const landProcs = () => {
-  const r = spawnSync("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], {
+  const r = spawnSync("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 10_000,
