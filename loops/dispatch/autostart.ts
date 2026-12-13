@@ -62,7 +62,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
-import { runningRelease } from "../landing/pin.mjs";
+import { pinIn, pinnedConfig, runningRelease } from "../landing/pin.mjs";
 import { sharedNames, toolCmd } from "../config/config.mjs";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.mjs";
 
@@ -240,18 +240,34 @@ export function render(kind: Kind, o: JobOpts): string[] {
 /** Whether a launcher (a bin/risa) is an installed release's, under HOME/.risa/releases: only that one follows the pin (pin.mjs's pinTarget). */
 const followsPin = (entry: string, home: string) => runningRelease(dirname(dirname(entry)), home) !== null;
 
+/** Whether the project at MAIN (the job's WorkingDirectory) pins a release: with none, the launcher runs its own (pinTarget's none). */
+function pinsRelease(main: string | null): boolean {
+  if (!main) return false;
+  try {
+    const file = pinnedConfig({}, main);
+    return Boolean(file && pinIn(file));
+  } catch {
+    // fallback: no config, or one that doesn't parse: no pin to follow
+    return false;
+  }
+}
+
 /**
  * Whether a job's text (where's first file) runs TOOL's release, this one by default.
  * A pin-following job whose launcher is an installed release's (under HOME/.risa/releases)
- * runs the project's pin whatever release it names: true while that launcher exists (it
- * reads the disk for that alone). A launcher in a checkout doesn't follow the pin, so it
- * runs TOOL's only when it is TOOL's bin/risa. The old forms are fixed to their release:
+ * and whose project (its WorkingDirectory's config) pins a release runs that pin whatever
+ * release it names: true while that launcher exists (it reads the disk for that and the
+ * config alone). A launcher in a checkout, or a project with no pin, runs the launcher's
+ * own release, so it runs TOOL's only when it is TOOL's bin/risa. The old forms are fixed to their release:
  * TOOL's bin/risa --no-pin, or TOOL's prd.sh.
  */
 export function runsRelease(kind: Kind, text: string, tool = HERE, home = homedir()): boolean {
   const job = jobOf(kind, text);
   if (job?.form === "pin")
-    return existsSync(job.entry) && (followsPin(job.entry, home) || job.entry === risaBin(tool));
+    return (
+      existsSync(job.entry) &&
+      ((followsPin(job.entry, home) && pinsRelease(jobMainOf(kind, text))) || job.entry === risaBin(tool))
+    );
   if (kind === "systemd") {
     const lines = text.split("\n");
     return (

@@ -508,17 +508,35 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     mkdirSync(join(checkout, "bin"), { recursive: true });
     writeFileSync(join(checkout, "bin", "risa"), "");
     const gone = join(at("v0.4.0"), "loops");
+    const main = join(root, "pin-main");
+    mkdirSync(join(main, ".git"), { recursive: true });
+    const pin = (/** @type {object} */ config) =>
+      writeFileSync(join(main, "risa.json"), JSON.stringify(config));
+    pin({ risaVersion: "0.5.0" });
     for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
       const job = (/** @type {string} */ tool) =>
-        kind === "launchd"
-          ? plist({ main: "/m", path: "/p", tool })
-          : units({ main: "/m", path: "/p", tool }).service;
+        kind === "launchd" ? plist({ main, path: "/p", tool }) : units({ main, path: "/p", tool }).service;
       expect(jobToolOf(kind, job(join(at("v0.5.0"), "loops")))).toBe(launcher);
       expect(runsRelease(kind, job(join(at("v0.5.0"), "loops")), HERE, home)).toBe(true);
       expect(runsRelease(kind, job(gone), HERE, home)).toBe(false);
       // A checkout's launcher doesn't follow the pin (pinTarget): it is that checkout's watchdog.
       expect(runsRelease(kind, job(join(checkout, "loops")), HERE, home)).toBe(false);
       expect(runsRelease(kind, job(join(checkout, "loops")), join(checkout, "loops"), home)).toBe(true);
+      // A project with no pin (or no checkout): the launcher runs its own release.
+      pin({});
+      expect(runsRelease(kind, job(join(at("v0.5.0"), "loops")), HERE, home)).toBe(false);
+      expect(runsRelease(kind, job(join(at("v0.5.0"), "loops")), join(at("v0.5.0"), "loops"), home)).toBe(
+        true,
+      );
+      pin({ risaVersion: "0.5.0" });
+      expect(
+        runsRelease(
+          kind,
+          job(join(at("v0.5.0"), "loops")).replaceAll(main, join(root, "nowhere")),
+          HERE,
+          home,
+        ),
+      ).toBe(false);
       // The old forms of another release are still another release's.
       expect(
         runsRelease(kind, (kind === "launchd" ? risaPlist : risaService)(at("v0.5.0")), HERE, home),
@@ -528,11 +546,14 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     mkdirSync(dir, { recursive: true });
     const env = { ...launchdEnv(dir), HOME: home };
     const file = join(dir, `${LABEL}.plist`);
-    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(at("v0.5.0"), "loops") }));
+    writeFileSync(file, plist({ main, path: "/p", tool: join(at("v0.5.0"), "loops") }));
     expect(otherRelease({ env })).toBeNull();
-    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(checkout, "loops") }));
+    pin({});
+    expect(otherRelease({ env })).toEqual({ file, runs: launcher, log: null });
+    pin({ risaVersion: "0.5.0" });
+    writeFileSync(file, plist({ main, path: "/p", tool: join(checkout, "loops") }));
     expect(otherRelease({ env })).toEqual({ file, runs: join(checkout, "bin", "risa"), log: null });
-    writeFileSync(file, plist({ main: "/m", path: "/p", tool: gone }));
+    writeFileSync(file, plist({ main, path: "/p", tool: gone }));
     const r = otherRelease({ env });
     expect(r).toMatchObject({ file, runs: join(at("v0.4.0"), "bin", "risa"), gone: true });
     expect(otherReleaseLine(/** @type {any} */ (r), "risa")).toContain(
