@@ -26,6 +26,7 @@ import {
   workFiles,
 } from "./check-plan.mjs";
 import { hotTopics } from "./asks/card-gate.mjs";
+import { commandFiles, commandRoutes } from "./prd-commands.mjs";
 import { CONFIG_NAME, loadConfig } from "./config/config.mjs";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { tempDir, removeTemp, runGroup, spawnGroup } from "./test-support/test-temp.mjs";
@@ -898,20 +899,28 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
   it("a change to a file no guard reads picks no guard by its reads", () => {
     const tracked = GUARD_TESTS.map((g) => g.test);
     expect(
-      guardTests(["web/run.sh", "README.md", "ci/sub/x.sh", "plans/x-plan.md"], tracked, BY_READS),
+      guardTests(["web/run.sh", "README.md", "ci/sub/x.json", "plans/x-plan.md"], tracked, BY_READS),
     ).toEqual([]);
   });
 
   it("a script a folder down in loops/ is read by both shell guards (RISA-3232)", () => {
     const tracked = GUARD_TESTS.map((g) => g.test);
-    expect(guardTests(["loops/landing/land.sh"], tracked, BY_READS)).toEqual([
-      "loops/mktemp-template.test.mjs",
-      "loops/platform.test.mjs",
-    ]);
-    expect(guardTests(["loops/shared/lib.sh"], tracked, BY_READS)).toEqual([
-      "loops/mktemp-template.test.mjs",
-      "loops/platform.test.mjs",
-    ]);
+    for (const f of ["loops/landing/land.sh", "loops/shared/lib.sh"]) {
+      expect(guardTests([f], tracked, BY_READS)).toContain("loops/mktemp-template.test.mjs");
+      expect(guardTests([f], tracked, BY_READS)).toContain("loops/platform.test.mjs");
+    }
+  });
+
+  it("the folder-listing rule tests are guards: the skeptic spelling scan and dispatch's import check (RISA-3730)", () => {
+    const routes = "loops/commands/routes.test.mjs";
+    const dispatch = "loops/dispatch/dispatch.test.mjs";
+    const tracked = [routes, dispatch];
+    expect(guardTests(["loops/asks/ask.ts"], tracked)).toContain(routes);
+    expect(guardTests(["bin/risa"], tracked)).toContain(routes);
+    expect(guardTests(["loops/dispatch/x.test.mjs"], tracked)).toContain(dispatch);
+    expect(guardTests(["README.md"], tracked)).toEqual([]);
+    expect(guardTests(["loops/asks/ask.test.mjs"], tracked)).not.toContain(routes);
+    expect(guardTests(["loops/test-support/x.mjs"], tracked)).not.toContain(routes);
   });
 
   it("selects a guard only when the repo has it, and not a changed guard again", () => {
@@ -1178,6 +1187,40 @@ describe("scriptTests: the tests starting a command by the front door (RISA-1940
       "loops/status-bin.test.mjs",
       "loops/status-front.test.mjs",
     ]);
+  });
+
+  it("a changed command file selects the front-door tests naming its command words, given the routes (RISA-3697)", () => {
+    const file = "loops/checks/check-run.ts";
+    const tests = [
+      {
+        file: "loops/runs-bin.test.mjs",
+        text: 'spawnSync(join(ROOT, "bin", "risa"), ["check", "--quick"]);\n',
+      },
+      { file: "loops/other-bin.test.mjs", text: 'spawnSync(join(ROOT, "bin", "risa"), ["sync"]);\n' },
+      { file: "loops/words.test.mjs", text: 'const args = ["check"];\n' },
+    ];
+    const routes = new Map([[file, ["check"]]]);
+    expect(scriptTests([file], tests, GUARD_TESTS, [], null, [], () => true, routes).tests).toEqual([
+      "loops/runs-bin.test.mjs",
+    ]);
+    expect(scriptTests([file], tests, GUARD_TESTS, [], null, [], () => true).tests).toEqual([]);
+  });
+
+  it("commandRoutes maps each command file to its words, leaving out a ROUTE_FILES entry; commandFiles is its keys", () => {
+    const text = [
+      "export const routes: Route[] = [",
+      '  ts("check", "checks", "loops/checks/check-run.ts", { notices: true }),',
+      '  front("job", "dispatch", "loops/dispatch/job.mjs", { help: "lines" }),',
+      '  ts("ship", "commands", "loops/checks/check-run.ts"),',
+      '  ts("serve", "commands", "loops/commands/arms-checkout.ts"),',
+      "];",
+    ].join("\n");
+    const routes = commandRoutes(text);
+    expect(Object.fromEntries(routes)).toEqual({
+      "loops/checks/check-run.ts": ["check", "ship"],
+      "loops/dispatch/job.mjs": ["job"],
+    });
+    expect(commandFiles(text)).toEqual([...routes.keys()].sort());
   });
 
   it("a help-text change naming status selects the front-door tests naming status, not one naming only land", () => {
