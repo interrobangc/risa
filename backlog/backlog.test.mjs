@@ -517,7 +517,7 @@ describe("backlog CLI: multi-id writes and amending", () => {
     expect(git(m3, "log", "-1", "--format=%s")).toBe("chore(backlog): B-1, B-2: set prd=x, status=triaged");
   });
 
-  it("set --note sets the fields and notes each item in one commit; no pairs or no text is a usage error", () => {
+  it("set --note sets the fields and notes each item in one commit; alone it only notes; no text is a usage error", () => {
     handCommit();
     const before = count();
     expect(cli(p3, "set", "B-3", "status=triaged", "prd=fixes-x", "--note", "why")).toBe("updated B-3");
@@ -534,9 +534,19 @@ describe("backlog CLI: multi-id writes and amending", () => {
     for (const id of ["B-2", "B-4"]) expect(item(id)).toMatch(/- prd: fixes-y[\s\S]*\(prd\/z\): both seen/);
     expect(item("B-1")).not.toMatch(/both seen/);
 
+    // `--note` alone notes the item and changes no field (RISA-2135).
+    handCommit();
+    const fields = item("B-1");
+    expect(cli(p3, "set", "B-1", "--note", "why alone")).toBe("updated B-1");
+    expect(count()).toBe(before + 5);
+    expect(item("B-1")).toMatch(/\(prd\/z\): why alone/);
+    const fieldLines = (t) => t.split("\n").filter((l) => /^- \w+: /.test(l));
+    expect(fieldLines(item("B-1"))).toEqual(fieldLines(fields));
+
     const at = head();
     const text = f3();
-    expect(cliFails(p3, "set", "B-1", "--note", "x")).toMatch(/usage: set B-n… key=value… \[--note TEXT\]/);
+    expect(cliFails(p3, "set", "B-1")).toMatch(/usage: set B-n… key=value… \[--note TEXT\]/);
+    expect(cliFails(p3, "set", "B-1", "--note", " ")).toMatch(/--note needs text/);
     expect(cliFails(p3, "set", "B-1", "prd=z", "--note", " ")).toMatch(/--note needs text/);
     expect(head()).toBe(at);
     expect(f3()).toBe(text);
