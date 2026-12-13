@@ -43,7 +43,7 @@ export function spawnedModules(file: string, repo: string): string[] {
   // A comment's line is prose, not a start.
   const code = text
     .split("\n")
-    .filter((line) => !/^\s*(?:\/\/|\/?\*)/.test(line))
+    .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
     .join("\n");
   const found = new Set<string>();
   for (const [, args] of code.matchAll(BUILT_PATH)) {
