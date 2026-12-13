@@ -18,6 +18,7 @@ import {
   planBudget,
   planRules,
   runsScript,
+  pinTests,
   scriptTests,
   startsCommand,
   sliceWaves,
@@ -693,6 +694,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       tests: ["loops/land.test.mjs", "loops/ready.test.mjs"],
       unnamed: [],
       mentioned: [{ script: "loops/land.sh", count: 1 }],
+      pins: [],
     });
   });
 
@@ -706,6 +708,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
         { script: "loops/land.sh", count: 1 },
         { script: "loops/lease.sh", count: 1 },
       ],
+      pins: [],
     });
   });
 
@@ -715,7 +718,13 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
 
   it("leaves modules, Markdown, test files and files outside loops/, ci/ and bin/ to imports", () => {
     const changed = ["loops/land.mjs", "loops/docs/loop.md", "loops/land.test.mjs", "web/run.sh", "README"];
-    expect(scriptTests(changed, TESTS)).toEqual({ mode: "narrow", tests: [], unnamed: [], mentioned: [] });
+    expect(scriptTests(changed, TESTS)).toEqual({
+      mode: "narrow",
+      tests: [],
+      unnamed: [],
+      mentioned: [],
+      pins: [],
+    });
   });
 
   it("doesn't add a changed test file again", () => {
@@ -801,8 +810,42 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       tests: [...runners, ...ALWAYS].sort(),
       unnamed: [],
       mentioned: [],
+      pins: [],
     };
     expect(capScriptTests(picked, 2)).toEqual({ ...picked, tests: ALWAYS, capped: 3 });
+  });
+
+  it("pinTests picks the tests reading or copying a changed file by its path; the cap keeps them (RISA-3241, RISA-3553)", () => {
+    const tests = [
+      {
+        file: "loops/commands/routes.test.mjs",
+        text: 'const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");\n',
+      },
+      {
+        file: "loops/dispatch/job-agent.test.mjs",
+        text: 'for (const f of ["dispatch/job.mjs", "dispatch/x.mjs"]) copyFileSync(join(HERE, "..", f), join(dir, f));\n',
+      },
+      {
+        file: "loops/mention.test.mjs",
+        text: '// dispatch/x.mjs and bin/risa, named only\nit("x.mjs", () => {});\n',
+      },
+      {
+        file: "loops/other.test.mjs",
+        text: 'for (const f of ["sessions/x.mjs", "sessions/y.mjs"]) copyFileSync(f, d);\n',
+      },
+    ];
+    const changed = ["bin/risa", "loops/dispatch/x.mjs"];
+    const pins = ["loops/commands/routes.test.mjs", "loops/dispatch/job-agent.test.mjs"];
+    expect(pinTests(changed, tests)).toEqual(pins);
+    expect(pinTests(changed, tests, (f) => f !== "bin/risa")).toEqual(["loops/dispatch/job-agent.test.mjs"]);
+    const picked = {
+      mode: /** @type {const} */ ("narrow"),
+      tests: ["loops/a.test.mjs", "loops/b.test.mjs", "loops/c.test.mjs", ...pins, ...ALWAYS].sort(),
+      unnamed: [],
+      mentioned: [],
+      pins,
+    };
+    expect(capScriptTests(picked, 2).tests).toEqual([...pins, ...ALWAYS].sort());
   });
 
   it("a change to a file no guard reads picks no guard by its reads", () => {
@@ -956,6 +999,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       ],
       unnamed: [],
       mentioned: [{ script: "loops/prd.sh", count: 1 }],
+      pins: ["loops/lease.test.mjs"],
     });
   });
 
@@ -999,6 +1043,7 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
       tests: ["loops/recover-down.test.mjs", "loops/recover-unattended.test.mjs"],
       unnamed: [],
       mentioned: [],
+      pins: [],
     });
     // A fixture that copies its folder whole but never names the script doesn't run it.
     expect(scriptTests(["loops/lease.sh"], tests, [], helpers).tests).toEqual([]);
