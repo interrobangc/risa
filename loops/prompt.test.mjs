@@ -3,6 +3,7 @@
 // every-step _Status_ rule. Nothing here starts a session.
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -477,6 +478,30 @@ describe("slice", () => {
   it("keeps the warning and the defaults for a fixes topic whose plan can't be read", () => {
     const r = prompt("slice", "fixes-unread", "1");
     expect(r.err).not.toContain("is not in plans/");
+  });
+
+  it("starts slice-fields.mjs once, keeping the warning and the unknown-Model refusal (RISA-3505)", () => {
+    const bin = join(root, "node-shim");
+    const log = join(bin, "starts");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\ncase "$*" in *slice-fields.mjs*) echo start >>"${log}" ;; esac\nexec "${process.execPath}" "$@"\n`,
+    );
+    chmodSync(join(bin, "node"), 0o755);
+    writeFileSync(
+      join(main, "plans/W-plan.md"),
+      "# Plan: W\n\n## Slice 1: No tests named\n\nStack: no · Reads: none\n\n## Slice 2: Bad model\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n",
+    );
+    const env = { PATH: `${bin}:${process.env.PATH}` };
+    const { out, sections } = renderedNow(["slice", "W", "1"], env);
+    expect(readFileSync(log, "utf8")).toBe("start\n");
+    expect(sections).toContain("fields-warning");
+    expect(out).toContain("no Tests field");
+    const bad = sectionedNow(["slice", "W", "2"], env);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toBe("");
+    expect(bad.err).toContain('error: slice 2: Model must be opus or sonnet, not "tiny"');
   });
 
   it("names the Check: field's test files only when the config runs one file (RISA-1381)", () => {
