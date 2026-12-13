@@ -18,6 +18,7 @@ import { MARKER_FILE, markerText, parseMarker } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { VERBS as FLEET_VERBS } from "../fleet/fleet.mjs";
 import { dbMain } from "./db-cli.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -422,7 +423,7 @@ describe("risa db clear", () => {
       join(dir, "risa.json"),
       JSON.stringify({ ...sample, name: "bakery", inbox: { repo: remote } }),
     );
-    const env = {
+    const env = childEnv({
       PATH: process.env.PATH ?? "",
       HOME: home,
       ...IDENTITY,
@@ -430,7 +431,7 @@ describe("risa db clear", () => {
       RISA_MACHINE_NAME: "galley",
       RISA_INBOX_STORE: clones,
       RISA_HUB_URL: HUB,
-    };
+    });
     // The verb end to end, through its entry point: the one child.
     const child = (/** @type {string[]} */ args) => {
       const r = runGroup(process.execPath, [DB_CLI, ...args], { encoding: "utf8", env, limit: 60 });

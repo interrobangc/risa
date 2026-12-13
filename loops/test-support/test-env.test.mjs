@@ -345,19 +345,8 @@ const OWN_HOME_PENDING = [
   "loops/fleet/home.test.mjs",
   "loops/headless-hooks.test.mjs",
   "loops/inbox-prompt.test.mjs",
-  "loops/landing/install-hooks.test.mjs",
-  "loops/landing/install-steps.test.mjs",
-  "loops/landing/land-fence.test.mjs",
-  "loops/landing/workspace-run.test.mjs",
   "loops/lane-account.test.mjs",
   "loops/prompt-store.test.mjs",
-  "loops/sessions/context.test.mjs",
-  "loops/store/db-clear.test.mjs",
-  "loops/store/db-reader.test.mjs",
-  "loops/store/hub-answers.test.mjs",
-  "loops/store/hub-digests.test.mjs",
-  "release/ship-queue-hold.test.mjs",
-  "release/ship-queue.test.mjs",
 ];
 
 describe("scratch child envs", () => {

@@ -35,6 +35,7 @@ import {
   GH_CI,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -270,7 +271,7 @@ describe("land.sh's landing check", () => {
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
     mkdirSync(join(root, "home"));
-    env = {
+    env = childEnv({
       GH_CI: join(root, "gh-ci.mjs"),
       GH_CI_FIXTURE: join(root, "fixture.json"),
       RISA_CI_POLL: "0",
@@ -284,7 +285,7 @@ describe("land.sh's landing check", () => {
       RISA_MACHINE_NAME: "galley",
       HOME: join(root, "home"),
       PATH: `${join(root, "hook")}:${join(root, "bin")}:${process.env.PATH}`,
-    };
+    });
     branch({ "README.md": "plain" });
   });
 

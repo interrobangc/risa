@@ -25,6 +25,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { folderTrusted, hasConversation, projectFolder } from "../config/host.mjs";
 import { loadMachineConfig } from "../config/machine.mjs";
 import { processTable } from "../sessions/sessions.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { FLEET_DOC_MARKER, main } from "./workspace.ts";
 import { autostartState, journalPath, migratePlan } from "./workspace-steps.ts";
@@ -105,7 +106,7 @@ esac
     writeFileSync(loaded, "");
   }
   /** @type {Record<string, string | undefined>} */
-  const env = {
+  const env = childEnv({
     HOME: h,
     PATH: process.env.PATH,
     RISA_MACHINE_CONFIG: machineFile,
@@ -119,7 +120,7 @@ esac
     RISA_LAUNCH_AGENTS_DIR: agents,
     RISA_LAUNCHCTL: launchctl,
     RISA_NODE_BIN: process.execPath,
-  };
+  });
   /** @type {string[]} */
   const lines = [];
   /** blockers' machine-wide readers, quiet; OVER replaces any. */
