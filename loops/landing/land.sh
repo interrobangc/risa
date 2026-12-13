@@ -460,6 +460,7 @@ plan_finish() {
     ((rc != 3)) || refuse_cause=card
     die "${out:-landing/plan-finish.ts failed (exit $rc)}"
   }
+  plan_out=$out
   [[ -z $out ]] || echo "$out"
 }
 
@@ -725,10 +726,11 @@ if [[ -z $resume ]]; then
   }
   # A plan's finish refuses early; it clears the row's draft just before the merge. A
   # check that finds nothing to change (plan-finish.ts's IDLE_LINE) needs no finish.
-  plan_idle=""
+  plan_idle="" plan_out=""
   if [[ $branch == "$plan_prefix"* ]]; then
-    plan_check=$(plan_finish --branch "$branch" --check)
-    [[ ${plan_check##*$'\n'} != "finish: nothing to change" ]] || plan_idle=1
+    # Not in a subshell: a refusal keeps its cause (plan_out holds what it printed).
+    plan_finish --branch "$branch" --check > /dev/null
+    [[ ${plan_out##*$'\n'} != "finish: nothing to change" ]] || plan_idle=1
   fi
   # The project's doc budget (the config's docBudget hook; none set: no budget).
   # Exit 1 is a breach; any other failure is a hook that didn't run. (A mistyped
