@@ -52,3 +52,15 @@ describe("the quick check's import-load (RISA-1797)", () => {
     expect(r.notes[0]).toMatch(/^gone\.mjs/);
   });
 });
+
+describe("the import-load when a later module exits (RISA-3738)", () => {
+  it("keeps an earlier cycle's failure and fails the load when a later module calls process.exit", () => {
+    const dir = project({
+      "a.mjs": 'import { b } from "./b.mjs";\nexport const a = 1;\n',
+      "b.mjs": 'import { a } from "./a.mjs";\nexport const b = a + 1;\n',
+      "quits.mjs": "export const q = 1;\nprocess.exit(0);\n",
+    });
+    const r = loadModules(["a.mjs", "quits.mjs"], dir);
+    expect(r.cycles.some((c) => /^a\.mjs: ReferenceError/.test(c))).toBe(true);
+  });
+});

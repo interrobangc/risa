@@ -303,16 +303,19 @@ export function takeLease(kind, { label, wait, env = process.env, stderr = "inhe
 /** The seconds the import-load's child may take to load them all. */
 const LOAD_LIMIT = 60;
 
-/** The import-load's child: each file imported in turn; the failures written to fd 3 as JSON. */
+/**
+ * The import-load's child: each file imported in turn; each failure written to fd 3 at once,
+ * a JSON line, and a closing `{"done":true}` line once all are imported, so a later module's
+ * `process.exit` keeps the failures before it (RISA-3738).
+ */
 const LOAD_CHILD = `
 import { writeSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-const failed = [];
 for (const file of JSON.parse(process.env.RISA_LOAD_MODULES)) {
   try { await import(pathToFileURL(file).href); }
-  catch (e) { failed.push({ file, name: e?.name ?? "Error", message: String(e?.message ?? e).split("\\n")[0] }); }
+  catch (e) { writeSync(3, JSON.stringify({ file, name: e?.name ?? "Error", message: String(e?.message ?? e).split("\\n")[0] }) + "\\n"); }
 }
-writeSync(3, JSON.stringify(failed));
+writeSync(3, '{"done":true}\\n');
 process.exit(0);
 `;
 
@@ -335,8 +338,10 @@ export function loadKind(path) {
  * The import-load's outcome judged: a TDZ ReferenceError at load is a cycle's (a binding
  * read before its module ran: "Cannot access 'x' before initialization"; any other
  * ReferenceError, a browser global as `window`, only a note), and so is exit 13 (a top-level await that never settles); anything
- * else, a timeout too, only a note. Pure.
- * @param {{ status: number | null, signal: string | null, stderr: string, failed: LoadFailure[] | null }} r
+ * else, a timeout too, only a note. A child that ended before its report's last line (a
+ * module calling `process.exit`, a crash; not a timeout) with failures already reported fails
+ * the load (RISA-3738); with none, only a note. Pure.
+ * @param {{ status: number | null, signal: string | null, stderr: string, failed: LoadFailure[], done: boolean }} r
  * @returns {Loaded}
  */
 export function judgeLoad(r) {
@@ -347,14 +352,15 @@ export function judgeLoad(r) {
   if (r.status === 13) {
     const at = /unsettled top-level await at (\S+)/.exec(r.stderr)?.[1];
     cycles.push(`a top-level await never settled${at ? ` (${at})` : ""}: an import cycle waiting on itself`);
-  } else if (r.failed === null) {
-    notes.push(
-      r.signal
-        ? `the import-load passed ${LOAD_LIMIT}s and was stopped`
-        : `the import-load ended with no report (exit ${r.status})`,
-    );
+  } else if (!r.done) {
+    if (r.signal) notes.push(`the import-load passed ${LOAD_LIMIT}s and was stopped`);
+    else if (r.failed.length)
+      cycles.push(
+        `the import-load ended early (exit ${r.status}) after ${r.failed.length} module(s) failed to load`,
+      );
+    else notes.push(`the import-load ended before its last module (exit ${r.status})`);
   }
-  for (const f of r.failed ?? []) {
+  for (const f of r.failed) {
     if (f.name === "ReferenceError" && /before initialization/.test(f.message))
       cycles.push(`${f.file}: ${f.name}: ${f.message}`);
     else notes.push(`${f.file} didn't load (${f.name}: ${f.message}), which no cycle explains`);
@@ -385,16 +391,23 @@ export function loadModules(files, top) {
     stdio: ["ignore", "ignore", "pipe", "pipe"],
     env: { ...process.env, RISA_LOAD_MODULES: JSON.stringify(paths.map((f) => resolve(top, f))) },
   });
-  /** @type {LoadFailure[] | null} */
-  let failed;
-  try {
-    failed = JSON.parse(String(r.output?.[3] ?? ""));
-  } catch {
-    // fallback: no report (the child died or timed out), which judgeLoad names as a note
-    failed = null;
+  /** @type {LoadFailure[]} */
+  const failed = [];
+  let done = false;
+  for (const line of String(r.output?.[3] ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    /** @type {LoadFailure & { done?: boolean }} */
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      // fallback: a line cut short as the child died, which the missing done line names
+      continue;
+    }
+    if (entry.done) done = true;
+    else failed.push({ ...entry, file: paths.find((p) => resolve(top, p) === entry.file) ?? entry.file });
   }
-  for (const f of failed ?? []) f.file = paths.find((p) => resolve(top, p) === f.file) ?? f.file;
-  return judgeLoad({ status: r.status, signal: r.signal, stderr: r.stderr ?? "", failed });
+  return judgeLoad({ status: r.status, signal: r.signal, stderr: r.stderr ?? "", failed, done });
 }
 
 // CLI: node tooling-run.mjs --load FILE…   from the checkout's top (check-hook.sh's static
