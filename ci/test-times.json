@@ -594,6 +594,7 @@
     "release/ship-resume.test.mjs": 1.8,
     "release/ship-smoke.test.mjs": 74.6,
     "release/ship-stamp.test.mjs": 0,
-    "release/ship.test.mjs": 12.2
+    "release/ship.test.mjs": 12.2,
+    "loops/checks/require-async.test.mjs": 0.2
   }
 }

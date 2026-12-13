@@ -46,7 +46,8 @@ import { processOf, processTable, readPending, readRecords, recordLive } from ".
 import { landerWork } from "./lander-store.ts";
 import { branchKinds, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.mjs";
 import { send } from "../asks/message.mjs";
-import { HELPER_SESSION, HERE, helperClaude, helperLine, launchBin, sh } from "./base.ts";
+import { HELPER_SESSION, HERE, SETUP_TIMEOUT_MS, helperClaude, helperLine, launchBin, sh } from "./base.ts";
+import { frontDoor } from "../commands/launch.ts";
 import { positive, readState, updateState } from "./state.ts";
 import { run } from "./run.ts";
 import { releaseScript } from "../sessions/release-script.ts";
@@ -665,9 +666,10 @@ export function mailboxTell(p: ReturnType<typeof pathsOf>, env: NodeJS.ProcessEn
 
 /**
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
- * failed, or the dispatcher's urgent hotfix that didn't open. The key goes in the dispatcher's
+ * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed.
+ * (its line says so); dispatch-pick.mjs coordinatorTells drops it once its cause passed (a
+ * `pin:` key, resume.ts pinStep).
  * Returns whether it sent.
  */
 export function tellOnce(
@@ -688,6 +690,51 @@ export function tellOnce(
     out(`  ${key}: its coordinator message failed: ${e instanceof Error ? e.message : String(e)}`);
     return false;
   }
+}
+
+/** A run's outcome in a line: its last line, or how it failed. */
+export const resultOf = (r: { ok: boolean; code: number | null; out: string; err: string }) =>
+  r.ok
+    ? r.out.split("\n").pop() || "ok"
+    : `failed (exit ${r.code ?? "timeout"}): ${(r.err || r.out).split("\n").pop()}`;
+
+/**
+ * Opens a hotfix of the dispatcher's own (a lone urgent item's, RISA-1659; a pin bump's,
+ * RISA-3587): `hotfix <name> [--item <id>] --by <who> --open [<brief>]` through the front door of
+ * the release at BIN (launchBin's loops folder). With no terminal it makes the worktree, opens its
+ * session through open-session.sh --background (a start's open path) and claims or files its item.
+ * A failed one changes nothing here, so a later tick retries, and is told to the coordinator's
+ * mailbox once per KEY (RISA-2257). WHAT names the work in the lines. Returns whether it opened.
+ */
+export function openHotfix(
+  p: ReturnType<typeof pathsOf>,
+  h: { name: string; by: "agent" | "coordinator"; what: string; key: string; item?: string; brief?: string },
+  { bin, tell, out, now }: { bin: string; tell: Tell; out: (l: string) => void; now: number },
+): boolean {
+  const [door, ...doorArgs] = frontDoor(dirname(bin));
+  const item = h.item ? ["--item", h.item] : [];
+  const brief = h.brief ? [h.brief] : [];
+  const r = run(door as string, [...doorArgs, "hotfix", h.name, ...item, "--by", h.by, "--open", ...brief], {
+    cwd: p.main,
+    timeout: SETUP_TIMEOUT_MS,
+  });
+  out(
+    `  hotfix-${h.name} for ${h.what}: ${resultOf(r)}${r.ok ? "" : `; ${h.what} is left waiting, a later tick retries`}`,
+  );
+  if (r.ok) return true;
+  const byHand = h.item
+    ? `, or open it yourself: \`${toolCmd.prd} hotfix ${h.name} --item ${h.item} --by coordinator --open\``
+    : "";
+  tellOnce(
+    p,
+    h.key,
+    [
+      `The dispatcher's hotfix-${h.name} for ${h.what} didn't open: ${resultOf(r)}.`,
+      `Clears: fix that; a later tick retries${byHand}.`,
+    ].join("\n"),
+    { tell, out, now },
+  );
+  return false;
 }
 
 /**
