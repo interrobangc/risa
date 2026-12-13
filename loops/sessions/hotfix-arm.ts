@@ -22,6 +22,7 @@ import {
   statSync,
   symlinkSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Command, Start } from "../commands/commands.ts";
 import { LOOPS_DIR } from "../commands/here.ts";
@@ -259,6 +260,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const r = sessions(["get", session, "item"]);
     restored = r.status === 0 ? r.out : "";
   }
+  // A filing the hub queued and has since filed (RISA-3712): its item, found by its claim note,
+  // is taken as --item would take it. One still queued refuses below, as it did.
+  if (!item && !restored) {
+    const was = sessions(["get", session, "filing"]);
+    const filing = was.status === 0 ? was.out : "";
+    if (filing && !stillQueued(filing, h.main)) item = filedItem(filing, session, backlog);
+  }
   if (item || restored) {
     item ||= restored;
     const first = backlog(["show", item]);
@@ -331,7 +339,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   if (!item) {
     const who = starter();
     // A filing the hub queued (`queued f<n>`) is accepted, not failed: it is recorded, and no
-    // start files again till --item names the item it made.
+    // start files again: one while it is queued refuses, one after it drained takes its item (above).
     const was = sessions(["get", session, "filing"]);
     let queued = was.status === 0 ? was.out : "";
     if (queued)
@@ -498,6 +506,44 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} -- --model ${q(model)} --permission-mode ${q(pmode)} --remote-control ${session} ${promptLine}\n`,
   );
   return 0;
+}
+
+// The filing queue's readers load only on a rerun with a recorded filing: no other start, nor
+// a copy of the front door without backlog/, reads them.
+const require = createRequire(import.meta.url);
+/** @returns the filing queue's module (backlog/backlog-queue.mjs) */
+const queueModule = (): typeof import("../../backlog/backlog-queue.mjs") =>
+  require("../../backlog/backlog-queue.mjs");
+
+/** Whether the hub's queue in MAIN still holds FILING (`f<n>`): waiting, or refused and kept. */
+function stillQueued(filing: string, main: string): boolean {
+  const { queueDir, refused, unfiled } = queueModule();
+  const dir = queueDir(main);
+  return [...unfiled(dir), ...refused(dir)].some((e) => `f${e.n}` === filing);
+}
+
+/**
+ * The item a drained FILING made for SESSION: the `fixes-urgent` item whose notes carry its
+ * claim note (`Hotfix <session> opened by`). None (or a failed list) refuses, naming the filing.
+ */
+function filedItem(
+  filing: string,
+  session: string,
+  backlog: (words: string[]) => { status: number; out: string },
+): string {
+  const none = `hotfix: ${session}'s urgent item was queued (${filing}) and the queue has drained, but no fixes-urgent item carries its claim note: find it and rerun with --item <its id>`;
+  const r = backlog(["list", "--prd", "fixes-urgent", "--json", "--notes"]);
+  if (r.status !== 0) die(none);
+  let rows: { id?: string; notes?: string }[];
+  try {
+    rows = JSON.parse(lastLine(r.out));
+  } catch {
+    // fallback: a list that can't be read finds no item, refused as none found
+    return die(none);
+  }
+  const note = `Hotfix ${session} opened by`;
+  const found = rows.find((i) => String(i.notes ?? "").includes(note))?.id;
+  return found || die(none);
 }
 
 /**
