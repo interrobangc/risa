@@ -41,7 +41,7 @@ function main(argv: string[]) {
   try {
     normalize = backlogIds().normalize;
   } catch {
-    // No readable config: ids as written.
+    // fallback: no readable config: ids as written
   }
   const out = dropLanded(readFileSync(file, "utf8"), ids, normalize);
   if (!out.removed.length) return;
