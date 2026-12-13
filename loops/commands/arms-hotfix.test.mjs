@@ -44,8 +44,9 @@ import { runGroup } from "../test-support/test-temp.mjs";
  * made the worktree, and from AT (repo unless named); the backlog command's writes (each run in
  * the main checkout); whether the hung tab was reported; the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
- * given (RISA_MAIN the repo's); the tool folder (the repo's unless named).
- * @typedef {{ code: number, launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], hung?: boolean, items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
+ * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the words a refusal's
+ * stderr must name (NAMES).
+ * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], hung?: boolean, items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt), the
@@ -246,6 +247,49 @@ const CASES = [
       queueModule(f);
     },
     env: { STUB_LIST: "none" },
+  },
+  {
+    // A hotfix name reused (RISA-3769): the past hotfix's ready item carrying the same claim note
+    // is passed over for the in-progress one.
+    name: "a recorded filing the queue has filed, after an older item of the same name",
+    want: {
+      code: 0,
+      launch: [HINT],
+      prompt: P("SAM-90: Fix it"),
+      made: true,
+      items: [],
+      sessions: { "hotfix-x": { by: "agent", item: "SAM-90", filing: "" } },
+    },
+    args: ["hotfix", "x", "Fix it"],
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queueModule(f);
+    },
+    env: { STUB_LIST: "older", STUB_ITEM: "mine" },
+  },
+  {
+    name: "a recorded filing the queue has filed, with only past items of the same name",
+    want: { code: 1, sessions: { "hotfix-x": { by: "agent", filing: "f3" } } },
+    args: ["hotfix", "x", "Fix it"],
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queueModule(f);
+    },
+    env: { STUB_LIST: "past" },
+  },
+  {
+    name: "a recorded filing the queue has filed, with two in-progress items of its",
+    want: {
+      code: 1,
+      names: ["SAM-8", "SAM-90", "--item"],
+      sessions: { "hotfix-x": { by: "agent", filing: "f3" } },
+    },
+    args: ["hotfix", "x", "Fix it"],
+    setup: (f) => {
+      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
+      queueModule(f);
+    },
+    env: { STUB_LIST: "two" },
   },
   {
     name: "the urgent item's filing fails",
@@ -457,6 +501,7 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   const tool = `<root>/${w.tool ?? "repo"}/`;
   const at = `${c.name}: `;
   expect(seen.code, `${at}exit code (stderr: ${seen.err})`).toBe(w.code);
+  for (const word of w.names ?? []) expect(seen.err, `${at}the refusal names ${word}`).toContain(word);
   const got = launches(seen);
   expect(
     got.map((l) => [l.how, l.model, l.flags]),
