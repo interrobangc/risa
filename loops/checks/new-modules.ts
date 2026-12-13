@@ -2,7 +2,7 @@
 // TypeScript: a non-test .mjs file a change adds there fails it. Existing .mjs files,
 // edits to them and renames of them are left alone, like the line check
 // (line-limit.ts); tests (*.test.mjs, scratch ones included) stay .mjs for now. A new
-// .mjs a shell script's start reaches (rule-checks.ts shellReached) passes, its line
+// .mjs a shell script's start reaches (node-modules-ts.ts shellReached) passes, its line
 // naming that start: Node runs it from node_modules, where a .ts won't run (RISA-2615).
 //   node loops/checks/new-modules.ts
 //     HEAD against its merge-base with origin/main, else main (one skip line with
@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
-import { shellReached } from "./rule-checks.ts";
+import { shellReached } from "./node-modules-ts.ts";
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>
