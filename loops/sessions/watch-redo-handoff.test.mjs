@@ -87,6 +87,24 @@ describe("a redo's hand-off (RISA-3316)", () => {
   });
 });
 
+describe("two --waits on one topic (RISA-3352)", () => {
+  it("a wait started before another raised the hand-off wakes on it; one started after doesn't", () => {
+    const firstRead = stateAfterRead(null, "4", FIRST.at);
+    // Another --wait (a redo's chained one) raises the redo's hand-off.
+    const raised = nextState(firstRead, read(slice(REDO), firstRead), NOW, null, { raise: true });
+    for (const w of [slice(REDO), ended(REDO)]) {
+      const later = read(w, raised);
+      expect(hasAction(later, firstRead.handoffsUnread)).toBe(true);
+      expect(hasAction(later, {})).toBe(true);
+      expect(hasAction(later, raised.handoffsUnread)).toBe(false);
+      // Read with --handoff: no wait wakes on it.
+      const done = read(w, stateAfterRead(raised, "4", REDO.at));
+      expect(hasAction(done, {})).toBe(false);
+      expect(hasAction(done, raised.handoffsUnread)).toBe(false);
+    }
+  });
+});
+
 describe("a merged slice's fix round (RISA-3537)", () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
 
