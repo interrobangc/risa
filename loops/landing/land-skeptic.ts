@@ -5,7 +5,10 @@
 // same tip works.
 //
 //   check --dir D --topic T --tip SHA --action force|no-review --id s1 [--id s2]
-//       prints "s1 go: <why>" (exit 0), or the reason it doesn't count (exit 1)
+//         [--trunk REF --repo PATH [--docs RE]]
+//       prints "s1 go: <why>" (exit 0), or the reason it doesn't count (exit 1); with
+//       --trunk and --repo, a no-review go on an older tip that carries to SHA counts
+//       (landCarriedGo), its line naming the carry
 //   declines --dir D --topic T   one line per decline verdict since the last landing
 //   landed --dir D --topic T     marks the landing, after the merge
 //   code --dir D --topic T --tip SHA --trunk REF --repo PATH [--docs RE]
@@ -42,7 +45,7 @@ export function landGo(
   records: (any | null)[],
   wanted: { topic: string; tip: string; action: string },
   opts?: { now?: number; maxMin?: number },
-): { ok: boolean; record?: any; reason?: string } {
+): { ok: boolean; record?: any; reason?: string; refused?: boolean } {
   const refusal = records.find(
     (r) =>
       r?.kind === "land" &&
@@ -51,7 +54,7 @@ export function landGo(
       r.tip === wanted.tip &&
       r.verdict === "no",
   );
-  if (refusal) return { ok: false, reason: `the skeptic said no: ${refusal.why}` };
+  if (refusal) return { ok: false, refused: true, reason: `the skeptic said no: ${refusal.why}` };
   const reasons: string[] = [];
   for (const record of records) {
     // The repo checks with strict off, so `ok` doesn't narrow the union: both shapes in one.
@@ -60,6 +63,36 @@ export function landGo(
     reasons.push(result.reason!);
   }
   return { ok: false, reason: reasons.join("; ") || "no skeptic record given" };
+}
+
+/**
+ * A `--no-review` go on an older tip that carries to TIP (RISA-2534, RISA-2129): the
+ * first of the records, a land go for this action whose own tip carries to TIP
+ * (carryReport, overlap on: only plain TRUNK merges and docs since, the code diff the
+ * reviewed one), still fresh, unused and the topic's (checkRecord, read at its own tip).
+ * A `no` for this action on TIP refuses first (landGo). Null when none carries.
+ */
+export function landCarriedGo(
+  records: (any | null)[],
+  wanted: { topic: string; tip: string; action: string },
+  where: { trunk: string; repo: string; docs?: string },
+  opts?: { now?: number; maxMin?: number },
+): { ok: boolean; record?: any; reason?: string; from?: string } | null {
+  if (wanted.action !== "no-review") return null;
+  const carries = withTestTimes(where.docs ?? MARKDOWN);
+  for (const r of records) {
+    if (r?.kind !== "land" || r.action !== wanted.action || r.verdict !== "go" || !r.tip) continue;
+    if (r.tip === wanted.tip) continue;
+    const result: { ok: boolean; reason?: string } = checkRecord(
+      r,
+      { use: "land", ...wanted, tip: r.tip },
+      opts,
+    );
+    if (!result.ok) continue;
+    if (carryReport(where.repo, where.trunk, r.tip, wanted.tip, carries, { overlap: true }).why) continue;
+    return { ok: true, record: r, from: r.tip };
+  }
+  return null;
 }
 
 /** A land record's line in the report. */
@@ -114,7 +147,8 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
  * TRUNK merges and commits changing only docs, ci/test-times.json or docs/context-map.json
  * since (a map or CI list the carry took is named in the line: RISA-2711, RISA-2708), the code diff
- * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606), so an older go
+ * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606, or where TRUNK
+ * made the branch's own change in the reviewed content: RISA-2353), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
  * review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
@@ -220,12 +254,22 @@ function main([cmd, ...argv]: string[]): number {
   const { dir, topic, tip, action, id, trunk, repo, docs } = parse(argv);
   if (!dir || !topic) throw new Error("land-skeptic: needs --dir and --topic");
   if (cmd === "check") {
-    const result = landGo(
-      id.map((i) => getRecord(dir, i)),
-      { topic, tip: tip!, action: action! },
-    );
-    console.log(result.ok ? verdictLine(result.record) : result.reason);
-    return result.ok ? 0 : 1;
+    const records = id.map((i) => getRecord(dir, i));
+    const wanted = { topic, tip: tip!, action: action! };
+    const result = landGo(records, wanted);
+    if (result.ok) {
+      console.log(verdictLine(result.record));
+      return 0;
+    }
+    // A no for this action on TIP refuses before any carry; --force stays exact-tip.
+    const carried =
+      !result.refused && trunk && repo ? landCarriedGo(records, wanted, { trunk, repo, docs }) : null;
+    if (carried) {
+      console.log(`${verdictLine(carried.record)}, carried from ${carried.from!.slice(0, 7)}`);
+      return 0;
+    }
+    console.log(result.reason);
+    return 1;
   }
   if (cmd === "code") {
     if (!tip || !trunk || !repo) throw new Error("land-skeptic: code needs --tip, --trunk and --repo");

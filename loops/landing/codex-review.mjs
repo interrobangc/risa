@@ -437,8 +437,11 @@ export function carryReport(
  * differs. True when the merge commit's tree is merge-tree's, or is that; a CI
  * list (takenFrom) may differ from merge-tree's where the merge took theirs' copy, and so may the context
  * map (FREE: CONTEXT_MAP when docs cover it) in any copy: `pnpm check` judges its merge.
+ * A file CODE says isn't code (the docs rule) may differ too, CHANGELOG.md apart (its
+ * rebuild below): a conflict resolved only in docs is plain (RISA-3308); one resolved
+ * in a code file still isn't.
  */
-function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new Set()) {
+function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new Set(), code = () => true) {
   let tree;
   try {
     tree = git("merge-tree", "--write-tree", ours, theirs).split("\n")[0];
@@ -460,7 +463,11 @@ function plainMerge(git, run, sha, ours, theirs, lists = new Set(), free = new S
   const differ = run(["diff", "--name-only", "--no-renames", "-z", tree, mine])
     .split("\0")
     .filter(
-      (file) => file && !free.has(file) && !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
+      (file) =>
+        file &&
+        (code(file) || file === CHANGELOG) &&
+        !free.has(file) &&
+        !(lists.has(file) && blob(sha, file) === blob(theirs, file)),
     );
   if (!differ.length) return true;
   if (differ.length !== 1 || differ[0] !== CHANGELOG) return false;
@@ -497,6 +504,8 @@ function gitError(err) {
  * merge base with it (lib.sh's trunk_list_taken); a list the branch edited itself
  * is code. context is whether rule 2 held only on the zero-context diff: a clean
  * sync merge shifted the hunks' context lines, the branch's +/- lines the reviewed ones.
+ * Rule 2 leaves out a file the trunk took in exactly its reviewed content (the trunk
+ * made the branch's change too); with none left, the head's code is the reviewed code.
  */
 function carryCheck(
   repo,
@@ -631,7 +640,7 @@ function carryCheck(
       }
       if (parents.length !== 2 || !ok("merge-base", "--is-ancestor", parents[1], trunk))
         return refuse(`${short(sha)} isn't a merge of ${trunk}`);
-      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free))
+      if (!plainMerge(git, run, sha, parents[0], parents[1], listSet, free, code))
         return refuse(
           `${short(sha)} isn't a plain merge of ${trunk} (a conflict resolved, or changes added)`,
         );
@@ -647,15 +656,28 @@ function carryCheck(
     const ownWas = names(baseWas, reviewedSha).filter(ownCode(reviewedSha));
     const ownNow = names(baseNow, headSha).filter(ownCode(headSha));
     const own = new Set([...ownWas, ...ownNow]);
-    const paths = rule ? ["--", ...[...own].map((f) => `:(literal)${f}`)] : [];
+    if (!own.size) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
+    // A file the trunk took in exactly its reviewed content is no longer the PR's own
+    // (RISA-2353): it leaves the PR's diff, its head content the reviewed one.
+    const nowSet = new Set(ownNow);
+    const madeByTrunk = new Set(
+      ownWas.filter((f) => !nowSet.has(f) && blob(headSha, f) === blob(reviewedSha, f)),
+    );
+    const left = [...own].filter((f) => !madeByTrunk.has(f));
+    const paths = rule
+      ? ["--", ...left.map((f) => `:(literal)${f}`)]
+      : madeByTrunk.size
+        ? ["--", ...[...madeByTrunk].map((f) => `:(exclude,literal)${f}`)]
+        : [];
+    // --verbatim: a +/- line changed only in whitespace is a changed line (RISA-2626).
     const patchId = (base, tip, ...opts) =>
       run(
-        ["patch-id", "--stable"],
+        ["patch-id", "--verbatim"],
         run(["diff", "--no-ext-diff", "--no-color", ...opts, base, tip, ...paths]),
       ).split(" ")[0];
-    const idWas = own.size ? patchId(baseWas, reviewedSha) : "";
-    if (!idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
-    if (idWas !== patchId(baseNow, headSha)) {
+    const idWas = left.length ? patchId(baseWas, reviewedSha) : "";
+    if (left.length && !idWas) return refuse(`the PR has no ${rule ? "code " : ""}diff against ${trunk}`);
+    if (left.length && idWas !== patchId(baseNow, headSha)) {
       // A clean sync merge may only shift the hunks' context (a line the trunk added
       // beside a reviewed one): rule 1 held, so the branch's own +/- lines decide,
       // compared with no context (RISA-2947, a2086). Any changed +/- line still refuses.

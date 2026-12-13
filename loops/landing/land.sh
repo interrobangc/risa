@@ -124,7 +124,9 @@
 # rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
-# (--by-user). A `no` refuses with its why. A project with no CI workflow (no
+# (--by-user). A `no` refuses with its why. A --no-review go on an older tip carries to
+# the tip over plain trunk merges and docs, the code diff the reviewed one (RISA-2534);
+# --force's stays exact-tip. A project with no CI workflow (no
 # .github/workflows/*.yml on the trunk or the tip) has no CI gate to force: it lands
 # with no tier, no --force and no skeptic, and says so (RISA-3192). On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
@@ -477,9 +479,12 @@ plan_finish() {
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
 # land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
 # reach the PR and get its review first, or the next land refuses on a stale PR
-# head (RISA-1600).
+# head (RISA-1600). A topic wave's code gate (code_gated) needs no Codex review: land
+# pushes the synced tip itself and its code gate names any review the tip needs (RISA-3211).
 land_again() {
-  if [[ $path == pr ]]; then
+  if [[ $path == pr ]] && code_gated && [[ $code_row != unread ]]; then
+    echo "then land again: it pushes the synced tip itself, and its code gate names any review the synced tip needs"
+  elif [[ $path == pr ]]; then
     echo "then \`${prd_cmd} pr $what\` to push the synced tip, \`${prd_cmd} review $what --wait\` for the new head, and land again"
   else
     echo "then land again"
@@ -783,6 +788,8 @@ if [[ -z $resume ]]; then
       die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
     }
     for id in $skeptics; do args+=(--id "$id"); done
+    # A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
+    [[ $action != no-review ]] || args+=(--trunk "$drift_ref" --repo "$main" --docs "$docs_re")
     local rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
     out=$(node "$(dirname "$0")/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
@@ -2483,7 +2490,8 @@ pr_ready() {
     [[ -n $noreview ]] ||
       die "Codex's verdict on PR #$number isn't clean ($line): \`${prd_cmd} review $what\`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user"
     # A re-read after land_sync: the user's word holds and is noted once; a
-    # skeptic's go names a tip, so the new one needs its own.
+    # skeptic's go names a tip, and carries to the synced one over plain trunk
+    # merges and docs (land-skeptic.ts landCarriedGo; RISA-2534).
     if [[ $state == out-of-credits ]]; then
       credits_gate
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then

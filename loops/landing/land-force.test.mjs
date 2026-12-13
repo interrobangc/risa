@@ -144,6 +144,44 @@ describe("landing/land.sh's --force and --no-review", () => {
       expect(byUser.status, byUser.stderr).toBe(0);
     });
 
+    // RISA-2534, RISA-2129: a go on tip T carries to T's plain merge of dev.
+    describe("on a go for an older tip", () => {
+      let reviewed;
+      beforeEach(() => {
+        reviewed = tip;
+        commit({ "web/dev.ts": "d" }, "dev work");
+        git("push", "-q", "origin", "dev");
+        git("checkout", "-q", "prd/throwaway-x");
+        git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+        git("checkout", "-q", "dev");
+        tip = git("rev-parse", "prd/throwaway-x");
+      });
+      const goOn = () => record({ action: "no-review", tip: reviewed });
+
+      it("lands at its plain merge of dev, naming the carry; a no on the merged tip refuses", () => {
+        const go = goOn();
+        const no = record({ action: "no-review", verdict: "no", why: "a real bug" });
+        const refused = seam(["--no-review", "--skeptic", go, "--skeptic", no]);
+        expect(refused.status).not.toBe(0);
+        expect(refused.stderr).toContain("a real bug");
+        const r = seam(["--no-review", "--skeptic", go]);
+        expect(r.status, r.stdout + r.stderr).toBe(0);
+        expect(r.stdout).toContain(
+          `--no-review: skeptic ${go} go: the failure is unrelated, carried from ${reviewed.slice(0, 7)}`,
+        );
+      });
+
+      it("refuses past a code commit of the branch's own", () => {
+        git("checkout", "-q", "prd/throwaway-x");
+        commit({ "loops/more.sh": "more" }, "more code");
+        git("checkout", "-q", "dev");
+        tip = git("rev-parse", "prd/throwaway-x");
+        const r = seam(["--no-review", "--skeptic", goOn()]);
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toContain(`judged ${reviewed.slice(0, 7)}`);
+      });
+    });
+
     // RISA-2329: a standing row's branch (the fixture's row) or a hotfix lands
     // unreviewed no more: the code skeptic's review of the tip stands in for Codex.
     describe("when Codex is out of credits", () => {
