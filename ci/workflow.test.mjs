@@ -413,6 +413,19 @@ describe("the CI workflow's verdict", () => {
     expect(field(writer, "VERDICT_SHARDS")).toBe(String(SHARDS));
   });
 
+  it("hands the writer shard 1's runs of the quarantined files, which never fail the shard (RISA-3608)", () => {
+    const step = stepOf("test", /RISA_QUARANTINE_RUN=/);
+    expect(field(step, "if")).toContain("matrix.shard == 1");
+    expect(field(step, "continue-on-error")).toBe("true");
+    const upload = stepOf("test", /name: reports-/);
+    const dir = (field(step, "RISA_CI_REPORT") ?? "").replace(
+      field(upload, "path") ?? "",
+      `${field(download, "path")}/`,
+    );
+    expect(field(writer, "VERDICT_QUARANTINE")).toBe(dirname(dir));
+    expect(field(writer, "VERDICT_QUARANTINE")).not.toBe(field(writer, "VERDICT_RERUN"));
+  });
+
   it("hands the writer the static job's log, which keeps its checks' exit code (RISA-1541)", () => {
     const check = stepOf("static", /\| tee "\$log"/);
     expect(check).toMatch(/log="\$RUNNER_TEMP\/ci-reports\/static\/static\.log"/);
@@ -765,6 +778,25 @@ describe("a verdict's quarantine", () => {
       { file: B, name: "b one", item: "B-8" },
     ]);
     expect(v.quarantined).toEqual([{ file: A, name: "a suite one", status: "skipped" }]);
+  });
+
+  it("reports a listed test's outcome over the quarantine's runs, broken when it failed every one (RISA-3608)", () => {
+    const run = (/** @type {string} */ a, /** @type {string} */ b) => ({
+      testResults: [
+        { name: A, assertionResults: [{ fullName: "a suite one", status: a }] },
+        { name: B, assertionResults: [{ fullName: "b one", status: b }] },
+      ],
+    });
+    const v = verdict({
+      quarantine: list,
+      quarantineRuns: [run("failed", "failed"), run("failed", "passed")],
+    });
+    expect(v.kind).toBe("green");
+    expect(v.quarantined).toEqual([
+      { file: A, name: "a suite one", status: "broken", runs: 2, failures: 2 },
+      { file: B, name: "b one", status: "flaky", runs: 2, failures: 1 },
+    ]);
+    expect(verdictLines(v).join("\n")).toMatch(/broken, not a flake/);
   });
 
   it("keeps both empty with no list", () => {

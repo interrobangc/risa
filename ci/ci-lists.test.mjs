@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { backlogIds, loadConfig } from "../loops/config/config.mjs";
-import { isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+import { isQuarantined, parseQuarantine, quarantineOutcome } from "./ci-lists.mjs";
 
 const FIXTURE_PROJECT = fileURLToPath(new URL("../loops/fixture-project/risa.json", import.meta.url));
 const id = backlogIds().id(1);
@@ -41,5 +41,12 @@ describe("the quarantine", () => {
     const { root, config } = loadConfig({ path: FIXTURE_PROJECT });
     const text = readFileSync(join(root, config.paths.quarantine), "utf8");
     expect(() => parseQuarantine(text)).not.toThrow();
+  });
+
+  it("calls a quarantined test failing every run broken, not a flake (RISA-3608)", () => {
+    expect(quarantineOutcome(["failed", "failed", "failed"])).toBe("broken");
+    expect(quarantineOutcome(["failed", "passed"])).toBe("flaky");
+    expect(quarantineOutcome(["passed", "skipped"])).toBe("passed");
+    expect(quarantineOutcome(["skipped"])).toBe("skipped");
   });
 });

@@ -12,7 +12,15 @@ import { MAX_NOTE } from "./blame.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import { UNCHECKED_LINE, applyFindings, checkResult, findingKey, keyMark, refusedNote } from "./filing.mjs";
+import {
+  UNCHECKED_LINE,
+  applyFindings,
+  checkResult,
+  findingKey,
+  heldBy,
+  keyMark,
+  refusedNote,
+} from "./filing.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
 
 const TESTED = "c".repeat(40);
@@ -91,6 +99,54 @@ describe("zone filing on a finished item", () => {
         applyFindings(b, null, f, { add: wrote, note: wrote, hasFix: () => false }),
     });
     expect(fileZoneVerdict(verdict, { url: "https://ci.example/run/7" }, io)).toBe(EXIT.green);
+  });
+});
+
+describe("a flake whose item a running topic holds (RISA-2658)", () => {
+  const LIST = "ci/quarantine.txt";
+  const topicOf = (/** @type {string} */ b) => /^(?:prd|slice)\/([^/]+)/.exec(b)?.[1] ?? "";
+  const rows = [
+    { topic: "fixes-test", hot: ["ci/"] },
+    { topic: "other", hot: ["loops/"] },
+  ];
+  const finding = {
+    key: findingKey({ file: "a/b.test.mjs", name: "b works" }),
+    title: "flaky",
+    prd: "fixes-test",
+    note: "flaked",
+    quarantine: { file: "a/b.test.mjs", name: "b works" },
+  };
+  /** @param {string} owner */
+  const apply = (owner) => {
+    const item = {
+      id: "X-1",
+      title: "t",
+      status: "in-progress",
+      owner,
+      notes: `${keyMark(finding.key)} first`,
+    };
+    const write = {
+      add: () => {
+        throw new Error("filed a second item");
+      },
+      note: (/** @type {any} */ it, /** @type {string} */ text) => {
+        it.notes += `\n${text}`;
+      },
+      held: (/** @type {any} */ it) => heldBy(it, rows, LIST, topicOf),
+    };
+    return { item, out: applyFindings({ items: [item] }, "# list\n", [finding], write) };
+  };
+
+  it("writes no quarantine line and notes the item instead, once", () => {
+    const { item, out } = apply("prd/fixes-test");
+    expect(out.quarantine).toBe("# list\n");
+    expect(out.held).toEqual([expect.objectContaining({ id: "X-1", topic: "fixes-test" })]);
+    expect(item.notes).toContain("fixes-test is running");
+  });
+
+  it("still quarantines a test whose item is claimed by a topic not holding the list, or by none", () => {
+    for (const owner of ["prd/other", "", "someone"])
+      expect(apply(owner).out.quarantine).toContain("a/b.test.mjs\tb works\tX-1");
   });
 });
 

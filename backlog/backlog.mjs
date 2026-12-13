@@ -231,6 +231,7 @@ import { mergeInbox } from "./inbox-merge.mjs";
 import { isBacklogOnly, pushBacklogAhead, pushInboxEdit } from "./origin.mjs";
 import * as reg from "./registry.mjs";
 import {
+  branchKinds,
   inboxStore,
   liveHot,
   loadConfigOrExit,
@@ -3160,6 +3161,27 @@ function main() {
         }
         return checked.get(text) ?? null;
       };
+      /**
+       * The running topic holding an item with the quarantine list among its hot files
+       * (RISA-2658): its flake gets a note, never an entry its sync would conflict on.
+       * @param {import("./format.mjs").Backlog} b
+       */
+      const holder = (b) => {
+        // A backlog with no PRD table has no running topic.
+        const registry = reg.parseRegistry(b.preamble);
+        const rows = (registry.format === "new" ? registry.rows : []).map((r) => ({
+          topic: r.topic,
+          hot: liveHot(hotPrefixes(r.hot, hasContextClaim(r.hot) ? repoMap() : null), neverHot(config)),
+        }));
+        const kinds = branchKinds(config);
+        return (/** @type {import("./format.mjs").Item} */ it) =>
+          /** @type {NonNullable<typeof filing>} */ (filing).heldBy(
+            it,
+            rows,
+            /** @type {string} */ (QUARANTINE_REL),
+            kinds.topicOf,
+          );
+      };
       /** The findings applied to B and the trunk HEAD's quarantine list. @param {import("./format.mjs").Backlog} b */
       const applyCi = (b) =>
         /** @type {NonNullable<typeof filing>} */ (filing).applyFindings(
@@ -3186,6 +3208,7 @@ function main() {
                 `${commit}^{commit}`,
               ) !== null,
             check,
+            held: holder(b),
           },
         );
       const out = write(
@@ -3229,6 +3252,7 @@ function main() {
           failed: out.failed,
           stale: out.stale,
           unchecked: out.unchecked,
+          held: out.held,
         }),
       );
     }
