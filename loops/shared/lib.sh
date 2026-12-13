@@ -1362,7 +1362,8 @@ load_gate_wait() {
 # test-file list in RISA_CHECK_GATE_LIST (load-gate.mjs's RISA_LOAD_CHECK_LIST,
 # RISA-2714). Each poll, and its end, writes the seconds waited to the check state's
 # `load-wait`: check-run.sh hears it as output and leaves it out of its budget, its
-# silence limit and its seconds, logging it as the load waited. Once: the lane goes.
+# silence limit and its seconds, logging it as the load waited; a start the trend
+# rule made (load_gated) goes to the state's `load-gated`, logged too. Once: the lane goes.
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-}
   unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST
@@ -1374,6 +1375,8 @@ check_gate() {
     RISA_LOAD_CHECK_LIST=$list load_gate_wait "the check's tests"
   fi
   check_gate_beat
+  # Why it started (load_gated: trend, RISA-3314), for check-run.sh's log.
+  [[ -z ${RISA_CHECK_STATE:-} || -z $load_gated ]] || echo "$load_gated" > "$RISA_CHECK_STATE/load-gated"
   return 0
 }
 check_gate_beat() { [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$load_waited" > "$RISA_CHECK_STATE/load-wait"; }

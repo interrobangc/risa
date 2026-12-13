@@ -157,7 +157,7 @@ if [[ -n ${RISA_CHECK_GATE:-} && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK
   export RISA_CHECK_GATE_LIST=$RISA_CHECK_FILES_LIST
 fi
 unset RISA_LEASE_QUEUED
-load_waited=0
+load_waited=0 load_gated=""
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); l0=$(load5)
 branch=$(git branch --show-current 2>/dev/null)
 budget=$hard silence=${RISA_CHECK_SILENCE:-480}
@@ -273,6 +273,8 @@ lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/n
 lw=""; [[ ! -f $state/load-wait ]] || read -r lw < "$state/load-wait" 2>/dev/null
 [[ -z $lw || $lw == "$lw_load" ]] || load_beat "$lw"
 paused=$((lease_paused + load_waited))
+# Why the command's gate started (check_gate's `load-gated`: trend, RISA-3314).
+[[ ! -f $state/load-gated ]] || read -r load_gated < "$state/load-gated" 2>/dev/null
 ((lease_paused == 0)) || echo "Waited $(fmt_secs "$lease_paused") for a ${w_kinds// /, } lease; the budget and the silence limit left it out."
 ((load_waited == 0)) || echo "Waited $(fmt_secs "$load_waited") for the load before the tests; the budget, the silence limit and the seconds logged left it out."
 step=$(cat "$state/step" 2>/dev/null || true)
