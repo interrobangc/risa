@@ -1,6 +1,7 @@
 // Every session records its release (tidy-gaps slice 9, RISA-2112): session.sh writes
 // `release`, its tool folder's package.json version, on every kind's record, headless
-// or not, so tidy keeps a live session's release; a tool folder with no readable
+// or not (one headless, one tab and the tender stand for every kind: the release step
+// reads no kind), so tidy keeps a live session's release; a tool folder with no readable
 // package.json leaves it empty. Against a throwaway tool folder (these scripts copied
 // in) and project, a stub claude that answers `--bg` and `agents --json` as
 // headless-slice.test.mjs's does and exits at once otherwise, and throwaway sessions folders.
@@ -130,9 +131,7 @@ const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {
 describe("session.sh records its release", () => {
   it.each([
     ["a headless slice", "slice-harbor-3", ["--headless"], "slice"],
-    ["a headless side", "side-x-1", ["--headless"], "side"],
     ["a backlog", "backlog", [], "backlog"],
-    ["a side", "side-x-2", ["--kind", "side"], "side"],
     ["a tender", "tender", [], "tender"],
   ])("%s's record carries the running release", (_, name, args, kind) => {
     expect(start("tool", name, args)).toMatchObject({ kind, release: "9.8.7" });

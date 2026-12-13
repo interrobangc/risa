@@ -1031,21 +1031,9 @@ describe("CI's lists", () => {
     expect(said[0]).toContain(bad);
   });
 
-  // RISA-2717: the keys had three copies (codex-review, arms-checkout's sync, lib.sh).
-  it("takes its keys from config.mjs alone: dump hands them to lib.sh, and no other copy spells them", () => {
-    const dump = execFileSync(
-      process.execPath,
-      [new URL("../config/config.mjs", import.meta.url).pathname, "dump"],
-      {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          RISA_CONFIG: new URL("../sample-project/risa.json", import.meta.url).pathname,
-        },
-      },
-    );
-    const keys = dump.split("\n").filter((l) => l.startsWith("_ciListKeys."));
-    expect(keys).toEqual(CI_LIST_KEYS.map((k, i) => `_ciListKeys.${i}=${k}`));
+  // RISA-2717: the keys had three copies (codex-review, arms-checkout's sync, lib.sh); dump's
+  // hand-off of them to lib.sh is config.test.mjs's dump case.
+  it("no copy of config.mjs's CI list keys spells them all", () => {
     // A copy is a line naming every key (the old list's shape); a single key's read is fine.
     for (const file of ["codex-review.mjs", "../commands/arms-checkout.ts", "../shared/lib.sh"]) {
       const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
