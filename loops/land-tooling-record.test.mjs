@@ -1,7 +1,7 @@
 // landing/land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
 // (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
-// the record; a changed tip, or a quick record on a tip lacking the trunk, runs them. On test-support/land-fixture.mjs's throwaway repo with the queue on a file, as
+// the record; a changed tip runs them, and a tip lacking the trunk is synced first (RISA-2813). On test-support/land-fixture.mjs's throwaway repo with the queue on a file, as
 // land-queue-tooling.test.mjs; every child the test starts runs through runGroup.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -206,13 +206,14 @@ describe("landing/land.sh's tooling gate reads a passing check record", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("a full pass on the tip, the trunk moved past it, isn't run again (RISA-2739)", () => {
+  it("a full pass on the tip, the trunk moved past it, syncs and runs them on the synced tip (RISA-2813)", () => {
     const tip = prdBranch();
     record(`${tip} full`);
     trunkMoves();
     const r = land();
-    expect(ran(), out(r)).toEqual([]);
-    expect(out(r)).toContain(`read the passing full check recorded on ${tip.slice(0, 7)}`);
+    expect(r.status, out(r)).toBe(0);
+    expect(ran(), out(r)).toEqual([git("rev-parse", "prd/throwaway-x")]);
+    expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
   });
 
   it("a quick pass on a tip the trunk moved past runs them: its diff began at the old trunk", () => {
@@ -249,15 +250,16 @@ describe("landing/land.sh's tooling gate reads a passing tooling run by its tree
     expect(ran()).toEqual([tip]);
   });
 
-  it("a pass on the tip's tree, the trunk moved past it, isn't run again: a rerun tests the tip alone (RISA-2739)", () => {
+  it("a pass on the tip's tree, the trunk moved past it, syncs and runs them on the synced tip (RISA-2813)", () => {
     prdBranch();
     change("throwaway-more.sh");
     expect(toolingJob().status).toBe(0);
     const tip = commitWt();
     trunkMoves();
     const r = land();
-    expect(ran(), out(r)).toEqual([]);
-    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
+    expect(r.status, out(r)).toBe(0);
+    expect(ran(), out(r)).toEqual([git("rev-parse", "prd/throwaway-x")]);
+    expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
   });
 
   it.each([

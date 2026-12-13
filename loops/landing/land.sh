@@ -120,11 +120,14 @@
 # in the branch's worktree on its tip, in a check lease: green lands (its check line
 # says so), red refuses as a red CI verdict does (exit 5, the command's last lines on
 # stderr), each run a land-tooling run-log line. Docs only, or not live: nothing runs.
-# A passing check recorded on the same tip, which holds the trunk, is read instead of
-# rerun (RISA-1980).
+# A tip lacking the trunk is synced first (land_sync's tooling mode, RISA-2813), so
+# the tests run on the landing's merge. A passing check recorded on the same tip, which
+# holds the trunk, is read instead of rerun (RISA-1980).
 # --force and --no-review each need a land skeptic's go for this topic, tip and
 # action (--skeptic <id>, repeated for both; landing/land-skeptic.ts) or the user's word
-# (--by-user). A `no` refuses with its why. A project with no CI workflow (no
+# (--by-user). A `no` refuses with its why. A --no-review go on an older tip carries to
+# the tip over plain trunk merges and docs, the code diff the reviewed one (RISA-2534);
+# --force's stays exact-tip. A project with no CI workflow (no
 # .github/workflows/*.yml on the trunk or the tip) has no CI gate to force: it lands
 # with no tier, no --force and no skeptic, and says so (RISA-3192). On a known brake or an unsynced tip,
 # --force needs --by-user, and so does a brake state that couldn't be read
@@ -468,7 +471,9 @@ plan_finish() {
 # its worktree (`sync --force`) and let CI test the synced tip: no local check runs
 # on it. Only where a CI gate will run (a prd/ or hotfix/ branch, no --force, a tier
 # above none), from a clean worktree at the branch's tip, at most LAND_SYNC_MAX times
-# a landing; else, or on a merge that stops, the drift refusal. On the PR path the
+# a landing; else, or on a merge that stops, the drift refusal. The tooling gate's
+# call (tooling_sync=1, RISA-2813) syncs at tier none too, for the tooling tests to run
+# on the synced tip; its other guards stand. On the PR path the
 # branch goes to origin (never forced), and a
 # landing past its PR check reads the PR again (pr_ready). A landing past its code
 # gate reads it again on the synced tip (code_gate), so a go that won't carry there
@@ -477,9 +482,12 @@ plan_finish() {
 LAND_SYNC_MAX=${RISA_LAND_SYNC_MAX:-3}
 # land_again → how a sync-and-retry hint ends: on the PR path the synced tip must
 # reach the PR and get its review first, or the next land refuses on a stale PR
-# head (RISA-1600).
+# head (RISA-1600). A topic wave's code gate (code_gated) needs no Codex review: land
+# pushes the synced tip itself and its code gate names any review the tip needs (RISA-3211).
 land_again() {
-  if [[ $path == pr ]]; then
+  if [[ $path == pr ]] && code_gated && [[ $code_row != unread ]]; then
+    echo "then land again: it pushes the synced tip itself, and its code gate names any review the synced tip needs"
+  elif [[ $path == pr ]]; then
     echo "then \`${prd_cmd} pr $what\` to push the synced tip, \`${prd_cmd} review $what --wait\` for the new head, and land again"
   else
     echo "then land again"
@@ -506,16 +514,18 @@ brake_refusal() {
   drift_refusal "$dev_brake"
 }
 land_sync() {
-  local why=$1 out
+  local why=$1 out tested="CI tests the synced tip"
+  [[ -z ${tooling_sync:-} ]] || tested="the tooling tests run on the synced tip"
   brake_refusal
   resync_why=""
-  [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier && $tier != none ]] ||
+  [[ ($branch == "$prd_prefix"* || $branch == "$hotfix_prefix"*) && -z $force && -n $tier &&
+    ($tier != none || -n ${tooling_sync:-}) ]] ||
     drift_refusal "$why"
   ((land_syncs < LAND_SYNC_MAX)) || drift_refusal "$why; land synced it $land_syncs times already"
   [[ -d $dir ]] || drift_refusal "$why"
   [[ $(git -C "$dir" rev-parse HEAD) == $(git -C "$main" rev-parse "$branch") ]] || drift_refusal "$why; $dir isn't at $branch's tip"
   [[ -z $(git -C "$dir" status --porcelain) ]] || drift_refusal "$why; uncommitted changes in $dir"
-  echo "$drift_ref moved ($why): land syncs $branch, and CI tests the synced tip"
+  echo "$drift_ref moved ($why): land syncs $branch, and $tested"
   # The launcher (bin/risa) runs the sync: it finds Node 24, and --no-pin keeps this release.
   out=$(cd "$dir" && "$(cd "$land_here/../.." && pwd)/bin/risa" --no-pin sync --force 2>&1) || {
     printf '%s\n' "$out" >&2
@@ -526,6 +536,8 @@ land_sync() {
   land_syncs=$((land_syncs + 1))
   unsynced="" unsynced_tc="" unsynced_line="" unsynced_report=""
   synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): no local check ran on the synced tip, only CI's $tier tier"
+  [[ -z ${tooling_sync:-} ]] ||
+    synced_report="land synced \`$trunk\` into the branch ($land_syncs time$( ((land_syncs == 1)) || echo s), last: $why): the tooling tests ran on the synced tip"
   echo "synced: $(git -C "$main" rev-parse --short "$branch")"
   if [[ $path == pr ]]; then
     git -C "$main" push --quiet origin "refs/heads/$branch:refs/heads/$branch" || {
@@ -783,6 +795,8 @@ if [[ -z $resume ]]; then
       die "--$action needs a skeptic's go (--skeptic <id>: \`${prd_cmd} prompt skeptic land --evidence <file>\`, then \`${prd_cmd} skeptic record --kind land --action $action --tip $tip …\`) or the user's word (--by-user)"
     }
     for id in $skeptics; do args+=(--id "$id"); done
+    # A no-review go carries over a sync (land-skeptic.ts landCarriedGo; RISA-2534).
+    [[ $action != no-review ]] || args+=(--trunk "$drift_ref" --repo "$main" --docs "$docs_re")
     local rc=0 err
     err=$(mktemp "${TMPDIR:-/tmp}/risa-land-skeptic.XXXXXX")
     out=$(node "$(dirname "$0")/land-skeptic.ts" check --dir "$skeptic_dir" --topic "$topic" --tip "$tip" --action "$action" "${args[@]}" 2> "$err") || rc=$?
@@ -1237,8 +1251,10 @@ run_gate() {
 # quick one whose diff began at the trunk it lands on, on a tip holding that trunk with
 # no merge since it (check-hook.sh moves a prd branch's quick base to its last slice or
 # sync merge, so the record's base doesn't say what it tested): the gate reads it, says
-# so and runs nothing (its run-log line's record names the mode). A full record needs no
-# trunk (RISA-2739): the rerun it saves tests the tip alone too. A changed tip, a quick
+# so and runs nothing (its run-log line's record names the mode). A tip lacking the
+# trunk is synced first (land_sync with tooling_sync, RISA-2813): the tests run on the
+# landing's merge, so a record on the unsynced tip, full or not, no longer counts (it
+# reverses RISA-2739's "a full record needs no trunk"). A changed tip, a quick
 # base elsewhere or a quick record on a tip lacking the trunk or with a merge since it
 # runs them. So does a capped
 # record (`--capped`, RISA-2174): its unit step narrowed past the cap, leaving tests
@@ -1246,7 +1262,7 @@ run_gate() {
 # A passing tooling run recorded on the tip's tree (RISA-2374, RISA-2426): a job that ran
 # the same command in the worktree (tooling-record.mjs; lib.sh's tooling_record_file)
 # on content the tip's tree equals, dirty files then committed unchanged included: read
-# as a full check's record is, trunk or not (RISA-2739). A failed, capped or stale
+# as a full check's record is, on the tip after any sync. A failed, capped or stale
 # run, another tree or another command runs them; a capped one on the tree says so.
 tooling_tested=""
 tooling_gate() {
@@ -1272,6 +1288,11 @@ tooling_gate() {
     refuse_cause=ci
     die "the config sets neither commands.toolingTests nor commands.check, for $branch's tooling tests: nothing landed"
   }
+  # A tip lacking the trunk: sync it, so the tests run on the landing's merge (RISA-2813).
+  if ! git -C "$main" merge-base --is-ancestor "$drift_ref" "$tip" 2> /dev/null; then
+    tooling_sync=1 land_sync "its tooling tests run on the merge with $drift_ref"
+    tip=$(git -C "$main" rev-parse "$branch")
+  fi
   [[ -d $dir && $(git -C "$dir" rev-parse HEAD) == "$tip" && -z $(git -C "$dir" status --porcelain) ]] || {
     refuse_cause=ci
     die "$branch changes tooling, whose tests run in its worktree at its tip, and $dir isn't there, at ${tip:0:7} and clean: nothing landed"
@@ -2483,7 +2504,8 @@ pr_ready() {
     [[ -n $noreview ]] ||
       die "Codex's verdict on PR #$number isn't clean ($line): \`${prd_cmd} review $what\`; --no-review needs a skeptic's go (--skeptic <id>) or --by-user"
     # A re-read after land_sync: the user's word holds and is noted once; a
-    # skeptic's go names a tip, so the new one needs its own.
+    # skeptic's go names a tip, and carries to the synced one over plain trunk
+    # merges and docs (land-skeptic.ts landCarriedGo; RISA-2534).
     if [[ $state == out-of-credits ]]; then
       credits_gate
     elif [[ -z ${pr_read:-} || -z $byuser ]]; then
