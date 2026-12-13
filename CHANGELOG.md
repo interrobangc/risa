@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.21.1
+
 ### Changes a project may need to act on
 
 - **HubReader gained console_sends in v0.20.8:** the typed reader (types/hub-read.d.mts) has a new function, so a project's own fake HubReader adds console_sends(); real readers need nothing (RISA-3768)
