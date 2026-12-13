@@ -41,6 +41,7 @@ import { toolCmd } from "../config/config.mjs";
 import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.mjs";
+import { hermeticEnv } from "../test-support/test-env.mjs";
 import { spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { storeFor } from "../../backlog/inbox-store.mjs";
@@ -923,7 +924,8 @@ describe("the hook as a command", () => {
     const own = spawnSync("node", [CONTEXT, "hook"], {
       input: JSON.stringify({ transcript_path: transcript }),
       encoding: "utf8",
-      env: { PATH: process.env.PATH },
+      // No session's variables, and a test home, so nothing the child writes reaches ~/.risa.
+      env: hermeticEnv(process.env, { home: join(root, "test-home") }),
     });
     expect([own.status, own.stdout]).toEqual([0, ""]);
     expect(hook({ transcript_path: transcript }, { RISA_SESSION_PID: "77" }).stdout).toBe("");
