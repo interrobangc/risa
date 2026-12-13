@@ -1,10 +1,12 @@
 // loops/checks/node-modules-ts.ts: the node_modules guard of rule-checks.ts (RISA-1938,
 // RISA-3592): no module a project runs from node_modules (package.json's exports, the tooling
 // lint and tests, the modules Risa's shell scripts start) reaching a .ts file, through its
-// imports or a module it starts by a built path (RISA-2654).
+// imports or a module it starts by a built path (RISA-2654). A door (new-modules.ts DOORS)
+// that loads the ts hook ends the walk (mjs-to-ts).
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, posix, relative } from "node:path";
-import { reachable } from "../test-support/test-backlog-files.mjs";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
+import { relativeImports } from "../test-support/test-backlog-files.mjs";
+import { DOORS } from "./new-modules.ts";
 import type { Failure } from "./rule-checks.ts";
 
 /** The shell scripts a project may run from node_modules, and the folder variable each starts modules through. */
@@ -64,6 +66,34 @@ function hookedStart(code: string, at: number, end: number): boolean {
   return /\bimport\(/.test(before) && before.includes("ts-hook.mjs");
 }
 
+/** FILE's text without its comment lines: those are prose. */
+const codeOf = (file: string): string =>
+  readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
+    .join("\n");
+
+/** Whether FILE (absolute) loads the ts hook by an `import(`, as a door does. */
+const loadsHook = (file: string): boolean =>
+  /\bimport\(\s*["']\.\/commands\/ts-hook\.mjs["']/.test(codeOf(file));
+
+/** The files in REPO reached from START by import, none past a node_modules door that loads the hook. */
+function importReach(start: string, repo: string): Set<string> {
+  const seen = new Set<string>();
+  const todo = [start];
+  while (todo.length) {
+    const file = todo.pop()!;
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    if (DOORS[relative(repo, file)]?.kind === "node_modules" && loadsHook(file)) continue;
+    for (const spec of relativeImports(file)) {
+      const next = resolve(dirname(file), spec);
+      if (next.startsWith(resolve(repo) + sep)) todo.push(next);
+    }
+  }
+  return seen;
+}
+
 /**
  * The modules FILE (absolute) starts by a path it builds (RISA-2654): a `join(`, `resolve(` or
  * `new URL(` call whose last string literal is a .mjs or .ts file, its literals joined from
@@ -71,12 +101,7 @@ function hookedStart(code: string, at: number, end: number): boolean {
  * the ts-hook preload (hookedStart): Node strips its types.
  */
 export function spawnedModules(file: string, repo: string): string[] {
-  const text = readFileSync(file, "utf8");
-  // A comment's line is prose, not a start.
-  const code = text
-    .split("\n")
-    .filter((line: string) => !/^\s*(?:\/\/|\/?\*)/.test(line))
-    .join("\n");
+  const code = codeOf(file);
   const found = new Set<string>();
   for (const m of code.matchAll(BUILT_PATH)) {
     const parts = [...m[1]!.matchAll(/(["'])([^"'\n]*)\1/g)].map((p) => p[2]!);
@@ -97,7 +122,7 @@ export function startReach(root: string, repo: string): Map<string, string> {
   const todo: [string, string][] = [[join(repo, root), ""]];
   while (todo.length) {
     const [start, chain] = todo.shift()!;
-    const files = [...reachable([start], repo)].filter((f) => !out.has(f));
+    const files = [...importReach(start, repo)].filter((f) => !out.has(f));
     for (const f of files) out.set(f, chain);
     for (const f of files)
       for (const next of spawnedModules(f, repo))
@@ -143,6 +168,7 @@ function shellStarts(repo: string, scripts = NODE_MODULES_SCRIPTS): { starts: st
  * starts by path is followed too (startReach), the failure naming the root (RISA-2654). While
  * loops/shared/lib.sh holds the hook block (it names NODE_OPTIONS and ts-hook.mjs), the
  * scripts' starts preload the hook, so only their being missing is checked (RISA-2615).
+ * A node_modules door beside its .ts fails when it loads no hook.
  */
 export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Failure[] {
   const fail = (path: string, why: string): Failure => ({ check: "node-modules-ts", path, why });
@@ -163,6 +189,14 @@ export function nodeModulesTs(repo: string, scripts = NODE_MODULES_SCRIPTS): Fai
     for (const [file, chain] of startReach(root, repo))
       if (file.endsWith(".ts"))
         failures.push(fail(root, `${chain}reaches ${relative(repo, file)}: ${NO_STRIP}`));
+  }
+  for (const [door, { kind }] of Object.entries(DOORS)) {
+    const path = join(repo, door);
+    if (kind !== "node_modules" || !existsSync(path) || !existsSync(path.replace(/\.mjs$/, ".ts"))) continue;
+    if (!loadsHook(path))
+      failures.push(
+        fail(door, "is a door with no ts hook: Node won't strip its .ts's types under node_modules"),
+      );
   }
   return failures;
 }
