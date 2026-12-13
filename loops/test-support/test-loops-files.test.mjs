@@ -125,6 +125,47 @@ describe("a loops/ subfolder in the fixture copies", () => {
     expect(r.stdout).toBe("a 7\n");
   });
 
+  it("copyLoops copies the backlog/ modules its loops/ modules import, with their own imports (RISA-3767)", () => {
+    const root = testTempDir("loops-files-backlog-");
+    tree(root, {
+      "loops/direct.mjs": 'import { q } from "../backlog/queue.mjs";\nconsole.log(`queue ${q}`);\n',
+      "loops/cli.ts": 'import "./sub/arm.ts";\n',
+      "loops/sub/arm.ts": 'import { q } from "../../backlog/queue.mjs";\nconsole.log(`arm ${q}`);\n',
+      "backlog/queue.mjs": 'export { r as q } from "./rows.mjs";\n',
+      "backlog/rows.mjs": "export const r = 9;\n",
+      "backlog/unused.mjs": "export const u = 8;\n",
+    });
+    for (const [entry, out] of [
+      ["direct.mjs", "queue 9\n"],
+      ["cli.ts", "arm 9\n"],
+    ]) {
+      const repo = testTempDir("loops-files-backlog-repo-");
+      copyLoops(repo, { root, roots: [`loops/${entry}`] });
+      const r = runGroup(process.execPath, [join(repo, "loops", entry)], { encoding: "utf8" });
+      expect(r.stderr).toBe("");
+      expect(r.stdout).toBe(out);
+      expect(listing(join(repo, "backlog"))).toEqual(["queue.mjs", "rows.mjs"]);
+    }
+  });
+
+  it("copyLoops keeps a backlog/ file the fixture already has, and makes no backlog/ folder unasked", () => {
+    const root = testTempDir("loops-files-stub-");
+    tree(root, {
+      "loops/a.mjs": 'import "../backlog/board.mjs";\n',
+      "loops/plain.mjs": "export const p = 1;\n",
+      "backlog/board.mjs": 'import "./rows.mjs";\n',
+      "backlog/rows.mjs": "export const r = 9;\n",
+    });
+    const repo = testTempDir("loops-files-stub-repo-");
+    tree(repo, { "backlog/board.mjs": "// the fixture's stub\n" });
+    copyLoops(repo, { root, roots: ["loops/a.mjs"] });
+    expect(readFileSync(join(repo, "backlog/board.mjs"), "utf8")).toBe("// the fixture's stub\n");
+    expect(listing(join(repo, "backlog"))).toEqual(["board.mjs", "rows.mjs"]);
+    const bare = testTempDir("loops-files-bare-repo-");
+    copyLoops(bare, { root, roots: ["loops/plain.mjs"] });
+    expect(existsSync(join(bare, "backlog"))).toBe(false);
+  });
+
   it("follows a dynamic import of a subfolder file", () => {
     const root = testTempDir("loops-files-dyn-");
     tree(root, {

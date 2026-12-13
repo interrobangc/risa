@@ -120,7 +120,7 @@ function checkTimes(args: string[], h: Here, env: Env, start: Start): number {
     i++;
   }
   const log = folder(env, "RISA_CHECK_LOG", ".check-times.log", h);
-  return startNode(start, "check-times.mjs", ["--log", log, ...(since ? ["--since", since] : [])], env);
+  return startNode(start, "check-times.ts", ["--log", log, ...(since ? ["--since", since] : [])], env);
 }
 
 /** A temp file's name as mktemp makes it, the file itself gone (the capped mark); "" when none could be made. */
@@ -213,7 +213,7 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     const files = quiet(hook, ["--files", ...hookArgs]);
     const branch = run("git", ["branch", "--show-current"], dir, sub).out;
     const expect = quiet("node", [
-      join(LOOPS_DIR, "check-budget.mjs"),
+      join(LOOPS_DIR, "check-budget.ts"),
       "--expect",
       "1",
       "--mode",

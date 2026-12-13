@@ -136,11 +136,11 @@ describe("slice_own_changes", () => {
   });
 });
 
-describe("changed-list.mjs", () => {
+describe("changed-list.ts", () => {
   // check-hook.sh's related_tests for a slice that merged the trunk: a real
   // `vitest list --changed <list> --experimental.vcsProvider` run in the fixture.
   it("a changed module in the list selects the tests importing it, and no other", () => {
-    copyLoops(repo, { roots: ["loops/changed-list.mjs"] });
+    copyLoops(repo, { roots: ["loops/changed-list.ts"] });
     commit(
       {
         "src/m.mjs": "export const m = 1;\n",
@@ -165,7 +165,7 @@ describe("changed-list.mjs", () => {
         "--changed",
         list,
         "--experimental.vcsProvider",
-        join(repo, "loops", "changed-list.mjs"),
+        join(repo, "loops", "changed-list.ts"),
       ],
       { cwd: repo, encoding: "utf8", limit: 60 },
     );

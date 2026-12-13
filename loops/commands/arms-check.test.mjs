@@ -310,7 +310,7 @@ function expected(/** @type {Ran} */ r) {
       ["loops/check-hook.sh", dir, "--steps", ...hook],
       ["loops/check-hook.sh", dir, "--files", ...hook],
       [
-        "loops/check-budget.mjs",
+        "loops/check-budget.ts",
         dir,
         ...budget,
         "--log",
@@ -346,7 +346,7 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
   const want = w.ran
     ? expected(w.ran)
     : w.times
-      ? { logged: [["loops/check-times.mjs", w.times.from, ...w.times.args]], started: [] }
+      ? { logged: [["loops/check-times.ts", w.times.from, ...w.times.args]], started: [] }
       : { logged: [], started: [] };
   expect(seen.logged.map(flat), `${at}the helpers run`).toEqual(want.logged);
   if (!w.times) expect(seen.started.map(flat), `${at}the lease`).toEqual(want.started);

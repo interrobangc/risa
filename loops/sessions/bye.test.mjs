@@ -406,7 +406,7 @@ beforeAll(() => {
     extra: ["sessions/end-session.sh", ...SESSION_SH.extra],
   });
   // The PRD registry's readers, which bye reads for a prd session whose worktree is gone.
-  mkdirSync(join(main, "backlog"));
+  mkdirSync(join(main, "backlog"), { recursive: true });
   copyBacklog(main, { cli: false });
   mkdirSync(join(main, "plans"));
   writeFileSync(join(main, "plans/backlog.md"), "# Backlog\n");

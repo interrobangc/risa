@@ -1,10 +1,10 @@
-// check-budget.mjs: the check's budget and silence limit from the passing runs
+// check-budget.ts: the check's budget and silence limit from the passing runs
 // of its mode and branch kind. Fictional runs only.
 import { spawnSync } from "node:child_process";
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { budgetBasis, checkBudget, describeBudget, expectedSeconds, hardLimit } from "./check-budget.mjs";
+import { budgetBasis, checkBudget, describeBudget, expectedSeconds, hardLimit } from "./check-budget.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -222,11 +222,11 @@ describe("describeBudget", () => {
   });
 });
 
-describe("check-budget.mjs CLI", () => {
+describe("check-budget.ts CLI", () => {
   const root = realpathSync(tempDir("check-budget-"));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const cli = (args, env = {}) =>
-    spawnSync("node", [join(HERE, "check-budget.mjs"), ...args], {
+    spawnSync("node", [join(HERE, "check-budget.ts"), ...args], {
       encoding: "utf8",
       env: {
         ...process.env,

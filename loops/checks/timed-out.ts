@@ -3,8 +3,8 @@
 // tooling step is. A file only timed out when every failure Vitest prints for it, a
 // test's or a hook's, is its own time limit ("Test timed out in 20000ms").
 //
-// The reading itself is tooling-run.mjs's vitestTimeouts: check-hook.sh reaches it through
-// check-tooling.mjs, and Node strips no types from a project's node_modules copy.
+// The reading itself is tooling-run.ts's vitestTimeouts, which check-hook.sh reaches through
+// check-tooling.ts.
 //
 // CLI: node timed-out.ts --out <file> --state <dir>   check-run.sh runs it after a failed
 //     check. When Vitest's failures add up (vitestTimeouts), it writes, in `failed`, the
@@ -13,11 +13,11 @@
 //     When they don't (a full check's several runs, an unhandled error), it adds every
 //     file a FAIL line names to `failed`, so a failed full check's record still lists its
 //     failing files (RISA-2173). Nothing when the step wrote `timed-out` itself
-//     (check-tooling.mjs) or is `tooling`.
+//     (check-tooling.ts) or is `tooling`.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { vitestFailedFiles, vitestTimeouts } from "../tooling-run.mjs";
+import { vitestFailedFiles, vitestTimeouts } from "../tooling-run.ts";
 
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
