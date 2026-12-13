@@ -337,7 +337,7 @@ describe("commands/new.sh slice --redo", () => {
     cpSync(join(HERE, "prompts"), join(main, "loops/prompts"), { recursive: true });
     writeFileSync(join(main, "loops/prompt.sh"), '#!/usr/bin/env bash\necho "PROMPT $*"\n');
     const backlogDir = join(HERE, "../backlog");
-    mkdirSync(join(main, "backlog"));
+    mkdirSync(join(main, "backlog"), { recursive: true });
     for (const f of readdirSync(backlogDir).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs")))
       copyFileSync(join(backlogDir, f), join(main, "backlog", f));
     runEnv.RISA_CONFIG = stubHookConfig(main);

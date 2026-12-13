@@ -483,7 +483,7 @@ beforeAll(() => {
     ],
   });
   cpSync(join(HERE, "..", "prompts"), scripts("prompts"), { recursive: true });
-  mkdirSync(join(main, "backlog"));
+  mkdirSync(join(main, "backlog"), { recursive: true });
   // The backlog command: an agent's hotfix with no --item files its urgent item (RISA-2156).
   copyBacklog(main);
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
