@@ -159,8 +159,12 @@ export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
 
 /**
  * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there, then the
- * check hook's steps and test files and the budget's expected time as quiet children, then the
- * lease script's `run check` with stdio inherited; its exit code.
+ * doc budget (check-hook.sh --budget, a quiet child) before the lease (RISA-3445): a breach or
+ * a budget hook that didn't run runs the check without the lease, where it fails at its first
+ * step and logs its line, never after a lease queue; a pass skips the step inside the lease
+ * (RISA_CHECK_BUDGET_DONE). Then the check hook's steps and test files and the budget's
+ * expected time as quiet children, then the lease script's `run check` with stdio inherited;
+ * its exit code.
  */
 function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   const sub: Env = { ...env };
@@ -173,6 +177,21 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
       spawnSync(file, args, { cwd: dir, env: sub, stdio: ["inherit", "pipe", "ignore"], encoding: "utf8" })
         .stdout ?? ""
     ).replace(/\n+$/, "");
+  const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
+  // No check state yet: the step it runs is no running check's (a check run inside one, a test's).
+  const { RISA_CHECK_STATE: _state, ...unstated } = sub;
+  const budget = spawnSync(hook, ["--budget", ...hookArgs], {
+    cwd: dir,
+    env: unstated,
+    stdio: ["inherit", "ignore", "ignore"],
+  });
+  if (budget.status !== 0) {
+    const bare: Env = { ...sub };
+    delete bare.RISA_CHECK_FILES_LIST;
+    delete bare.RISA_CHECK_BUDGET_DONE;
+    const [file, ...args] = runner;
+    return codeOf(spawnSync(file, args, { cwd: dir, env: bare, stdio: "inherit" }));
+  }
   const steps = quiet(hook, ["--steps", ...hookArgs]);
   // The counted test files' paths, for check-run.sh to print after the count (RISA-2688).
   return withFilesList(env, sub, () => {
@@ -197,7 +216,6 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
     ]);
     const lease = join(LOOPS_DIR, "lease.sh");
     const label = `pnpm check${p.mode ? ` (${p.mode})` : ""}`;
-    const runner = [join(LOOPS_DIR, "check-run.sh"), p.mode, p.why, "--", hook, ...hookArgs];
     const r = spawnSync(lease, ["run", "check", "--label", label, "--", ...runner], {
       cwd: dir,
       env: {
@@ -208,6 +226,8 @@ function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
         RISA_LEASE_PRIORITY: p.priority,
         // No test files to run: no check lease to queue for (RISA-2939).
         RISA_LEASE_NO_TESTS: files === "0" ? "1" : "",
+        // The doc budget passed before the lease: not again inside it (RISA-3445).
+        RISA_CHECK_BUDGET_DONE: "1",
       },
       stdio: "inherit",
     });

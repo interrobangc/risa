@@ -683,7 +683,9 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
 
 describe("a check that queued for its lease meets no load gate (RISA-2611)", SLOW, () => {
   const CHECK_RUN = new URL("./check-run.sh", import.meta.url).pathname;
-  // A busy machine: check-run.sh's gate (on here; vitest's config turns it off) waits RISA_LOAD_WAIT.
+  const LIB = new URL("./shared/lib.sh", import.meta.url).pathname;
+  // A busy machine: the gate check-run.sh hands its command (lib.sh's check_gate, which
+  // check-hook.sh calls after its static step; on here, vitest's config turns it off) waits RISA_LOAD_WAIT.
   const setup = (name) => {
     const at = join(root, name);
     mkdirSync(at, { recursive: true });
@@ -702,7 +704,7 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     };
   };
   // A slice check as check runs it: check-run.sh under `lease.sh run check`, its command
-  // writing its label to ORDER as it starts.
+  // meeting the gate as check-hook.sh does, then writing its label to ORDER.
   const check = (label, order, extra) =>
     start(
       [
@@ -715,13 +717,14 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
         "slice",
         label,
         "--",
-        "sh",
+        "bash",
         "-c",
-        `echo "${label}" >> "${order}"`,
+        `source "${LIB}"; check_gate; echo "${label}" >> "${order}"`,
       ],
       extra,
     );
-  const BUSY = /machine is busy/;
+  // A slice check's command output is quiet: check-run.sh's own line names the gate's wait.
+  const BUSY = /Waited \S+ for the load/;
 
   it("pays the gate with a free lease, as before", async () => {
     const { at, extra } = setup("gate-free");
