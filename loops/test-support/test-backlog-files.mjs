@@ -31,19 +31,21 @@ export const relativeImports = (file) => [...readFileSync(file, "utf8").matchAll
 
 /**
  * Every file under ROOT (absolute paths) reachable from ROOTS (paths from ROOT) through
- * relative imports; test-loops-files.mjs walks the same graph for loops/.
+ * relative imports; test-loops-files.mjs walks the same graph for loops/. IMPORTS gives a
+ * file's specifiers to follow.
  * @param {string[]} roots
  * @param {string} [root]
+ * @param {(file: string) => string[]} [imports]
  * @returns {Set<string>}
  */
-export function reachable(roots, root = ROOT) {
+export function reachable(roots, root = ROOT, imports = relativeImports) {
   const seen = new Set();
   const todo = roots.map((r) => resolve(root, r));
   while (todo.length) {
     const file = /** @type {string} */ (todo.pop());
     if (seen.has(file) || !existsSync(file)) continue;
     seen.add(file);
-    for (const spec of relativeImports(file)) {
+    for (const spec of imports(file)) {
       const next = resolve(dirname(file), spec);
       if (next.startsWith(root + sep)) todo.push(next);
     }
