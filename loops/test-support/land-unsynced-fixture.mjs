@@ -6,7 +6,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
-import { spawnSync, execFileSync } from "node:child_process";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config/config.mjs";
@@ -22,7 +21,22 @@ import {
   landTemplate,
   useLandRepo,
 } from "./land-fixture.mjs";
-import { copyFixture, removeTemp, spawnGroup } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+
+// Each git runs in a process group of its own, bounded (runGroup), so a hung git or a
+// killed worker leaves nothing behind; a failure throws, naming it (RISA-3637).
+const gitIn = (/** @type {string} */ dir, /** @type {string[]} */ ...a) => {
+  const r = runGroup("git", ["-C", dir, ...a], { encoding: "utf8", limit: 60 });
+  if (r.status === 0) return String(r.stdout).trim();
+  const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
+  const said = String(r.stderr ?? "").trim();
+  throw Object.assign(new Error(`git ${a.join(" ")} failed (${why})${said ? `: ${said}` : ""}`), {
+    status: r.status,
+    signal: r.signal,
+    stdout: r.stdout,
+    stderr: r.stderr,
+  });
+};
 
 /** Call once at the top of a test file, as useLandRepo. */
 export function useUnsyncedRepo() {
@@ -36,7 +50,7 @@ export function useUnsyncedRepo() {
   // after that, which the load read then (a 1-minute average, lagging) misses. A
   // full run took the CI-verdict landing from 7.6 s alone to 23.2 s on the idle
   // 20 s (RISA-1219). A synchronous test can't be cut short by its limit anyway:
-  // spawnSync holds the worker, and Vitest only compares the time it took.
+  // a synchronous child holds the worker, and Vitest only compares the time it took.
   vi.setConfig({
     testTimeout: scaledWait(2 * BASE.testTimeout),
     hookTimeout: scaledWait(BASE.hookTimeout),
@@ -66,8 +80,7 @@ exit 0
 
 export const OWN = "loops/own.sh";
 export const wt = () => join(repo, ".loops", "throwaway-x");
-export const inWt = (...a) =>
-  execFileSync("git", ["-C", wt(), ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+export const inWt = (...a) => gitIn(wt(), ...a);
 export const steps = () =>
   existsSync(join(root, "pnpm.log")) ? readFileSync(join(root, "pnpm.log"), "utf8").trim().split("\n") : [];
 export const env = () => ({
@@ -112,7 +125,7 @@ export const leftover = () => {
 };
 
 export const syncIt = (/** @type {string[]} */ ...args) =>
-  spawnSync(process.execPath, [join(wt(), "loops/commands/cli.ts"), "sync", ...args], {
+  runGroup(process.execPath, [join(wt(), "loops/commands/cli.ts"), "sync", ...args], {
     cwd: wt(),
     encoding: "utf8",
     env: { ...process.env, ...env() },
@@ -157,7 +170,7 @@ export function useUnsyncedCases() {
     const repo = join(prepared, "repo");
     // The template's origin url names the folder it was built in: this copy's own origin.
     // Each case's copy then has it rewritten by copyFixture.
-    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", join(prepared, "origin.git")]);
+    gitIn(repo, "remote", "set-url", "origin", join(prepared, "origin.git"));
     writeFileSync(join(prepared, "gh-ci.mjs"), GH_CI);
     writeFileSync(join(prepared, "fixture.json"), JSON.stringify({ byCommit: {} }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
@@ -178,7 +191,7 @@ export function useUnsyncedCases() {
 // One case's repo and the helpers above over it, with go async.
 function unsyncedCase(root, onFinished) {
   const repo = join(root, "repo");
-  const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...a) => gitIn(repo, ...a);
   const commit = (files, msg) => {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -189,7 +202,7 @@ function unsyncedCase(root, onFinished) {
     return git("rev-parse", "HEAD");
   };
   const wtDir = join(repo, ".loops", "throwaway-x");
-  const inWt = (...a) => execFileSync("git", ["-C", wtDir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const inWt = (...a) => gitIn(wtDir, ...a);
   const log = join(root, "pnpm.log");
   // env() above and what useLandRepo puts in process.env per test, here each landing's own.
   const env = (extra) => {
