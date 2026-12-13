@@ -15,7 +15,8 @@ import { join } from "node:path";
 import { alive, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { readRecord, readRecords, writeRecord } from "./job.mjs";
+import { groupLive, readRecord, readRecords, runnerAlive, writeRecord } from "./job.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { SIGNALS_SINCE, due, jobKey, parseAt, tick, tickActions } from "./job-tick.mjs";
 import { readRunLog } from "../asks/report.mjs";
 import { foldLabel } from "../asks/signal.mjs";
@@ -46,6 +47,15 @@ const kill = (/** @type {number} */ pid) => {
   }
 };
 const settle = () => spawnSync("sleep", ["0.3"]);
+/**
+ * Waits for OK (at most MS, scaled for the load), letting the event loop reap the
+ * test's own exited children meanwhile; WHAT says, at a timeout, what is still unmet.
+ */
+const waitUntil = async (/** @type {() => unknown} */ ok, what = () => "it", ms = 15_000) => {
+  for (const end = Date.now() + scaledWait(ms); Date.now() < end; await new Promise((r) => setTimeout(r, 50)))
+    if (ok()) return;
+  throw new Error(`timed out waiting for ${what()}`);
+};
 const reports = () =>
   readdirSync(asks, { recursive: true })
     .map(String)
@@ -332,7 +342,7 @@ describe("risa job --at and tick", () => {
     expect(readRecord(dir, id)).toMatchObject({ state: "stopped", pid: null });
   });
 
-  it("re-arms a --rearm job whose runner and command were killed, and it runs to done", () => {
+  it("re-arms a --rearm job whose runner and command were killed, and it runs to done", async () => {
     const mark = join(root, "ran-once");
     const id = startJob([
       "--rearm",
@@ -341,10 +351,16 @@ describe("risa job --at and tick", () => {
       "-c",
       `if [ -f ${mark} ]; then echo second; else touch ${mark}; sleep 30; fi`,
     ]);
-    const { runnerPid, pid } = readRecord(dir, id);
-    kill(runnerPid);
-    kill(-pid);
-    settle();
+    const rec = readRecord(dir, id);
+    kill(rec.runnerPid);
+    kill(-rec.pid);
+    // A killed process lingers (still listed, then a zombie until reaped) for a while
+    // under load: wait for what tick reads, the runner gone and the group empty.
+    await waitUntil(
+      () => !runnerAlive(rec) && !groupLive(rec.pid),
+      () =>
+        `runner ${rec.runnerPid} gone and group ${rec.pid} empty (alive: ${runnerAlive(rec)}, ${groupLive(rec.pid)})`,
+    );
     const before = readFileSync(join(dir, `${id}.json`), "utf8");
     const dry = cli(["tick", "--dry-run"]);
     expect(dry.out).toMatch(new RegExp(`would re-arm ${id}`));
@@ -359,10 +375,17 @@ describe("risa job --at and tick", () => {
     expect(cli(["tick"]).out).toBe("");
   });
 
-  it("re-arms nothing while the command's group lives, and reports it once", () => {
+  it("re-arms nothing while the command's group lives, and reports it once", async () => {
     const id = startJob(["--rearm", "--label", "watch", "--", "sleep", "30"]);
-    kill(readRecord(dir, id).runnerPid);
-    settle();
+    const rec = readRecord(dir, id);
+    kill(rec.runnerPid);
+    // Under load the killed runner can still be listed when tick reads it (tick then
+    // does nothing): wait for tick's own probe to read it gone.
+    await waitUntil(
+      () => !runnerAlive(rec),
+      () => `runner ${rec.runnerPid} gone`,
+    );
+    expect(groupLive(rec.pid)).toBe(true);
     const t = cli(["tick"]);
     expect(t.status, t.err).toBe(0);
     expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: .*still runs\\n$`));
@@ -378,12 +401,10 @@ describe("risa job --at and tick", () => {
   describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     /** @type {string} */ let fake;
     /** @type {string} */ let pids;
-    /** Waits for OK, letting the event loop reap the test's own exited children meanwhile. */
-    const waitUntil = async (/** @type {() => unknown} */ ok, ms = 15_000) => {
-      for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50)))
-        if (ok()) return;
-      throw new Error("timed out");
-    };
+    // The job's id, its side session's name in it: a stop looks the session up machine-wide
+    // (the live claude under `session.sh <name>`) and refuses two, so each copy of this file
+    // running at once needs its own.
+    const LOST = `agent-lost-${process.pid}`;
     const groupGone = (/** @type {number} */ pgid) => {
       try {
         process.kill(-pgid, 0);
@@ -428,7 +449,7 @@ describe("risa job --at and tick", () => {
      * @param {"live" | "claim" | "none"} side @param {number} [opener]
      */
     const lostAgent = async (side, opener = 999998) => {
-      const id = "agent-lost";
+      const id = LOST;
       const name = `side-${id}`;
       writeRecord(dir, {
         id,
@@ -496,7 +517,7 @@ describe("risa job --at and tick", () => {
     });
 
     it("stops a still-waiting opener (its launcher revoked) and reports only on the tick after it is gone", async () => {
-      const launcher = join(sessions, "side-agent-lost.1.launch");
+      const launcher = join(sessions, `side-${LOST}.1.launch`);
       writeFileSync(launcher, "exit 0\n");
       // The opener leads its managed group, as a job's opener does.
       const opener = Number(
