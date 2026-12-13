@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   exitOf,
@@ -47,7 +48,7 @@ const live = (/** @type {number} */ pid) => {
     return false;
   }
 };
-const until = async (/** @type {() => boolean} */ ok, ms = 5000) => {
+const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(5000)) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25)))
     if (ok()) return;
   throw new Error("timed out");
