@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ci: ask GitHub for a CI run of a branch, and read its verdict.
 //
-//   ci run <tier> [--ref <branch>] [--files <file>…] [--wait [min]]
+//   ci run <tier> [--ref <branch>] [--files <file>[,<file>]…] [--wait [min]]
 //       pushes the commit to ci/<tier>/<branch>, the only thing that starts the
 //       workflow. First it runs the project's doc budget on the commit (the config's
 //       docBudget hook, as land does): a doc the commit grows past its budget refuses
