@@ -1,5 +1,5 @@
 // Churn beside spend in `risa cost --items` (RISA-1897): topicChurn and formatTopicChurn,
-// then the report CLI over a `pglite:` hub's rows in the sample project's temp repo, its
+// then the report CLI over a hub's rows (freshHub: the test Postgres, else a `pglite:` folder) in the sample project's temp repo, its
 // run and check logs temp fixture files (RISA_RUN_LOG, RISA_CHECK_LOG). All data made up.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.mjs";
 import { formatTopicChurn, topicChurn } from "./cost-items.ts";
 import { putCostRows } from "./hub-cost.ts";
-import { connect, migrate } from "../store/hub-db.mjs";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -70,7 +70,7 @@ describe("risa cost report --items with churn", () => {
   const root = tempDir("cost-churn-");
   const main = join(root, "main.repo");
   const projects = join(root, "projects");
-  const HUB = `pglite:${join(root, "hub")}`;
+  let dropHub = async () => {};
   const runLog = join(root, "run-log.jsonl");
   const checkLog = join(root, "check-times.log");
   const env = {
@@ -78,7 +78,7 @@ describe("risa cost report --items with churn", () => {
     RISA_MAIN: main,
     RISA_CONFIG: join(main, "risa.json"),
     RISA_CLAUDE_PROJECTS: projects,
-    RISA_HUB_URL: HUB,
+    RISA_HUB_URL: "",
     RISA_RUN_LOG: runLog,
     RISA_CHECK_LOG: checkLog,
     HOME: root,
@@ -96,12 +96,9 @@ describe("risa cost report --items with churn", () => {
       files: { ...sampleData(), "work/backlog.md": items("Backlog"), "work/archive.md": items("Archive") },
     });
     mkdirSync(projects, { recursive: true });
-    const db = await connect(HUB);
-    try {
-      await migrate(db);
-    } finally {
-      await db.end();
-    }
+    const hub = await freshHub(join(root, "hub"));
+    dropHub = hub.drop;
+    env.RISA_HUB_URL = hub.url;
     const project = loadConfig({ path: env.RISA_CONFIG }).config.name;
     putCostRows(project, "alpha", [{ id: "a1", line: "orchestration", ...row("alpha", OPUS, 10) }], { env });
     // A check log line: start, worktree, branch, mode, reason, seconds, load start, load end,
@@ -119,6 +116,7 @@ describe("risa cost report --items with churn", () => {
     );
   }, 60_000);
   afterAll(() => removeTemp(root));
+  afterAll(() => dropHub());
 
   it("prints the topic lines after the existing ones, and --json carries byTopic beside its keys", () => {
     const r = run([]);
