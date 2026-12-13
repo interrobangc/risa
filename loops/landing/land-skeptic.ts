@@ -235,7 +235,8 @@ export function codeGo(
  * `--no-review` with Codex out of credits (land.sh credits_gate, RISA-2329, RISA-2656): the
  * code skeptic's review of TIP stands in for Codex. The code ids given (`--skeptic`) decide
  * when there are any: one whose go or override is for TIP, or the record codeGo carries to
- * TIP, passes; a code record on another tip refuses, naming both tips. Given no code id
+ * TIP, passes, unless a newer code record codeGo finds for TIP found blockers (named); a
+ * code record on another tip refuses, naming both tips. Given no code id
  * (none, or only land records, no stand-in), codeGo finds the review on its own.
  */
 export function creditsGo(
@@ -256,6 +257,10 @@ export function creditsGo(
     const passes = r.verdict === "go" || r.verdict === "override";
     if (r.topic !== topic) reasons.push(`${r.id} is ${r.topic}'s code review, not ${topic}'s`);
     else if (!passes) reasons.push(`${r.id} found ${r.verdict} on ${short(r.tip)}`);
+    // codeGo walks newest first and stops at r at the latest, so a record it found
+    // other than r is newer; its blockers stand over the given go.
+    else if (r.tip === tip && own.record && own.record.id !== r.id && !own.ok)
+      reasons.push(`${own.record.id}, newer than ${r.id}, found ${own.record.verdict} on ${short(tip)}`);
     else if (r.tip === tip)
       return { ok: true, record: r, line: `code review: ${r.verdict} on ${short(tip)} (${r.id}, given)` };
     else if (own.ok && own.record?.id === r.id) return { ...own, line: `${own.line} (given)` };
