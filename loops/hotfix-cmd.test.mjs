@@ -275,7 +275,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     expect(r.out).toContain("started it headless instead");
     const [note, args] = readFileSync(join(loops, "session.log"), "utf8").trim().split("|");
     expect(args).toMatch(/^hotfix-h --kind hotfix --topic h --headless -- /);
-    expect(note).toContain("-1712");
+    expect(note).toMatch(/-1712\b/);
     expect(readFileSync(join(loops, "run.log"), "utf8")).toMatch(/^--tabs-hung /);
     expect(show("B-6")).toContain("Hotfix hotfix-h opened by coordinator");
   });
@@ -286,7 +286,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("u", "--item", "B-7", "--by", "user", "--open");
     env.OPEN_FAILS = "";
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toContain("-1712");
+    expect(r.out).toMatch(/-1712\b/);
     expect(r.out).toContain("dismiss the iTerm2 dialog, or restart iTerm2");
     expect(existsSync(join(loops, "session.log"))).toBe(false);
     expect(show("B-7")).toMatch(/^ {2}status: triaged$/m);
