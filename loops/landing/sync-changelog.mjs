@@ -119,10 +119,18 @@ function show(dir, rev, file) {
   try {
     return execFileSync("git", ["-C", dir, "show", `${rev}:${file}`], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
     });
-  } catch {
+  } catch (e) {
+    // A file the rev doesn't have is normal; any other failure is said.
+    const { stderr, message } = /** @type {Error & { stderr?: string }} */ (e);
+    const why =
+      String(stderr ?? "")
+        .trim()
+        .split("\n")[0] || message;
+    if (!/does not exist in|exists on disk, but not in/.test(why))
+      console.error(`sync-changelog: git show ${rev}:${file} failed: ${why}`);
     return "";
   }
 }
@@ -141,8 +149,12 @@ export function applyInMerge(dir, file = "CHANGELOG.md") {
   let baseRev = "";
   try {
     baseRev = git("merge-base", "HEAD", "MERGE_HEAD");
-  } catch {
-    /* no common history: every branch line is its own */
+  } catch (e) {
+    // git's exit 1 is no common history: every branch line is its own.
+    if (/** @type {{ status?: number }} */ (e).status !== 1)
+      console.error(
+        `sync-changelog: git merge-base HEAD MERGE_HEAD failed: ${/** @type {Error} */ (e).message}`,
+      );
   }
   const trunk = show(dir, "MERGE_HEAD", file);
   const branch = show(dir, "HEAD", file);
@@ -169,7 +181,11 @@ export function resolvesInMerge(repo, trunk, branch, file = "CHANGELOG.md") {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-  } catch {
+  } catch (e) {
+    if (/** @type {{ status?: number }} */ (e).status !== 1)
+      console.error(
+        `sync-changelog: git merge-base ${branch} ${trunk} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return false;
   }
   const trunkText = show(repo, trunk, file);
@@ -252,7 +268,11 @@ function mergeText(ours, base, theirs) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-  } catch {
+  } catch (e) {
+    // merge-file exits with its conflict count (under 128): a conflict is an answer.
+    const { status } = /** @type {{ status?: number | null }} */ (e);
+    if (!status || status > 127)
+      console.error(`sync-changelog: git merge-file failed: ${/** @type {Error} */ (e).message}`);
     return null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -310,7 +330,8 @@ export function applyBudgetsInMerge(dir, file = BUDGETS_FILE) {
     writeFileSync(join(dir, file), text);
     git("add", "--", file);
     return true;
-  } catch {
+  } catch (e) {
+    console.error(`sync-changelog: settling ${file} failed: ${/** @type {Error} */ (e).message}`);
     return false;
   }
 }
@@ -327,7 +348,11 @@ export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) 
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-  } catch {
+  } catch (e) {
+    if (/** @type {{ status?: number }} */ (e).status !== 1)
+      console.error(
+        `sync-changelog: git merge-base ${branch} ${trunk} failed: ${/** @type {Error} */ (e).message}`,
+      );
     return false;
   }
   const sides = {
