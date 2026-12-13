@@ -13,6 +13,7 @@ import { isFinal } from "./slice-handoff.mjs";
 import {
   afterCheck,
   aloneRunner,
+  BUDGET_LINE,
   beforeCheck,
   judgeCheck,
   writeRerunDue,
@@ -82,6 +83,16 @@ describe("realFailures", () => {
     const real = realFailures(parseLog(log).runs, "t-2", {});
     expect(real.map((r) => [r.loadWaited, r.loadGate])).toEqual([[150, ""]]);
   });
+
+  it("leaves out the doc budget's refusals, which spend no attempt (RISA-3668)", () => {
+    const refused = line({ step: "budget", failed: "" });
+    expect(realFailures(parseLog([refused, refused].join("\n")).runs, "t-2", {})).toEqual([]);
+    const between = [line(), refused, line({ failed: "loops/b.test.mjs" })].join("\n");
+    expect(realFailures(parseLog(between).runs, "t-2", {}).map((r) => r.failedFiles)).toEqual([
+      ["loops/a.test.mjs"],
+      ["loops/b.test.mjs"],
+    ]);
+  });
 });
 
 describe("after-check", () => {
@@ -101,6 +112,14 @@ describe("after-check", () => {
     expect(await afterCheck({ ...two, branch: "slice/t/2", model })).toBe(RERUN_LINE(2));
     expect(RERUN_LINE(2)).toContain("Hand-off: slice 2");
     expect(isFinal(`${rerunHandoff(2)}\n\nBuilt nothing new.`, 2)).toBe(true);
+  });
+
+  it("names the doc budget's refusal of this check, and gives no rerun for two of them (RISA-3668)", async () => {
+    const refused = line({ step: "budget", failed: "" });
+    const two = setup([refused, refused]);
+    expect(await afterCheck({ ...two, branch: "slice/t/2", model })).toBe(BUDGET_LINE);
+    const tests = setup([refused, line()]);
+    expect(await afterCheck({ ...tests, branch: "slice/t/2", model })).toBeNull();
   });
 
   it("prints nothing for an opus slice, or a slice whose rerun is recorded", async () => {

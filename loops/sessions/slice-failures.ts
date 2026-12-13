@@ -8,7 +8,8 @@
 // it because the load wasn't falling (`loadGate` "trend", RISA-3676); or a time-gate
 // failure (verdict `fail`: its tests passed but it took too long); or Prettier's alone
 // (step `format`: check-run.sh logs a static failure whose only section is format so,
-// RISA-3204).
+// RISA-3204); or the doc budget's refusal (step `budget`: the hook's cheap first step,
+// a doc a few bytes over; RISA-3668), which after-check names instead (BUDGET_LINE).
 //
 // A failure whose every failed file only timed out (the log's last field) is judged by a
 // run alone (RISA-3217), since the load at a check's start doesn't tell a slow test from a
@@ -48,6 +49,8 @@
 //       alone or at the base (STARTS: those two's start times); TIMED_OUT_LINE when there
 //       would be two but for failures that only timed out and pass alone, this check's among
 //       them; else null.
+//       BUDGET_LINE, before all that, when this check's own run failed at step `budget`.
+//   BUDGET_LINE                         the doc budget refused the check: trim the doc
 //   afterCheck(same)                    judgeCheck's line
 //   beforeCheck(worktree, env)          RERUN_LINE when the worktree's slice has a rerun-due
 //       file and no rerun recorded, else null
@@ -114,6 +117,7 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
       !r.breach &&
       r.verdict !== "fail" &&
       r.failedStep !== "format" &&
+      r.failedStep !== "budget" &&
       !(r.loadWaited !== null && r.loadWaited >= limit) &&
       r.loadGate !== "trend" &&
       !(r.failedFiles.length > 0 && r.failedFiles.every((f) => r.flakyFiles.includes(f))),
@@ -125,6 +129,9 @@ export const rerunHandoff = (n: string | number) => `Hand-off: slice ${n}\nrerun
 
 /** A step-up's two lines (slice-step-up.ts): the second names it, so it isn't the two failures'. */
 export const stepUpHandoff = (n: string | number) => `${rerunHandoff(n)} (stepped-up)`;
+
+export const BUDGET_LINE =
+  "The doc budget refused this check (the lines above name the doc and its bytes): trim the doc and check again; a budget refusal doesn't count toward the Opus rerun";
 
 export const RERUN_LINE = (n: string | number) =>
   `This Sonnet slice failed its check twice: hand off now with "Hand-off: slice ${n}" alone on the first line and "rerun on opus" on the next`;
@@ -304,11 +311,14 @@ export async function judgeCheck({
   const slice = branchKinds().sliceOf(branch);
   if (!slice) return none;
   const { topic, n } = slice;
+  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+  const { runs } = parseLog(text);
+  // This check's own run: refused by the doc budget, which counts toward no rerun (RISA-3668).
+  const last = runs.findLast((r) => r.worktree === basename(worktree));
+  if (last && last.exit !== 0 && last.failedStep === "budget") return { line: BUDGET_LINE, starts: [] };
   if (redoModel(main, topic, n, env)) return none;
   const modelFn = model ?? (await import("./slice-session.ts")).modelOf;
   if (modelFn(main, worktree, topic, n) !== "sonnet") return none;
-  const text = existsSync(log) ? readFileSync(log, "utf8") : "";
-  const { runs } = parseLog(text);
   const failures = realFailures(runs, worktree, env);
   if (failures.length < 2) return none;
   // The runs alone and at the base share one limit; the base's temp worktree goes at the end.
@@ -333,7 +343,6 @@ export async function judgeCheck({
       return { line: RERUN_LINE(n), starts: starts.slice(-2) };
     }
     // This check's own run: one that failed otherwise is the slice's to fix.
-    const last = runs.findLast((r) => r.worktree === basename(worktree));
     return { line: last && excused.includes(last) ? TIMED_OUT_LINE(last.failedFiles) : null, starts: [] };
   } finally {
     (base as { close?: () => void }).close?.();
