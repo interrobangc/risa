@@ -1,0 +1,92 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { loadMachineConfig, machineProblems } from "../config/machine.mjs";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { agentFor, codexPreface, oneShot } from "./agent-cli.ts";
+
+const SCRIPT = fileURLToPath(new URL("./agent-cli.ts", import.meta.url));
+const CODEX = { cli: "codex", model: "gpt-test" };
+
+const machineFile = (extra) => {
+  const file = join(testTempDir("agent-cli-"), "machine.json");
+  writeFileSync(file, JSON.stringify({ repos: [], ...extra }));
+  return file;
+};
+
+describe("agentFor", () => {
+  it("gives Claude with no model unless the machine names the role", () => {
+    expect(agentFor("skeptic", null)).toEqual({ cli: "claude" });
+    expect(agentFor("skeptic", { repos: [] })).toEqual({ cli: "claude" });
+    const machine = loadMachineConfig({ path: machineFile({ agents: { skeptic: CODEX } }) });
+    expect(agentFor("review", machine)).toEqual({ cli: "claude" });
+    expect(agentFor("skeptic", machine)).toEqual(CODEX);
+  });
+});
+
+describe("the machine check's `agents`", () => {
+  const problems = (agents) => machineProblems({ repos: [], agents });
+
+  it("names an unknown role, an unknown CLI and a Codex role with no model", () => {
+    expect(problems({ builder: CODEX })).toEqual([expect.stringMatching(/^agents\.builder:/)]);
+    expect(problems({ review: { cli: "gemini", model: "m" } })).toEqual([
+      expect.stringMatching(/^agents\.review\.cli:/),
+    ]);
+    expect(problems({ planner: { cli: "codex" } })).toEqual([
+      expect.stringMatching(/^agents\.planner\.model:/),
+    ]);
+  });
+
+  it("passes a good entry", () => {
+    expect(problems({ skeptic: CODEX, review: { cli: "claude" } })).toEqual([]);
+  });
+});
+
+describe("oneShot", () => {
+  const env = { HOME: "/home/test" };
+  const run = (extra) =>
+    oneShot({ ...CODEX, prompt: "Do it.", cwd: "/work", lastMessage: "/out/last", env, ...extra });
+
+  it("builds a Codex line, adding network and Risa's home only for workspace-write", () => {
+    const readOnly = run({ sandbox: "read-only" });
+    expect(readOnly.slice(0, 2)).toEqual(["codex", "exec"]);
+    expect(readOnly[readOnly.indexOf("-m") + 1]).toBe("gpt-test");
+    expect(readOnly[readOnly.indexOf("--sandbox") + 1]).toBe("read-only");
+    expect(readOnly[readOnly.indexOf("--output-last-message") + 1]).toBe("/out/last");
+    expect(readOnly).not.toContain("--add-dir");
+    expect(readOnly).not.toContain("-c");
+    expect(readOnly.at(-1).startsWith(codexPreface())).toBe(true);
+    expect(readOnly.at(-1).endsWith("Do it.")).toBe(true);
+
+    const write = run({ sandbox: "workspace-write" });
+    expect(write[write.indexOf("-c") + 1]).toBe("sandbox_workspace_write.network_access=true");
+    expect(write[write.indexOf("--add-dir") + 1]).toBe(join("/home/test", ".risa"));
+  });
+
+  it("builds a Claude line with -p, the model and the machine's permission mode", () => {
+    const argv = run({
+      cli: "claude",
+      model: "opus",
+      sandbox: "read-only",
+      machine: { repos: [], sessions: { permissionMode: "acceptEdits" } },
+    });
+    expect(argv.slice(0, 2)).toEqual(["claude", "-p"]);
+    expect(argv[argv.indexOf("--model") + 1]).toBe("opus");
+    expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(argv.at(-1)).toBe("Do it.");
+  });
+});
+
+describe("agent-cli.ts cli <role>", () => {
+  const cli = (extra) =>
+    runShort(process.execPath, [SCRIPT, "cli", "skeptic"], {
+      env: { ...process.env, RISA_MACHINE_CONFIG: machineFile(extra) },
+      encoding: "utf8",
+    }).stdout.trim();
+
+  it("prints the CLI the machine names for the role, else claude", () => {
+    expect(cli({ agents: { skeptic: CODEX } })).toBe("codex");
+    expect(cli({})).toBe("claude");
+  });
+});
