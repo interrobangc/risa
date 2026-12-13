@@ -3,12 +3,13 @@
 // file waits forever: one held a plans save and its landing for 31 minutes. Refused: a
 // stage whose command is `cat` or `tee` (after wrappers like `sudo`) with no stdin of its
 // own: not fed by a pipe (not a pipeline's first stage), no `<` file, heredoc or herestring,
-// and, for `cat`, no file operand (`-` is stdin). `tee` reads stdin whatever its operands.
+// and, for `cat`, a file operand and none naming stdin (`-`, `/dev/stdin`); `tee` reads stdin
+// whatever its operands. `--help` and `--version` read nothing; a `<&0` dup is no stdin.
 // Heredoc bodies and quoted text are data (kill-guard.ts's parser); substitutions, groups
 // and `sh -c` text are read as commands of their own, fed when the stage holding them is
 // (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
-// it runs before its stage's redirects (`echo "$(cat)" < f` hangs). `--help` and
-// `--version` read nothing. The context hook (context.mjs runHook)
+// it runs before its stage's redirects (`echo "$(cat)" < f` hangs); an output process
+// substitution, `>(tee x)`, always (it reads a pipe). The context hook (context.mjs runHook)
 // runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
 // module a project runs from node_modules may reach a .ts file.
 //
@@ -23,28 +24,39 @@ const READERS = new Set(["cat", "tee"]);
 /** A redirect word: its file descriptor, its operator and the target joined to it, if any. */
 const REDIRECT = /^(\d*|&)(<<<|<>|<&|<|>>|>\||>&|&>>|&>|>)(.*)$/s;
 
-/** Whether WORDS hold a stdin redirect: a `<` file (fd 0 or none) or a herestring. */
+/** Operands naming stdin itself, for `cat`. */
+const STDIN_FILES = new Set(["-", "/dev/stdin", "/dev/fd/0"]);
+
+/** Whether WORDS hold a stdin redirect: a `<` file (fd 0 or none), a herestring or a dup of
+ * another fd (`<&3`, or `<&-` closing it), never a dup of stdin itself (`<&0`). */
 function redirectsStdin(words: string[]): boolean {
   for (let i = 0; i < words.length; i++) {
     const m = REDIRECT.exec(words[i]);
     if (!m) continue;
-    const [, fd, op, target] = m;
-    if (op.startsWith("<") && (fd === "" || fd === "0")) return true;
-    if (!target) i++;
+    const [, fd, op, joined] = m;
+    const target = joined || words[i + 1] || "";
+    if (op.startsWith("<") && (fd === "" || fd === "0") && !(op === "<&" && target === "0")) return true;
+    if (!joined) i++;
   }
   return false;
 }
 
-/** Whether `cat`'s words after it (STAGE's, from its word NAME) name a file to read, not `-` or a redirect's target. */
-function hasOperand(stage: Stage, name: string): boolean {
-  const rest = stage.words.slice(stage.words.findIndex((w) => base(w) === name) + 1);
+/** What the words after a `cat` or `tee` (REST) ask: `--help` or `--version` (it reads nothing),
+ * a file operand, and an operand naming stdin (`-`, `/dev/stdin`); words after `--` are operands. */
+function operands(rest: string[]): { info: boolean; file: boolean; stdin: boolean } {
+  const out = { info: false, file: false, stdin: false };
+  let options = true;
   for (let i = 0; i < rest.length; i++) {
-    const m = REDIRECT.exec(rest[i]);
+    const w = rest[i];
+    const m = REDIRECT.exec(w);
     if (m) {
       if (!m[3]) i++;
-    } else if (!rest[i].startsWith("-")) return true;
+    } else if (options && w === "--") options = false;
+    else if (STDIN_FILES.has(w)) out.stdin = true;
+    else if (options && (w === "--help" || w === "--version")) out.info = true;
+    else if (!options || !w.startsWith("-")) out.file = true;
   }
-  return false;
+  return out;
 }
 
 /** COMMAND's refusal; FED: whether its own stdin is fed (the stage holding it, a group,
@@ -60,18 +72,20 @@ function refusal(command: string, depth: number, fed: boolean): string | null {
       // a pipe or the caller gives; a group or `sh -c` text has the stage's too.
       const given = index > 0 || fed;
       const stdin = given || Boolean(stage.heredoc) || redirectsStdin(stage.words);
-      const rest = stage.words.slice(stage.words.findIndex((w) => base(w) === name) + 1);
+      const ops = operands(stage.words.slice(stage.words.findIndex((w) => base(w) === name) + 1));
       if (
         !stdin &&
         READERS.has(name) &&
         !names.includes("xargs") &&
-        !rest.some((w) => w === "--help" || w === "--version") &&
-        !(name === "cat" && hasOperand(stage, name))
+        !ops.info &&
+        (name === "tee" || ops.stdin || !ops.file)
       )
         return `${name} with no file reads stdin, which a session's shell never closes, so the call waits forever: give it a file, or \`< /dev/null\``;
       const inner = shellText(stage, names);
       for (const [at, text] of stage.subs.entries()) {
-        const why = refusal(text, depth + 1, stage.groups?.includes(at) ? stdin : given);
+        // An output process substitution, `>( … )`, reads what its stage writes: a pipe.
+        const fedSub = stage.outputs?.includes(at) || (stage.groups?.includes(at) ? stdin : given);
+        const why = refusal(text, depth + 1, Boolean(fedSub));
         if (why) return why;
       }
       const why = inner === null ? null : refusal(inner, depth + 1, stdin);

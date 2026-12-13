@@ -13,6 +13,13 @@ describe("stdinRefusal", () => {
       "echo $(cat)",
       "(cat)",
       "x && (cat)",
+      'echo "$(cat)" < /dev/null',
+      'echo "$(cat)" <<EOF\nx\nEOF',
+      "cat /dev/null -",
+      "cat /dev/stdin",
+      "cat <&0",
+      "cat 3<<EOF\nx\nEOF",
+      "diff <(cat) f",
     ];
     expect(refused.filter((c) => stdinRefusal(c) === null)).toEqual([]);
   });
@@ -33,6 +40,12 @@ describe("stdinRefusal", () => {
       "cat -n a.md",
       "printf x | (cat)",
       "cat --help",
+      "printf hello > >(tee /dev/null)",
+      "printf hello | tee >(cat) out",
+      "cat -- -file",
+      "cat -- --help",
+      "cat <&3",
+      "cat - < f",
       "tee --version",
       'printf x | echo "$(cat)"',
       "(cat) < /dev/null",
