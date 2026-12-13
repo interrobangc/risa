@@ -300,7 +300,8 @@ function agents(/** @type {NodeJS.ProcessEnv} */ env) {
   });
   try {
     return r.status === 0 ? JSON.parse(r.stdout) : [];
-  } catch {
+  } catch (e) {
+    console.error(`headless: can't parse the agents --json rows: ${/** @type {Error} */ (e)?.message ?? e}`);
     return [];
   }
 }
@@ -377,6 +378,7 @@ const realOrNull = (p) => {
   try {
     return realpathSync(p);
   } catch {
+    // fallback: a path that doesn't resolve has no real path
     return null;
   }
 };

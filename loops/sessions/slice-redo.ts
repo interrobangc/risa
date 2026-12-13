@@ -69,6 +69,7 @@ export function readRedos(main: string, topic: string, env: Env = process.env): 
       try {
         r = JSON.parse(line);
       } catch {
+        // fallback: a torn line is skipped, said on stderr below
         r = null;
       }
       if (r && Number.isInteger(r.slice)) out.push(r);
