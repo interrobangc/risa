@@ -32,8 +32,9 @@ export type FleetDigest = Pick<
   typeof import("../fleet/fleet-digest.mjs"),
   "digestOf" | "digestStep" | "charterOf" | "targetOf"
 > & { answersStep?: typeof import("../fleet/fleet-asks.mjs").answersStep } & Partial<
-    Pick<typeof import("../fleet/fleet-overlay.mjs"), "applyRanks" | "ranksNow">
+    Pick<typeof import("../fleet/fleet-digest.mjs"), "digestBuilds">
   > &
+  Partial<Pick<typeof import("../fleet/fleet-overlay.mjs"), "applyRanks" | "ranksNow">> &
   Partial<Pick<typeof import("../fleet/fleet-budget.mjs"), "applyBudget" | "budgetsNow" | "digestsNow">> &
   Partial<
     Pick<

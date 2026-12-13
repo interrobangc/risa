@@ -192,8 +192,17 @@ slice_get() {
   plans=$(config_get paths.plans) || return 1
   node "$here/prompts/slice-fields.mjs" "${rest##*/}" "$top/$plans/${rest%/*}-plan.md" --get "$1" 2>/dev/null
 }
-# slice_field_raw → the slice's Check field as written (empty for none), as slice_get.
-slice_field_raw() { slice_get check; }
+# read_slice_field: the slice's Check field into `check_field` and slice_get's code into
+# `check_field_rc`, once for the whole check (RISA-3774): its readers below run in
+# subshells, where a value they kept would be lost.
+check_field="" check_field_rc=1
+read_slice_field() { check_field=$(slice_get check); check_field_rc=$?; }
+# slice_field_raw → the slice's Check field as written (empty for none), from
+# read_slice_field; false, as slice_get, when this is no slice check or its plan doesn't read.
+slice_field_raw() {
+  ((check_field_rc == 0)) || return 1
+  [[ -z $check_field ]] || printf '%s\n' "$check_field"
+}
 # slice_field → the Check field, or empty when it is prose: neither files nor a
 # command whose first word runs from the checkout's top (a builtin or function,
 # a command on PATH, an executable path, or an assignment). A prose Check (`the
@@ -329,6 +338,15 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
   [[ -z $stop ]] || since_merge=$(git -C "$top" rev-list --first-parent --merges -n 1 HEAD --not "$stop" 2>/dev/null)
   [[ -z ${since_merge:-} ]] || base=$since_merge
 fi
+# The store's plan copies, formatted where Prettier would fail them: git excludes them
+# (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
+# check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
+if ((!plan_steps && !plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
+  node "$here/check-plan-format.mjs" "$top" "$plans" || true
+fi
+# After the format, which may rewrite the plan, and before the field's first reader;
+# --budget reads none.
+((plan_budget)) || read_slice_field
 if ((plan_steps)); then
   if docs_alone; then steps=static tooling=0
   elif slice_check > /dev/null 2>&1 || affected_check; then steps=static,unit
@@ -336,12 +354,6 @@ if ((plan_steps)); then
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
   exit 0
-fi
-# The store's plan copies, formatted where Prettier would fail them: git excludes them
-# (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
-# check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
-if ((!plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
-  node "$here/check-plan-format.mjs" "$top" "$plans" || true
 fi
 # timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
 timed() {
