@@ -116,6 +116,7 @@
       "name": "test-support",
       "purpose": "Modules only tests use: test setup and limits, temp folders, fixture repos and the file finders that copy modules into them.",
       "modules": [
+        "loops/test-support/arms-logic-record.ts",
         "loops/test-support/arms-record.ts",
         "loops/test-support/config-fixture.mjs",
         "loops/dispatch/dispatch-fixture.mjs",
