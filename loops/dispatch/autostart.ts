@@ -58,9 +58,11 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { runningRelease } from "../landing/pin.mjs";
 import { sharedNames, toolCmd } from "../config/config.mjs";
 import { CLAUDE, GH, autostartHost, hostTools, nvmNode, tabsHost } from "../config/host.mjs";
 
@@ -235,15 +237,21 @@ export function render(kind: Kind, o: JobOpts): string[] {
   return [service, timer];
 }
 
+/** Whether a launcher (a bin/risa) is an installed release's, under HOME/.risa/releases: only that one follows the pin (pin.mjs's pinTarget). */
+const followsPin = (entry: string, home: string) => runningRelease(dirname(dirname(entry)), home) !== null;
+
 /**
  * Whether a job's text (where's first file) runs TOOL's release, this one by default.
- * A pin-following job runs the project's pin whatever release its launcher sits in:
- * true while that launcher exists (it reads the disk for that alone). The old forms are
- * fixed to their release: TOOL's bin/risa --no-pin, or TOOL's prd.sh.
+ * A pin-following job whose launcher is an installed release's (under HOME/.risa/releases)
+ * runs the project's pin whatever release it names: true while that launcher exists (it
+ * reads the disk for that alone). A launcher in a checkout doesn't follow the pin, so it
+ * runs TOOL's only when it is TOOL's bin/risa. The old forms are fixed to their release:
+ * TOOL's bin/risa --no-pin, or TOOL's prd.sh.
  */
-export function runsRelease(kind: Kind, text: string, tool = HERE): boolean {
+export function runsRelease(kind: Kind, text: string, tool = HERE, home = homedir()): boolean {
   const job = jobOf(kind, text);
-  if (job?.form === "pin") return existsSync(job.entry);
+  if (job?.form === "pin")
+    return existsSync(job.entry) && (followsPin(job.entry, home) || job.entry === risaBin(tool));
   if (kind === "systemd") {
     const lines = text.split("\n");
     return (
@@ -346,8 +354,8 @@ function unknownKeyTail(file: string | null): string | null {
  * release's by default; RISA-1436): such a job exits on each machine-config key its
  * release doesn't know, so recovery and the state tender stop with nothing said. Its
  * file, the entry it runs, and its log's last line when that is an unknown-key error.
- * A pin-following job (RISA-1785) runs the pin, so it is named only when its launcher
- * is gone (GONE set). Null when none is installed, it runs this release's (or the pin),
+ * A pin-following job (RISA-1785) on an installed release runs the pin, so it is named
+ * only when its launcher is gone (GONE set); one on a checkout compares as the old forms. Null when none is installed, it runs this release's (or the pin),
  * or the host can't be told
  * (no autostart host; under a test, one not named). Reads files only: no launchctl or
  * systemctl.
@@ -372,13 +380,13 @@ export function otherRelease({
       console.error(`autostart: reading ${w.file} failed: ${(e as Error).message}`);
     return null;
   }
-  if (runsRelease(w.kind, text, tool)) return null;
+  if (runsRelease(w.kind, text, tool, env.HOME || homedir())) return null;
   const job = jobOf(w.kind, text);
   return {
     file: w.file,
     runs: job?.entry ?? null,
     log: unknownKeyTail(jobLogOf(w.kind, text)),
-    ...(job?.form === "pin" ? { gone: true } : {}),
+    ...(job?.form === "pin" && !existsSync(job.entry) ? { gone: true } : {}),
   };
 }
 
@@ -480,11 +488,11 @@ async function status(main: string, env: NodeJS.ProcessEnv = process.env): Promi
   const text = readFileSync(w.file, "utf8");
   const systemd = w.kind === "systemd";
   const path = (systemd ? unitPathOf(text) : pathOf(text)) ?? "";
-  if (!runsRelease(w.kind, text)) {
+  if (!runsRelease(w.kind, text, HERE, env.HOME || homedir())) {
     ok = false;
     const job = jobOf(w.kind, text);
     console.log(
-      job?.form === "pin"
+      job?.form === "pin" && !existsSync(job.entry)
         ? `  its launcher ${job.entry} is gone: ${toolCmd.prd} autostart install`
         : `  it runs another release's watchdog, not ${HERE}'s: ${toolCmd.prd} autostart install`,
     );

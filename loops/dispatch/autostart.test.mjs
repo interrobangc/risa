@@ -497,35 +497,46 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     expect(otherRelease({ env })).toEqual({ file, runs: "/old/risa-v0.5.0/bin/risa", log: null });
   });
 
-  it("a pin-following job (RISA-1785) runs this release's whatever release its launcher sits in, until that launcher is gone", () => {
-    const launcher = join(root, "v0.5.0", "bin", "risa");
-    mkdirSync(join(root, "v0.5.0", "bin"), { recursive: true });
+  it("a pin-following job (RISA-1785) on an installed release runs this release's whatever release it names, until its launcher is gone; a checkout's compares as before", () => {
+    const home = join(root, "pin-home");
+    const releases = join(home, ".risa", "releases");
+    const at = (/** @type {string} */ tag) => join(releases, tag);
+    const launcher = join(at("v0.5.0"), "bin", "risa");
+    mkdirSync(join(at("v0.5.0"), "bin"), { recursive: true });
     writeFileSync(launcher, "");
-    const gone = join(root, "v0.4.0", "loops");
+    const checkout = join(root, "pin-checkout");
+    mkdirSync(join(checkout, "bin"), { recursive: true });
+    writeFileSync(join(checkout, "bin", "risa"), "");
+    const gone = join(at("v0.4.0"), "loops");
     for (const kind of /** @type {const} */ (["launchd", "systemd"])) {
       const job = (/** @type {string} */ tool) =>
         kind === "launchd"
           ? plist({ main: "/m", path: "/p", tool })
           : units({ main: "/m", path: "/p", tool }).service;
-      expect(jobToolOf(kind, job(join(root, "v0.5.0", "loops")))).toBe(launcher);
-      expect(runsRelease(kind, job(join(root, "v0.5.0", "loops")))).toBe(true);
-      expect(runsRelease(kind, job(gone))).toBe(false);
+      expect(jobToolOf(kind, job(join(at("v0.5.0"), "loops")))).toBe(launcher);
+      expect(runsRelease(kind, job(join(at("v0.5.0"), "loops")), HERE, home)).toBe(true);
+      expect(runsRelease(kind, job(gone), HERE, home)).toBe(false);
+      // A checkout's launcher doesn't follow the pin (pinTarget): it is that checkout's watchdog.
+      expect(runsRelease(kind, job(join(checkout, "loops")), HERE, home)).toBe(false);
+      expect(runsRelease(kind, job(join(checkout, "loops")), join(checkout, "loops"), home)).toBe(true);
       // The old forms of another release are still another release's.
-      expect(runsRelease(kind, (kind === "launchd" ? risaPlist : risaService)(join(root, "v0.5.0")))).toBe(
-        false,
-      );
+      expect(
+        runsRelease(kind, (kind === "launchd" ? risaPlist : risaService)(at("v0.5.0")), HERE, home),
+      ).toBe(false);
     }
     const dir = join(root, "pin-agents");
     mkdirSync(dir, { recursive: true });
-    const env = launchdEnv(dir);
+    const env = { ...launchdEnv(dir), HOME: home };
     const file = join(dir, `${LABEL}.plist`);
-    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(root, "v0.5.0", "loops") }));
+    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(at("v0.5.0"), "loops") }));
     expect(otherRelease({ env })).toBeNull();
+    writeFileSync(file, plist({ main: "/m", path: "/p", tool: join(checkout, "loops") }));
+    expect(otherRelease({ env })).toEqual({ file, runs: join(checkout, "bin", "risa"), log: null });
     writeFileSync(file, plist({ main: "/m", path: "/p", tool: gone }));
     const r = otherRelease({ env });
-    expect(r).toMatchObject({ file, runs: join(root, "v0.4.0", "bin", "risa"), gone: true });
+    expect(r).toMatchObject({ file, runs: join(at("v0.4.0"), "bin", "risa"), gone: true });
     expect(otherReleaseLine(/** @type {any} */ (r), "risa")).toContain(
-      `launcher ${join(root, "v0.4.0", "bin", "risa")} is gone`,
+      `launcher ${join(at("v0.4.0"), "bin", "risa")} is gone`,
     );
   });
 
