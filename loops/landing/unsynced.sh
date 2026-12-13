@@ -98,7 +98,7 @@ unsynced_safe() {
 # and land.sh's merge_conflicts share it (RISA-1628). With a third argument
 # `changelog` (land.sh's), a CHANGELOG.md conflict that sync's rebuild settles
 # (landing/sync-changelog.mjs resolves) is none too, and joins merge_taken: land syncs over
-# it rather than refusing (RISA-1765), and so is a loops/docs-budget.mjs conflict only
+# it rather than refusing (RISA-1765), and so is a loops/docs-budget.ts conflict only
 # inside BUDGETS, which sync keeps each doc's higher budget for (RISA-2250), and a
 # ci/test-times.json conflict, which sync merges row by row (RISA-3708).
 merge_taken=""
@@ -108,7 +108,7 @@ merge_conflicts_outside() {
   out=$(git -C "$main" merge-tree --write-tree --no-messages --name-only "$1" "$2" 2>/dev/null) || rc=$?
   ((rc == 1)) || return 1
   while IFS= read -r f; do
-    if [[ ${3:-} == changelog && ($f == CHANGELOG.md || $f == loops/docs-budget.mjs || $f == ci/test-times.json) ]] &&
+    if [[ ${3:-} == changelog && ($f == CHANGELOG.md || $f == loops/docs-budget.ts || $f == ci/test-times.json) ]] &&
       node "$(dirname "${BASH_SOURCE[0]}")/sync-changelog.mjs" resolves "$main" "$1" "$2" "$f" 2>/dev/null; then
       merge_taken+="${merge_taken:+ }$f"
       continue
