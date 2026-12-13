@@ -158,7 +158,11 @@ export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
 }
 
 /**
- * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there, then the
+ * The check's run in the worktree DIR, as the bash arm's subshell: `use_node` there; a `slice
+ * hand-off` check then runs sessions/slice-failures.ts before-check first (stdio inherited): a
+ * Sonnet slice told to hand off for its rerun (its rerun-due file, no rerun recorded) gets no
+ * third check, exiting 3 before the budget, the hook's helpers or the lease, so it never queues
+ * for a lease only to refuse (RISA-3285, RISA-3718). Then the
  * doc budget (check-hook.sh --budget, a quiet child) before the lease (RISA-3445): a breach or
  * a budget hook that didn't run runs the check without the lease, where it fails at its first
  * step and logs its line, never after a lease queue; a pass skips the step inside the lease
@@ -170,6 +174,14 @@ export function withFilesList<T>(env: Env, sub: Env, run: () => T): T {
 function leaseRun(dir: string, h: Here, env: Env, p: Plan): number {
   const sub: Env = { ...env };
   if (!useNode(dir, h.main, sub)) return 1;
+  if (p.why === "slice hand-off") {
+    const due = spawnSync("node", [join(LOOPS_DIR, "sessions", "slice-failures.ts"), "before-check", dir], {
+      cwd: dir,
+      env: sub,
+      stdio: "inherit",
+    });
+    if (due.status === 3) return 3;
+  }
   sub.RISA_CHECK_CAPPED = p.capped;
   const hook = join(LOOPS_DIR, "check-hook.sh");
   const hookArgs = [p.mode, p.base, p.tooling, ...p.own.split(/[ \t\n]+/).filter(Boolean)];

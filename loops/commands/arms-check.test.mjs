@@ -59,6 +59,14 @@ const TIMES_LOG = ["--log", "repo/.loops/.check-times.log"];
 const full = { mode: "full", base: "<trunk>" };
 const quick = { mode: "quick", base: "<trunk>", why: "a why" };
 const slice = { mode: "slice", base: "<topic>", why: "slice hand-off", wt: "t-1" };
+/** The real rerun guard (sessions/slice-failures.ts) in the tool; DUE: slice t/1's rerun-due file written. */
+const rerunScript = (/** @type {boolean} */ due) => (/** @type {Project} */ f) => {
+  copyLoops(f.repo, { roots: ["loops/sessions/slice-failures.ts"] });
+  if (!due) return;
+  const file = join(f.repo, ".loops", ".watch", "t", "rerun-due-1");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "2026-12-08T10:00:00Z\n2026-12-08T11:00:00Z\n");
+};
 
 /** @type {CheckCase[]} */
 const CHECK = [
@@ -195,6 +203,24 @@ const CHECK = [
     args: ["check", "--quick", "slice hand-off"],
     at: "slice",
     env: failing,
+    after: inSlice,
+  },
+  {
+    // A Sonnet slice told to hand off for its rerun: refused before the budget, the hook's
+    // helpers and the lease, so it never queues for a lease only to exit 3 (RISA-3718).
+    name: "slice, its rerun due",
+    want: { code: 3, ran: { ...slice, planOnly: true }, record: null },
+    args: ["check", "--quick", "slice hand-off"],
+    at: "slice",
+    setup: rerunScript(true),
+    after: inSlice,
+  },
+  {
+    name: "slice, no rerun due",
+    want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
+    args: ["check", "--quick", "slice hand-off"],
+    at: "slice",
+    setup: rerunScript(false),
     after: inSlice,
   },
   {

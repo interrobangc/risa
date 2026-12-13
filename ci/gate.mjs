@@ -2,7 +2,7 @@
 // Pure: `ci gate` (ci.mjs) finds the verdict, runs blame when it's needed, and
 // acts on what this returns. The code is the verdict kind's exit code, 0 to land.
 import { toolCmd } from "../loops/config/config.mjs";
-import { label } from "./blame.mjs";
+import { label, setupLine } from "./blame.mjs";
 import { kindOf } from "./ci-io.mjs";
 import { proposedTiers, tierRank } from "../loops/check-plan.mjs";
 import { ciTiers } from "./tier-data.mjs";
@@ -208,7 +208,9 @@ export function branchBrake(v, f) {
 }
 
 /**
- * @typedef {{ code: number, split: import("./blame.mjs").Split, ids: Map<string, string> }} Blamed
+ * @typedef {{ code: number, split: import("./blame.mjs").Split, ids: Map<string, string>,
+ *   failures?: { setup?: { job: string, step: string }[] }, runId?: number | string }} Blamed
+ *   `failures.setup` and `runId` (splitAgainstDev's) name a code 4's setup failures
  * @param {{ verdict: any, tier: string, branch: string, touched: string[], blamed?: Blamed | null, fixes?: string[] }} request
  * @returns {{ land: boolean, code: number, lines: string[], fileFlakes: boolean }}
  */
@@ -245,6 +247,12 @@ export function decideGate({ verdict, tier, branch, touched, blamed = null, fixe
   const { split, ids } = blamed;
   if (blamed.code === 2)
     return refuse(CODE.branch, ["this branch's failures:", ...names(split.branch), fresh]);
+  // Exit 4 is only a job that failed in its setup step: name it and its rerun (RISA-3685).
+  if (blamed.code === 4)
+    return refuse(CODE.infra, [
+      ...(blamed.failures?.setup ?? []).map(({ job, step }) => setupLine(job, step, blamed.runId)),
+      `then a fresh run of the tip: ${retry}`,
+    ]);
   if (blamed.code !== 0 || !split.dev.length)
     return refuse(CODE.unknown, [
       `${verdict.kind}: blame can't say whose these are, so they aren't dev's. Retry: ${retry}`,

@@ -432,6 +432,86 @@ describe("the split", () => {
     });
   });
 
+  describe("a failure that names other files (RISA-3728, RISA-3683)", () => {
+    const guard = {
+      job: "unit",
+      file: "loops/test-support/test-env.test.mjs",
+      name: "scratch env",
+      message: "scratch env leaked in loops/x/a.test.mjs:377:5",
+    };
+    const ts = { job: "unit", file: "loops/checks/node-modules-ts.test.mjs", name: "ts modules" };
+    const reaches = { ...ts, message: "./ci/ci-runs.mjs reaches ci/job-causes.ts" };
+    const merge = (
+      /** @type {number} */ n,
+      /** @type {string[]} */ files,
+      /** @type {string[]} */ added = [],
+    ) => ({
+      subject: `feat(t): s${n} (slice ${n}, B-${n})`,
+      files,
+      added,
+      lines: [],
+    });
+
+    it("blames the slice that changed a named file, not the guard's directory", () => {
+      const merges = [merge(3, ["loops/test-support/x.mjs"]), merge(4, ["loops/x/a.test.mjs"])];
+      expect(blameSlices(merges, guard)).toEqual({
+        slices: [4],
+        why: "changed loops/x/a.test.mjs, which the failure names",
+      });
+    });
+
+    it("blames only the slice that added a named file over those that changed another", () => {
+      const merges = [
+        merge(5, ["ci/ci-runs.mjs"]),
+        merge(6, ["ci/ci-runs.mjs", "ci/job-causes.ts"], ["ci/job-causes.ts"]),
+        merge(7, ["ci/ci-runs.mjs"]),
+      ];
+      expect(blameSlices(merges, reaches)).toEqual({
+        slices: [6],
+        why: "added ci/job-causes.ts, which the failure names",
+      });
+    });
+
+    it("falls back to the directory when no merge has a named file, and a missing module still wins", () => {
+      const merges = [merge(3, ["loops/test-support/x.mjs"]), merge(8, ["web/y.ts"])];
+      expect(blameSlices(merges, guard)).toEqual({ slices: [3], why: null });
+      const both = {
+        ...guard,
+        message: "Error: Cannot find module './gone.mjs' imported from loops/x/a.test.mjs",
+      };
+      const withAdder = [
+        merge(4, ["loops/x/a.test.mjs"]),
+        merge(9, ["loops/y/gone.mjs"], ["loops/y/gone.mjs"]),
+      ];
+      expect(blameSlices(withAdder, both)).toEqual({
+        slices: [9],
+        why: "added gone.mjs, which can't be found",
+      });
+    });
+
+    it("blame reads the merges' patches for a named path, so an added file is seen", async () => {
+      const patch = (/** @type {string} */ file, isNew = false) =>
+        [`diff --git a/${file} b/${file}`, ...(isNew ? ["new file mode 100644"] : []), "+x"].join("\n");
+      const merges = [
+        { ...merge(5, ["ci/ci-runs.mjs"]), patch: patch("ci/ci-runs.mjs") },
+        {
+          ...merge(6, ["ci/ci-runs.mjs", "ci/job-causes.ts"]),
+          patch: [patch("ci/ci-runs.mjs"), patch("ci/job-causes.ts", true)].join("\n"),
+        },
+      ];
+      const w = world({
+        branchVerdict: verdict({ tests: [reaches] }),
+        dev: onDev({}, [reaches.file]),
+        merges,
+      });
+      await run(w, true);
+      expect(JSON.parse(w.lines[0] ?? "").branchFailures[0]).toMatchObject({
+        slices: [6],
+        slicesWhy: "added ci/job-causes.ts, which the failure names",
+      });
+    });
+  });
+
   it("prints one JSON object with --json", async () => {
     const w = world();
     expect(await run(w, true)).toBe(2);
