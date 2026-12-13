@@ -23,6 +23,7 @@ import { declare } from "./job-watch.ts";
 import { workAlive } from "./job-agent.mjs";
 import { listMessages, sessionMailbox } from "../asks/messages.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
 
@@ -66,8 +67,18 @@ const kill = (/** @type {number} */ pid, sig = "SIGKILL") => {
   }
 };
 const pause = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (/** @type {() => boolean} */ ok, ms = 10_000) => {
+const until = async (/** @type {() => boolean} */ ok, ms = scaledWait(10_000)) => {
   for (const end = Date.now() + ms; Date.now() < end; await pause(50)) if (ok()) return;
+  throw new Error("timed out");
+};
+/** `until` blocking, for a hook that runs inside a synchronous call. */
+const untilSync = (/** @type {() => boolean} */ ok, ms = scaledWait(10_000)) => {
+  for (
+    const end = Date.now() + ms;
+    Date.now() < end;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+  )
+    if (ok()) return;
   throw new Error("timed out");
 };
 const mailbox = (session = "prd-sample") => listMessages(sessionMailbox(main, session, {}));
@@ -163,6 +174,9 @@ describe("job stop on a wait", () => {
     let text = "";
     stop([id], env, main, (s) => (text += s), {
       afterSignal: () => {
+        // The re-arm comes once the first runner has ended: a runner still ending reads the
+        // record before the re-arm's write and writes it back after (RISA-3182).
+        untilSync(() => !runnerAlive(first) && !groupLive(first.pid));
         const r = readRecord(dir, id);
         const { stopAsked: _, ...watch } = r.watch;
         writeRecord(dir, { ...r, state: "running", runnerPid: null, runnerCmd: null, pid: null, watch });
