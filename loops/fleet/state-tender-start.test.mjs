@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { STOP_WAIT_MS, TENDER_ENTRY, ensureTender } from "./state-tender-start.ts";
 import { LOCK_FILE } from "./state-tender.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const DEAD_PID = 99_999_999;
@@ -170,7 +171,7 @@ describe("the watchdog's run", () => {
     runGroup(process.execPath, [join(HERE, "..", "dispatch", "watchdog.ts"), "--main", m.main, ...args], {
       encoding: "utf8",
       limit: 60,
-      env: {
+      env: childEnv({
         PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
         ...m.env,
         RISA_RECOVER_BIN: "/usr/bin/false",
@@ -180,7 +181,7 @@ describe("the watchdog's run", () => {
         RISA_USAGE_DIR: join(m.main, ".loops", ".usage"),
         RISA_LEASE_ROOT: join(m.main, ".loops", ".lease"),
         RISA_LANDING_DIR: join(m.main, ".loops", ".landing"),
-      },
+      }),
     });
 
   it("a checkout the machine config doesn't name: the older live holder and its lock are left as they were", () => {

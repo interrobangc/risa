@@ -13,6 +13,7 @@ import { BUSY_EXIT, install } from "./install.mjs";
 import { runInstallSteps, STEP_SUPERVISOR } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 /** A project config: the fixture project's, renamed NAME, with EXTRA's keys. */
 const projectConfig = (/** @type {string} */ name, /** @type {Record<string, any>} */ extra = {}) => {
@@ -180,7 +181,7 @@ describe("runInstallSteps", () => {
   ])("stops %s past its timeout with its whole group: failed (timeout)", async (_, command) => {
     const cwd = realpathSync(testTempDir("install-hooks-timeout-"));
     const lines = runInstallSteps([{ where: "alpha", cwd, command }], {
-      env: { PATH: process.env.PATH },
+      env: childEnv({ PATH: process.env.PATH }),
       timeoutMs: 500,
       graceMs: 300,
     });
@@ -212,7 +213,7 @@ describe("runInstallSteps", () => {
           "-c",
           "bash -c 'echo $$ > child.pid; exec sleep 30'; true",
         ],
-        { cwd, env: { PATH: process.env.PATH }, stdio: "ignore", limit: 30 },
+        { cwd, env: childEnv({ PATH: process.env.PATH }), stdio: "ignore", limit: 30 },
       );
       const ended = new Promise((r) => sup.on("exit", (code, sig) => r({ code, sig })));
       const pidFile = join(cwd, "child.pid");
@@ -235,7 +236,7 @@ describe("runInstallSteps", () => {
   it("reports a step's own exit code through the supervisor", () => {
     const cwd = realpathSync(testTempDir("install-hooks-exit-"));
     const lines = runInstallSteps([{ where: "alpha", cwd, command: "true; exit 3" }], {
-      env: { PATH: process.env.PATH },
+      env: childEnv({ PATH: process.env.PATH }),
     });
     expect(lines).toEqual(["hook=alpha failed (exit 3)"]);
   });

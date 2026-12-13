@@ -12,6 +12,7 @@ import { flavorLine } from "./flavor-line.ts";
 import { personaFor } from "./flavor.mjs";
 import { makeRepo } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const root = realpathSync(tempDir("flavor-prompts-"));
 afterAll(() => removeTemp(root));
@@ -30,12 +31,12 @@ const prompt = (/** @type {string[]} */ args, { machine = "", captain = "" } = {
   spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
     cwd: main,
     encoding: "utf8",
-    env: {
+    env: childEnv({
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       RISA_MACHINE_CONFIG: machine,
       RISA_CAPTAIN: captain,
-    },
+    }),
   });
 
 /** ROLE's line for the session named NAME (the default flavor). */

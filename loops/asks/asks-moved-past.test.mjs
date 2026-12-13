@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { createAsk, getAsk, supersededLanding } from "./asks.mjs";
 import { retireReports } from "../dispatch/watchdog.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const T = Date.parse("2026-03-10T12:00:00Z");
@@ -130,7 +131,7 @@ describe("the watchdog's asks tidy (retireReports, RISA-1502)", () => {
     const r = runGroup(process.execPath, [join(HERE, "dispatch", "watchdog.ts"), "--main", main], {
       encoding: "utf8",
       limit: 60,
-      env: {
+      env: childEnv({
         HOME: main,
         PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
         RISA_STATE_TENDER: "off",
@@ -142,7 +143,7 @@ describe("the watchdog's asks tidy (retireReports, RISA-1502)", () => {
         RISA_USAGE_DIR: join(loops, ".usage"),
         RISA_LEASE_ROOT: join(loops, ".lease"),
         RISA_LANDING_DIR: join(loops, ".landing"),
-      },
+      }),
     });
     expect(r.stderr).toBe("");
     expect(r.stdout).toContain("asks: 2 reports retired");

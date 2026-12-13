@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const CONTEXT = new URL("./sessions/context.mjs", import.meta.url).pathname;
 // Past any pid the OS hands out, so no real process stands behind it.
@@ -34,14 +35,14 @@ function fixture() {
       cwd: root,
       encoding: "utf8",
       limit: 30,
-      env: {
+      env: childEnv({
         PATH: process.env.PATH,
         RISA_CONFIG: process.env.RISA_CONFIG,
         RISA_SESSIONS_DIR: sessions,
         RISA_SESSION_PID: "",
         RISA_SESSION_ID: "",
         ...env,
-      },
+      }),
     });
   const size = (/** @type {string} */ name) =>
     JSON.parse(readFileSync(join(context, `${name}.json`), "utf8"));

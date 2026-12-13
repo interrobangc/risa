@@ -24,6 +24,7 @@ import { MARKER_FILE, markerText } from "./live-backend.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const FLEET = fileURLToPath(new URL("../fleet/fleet.mjs", import.meta.url));
 // Nothing listens on port 1.
@@ -135,7 +136,7 @@ describe("machine records with machines on the hub", () => {
     const fleet = (/** @type {string} */ url, /** @type {string[]} */ args) =>
       spawnSync(process.execPath, [FLEET, "--main", main, "machines", ...args], {
         encoding: "utf8",
-        env: {
+        env: childEnv({
           PATH: process.env.PATH ?? "",
           HOME: testTempDir("hub-machines-cli-home-"),
           ...IDENTITY,
@@ -144,7 +145,7 @@ describe("machine records with machines on the hub", () => {
           RISA_INBOX_STORE: join(dir, "clones"),
           RISA_SESSION: "backlog",
           RISA_HUB_URL: url,
-        },
+        }),
       });
 
     const text = fleet(hubUrl, []);

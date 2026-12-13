@@ -27,6 +27,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { NAME_ORDER, usage as usageText } from "./usage.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const BIN = readFileSync(join(ROOT, "bin/risa"), "utf8");
@@ -227,7 +228,7 @@ describe("the lookup", () => {
           log,
           "--resume",
         ],
-        { encoding: "utf8", env: { PATH: process.env.PATH, ...given } },
+        { encoding: "utf8", env: childEnv({ PATH: process.env.PATH, ...given }) },
       );
       expect(r.status, String(r.stderr)).toBe(0);
       expect(String(r.stdout).split("\n")[0]).toBe(skepticDir(main, given));

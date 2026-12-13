@@ -19,6 +19,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { PGLITE_MISSING } from "../store/db-cli.ts";
 import { check, link, relinkMoved } from "./types-link.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 const PIN = "0.9.0";
@@ -159,7 +160,7 @@ describe("risa types link", () => {
     writeFileSync(join(dir, "risa.json"), JSON.stringify({ risaVersion: PIN }));
     const r = runGroup(join(release, "bin", "risa"), ["types", "link"], {
       cwd: dir,
-      env: { PATH: process.env.PATH ?? "", HOME: home },
+      env: childEnv({ PATH: process.env.PATH ?? "", HOME: home }),
       encoding: "utf8",
     });
     expect(r.stderr).toBe("");
@@ -194,7 +195,7 @@ describe("risa types link", () => {
     const risa = (/** @type {string[]} */ args) =>
       runGroup(join(release, "bin", "risa"), args, {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", HOME: home },
+        env: childEnv({ PATH: process.env.PATH ?? "", HOME: home }),
         encoding: "utf8",
       });
     expect(existsSync(join(home, ".risa", "machine.json"))).toBe(false);
@@ -225,7 +226,7 @@ describe("risa types link", () => {
       ["db", "migrate", "--db", "pglite:memory", "--dry-run"],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", HOME: home },
+        env: childEnv({ PATH: process.env.PATH ?? "", HOME: home }),
         encoding: "utf8",
       },
     );
