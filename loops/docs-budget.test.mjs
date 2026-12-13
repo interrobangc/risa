@@ -160,6 +160,19 @@ describe("docs-budget.mjs land", () => {
     expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
   });
 
+  it("takes the head's docs-budget.ts when its .mjs is a door importing neighbours (RISA-3795)", () => {
+    const repo = overRepo();
+    const raised = { ...BUDGETS, "hub.md": BUDGETS["hub.md"] + 100 };
+    branch(repo, "door", {
+      "loops/docs-budget.mjs": `import { isMain } from "./shared/is-main.mjs";\nexport const BUDGETS = {};\n`,
+      "loops/docs-budget.ts": `export const BUDGETS: Record<string, number> = ${JSON.stringify(raised)};\n`,
+      "loops/docs/hub.md": "y".repeat(BUDGETS["hub.md"] + 50),
+    });
+    const r = land(repo, "door");
+    expect(r.status).toBe(0);
+    expect(flagged(String(r.stdout))).toEqual(["loops/docs/loop.md"]);
+  });
+
   it("exits 2 when git can't read the head", () => {
     const repo = overRepo();
     const r = land(repo, "no-such-branch");
