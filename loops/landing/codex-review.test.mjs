@@ -17,10 +17,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CI_LIST_KEYS } from "../config/config.mjs";
 import { MAP_PATH } from "../context-map.mjs";
+import { PAIRS_PATH } from "../checks/context-report.ts";
 import { codeGo } from "./land-skeptic.ts";
 import { recordVerdict } from "../asks/skeptics.mjs";
 import {
   CONTEXT_MAP,
+  CONTEXT_PAIRS,
   carried,
   ciListPaths,
   carryRefusal,
@@ -834,6 +836,55 @@ describe("a clean verdict carried over dev merges", () => {
       commit({ [MAP]: lines() }, "the map");
       git("checkout", "-q", "prd/x");
       expect(checkDocs(json)).toMatchObject({ state: "clean", carriedFrom: reviewed, carriedMap: true });
+    });
+
+    // RISA-3672 (PR #877): main bumping a count in context-pairs.json cost two more review rounds.
+    it("carries over a sync whose only shared change is a context-pairs count, naming it, not a new pair", () => {
+      expect(CONTEXT_PAIRS).toBe(PAIRS_PATH);
+      const pairs = (allowed) => JSON.stringify({ allowed }, null, 2) + "\n";
+      const base = { "a -> b": 5, "c -> d": 1, "e -> f": 1, "g -> h": 1, "i -> j": 1, "k -> l": 1 };
+      mkdirSync(join(repo, "loops/checks"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs(base) }, "the pairs");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const tip = commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 6 }) }, "bump");
+      // main bumps another pair's count: a clean merge of the shared file.
+      const synced = mergeDev({ [CONTEXT_PAIRS]: pairs({ ...base, "k -> l": 2 }) });
+      const v = checkDocs(pr(synced, [tip, "completed"]));
+      expect(v).toMatchObject({ state: "clean", carriedFrom: tip, carriedPairs: true });
+      expect(verdictLine(v)).toContain(`${CONTEXT_PAIRS} counts since`);
+      // Both bump one pair: the conflict resolved in counts alone carries too.
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 7, "k -> l": 2 }) }, "dev bumps the same");
+      git("checkout", "-q", "prd/x");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      const both = commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 8, "k -> l": 2 }) }, "merge dev");
+      expect(checkDocs(pr(both, [tip, "completed"]))).toMatchObject({ state: "clean", carriedPairs: true });
+      // A pair line added by main is more than a count.
+      const added = mergeDev({
+        [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 8, "k -> l": 2, "m -> n": 1 }),
+      });
+      expect(checkDocs(pr(added, [tip, "completed"]))).toMatchObject({ state: "stale" });
+    });
+
+    it("doesn't carry over a context-pairs bump beside another shared file", () => {
+      const pairs = (n) => JSON.stringify({ allowed: { "a -> b": n } }) + "\n";
+      mkdirSync(join(repo, "loops/checks"), { recursive: true });
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs(1) }, "the pairs");
+      git("checkout", "-q", "prd/x");
+      git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
+      const tip = commit({ [CONTEXT_PAIRS]: pairs(2) }, "bump");
+      git("checkout", "-q", "dev");
+      commit({ [CONTEXT_PAIRS]: pairs(3), "mine.txt": lines(7) }, "dev work");
+      git("checkout", "-q", "prd/x");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      const head = commit({ [CONTEXT_PAIRS]: pairs(4) }, "merge dev");
+      expect(checkDocs(pr(head, [tip, "completed"]))).toMatchObject({
+        state: "stale",
+        notCarried: expect.stringContaining("dev changed mine.txt, which the PR touches"),
+      });
     });
 
     it("isn't clean when a code file changed since too", () => {
