@@ -1,16 +1,18 @@
-// Tests only: hub operations on a PGlite hub run in this process rather than a node child
-// per call (RISA-1925). A child costs about 800 ms (node, hub-ops.mjs, PGlite's WASM); here one
-// worker thread per process loads them once and runs each call as the child would (runOp:
-// open the folder, run, close), and the caller blocks on it, so hubCall's callers stay
-// synchronous and the folder is open only during a call, as with the child.
+// Tests only: hub operations on a test hub run in this process rather than a node child per
+// call (RISA-1925, RISA-3620). A child costs about 800 ms on a PGlite hub (node, hub-ops.mjs,
+// PGlite's WASM) and about 0.24 s on the test Postgres; here one worker thread per process
+// loads them once and runs each call as the child would (runOp: connect, run, close), and the
+// caller blocks on it, so hubCall's callers stay synchronous and the hub is open only during a
+// call, as with the child. The product's hubCall always runs the child.
 //
 // - inProcExec(opts): what execFileSync of hub-ops.mjs with OPTS returns (the child's line),
 //   or throws as it does (stdout set, for a failed operation; a timed-out child's error past
 //   OPTS.timeout). test-hub-hook.mjs runs it in a backlog child under T_HUB_INPROC.
 // - inProcHub(): this process's own hubCall calls run so (a test file's beforeAll) until
 //   the function it returns is called (its afterAll).
-// - inProcUrl(url): whether a hub URL runs in process: a PGlite one only; any other (a dead
-//   hub, none) keeps the child, so a HubDown is still the child's.
+// - inProcUrl(url): whether a hub URL runs in process: a PGlite one, or a Postgres one naming a
+//   hub test database (freshHub's risa_hub_test_p<pid>_…); any other (a dead hub, none) keeps
+//   the child, so a HubDown is still the child's.
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import {
   MessageChannel,
@@ -20,12 +22,22 @@ import {
   receiveMessageOnPort,
   workerData,
 } from "node:worker_threads";
+import { hubDbPid } from "../loops/test-support/test-db.mjs";
 
 const require = createRequire(import.meta.url);
 const cp = require("node:child_process");
 
 /** @param {string | undefined} url */
-export const inProcUrl = (url) => String(url ?? "").startsWith("pglite:");
+export function inProcUrl(url) {
+  const u = String(url ?? "");
+  if (u.startsWith("pglite:")) return true;
+  if (!/^postgres(ql)?:/.test(u)) return false;
+  try {
+    return hubDbPid(decodeURIComponent(new URL(u).pathname.slice(1))) !== null;
+  } catch {
+    return false;
+  }
+}
 
 /** @type {any} the worker, or null before the first call */
 let worker = null;
@@ -80,7 +92,7 @@ function execFileSync(file, args, opts) {
   return real.call(cp, file, args, opts);
 }
 
-/** Runs this process's hub calls on a PGlite hub in process until the returned function is called. */
+/** Runs this process's hub calls on a test hub (inProcUrl) in process until the returned function is called. */
 export function inProcHub() {
   cp.execFileSync = execFileSync;
   syncBuiltinESMExports();
