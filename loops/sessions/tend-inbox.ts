@@ -12,6 +12,9 @@
 // or, fetching, can't be reached. The item ids it parses are the process's config's (the
 // project's own, as `risa tend` runs in it).
 
+/** The failure messages already printed in this process. */
+const said = new Set<string>();
+
 /**
  * The number of lines in the project's inbox store that an ingest would still file; 0
  * with no store, or when the store or the project's config can't be read.
@@ -44,9 +47,14 @@ export async function inboxPending(
     const keys = fmt.inboxKeys(items);
     return entries.filter((e) => !keys.has(fmt.lineKey(e))).length;
   } catch (e) {
-    // A file that isn't there is normal.
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`tend-inbox: can't count the inbox lines: ${(e as Error).message}`);
+    // A file that isn't there (a missing config is a ConfigError with code ENOENT) is
+    // normal; any other failure prints once per distinct message in this process, never on
+    // every poll (RISA-3657).
+    const message = e instanceof Error ? e.message : String(e);
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT" && !said.has(message)) {
+      said.add(message);
+      console.error(`tend-inbox: can't count the inbox lines: ${message}`);
+    }
     return 0;
   }
 }

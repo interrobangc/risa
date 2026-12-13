@@ -245,6 +245,39 @@ describe("check-run.sh budget and silence limit", () => {
     }
   });
 
+  it("raises the budget to the count of files the hook reports, never lowering it, and names it at a breach (RISA-3671)", () => {
+    const log = join(root, "raised-log");
+    // Ten-file runs at ten seconds a file: 3 files keep the 10-minute floor, 40 take 800 s.
+    const line = (secs) =>
+      ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", secs, "1", "1", "0", "10", "300"].join("\t");
+    writeFileSync(log, [95, 100, 100, 105, 110].map(line).join("\n") + "\n");
+    const pidFile = join(root, "grandchild-raised");
+    const clock = fakeClock("clock-raised");
+    const report = (n) => `echo "${n} 100" > "$RISA_CHECK_COUNTS"; sleep 0.5`;
+    // 40 files, then a smaller count, then 700 s pass (past the first budget, inside the
+    // raised one) and then 200 more: the raised budget stops it.
+    const cmd = `${report(40)}; ${report(20)}; ${tick(clock, 2000000700)}; sleep 0.5; ${tick(clock, 2000000900)}; ${hang(pidFile, clock)}`;
+    const r = run("quick", "raised", cmd, {
+      clock,
+      hold: true,
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_FILES: "3",
+      RISA_CHECK_SLEEP_GAP: "100000",
+      RISA_CHECK_SILENCE: "100000",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.stdout).toMatch(/^Check budget 10m00s /m);
+    expect(r.stdout.match(/^Check budget raised to \d+s/gm)).toEqual(["Check budget raised to 800s"]);
+    expect(r.stdout).toMatch(/hook reports 40 test files/);
+    expect(r.status).toBe(124);
+    expect(r.stderr).toMatch(/passed its budget of 800s .*; 40 files to run/);
+    // a command reporting no count keeps its first budget
+    const quiet = run("quick", "no counts", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "3" });
+    expect(quiet.stdout).toMatch(/^Check budget 10m00s /m);
+    expect(quiet.stdout).not.toMatch(/raised/);
+  });
+
   it("prints the test files it will run after the count, capped, on a pass (RISA-2688)", () => {
     const list = join(root, "files-list");
     const said = (paths, mode = "quick") => {

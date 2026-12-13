@@ -170,14 +170,24 @@ export const redact = (url) => String(url).replace(/^([a-z]+:\/\/[^:/@]*):[^@]*@
 // The release folder (above loops/), for the install command a missing package names.
 const RELEASE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
-/** @param {string} pkg @param {string} fix what to run, as "run …" */
-async function load(pkg, fix) {
+/**
+ * PKG imported. "Isn't installed" only when the import says PKG itself is missing; any
+ * other failure (a broken file, a missing dependency of PKG's) names its code and message,
+ * as the hub child protocol prints only the message (RISA-3731).
+ * @param {string} pkg @param {string} fix what to run, as "run …"
+ */
+export async function load(pkg, fix, { importer = (/** @type {string} */ p) => import(p) } = {}) {
   try {
-    return await import(pkg);
+    return await importer(pkg);
   } catch (e) {
-    throw new HubDown(`the ${pkg} package isn't installed: ${fix}`, {
-      cause: e,
-    });
+    const err = /** @type {NodeJS.ErrnoException} */ (e);
+    const code = err?.code;
+    const message = err instanceof Error ? err.message : String(e);
+    const missing =
+      (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") &&
+      new RegExp(`['"]${pkg.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}['"/]`).test(message);
+    if (missing) throw new HubDown(`the ${pkg} package isn't installed: ${fix}`, { cause: e });
+    throw new HubDown(`could not load ${pkg}: ${code ? `${code}: ` : ""}${message}`, { cause: e });
   }
 }
 

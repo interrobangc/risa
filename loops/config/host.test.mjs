@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentTranscript } from "../sessions/context.mjs";
 import {
   CONFIG_DIR_VAR,
@@ -23,6 +23,7 @@ import {
   accountLoad,
   dropsFor,
   hasConversation,
+  memoryOff,
   settingsFor,
   trustFolder,
   withSettings,
@@ -939,5 +940,31 @@ describe("Claude Code's unused load (RISA-1323)", () => {
     ]);
     expect(args[7]).toBe("--settings");
     expect(JSON.parse(args[8] ?? "").disableClaudeAiConnectors).toBe(true);
+  });
+});
+
+describe("the memory reader's answer (RISA-3626)", () => {
+  it("an exit 2 after a warning is a quiet 'not retired'; an exit 3 or an uncaught throw is a failure, said in one line each", () => {
+    const dir = join(root, "memory-readers");
+    mkdirSync(dir, { recursive: true });
+    const reader = (/** @type {string} */ name, /** @type {string} */ body) => {
+      writeFileSync(join(dir, name), body);
+      return join(dir, name);
+    };
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const warned = reader("warned.mjs", "console.error('config: could not tell');\nprocess.exit(2);\n");
+      expect(memoryOff(dir, env, { script: warned })).toBe(false);
+      expect(said).not.toHaveBeenCalled();
+      const crashed = reader("crashed.mjs", "console.error('memory-retired: boom');\nprocess.exit(3);\n");
+      expect(memoryOff(dir, env, { script: crashed })).toBe(false);
+      const threw = reader("threw.mjs", "throw new Error('a transitive import failed');\n");
+      expect(memoryOff(dir, env, { script: threw })).toBe(false);
+      expect(
+        said.mock.calls.map((c) => ["crashed.mjs", "threw.mjs"].find((n) => String(c[0]).includes(n))),
+      ).toEqual(["crashed.mjs", "threw.mjs"]);
+    } finally {
+      said.mockRestore();
+    }
   });
 });

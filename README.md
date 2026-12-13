@@ -80,6 +80,12 @@ failure only warns, so each must be safe to repeat). Set `hub`, `sessions` or `i
 only once every project on the machine pins a release that reads it: an older one refuses
 the key.
 
+`agents` runs a role on another agent CLI: `{ "skeptic": { "cli": "codex", "model": "<model>" } }`,
+for the roles `skeptic`, `review` and `planner`, each `cli` `claude` or `codex` (a `codex`
+entry names its model); a role left out runs on Claude as before. Install Codex and log in
+to it by hand. A Codex run's cost and context show as n/a. An older release refuses the
+key, so set it only once every project on the machine pins a release that reads it.
+
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
 every plan: at a `drain` line nothing new starts, plans or reopens; at a `stop` line the
 managed lanes end. Any part left out keeps its default, shown here:

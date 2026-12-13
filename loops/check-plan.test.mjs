@@ -50,6 +50,8 @@ function hotRegistry(root) {
   // The over-budget slice's files are the repo's: only tracked names count.
   mkdirSync(join(main, "web"));
   for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(main, `web/g${i}.js`), "export {};\n");
+  // The slices' Check files too: an untracked one is a warning (RISA-3641).
+  for (const i of [1, 2, 3]) writeFileSync(join(main, `web/${i}.test.js`), "export {};\n");
   writeFileSync(
     join(main, "work/backlog.md"),
     `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`beta\` | — | — | \`web/hot/\` | — |\n| \`gamma\` | — | — | \`web/b.js\` | — |\n| \`sample\` | — | — | \`web/\` | — |\n\n## Items\n`,
@@ -1857,5 +1859,47 @@ describe("sliceWaves on Blocked by chains", () => {
         [4, [3]],
       ]),
     ).toEqual({ 1: "3", 2: "3", 3: "4", 4: "5" });
+  });
+});
+
+describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
+  it("warns on a Check file the repo doesn't track, naming the tracked one of its name", () => {
+    const tracked = new Set(["web/a.js", "web/land.test.js", "web/b.test.js"]);
+    const plan = budgetPlan(
+      [
+        slice(1, " · Blocked by: none · Check: web/sub/land.test.js"),
+        slice(2, " · Blocked by: none · Check: web/gone.test.js"),
+        slice(3, " · Blocked by: none · Check: web/n1.test.js (new)"),
+        slice(4, " · Blocked by: none · Check: web/n2.test.js", ["`web/a.js`; adds `web/n2.test.js`"]),
+        slice(5, " · Blocked by: none · Check: web/b.test.js"),
+        slice(6, " · Blocked by: none · Repo: side · Check: web/side.test.js"),
+      ].join("\n"),
+    );
+    const untracked = (/** @type {{ text: string }[]} */ ws) =>
+      ws.filter((w) => w.text.includes("doesn't track"));
+    const got = untracked(planBudget(plan, { tracked }).warnings);
+    expect(got.map((w) => w.slice)).toEqual([1, 2]);
+    expect(got[0].text).toContain("web/sub/land.test.js");
+    expect(got[0].text).toContain("(web/land.test.js does)");
+    expect(got[1].text).not.toContain(" does)");
+    expect(untracked(planBudget(plan).warnings)).toEqual([]);
+  });
+
+  it("flags a Check file under a running topic's hot files, whatever the model, once per file", () => {
+    const running = [{ topic: "beta", hot: ["web/hot/"] }];
+    const hotLines = (/** @type {string} */ s, run = running) =>
+      planRules(budgetPlan(s), { running: run }).filter((r) => r.text.includes("hot files"));
+    const fields = " · Blocked by: none · Check: web/hot/h.test.js";
+    const sonnet = slice(1, fields);
+    const opus = slice(
+      1,
+      fields,
+      undefined,
+      " · Model: opus\nOpus because: 2: it touches `web/hot/h.test.js`",
+    );
+    expect(hotLines(sonnet).map((r) => r.text.split(",")[0])).toEqual(["names web/hot/h.test.js"]);
+    expect(hotLines(opus)).toHaveLength(1);
+    expect(hotLines(slice(1, fields, ["`web/hot/h.test.js`"]))).toHaveLength(1);
+    expect(hotLines(sonnet, [])).toEqual([]);
   });
 });

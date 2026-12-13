@@ -287,6 +287,8 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
     try {
       mkdirSync(join(repo, "web"));
       for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(repo, `web/f${i}.js`), "export {};\n");
+      // The slice's Check file: an untracked one is a warning (RISA-3641).
+      writeFileSync(join(repo, "web/1.test.js"), "");
       // An empty sample registry: the running topics read, none running (an unread check fails).
       mkdirSync(join(repo, "work"));
       writeFileSync(
