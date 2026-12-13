@@ -230,7 +230,8 @@ export function sliceFields(planText, n) {
   }
   if ("tests" in values) {
     result.tests = splitList(values.tests);
-    if (!result.tests.length) result.warnings.push("Tests is empty");
+    // "Tests: none" reads as no tests, as written; only a blank value warns (RISA-1952).
+    if (!values.tests.trim()) result.warnings.push("Tests is empty");
   }
   if ("blocked by" in values) {
     for (const item of splitList(values["blocked by"])) {
