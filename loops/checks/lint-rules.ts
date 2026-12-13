@@ -381,7 +381,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "ci/release-gate.test.mjs",
     "ci/tier-data.test.mjs",
     "ci/workflow.test.mjs",
-    "loops/checks/anchors.test.mjs",
     "loops/commands/arms-starts.test.mjs",
     "loops/asks/ask-coordinator.test.mjs",
     "loops/asks/ask-tender.test.mjs",
