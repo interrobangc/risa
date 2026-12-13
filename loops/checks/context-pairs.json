@@ -51,7 +51,7 @@
     "fleet -> prompts": 1,
     "fleet -> sessions": 8,
     "fleet -> store": 25,
-    "landing -> asks": 18,
+    "landing -> asks": 19,
     "landing -> checks": 10,
     "landing -> config": 46,
     "landing -> cost": 1,
