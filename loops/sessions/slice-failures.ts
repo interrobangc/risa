@@ -146,15 +146,20 @@ type FileResult = { name: string; status: string; assertionResults?: { status: s
 
 /**
  * FILE's result in a Vitest run of it alone in DIR (DIR's node_modules), under the longest
- * limits, given LEFT ms: null when the run gave no report for it.
+ * limits, given LEFT ms, with the run's exit status: null when the run gave no report for it.
  */
-function runFile(dir: string, file: string, left: number, env: Env): FileResult | null {
+function runFile(
+  dir: string,
+  file: string,
+  left: number,
+  env: Env,
+): (FileResult & { exit: number | null }) | null {
   const work = mkdtempSync(join(tmpdir(), `slice-alone-rt${process.pid}-`));
   const report = join(work, "report.json");
   // The check's state folder is gone, and a quarantined test that timed out must run, not skip.
   const { RISA_CHECK_STATE: _state, RISA_CHECK_COUNTS: _counts, ...rest } = env;
   try {
-    spawnSync(
+    const r = spawnSync(
       process.execPath,
       [
         ...[RUN_GROUP, String(left), String(Number.MAX_SAFE_INTEGER)],
@@ -170,7 +175,8 @@ function runFile(dir: string, file: string, left: number, env: Env): FileResult 
     if (!existsSync(report)) return null;
     const results: FileResult[] = JSON.parse(readFileSync(report, "utf8")).testResults;
     const path = realpathSync(join(dir, file));
-    return results.find((t) => t.name === path) ?? null;
+    const t = results.find((t) => t.name === path);
+    return t ? { ...t, exit: r.status } : null;
   } catch {
     // fallback: a torn report or a file gone is no judgement; the failure counts
     return null;
@@ -204,8 +210,11 @@ export function aloneRunner(
     const left = until - Date.now();
     if (left <= 0 || !existsSync(join(worktree, file))) return false;
     const t = runFile(worktree, file, left, env);
-    // A run that passed with none of the file's tests run proves nothing.
-    return !!t && t.status === "passed" && !!t.assertionResults?.some((a) => a.status === "passed");
+    // A run that passed with none of the file's tests run, or exited non-zero (an unhandled
+    // rejection), proves nothing.
+    return (
+      !!t && t.exit === 0 && t.status === "passed" && !!t.assertionResults?.some((a) => a.status === "passed")
+    );
   });
 }
 
