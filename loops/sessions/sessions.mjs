@@ -58,8 +58,9 @@
 //   node sessions.mjs self [<name>]           the calling session: "<pid> record"
 //                                             when NAME's record is live, else
 //                                             "<pid> ancestor" (exit 1: neither)
-//   node sessions.mjs target <name>           the process `end <name>` ends
-//                                             (endTarget): "<pid> record", or
+//   node sessions.mjs target <name> [--twins] the process `end <name>` ends
+//                                             (endTarget): "<pid> record" (then
+//                                             with --twins "<pid> twin" per twin), or
 //                                             "<pid> reopened <stale pid>" (the
 //                                             record is set to that pid first);
 //                                             exit 4: it has ended; exit 1: refused,
@@ -217,6 +218,11 @@ export function wrappedAs(pid, table, claude) {
  * still names the old pid. Two such sessions, or a pid that isn't the
  * session's, are refused: it never ends a process it can't tie to the session.
  *
+ * With `twins` (RISA-1965: a duplicate started before RISA-1961's start claim), a live
+ * record of the session's own claude beside other claudes under `session.sh <name>` in
+ * its dir is the target, those others its twins (`end <name> --twins` ends them, the
+ * record's kept); a record that isn't the session's is still refused: nothing says which is.
+ *
  * A plain session's record (session.sh --plain) names any command, not a claude: its
  * live pid is the session's under `session.sh <name>` or in the record's dir, and a
  * claude the command itself runs is never taken for the session.
@@ -224,10 +230,10 @@ export function wrappedAs(pid, table, claude) {
  * @param {string} name
  * @param {SessionRecord | null} record
  * @param {{ live: boolean, table: Map<number, { ppid: number, args: string }>, claude: string,
- *   cwdOf: (pid: number) => string | null, caller?: number | null }} facts
- * @returns {{ pid: number, how: "record" | "reopened" } | { ended: true } | { refuse: string }}
+ *   cwdOf: (pid: number) => string | null, caller?: number | null, twins?: boolean }} facts
+ * @returns {{ pid: number, how: "record" | "reopened", twins?: number[] } | { ended: true } | { refuse: string }}
  */
-export function endTarget(name, record, { live, table, claude, cwdOf, caller = null }) {
+export function endTarget(name, record, { live, table, claude, cwdOf, caller = null, twins = false }) {
   const dir = record?.dir;
   const isClaude = (/** @type {number} */ pid) => runs(table.get(pid)?.args ?? "", claude);
   const inDir = (/** @type {number} */ pid) => !!dir && cwdOf(pid) === dir;
@@ -247,9 +253,10 @@ export function endTarget(name, record, { live, table, claude, cwdOf, caller = n
   );
   const others = wrapped.filter((p) => p !== pid);
   if (recordOk && !others.length) return { pid, how: "record" };
+  if (recordOk && twins) return { pid, how: "record", twins: others };
   if (others.length > 1 || (recordOk && others.length))
     return {
-      refuse: `${name} has more than one live claude (pids ${[...new Set([...(recordOk ? [pid] : []), ...others])].join(", ")}): refusing to guess which to end`,
+      refuse: `${name} has more than one live claude (pids ${[...new Set([...(recordOk ? [pid] : []), ...others])].join(", ")}): refusing to guess which to end; \`risa end ${name} --twins\` ends all but the recorded one`,
     };
   if (others.length === 1) return { pid: /** @type {number} */ (others[0]), how: "reopened" };
   if (!live) return { ended: true };
@@ -1204,7 +1211,9 @@ if (isMain(import.meta.url)) {
       }
       case "target": {
         const name = args[0];
-        if (!name) fail("usage: sessions.mjs target <name>", 2);
+        const twins = args[1] === "--twins";
+        if (!name || name.startsWith("-") || args.length > (twins ? 2 : 1))
+          fail("usage: sessions.mjs target <name> [--twins]", 2);
         const r = readRecord(dir, /** @type {string} */ (name));
         if (!r) fail(`end: no session record ${name}`);
         const live = !!r && isLive(r, processOf(r.pid ?? 0));
@@ -1215,11 +1224,14 @@ if (isMain(import.meta.url)) {
           claude: claudeName(),
           cwdOf,
           caller: ancestorClaude(process.pid, table, claudeName()),
+          twins,
         });
         if ("ended" in t) fail("", 4);
         else if ("refuse" in t) fail(`end: ${t.refuse}`);
-        else if (t.how === "record") console.log(`${t.pid} record`);
-        else {
+        else if (t.how === "record") {
+          console.log(`${t.pid} record`);
+          for (const twin of t.twins ?? []) console.log(`${twin} twin`);
+        } else {
           // The record takes the live session's pid, so its wrapper records the end.
           const proc = processOf(t.pid);
           const started = new Date(proc ? proc.startedMs : Date.now())
