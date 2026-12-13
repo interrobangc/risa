@@ -255,14 +255,15 @@ export function splitFailures(failures, dev, absent, devCauses = []) {
 
 /**
  * 0 all dev's, 2 some the branch's, 5 unknown: a definite branch failure outranks the
- * unknown rest. 4 (infra) when nothing is placed and every unnamed job failed in its
- * setup step (`setup`: verdictFailures's, RISA-1624).
+ * unknown rest. 4 (infra: rerun the failed jobs) when any job failed in its setup step
+ * (`setup`: verdictFailures's, RISA-1624), even with every placed failure dev's: that
+ * job ran no tests, so the list can't be all of them.
  */
 export const blameExit = (
   /** @type {Split} */ s,
   partial = false,
   /** @type {{ job: string, step: string }[]} */ setup = [],
-) => (s.branch.length ? 2 : s.unknown.length || partial ? 5 : setup.length && !s.dev.length ? 4 : 0);
+) => (s.branch.length ? 2 : s.unknown.length || partial ? 5 : setup.length ? 4 : 0);
 
 export const label = (/** @type {Failure} */ f) =>
   f.file ? `${f.file}${f.name ? `: ${f.name}` : ""}` : `the ${f.job} job`;

@@ -1917,6 +1917,15 @@ describe("a job that failed outside any test (RISA-1624)", () => {
     expect(blameExit(splitFailures(failures, null, []), failures.partial, failures.setup)).toBe(EXIT.infra);
   });
 
+  it("a setup failure beside failures all dev's still refuses: that job ran no tests", () => {
+    const failures = verdictFailures(unnamedOnly({ tests: [test1], jobs: ["components-1", "unit"] }), [
+      setupCause,
+    ]);
+    const split = splitFailures(failures, onDev({ kind: "file", tests: [test1] }), []);
+    expect(split).toMatchObject({ dev: [{ file: UNIT }], branch: [], unknown: [] });
+    expect(blameExit(split, failures.partial, failures.setup)).toBe(EXIT.infra);
+  });
+
   const failedJob = (/** @type {string} */ failing) => [
     {
       databaseId: 42,
