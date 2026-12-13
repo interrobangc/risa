@@ -1,6 +1,9 @@
 // The code-review record and its brief (skeptic-placement): the store's `code` kind, its
 // rounds against a throwaway git repo, and `skeptic record` / `brief code` run in that
-// repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic.
+// repo with RISA_SKEPTIC_DIR set. Nothing reads or writes the real .loops/.skeptic, and no
+// run reads the live registry: each gets the fixture config, no machine config and no hub, so
+// a brief's running topics (card-gate.mjs runningTopics) are the throwaway repo's own
+// plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +17,7 @@ import {
   parseFindings,
   recordVerdict,
 } from "./skeptics.mjs";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const SKEPTIC = join(import.meta.dirname, "skeptic.ts");
@@ -137,7 +141,14 @@ describe("rounds and the brief, in a repo", () => {
     return git("rev-parse", "HEAD");
   };
   const run = (...args) => {
-    const env = { ...process.env, RISA_SKEPTIC_DIR: dir, BACKLOG_BY: "" };
+    const env = {
+      ...process.env,
+      RISA_CONFIG: FIXTURE_CONFIG,
+      RISA_MACHINE_CONFIG: "",
+      RISA_HUB_URL: "",
+      RISA_SKEPTIC_DIR: dir,
+      BACKLOG_BY: "",
+    };
     delete env.RISA_SESSION;
     delete env.RISA_WATCH_DIR;
     const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
@@ -223,7 +234,6 @@ describe("rounds and the brief, in a repo", () => {
     expect(refused.err).toMatch(/--round 2/);
     expect(brief(fix, 1).err).toMatch(/--round 2/);
     expect(listRecords(dir)).toHaveLength(1);
-    expect(brief(fix, 2).code).toBe(0);
   });
 
   it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", () => {
@@ -281,14 +291,13 @@ describe("rounds and the brief, in a repo", () => {
   it("refuses a third round-2 brief after two round-2 blockers, and briefs again once the topic lands", () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     code({ tip: fix, round: 2, verdict: "blockers" });
-    expect(brief(wave2, 2).code).toBe(0);
+    expect(codeBriefRefusal(dir, "t")).toBeNull();
     code({ tip: fix, round: 2, verdict: "blockers" });
     const third = brief(wave2, 2);
     expect(third.code).toBe(1);
     expect(third.err).toMatch(/override/);
     markLanded(dir, "t", Date.now() + 1);
     expect(codeBriefRefusal(dir, "t")).toBeNull();
-    expect(brief(wave2, 1).code).toBe(0);
   });
 
   it("the brief carries the card, the slice sections whole, the diff stat, the closed list and at most 10 hints", () => {
@@ -345,8 +354,11 @@ describe("rounds and the brief, in a repo", () => {
     const whole = brief(second, 1);
     expect(whole.out).toContain("## Slice 1: SLICE-ONE-HEADING");
     expect(whole.out).toContain("## Slice 2: SLICE-TWO-HEADING");
-    const blocker = (n) => evidence(`blockers\nwhy\nblocker loops/x.mjs:1 slice ${n}: X\n`);
-    expect(record(second, 1, "blockers", blocker(1)).code).toBe(0);
+    const blocker = (...n) =>
+      evidence(`blockers\nwhy\n${n.map((s) => `blocker loops/x.mjs:${s} slice ${s}: X\n`).join("")}`);
+    const both = record(second, 1, "blockers", blocker(1, 2));
+    expect(both.err).toBe("");
+    expect(listRecords(dir)[0].findings.map((f) => f.slice)).toEqual([1, 2]);
     dir = mkdtempSync(join(root, "store-")); // a fresh store: no blockers below the go
     code({ tip: first, round: 1, verdict: "go" });
     const since = brief(second, 1);

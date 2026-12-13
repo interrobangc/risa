@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { scaledWait } from "./test-limits.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, sweep, tempDir, testTempDir } from "./test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -178,12 +179,17 @@ describe("spawnGroup", () => {
     // Its own command line and directory: a ps or cwd reader never takes it for the command.
     const watchdog = (r) =>
       r.cmd.includes("risa-test-watchdog") && r.cmd.endsWith(` ${pid}`) && !r.cmd.includes("sleep 30");
-    // The watchdog is up once the wrapper has exec'd the command.
-    expect(await until(() => rows().some((r) => r.pid === pid && r.cmd.startsWith("sleep")))).toBe(true);
-    const all = rows();
-    expect(all.filter((r) => r.pid !== pid && (r.ppid === pid || r.pgid === pid))).toEqual([]);
+    // The wrapper forks the watchdog, then execs the command: the command's row can come
+    // before the watchdog's (RISA-3687), so wait for both in one snapshot.
+    let all = [];
+    const up = () => {
+      all = rows();
+      return all.some((r) => r.pid === pid && r.cmd.startsWith("sleep")) && all.some(watchdog);
+    };
+    const seen = await until(up, scaledWait(5000));
     child.stopGroup();
-    expect(all.some(watchdog)).toBe(true);
+    expect(seen).toBe(true);
+    expect(all.filter((r) => r.pid !== pid && (r.ppid === pid || r.pgid === pid))).toEqual([]);
   });
 
   it("ends the group at its limit when the process that spawned it is killed", async () => {

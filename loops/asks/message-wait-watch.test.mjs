@@ -4,20 +4,28 @@
 // woken it (RISA-2884: no elapsed bound); with the watch made to throw (a preload replacing
 // fs.watch) the interval still finds one; a message already undelivered when the wait starts
 // is printed at once. Each waiter runs async through spawnGroup on a temp mailbox, its limits
-// scaled for the load (RISA-1848); nothing reads ~/.risa or a real checkout. The waiter is a
-// session with a live record (a sleeping child): a caller with no session never takes
+// scaled for the load (RISA-1848) but always under the wait's fallback wakes, its 60 s
+// interval and its PICKUP_SEC pickup pass, so neither can stand in for the watch
+// (RISA-3682: the scaled limit passed 60 s at a load of 45); nothing reads ~/.risa or a
+// real checkout. The waiter is a session with a live record (a sleeping child): a caller with no session never takes
 // project mail (RISA-2728), and an ended session's wait stops (RISA-2744).
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { PICKUP_SEC } from "./message-pickup.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "message.mjs");
 const CONTEXT = join(HERE, "..", "sessions", "context.mjs");
+
+/** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
+const INTERVAL_MS = 60_000;
+/** A waiter's run limit, whatever the load: 10 s short of its first fallback wake (RISA-3682). */
+const LIMIT_MS = Math.min(scaledWait(15_000), Math.min(PICKUP_SEC * 1000, INTERVAL_MS) - 10_000);
 
 const from = { project: "harbor", machine: "test-machine", session: null };
 
@@ -77,13 +85,13 @@ async function until(test, ms, what) {
 
 /**
  * Starts `messages --wait` on ROOT with ENV (NODE_ARGS before the CLI) in a group of its own,
- * killed past a load-scaled 15 s; `exited` resolves with its exit and what it printed.
+ * killed past LIMIT_MS; `exited` resolves with its exit and what it printed.
  */
 function startWait(root, env, nodeArgs = []) {
   const child = spawnGroup("node", [...nodeArgs, CLI, "messages", "--wait", "--main", root], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
-    limit: Math.ceil(scaledWait(15_000) / 1000),
+    limit: Math.floor(LIMIT_MS / 1000),
   });
   let stdout = "";
   let stderr = "";
@@ -140,7 +148,7 @@ async function waitAndSend(root, box, env, noWatch = false) {
 
 describe("messages --wait", () => {
   it("wakes on a message made in the mailbox, well before a 60 s interval", async () => {
-    const { root, box, sessions, env } = setup(60_000);
+    const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
     const out = await waitAndSend(root, box, env);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
@@ -156,7 +164,7 @@ describe("messages --wait", () => {
   });
 
   it("prints a message already undelivered when the wait starts at once", async () => {
-    const { root, box, sessions, env } = setup(60_000);
+    const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
     createMessage(box, { from, to: "lighthouse", text: "already here" });
     const r = await startWait(root, env).exited;
@@ -172,7 +180,7 @@ describe("messages --wait", () => {
 describe("the caller's mailbox", () => {
   /** setup's, as session NAME of KIND started now, its process live (its record written). */
   function asSession(name, kind = "prd") {
-    const s = setup(60_000);
+    const s = setup(INTERVAL_MS);
     const pid = liveRecord(s.sessions, name, kind);
     const env = { ...s.env, RISA_SESSION_NAME: name };
     return { ...s, pid, env, mine: sessionMailbox(s.root, name, env) };

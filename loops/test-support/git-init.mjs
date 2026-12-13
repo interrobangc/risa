@@ -8,6 +8,18 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+/**
+ * The fixtures' git identity: the one the core's test setup names in the test home's global
+ * config (test-env.mjs hermeticEnv's `gitIdentity`), never the machine's (RISA-2478), and for a
+ * test's env that names it outright (`{ ...env, ...GIT_IDENTITY }`).
+ */
+export const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "Sam Gardener",
+  GIT_AUTHOR_EMAIL: "sam@example.test",
+  GIT_COMMITTER_NAME: "Sam Gardener",
+  GIT_COMMITTER_EMAIL: "sam@example.test",
+};
+
 const OLD_GIT = new URL("./old-git.sh", import.meta.url).pathname;
 
 /**
