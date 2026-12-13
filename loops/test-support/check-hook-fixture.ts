@@ -1,0 +1,164 @@
+// check-hook-fixture.ts: check-hook.sh's tests' shared fixture (loops/check-hook*.test.mjs,
+// RISA-3758): throwaway sample repos, the stub vitest, and the hook run in one, its output and
+// state files read back.
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll } from "vitest";
+import { makeRepo as makeSampleRepo } from "../sample-project/repo.mjs";
+import { copyBacklog } from "./test-backlog-files.mjs";
+import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
+
+/**
+ * The sample repo at DIR, with the backlog/ modules (and their loops/ ones) that
+ * check-plan-format.mjs, which the hook runs before any step, imports: found from
+ * it, not listed (RISA-1557), committed with the rest.
+ */
+export const makeRepo = (dir: string, opts: { files?: Record<string, string> } = {}) => {
+  copyBacklog(dir, { roots: ["loops/check-plan-format.mjs"] });
+  return makeSampleRepo(dir, opts);
+};
+
+// The stub vitest: log the arguments (but the reporters); a run reads
+// $STUB_TESTS, "<file>:<times it fails>" pairs: a listed file still failing goes
+// in the JSON report and fails the run. A first run reports $STUB_TIMES,
+// "<file>:<seconds>" pairs, as passing files with their times. A `list` (the
+// tooling step's own list, unlogged) holds the files of $STUB_LIST it is given,
+// and fails with $STUB_LIST empty, so the tooling step runs its files as before
+// the list (a list that answers runs none after the unit step, RISA-1369). A
+// `list --changed` (check-hook.sh --files) prints $STUB_LIST's files, one a line.
+const STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "list" && args.includes("--project") && !args.some((a) => a.startsWith("--json="))) {
+  if (!process.env.STUB_LIST) process.exit(1);
+  for (const f of process.env.STUB_LIST.split(",")) console.log("[tools:unit] " + f);
+  process.exit(0);
+}
+if (args[0] === "list" && args.includes("--changed")) {
+  for (const f of (process.env.STUB_LIST || "").split(",").filter(Boolean)) console.log("[tools:unit] " + f);
+  process.exit(0);
+}
+if (args[0] === "list") {
+  if (!process.env.STUB_LIST) process.exit(1);
+  const held = (process.env.STUB_LIST || "").split(",").filter((f) => f && args.includes(f));
+  const json = args.find((a) => a.startsWith("--json=")).split("=")[1];
+  fs.writeFileSync(json, JSON.stringify(held.map((f) => ({ file: process.cwd() + "/" + f, projectName: "tools:unit" }))));
+  process.exit(0);
+}
+fs.appendFileSync(process.env.STUB_CALLS, args.filter((a) => !a.startsWith("--reporter=") && !a.startsWith("--outputFile.json=")).join(" ") + "\\n");
+const out = args.find((a) => a.startsWith("--outputFile.json=")).split("=")[1];
+if (process.env.STUB_UNHANDLED) console.log("Vitest caught 1 unhandled error during the test run");
+if (process.env.STUB_TITLE) console.log(" \u2713 scripts/x.test.mjs > the check > " + process.env.STUB_TITLE + " 12ms");
+const seen = process.env.STUB_CALLS + ".seen";
+const counts = fs.existsSync(seen) ? JSON.parse(fs.readFileSync(seen, "utf8")) : {};
+const rerun = args.includes("--no-file-parallelism");
+const failed = [];
+for (const pair of (process.env.STUB_TESTS || "").split(",").filter(Boolean)) {
+  const [file, times] = pair.split(":");
+  if (rerun && !args.includes(file)) continue;
+  counts[file] = (counts[file] || 0) + 1;
+  if (counts[file] <= Number(times)) failed.push(file);
+}
+fs.writeFileSync(seen, JSON.stringify(counts));
+const results = failed.map((name) => ({ name: process.cwd() + "/" + name, status: "failed" }));
+for (const pair of rerun ? [] : (process.env.STUB_TIMES || "").split(",").filter(Boolean)) {
+  const [file, secs] = pair.split(":");
+  results.push({ name: process.cwd() + "/" + file, status: "passed", startTime: 5000, endTime: 5000 + Number(secs) * 1000 });
+}
+fs.writeFileSync(out, JSON.stringify({ testResults: results }));
+process.exit(failed.length || process.env.STUB_UNHANDLED ? 1 : 0);
+`;
+
+/** The stub vitest as REPO's own, in its node_modules/.bin. */
+export const stubVitest = (repo: string) => {
+  mkdirSync(join(repo, "node_modules/.bin"), { recursive: true });
+  writeFileSync(join(repo, "node_modules/.bin/vitest"), STUB);
+  chmodSync(join(repo, "node_modules/.bin/vitest"), 0o755);
+};
+
+/** The words after TAG on each line of TEXT that starts with it, a list a line. */
+export const words = (text: string, tag: string): string[][] =>
+  text
+    .split("\n")
+    .filter((l) => l.startsWith(`${tag} `) || l === tag)
+    .map((l) => l.slice(tag.length).trim().split(/\s+/).filter(Boolean));
+
+/**
+ * The files a text names (a path with an extension), in order: what the hook's
+ * lines name, read without their wording.
+ */
+export const named = (text: string): string[] =>
+  text.match(/(?:[\w.-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:mjs|ts|tsx|json|md|sh)\b/g) ?? [];
+
+/** The stub vitest's arguments for a run of the sample config's whole tooling tests. */
+export const TOOLS = "run --project tools:unit";
+
+/**
+ * One test file's folder, removed when the file ends, for its repos (`root`), the stubs' log
+ * (`calls`) and the check's state (`state`), and `hook`, which runs check-hook.sh in one of them.
+ */
+export function hookBox() {
+  const root = realpathSync(tempDir("check-hook-"));
+  afterAll(() => removeTemp(root));
+  const calls = join(root, "calls");
+  const state = join(root, "state");
+  const { RISA_CONFIG: _, ...env } = process.env;
+  /** check-hook.sh ARGS of the repo at AT, from CWD, with EXTRA in its env; the calls and state emptied first. */
+  const hook = (
+    args: string[],
+    extra: Record<string, string> = {},
+    cwd: string = join(root, "repo"),
+    at: string = join(root, "repo"),
+  ) => {
+    writeFileSync(calls, "");
+    rmSync(`${calls}.seen`, { force: true });
+    rmSync(state, { recursive: true, force: true });
+    mkdirSync(state);
+    const r = runGroup("bash", [join(at, "loops/check-hook.sh"), ...args], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...env,
+        STUB_CALLS: calls,
+        STUB_TESTS: "",
+        STUB_TIMES: "",
+        STUB_UNHANDLED: "",
+        STUB_TITLE: "",
+        STUB_LIST: "",
+        SAMPLE_CHECK_EXIT: "",
+        RISA_CHECK_STATE: state,
+        RISA_CHECK_RERUN_MAX: "",
+        ...extra,
+      },
+    });
+    const read = (name: string) =>
+      existsSync(join(state, name))
+        ? readFileSync(join(state, name), "utf8").trim().split("\n").filter(Boolean)
+        : [];
+    const out = r.stdout ?? "";
+    return {
+      status: r.status,
+      out,
+      err: r.stderr,
+      // The stubs' lists: the sample check's arguments, testFile's and affectedTests'
+      // files, the stub pnpm's folder and arguments, the quarantine stub's run and
+      // skipped tests; null for a stub that never ran.
+      sample: words(out, "sample check:")[0] ?? null,
+      testFile: words(out, "test file:")[0] ?? null,
+      affected: words(out, "affected:")[0] ?? null,
+      pnpm: words(out, "pnpm ran:")[0] ?? null,
+      tested: words(out, "ran:").flat(),
+      skipped: words(out, "skipped:").flat(),
+      // --steps' steps and --files' count
+      steps: out.trim().split(","),
+      count: /^\d+\n$/.test(out) ? Number(out) : null,
+      ran: readFileSync(calls, "utf8").trimEnd().split("\n").filter(Boolean),
+      step: read("step")[0],
+      failed: read("failed"),
+      flaky: read("flaky"),
+      times: read("times"),
+      slowest: read("slowest"),
+    };
+  };
+  return { root, calls, state, hook };
+}
