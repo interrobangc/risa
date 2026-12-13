@@ -72,12 +72,13 @@ if [[ \${STUB_MIGRATIONS:-} == behind ]]; then echo "2 migrations behind"; exit 
 `;
 
 /**
- * The check hook script: --steps and --files answer (logged); anything else, which the lease
- * stub never reaches, prints what it was given.
+ * The check hook script: --budget passes, and --steps and --files answer (all logged); anything
+ * else, which the lease stub never reaches, prints what it was given.
  */
 const CHECK_HOOK = `#!/usr/bin/env bash
 ${SHELL_LINES}
 case \${1:-} in
+  --budget) stub_lines "$@" >> "$STUB_LOG" ;;
   --steps) stub_lines "$@" >> "$STUB_LOG"; echo "typecheck lint unit" ;;
   --files) stub_lines "$@" >> "$STUB_LOG"; echo "3" ;;
   *) stub_lines "$@" ;;
