@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
 import { claimWorkers } from "./loops/dispatch/load-gate.mjs";
+import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
 import { testLimits, testLoad, testWorkers } from "./loops/test-support/test-limits.mjs";
 
 // Once, before any file: a git under the floor stops the run (loops/test-support/test-global-setup.mjs).
@@ -25,6 +26,23 @@ const setupFiles = [
   fileURLToPath(new URL("./loops/test-support/test-setup.mjs", import.meta.url)),
   fileURLToPath(new URL("./loops/test-support/test-quarantine.mjs", import.meta.url)),
 ];
+// A local run that names files (outside CI, a check or a nested run, with RISA_QUARANTINE_RUN
+// unset) runs the quarantined cases of the files it names, and says so once: a fix slice's
+// repeat runs reach the case it fixes (loops/test-support/quarantine-run.ts, RISA-3609).
+const root = fileURLToPath(new URL(".", import.meta.url));
+const quarantineRun = namedRunFiles({
+  argv: process.argv,
+  env: process.env,
+  files: () => checkoutEntries(root).map((e) => e.file),
+  root,
+  cwd: process.cwd(),
+});
+if (quarantineRun.length) {
+  process.env.RISA_QUARANTINE_RUN = quarantineRun.join(" ");
+  console.log(
+    `Quarantined cases run, as this run names their files: ${quarantineRun.join(", ")} (RISA_QUARANTINE_RUN= keeps them skipped).`,
+  );
+}
 // Off for every spawned script (they pass process.env on): commands/new.sh and check-run.sh
 // would otherwise poll the real machine's load, and a stopped or flaky fixture check would
 // report a signal to the real backlog. The gate's and the signal's own tests set them back.

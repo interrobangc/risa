@@ -28,7 +28,8 @@ import { toRows } from "./backlog-rows.mjs";
 import * as fmt from "./format.mjs";
 import { HUB_DOWN_LINE } from "./inbox-commands.mjs";
 import { BRANCH, storeFor } from "./inbox-store.mjs";
-import { hubHookEnv } from "./test-hub-hook.mjs";
+import { hubHookEnv, hubInProcEnv } from "./test-hub-hook.mjs";
+import { inProcHub } from "./test-hub-inproc.mjs";
 
 const BACKLOG = new URL("./backlog.mjs", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store.mjs", import.meta.url).pathname;
@@ -148,6 +149,7 @@ const baseEnv = (/** @type {Side} */ side, /** @type {Record<string, string>} */
   RISA_CONFIG: side.config,
   RISA_INBOX_STORE: side.clones,
   RISA_HUB_URL: hubUrl,
+  ...hubInProcEnv(),
   ...over,
 });
 
@@ -213,7 +215,9 @@ const call = (/** @type {string} */ op, /** @type {any} */ args) => hubCall(op, 
 const hubIds = () =>
   call("backlog.read", { project: "sample", archived: true }).items.map((/** @type {any} */ x) => x.id);
 
+/** @type {() => void} */ let ownHub;
 beforeAll(() => {
+  ownHub = inProcHub();
   root = realpathSync(tempDir("backlog-hub-"));
   Object.assign(process.env, IDENTITY);
   // The texts: the seed with one item and one done row archived by the git-form commands.
@@ -235,7 +239,10 @@ beforeAll(() => {
     archive: /** @type {string} */ (elsewhere(made).read(STORE_ARCHIVE)),
   };
 }, 180_000);
-afterAll(() => removeTemp(root));
+afterAll(() => {
+  ownHub?.();
+  removeTemp(root);
+});
 
 beforeEach(async () => {
   const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
