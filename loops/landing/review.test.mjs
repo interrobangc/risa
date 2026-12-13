@@ -41,6 +41,7 @@ case "$1 $2" in
       esac
     done
     if [[ -n $m ]]; then
+      [[ -z \${GH_FAIL_MUTATION:-} ]] || { echo "gh: mutation failed" >&2; exit 1; }
       echo "$m id=$id body=$body" >> "$GH_LOG"
       [[ $m != resolve ]] || echo "resolved $id"
       exit 0
@@ -365,12 +366,15 @@ describe("review.sh --reply (RISA-1596)", () => {
           .split("\n")
           .filter((l) => /^(reply|resolve) /.test(l))
       : [];
-  const run = (...args) =>
-    runGroup("bash", ["loops/landing/review.sh", "throwaway-x", ...args], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { ...env(), PR_FIXTURE: fixture("clean"), GH_LOG: ghLog() },
-    });
+  const opts = (name, extra = {}) => ({
+    cwd: repo,
+    encoding: "utf8",
+    env: { ...env(), PR_FIXTURE: fixture(name), GH_LOG: ghLog(), ...extra },
+  });
+  const runOn = (name, ...args) =>
+    runGroup("bash", ["loops/landing/review.sh", "throwaway-x", ...args], opts(name));
+  const run = (...args) => runOn("clean", ...args);
+  const findingsThread = JSON.parse(readFileSync(fixture("findings"), "utf8")).reviewThreads.nodes[0].id;
 
   it("sends the reply mutation with the thread id and body, and prints replied <id>", () => {
     const r = run("--reply", "PRRT_a1", "declined: out of scope");
@@ -392,5 +396,51 @@ describe("review.sh --reply (RISA-1596)", () => {
     const dashed = run("--reply", "PRRT_c3", "--json");
     expect(dashed.status).toBe(3);
     expect(mutations()).toHaveLength(2);
+  });
+
+  // RISA-1996: an acting call exits 0 once its acts succeed, so && chains run through.
+  it("an acting call exits 0 whatever the verdict, and still prints it", () => {
+    const r = runOn("findings", "--reply", "PRRT_a1", "why");
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual(["reply id=PRRT_a1 body=why"]);
+    expect(r.stdout).toContain(findingsThread);
+
+    const stale = runOn("stale", "--resolve", "PRRT_b2");
+    expect(stale.status).toBe(0);
+    expect(mutations()).toEqual(["reply id=PRRT_a1 body=why", "resolve id=PRRT_b2 body="]);
+
+    const waiting = runOn("waiting", "--reply", "X", "t", "--resolve", "X");
+    expect(waiting.status).toBe(0);
+    expect(mutations().slice(2)).toEqual(["reply id=X body=t", "resolve id=X body="]);
+  });
+
+  it("an && chain of acting calls on findings runs every step", () => {
+    const call = (...a) => ["bash", "loops/landing/review.sh", "throwaway-x", ...a].join(" ");
+    const r = runGroup(
+      "bash",
+      ["-c", `${call("--reply", "A", "t")} && ${call("--resolve", "A")} && ${call("--resolve", "B")}`],
+      opts("findings"),
+    );
+    expect(r.status).toBe(0);
+    expect(mutations()).toEqual(["reply id=A body=t", "resolve id=A body=", "resolve id=B body="]);
+  });
+
+  it("--again keeps the verdict's status; no acts keep it too", () => {
+    const again = runOn("findings", "--resolve", "X", "--again");
+    expect(again.status).toBe(1);
+    expect(mutations()).toEqual(["resolve id=X body="]);
+    expect(runOn("findings").status).toBe(1);
+    expect(runOn("stale").status).toBe(2);
+  });
+
+  it("a failed mutation exits 3, not 0", () => {
+    const r = runGroup(
+      "bash",
+      ["loops/landing/review.sh", "throwaway-x", "--resolve", "X"],
+      opts("findings", { GH_FAIL_MUTATION: "1" }),
+    );
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain("couldn't resolve thread X");
+    expect(mutations()).toEqual([]);
   });
 });

@@ -287,6 +287,12 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
     try {
       mkdirSync(join(repo, "web"));
       for (const i of [1, 2, 3, 4, 5]) writeFileSync(join(repo, `web/f${i}.js`), "export {};\n");
+      // An empty sample registry: the running topics read, none running (an unread check fails).
+      mkdirSync(join(repo, "work"));
+      writeFileSync(
+        join(repo, "work/backlog.md"),
+        "# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n\n## Items\n",
+      );
       runOk("git", ["init", "-q", "-b", "main", repo]);
       runOk("git", ["-C", repo, "add", "."]);
       runOk("git", [
@@ -305,7 +311,11 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
         `# Plan: sample\n\n## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js · Model: sonnet\n\n**Build:** change ${files} and \`lib.sh\` for \`*.scratch.test.mjs\` and \`~/.risa/machine.json\`.\n\n**Acceptance criteria:**\n\n- Unit test.\n`;
       const four = "`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`";
       writeFileSync(file, plan(four));
-      const run = () => runGroup("node", [CLI, "--plan", file], { encoding: "utf8" });
+      const run = () =>
+        runGroup("node", [CLI, "--plan", file], {
+          encoding: "utf8",
+          env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG },
+        });
       expect(run().status).toBe(0);
       writeFileSync(file, plan(`${four}, \`web/f5.js\``));
       const r = run();
