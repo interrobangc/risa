@@ -99,7 +99,7 @@
   "loops/importer-tests.mjs": 1,
   "loops/package-diff.mjs": 3,
   "loops/prd-commands.mjs": 1,
-  "loops/project-check.mjs": 1,
+  "loops/project-check.ts": 1,
   "loops/prompts/doc.mjs": 1,
   "loops/prompts/flavor-line.ts": 1,
   "loops/prompts/slice-brief.ts": 1,
@@ -117,7 +117,7 @@
   "loops/test-support/test-limits.mjs": 1,
   "loops/test-support/test-quarantine.mjs": 1,
   "loops/test-support/test-temp.mjs": 2,
-  "loops/time-gate.mjs": 1,
+  "loops/time-gate.ts": 1,
   "loops/tooling-run.ts": 2,
   "release/ship.ts": 3
 }

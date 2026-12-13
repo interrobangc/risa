@@ -82,7 +82,7 @@
 # RISA_CHECK_STATE: `step`, `failed`, `flaky`, `timed-out`, `times` (`<seconds> <step>`
 # lines), and `slowest` (`<seconds> <file>` lines, its test steps' slowest files).
 #
-# The time gate (time-gate.mjs, the gates' data in the tier data): a quick or
+# The time gate (time-gate.ts, the gates' data in the tier data): a quick or
 # slice check that passed (the local measure's modes) is judged on its seconds,
 # its load at the start (the end's is only named) and the machine's core count: ok, warn or unjudged (a busy start), with
 # its lines printed after the check's output, naming the steps and the slowest
@@ -363,7 +363,7 @@ verdict=""
 if [[ -z $breach ]] && ((code == 0)); then
   gate_args=(--mode "$mode" --seconds "$secs" --load-start "$l0" --load-end "$l1" --steps "$steps_file")
   [[ ! -f $state/slowest ]] || gate_args+=(--slowest "$state/slowest")
-  if gate=$(node "$here/time-gate.mjs" "${gate_args[@]}" 2> "$state/gate-err"); then
+  if gate=$(node "$here/time-gate.ts" "${gate_args[@]}" 2> "$state/gate-err"); then
     verdict=$(head -n 1 <<< "$gate")
     sed -n '2,$p' <<< "$gate"
   else
