@@ -672,6 +672,37 @@ describe("check-run.sh and the load gate", () => {
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
   });
 
+  it("stops waiting once a trend window shows the load isn't falling (RISA-3314)", async () => {
+    busy();
+    const r = await runAsync("steady load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "1" });
+    quiet();
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/load isn't falling \(5-minute load 9, was 9 \d+s ago; 1-minute 9; over 4\)/);
+    expect(r.out).not.toMatch(/Gave up waiting/);
+    expect(r.out.indexOf("isn't falling")).toBeLessThan(r.out.indexOf("ran"));
+    expect(last()).toMatchObject({ reason: "steady load", exit: 0 });
+    expect(last().loadWaited).toBeLessThan(30);
+  });
+
+  it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
+    // Each reading lower than the last, the 1-minute load under the 5-minute one.
+    let five = 20;
+    setLoad(`${five - 2} ${five} ${five}\n`);
+    const { done, said } = start("falling load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "2" });
+    await said(BUSY);
+    while (five > 5) {
+      await sleep(250);
+      five -= 1;
+      setLoad(`${five - 2} ${five} ${five}\n`);
+    }
+    quiet();
+    const r = await done;
+    expect(r.status).toBe(0);
+    expect(r.out).not.toMatch(/isn't falling/);
+    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check/);
+    expect(last().loadWaited).toBeGreaterThanOrEqual(2);
+  });
+
   it("waits for nothing with RISA_LOAD_GATE=off or RISA_LEASES=off", async () => {
     busy();
     for (const extra of [{ RISA_LOAD_GATE: "off" }, { RISA_LEASES: "off" }]) {
