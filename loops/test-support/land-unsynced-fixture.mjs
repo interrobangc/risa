@@ -3,14 +3,26 @@
 // test's stub pnpm. Split by theme so a slice check that names one file runs less
 // (RISA-1587): land-unsynced (the landing), -sync (land's and prd.sh's syncs),
 // -brake (CI verdicts and dev brakes) and -worktree (the worktree's state).
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { dirname, join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
-import { beforeEach, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config/config.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { root, repo, git, commit, landWith, branch, GH_CI, useLandRepo } from "./land-fixture.mjs";
+import {
+  root,
+  repo,
+  git,
+  commit,
+  landWith,
+  branch,
+  GH_CI,
+  landTemplate,
+  useLandRepo,
+} from "./land-fixture.mjs";
+import { copyFixture, removeTemp, spawnGroup } from "./test-temp.mjs";
 
 /** Call once at the top of a test file, as useLandRepo. */
 export function useUnsyncedRepo() {
@@ -34,9 +46,14 @@ export function useUnsyncedRepo() {
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
-    writeFileSync(
-      join(root, "bin", "pnpm"),
-      `#!/usr/bin/env bash
+    writeFileSync(join(root, "bin", "pnpm"), PNPM);
+    chmodSync(join(root, "bin", "pnpm"), 0o755);
+  });
+}
+
+// Each test's stub pnpm: logs each step to $PNPM_LOG; the typecheck runs $PNPM_ON_TYPECHECK,
+// hangs on $PNPM_HANG or fails on $PNPM_FAIL, the lint on $PNPM_LINT_FAIL.
+const PNPM = `#!/usr/bin/env bash
 echo "$1" >> "$PNPM_LOG"
 if [[ $1 == typecheck ]]; then
   [[ -z "\${PNPM_ON_TYPECHECK:-}" ]] || eval "$PNPM_ON_TYPECHECK"
@@ -45,11 +62,7 @@ if [[ $1 == typecheck ]]; then
 fi
 if [[ $1 == lint && -n "\${PNPM_LINT_FAIL:-}" ]]; then echo "a lint error" >&2; exit 1; fi
 exit 0
-`,
-    );
-    chmodSync(join(root, "bin", "pnpm"), 0o755);
-  });
-}
+`;
 
 export const OWN = "loops/own.sh";
 export const wt = () => join(repo, ".loops", "throwaway-x");
@@ -104,3 +117,153 @@ export const syncIt = (/** @type {string[]} */ ...args) =>
     encoding: "utf8",
     env: { ...process.env, ...env() },
   });
+
+// The cases that can run concurrently (land-unsynced-brake.test.mjs, RISA-2812): one at a
+// time the file ran past CI's per-file ceiling, each case a landing end to end whose
+// seconds go to starting land.sh's node and git children, none waiting on another case.
+// As land-gate-fixture.mjs's gate cases: each case gets its own copy of a repo prepared once
+// per file, its own env for every script it runs (nothing here writes process.env or a
+// module-level repo), and its landings run async through spawnGroup.
+
+/** How many cases run at once: half the cores, at least 2 and at most 5 (Vitest's maxConcurrency). */
+const caseSlots = (size = Math.max(2, Math.min(5, Math.floor(availableParallelism() / 2)))) => {
+  let free = size;
+  const waiting = [];
+  return {
+    take: () => (free > 0 ? (free--, undefined) : new Promise((r) => waiting.push(r))),
+    give: () => {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    },
+  };
+};
+
+/**
+ * Call once at a test file's top, in place of useUnsyncedRepo: the prepared repo is made
+ * once (beforeAll), and the returned function gives a case its own copy, removed when the
+ * case finishes. A case slot is taken in beforeEach, so its wait counts against the hook's
+ * limit, not the case's.
+ * @returns {(context: { onTestFinished: (fn: () => void) => void }) => ReturnType<typeof unsyncedCase>}
+ */
+export function useUnsyncedCases() {
+  vi.setConfig({
+    testTimeout: scaledWait(2 * BASE.testTimeout),
+    hookTimeout: scaledWait(BASE.hookTimeout),
+  });
+  let prepared;
+  beforeAll(() => {
+    prepared = copyFixture(landTemplate(), "land-prepared-");
+    const repo = join(prepared, "repo");
+    // The template's origin url names the folder it was built in: this copy's own origin.
+    // Each case's copy then has it rewritten by copyFixture.
+    execFileSync("git", ["-C", repo, "remote", "set-url", "origin", join(prepared, "origin.git")]);
+    writeFileSync(join(prepared, "gh-ci.mjs"), GH_CI);
+    writeFileSync(join(prepared, "fixture.json"), JSON.stringify({ byCommit: {} }));
+    writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
+    writeFileSync(join(prepared, "bin", "pnpm"), PNPM);
+    chmodSync(join(prepared, "bin", "pnpm"), 0o755);
+  });
+  afterAll(() => removeTemp(prepared));
+  const slots = caseSlots();
+  beforeEach(() => slots.take());
+  afterEach(() => slots.give());
+  return (context) => {
+    const root = copyFixture(prepared, "land-", ["repo"]);
+    context.onTestFinished(() => removeTemp(root));
+    return unsyncedCase(root, context.onTestFinished);
+  };
+}
+
+// One case's repo and the helpers above over it, with go async.
+function unsyncedCase(root, onFinished) {
+  const repo = join(root, "repo");
+  const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const commit = (files, msg) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    git("add", "-A");
+    git("commit", "-qm", msg);
+    return git("rev-parse", "HEAD");
+  };
+  const wtDir = join(repo, ".loops", "throwaway-x");
+  const inWt = (...a) => execFileSync("git", ["-C", wtDir, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  const log = join(root, "pnpm.log");
+  // env() above and what useLandRepo puts in process.env per test, here each landing's own.
+  const env = (extra) => {
+    const e = {
+      ...process.env,
+      PATH: `${join(root, "bin")}:${process.env.PATH}`,
+      RISA_PR_THROWAWAY: "1",
+      RISA_RUN_LOG: join(root, "run-log.jsonl"),
+      RISA_LANDING_DIR: join(root, "landing"),
+      RISA_CONFIG: join(root, "config", "risa.json"),
+      RISA_SERVICES_CONFIG: "",
+      GH_CI: join(root, "gh-ci.mjs"),
+      GH_CI_FIXTURE: join(root, "fixture.json"),
+      RISA_CI_POLL: "0",
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_LEASE_POLL: "1",
+      RISA_NOTICES_DIR: join(root, "notices"),
+      RISA_LOAD_GATE: "off",
+      RISA_LAND_WATCH: "off",
+      PNPM_LOG: log,
+      PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+      ...extra,
+    };
+    if (e.RISA_HUB_URL?.startsWith("pglite:") && !e.RISA_LAND_QUEUE_FILE)
+      e.RISA_LAND_QUEUE_FILE = join(root, "land-queue.json");
+    return e;
+  };
+  /**
+   * landing/land.sh --no-review --by-user, async, in a process group of its own killed
+   * when it ends or the case does: spawnSync's { status, stdout, stderr }.
+   * @param {Record<string, string>} [extra]
+   * @returns {Promise<{ status: number | null, stdout: string, stderr: string }>}
+   */
+  const go = (extra = {}) =>
+    new Promise((resolve, reject) => {
+      const child = spawnGroup(
+        "bash",
+        ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t", "--no-review", "--by-user"],
+        { cwd: repo, env: env(extra), stdio: ["ignore", "pipe", "pipe"], limit: 300, onFinished },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout?.setEncoding("utf8").on("data", (d) => (stdout += d));
+      child.stderr?.setEncoding("utf8").on("data", (d) => (stderr += d));
+      child.on("error", reject);
+      child.on("close", (status) => {
+        child.stopGroup();
+        resolve({ status, stdout, stderr });
+      });
+    });
+  return {
+    root,
+    repo,
+    git,
+    commit,
+    go,
+    steps: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
+    toDev: (files) => {
+      commit(files, "dev work");
+      git("push", "-q", "origin", "dev");
+    },
+    started: (files = { [OWN]: "own" }) => {
+      git("checkout", "-qb", "prd/throwaway-x");
+      commit(files, "work");
+      git("checkout", "-q", "dev");
+      git("worktree", "add", "-q", wtDir, "prd/throwaway-x");
+    },
+    /** atTip, with the case's own EXPECT (a concurrent case's, from its context). */
+    atTip: (expect) => {
+      expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "prd/throwaway-x"));
+      expect(inWt("status", "--porcelain")).toBe("");
+      expect(
+        existsSync(join(git("rev-parse", "--absolute-git-dir"), "worktrees", "throwaway-x", "MERGE_HEAD")),
+      ).toBe(false);
+    },
+  };
+}
