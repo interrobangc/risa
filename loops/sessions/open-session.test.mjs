@@ -190,6 +190,10 @@ beforeAll(() => {
     roots: ["loops/commands/cli.ts", "loops/sessions/open-session.ts", ...SESSION_FILES.roots],
     extra: ["sessions/open-session.sh", ...SESSION_FILES.extra],
   });
+  // The real prompt.sh fails here (no prompts or config to fill one), and its empty output is
+  // a prompt session.sh refuses (RISA-3557): a stub gives each tab's session a prompt.
+  writeFileSync(join(main, "loops/prompt.sh"), `#!/usr/bin/env bash\necho "the $1 prompt"\n`);
+  chmodSync(join(main, "loops/prompt.sh"), 0o755);
   mkdirSync(join(main, "backlog"));
   copyBacklog(main, { cli: false });
   writeFileSync(join(main, ".gitignore"), ".loops/\n");

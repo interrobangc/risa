@@ -4,7 +4,16 @@ import { stdinRefusal } from "./stdin-guard.ts";
 
 describe("stdinRefusal", () => {
   it("refuses cat with no file and tee with nothing piped in", () => {
-    const refused = ["cat >> /dev/null", "x && cat", "tee", "tee -a", "sudo cat > out", "echo $(cat)"];
+    const refused = [
+      "cat >> /dev/null",
+      "x && cat",
+      "tee",
+      "tee -a",
+      "sudo cat > out",
+      "echo $(cat)",
+      "(cat)",
+      "x && (cat)",
+    ];
     expect(refused.filter((c) => stdinRefusal(c) === null)).toEqual([]);
   });
 
@@ -22,6 +31,9 @@ describe("stdinRefusal", () => {
       "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"",
       "git log | cat",
       "cat -n a.md",
+      "printf x | (cat)",
+      "(cat) < /dev/null",
+      "printf x | sh -c 'cat'",
     ];
     expect(passed.filter((c) => stdinRefusal(c) !== null)).toEqual([]);
   });
