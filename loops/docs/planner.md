@@ -58,7 +58,7 @@ After the _Decisions_ table: **Problem** and **Solution** (from the user's side)
 
 ## The skeptic pass
 
-Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`subagent_type: "risa-plan-skeptic"`, `model` `"opus"` or `"fable"` as in _A topic's models_). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against its brief's list.
+Before landing, `{{prd}} prompt skeptic plan --evidence <file> --topic <topic>` briefs one fresh agent (`subagent_type: "risa-plan-skeptic"`, `model` `"opus"` or `"fable"` as in _A topic's models_; where the machine's skeptic role isn't Claude, `{{prd}} skeptic run` stands in for the subagent). It reads the PRD, plan and items cold against a closed list and returns **go**, **findings** or **redesign**, each finding `fix before build` or `your call`. Check your draft against its brief's list.
 
 **After a card**, the PRD's _Decisions_ table cites the card's ask id and the answer, and its `## Card` section carries both; the card's **Won't do** is the PRD's **Out of scope** word for word. Building past the card (a part it doesn't name, an added part not kept) is a finding.
 
