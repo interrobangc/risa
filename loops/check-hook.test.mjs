@@ -1337,6 +1337,17 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     expect(ok.sample?.[0]).toBe("quick");
   });
 
+  // RISA-3445: `risa check` runs --budget before the lease, and the check inside it skips the step.
+  it("--budget runs the budget step alone, and a check after its pass runs none", () => {
+    git("checkout", "-q", "part/t/1");
+    expect(hook(["--budget", "slice", base, "0"], {}, dir, dir)).toMatchObject({ status: 1, sample: null });
+    const pass = on(2, "slice", { RISA_CHECK_BUDGET_DONE: "1" });
+    expect(pass.sample?.[0]).toBe("slice");
+    expect(calls()).toBe("");
+    git("checkout", "-q", "part/t/2");
+    expect(hook(["--budget", "slice", base, "0"], {}, dir, dir)).toMatchObject({ status: 0, sample: null });
+  });
+
   it("only warns for a doc already over that the slice didn't grow, and runs the check", () => {
     const r = on(2);
     expect(r.status, r.err).toBe(0);
@@ -1374,6 +1385,84 @@ describe("a slice check runs the doc budget as land does (RISA-1512)", () => {
     } finally {
       setHook("sh budget.sh");
     }
+  });
+});
+
+// RISA-3445: `risa check` runs the doc budget before it takes the check lease, so a
+// breach fails at once with every check slot held, never after a queue, and still logs
+// its line. A sample repo with the docBudget stub above (20 B), a prd worktree's slice
+// worktree (.loops/x-1, part/x/1) growing docs/x.md past it; its one check slot held
+// by a lease.sh hold, a watcher writing down any waiter queued for it meanwhile.
+describe("the doc budget before the check lease (RISA-3445)", () => {
+  const BUDGET = [
+    "#!/bin/sh",
+    "base=$2 head=$4 code=0",
+    'for f in $(git ls-tree -r --name-only "$head" docs); do',
+    '  size=$(git cat-file -s "$head:$f"); was=$(git cat-file -s "$base:$f" 2>/dev/null || echo 0)',
+    '  if [ "$size" -gt 20 ] && [ "$size" -gt "$was" ]; then echo "$f: $size B, over its 20 B" >&2; code=1; fi',
+    "done",
+    "exit $code",
+    "",
+  ].join("\n");
+  let main, slice, at;
+  const g = (cwd, ...a) => {
+    const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+      encoding: "utf8",
+    });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout;
+  };
+  beforeAll(() => {
+    at = join(root, "budget-lease");
+    main = join(at, "main");
+    makeRepo(main, { files: { ...sampleData(), "budget.sh": BUDGET, "docs/x.md": "# X\n" } });
+    const cfg = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
+    cfg.hooks.docBudget = "sh budget.sh";
+    writeFileSync(join(main, "risa.json"), `${JSON.stringify(cfg, null, 2)}\n`);
+    g(main, "commit", "-qam", "the doc budget");
+    slice = join(main, ".loops/x-1");
+    g(main, "branch", "topic/x");
+    g(main, "worktree", "add", "-q", "-b", "part/x/1", slice, "topic/x");
+    writeFileSync(join(slice, "docs/x.md"), "# X\n\nGrown past its budget here.\n");
+    g(slice, "commit", "-qam", "slice 1");
+  });
+  const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, ...base } = process.env;
+
+  it("fails a slice growing a doc past its budget with the lease held by another process and nothing queued", () => {
+    const leases = join(at, "leases");
+    const seen = join(at, "queued");
+    const script = [
+      `(sleep 60 | bash "${join(main, "loops/lease.sh")}" hold check --label holder > "${at}/held") > /dev/null 2>&1 &`,
+      `until grep -q '^lease ' "${at}/held" 2>/dev/null; do sleep 0.05; done`,
+      `(while :; do ls -A "${leases}/check/.waiting" 2>/dev/null >> "${seen}"; sleep 0.02; done) > /dev/null 2>&1 &`,
+      `node "${join(main, "loops/commands/cli.ts")}" check --quick "budget"`,
+    ].join("\n");
+    const r = runGroup("bash", ["-c", script], {
+      cwd: slice,
+      encoding: "utf8",
+      limit: 15,
+      env: {
+        ...base,
+        RISA_MACHINE_CONFIG: "",
+        RISA_CHECK_LOG: join(at, "log"),
+        RISA_LEASE_ROOT: leases,
+        RISA_CHECK_SLOTS: "1",
+        RISA_CHECK_SHORT_SLOTS: "0",
+        RISA_CHECK_WAIT: "5",
+        RISA_LOAD_GATE: "off",
+        RISA_CHECK_POLL: "0.02",
+        RISA_CHECK_LIMIT: "",
+        RISA_CHECK_SILENCE: "",
+        RISA_CHECK_BUDGET_LOAD: "1",
+        RISA_CLOCK_FILE: "",
+      },
+    });
+    expect(r.status, r.stderr).toBe(1);
+    expect(named(r.stdout + r.stderr)).toContain("docs/x.md");
+    expect(existsSync(seen) ? readFileSync(seen, "utf8").trim() : "").toBe("");
+    // Its line in the check log: exit 1, failed at the budget step.
+    const line = readFileSync(join(at, "log"), "utf8").trimEnd().split("\n").at(-1).split("\t");
+    expect([line[8], line[12]]).toEqual(["1", "budget"]);
   });
 });
 

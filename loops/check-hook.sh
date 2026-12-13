@@ -34,6 +34,13 @@
 # (`land BASE --head HEAD --repo TOP`), as the step `budget`, and fail on its
 # breach (exit 1), naming what the hook names; below, where it runs.
 #
+# The load gate (RISA-3445): check-run.sh hands its lane over in RISA_CHECK_GATE
+# (lib.sh's check_gate), and the check waits for the load after its static step and
+# before its tests (with the hook, before the hook), so a typecheck, lint or format
+# failure ends the check at once, never after a load wait. The wait beats in the
+# state's `load-wait`, which check-run.sh leaves out of its budget, its silence
+# limit and its seconds.
+#
 # The slice's own check (RISA-1005): on a slice branch, a slice check whose plan
 # slice names test files (its `Check:` field, slice-fields.mjs) in a config that
 # sets commands.testFile runs, in place of the hook, commands.staticCheck (the
@@ -147,9 +154,10 @@ here=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=shared/lib.sh
 source "$here/shared/lib.sh"
 
-plan_steps=0 plan_files=0
+plan_steps=0 plan_files=0 plan_budget=0
 [[ ${1:-} != --steps ]] || { plan_steps=1; shift; }
 [[ ${1:-} != --files ]] || { plan_files=1; shift; }
+[[ ${1:-} != --budget ]] || { plan_budget=1; shift; }
 mode=${1:?mode} base=${2:?base} tooling=${3:?tooling}; shift 3
 config_get hooks.check > /dev/null 2>&1 || {
   echo "The project config sets no check hook (hooks.check), so there is no check to run." >&2
@@ -256,7 +264,7 @@ fi
 # The store's plan copies, formatted where Prettier would fail them: git excludes them
 # (info/exclude) and Prettier doesn't, so a project's own `prettier --check .` would
 # check them (check-plan-format.mjs, RISA-1343). A fault there fails nothing.
-if ((!plan_files)) && plans=$(config_get paths.plans 2>/dev/null); then
+if ((!plan_files && !plan_budget)) && plans=$(config_get paths.plans 2>/dev/null); then
   node "$here/check-plan-format.mjs" "$top" "$plans" || true
 fi
 # timed NAME CMD…: run CMD, then add its seconds to the state's times as step NAME.
@@ -727,27 +735,38 @@ fi
 # the step fails with the hook's lines (the doc, its size, its budget). A doc
 # already over and not grown passes the hook, its lines a warning. Any other exit
 # is a hook that didn't run, and fails the check as it refuses a landing. No hook: none.
-if [[ $mode == slice ]] || prd_quick; then
-  if has_hook docBudget; then
-    [[ -z ${RISA_CHECK_STATE:-} ]] || echo budget > "$RISA_CHECK_STATE/step"
-    budget_rc=0
-    budget_out=$(doc_budget_hook "$budget_base" "$(git -C "$top" rev-parse HEAD)" "$top" 2>&1) || budget_rc=$?
-    if ((budget_rc == 1)); then
-      {
-        echo "The branch grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
-        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-      } >&2
-      exit 1
-    elif ((budget_rc)); then
-      {
-        echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
-        [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
-      } >&2
-      exit "$budget_rc"
-    fi
-    [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+# Before the lease (RISA-3445): `risa check` runs it first as `--budget` (this step
+# alone, nothing else), outside the check lease, and hands the check
+# RISA_CHECK_BUDGET_DONE=1 when it passed, which skips the step here; a breach ran
+# the whole check without the lease (commands/arms-checkout.ts), so it fails at once,
+# never after a lease queue, and still logs its line.
+budget_step() {
+  [[ $mode == slice ]] || prd_quick || return 0
+  has_hook docBudget || return 0
+  [[ -z ${RISA_CHECK_STATE:-} ]] || echo budget > "$RISA_CHECK_STATE/step"
+  budget_rc=0
+  budget_out=$(doc_budget_hook "$budget_base" "$(git -C "$top" rev-parse HEAD)" "$top" 2>&1) || budget_rc=$?
+  if ((budget_rc == 1)); then
+    {
+      echo "The branch grows a doc past its budget (the config's docBudget hook, as risa land runs it): trim it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit 1
+  elif ((budget_rc)); then
+    {
+      echo "The doc budget (the config's docBudget hook) failed to run (exit $budget_rc): fix it, then check again."
+      [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+    } >&2
+    exit "$budget_rc"
   fi
+  [[ -z $budget_out ]] || printf '%s\n' "$budget_out"
+}
+if ((plan_budget)); then
+  budget_step
+  exit 0
 fi
+[[ ${RISA_CHECK_BUDGET_DONE:-} == 1 ]] || budget_step
+unset RISA_CHECK_BUDGET_DONE
 # narrow: the tooling step runs only own_files (the Check files, or the changed
 # test files after the affected tests), never the whole suite.
 narrow=0 by_diff=0 wide=0 own_files=() unit=()
@@ -875,6 +894,7 @@ if ((${#unit[@]})); then
   step() { [[ -z $state ]] || echo "$1" > "$state/step"; }
   step static
   timed static static_check || exit
+  check_gate
   step unit
   timed unit in_top "${unit[@]}" || {
     code=$?
@@ -882,6 +902,8 @@ if ((${#unit[@]})); then
     exit "$code"
   }
 else
+  # The hook's tests can't be told from its typecheck: the gate goes before it.
+  check_gate
   # lib.sh's run_hook: from the checkout's top, the arguments after the command.
   timed check run_hook check "$mode" "$base" "$@" || exit
 fi
