@@ -1,7 +1,17 @@
 // Named backlog sessions on request (session-requests.ts): the store, the pure
 // decision and the command, against temporary folders. All text is fictional.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +23,7 @@ import { MAX_TEXT, listNotices, raiseSeq, readSeq } from "../asks/notices.mjs";
 import { entries, outboxDir } from "../asks/outbox.mjs";
 import {
   KEEP_SETTLED_MS,
+  LOCK_STALE_MS,
   RequestError,
   backlogRemoteOf,
   cancelRequest,
@@ -25,11 +36,13 @@ import {
   requestNotice,
   settleRequest,
   stampRequest,
+  takeOverStaleLock,
   validName,
   waitOutcome,
+  withRequestLock,
 } from "./session-requests.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
@@ -759,6 +772,218 @@ describe("withdrawing a request (RISA-3766)", () => {
   });
 });
 
+describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
+  const stored = (d, id) => JSON.parse(readFileSync(join(d, `${id}.json`), "utf8"));
+  const locks = (d) => readdirSync(d).filter((f) => f.endsWith(".lock"));
+
+  it("refuses a stamp over a request cancelled after the dispatcher read it pending", () => {
+    const r = createRequest(dir, { name: "raced", now: NOW });
+    expect(
+      readRequests(dir)
+        .filter((x) => x.state === "pending")
+        .map((x) => x.id),
+    ).toEqual([r.id]);
+    cancelRequest(dir, r.id, "superseded", NOW);
+    expect(() => stampRequest(dir, r.id, NOW)).toThrow(RequestError);
+    const after = stored(dir, r.id);
+    expect(after.state).toBe("cancelled");
+    expect(after.openingAt).toBeUndefined();
+    expect(readRequests(dir).filter((x) => x.state === "pending")).toEqual([]);
+    expect(locks(dir)).toEqual([]);
+  });
+
+  it("stamps a crashed stamp again (pending with an old openingAt), so the dispatcher still opens it", () => {
+    const r = createRequest(dir, { name: "crashed-stamp", now: NOW });
+    stampRequest(dir, r.id, NOW - 60_000);
+    // The dispatcher died before the opener settled it: still pending, stamped.
+    const [read] = readRequests(dir).filter((x) => x.id === r.id);
+    expect(read).toMatchObject({ state: "pending", openingAt: new Date(NOW - 60_000).toISOString() });
+    expect(decide({ requests: [read] })).toMatchObject({ action: "open", request: { id: r.id } });
+    const next = stampRequest(dir, r.id, NOW);
+    expect(next.openingAt).toBe(new Date(NOW).toISOString());
+    expect(stored(dir, r.id)).toMatchObject({ state: "pending", openingAt: new Date(NOW).toISOString() });
+    expect(locks(dir)).toEqual([]);
+  });
+
+  it("leaves no lock after a stamp, a cancel or a refused cancel, and readRequests passes a lock file by", () => {
+    const a = createRequest(dir, { name: "stamped", now: NOW });
+    stampRequest(dir, a.id, NOW);
+    expect(locks(dir)).toEqual([]);
+    expect(() => cancelRequest(dir, a.id, undefined, NOW)).toThrow(RequestError);
+    expect(locks(dir)).toEqual([]);
+    const b = createRequest(dir, { name: "withdrawn", now: NOW });
+    cancelRequest(dir, b.id, undefined, NOW);
+    expect(locks(dir)).toEqual([]);
+    writeFileSync(join(dir, "r99.lock"), "");
+    expect(readRequests(dir).map((x) => x.id)).toEqual([a.id, b.id]);
+  });
+
+  it("waits out a live lock without writing, settles once it is released, and takes over a stale one", () => {
+    const d = testTempDir("request-lock-");
+    const r = createRequest(d, { name: "held", now: NOW });
+    const before = readFileSync(join(d, `${r.id}.json`), "utf8");
+    const lock = join(d, `${r.id}.lock`);
+    writeFileSync(lock, "");
+    expect(() => cancelRequest(d, r.id, undefined, NOW)).toThrow(RequestError);
+    expect(readFileSync(join(d, `${r.id}.json`), "utf8")).toBe(before);
+    rmSync(lock);
+    cancelRequest(d, r.id, undefined, NOW);
+    expect(stored(d, r.id).state).toBe("cancelled");
+    const s = createRequest(d, { name: "crashed", now: NOW });
+    writeFileSync(join(d, `${s.id}.lock`), "");
+    const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+    utimesSync(join(d, `${s.id}.lock`), old, old);
+    expect(withRequestLock(d, s.id, () => "ran")).toBe("ran");
+    cancelRequest(d, s.id, undefined, NOW);
+    expect(stored(d, s.id).state).toBe("cancelled");
+    expect(locks(d)).toEqual([]);
+  });
+
+  // RISA-3798: a stale lock is taken over under `<id>.lock.takeover`, one process at a time.
+  // The cross-process test below does not force the race on a stale takeover; the
+  // afterStale tests (RISA-3800) do.
+  const makeStale = (file) => {
+    writeFileSync(file, "");
+    const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+    utimesSync(file, old, old);
+  };
+  const lockFiles = (d) => readdirSync(d).filter((f) => f.includes(".lock"));
+
+  it("leaves a stale lock alone while another process holds its takeover lock, then gives up busy", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    writeFileSync(`${lock}.takeover`, "");
+    let ran = false;
+    expect(() => withRequestLock(d, "r1", () => (ran = true))).toThrow(RequestError);
+    expect(ran).toBe(false);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("removes a crashed taker's stale takeover lock and the stale lock, runs once, leaves neither", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    makeStale(`${lock}.takeover`);
+    let runs = 0;
+    expect(withRequestLock(d, "r1", () => ++runs)).toBe(1);
+    expect(lockFiles(d)).toEqual([]);
+  });
+
+  // RISA-3800: a stale takeover is moved aside by rename and checked by inode and mtime before it is
+  // dropped (Linux reuses a freed inode at once, so the replacement may get the stale one's).
+  it("never drops a live takeover that replaced the stale one after it was read: links it back and waits", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const takeover = `${lock}.takeover`;
+    makeStale(lock);
+    makeStale(takeover);
+    const afterStale = () => {
+      rmSync(takeover);
+      writeFileSync(takeover, "live");
+    };
+    expect(takeOverStaleLock(lock, { afterStale })).toBe(false);
+    expect(readFileSync(takeover, "utf8")).toBe("live");
+    expect(existsSync(lock)).toBe(true);
+    expect(lockFiles(d).sort()).toEqual(["r1.lock", "r1.lock.takeover"]);
+  });
+
+  it("retries when a rival already removed the stale takeover, and the next lock runs once", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    makeStale(`${lock}.takeover`);
+    expect(takeOverStaleLock(lock, { afterStale: () => rmSync(`${lock}.takeover`) })).toBe(true);
+    let runs = 0;
+    expect(withRequestLock(d, "r1", () => ++runs)).toBe(1);
+    expect(lockFiles(d)).toEqual([]);
+  });
+
+  it("lets one of two interleaved takers drop a stale takeover; the other leaves the rival's takeover and fresh lock", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const takeover = `${lock}.takeover`;
+    makeStale(lock);
+    makeStale(takeover);
+    let second;
+    const afterStale = () => {
+      // The second taker drops the stale takeover, then takes the takeover for itself
+      // while a third process's fresh lock replaces the stale one.
+      second = takeOverStaleLock(lock);
+      writeFileSync(takeover, "second", { flag: "wx" });
+      rmSync(lock);
+      writeFileSync(lock, "fresh", { flag: "wx" });
+    };
+    const first = takeOverStaleLock(lock, { afterStale });
+    expect([first, second]).toEqual([false, true]);
+    expect(readFileSync(takeover, "utf8")).toBe("second");
+    expect(readFileSync(lock, "utf8")).toBe("fresh");
+    expect(lockFiles(d).sort()).toEqual(["r1.lock", "r1.lock.takeover"]);
+  });
+
+  it("re-reads the lock under the takeover lock: one refreshed since it was read stale stays, and is waited for", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    // Read stale by this process, then replaced by another's fresh lock before the takeover.
+    writeFileSync(lock, "");
+    expect(takeOverStaleLock(lock)).toBe(true);
+    expect(existsSync(lock)).toBe(true);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+    expect(() => withRequestLock(d, "r1", () => "ran")).toThrow(RequestError);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("never runs two holders together across processes on one stale lock", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const log = join(d, "log");
+    writeFileSync(log, "");
+    // The child's holder fails if the log ends on the parent's open `in`; the parent's, on any line at all.
+    const child = () =>
+      runGroup(
+        "node",
+        [
+          "--input-type=module",
+          "-e",
+          `import { appendFileSync, readFileSync } from "node:fs";
+           const { RequestError, withRequestLock } = await import(process.env.REQUESTS_MODULE);
+           const [dir, log] = process.argv.slice(1);
+           try {
+             withRequestLock(dir, "r1", () => {
+               const last = readFileSync(log, "utf8").split("\\n").filter(Boolean).at(-1);
+               if (last?.endsWith(" in")) throw new Error("child overlaps " + last);
+               appendFileSync(log, "child in\\n");
+               appendFileSync(log, "child out\\n");
+             });
+             console.log("ran");
+           } catch (e) {
+             if (!(e instanceof RequestError)) throw e;
+             console.log("busy");
+           }`,
+          d,
+          log,
+        ],
+        { encoding: "utf8", env: { ...process.env, REQUESTS_MODULE: join(HERE, "session-requests.ts") } },
+      );
+    makeStale(lock);
+    const inside = withRequestLock(d, "r1", () => {
+      expect(readFileSync(log, "utf8")).toBe("");
+      writeFileSync(log, "parent in\n", { flag: "a" });
+      const r = child();
+      writeFileSync(log, "parent out\n", { flag: "a" });
+      return r;
+    });
+    expect(inside.status, inside.stderr).toBe(0);
+    expect(inside.stdout.trim()).toBe("busy");
+    makeStale(lock);
+    const after = child();
+    expect(after.status, after.stderr).toBe(0);
+    expect(after.stdout.trim()).toBe("ran");
+    expect(readFileSync(log, "utf8")).toBe("parent in\nparent out\nchild in\nchild out\n");
+    expect(lockFiles(d)).toEqual([]);
+  });
+});
+
 describe("session.sh's role (through the wrapper)", () => {
   // A throwaway tool repo (these scripts copied in) with a stub claude: the
   // record is what the wrapper writes before claude starts.
@@ -877,6 +1102,31 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     createRequest(p.requests, { name: "ebb", from: "backlog", now: NOW });
     expect(refuse(p, env)).toBe(true);
     expect(box()).toHaveLength(1);
+  });
+
+  it("passes over a request cancelled between the tick's read and its stamp: no opener, no settle", () => {
+    const { p, env } = project("raced");
+    const r = createRequest(p.requests, { name: "tides", now: NOW });
+    const lines = [];
+    // The decision reads the limit after the requests: the cancel lands there, after the read.
+    const racing = Object.defineProperty({ ...env }, "RISA_MAX_BACKLOG_SESSIONS", {
+      get: () => {
+        cancelRequest(p.requests, r.id, "superseded", NOW);
+        return "4";
+      },
+      enumerable: true,
+    });
+    const acted = requestStep(
+      p,
+      /** @type {any} */ ({ facts: { now: NOW, work: { on: true, why: "" } }, records: [] }),
+      { dryRun: false, env: racing, out: (l) => lines.push(l), starting: [] },
+    );
+    expect(acted).toBe(false);
+    const after = JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8"));
+    expect(after.state).toBe("cancelled");
+    expect(after.openingAt).toBeUndefined();
+    expect(lines.some((l) => l.includes(r.id) && l.includes("cancelled"))).toBe(true);
+    expect(listNotices(p.notices, { now: NOW })).toHaveLength(0);
   });
 
   it("notes a failed send on the request", () => {

@@ -276,7 +276,7 @@ describe("hermeticEnv", () => {
 
 describe("dropCallerRepoVars", () => {
   it("deletes a running check's, a git repo's and a job's variables in place, so no test file inherits them whatever env it builds (RISA-3610)", () => {
-    const env = {
+    const caller = {
       RISA_CHECK_STATE: "/tmp/risa-check-state.x",
       RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
       RISA_LEASE_HELD: "check 1 4242",
@@ -285,8 +285,8 @@ describe("dropCallerRepoVars", () => {
       RISA_JOB_ID: "j-1",
       PATH: "/usr/bin:/bin",
     };
-    dropCallerRepoVars(env);
-    expect(env).toEqual({ PATH: "/usr/bin:/bin" });
+    dropCallerRepoVars(caller);
+    expect(caller).toEqual({ PATH: "/usr/bin:/bin" });
   });
 });
 
@@ -305,6 +305,15 @@ describe("childEnv", () => {
     expect(() => childEnv({ PATH: "" }, { PATH: "/usr/bin" })).toThrow(/GIT_CONFIG_GLOBAL/);
   });
 
+  it("carries the tests' inbox store unless the child has a HOME of its own (RISA-2184)", () => {
+    const store = process.env.RISA_INBOX_STORE;
+    expect(store).toBeTruthy();
+    expect(storeRoot(childEnv({ PATH: "" }))).toBe(store);
+    expect(storeRoot(childEnv({ PATH: "", HOME: process.env.HOME }))).toBe(store);
+    expect(storeRoot(childEnv({ PATH: "", HOME: "/home/sam" }))).toBe("/home/sam/.risa/inbox-store");
+    expect(storeRoot(childEnv({ PATH: "", RISA_INBOX_STORE: "/s" }))).toBe("/s");
+  });
+
   it("gives a child with a HOME of its own the fixture's git identity, never that HOME's (RISA-3696)", () => {
     const home = testTempDir("child-env-home-");
     writeFileSync(join(home, ".gitconfig"), "[user]\n\temail = sam@galley.example.test\n");
@@ -315,6 +324,41 @@ describe("childEnv", () => {
     expect(r.stdout.trim()).toBe(GIT_IDENTITY.GIT_AUTHOR_EMAIL);
   });
 });
+
+/**
+ * Test files whose child envs, built as a variable, still skip childEnv: each names a temp HOME
+ * of its own, so none reaches the account's (RISA-3799). Only shrinks: fix a file, drop its line.
+ */
+const OWN_HOME_PENDING = [
+  "loops/asks/messages-wait-hub.test.mjs",
+  "loops/asks/messages-wait-own.test.mjs",
+  "loops/commands/here.test.mjs",
+  "loops/config/account-headroom.test.mjs",
+  "loops/dispatch/pause-command.test.mjs",
+  "loops/fleet/fleet-budget.test.mjs",
+  "loops/fleet/fleet-claims-live.test.mjs",
+  "loops/fleet/fleet-drop.test.mjs",
+  "loops/fleet/fleet-hard.test.mjs",
+  "loops/fleet/fleet-prompt.test.mjs",
+  "loops/fleet/fleet-records.test.mjs",
+  "loops/fleet/fleet.test.mjs",
+  "loops/fleet/home.test.mjs",
+  "loops/headless-hooks.test.mjs",
+  "loops/inbox-prompt.test.mjs",
+  "loops/landing/install-hooks.test.mjs",
+  "loops/landing/install-steps.test.mjs",
+  "loops/landing/land-fence.test.mjs",
+  "loops/landing/workspace-run.test.mjs",
+  "loops/lane-account.test.mjs",
+  "loops/prompt-store.test.mjs",
+  "loops/sessions/context.test.mjs",
+  "loops/store/db-clear.test.mjs",
+  "loops/store/db-reader.test.mjs",
+  "loops/store/hub-answers.test.mjs",
+  "loops/store/hub-digests.test.mjs",
+  "release/ship-queue-hold.test.mjs",
+  "release/ship-queue.test.mjs",
+];
 
 describe("scratch child envs", () => {
   it("flags an env literal naming PATH built from scratch, never one on childEnv or on another env", () => {
@@ -340,14 +384,60 @@ describe("scratch child envs", () => {
     expect(scratchEnvLines(readFileSync(file, "utf8"))).toEqual([1, 3]);
   });
 
-  it("finds none in the repo's test files", () => {
+  it("finds one built first and passed later: a const, a typed one, and what a function returns (RISA-3799)", () => {
+    // `%` stands for the variable's name, so this file holds no literal the repo scan would flag.
+    const at = (/** @type {string[]} */ ...lines) => scratchEnvLines(lines.join("\n").replaceAll("%", "env"));
+    expect(at("const root = 1;", "const % = { PATH: process.env.PATH, HOME: home };")).toEqual([2]);
+    expect(at("", "const %: Env = {", "  PATH: process.env.PATH,", "};")).toEqual([2]);
+    expect(at("let %;", "% = /** @type {any} */ ({ PATH });")).toEqual([2]);
+    expect(at("const % = (extra = {}) => ({", "  PATH,", "  ...extra,", "});")).toEqual([1]);
+    // Another name counts once an env takes it, whole or spread first.
+    expect(at("const plain = { PATH };", "run(cmd, { %: { ...plain, A: b } });")).toEqual([1]);
+    expect(
+      at("const made = (url: string): Env => {", "  return { PATH };", "};", "const % = f.made(u);"),
+    ).toEqual([2]);
+    expect(
+      at(
+        "function made(name) {",
+        "  go({});",
+        "  return {",
+        "    PATH,",
+        "  };",
+        "}",
+        "run({ %: made(1) });",
+      ),
+    ).toEqual([3]);
+  });
+
+  it("flags no env on a spread or on childEnv, none without PATH, and no extras merged over a full env (RISA-3799)", () => {
+    const source = [
+      "const % = { ...process.env, PATH };",
+      "const % = () => ({ ...base(), PATH });",
+      "const %: Env = childEnv({ PATH });",
+      "const % = () => childEnv({ PATH });",
+      "const % = { HOME: home };",
+      "const extra = { PATH };",
+      "run(cmd, { %: { ...process.env, ...extra } });",
+      "expect(%).toEqual({ PATH });",
+    ].join("\n");
+    expect(scratchEnvLines(source.replaceAll("%", "env"))).toEqual([]);
+  });
+
+  it("finds none in the repo's test files and fixtures", () => {
     const root = join(import.meta.dirname, "..", "..");
-    const files = runShort("git", ["ls-files", "*.test.mjs"], { cwd: root, encoding: "utf8" })
-      .stdout.trim()
-      .split("\n");
-    const offenders = files.flatMap((f) =>
-      scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => `${f}:${line}`),
+    const globs = ["*.test.mjs", "*-fixture.mjs", "*-fixture.ts"];
+    const support = ["loops/test-support/*.mjs", "loops/test-support/*.ts"];
+    const listed = runShort("git", ["ls-files", ...globs, ...support], { cwd: root, encoding: "utf8" });
+    const files = [...new Set(listed.stdout.trim().split("\n"))];
+    expect(files).toContain("loops/test-support/mailbox-fixture.ts");
+    const hits = files.flatMap((f) =>
+      scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => ({ f, line })),
     );
+    const offenders = hits
+      .filter(({ f }) => !OWN_HOME_PENDING.includes(f))
+      .map(({ f, line }) => `${f}:${line}`);
     expect(offenders, "build these child envs with childEnv (test-env.mjs)").toEqual([]);
+    const fixed = OWN_HOME_PENDING.filter((f) => !hits.some((hit) => hit.f === f));
+    expect(fixed, "fixed: drop from OWN_HOME_PENDING").toEqual([]);
   });
 });

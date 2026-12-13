@@ -7,6 +7,7 @@
 // to it (messages.mjs leftToTender): not printed, stamped delivered or counted as waiting.
 // The backlog session's own folder and the senders it owns: coordinator-mailbox-backlog.test.mjs.
 // The fixture: test-support/mailbox-fixture.ts.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogMailbox, listMessages } from "./messages.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
@@ -23,12 +24,27 @@ import {
 } from "../test-support/mailbox-fixture.ts";
 
 const MESSAGES = new URL("./messages.mjs", import.meta.url).href;
+const STORE = new URL("../../backlog/inbox-store.mjs", import.meta.url).href;
 
 /** A mailbox of a fresh report and four plain messages: the hook takes three a call. */
 const reportAndPlain = (s) => {
   s.send(REPORT);
   for (const text of ["one", "two", "three", "four"]) s.send(`plain ${text}`);
 };
+
+describe("the fixture's env", () => {
+  it("keeps a child's inbox store inside the fixture's own root, never the account's (RISA-2184)", () => {
+    const s = setup();
+    const code = `import { storeRoot } from ${JSON.stringify(STORE)}; process.stdout.write(storeRoot());`;
+    const r = runGroup("node", ["--input-type=module", "-e", code], {
+      encoding: "utf8",
+      limit: 30,
+      env: s.env,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toBe(join(s.root, "clones"));
+  });
+});
 
 describe("with a live coordinator", () => {
   it("the hook run as the main backlog session delivers nothing; run as the coordinator it delivers", () => {

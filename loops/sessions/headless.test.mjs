@@ -181,7 +181,8 @@ beforeEach(() => {
 
 describe("settingsFor", () => {
   const base = JSON.parse(readFileSync(join(HERE, "context-settings.json"), "utf8"));
-  const env = {
+  // The session env the settings are built from: data, no child's env.
+  const SESSION = {
     PATH: "/usr/bin:/bin",
     HOME: "/home/fictional",
     CLAUDE_CONFIG_DIR: "/acct/project",
@@ -196,7 +197,7 @@ describe("settingsFor", () => {
   };
 
   it("keeps the kind's hooks and status line and carries the env block and its temp folder (RISA-2522), its pid emptied", () => {
-    const s = settingsFor("plan", base, env);
+    const s = settingsFor("plan", base, SESSION);
     expect(s.hooks).toEqual(base.hooks);
     expect(s.statusLine).toEqual(base.statusLine);
     expect(s.env).toEqual({
@@ -211,11 +212,11 @@ describe("settingsFor", () => {
       TMPDIR: "/home/fictional/.risa/tmp/plan-T",
       CLAUDE_CODE_TMPDIR: "/home/fictional/.risa/tmp/plan-T",
     });
-    expect(settingsFor("prd", base, env).env.RISA_SESSION_PID).toBe("");
+    expect(settingsFor("prd", base, SESSION).env.RISA_SESSION_PID).toBe("");
   });
 
   it("runs only planners, orchestrators and slices", () => {
-    expect(() => settingsFor("backlog", base, env)).toThrow(/plan, prd, slice, side and hotfix/);
+    expect(() => settingsFor("backlog", base, SESSION)).toThrow(/plan, prd, slice, side and hotfix/);
   });
 });
 

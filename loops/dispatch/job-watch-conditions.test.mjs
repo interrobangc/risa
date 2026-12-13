@@ -239,6 +239,22 @@ describe("ciMet", () => {
       ciMet(SHA, readers({ commitRuns: () => [run({ status: "completed", conclusion: "cancelled" })] })),
     ).toBeNull();
   });
+
+  it("is not met by a skipped run, nor while another run on the sha is pending (RISA-2015)", () => {
+    const at = (/** @type {string} */ t, /** @type {any} */ o) =>
+      run({ createdAt: `2026-06-01T${t}:00Z`, ...o });
+    const skipped = at("10:00", { status: "completed", conclusion: "skipped" });
+    const met = (/** @type {any[]} */ runs) => ciMet(SHA, readers({ commitRuns: () => runs }));
+    expect(met([skipped, at("09:00", { status: "in_progress" })])).toBeNull();
+    expect(met([skipped])).toBeNull();
+    expect(met([skipped, at("09:00", { status: "completed", conclusion: "success" })])).toMatch(/success/);
+    const failure = at("09:00", { status: "completed", conclusion: "failure" });
+    expect(met([failure, at("10:00", { status: "queued" })])).toBeNull();
+    expect(met([failure, at("10:00", { status: "completed", conclusion: "success" })])).toMatch(
+      /run success/,
+    );
+    expect(met([failure, at("10:00", { status: "queued", headSha: "b".repeat(40) })])).toMatch(/failure/);
+  });
 });
 
 describe("reviewMet", () => {

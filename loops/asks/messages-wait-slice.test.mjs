@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { WAIT_ENDED_EXIT, waitForMessages, waitedSessionLive } from "./message.mjs";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -70,7 +71,7 @@ function setup(extra = {}) {
       ),
     );
   daemonAt(null);
-  const env = {
+  const env = childEnv({
     PATH: process.env.PATH,
     RISA_CONFIG: process.env.RISA_CONFIG,
     RISA_CLAUDE_BIN: claude,
@@ -81,7 +82,7 @@ function setup(extra = {}) {
     RISA_MESSAGES_POLL_MS: "10",
     RISA_SESSION_NAME: NAME,
     RISA_SESSION_ID: LAUNCH,
-  };
+  });
   const who = { session: NAME, started: record.started };
   return { root, env, who, daemonAt, box: sessionMailbox(root, NAME, env) };
 }

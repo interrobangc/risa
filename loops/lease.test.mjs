@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -403,6 +404,51 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     expect(await w.exit).toBe(0);
     expect(w.out).toContain('passed: the slice check "slice hand-off"');
     expect(w.out).not.toMatch(/failed \(exit|old\.test/);
+  });
+
+  it("waits for a browser run's record from before its take, and prints the run's result (RISA-2000)", async () => {
+    const event = (check, result) =>
+      JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree: "wt-a" }) +
+      "\n";
+    writeFileSync(env.RISA_RUN_LOG, event("old", "pass"));
+    // A run that has marked itself and not yet taken its lease (commands/browser.sh).
+    const script =
+      'source "$1"; lease_worktree=wt-a; lease_unleased_mark browser starting "no lease yet"; echo marked; ' +
+      "read -r _; lease_unleased_drop; read -r _";
+    const run = spawnGroup("bash", ["-c", script, "starting", LEASE_SH], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    children.push(run);
+    let ran = "";
+    run.stdout.on("data", (d) => (ran += d));
+    await until(() => ran.includes("marked"));
+    expect(readdirSync(join(env[ROOT_VAR], "browser", ".unleased"))).toEqual([String(run.pid)]);
+    const w = start(["wait", "browser", "--worktree", "wt-a", "--timeout", "30"]);
+    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's browser:"));
+    await sleep(POLLS);
+    expect(w.child.exitCode).toBeNull();
+    appendFileSync(env.RISA_RUN_LOG, event("login", "fail"));
+    run.stdin.write("\n"); // the record goes; the pid lives on
+    expect(await w.exit).toBe(1);
+    expect(w.out).toContain("  login: fail\n");
+    expect(w.out).not.toContain('"check":"old"');
+    run.stdin.end();
+  });
+
+  it("lease_unleased_drop leaves the same run's lease, and lease_release still frees it (RISA-2000)", () => {
+    const leases = join(root, "drop-browser");
+    const script =
+      'source "$1"; lease_worktree=wt-a; lease_unleased_mark browser starting "no lease yet"; ' +
+      'lease_take browser "drop" || exit 9; p=$lease_path; lease_unleased_drop; ' +
+      "[[ -f $p/name && -z $lease_unleased ]] || exit 10; " +
+      '[[ -z $(ls -A "${p%/*}/.unleased" 2>/dev/null) ]] || exit 11; ' +
+      "lease_release; [[ ! -e $p ]] || exit 12";
+    const r = runGroup("bash", ["-c", script, "drop", LEASE_SH], {
+      env: { ...env, RISA_BROWSER_LEASES: leases },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
   });
 
   it("says a check that vanished recorded no result, and exits 1 (not 75)", async () => {
@@ -1958,6 +2004,56 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     expect(await r.exit).toBe(0);
     expect(existsSync(join(extra.RISA_BROWSER_LEASES, n))).toBe(false); // no stale owner
     expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
+  });
+
+  it("finishes a take-over quietly when its mutex is gone by its end (RISA-1841)", async () => {
+    const extra = { RISA_BROWSER_SLOTS: "1", RISA_BROWSER_LEASES: join(root, "over-gone") };
+    const marker = join(root, "over-gone-pause");
+    const a = start(["hold", "browser", "--worktree", "wt-gone", "--label", "suite"], extra);
+    await until(() => holdLine(a));
+    a.child.kill("SIGKILL");
+    await a.exit;
+    const other = spawnGroup("sleep", ["30"]);
+    const t = start(["take", "browser", "--wait", "1", "--pid", String(other.pid)], {
+      ...extra,
+      [PAUSE_VAR]: `over:${marker}`,
+    });
+    await until(
+      () => existsSync(marker),
+      10_000,
+      () => t.err,
+    );
+    rmSync(join(extra.RISA_BROWSER_LEASES, ".takeover"), { recursive: true });
+    writeFileSync(`${marker}.go`, "");
+    expect(await t.exit, t.err).toBe(0);
+    expect(t.err).not.toMatch(/rmdir/);
+    expect(lockDirs(extra.RISA_BROWSER_LEASES)).toEqual([]);
+  });
+
+  it("leaves a take-over mutex whose age can't be read, and takes one over 30 s old (RISA-1841)", () => {
+    const kindDir = join(root, "over-unread");
+    const mutex = join(kindDir, ".takeover");
+    // A second waiter's take-over of a lease that isn't there: it takes and drops the mutex, or leaves it.
+    const waiter = (unreadable) =>
+      runGroup(
+        "bash",
+        [
+          "-c",
+          `source "$1"; ${unreadable ? "file_mtime() { return 1; };" : ""} lease_take_over browser 1`,
+          "over-unread",
+          LEASE_SH,
+        ],
+        { env: { ...env, RISA_BROWSER_LEASES: kindDir }, encoding: "utf8" },
+      );
+    mkdirSync(mutex, { recursive: true });
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(mutex, old, old);
+    const left = waiter(true);
+    expect(left.status, left.stderr).toBe(0);
+    expect(existsSync(mutex)).toBe(true); // a live taker's, as far as anyone can tell
+    const taken = waiter(false);
+    expect(taken.status, taken.stderr).toBe(0);
+    expect(existsSync(mutex)).toBe(false); // removed, taken and dropped in the one call
   });
 
   it("finishes two takes that each take over the other's group's stale lease (RISA-2266)", async () => {

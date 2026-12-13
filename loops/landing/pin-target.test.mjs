@@ -119,6 +119,22 @@ describe("pinTarget", () => {
       });
   });
 
+  it("runs `types` from the release asked, the pinned one installed or not (RISA-1929)", () => {
+    const home = fresh("home");
+    const tool = release(home, "v0.2.0");
+    const d = project("0.1.0");
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "types" })).toEqual({ kind: "none" });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "status" })).toMatchObject({
+      kind: "missing",
+    });
+    const older = release(home, "v0.1.0");
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "types" })).toEqual({ kind: "none" });
+    expect(pinTarget({ toolRoot: tool, env: {}, cwd: d, home, command: "status" })).toEqual({
+      kind: "run",
+      root: older,
+    });
+  });
+
   it("takes RISA_CONFIG over the cwd, but not one that is an inherited found mark", () => {
     const home = fresh("home");
     const tool = release(home, "v0.2.0");

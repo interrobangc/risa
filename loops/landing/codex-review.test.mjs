@@ -274,8 +274,9 @@ describe("a clean verdict carried over dev merges", () => {
     git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
     return git("rev-parse", "HEAD");
   };
-  const state = (sha, status) =>
-    `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status } })} -->`;
+  // unresolved, when given, is the state's has_unresolved_findings.
+  const state = (sha, status, unresolved) =>
+    `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status, has_unresolved_findings: unresolved } })} -->`;
   // The PR as GitHub returns it: Codex's summary says `now`; its edit history holds `before`.
   const pr = (head, now, before = [], threads = []) => ({
     number: 9,
@@ -291,9 +292,9 @@ describe("a clean verdict carried over dev merges", () => {
           createdAt: "2026-01-01T00:00:00Z",
           updatedAt: "2026-01-01T00:09:00Z",
           userContentEdits: {
-            nodes: before.map(([sha, status], i) => ({
+            nodes: before.map((entry, i) => ({
               editedAt: `2026-01-01T00:0${i}:00Z`,
-              diff: state(sha, status),
+              diff: state(...entry),
             })),
           },
         },
@@ -591,6 +592,57 @@ describe("a clean verdict carried over dev merges", () => {
     const head = mergeDev({ "other.txt": "dev\n" });
     const v = check(pr(head, ["1".repeat(40), "completed"]));
     expect(v).toMatchObject({ state: "stale", notCarried: "1111111 isn't in this checkout" });
+  });
+
+  // RISA-2003: Codex was clean on A, then on B; a revert of B put the head's code back to A's.
+  describe("from an earlier clean review a revert returns to", () => {
+    const revert = () => {
+      const b = commit({ "mine.txt": lines(1, 5) }, "more work");
+      git("revert", "--no-edit", b);
+      return { b, head: git("rev-parse", "HEAD") };
+    };
+
+    it("carries from the earlier clean review, not from the latest", () => {
+      const { b, head } = revert();
+      const json = pr(head, [b, "completed", false], [[reviewed, "completed", false]]);
+      expect(verdict(json)).toMatchObject({ state: "stale", reviewedSha: b, earlierClean: [reviewed] });
+      expect(check(json)).toMatchObject({ state: "clean", carriedFrom: reviewed });
+    });
+
+    it("stays stale when the earlier review listed findings, or the revert leaves another diff", () => {
+      const { b, head } = revert();
+      const flagged = check(pr(head, [b, "completed", false], [[reviewed, "completed", true]]));
+      expect(flagged.state).toBe("stale");
+      expect(flagged.notCarried).toBe(`${head.slice(0, 7)} isn't a merge of dev`);
+      const more = commit({ "mine.txt": lines(1, 7) }, "and more");
+      const other = check(pr(more, [b, "completed", false], [[reviewed, "completed", false]]));
+      expect(other.state).toBe("stale");
+      expect(other.notCarried).toBeTruthy();
+    });
+
+    it("keeps the latest review when it carries from it", () => {
+      const b = commit({ "mine.txt": lines(1, 5) }, "more work");
+      const merged = mergeDev({ "other.txt": "dev\n" });
+      const v = check(pr(merged, [b, "completed", false], [[reviewed, "completed", false]]));
+      expect(v).toMatchObject({ state: "clean", carriedFrom: b });
+    });
+
+    it("skips an earlier clean review the head doesn't build on", () => {
+      git("checkout", "-q", "-b", "side", "dev");
+      const side = commit({ "mine.txt": lines(3) }, "side work");
+      git("checkout", "-q", "prd/x");
+      const { b, head } = revert();
+      const json = pr(
+        head,
+        [b, "completed", false],
+        [
+          [reviewed, "completed", false],
+          [side, "completed", false],
+        ],
+      );
+      expect(verdict(json).earlierClean).toEqual([side, reviewed]);
+      expect(check(json)).toMatchObject({ state: "clean", carriedFrom: reviewed });
+    });
   });
 
   // RISA-3065: sync called a landed topic up to date, but land refused its go at the next tip

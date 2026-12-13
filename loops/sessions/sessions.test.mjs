@@ -588,6 +588,33 @@ describe("the start claim (RISA-1961)", () => {
       ok: true,
     });
   });
+
+  it("with the wrapper's own begin in ms, refuses a session started under a second after it (RISA-1973)", () => {
+    const dir = testTempDir("sessions-claim-");
+    writeRecord(dir, "coordinator", { pid: 300, started: "2026-12-03T19:15:28.700Z" });
+    // ps reads both to the second, rounded late: without the begin, 200 would pass.
+    const ps = procs({ 200: "2026-12-03T19:15:29Z", 300: "2026-12-03T19:15:29Z" });
+    const at = Date.parse("2026-12-03T19:15:30Z");
+    const begun = (/** @type {string} */ iso) => Date.parse(`2026-12-03T${iso}Z`);
+    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.200"))).toEqual({
+      held: 300,
+    });
+    expect(readPending(dir, "coordinator")).toBeNull();
+    // The record began before this wrapper did: no bar.
+    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.900"))).toEqual({
+      ok: true,
+    });
+  });
+
+  it("reads a record's or claim's start to the ms as live as its seconds form", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 100: "2026-12-03T19:07:25Z" });
+    for (const started of ["2026-12-03T19:07:24.613Z", "2026-12-03T19:07:24Z"]) {
+      expect(isLive({ pid: 100, started }, ps(100), now)).toBe(true);
+      writeFileSync(join(dir, "coordinator.pending"), JSON.stringify({ pid: 100, started }));
+      expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
+    }
+  });
 });
 
 describe("session.sh", () => {
@@ -630,14 +657,19 @@ describe("session.sh", () => {
       join(sessions, "prd-t.json"),
       JSON.stringify({ pid: 1, rotating: true, ended: "2026-11-20T00:00:00Z", exit: 0 }),
     );
+    const begin = Date.now();
     const r = run("sessions/session.sh", ["prd-t", "--auto", "--", "--remote-control", "prd-t", "a prompt"], {
       STUB_NAME: "prd-t",
       STUB_EXIT: "3",
     });
+    const end = Date.now();
     expect(r.status).toBe(3);
     const atStart = JSON.parse(readFileSync(join(state, "record-at-start"), "utf8"));
     expect(atStart).toMatchObject({ pid: stubPid(), kind: "prd", topic: "t", auto: true });
-    expect(atStart.started).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+    // To the ms (RISA-1973): within the run, where a start cut to the second could read before it.
+    expect(atStart.started).toMatch(/\.\d{3}Z$/);
+    expect(Date.parse(atStart.started)).toBeGreaterThanOrEqual(begin);
+    expect(Date.parse(atStart.started)).toBeLessThanOrEqual(end);
     expect(atStart.command).toBe(`${stub} --permission-mode auto --remote-control prd-t a\\ prompt`);
     expect(atStart).not.toHaveProperty("rotating");
     expect(atStart).not.toHaveProperty("ended");

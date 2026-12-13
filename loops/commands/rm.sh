@@ -502,7 +502,19 @@ case $record in prd-* | plan-*) stop_waits --stop-for "$record" ;; esac
 [[ $branch != "$slice_prefix"* ]] || stop_waits --stop-from "${real_dir:-$dir}"
 release_services
 if [[ -z $gone ]]; then
-  git -C "$main" worktree remove ${force:+--force} "$dir"
+  # Git can delete the folder and then fail on its admin folder (`.git/worktrees/<name>`:
+  # Directory not empty, a stray write into it, RISA-1958): with the folder gone, a prune
+  # drops the dangling entry and the removal goes on. A real refusal (the folder still
+  # here: dirty, locked) or an entry the prune left stops rm as before.
+  if ! git -C "$main" worktree remove ${force:+--force} "$dir"; then
+    [[ ! -e $dir ]] || exit 1
+    git -C "$main" worktree prune
+    if git -C "$main" worktree list --porcelain | grep -qxF "worktree ${real_dir:-$dir}"; then
+      echo "rm: $dir is gone but git still lists it after a prune" >&2
+      exit 1
+    fi
+    echo "rm: git left $name's admin folder behind; rm pruned it" >&2
+  fi
   # The caller was inside it (its own session, above): keep a cwd that exists.
   [[ -z $end_self ]] || cd "$main"
   release_slot "$name"

@@ -52,6 +52,21 @@ describe("laterOf", () => {
   });
 });
 
+describe("laterOf's sentence end (RISA-3788)", () => {
+  const texts = (field) => laterOf(`Later, if you want it: ${field}`).parts.map((p) => p.text);
+
+  it("drops the sentences after the parts, a period in parentheses or after e.g. ending none", () => {
+    expect(texts("a; b (see x. Y). Note; more")).toEqual(["a", "b (see x. Y)"]);
+    expect(texts("a; b e.g. Foo; c")).toEqual(["a", "b e.g. Foo", "c"]);
+    expect(texts("a; b; c")).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps bullets whole, two sentences each", () => {
+    const text = "Later, if you want it:\n- one part. It Says more\n- two part. And More\nWon't do: x";
+    expect(laterOf(text).parts.map((p) => p.text)).toEqual(["one part. It Says more", "two part. And More"]);
+  });
+});
+
 describe("followOnRow", () => {
   it("numbers a numbered topic on, else adds -later", () => {
     expect(followOnRow("lamp-rules-2")).toBe("lamp-rules-3");
@@ -276,5 +291,20 @@ describe("fileLater", () => {
       fileLater({ topic: "x", askId: "a1", later: laterOf("Problem: x"), rows: [], run: f.run }),
     ).toEqual({ row: null, lines: [], failed: [] });
     expect(f.calls).toEqual([]);
+  });
+
+  it("files the part of a field with a trailing comment, not the comment (RISA-3788)", () => {
+    const later = laterOf(
+      "Later, if you want it (mjs-to-ts-folders-2, held for your pick): dispatch and fleet (about 12k). Each part is about one topic; files the running bug-fix topic is editing wait for it",
+    );
+    expect(later.row).toBe("mjs-to-ts-folders-2");
+    expect(later.parts).toEqual([{ text: "dispatch and fleet (about 12k)", ids: [] }]);
+    const f = fake({});
+    const rows = [{ topic: "mjs-to-ts-folders-2", flags: ["hold"] }];
+    const r = fileLater({ topic: "mjs-to-ts-folders", askId: "m3025", later, rows, run: f.run });
+    expect(r.failed).toEqual([]);
+    expect(f.calls.filter((c) => c[0] === "add").map((c) => c[2])).toEqual([
+      "dispatch and fleet (about 12k)",
+    ]);
   });
 });
