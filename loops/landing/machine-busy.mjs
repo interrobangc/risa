@@ -1,9 +1,10 @@
 // machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
 // relinks `risa` under running work. Busy is a live check lease holder (`lease.sh
-// holders check`, in each machine repo) or a running landing (a `land.sh` process, by
-// `pgrep -f`): a landing holds a check lease only around its checks, so its process
-// counts on its own. A test fixture running `land.sh` matches too, which only puts a
-// move off. `risa install` asks it right before its relink (install.mjs), and so does
+// holders check`, in each machine repo) or a running landing (a process whose script is
+// `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
+// merely naming it as an argument, RISA-1983): a landing holds a check lease only around
+// its checks, so its process counts on its own. A test fixture running `land.sh` itself
+// still counts, which only puts a move off. `risa install` asks it right before its relink (install.mjs), and so does
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
@@ -58,6 +59,22 @@ const leaseHolders = (env) => {
     .join("\n");
 };
 
+/**
+ * Whether a `pid command` line (pgrep -fl's) runs `land.sh` as its script: the program
+ * itself is a path ending in `land.sh`, or the program is a shell (bash, sh, zsh) whose
+ * first word past its `-` flags is. A line merely naming the file as an argument (a
+ * formatter, grep, an editor) is not a landing (RISA-1983).
+ * @param {string} line
+ * @returns {boolean}
+ */
+export function isLandCommand(line) {
+  const words = line.trim().split(/\s+/).slice(1);
+  const isLand = (/** @type {string | undefined} */ w) => !!w && /(^|\/)land\.sh$/.test(w);
+  if (isLand(words[0])) return true;
+  if (!/(^|\/)(bash|sh|zsh)$/.test(words[0] ?? "")) return false;
+  return isLand(words.slice(1).find((w) => !w.startsWith("-")));
+}
+
 /** The `land.sh` processes other than this one, one `pid command` line each. */
 const landProcs = () => {
   const r = spawnSync("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], {
@@ -69,7 +86,7 @@ const landProcs = () => {
   return (r.stdout ?? "")
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid);
+    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid && isLandCommand(l));
 };
 
 /**
