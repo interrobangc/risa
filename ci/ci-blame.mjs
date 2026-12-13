@@ -24,7 +24,15 @@ import { backlogIds, branchKinds } from "../loops/config/config.mjs";
 import { narrowedCommit } from "./ci-commits.mjs";
 import { DEFAULT_WAIT_MIN } from "./ci-io.mjs";
 import { checkLines } from "./filing.mjs";
-import { findTrunkVerdict, findVerdict, listRuns, readVerdict, requestRun, unknown } from "./ci-runs.mjs";
+import {
+  findLandedVerdict,
+  findTrunkVerdict,
+  findVerdict,
+  listRuns,
+  readVerdict,
+  requestRun,
+  unknown,
+} from "./ci-runs.mjs";
 import { ciTiers } from "./tier-data.mjs";
 
 /**
@@ -231,7 +239,7 @@ export async function splitAgainstDev(
       io.log(
         own.sha === devSha
           ? `  ${at} already has a ${what}: no run`
-          : `  ${at} has none; reading ${trunk} ${own.sha.slice(0, 8)}'s ${what} (only docs, tooling or CI lists since): no run`,
+          : `  ${at} has none; reading ${trunk} ${own.sha.slice(0, 8)}'s ${what} (${own.landed ? "a landing merge's branch tip, same tree" : "only docs, tooling or CI lists since"}): no run`,
       );
     } else {
       onRun?.(failures);
@@ -275,8 +283,9 @@ export async function splitAgainstDev(
 const BLAME_WALK = 20;
 
 /**
- * The trunk's verdict that covers a planned run (devVerdictCovers): its tip's own,
- * else a finished narrowed run of the tip's that ran the plan's files (narrowedOnTip:
+ * The trunk's verdict that covers a planned run (devVerdictCovers): its tip's own
+ * (a landing merge with none reads its landed branch tip's, findLandedVerdict,
+ * RISA-3627), else a finished narrowed run of the tip's that ran the plan's files (narrowedOnTip:
  * the one the gate just ran, RISA-3358), else the newest behind it past only commits
  * that keep a verdict (verdictBehind, RISA-1438), with the commit it is for. Null
  * when GitHub can't be read; a null verdict when none covers the run.
@@ -285,8 +294,13 @@ const BLAME_WALK = 20;
  * @returns {{ sha: string, verdict: any, run: Run | null } | null}
  */
 function trunkVerdict(io, { devSha, trunk, plan }) {
-  const find = (/** @type {string} */ sha) =>
-    findTrunkVerdict({ sha, trunk, accept: (v) => devVerdictCovers(v, sha, plan) }, io);
+  /** @returns {{ verdict: any, run: Run | null, sha?: string, landed?: boolean } | null} */
+  const find = (/** @type {string} */ sha) => {
+    const own = findTrunkVerdict({ sha, trunk, accept: (v) => devVerdictCovers(v, sha, plan) }, io);
+    if (!own || own.verdict) return own;
+    const found = findLandedVerdict({ sha, accept: (v, landed) => devVerdictCovers(v, landed, plan) }, io);
+    return found && { ...found, landed: !!found.verdict };
+  };
   const own = find(devSha);
   if (!own || own.verdict) return own && { sha: devSha, ...own };
   const narrowed = narrowedOnTip(io, { devSha, trunk, plan });
@@ -330,7 +344,7 @@ function narrowedOnTip(io, { devSha, trunk, plan }) {
  * commit's verdict (default: findVerdict's, a branch's run).
  * @param {Io} io
  * @param {string} tip
- * @param {(sha: string) => { verdict: any, run: Run | null } | null} [find]
+ * @param {(sha: string) => { verdict: any, run: Run | null, sha?: string } | null} [find]
  * @returns {{ sha: string, verdict: any, run: Run | null } | null}
  */
 function verdictBehind(io, tip, find = (sha) => findVerdict({ sha }, io)) {
