@@ -822,7 +822,7 @@ describe("a clean verdict carried over dev merges", () => {
     // RISA-2763 (s697): the map carried in every project, not only one whose trunk has one.
     it("carries a commit changing only the context map only once the trunk has a map", () => {
       const MAP = "docs/context-map.json";
-      // The path is spelled, not imported: land's tests stub context-map.ts as the check.
+      // The path is spelled, not imported: land's tests stub context-map.mjs as the check.
       expect(CONTEXT_MAP).toBe(MAP_PATH);
       mkdirSync(join(repo, "docs"), { recursive: true });
       const head = commit({ [MAP]: lines(1) }, "a map of its own");

@@ -295,8 +295,8 @@ export function verdict(json) {
 export const TEST_TIMES = TABLE_FILE;
 
 /**
- * Risa's map of its contexts (context-map.ts's MAP_PATH, the one the context check reads; not
- * imported: land's tests stub context-map.ts as the check):
+ * Risa's map of its contexts (context-map.mjs's MAP_PATH, the one the context check reads; not
+ * imported: land's tests stub context-map.mjs as the check):
  * never a hot file (the user, p202: `pnpm check` catches a bad merge), so a commit or sync
  * merge changing it carries a review like docs, a conflict in it resolved included
  * (RISA-2711), in a project whose trunk has one (mapOn, RISA-2763).

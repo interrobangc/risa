@@ -246,7 +246,12 @@ import {
   toolCmd,
 } from "../loops/config/config.mjs";
 import { quarantineCheckHook } from "../loops/config/hooks.mjs";
-import { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } from "../loops/context-map.ts";
+
+// Started from a project's node_modules with no ts hook (CI's filing, check-plan), Node strips
+// no types: the hook first, then the .ts (a static import would be linked before it).
+if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
+const { MAP_PATH, hasContextClaim, hotPrefixes, loadMapOrNull, unknownAreas } =
+  await import("../loops/context-map.ts");
 
 const { config, path: CONFIG_FILE } = loadConfigOrExit("backlog");
 const TRUNK = process.env.BACKLOG_BRANCH ?? config.branches.trunk;
