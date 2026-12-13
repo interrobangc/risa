@@ -79,7 +79,7 @@ import {
   spawnRunner,
   writeRecord,
 } from "./job.mjs";
-import { stopLostAgent, workAlive } from "./job-agent.mjs";
+import { lastMessagePath, stopLostAgent, workAlive } from "./job-agent.mjs";
 import { resultOf, untold } from "./job-watch-rules.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -317,7 +317,7 @@ const landerDirOf = (env, cwd) => {
 /**
  * The ended jobs in DIR past their state's keep (JOB_KEEP_DAYS, or RISA_JOB_KEEP_DAYS for
  * every state), less any still named (`namingText`), oldest first, each with its files
- * (result, log, record: the record last, the job's handle). RECORDS default to DIR's.
+ * (result, a last message left over, log, record: the record last, the job's handle). RECORDS default to DIR's.
  * ACTING (ids this tick acts on) are kept, with the jobs they name.
  * @param {string} dir @param {Record<string, string | undefined>} env @param {string} cwd @param {number} now
  * @param {{ alive: (r: any) => boolean, groupAlive: (r: any) => boolean, records?: any[], acting?: Set<string> }} o
@@ -353,7 +353,12 @@ export function oldJobFiles(
       id: j.id,
       state: j.state,
       ageMs: j.ageMs,
-      paths: [join(dir, `${j.id}.result.json`), logPath(dir, j.id), join(dir, `${j.id}.json`)],
+      paths: [
+        join(dir, `${j.id}.result.json`),
+        lastMessagePath(dir, j.id),
+        logPath(dir, j.id),
+        join(dir, `${j.id}.json`),
+      ],
     }));
 }
 

@@ -84,8 +84,8 @@ the key.
 for the roles `skeptic`, `review` and `planner`, each `cli` `claude` or `codex` (a `codex`
 entry names its model); a role left out runs on Claude as before. Install Codex and log in
 to it by hand. A Codex run's cost and context show as n/a. A Codex skeptic runs read-only; a
-job also writes the main checkout's `.loops`, and a `planner` its `.git`, so start a
-planner job from the main checkout. An older release refuses the key, so set it only once
+review job also writes the main checkout's `.loops/.lander`, and a `planner` job its `.loops`
+and `.git`: a Codex planner job is refused in a worktree, so start it from the main checkout. An older release refuses the key, so set it only once
 every project on the machine pins a release that reads it.
 
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on

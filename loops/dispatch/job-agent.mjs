@@ -54,6 +54,7 @@
 // the job ending its own agent: the opener's never-signal rule is the opener's.
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   openSync,
@@ -109,7 +110,9 @@ const tsUrl = (path) => {
   return new URL(path, import.meta.url).href;
 };
 /**
- * agent-cli.ts, only for a job with a role.
+ * agent-cli.ts, only for a job with a role. This is a dispatch -> sessions import that
+ * checks/context-pairs.json's count leaves out: the context check counts literal import
+ * specifiers, and one for a .ts here fails the node_modules guard (tsUrl).
  * @returns {{ agentFor: (role: string, machine: import("../config/machine.mjs").Machine | null | undefined) => { cli: string, model?: string }, oneShot: (run: Record<string, unknown>) => string[] }}
  */
 const agentCliMod = () => require(fileURLToPath(tsUrl("../sessions/agent-cli.ts")));
@@ -132,6 +135,11 @@ export const STOP_END_WAIT = "2";
 export const CLEAN_END_WAIT = "15";
 /** From a stop's TERM to codexRun's child to the KILL: inside STOP_END_WAIT, after which codexRun itself is killed. */
 const CHILD_KILL_MS = 1000;
+/** How long codexRun reads on after its child's exit, for stderr something it left running holds open. */
+const STDERR_DRAIN_MS = 500;
+/** How much of the child's stderr a failed result keeps: its last lines, and at most this many characters. */
+const STDERR_LINES = 10;
+const STDERR_CHARS = 4000;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const AGENT_USAGE =
@@ -535,10 +543,20 @@ export function parseAgentArgs(args) {
 export function startAgent(args, env, cwd) {
   const { label, model, role, then, prompt } = parseAgentArgs(args);
   // A machine config that doesn't load refuses; its `headless` has no say here (RISA-1926).
+  let machine;
   try {
-    machineMod().loadMachineConfig({ env });
+    machine = machineMod().loadMachineConfig({ env });
   } catch (e) {
     throw new JobRefusal(e instanceof Error ? e.message : String(e));
+  }
+  // Sandboxed, a planner can't write a worktree's own files under the main checkout's
+  // `.git`, so it could neither commit nor land its plan (RISA-3754).
+  if (role === "planner" && agentCliMod().agentFor(role, machine).cli !== hostMod().CLAUDE) {
+    const main = mainCheckout(cwd);
+    if (main && checkoutOf(cwd) !== realpathSync(main))
+      throw new JobRefusal(
+        `a planner job on this machine's planner CLI can't commit or land from a worktree: start it from the main checkout (${main})`,
+      );
   }
   const tabs = hostMod().tabsHost(env);
   if (!tabs.kind) throw new JobRefusal(noTabLine(tabs.where));
@@ -747,38 +765,54 @@ function writeResult(dir, id, text, now = Date.now()) {
 /**
  * Job ID's result from the last message its one-shot run left in JOBS, by the Stop hook's
  * rule (isResult), else a failed result saying why, with the message under it: WHY (how the
- * run itself failed), no message, or one that doesn't open with the result line. Writes the
- * result file, drops the message's, and returns the result's text.
- * @param {string} id @param {string} jobs @param {string} [why]
+ * run itself failed), no message, or one that doesn't open with the result line; then SAID, the
+ * run's last stderr lines. Writes the result file, drops the message's, and returns the
+ * result's text.
+ * @param {string} id @param {string} jobs @param {string} [why] @param {string} [said]
  */
-export function codexResult(id, jobs, why) {
+export function codexResult(id, jobs, why, said) {
   const file = lastMessagePath(jobs, id);
   const message = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!why && !message.trim()) why = "the run left no last message";
   if (!why && !isResult(message, id)) why = `the last message doesn't open with "${resultLine(id)}"`;
-  const text = why ? `${resultLine(id)}\n${failedLine(why)}\n\n${message}`.trimEnd() : message;
+  const text = why
+    ? [`${resultLine(id)}\n${failedLine(why)}`, message.trim(), said && `Its last stderr lines:\n${said}`]
+        .filter(Boolean)
+        .join("\n\n")
+    : message;
   writeResult(jobs, id, text);
   rmSync(file, { force: true });
   return text;
 }
 
 /**
- * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: the main
- * checkout's `.loops` (a review's verdict takes the lander's lock there, a planner's asks and
- * plan worktree are there) and, for a planner alone, its `.git`: it commits and lands its
- * plan branch. No other role gets `.git`, where a hook it wrote would run outside the sandbox.
- * The RISA_*_DIR folders are all under `.loops` in a real run.
- * @param {any} job
+ * The folders JOB's sandboxed run writes outside its cwd, read from the job's cwd: for a
+ * planner the main checkout's `.loops` (its asks and plan worktree) and `.git` (it commits
+ * and lands its plan branch), for any other role `.loops/.lander` alone (a review's verdict
+ * takes the topic's lock there). None, with a line in the job's log, when no main checkout
+ * is found. What each could get run outside the sandbox: a planner, a hook or config it
+ * writes in `.git`, or a job record's follow-up in `.loops/.jobs` (job.mjs finishJob runs
+ * it with bash); a review, nothing from `.lander`, which holds locks, markers and job ids
+ * only. Both also write Risa's home (agent-cli.ts oneShot), where the installed releases are.
+ * @param {any} job @param {string} jobs
  */
-const writableFor = (job) => {
+const writableFor = (job, jobs) => {
   const main = mainCheckout(job.cwd);
-  if (!main) return [];
-  return [join(main, ".loops"), ...(job.role === "planner" ? [join(main, ".git")] : [])];
+  if (!main) {
+    appendFileSync(
+      logPath(jobs, job.id),
+      `job: no main checkout found from ${job.cwd}: the run can't write its .loops\n`,
+    );
+    return [];
+  }
+  const loops = join(main, ".loops");
+  return job.role === "planner" ? [loops, join(main, ".git")] : [join(loops, ".lander")];
 };
 
 /**
  * `codex-run`: job ID's prompt as a one-shot run of its role's CLI (agent-cli.ts oneShot),
- * this process's child in a process group of its own, then its result (codexResult). A stop
+ * this process's child in a process group of its own, then its result (codexResult), a
+ * failed one with the end of the child's stderr, which also goes on to this step's. A stop
  * signal goes on to the whole group (KILL after CHILD_KILL_MS), so this process always
  * outlives its child and writes the result. Returns the exit code: 1 for a failed result.
  * @param {string} id @param {Record<string, string | undefined>} [env]
@@ -789,7 +823,10 @@ export async function codexRun(id, env = process.env) {
   const job = readRecord(jobs, id);
   if (job?.kind !== "agent") throw new Error(`no agent job ${id} in ${jobs}`);
   let stopped = "";
+  let said = "";
   /** @type {number | undefined} */ let group;
+  // A closed tab takes stderr with it: the result is still written.
+  process.stderr.on("error", () => {});
   /** @param {NodeJS.Signals} sig */
   const stop = (sig) => {
     if (stopped) return;
@@ -813,7 +850,7 @@ export async function codexRun(id, env = process.env) {
       cwd: job.cwd,
       sandbox: "workspace-write",
       lastMessage,
-      writable: writableFor(job),
+      writable: writableFor(job, jobs),
       env,
       machine,
     });
@@ -822,12 +859,21 @@ export async function codexRun(id, env = process.env) {
       cwd: job.cwd,
       env,
       detached: true,
-      stdio: ["ignore", "inherit", "inherit"],
+      stdio: ["ignore", "inherit", "pipe"],
     });
     group = child.pid;
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      process.stderr.write(chunk);
+      said = (said + chunk).slice(-STDERR_CHARS);
+    });
     return new Promise((done) => {
       child.on("error", (e) => done(`${cmd} didn't start: ${e.message}`));
-      child.on("exit", (code, sig) => done(code === 0 ? "" : `${cmd} ended with ${sig ?? `exit ${code}`}`));
+      child.on("exit", (code, sig) => {
+        const end = () => done(code === 0 ? "" : `${cmd} ended with ${sig ?? `exit ${code}`}`);
+        // Its stderr may still hold lines; a stop has no time to wait for them.
+        child.on("close", end);
+        setTimeout(end, stopped ? 0 : STDERR_DRAIN_MS);
+      });
     });
   };
   let why = await run().catch((e) => (e instanceof Error ? e.message : String(e)));
@@ -836,7 +882,12 @@ export async function codexRun(id, env = process.env) {
     // What the child started and left behind.
     if (group) signal(-group, "SIGKILL");
   }
-  const text = codexResult(id, jobs, why || undefined);
+  const text = codexResult(
+    id,
+    jobs,
+    why || undefined,
+    said.trim().split("\n").slice(-STDERR_LINES).join("\n"),
+  );
   console.log(text);
   return isFailedResult(text) ? 1 : 0;
 }

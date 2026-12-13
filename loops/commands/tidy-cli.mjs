@@ -10,7 +10,7 @@
 //            `ended` on a dead headless record (markEnded: only while its pid is the one read
 //            and a second liveState still finds it dead),
 //            an old ended job's record, log and result file (`<id>.json`, `.log`,
-//            `.result.json` in the jobs dir), backlog archive for finished items, a moved
+//            `.result.json`, `.last.md` in the jobs dir), backlog archive for finished items, a moved
 //            asks folder's sent ask files the hub holds (asks/asks-import.ts clearSentAsks: a
 //            running move or a hub that can't be read leaves them, not a failure); a dead
 //            lease only through lease.sh's takeover, which keeps one retaken since; an
