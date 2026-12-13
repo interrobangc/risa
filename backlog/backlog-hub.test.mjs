@@ -347,6 +347,33 @@ describe("a moved project's writes", () => {
   }, 300_000);
 });
 
+describe("a git-form write's git children (RISA-3645)", () => {
+  it("starts at most half the git children it did, and no auto maintenance", async () => {
+    // The store's own maintenance after it takes a push is the server's, not the command's.
+    git(gitForm.remote, "config", "receive.autogc", "false");
+    // A read first makes the store's clone, as any earlier command has.
+    expect((await backlog(gitForm, ["list"])).status).toBe(0);
+    const trace = join(caseBase, "trace.json");
+    // GIT_CONFIG_COUNT 0: the command's git runs as it does outside this file (auto maintenance on).
+    const r = backlogChild(gitForm, ["set", "B-1", "prd=garden"], {
+      env: { GIT_TRACE2_EVENT: trace, GIT_CONFIG_COUNT: "0" },
+    });
+    expect(r, r.err).toMatchObject({ status: 0, out: "updated B-1" });
+    const starts = readFileSync(trace, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.event === "start");
+    // The command's own children (a session id with no parent's): 33 before RISA-3645, 13 after.
+    expect(starts.filter((e) => !e.sid.includes("/")).length).toBeLessThanOrEqual(16);
+    expect(starts.filter((e) => e.argv.includes("maintenance") || e.argv.includes("gc")).length).toBe(0);
+    const item = fmt
+      .parse(/** @type {string} */ (elsewhere(gitForm).read(STORE_BACKLOG)))
+      .items.find((i) => i.id === "B-1");
+    expect(item?.prd).toBe("garden");
+  }, 60_000);
+});
+
 describe("the hub write", () => {
   const by = { by: "dev keeper", date: "2026-12-03" };
   /** An edit adding an item TITLE and a note on B-1. */
