@@ -110,10 +110,12 @@ describe.concurrent("land.sh on the PR path", () => {
     expect(r.status).toBe(0);
   });
 
+  // A stale verdict (Codex's clean one on dev, not carried): a waiting one would wait
+  // for Codex inside the landing (RISA-3763).
   it("still refuses a code PR without a clean verdict", async (context) => {
-    const { expect, branch, land } = setup(context);
+    const { expect, git, branch, landWith } = setup(context);
     branch({ "docs/x.md": "d", "loops/t.mjs": "x" });
-    const r = await land("--force", "--by-user");
+    const r = await landWith(reviewedClean(git("rev-parse", "dev")), "--force", "--by-user");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean/);
   });
@@ -190,17 +192,10 @@ case $REVIEW_SAYS in
   *) exit 75 ;;
 esac
 `;
-  /** prd/throwaway-x pushed and reviewed clean at its first commit, then a local fix on top. */
-  const staleHead = (c) => {
-    const { git, commit, branch, root } = c;
+  /** The review.sh stub on dev, and the stub gh reading Codex's comments from COMMENTS_FILE. */
+  const stubs = ({ git, commit, root }) => {
     commit({ "loops/landing/review.sh": REVIEW_STUB }, "chore: stub review.sh");
     git("push", "-q", "origin", "dev");
-    branch({ "web/b.ts": "2" });
-    const reviewed = git("rev-parse", "prd/throwaway-x");
-    git("push", "-q", "origin", "prd/throwaway-x");
-    git("checkout", "-q", "prd/throwaway-x");
-    commit({ "web/b.ts": "3" }, "fix: the review's finding");
-    git("checkout", "-q", "dev");
     const gh = join(root, "bin", "gh");
     writeFileSync(
       gh,
@@ -209,17 +204,35 @@ esac
         `\n[[ ! -s "$COMMENTS_FILE" ]] || PR_COMMENTS=$(cat "$COMMENTS_FILE")\n`,
       ),
     );
+  };
+  /** Codex's summary comment on `sha`, its review `status`, as comments.json. */
+  const summary = ({ root }, sha, status) =>
+    writeFileSync(
+      join(root, "comments.json"),
+      JSON.stringify([
+        {
+          author: { login: "chatgpt-codex-connector" },
+          body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status } })} -->`,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      ]),
+    );
+  /** prd/throwaway-x pushed and reviewed clean at its first commit, then a local fix on top. */
+  const staleHead = (c) => {
+    const { git, commit, branch } = c;
+    stubs(c);
+    branch({ "web/b.ts": "2" });
+    const reviewed = git("rev-parse", "prd/throwaway-x");
+    git("push", "-q", "origin", "prd/throwaway-x");
+    git("checkout", "-q", "prd/throwaway-x");
+    commit({ "web/b.ts": "3" }, "fix: the review's finding");
+    git("checkout", "-q", "dev");
     // Codex's clean verdict on the reviewed head, which the push stales.
-    const clean = {
-      author: { login: "chatgpt-codex-connector" },
-      body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: reviewed, status: "completed" } })} -->`,
-      createdAt: "2026-01-01T00:00:00Z",
-      updatedAt: "2026-01-01T00:00:00Z",
-    };
-    writeFileSync(join(root, "comments.json"), JSON.stringify([clean]));
+    summary(c, reviewed, "completed");
     return { reviewed, tip: git("rev-parse", "prd/throwaway-x") };
   };
-  const landStale = async (c, says) => {
+  const landStale = async (c, says, extra = {}, ...args) => {
     const { root, landWith } = c;
     const r = await landWith(
       {
@@ -228,9 +241,11 @@ esac
         REVIEW_SAYS: says,
         REVIEW_LOG: join(root, "review.log"),
         COMMENTS_FILE: join(root, "comments.json"),
+        ...extra,
       },
       "--force",
       "--by-user",
+      ...args,
     );
     const log = join(root, "review.log");
     const reviews = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
@@ -264,6 +279,51 @@ esac
       c.expect(r.stdout).not.toContain("--match-head-commit");
     },
   );
+
+  // RISA-3763: Codex's review still running on the PR's head (its tip, pushed) is waited
+  // for inside the landing, without asking again (no --again, so no second `@codex review`).
+  const runningHead = (c) => {
+    stubs(c);
+    c.branch({ "web/b.ts": "2" });
+    const tip = c.git("rev-parse", "prd/throwaway-x");
+    c.git("push", "-q", "origin", "prd/throwaway-x");
+    summary(c, tip, "running");
+    return tip;
+  };
+  const WAIT = { RISA_LAND_REVIEW_WAIT: "1" };
+
+  it("waits for a review running on the tip, unasked, and lands on its clean verdict", async (context) => {
+    const c = setup(context);
+    const tip = runningHead(c);
+    const { r, reviews } = await landStale(c, "clean", WAIT);
+    c.expect(r.status, r.stdout + r.stderr).toBe(0);
+    c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
+    c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
+  });
+
+  it.for(["finding", "timeout"])(
+    "refuses with cause codex, naming the wait, when the running review answers %s",
+    async (says, context) => {
+      const c = setup(context);
+      runningHead(c);
+      const { r, reviews, end } = await landStale(c, says, WAIT);
+      c.expect(r.status).not.toBe(0);
+      c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
+      c.expect(end?.cause).toBe("codex");
+      c.expect(r.stderr).toContain("after waiting for Codex's running review");
+      c.expect(r.stdout).not.toContain("--match-head-commit");
+    },
+  );
+
+  it.for([
+    ["--no-review", {}, ["--no-review"]],
+    ["a topic wave", { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) }, []],
+  ])("never waits on a running review under %s", async ([, extra, args], context) => {
+    const c = setup(context);
+    runningHead(c);
+    const { reviews } = await landStale(c, "clean", { ...WAIT, ...extra }, ...args);
+    c.expect(reviews).toEqual([]);
+  });
 
   it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
     const c = setup(context);
