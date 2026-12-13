@@ -163,10 +163,7 @@ describe("commitMet", () => {
     ]);
     sh(pusher, ["push", "-q", "origin", "main"]);
     const full = sh(pusher, ["rev-parse", "HEAD~1"]);
-    const all = spawnSync("git", ["-C", pusher, "log", "--format=%H%x1f%h%x1f%s%x1f%b%x1e"], {
-      encoding: "utf8",
-      maxBuffer: 1 << 24,
-    }).stdout;
+    const all = sh(pusher, ["log", "--format=%H%x1f%h%x1f%s%x1f%b%x1e"]);
     expect(all.length).toBeGreaterThan(OUT_CAP * 2);
     const signal = new AbortController().signal;
     const git = (/** @type {string[]} */ args) => runner("git", args, { cwd: r.repo, signal });
