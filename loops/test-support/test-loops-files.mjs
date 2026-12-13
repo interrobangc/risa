@@ -26,7 +26,9 @@
 //   declaration file, so a .ts module a command needs is never dropped.
 // - copyLoopsFolders(dest, root): for the flat copies that list loops/ with loopsCopyFilter: the
 //   code subfolders (dispatch/), each a folder with a module loopsCopyFilter takes that is
-//   TypeScript, and shared/, copied beside them into DEST (the loops folder the site copies into).
+//   a TypeScript module that is not a -fixture file (codeHash's rule, dispatch/base.ts), and
+//   shared/, copied beside them into DEST (the loops folder the site copies into). A
+//   -fixture.ts in a folder that qualifies is still copied: fixtures may import it.
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
 //   words it reads when code calls codeRead, which no import names.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
@@ -227,7 +229,7 @@ export function copyLoops(repo, opts = {}) {
 
 /**
  * Copies the code subfolders of ROOT/loops (a folder, never node_modules, holding at least
- * one TypeScript file loopsCopyFilter takes, or shared/) into DEST/<folder>, each file loopsCopyFilter
+ * one TypeScript file loopsCopyFilter takes that is not a -fixture file, or shared/) into DEST/<folder>, each file loopsCopyFilter
  * takes. The flat copies call it beside what they copy; with no such folder it does nothing.
  * @param {string} dest the loops folder the site copies into
  * @param {string} [root]
@@ -243,7 +245,7 @@ export function copyLoopsFolders(dest, root = ROOT) {
     const files = readdirSync(join(from, e.name), { withFileTypes: true })
       .filter((f) => f.isFile() && loopsCopyFilter(f.name))
       .map((f) => f.name);
-    if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts"))) continue;
+    if (e.name !== "shared" && !files.some((f) => f.endsWith(".ts") && !/-fixture\.ts$/.test(f))) continue;
     if (files.some((f) => `${e.name}/${f}` === FILLER)) files.push(...codeReadFiles(from).map(inFolder));
     for (const f of files) {
       mkdirSync(dirname(join(dest, e.name, f)), { recursive: true });

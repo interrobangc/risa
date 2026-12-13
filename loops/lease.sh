@@ -1769,12 +1769,13 @@ lease_wait_beat() {
   return 0
 }
 
-# lease_unleased_mark KIND LABEL → a lease-less take's record (RISA-2949): a
+# lease_unleased_mark KIND LABEL [WHY] → a lease-less take's record (RISA-2949): a
 # holder's name file in <dir>/.unleased/<pid>/, with the result log's size as
 # its from, for `lease wait` (lease_mine, lease_mine_from); lease_release clears it.
+# WHY (default "no lease: no test files") follows the label in the holder line.
 lease_unleased=""
 lease_unleased_mark() {
-  local d log wt from
+  local d log wt from why=${3:-no lease: no test files}
   lease_dir_to d "$1"
   d+=/.unleased/${lease_pid:-$$}
   mkdir -p "$d" 2>/dev/null || return 0
@@ -1784,11 +1785,20 @@ lease_unleased_mark() {
   lease_my_pstart
   {
     printf 'kind=%s\nworktree=%s\ncheck=%s\npid=%s\ncmd=%s\npstart=%s\nstarted=%s\n' "$1" \
-      "$wt" "${2//$'\n'/ } (no lease: no test files)" "${lease_pid:-$$}" \
+      "$wt" "${2//$'\n'/ } ($why)" "${lease_pid:-$$}" \
       "${lease_cmd-${0##*/}}" "$lease_my_start" "$lease_now"
     [[ -z $log ]] || { lease_bytes_to from "$log" && printf 'from=%s\n' "$from"; }
   } 2>/dev/null > "$d/name.tmp.$$" && mv "$d/name.tmp.$$" "$d/name" 2>/dev/null || { rm -rf "$d"; return 0; }
   lease_unleased=$d
+}
+
+# lease_unleased_drop → remove this process's lease-less record and forget it, and
+# nothing else: a run that marked itself before its take (commands/browser.sh,
+# RISA-2000) drops it once the take succeeds, so lease_release doesn't read the
+# surviving record as the lease given away.
+lease_unleased_drop() {
+  [[ -z $lease_unleased ]] || rm -rf "$lease_unleased"
+  lease_unleased=""
 }
 
 # lease_release → drop the lease this process took, synchronously, unless it

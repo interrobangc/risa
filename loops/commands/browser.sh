@@ -284,6 +284,9 @@ cleanup() {
   # trap with neither recorded, and the check would outlive it with its output
   # filter (B-704).
   for c in $(pgrep -P $$ 2>/dev/null); do kill_tree "$c" TERM; done
+  # The start's record first: left, lease_release reads it as a lease given away and
+  # keeps one a signal caught mid-take, before its name file (RISA-2000).
+  lease_unleased_drop
   lease_release
 }
 # done_with RC → release the lease, then exit with RC.
@@ -300,7 +303,14 @@ write_lease() { lease_write "$1"; }
 acquire() {
   lease_worktree=$here
   lease_take browser "$1" "$wait_max" || exit 75
+  lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
+
+# The run's record from here to its take (RISA-2000): the server's start, the
+# --changed diff and the load gate leave none, so `lease wait browser` would
+# find no run and print an earlier run's result. cleanup's lease_release drops it.
+lease_worktree=$here
+lease_unleased_mark browser "starting" "no lease yet"
 
 # Node 24 from .nvmrc, and the worktree's ports.
 cd "$top"
@@ -547,7 +557,8 @@ run_check() {
 }
 
 # log_result CHECK → the run log's line for the check just run (landing/run-log.mjs): its
-# result (pass, ended, flaky, fail, timeout), seconds and whether it was retried.
+# result (pass, ended, flaky, fail, timeout; none for a --changed run that runs no check),
+# seconds and whether it was retried.
 # It never fails the run.
 log_result() {
   local result
@@ -651,12 +662,15 @@ if [[ $mode == changed ]]; then
     if resolve_check "$c" >/dev/null; then kept+=("$c"); else echo "(skipping $c: not in this tree)"; fi
   done
   suite=("${kept[@]:-}")
+  # A run that runs nothing still records an outcome, so a wait begun at its start
+  # (its .unleased record, RISA-2000) reads one: result none, no check run.
   if [[ -z ${suite[*]:-} ]]; then
     echo "No browser checks needed for these changes."
+    verdict=none; log_result "(none)"
     exit 0
   fi
   echo "Checks needed: ${suite[*]}"
-  [[ -n $list_only ]] && exit 0
+  [[ -n $list_only ]] && { verdict=none; log_result "(none)"; exit 0; }
 else
   # --suite: every check.
   read -r -a suite <<< "${RISA_BROWSER_SUITE:-$suite_default}"

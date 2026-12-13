@@ -101,13 +101,14 @@ export function linkState(path, folder) {
 }
 
 /**
- * TEXT (a .gitignore, null when there is none) with IGNORE_LINE, as config/setup.ts's
- * withIgnores adds its lines: a line already there with or without its slashes counts.
+ * TEXT (a .gitignore, null when there is none) with IGNORE_LINE: a line already there
+ * with or without its leading slash counts; one with a trailing slash matches only a
+ * folder, never the link, so it doesn't (RISA-1931).
  * @param {string | null} text
  * @returns {{ text: string, added: boolean }}
  */
 export function withLinkIgnore(text) {
-  const bareLine = (/** @type {string} */ l) => l.trim().replace(/^\/|\/$/g, "");
+  const bareLine = (/** @type {string} */ l) => l.trim().replace(/^\//, "");
   const have = (text ?? "").split("\n").some((l) => bareLine(l) === LINK);
   if (have) return { text: text ?? "", added: false };
   const head = text && !text.endsWith("\n") ? `${text}\n` : (text ?? "");
@@ -137,6 +138,9 @@ export function resolveLink({ cwd, env, home, toolRoot }) {
   let pin;
   try {
     const file = pinnedConfig(env, top);
+    const explicit = env.RISA_CONFIG && env.RISA_CONFIG !== env.RISA_CONFIG_FOUND;
+    if (explicit && file && !existsSync(file))
+      return { refusal: `risa types: RISA_CONFIG names ${file}, which doesn't exist` };
     pin = file && existsSync(file) ? pinIn(file) : null;
   } catch (e) {
     return { refusal: `risa types: ${/** @type {Error} */ (e).message}` };
