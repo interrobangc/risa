@@ -1783,7 +1783,8 @@ if (isMain(import.meta.url)) {
       const out = runHook(readFileSync(0, "utf8"));
       if (out) process.stdout.write(out);
     } catch (e) {
-      say("the hook failed", e);
+      // fallback: input that is no JSON (a SyntaxError) isn't this hook's payload
+      if (!(e instanceof SyntaxError)) say("the hook failed", e);
     }
     process.exit(0);
   }

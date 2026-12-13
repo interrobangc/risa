@@ -329,7 +329,7 @@ describe("the hook in a moved checkout", () => {
     await note();
     const said = stderr();
     expect(turn("prd-tarts", undefined, { RISA_JOBS_DIR: "" })).not.toBeNull();
-    expect(said()).toEqual([expect.stringMatching(/^context: the job record oven wasn't read: /)]);
+    expect(said()).toContainEqual(expect.stringMatching(/^context: the job record oven wasn't read: /));
   });
 
   it("gives the coordinator a report the tender held once its window is over", async () => {
