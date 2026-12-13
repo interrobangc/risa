@@ -90,6 +90,23 @@ export function vitestTimeouts(out) {
 }
 
 /**
+ * Every file a FAIL line names in `out`, sorted, once each, for an output vitestTimeouts
+ * can't judge (a full check's several Vitest runs, an unhandled error; RISA-2173): a
+ * list to triage from, not a count to trust. Pure.
+ * @param {string} out
+ * @returns {string[]}
+ */
+export function vitestFailedFiles(out) {
+  const files = new Set();
+  for (const l of out.replace(ANSI, "").split(/\r?\n/)) {
+    const m = FAIL.exec(l);
+    const file = m && fileOf(m[1]);
+    if (file) files.add(file);
+  }
+  return [...files].sort();
+}
+
+/**
  * Vitest's progress reporter (test-progress.mjs), named beside the step's own reporters,
  * which replace the config's: without it a long tooling run printed no files-done line,
  * and a stopped check named the unit step's last one as the tooling step's (RISA-2396).
