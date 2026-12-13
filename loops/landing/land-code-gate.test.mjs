@@ -390,6 +390,19 @@ process.exit(Number(process.env.STUB_RC));
     );
   });
 
+  // RISA-3211: a topic wave's drift refusal names its code gate, not Codex's review --wait.
+  it("a PR-path drift refusal's hint names no Codex review", async (context) => {
+    const { expect, git, commit, tipOf, record, landOn } = gate(context);
+    record("go", tipOf());
+    commit({ "web/b.ts": "dev's own" }, "dev work");
+    git("push", "-q", "origin", "dev");
+    const r = await landOn();
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toContain("origin/dev has moved since");
+    expect(r.stderr).toContain("land again: it pushes the synced tip itself");
+    expect(r.stderr).not.toMatch(/review \S+ --wait/);
+  });
+
   it("keeps Codex as a standing row's gate", async (context) => {
     const { expect, tipOf, record, landOn } = gate(context);
     record("go", tipOf());

@@ -19,7 +19,7 @@ prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox
 
 ## The route table
 
-`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa --no-pin watchdog`.
+`loops/commands/routes.ts`: each command's kind, help, gone, notice. `commands/launch.ts` → `commands/cli.ts`; Node < 24: exit 1. `cli.ts`: `pass` execs, `ts` to `commands/commands.ts` (`commands/arms*.ts`, `sessions/*-arm*.ts`). Login job: `bin/risa watchdog` (follows the pin).
 
 ## The load gate
 
