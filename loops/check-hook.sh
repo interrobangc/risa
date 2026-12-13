@@ -223,12 +223,40 @@ prose_field() {
   ! (cd "$top" && type -t "$first" > /dev/null 2>&1)
 }
 # slice_check → the slice's Check files, comma-separated, when this is a slice
-# check on a slice branch with commands.testFile set; false otherwise.
+# check on a slice branch with commands.testFile set; false otherwise. A file entry
+# absent from the checkout that the slice's diff renames is its new path (follow_renames).
 slice_check() {
-  local files
+  local files entries
   config_get commands.testFile > /dev/null 2>&1 || return 1
   files=$(slice_field) || return 1
-  [[ -n $files ]] && echo "$files"
+  [[ -n $files ]] || return 1
+  IFS=', ' read -r -a entries <<< "$files"
+  if names_files "${entries[@]}"; then
+    files=$(follow_renames "${entries[@]}" | paste -sd, -)
+  fi
+  echo "$files"
+}
+# follow_renames ENTRY…: each entry, one a line; one absent from the checkout that
+# `git diff -M BASE...HEAD` shows renamed is its new path, with a line on stderr
+# naming both (RISA-3661: a fix that `git mv`s the Check test leaves the plan naming
+# the old path, and the check ran a file that is gone). Absent and not renamed (a test
+# not yet written): as named. The plan is not edited.
+follow_renames() {
+  local f to renames="" got=0
+  for f in "$@"; do
+    if [[ ! -e $top/$f ]]; then
+      if ((!got)); then
+        renames=$(git -C "$top" diff --name-status -M "$base...HEAD" 2> /dev/null | awk -F'\t' '$1 ~ /^R/ { print $2 "\t" $3 }')
+        got=1
+      fi
+      to=$(awk -F'\t' -v f="$f" '$1 == f { print $2; exit }' <<< "$renames")
+      if [[ -n $to ]]; then
+        echo "The slice's Check field names $f, which the slice moved to $to: the check runs the new path (RISA-3661)." >&2
+        f=$to
+      fi
+    fi
+    echo "$f"
+  done
 }
 # own_diff: the slice's own changes against BASE, one per line, deleted files too.
 own_diff() {
@@ -253,7 +281,7 @@ md_only() {
 # hook or the affected tests, having no Check field through testFile (RISA-3670):
 # it runs the docs guards (docs_guards) in their place and no test, so --files
 # counts 0 and it takes no check lease.
-docs_alone() { ! slice_check > /dev/null && md_only; }
+docs_alone() { ! slice_check > /dev/null 2>&1 && md_only; }
 # docs_guards: the format guard of a docs-only diff, the checkout's Prettier
 # `--check` on its changed files still there (no such file: nothing). None
 # installed: one line saying the guard was skipped, into the state's `notes` too, which
@@ -303,7 +331,7 @@ if prd_quick && config_get commands.affectedTests > /dev/null 2>&1; then
 fi
 if ((plan_steps)); then
   if docs_alone; then steps=static tooling=0
-  elif slice_check > /dev/null || affected_check; then steps=static,unit
+  elif slice_check > /dev/null 2>&1 || affected_check; then steps=static,unit
   else steps=check; fi
   [[ $tooling == 0 ]] || steps+=,tooling
   echo "$steps"
@@ -810,8 +838,9 @@ count_files() {
       ((code < 2)) || return 1
       if ((code)); then list=$affected_list; else list=$(printf '%s\n' ${narrowed[@]+"${narrowed[@]}"}); fi
     fi
-  elif [[ $mode == slice && $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
-    # A quick check on a slice branch whose check is the hook (no affectedTests,
+  elif [[ $mode == slice || $mode == quick ]] && [[ $(git branch --show-current 2>/dev/null) == "$slice_prefix"*/* ]]; then
+    # A slice or quick check on a slice branch whose check is the hook (a quick one
+    # counted every tracked test, its budget doubled: RISA-3693) (no affectedTests,
     # or a Check field with no testFile): the hook picks and runs its own tests
     # (Caretook's runs every unit test), so the diff's test files are no count of
     # them (RISA-2799; RISA-2758 counted those), and every tracked test file

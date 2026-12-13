@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
-import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS } from "./message.mjs";
+import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS, sliceIdle } from "./message.mjs";
 import { PICKUP_SEC } from "./message-pickup.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -267,6 +267,40 @@ describe("the caller's mailbox", () => {
     const later = await startWait(root, env).exited;
     expect(later).toMatchObject({ code: 0, signal: null });
     expect(later.stdout).toMatch(/older mail$/m);
+  });
+
+  it("a headless slice with a messages --wait in the background is not idle, and that wait takes its message (RISA-3762)", async () => {
+    const { root, sessions, env: base } = setup(INTERVAL_MS);
+    const name = "slice-t1-5";
+    const pid = liveProcess();
+    const record = { kind: "slice", topic: "t1", headless: "true", started: new Date().toISOString(), pid };
+    writeFileSync(join(sessions, `${name}.json`), JSON.stringify(record));
+    const env = { ...base, RISA_SESSION_NAME: name };
+    const mine = sessionMailbox(root, name, env);
+    const beats = join(root, ".heartbeat", name);
+    mkdirSync(beats, { recursive: true });
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const beat = (/** @type {Record<string, unknown>} */ extra) =>
+      writeFileSync(
+        join(beats, "session.json"),
+        JSON.stringify({ pid, firstAt: at, busyAt: at, stoppedAt: at, running: {}, ...extra }),
+      );
+    beat({});
+    expect(sliceIdle(sessions, name, record)).toEqual({ since: at });
+
+    const armed = join(root, "armed");
+    const { exited } = startWait(root, env, [armedPreload(root, armed, "silent")]);
+    let done = false;
+    void exited.then(() => (done = true));
+    await until(() => done || existsSync(armed), 15_000, "the waiter's first pass");
+    beat({ background: { b1: { command: "risa messages --wait", at } } });
+    expect(sliceIdle(sessions, name, record)).toBeNull();
+    expect(done).toBe(false);
+    createMessage(mine, { from, to: "sample", text: "the lint again", session: name });
+    const r = await exited;
+    expect(r).toMatchObject({ code: 0, signal: null });
+    expect(r.stdout).toMatch(/the lint again$/m);
+    expect(listMessages(mine)[0].deliveredAt).toBeTruthy();
   });
 
   it("the tender marks a report done in the project mailbox", () => {

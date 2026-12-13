@@ -473,18 +473,20 @@ async function sentMessages(db, a) {
 /**
  * The conversation holding ID: one recursive query walks `inReplyTo` up from ID's row to the
  * first row the hub holds, then down to every row whose chain reaches it. `rows` by seq
- * (as messages.sent's), `missing` the id the upward walk named with no row, else null.
+ * (as messages.sent's), `missing` the id the upward walk named with no row, else null. The upward
+ * walk carries its path and stops at the first row it has met, so a loop of replies ends (RISA-3466).
  */
 async function threadMessages(db, a) {
   const schema = await needProtocol(db);
   const id = a?.id;
   if (typeof id !== "string" || !id) throw new Error("messages.thread: no id");
   const rows = await db.query(
-    `with recursive up(id, parent, depth) as (
-       select id, record->>'inReplyTo', 0 from messages where id = $1
+    `with recursive up(id, parent, depth, path) as (
+       select id, record->>'inReplyTo', 0, array[id] from messages where id = $1
        union
-       select m.id, m.record->>'inReplyTo', up.depth + 1
+       select m.id, m.record->>'inReplyTo', up.depth + 1, up.path || m.id
        from messages m join up on m.id = up.parent
+       where m.id <> all(up.path)
      ),
      root as (select id, parent from up order by depth desc limit 1),
      down(id) as (
@@ -493,7 +495,8 @@ async function threadMessages(db, a) {
        select m.id from messages m join down on m.record->>'inReplyTo' = down.id
      )
      select m.record, m.seq, m.taken_at, ${shownAtOf(schema, "m.")}, m.read_at, m.dropped_at, m.drop_reason,
-            (select parent from root) as missing
+            (select parent from root
+             where not exists (select 1 from messages p where p.id = root.parent)) as missing
      from messages m join down on m.id = down.id order by m.seq`,
     [id],
   );

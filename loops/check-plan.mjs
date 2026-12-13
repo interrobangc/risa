@@ -660,7 +660,9 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * test starting a command. A changed command file in ROUTES (prd-commands.mjs's
  * commandRoutes, RISA-3697) adds the tests starting a command that name one of its
  * command words (namesCommand): the ones bin/risa or cli.ts start it in, which import
- * nothing of it. Capped like the script tests, not kept like the guards. A changed command file whose
+ * nothing of it. Capped like the script tests, not kept like the guards, but for one naming
+ * the command file's own basename too (`arms-checkout` for loops/commands/arms-checkout.ts, a
+ * whole word), which goes in `pins` (RISA-3697): a shared word alone pins none. A changed command file whose
  * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
  * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module or record harness (FIXTURE, `recover-fixture.mjs`, `arms-record.ts`)
@@ -726,17 +728,27 @@ export function scriptTests(
   if (changed.includes(USAGE_TS))
     for (const t of usage ? prdTests(tests, usage) : starting()) if (!own.has(t.file)) picked.add(t.file);
   for (const t of helpTests(tests, help)) if (!own.has(t.file)) picked.add(t.file);
-  const words = routes ? changed.filter((f) => !TEST_FILE.test(f)).flatMap((f) => routes.get(f) ?? []) : [];
-  if (words.length)
-    for (const t of starting())
-      if (!own.has(t.file) && words.some((w) => namesCommand(t, w))) picked.add(t.file);
+  // The front-door tests naming a changed command file's words that name its basename too (RISA-3697): pins.
+  /** @type {Set<string>} */
+  const doors = new Set();
+  const commands = routes ? changed.filter((f) => !TEST_FILE.test(f) && routes.get(f)?.length) : [];
+  const front = commands.length ? starting() : new Set();
+  for (const f of commands) {
+    const words = routes?.get(f) ?? [];
+    const stem = new RegExp(`(?<![\\w-])${escapeRe(basename(f).replace(/\.[^.]*$/, ""))}(?![\\w-])`);
+    for (const t of front) {
+      if (own.has(t.file) || !words.some((w) => namesCommand(t, w))) continue;
+      picked.add(t.file);
+      if (stem.test(t.text)) doors.add(t.file);
+    }
+  }
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
     guards,
   ))
     picked.add(f);
-  const pins = pinTests(changed, tests, live);
+  const pins = [...new Set([...pinTests(changed, tests, live), ...doors])].sort();
   for (const f of pins) picked.add(f);
   return { mode: unnamed.length ? "full" : "narrow", tests: [...picked].sort(), unnamed, mentioned, pins };
 }
