@@ -1878,6 +1878,9 @@ lease_main() {
       trap '[[ -n $child ]] && lease_kill_tree "$child"; exit 130' INT
       lease_take "$kind" "${label:-$*}" "$wait" || exit
       unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT RISA_LEASE_NO_TESTS # the command's own leases take no priority, nor its time, nor its no-tests pass
+      # A check's load gate passes one expected under the short take's bound with no
+      # durations table (load-gate.mjs, RISA-3322): the bound, read here alone.
+      if [[ $kind == check ]]; then lease_short_max_to short_max; export RISA_LOAD_CHECK_SHORT=$short_max; fi
       # A take that queued: its command (check-run.sh) skips the load gate (RISA-2611).
       if [[ -n ${lease_queued:-} ]]; then export RISA_LEASE_QUEUED=1; else unset RISA_LEASE_QUEUED; fi
       # The lease its command may give back mid-run (give, RISA-3674); a give's record goes at our exit.

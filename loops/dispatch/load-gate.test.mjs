@@ -120,10 +120,19 @@ describe("a small check (RISA-2714)", () => {
   });
   it("with no table estimate, a check expected under the short lease's bound is small; a table's wins (RISA-3322)", () => {
     const gate = (expected, estimate = null) =>
-      loadGate({ load: 41.2, cores: 10, env: { ...env, RISA_LOAD_CHECK_EXPECT: expected }, estimate });
+      loadGate({
+        load: 41.2,
+        cores: 10,
+        env: { ...env, RISA_LOAD_CHECK_EXPECT: expected, RISA_LOAD_CHECK_SHORT: "180" },
+        estimate,
+      });
     expect(gate("70")).toMatchObject({ busy: false, small: true });
     expect(gate("600")).toMatchObject({ busy: true, small: false });
     expect(gate("70", SMALL_CHECK_SECS + 1)).toMatchObject({ busy: true, small: false });
+    // No bound from lease.sh: no pass on the expected time alone.
+    expect(loadGate({ load: 41.2, cores: 10, env: { ...env, RISA_LOAD_CHECK_EXPECT: "70" } })).toMatchObject({
+      busy: true,
+    });
   });
   it("names the checkout's real table, the one ci/test-times.mjs and landing/codex-review.mjs read (RISA-2781)", () => {
     expect(existsSync(join(HERE, "../..", TABLE_FILE))).toBe(true);

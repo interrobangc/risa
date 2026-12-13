@@ -15,9 +15,10 @@
 // than it spares. A file the table lacks, no table, or an empty list (a check
 // with no test files still runs eslint and the type check, RISA-2762) gives no
 // estimate. With none, the check's expected seconds (RISA_LOAD_CHECK_EXPECT, the
-// check lease's own, arms-checkout.ts) under RISA_LEASE_SHORT (180 s, the short
-// slot's bound) make it small too (RISA-3322: a project with no table); with
-// neither, the gate as before. A table estimate wins.
+// check lease's own, arms-checkout.ts) under RISA_LOAD_CHECK_SHORT (the short
+// slot's bound, lease.sh's lease_short_max, which `lease.sh run` hands a check)
+// make it small too (RISA-3322: a project with no table); with neither, the gate
+// as before. A table estimate wins.
 //
 //   node load-gate.mjs          one line for scripts: "<busy|ok|off|unread> <load or -> <threshold> <cores>"
 //   node load-gate.mjs --say    one line for people (status)
@@ -46,9 +47,6 @@ export const LIGHT_BUSY = 30;
 /** A check whose test files' seconds (ci/test-times.json) sum to at most this passes at once. */
 export const SMALL_CHECK_SECS = 60;
 
-/** With no table estimate, a check expected to take under this is small: lease.sh's RISA_LEASE_SHORT. */
-const LEASE_SHORT_SECS = 180;
-
 const positive = (s) =>
   s !== undefined && s !== "" && Number.isFinite(Number(s)) && Number(s) > 0 ? Number(s) : null;
 
@@ -68,7 +66,7 @@ export function loadGate({ load, cores, env = {}, estimate = null }) {
   const expect = positive(env.RISA_LOAD_CHECK_EXPECT);
   const small = known
     ? estimate <= (positive(env.RISA_LOAD_SMALL_SECS) ?? SMALL_CHECK_SECS)
-    : expect !== null && expect < (positive(env.RISA_LEASE_SHORT) ?? LEASE_SHORT_SECS);
+    : expect !== null && expect < (positive(env.RISA_LOAD_CHECK_SHORT) ?? 0);
   return {
     busy: !off && readable && load > threshold && !small,
     off,
