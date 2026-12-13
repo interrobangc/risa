@@ -437,6 +437,29 @@ describe("tidy --yes", () => {
     expect(filedAsks()).toEqual([]);
     expect(existsSync(join(loops, "t-2"))).toBe(true);
   });
+
+  // RISA-2612: main()'s own wiring, act(lists.safe, mainDir, lists.ask), end to end. A
+  // slice/ branch whose tip is in the trunk is sorted safe; with the main checkout
+  // standing elsewhere, git branch -d refuses it, and act's ask reaches the filed report.
+  it("a slice/ branch git branch -d refuses reaches the filed report, and tidy exits 0", () => {
+    rmSync(asks, { recursive: true, force: true });
+    git(main, "branch", "elsewhere", "dev^1");
+    git(main, "branch", "slice/t/7", "prd/t");
+    git(main, "checkout", "-q", "elsewhere");
+    try {
+      ok(["--yes"]);
+      expect(git(main, "branch", "--list", "slice/t/7")).toMatch(/slice\/t\/7/);
+      const filed = filedAsks();
+      expect(filed).toHaveLength(1);
+      const ask = JSON.parse(readFileSync(join(asks, filed[0]), "utf8"));
+      expect(ask.kind).toBe("report");
+      expect(ask.text).toMatch(/branch slice\/t\/7\b/);
+    } finally {
+      git(main, "checkout", "-q", "dev");
+      git(main, "branch", "-D", "elsewhere", "slice/t/7");
+      rmSync(asks, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("tidy removes a dead lease only through lease.sh's takeover", () => {

@@ -1,9 +1,9 @@
-// landing/land.sh's effects past the merge: the main checkout's registry marked from a
-// worktree, the landing notice, the main checkout's install, the run log, a hotfix
-// without --pr or --local, the PR opened when none is, and the .risa-types relink.
-// The throwaway repo is test-support/land-fixture.mjs's. The rest of landing/land.sh's PR-path tests are
-// in land.test.mjs; split so Vitest's workers spread them.
-// Tests ./lease.sh's slots as landing/land.sh and commands/rm.sh use them.
+// ./land.sh's effects past the merge, and ../commands/rm.sh's registry mark: the main
+// checkout's registry marked from a worktree, the landing notice, the main checkout's
+// install, the run log, a hotfix without --pr or --local, the PR opened when none is,
+// and the .risa-types relink. The throwaway repo is test-support/land-fixture.mjs's.
+// The rest of land.sh's PR-path tests are in ./land.test.mjs; split so Vitest's
+// workers spread them. Tests ../lease.sh's slots as land.sh and rm.sh use them.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -19,10 +19,10 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { sampleFoldersConfig } from "./test-support/config-fixture.mjs";
-import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
-import { writeRecord } from "./sessions/sessions.mjs";
-import { runGroup } from "./test-support/test-temp.mjs";
+import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
+import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { writeRecord } from "../sessions/sessions.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 useLandRepo();
 // The notice board's directory, which landing/land.sh reads from the environment.

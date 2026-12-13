@@ -1,10 +1,9 @@
-// The disk guard (lib.sh: free_gb, require_disk, disk_line) and its callers:
-// commands/new.sh for a stacked worktree, commands/stack.sh up, commands/browser.sh's check build, and the
-// status line. A throwaway repo with these scripts copied in, fake pnpm, lsof
-// and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
-// standing in for the real reading: nothing here touches real containers,
-// slots, worktrees or the disk.
-// Tests ./lease.sh's slots through commands/new.sh and commands/stack.sh.
+// ./lib.sh's disk guard (free_gb, require_disk, disk_line) and its callers:
+// commands/new.sh for a stacked worktree, commands/stack.sh up, commands/browser.sh's
+// check build, and the status line. A throwaway repo with these scripts copied in, fake
+// pnpm, lsof and df, the stack hooks on the sample project's stub, and RISA_FREE_GB
+// standing in for the real reading: nothing here touches real containers, slots,
+// worktrees or the disk. Tests ../lease.sh's slots through new.sh and stack.sh.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -18,11 +17,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { stubHookConfig } from "./test-support/config-fixture.mjs";
-import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
-const HERE = new URL(".", import.meta.url).pathname;
+const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 const PLAN = `# Plan: T
