@@ -248,7 +248,7 @@ export function creditsGo(
   docs: string = MARKDOWN,
 ): { ok: boolean; line: string; record?: any } {
   const own = codeGo(dir, topic, tip, trunk, repo, docs);
-  const given = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");
+  const given: any[] = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");
   if (!given.length) return own;
   const short = (sha?: string) => String(sha ?? "").slice(0, 7);
   const reasons: string[] = [];
