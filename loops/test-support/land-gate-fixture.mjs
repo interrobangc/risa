@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { GH_CI, landSlots, landTemplate } from "./land-fixture.mjs";
 import { BASE, scaledWait } from "./test-limits.mjs";
-import { copyFixture, removeTemp, runGroup, spawnGroup } from "./test-temp.mjs";
+import { copyFixture, removeTemp, runShort, spawnGroup } from "./test-temp.mjs";
 
 // A case's limit, for its describe: a case is one land.sh end to end, about 55 node and 100
 // git starts in a row with no fixed wait between them (traced, RISA-2241), 13-18 s alone at a
@@ -27,10 +27,10 @@ export const failing = { job: "unit", file: TEST, name: "fails" };
 export const failed = { tests: [failing], files: [TEST], jobs: ["unit"], unnamedJobs: [] };
 export const out = (r) => r.stdout + r.stderr;
 
-// Each git runs in a process group of its own, bounded (runGroup), so a hung git or a
+// Each git runs in a process group of its own, bounded (runShort), so a hung git or a
 // killed worker leaves nothing behind; a failure throws, naming it (RISA-3625).
 const gitIn = (repo, ...a) => {
-  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8", limit: 60 });
+  const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8", limit: 60 });
   if (r.status === 0) return String(r.stdout).trim();
   const why = r.error?.message ?? (r.signal ? `killed by ${r.signal}` : `exit ${r.status}`);
   const said = String(r.stderr ?? "").trim();
@@ -179,7 +179,7 @@ function gateCase(root, onFinished) {
       });
     },
     merged: () =>
-      runGroup("git", ["-C", repo, "merge-base", "--is-ancestor", "prd/throwaway-x", "dev"], { limit: 60 })
+      runShort("git", ["-C", repo, "merge-base", "--is-ancestor", "prd/throwaway-x", "dev"], { limit: 60 })
         .status === 0,
     filed: () =>
       existsSync(fileLog)
