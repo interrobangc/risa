@@ -76,6 +76,11 @@ describe("oneShot", () => {
     expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(argv.at(-1)).toBe("Do it.");
   });
+
+  it("starts the claude RISA_CLAUDE_BIN names, as every other launch does", () => {
+    const argv = run({ cli: "claude", machine: null, env: { ...env, RISA_CLAUDE_BIN: "/stub/claude" } });
+    expect(argv[0]).toBe("/stub/claude");
+  });
 });
 
 describe("agent-cli.ts cli <role>", () => {

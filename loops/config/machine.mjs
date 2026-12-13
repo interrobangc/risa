@@ -302,7 +302,12 @@ const MODEL_NAME = /^[A-Za-z0-9._:-]+$/;
 
 /** The roles `agents` may name: here so this context imports nothing from sessions. */
 export const AGENT_ROLES = /** @type {const} */ (["skeptic", "review", "planner"]);
-const AGENT_CLIS = ["claude", "codex"];
+const AGENT_CLIS = /** @type {const} */ (["claude", "codex"]);
+
+/**
+ * @typedef {(typeof AGENT_ROLES)[number]} AgentRole
+ * @typedef {(typeof AGENT_CLIS)[number]} AgentCli
+ */
 
 /** The problems with the `agents` value, one line per field. @param {unknown} v */
 function agentsProblems(v) {
@@ -323,7 +328,7 @@ function agentsProblems(v) {
     const a = /** @type {Record<string, unknown>} */ (entry);
     for (const k of Object.keys(a))
       if (k !== "cli" && k !== "model") problems.push(`${at}.${k}: unknown key`);
-    if (!AGENT_CLIS.includes(/** @type {string} */ (a.cli)))
+    if (!(/** @type {readonly unknown[]} */ (AGENT_CLIS).includes(a.cli)))
       problems.push(`${at}.cli: must be one of ${AGENT_CLIS.join(", ")}`);
     if ("model" in a && !(typeof a.model === "string" && MODEL_NAME.test(a.model)))
       problems.push(`${at}.model: must be a model name (letters, digits, . _ : -)`);
@@ -496,7 +501,7 @@ const ACCOUNT_MODES = ["balanced", "machine-locked"];
  *   hub?: { url: string }, usage?: MachineUsage, followReleases?: boolean,
  *   accountMode?: "balanced" | "machine-locked", install?: string[],
  *   sessions?: { permissionMode?: string, inboxModel?: string, landerModel?: string },
- *   agents?: Partial<Record<"skeptic" | "review" | "planner", { cli: "claude" | "codex", model?: string }>> }} Machine
+ *   agents?: Partial<Record<AgentRole, { cli: AgentCli, model?: string }>> }} Machine
  */
 
 /**
