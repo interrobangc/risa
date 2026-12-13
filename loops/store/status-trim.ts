@@ -556,6 +556,7 @@ function budgetMerge(repo: string, ref: string) {
     git(repo, "merge-base", "--is-ancestor", ref, "HEAD");
     return null;
   } catch (e) {
+    // fallback: a ref that won't resolve reads the tip, as before
     if ((e as { status?: number }).status !== 1) return null;
   }
   try {
@@ -577,7 +578,8 @@ function budgetMerge(repo: string, ref: string) {
       },
     ).trim();
   } catch {
-    return null; // a conflict, or a git without merge-tree --write-tree: read the tip
+    // fallback: a conflict, or a git without merge-tree --write-tree: read the tip
+    return null;
   }
 }
 
