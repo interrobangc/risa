@@ -66,10 +66,9 @@ const commit = (/** @type {string} */ subject, /** @type {string} */ file) => {
   git(["add", file], ["commit", "-q", "-m", subject]);
   return git(["rev-parse", "HEAD"]);
 };
-const onOrigin = (/** @type {string} */ ref) => {
-  const r = run(repo, ["ls-remote", "origin", `refs/heads/${ref}`]);
-  return r.out.split(/\s+/)[0] ?? "";
-};
+// Read straight from the bare repository: an ls-remote per read spawned an upload-pack (RISA-3698).
+const onOrigin = (/** @type {string} */ ref) =>
+  run(join(root, "origin.git"), ["rev-parse", "--verify", "--quiet", `refs/heads/${ref}`]).out;
 
 /** What GitHub does: refuses a moved head, else makes a merge commit on staging. */
 function ghMerge(/** @type {string[]} */ args) {
@@ -78,18 +77,19 @@ function ghMerge(/** @type {string[]} */ args) {
   if (!pr || world.mergeFails) return { ok: false, out: "" };
   const head = onOrigin(pr.headRefName);
   if (args[args.indexOf("--match-head-commit") + 1] !== head) return { ok: false, out: "" };
-  git(["fetch", "-q", "origin", "staging"]);
-  const merge = git([
+  // Inside origin, as GitHub merges on its side: no fetch and push round trip (RISA-3698).
+  const origin = join(root, "origin.git");
+  const merge = run(origin, [
     "commit-tree",
     `${head}^{tree}`,
     "-p",
-    "FETCH_HEAD",
+    "refs/heads/staging",
     "-p",
     head,
     "-m",
     args[args.indexOf("--subject") + 1],
-  ]);
-  git(["push", "-q", "origin", `${merge}:refs/heads/staging`]);
+  ]).out;
+  if (!run(origin, ["update-ref", "refs/heads/staging", merge]).ok) throw new Error("the fake merge failed");
   pr.merged = { oid: merge, head };
   return world.mergeAnswerLost ? { ok: false, out: "" } : { ok: true, out: "" };
 }
@@ -213,7 +213,9 @@ function setUp() {
   repo = join(root, "repo");
   gitInit(["-q", "--bare", "-b", "dev", origin], { cwd: root, env: gitEnv() });
   run(root, ["clone", "-q", origin, repo]);
-  git(["checkout", "-q", "-B", "dev"]);
+  // No auto gc or maintenance after each push and fetch: none has anything to do here (RISA-3698).
+  run(origin, ["config", "receive.autogc", "false"]);
+  git(["config", "maintenance.auto", "false"], ["checkout", "-q", "-B", "dev"]);
   commit("chore: start", "a.txt");
   git(["branch", "staging"]);
   commit("feat: new work", "b.txt");
@@ -246,18 +248,20 @@ beforeAll(() => {
   built = { root, tip };
 });
 afterAll(() => removeTemp(built.root));
-beforeEach(() => {
-  root = copyFixture(built.root, "risa-promote-test-", ["repo"]);
-  repo = join(root, "repo");
-  tip = built.tip;
-  reset();
-  // The guard on every test: the only remote is the bare repository in the temp directory.
-  expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
-});
-
-afterEach(() => {
-  removeTemp(root);
-});
+// A copy for each test of the describes that call this; releasePasses' cases read no repository.
+const eachOwnRepo = () => {
+  beforeEach(() => {
+    root = copyFixture(built.root, "risa-promote-test-", ["repo"]);
+    repo = join(root, "repo");
+    tip = built.tip;
+    reset();
+    // The guard on every test: the only remote is the bare repository in the temp directory.
+    expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+  });
+  afterEach(() => {
+    removeTemp(root);
+  });
+};
 
 describe("the fixture", () => {
   it("stops at a failed git init, before any later git command", () => {
@@ -274,6 +278,7 @@ describe("the fixture", () => {
 });
 
 describe("promote merges", () => {
+  eachOwnRepo();
   it("a green candidate, pinned to its tip with a merge commit, and deletes its refs", async () => {
     addRun(1, baseVerdict());
     expect(await promote()).toBe(0);
@@ -334,6 +339,7 @@ describe("promote merges", () => {
 });
 
 describe("promote refuses", () => {
+  eachOwnRepo();
   /** @type {string} */ let before;
   beforeEach(() => {
     before = onOrigin("staging");
@@ -460,6 +466,7 @@ describe("promote refuses", () => {
 });
 
 describe("a time verdict and --accept-time (RISA-2888)", () => {
+  eachOwnRepo();
   const WORDS = "promote it, the browser job ran long but every test passed";
   const timeVerdict = (over = {}) => baseVerdict({ kind: "time", time: { jobs: ["browser"] }, ...over });
 
@@ -488,6 +495,7 @@ describe("a time verdict and --accept-time (RISA-2888)", () => {
 });
 
 describe("at the merge", () => {
+  eachOwnRepo();
   it("a commit pushed after the verdict can't slip through", async () => {
     addRun(1, baseVerdict());
     const before = onOrigin("staging");
@@ -535,6 +543,7 @@ describe("at the merge", () => {
 });
 
 describe("the held dev PR into staging", () => {
+  eachOwnRepo();
   it("is never counted, merged, closed or edited", async () => {
     const held = { ...HELD };
     prs.unshift(held);
