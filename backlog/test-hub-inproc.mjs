@@ -22,10 +22,12 @@ import {
   receiveMessageOnPort,
   workerData,
 } from "node:worker_threads";
-import { hubDbPid } from "../loops/test-support/test-db.mjs";
 
 const require = createRequire(import.meta.url);
 const cp = require("node:child_process");
+
+// A hub test database's name, as loops/test-support/test-db.mjs hubDbName makes it.
+const HUB_TEST_DB = /^risa_hub_test_p\d+_[0-9a-f]+$/;
 
 /** @param {string | undefined} url */
 export function inProcUrl(url) {
@@ -33,7 +35,7 @@ export function inProcUrl(url) {
   if (u.startsWith("pglite:")) return true;
   if (!/^postgres(ql)?:/.test(u)) return false;
   try {
-    return hubDbPid(decodeURIComponent(new URL(u).pathname.slice(1))) !== null;
+    return HUB_TEST_DB.test(decodeURIComponent(new URL(u).pathname.slice(1)));
   } catch {
     return false;
   }
