@@ -97,7 +97,15 @@ import {
   sliceSections,
 } from "./prompts/slice-fields.mjs";
 import { isMain } from "./shared/is-main.mjs";
-import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
+import {
+  ROUTES_TS,
+  ROUTE_FILES,
+  USAGE_TS,
+  commandRoutes,
+  namesCommand,
+  repoOptionChanges,
+  repoUsageChange,
+} from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
 import { isStanding, runningTopics } from "./asks/card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
@@ -574,6 +582,14 @@ export const GUARD_TESTS = [
     reads: /^(loops\/silent-catches\.json|(loops|backlog)\/.+(?<!\.test)\.(mjs|ts))$/,
     always: true,
   },
+  // No code file under loops/ or ci/ (.mjs, .ts, .js, .sh) or bin/, its path naming no test, spells
+  // out the skeptic folder: it lists them with `git ls-files loops bin ci` (RISA-3730; 3.4 s).
+  {
+    test: "loops/commands/routes.test.mjs",
+    reads: /^(?!.*test)((loops|ci)\/.+\.(mjs|ts|js|sh)|bin\/.+)$/,
+  },
+  // Every relative import of a file in loops/dispatch/ resolves to a file: it lists the folder (RISA-3730).
+  { test: "loops/dispatch/dispatch.test.mjs", reads: /^loops\/dispatch\/[^/]+$/ },
 ];
 
 /**
@@ -641,7 +657,10 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * starting a command by the front door (FRONT_DOOR, startsCommand, RISA-1940), themselves
  * or through a fixture they import; a changed help-text module (USAGE_TS) with USAGE (its
  * usage text's commands, usageChange) the tests prdTests picks for them, without it every
- * test starting a command. A changed command file whose
+ * test starting a command. A changed command file in ROUTES (prd-commands.mjs's
+ * commandRoutes, RISA-3697) adds the tests starting a command that name one of its
+ * command words (namesCommand): the ones bin/risa or cli.ts start it in, which import
+ * nothing of it. Capped like the script tests, not kept like the guards. A changed command file whose
  * options or usage lines changed (HELP, prd-commands.mjs's repoOptionChanges) adds the
  * help tests reading its text (helpTests, RISA-2393). A test importing
  * a fixture module or record harness (FIXTURE, `recover-fixture.mjs`, `arms-record.ts`)
@@ -655,6 +674,7 @@ export function guardTests(changed, tracked, guards = GUARD_TESTS) {
  * @param {import("./prd-commands.mjs").PrdChange | null} [usage]
  * @param {string[]} [help] the changed command files whose options or usage lines changed
  * @param {(file: string) => boolean} [live] whether a changed file is in the checkout (pinTests)
+ * @param {Map<string, string[]> | null} [routes] each command file and its command words (commandRoutes)
  * @returns {{ mode: "narrow" | "full", tests: string[], unnamed: string[], mentioned: { script: string, count: number }[], pins: string[] }}
  */
 export function scriptTests(
@@ -665,6 +685,7 @@ export function scriptTests(
   usage = null,
   help = [],
   live = () => true,
+  routes = null,
 ) {
   const own = new Set(changed);
   const imports = new Map(tests.map((t) => [t, helperImports(t)]));
@@ -705,6 +726,10 @@ export function scriptTests(
   if (changed.includes(USAGE_TS))
     for (const t of usage ? prdTests(tests, usage) : starting()) if (!own.has(t.file)) picked.add(t.file);
   for (const t of helpTests(tests, help)) if (!own.has(t.file)) picked.add(t.file);
+  const words = routes ? changed.filter((f) => !TEST_FILE.test(f)).flatMap((f) => routes.get(f) ?? []) : [];
+  if (words.length)
+    for (const t of starting())
+      if (!own.has(t.file) && words.some((w) => namesCommand(t, w))) picked.add(t.file);
   for (const f of guardTests(
     changed,
     tests.map((t) => t.file),
@@ -1071,7 +1096,8 @@ const callee = (/** @type {string} */ text, /** @type {number} */ open) =>
 /**
  * `--script-tests`: scriptTests on the repo's tracked test files, read once each; with
  * BASE, the help-text module's diff since its merge base read for prdTests,
- * and the command files' for helpTests.
+ * and the command files' for helpTests; the route table's command files (commandRoutes),
+ * when the repo has one.
  */
 function scriptTestsCli(
   /** @type {string} */ repo,
@@ -1098,7 +1124,10 @@ function scriptTestsCli(
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
   const live = (/** @type {string} */ f) => existsSync(join(repo, f));
-  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live);
+  const table = join(repo, ROUTES_TS);
+  // no route table: no command file adds its tests
+  const routes = existsSync(table) ? commandRoutes(readFileSync(table, "utf8")) : null;
+  const found = scriptTests(changed, tests, GUARD_TESTS, helpers, usage, help, live, routes);
   const {
     mode,
     tests: picked,

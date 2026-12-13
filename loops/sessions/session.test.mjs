@@ -231,6 +231,26 @@ describe("session.sh and the last session's hand-off (RISA-1635)", () => {
       expect(rec().handedOff).toEqual(handed);
     }
   });
+
+  it("a tab start over a former headless record drops its headless fields and records its own pid (RISA-3745)", () => {
+    const old = {
+      kind: "prd",
+      pid: 9_999_999,
+      headless: "true",
+      sessionId: "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21",
+      bgId: "bg-fixture",
+      launchId: "launch-fixture",
+      configDir: "/acct/former",
+      settingsFile: "/acct/former/settings.json",
+    };
+    writeRecord(sessions(), "prd-quay", old);
+    expect(run(["a prompt"]).status).toBe(0);
+    const r = rec();
+    for (const key of ["headless", "sessionId", "bgId", "launchId", "configDir", "settingsFile"])
+      expect(r).not.toHaveProperty(key);
+    expect(r.pid).toEqual(expect.any(Number));
+    expect(r.pid).not.toBe(old.pid);
+  });
 });
 
 describe("session.sh started from inside a Claude Code session (RISA-1187)", () => {

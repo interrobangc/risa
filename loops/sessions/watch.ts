@@ -19,10 +19,12 @@
 // `head` and text (exit 1 with none), and takes a final one's slice stack down
 // (handoff-stack.ts, RISA-3108). A final one whose `head` is already in
 // `prd/<topic>` (`git merge-base --is-ancestor`, read once a hand-off while gathering)
-// and that was raised already, or whose branch merged (below), is a re-send and wakes no
-// one (action none, `hand-off of <short head> already merged`; RISA-1443). One newer than
-// the last raised is raised though its head is in: a slice that hands off with no commits
-// of its own (its head the PRD tip it started from) wakes its orchestrator (RISA-2532). A slice whose
+// and that was raised already, or whose branch merged (below), or whose branch merged at or
+// after the hand-off (sliceMergedAt: a fix round's merge of `prd/` moved the tip since,
+// RISA-3688), is a re-send and wakes no one (action none, `hand-off of <short head> already
+// merged`; RISA-1443). One newer than the last raised is raised though its head is in: a
+// slice that hands off with no commits of its own (its head the PRD tip it started from, no
+// merge since its fork) wakes its orchestrator (RISA-2532). A slice whose
 // branch tip is a parent of a merge commit on `prd/<topic>` is merged too (its branch
 // merged), idle by design: never nudged (RISA-2262).
 //
@@ -540,9 +542,12 @@ export function decide({
       const hAt = ms(h.at);
       const before = ms(handoffsRaised[w.n]);
       const fresh = hAt !== null && (before === null || hAt > before);
-      // A re-send (RISA-1443): its head is in the PRD branch and it was raised already or its
-      // branch merged. A fresh one is raised though its head is in: a no-op slice (RISA-2532).
-      resend = w.handoffMerged && (w.branchMerged || !fresh);
+      // A re-send (RISA-1443): its head is in the PRD branch and it was raised already, its
+      // branch merged, or the branch merged at or after it (a fix round's merge of prd/ moved
+      // the tip since, RISA-3688). A fresh one is raised though its head is in: a no-op slice,
+      // no merge since its fork (RISA-2532).
+      const mergedSince = hAt !== null && (ms(w.mergedAt) ?? -Infinity) >= hAt;
+      resend = w.handoffMerged && (w.branchMerged || !fresh || mergedSince);
       // A fix round's interim stop (RISA-2645): newer than a hand-off acted on, no hand-off line.
       // Acted on: raised or read, the branch merged, or a mark set after the slice's first
       // final hand-off (RISA-2666; a nudge while it worked is no act on a hand-off).

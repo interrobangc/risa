@@ -182,6 +182,28 @@ describe("reply", () => {
     expect(entries({ dir: p.outbox })).toHaveLength(1);
   });
 
+  it("takes the bare number the wait printed for its m id, in a reply and in messages --done (RISA-3603)", () => {
+    const p = project();
+    const m = peerMessage(p.box);
+    expect(m.id).toBe("m1");
+    reply({ ...p.opts, id: "1", text: "landed", session: "prd-sample" });
+    expect(synced(p.calls)).toMatchObject([{ to: "other", inReplyTo: "beta-1-abcdef" }]);
+    expect(doneAt(p.box, "m1")).toEqual(expect.any(String));
+    const n = createMessage(p.box, {
+      from: { project: "other", machine: "beta" },
+      to: "sample",
+      text: "and the next?",
+    });
+    expect(n.id).toBe("m2");
+    const done = runGroup(process.execPath, [CLI, "messages", "--done", n.id.slice(1), "--main", p.main], {
+      encoding: "utf8",
+      env: p.env,
+    });
+    expect(done.status).toBe(0);
+    expect(doneAt(p.box, n.id)).toEqual(expect.any(String));
+    expect(() => reply({ ...p.opts, id: "7", text: "landed" })).toThrow(/no message m7\b/);
+  });
+
   it("refuses a reply to a notice from Risa, leaving it undone", () => {
     const p = project();
     const m = createMessage(p.box, {

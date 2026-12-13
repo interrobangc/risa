@@ -1,9 +1,10 @@
 // `messages --wait` wakes on the mailbox folder (message.mjs waitForMessages): a waiter
 // with a 60 s interval prints a message made in its mailbox once it has made that folder
-// (just before arming its watch) and exits inside its run limit, so only the watch can have
-// woken it (RISA-2884: no elapsed bound); with the watch made to throw (a preload replacing
-// fs.watch) the interval still finds one; a message already undelivered when the wait starts
-// is printed at once. Each waiter runs async through spawnGroup on a temp mailbox, its limits
+// (just before arming its watch) and past the watch's settle window, and exits inside its run
+// limit, so only the watch can have woken it (RISA-2884: no elapsed bound); with the watch made
+// to throw (a preload replacing fs.watch) the interval still finds one; with a watch that never
+// reports, a message made while it may still be starting is found by the settle window's reads
+// (RISA-3741); a message already undelivered when the wait starts is printed at once. Each waiter runs async through spawnGroup on a temp mailbox, its limits
 // scaled for the load (RISA-1848) but always under the wait's fallback wakes, its 60 s
 // interval and its PICKUP_SEC pickup pass, so neither can stand in for the watch
 // (RISA-3682: the scaled limit passed 60 s at a load of 45); nothing reads ~/.risa or a
@@ -14,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createMessage, listMessages, sessionMailbox } from "./messages.mjs";
+import { WATCH_SETTLE_MS, WATCH_SETTLE_POLL_MS } from "./message.mjs";
 import { PICKUP_SEC } from "./message-pickup.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -107,19 +109,21 @@ function startWait(root, env, nodeArgs = []) {
 /**
  * A preload in ROOT that, past the waiter's first fs.watch call, writes ARMED on the next
  * turn: the waiter arms its watch and makes its first pass in one turn, so a message made
- * after ARMED can only come to it by the watch or the interval. With NO_WATCH the watch
- * throws instead. Returns the node argument that loads it.
+ * after ARMED can only come to it by the watch or the interval. With WATCH `throw` the watch
+ * throws instead; with `silent` it returns a watcher that never reports. Returns the node
+ * argument that loads it.
  */
-function armedPreload(root, armed, noWatch = false) {
+function armedPreload(root, armed, watch = "real") {
   const preload = join(root, "armed.mjs");
   writeFileSync(
     preload,
     `import fs from "node:fs";
+import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 const real = fs.watch;
 fs.watch = (...args) => {
   setImmediate(() => fs.writeFileSync(${JSON.stringify(armed)}, ""));
-  ${noWatch ? 'throw new Error("no watch on this platform");' : "return real(...args);"}
+  ${{ real: "return real(...args);", throw: 'throw new Error("no watch on this platform");', silent: "return Object.assign(new EventEmitter(), { close() {} });" }[watch]}
 };
 syncBuiltinESMExports();
 `,
@@ -128,16 +132,17 @@ syncBuiltinESMExports();
 }
 
 /**
- * Waits on ROOT's mailbox BOX with ENV (the watch throwing, with NO_WATCH): once the waiter
- * has armed its watch and made its first pass, a message is made there; returns what the
- * waiter printed, failing unless it exits 0 with nothing on stderr.
+ * Waits on ROOT's mailbox BOX with ENV (its watch WATCH, as armedPreload's): once the waiter
+ * has armed its watch and made its first pass, and AFTER_MS more, a message is made there;
+ * returns what the waiter printed, failing unless it exits 0 with nothing on stderr.
  */
-async function waitAndSend(root, box, env, noWatch = false) {
+async function waitAndSend(root, box, env, watch = "real", afterMs = 0) {
   const armed = join(root, "armed");
-  const { exited } = startWait(root, env, [armedPreload(root, armed, noWatch)]);
+  const { exited } = startWait(root, env, [armedPreload(root, armed, watch)]);
   let done = false;
   void exited.then(() => (done = true));
   await until(() => done || existsSync(armed), 15_000, "the waiter's first pass");
+  if (afterMs) await new Promise((resolve) => setTimeout(resolve, afterMs));
   expect(done).toBe(false);
   createMessage(box, { from, to: "lighthouse", text: "the tide is in" });
   const r = await exited;
@@ -150,7 +155,8 @@ describe("messages --wait", () => {
   it("wakes on a message made in the mailbox, well before a 60 s interval", async () => {
     const { root, box, sessions, env } = setup(INTERVAL_MS);
     liveRecord(sessions, "coordinator", "coordinator");
-    const out = await waitAndSend(root, box, env);
+    // Past the settle window and its last read, so its reads can't stand in for the watch.
+    const out = await waitAndSend(root, box, env, "real", WATCH_SETTLE_MS + 2 * WATCH_SETTLE_POLL_MS);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
@@ -158,7 +164,15 @@ describe("messages --wait", () => {
   it("falls back to the interval when the watch throws", async () => {
     const { root, box, sessions, env } = setup(200);
     liveRecord(sessions, "coordinator", "coordinator");
-    const out = await waitAndSend(root, box, env, true);
+    const out = await waitAndSend(root, box, env, "throw");
+    expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
+    expect(listMessages(box)[0].deliveredAt).toBeTruthy();
+  });
+
+  it("finds a message made while the watch is still starting, before a 60 s interval (RISA-3741)", async () => {
+    const { root, box, sessions, env } = setup(INTERVAL_MS);
+    liveRecord(sessions, "coordinator", "coordinator");
+    const out = await waitAndSend(root, box, env, "silent", 100);
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });

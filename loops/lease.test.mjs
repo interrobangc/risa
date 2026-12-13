@@ -386,17 +386,12 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
       ],
       { RISA_LEASE_NO_TESTS: "1" },
     );
-    // The record the wait reads, not the take's message: it says so before it writes it (RISA-3080).
+    // The record is written before the take's line, so a wait begun at the line finds it (RISA-3707).
     const unleased = join(env[ROOT_VAR], "check", ".unleased");
-    await until(
-      () =>
-        existsSync(unleased) &&
-        readdirSync(unleased).some((p) => {
-          const name = join(unleased, p, "name");
-          return existsSync(name) && /^started=/m.test(readFileSync(name, "utf8"));
-        }),
-    );
-    expect(run.err).toContain("RISA-2939");
+    await until(() => run.err.includes("RISA-2939"));
+    expect(
+      readdirSync(unleased).some((p) => /^started=/m.test(readFileSync(join(unleased, p, "name"), "utf8"))),
+    ).toBe(true);
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
     await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
     await sleep(POLLS);
@@ -697,6 +692,34 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     await Promise.all([...held, land, slice].map((h) => h.exit));
   });
 
+  // RISA-3706: a landing's check that marks itself between a slice take's look at the queue
+  // and its claim is still ahead of it: the slice gives the slot back.
+  it("lets a landing's check that queued during a slice take's claim have the slot", async () => {
+    const extra = { [ROOT_VAR]: join(root, "priority-claim", "leases") };
+    const one = await hold("check", "one", extra);
+    const marker = join(root, "priority-claim-slice");
+    const slice = start(["hold", "check", "--label", "slice check"], {
+      ...extra,
+      [PAUSE_VAR]: `write:${marker}`,
+    });
+    await until(() => existsSync(marker));
+    const land = start(["hold", "check", "--label", "landing check"], { ...extra, [PRIORITY_VAR]: "1" });
+    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    writeFileSync(`${marker}.go`, "");
+    await until(() => holdLine(land), 8000);
+    expect(holdLine(land)[1]).toBe("2");
+    await sleep(POLLS);
+    expect(holdLine(slice)).toBeNull();
+    expect(slice.child.exitCode).toBeNull();
+    for (const h of [one, land, slice]) h.child.stdin.end();
+    await Promise.all([one, land, slice].map((h) => h.exit));
+    // Unpaused, a lone slice take claims at once.
+    const lone = await hold("check", "lone slice check", extra);
+    expect(lone.n).toBe(1);
+    lone.child.stdin.end();
+    await lone.exit;
+  });
+
   // check's own setting of it (prd/ on, slice/ off) is asserted from a real run in
   // commands/arms-check.test.mjs; here only that the command doesn't inherit it.
   it("is not passed to the command", () => {
@@ -982,6 +1005,37 @@ describe("a short check goes ahead of long ones queued not long before it (RISA-
     });
     expect(r.status).toBe(0);
     expect(r.out).toBe("[unset]\n");
+  });
+});
+
+describe("a long wait re-estimates itself (RISA-3508)", SLOW, () => {
+  const count = (text, what) => text.split(what).length - 1;
+  const waitBehind = async (name, usual) => {
+    const extra = { [ROOT_VAR]: join(root, name, "leases") };
+    const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: usual });
+    const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, RISA_LEASE_REESTIMATE: "1" });
+    await until(() => waiter.err.includes("Expected wait"));
+    return { held, waiter };
+  };
+  const end = async (all) => {
+    for (const h of all) h.child.stdin.end();
+    await Promise.all(all.map((h) => h.exit));
+  };
+
+  it("estimates again once the holders pass their usual time, and only once while they're inside it", async () => {
+    const over = await waitBehind("reestimate-over", "1");
+    await until(
+      () => count(over.waiter.err, "Expected wait") >= 2 && over.waiter.err.includes("Still waiting after"),
+    );
+    expect(holdLine(over.waiter)).toBeNull();
+    await end([...over.held, over.waiter]);
+
+    const inside = await waitBehind("reestimate-inside", "600");
+    await sleep(2500);
+    expect(holdLine(inside.waiter)).toBeNull();
+    expect(count(inside.waiter.err, "Expected wait")).toBe(1);
+    expect(inside.waiter.err).not.toContain("Still waiting after");
+    await end([...inside.held, inside.waiter]);
   });
 });
 

@@ -183,18 +183,31 @@ export const ROUTES_TS = "loops/commands/routes.ts";
 
 /**
  * The command files the route table's text names (its front, node, script and ts
- * entries' third argument), less ROUTE_FILES, whose changes select every test starting a
- * command already.
+ * entries' third argument), each with the command words its entries name (their first),
+ * less ROUTE_FILES, whose changes select every test starting a command already
+ * (RISA-3697). One pass, which commandFiles reads too.
+ * @param {string} text the route table's text
+ * @returns {Map<string, string[]>}
+ */
+export function commandRoutes(text) {
+  /** @type {Map<string, string[]>} */
+  const routes = new Map();
+  for (const m of text.matchAll(/^\s*(?:front|node|script|ts)\(\s*"([^"]+)",\s*"[^"]+",\s*"([^"]+)"/gm)) {
+    const [, word = "", file = ""] = m;
+    if (ROUTE_FILES.includes(file)) continue;
+    const words = routes.get(file) ?? [];
+    if (!words.includes(word)) words.push(word);
+    routes.set(file, words);
+  }
+  return routes;
+}
+
+/**
+ * The command files the route table's text names (commandRoutes' files), sorted.
  * @param {string} text the route table's text
  * @returns {string[]}
  */
-export function commandFiles(text) {
-  const files = new Set();
-  for (const m of text.matchAll(/^\s*(?:front|node|script|ts)\(\s*"[^"]+",\s*"[^"]+",\s*"([^"]+)"/gm))
-    files.add(m[1]);
-  for (const f of ROUTE_FILES) files.delete(f);
-  return [...files].sort();
-}
+export const commandFiles = (text) => [...commandRoutes(text).keys()].sort();
 
 /** A line of option parsing or usage text: a `--flag`, the USAGE constant, a `usage:` line. */
 const OPTION_LINE = /--[a-z][\w-]*|\bUSAGE\b|\busage:/;

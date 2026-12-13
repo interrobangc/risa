@@ -58,8 +58,8 @@
 //     <main>/.loops/.check-times.log (the main checkout: RISA_MAIN, else the worktree's
 //     repo's first worktree). Never fails: an error it can't judge past is one stderr line,
 //     `slice-failures: couldn't judge the rerun: <error>`.
-//   node slice-failures.ts before-check <worktree>   check-run.sh runs it before a `slice
-//     hand-off` check: exits 3 printing RERUN_LINE when beforeCheck gives it, else 0 (an
+//   node slice-failures.ts before-check <worktree>   commands/arms-checkout.ts runs it before a
+//     `slice hand-off` check's lease (RISA-3718): exits 3 printing RERUN_LINE when beforeCheck gives it, else 0 (an
 //     error is one stderr line and 0).
 import { spawnSync } from "node:child_process";
 import {
