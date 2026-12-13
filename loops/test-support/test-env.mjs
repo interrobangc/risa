@@ -75,6 +75,15 @@ export const GIT_REPO_VARS = [
 export const JOB_VARS = ["RISA_JOBS_DIR", "RISA_JOB_ID"];
 
 /**
+ * A running check's variables (check-run.sh's state folder and counts file, lease.sh run's
+ * held lease and its queued mark), which a check hands its tests: with them, a test's queued
+ * lease take beats into the outer check's lease-wait file, so the check's wait line names
+ * the test's lease kinds and its budget and silence limit leave that time out (RISA-3678),
+ * and a test's check-hook.sh would give back the outer check's lease.
+ */
+export const CHECK_VARS = ["RISA_CHECK_STATE", "RISA_CHECK_COUNTS", "RISA_LEASE_HELD", "RISA_LEASE_QUEUED"];
+
+/**
  * Deletes, in place, the variables no test may inherit whatever its env: GIT_REPO_VARS and
  * JOB_VARS. The global setup (test-global-setup.mjs) runs it before anything spawns.
  * @param {Record<string, string | undefined>} env
@@ -121,7 +130,7 @@ function gitConfigIn(home, identity) {
  * path in its child's env (RISA-1364); no hub (machine.mjs hubUrlOf's RISA_HUB_URL empty:
  * none), never the machine's, so a fixture's ledger rows reach no real hub: a test that needs
  * one sets its own in its child's env (RISA-1617); no tailscale (NO_TAILSCALE); none of a
- * session's state variables. With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
+ * session's state variables, nor a running check's (CHECK_VARS). With `inboxStore`, RISA_INBOX_STORE is that folder (a temp one:
  * test-setup.mjs), never an inherited one, so no test clones into the machine's
  * ~/.risa/inbox-store (inbox-store.mjs storeRoot); without it, an inherited value is dropped
  * (RISA-2184). A test that wants its own store sets its own. No git repository variable
@@ -149,7 +158,7 @@ export function hermeticEnv(env, { inboxStore, home, main, gitIdentity = false }
   for (const [name, value] of Object.entries(env)) {
     if (SESSION_VARS.includes(name)) continue;
     if (SESSION_PREFIXES.some((prefix) => name.startsWith(prefix))) continue;
-    if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name)) continue;
+    if (GIT_REPO_VARS.includes(name) || JOB_VARS.includes(name) || CHECK_VARS.includes(name)) continue;
     if (name === "RISA_INBOX_STORE" || name === "RISA_TEST_HOME") continue;
     out[name] = value;
   }

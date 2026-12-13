@@ -9,10 +9,12 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
@@ -63,9 +65,11 @@ afterAll(() => removeTemp(root));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// start(args, extra) → a running lease.sh, with its output so far and its exit.
+// start(args, extra) → a running lease.sh, with its output so far and its exit. It runs
+// in a process group of its own (spawnGroup), killed when the test finishes: a run's
+// command (a poller waiting on a go-file) dies with it, never left behind (RISA-3501).
 const start = (args, extra = {}) => {
-  const child = spawn("bash", [LEASE_SH, ...args], {
+  const child = spawnGroup("bash", [LEASE_SH, ...args], {
     env: { ...env, ...extra },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -76,10 +80,10 @@ const start = (args, extra = {}) => {
   p.exit = new Promise((r) => child.once("exit", (code, signal) => r(code ?? signal)));
   return p;
 };
-// until(cond, ms, state) → once cond() holds; past ms, fails with state()'s
-// account of what it saw instead, so a CI-only timeout says which part stuck.
+// until(cond, ms, state) → once cond() holds; past ms (scaled for the load), fails with
+// state()'s account of what it saw instead, so a CI-only timeout says which part stuck.
 const until = async (cond, ms = 10_000, state) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + scaledWait(ms);
   while (!cond()) {
     if (Date.now() > end) throw new Error(`timed out after ${ms} ms${state ? `:\n${state()}` : ""}`);
     await sleep(50);
@@ -98,7 +102,7 @@ const cli = (args, extra = {}) => {
 };
 const dir = (kind, n) => join(env[ROOT_VAR], kind, String(n));
 
-const SLOW = { timeout: 40_000 };
+const SLOW = { timeout: scaledWait(40_000) };
 // A take or wait meant to give up after 1 s polls once a second, so its message
 // reads a whole second (its limit counts wall time, RISA-2239).
 const GIVE_UP = (kind) => ({ [`RISA_${kind.toUpperCase()}_POLL`]: "1" });
@@ -303,7 +307,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
   const prdWait = (args, extra = {}) => {
     const cwd = join(root, "wt-a");
     mkdirSync(cwd, { recursive: true });
-    const child = spawn(process.execPath, [FRONT, "wait", ...args], {
+    const child = spawnGroup(process.execPath, [FRONT, "wait", ...args], {
       cwd,
       env: { ...env, ...extra },
       stdio: ["ignore", "pipe", "pipe"],
@@ -349,8 +353,9 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     writeFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 1, { step: "unit", failed: "old.test.mjs" }));
     const h = await hold("check", "pnpm check (quick)", wt);
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
-    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
-    expect(w.out).toMatch(/wt-a: pnpm check \(quick\) \(pid \d+/);
+    // The holder's line comes after the waiting line, maybe in a later chunk (RISA-2682).
+    await until(() => /wt-a: pnpm check \(quick\) \(pid \d+/.test(w.out));
+    expect(w.out).toContain("Waiting (up to 0m30s) for wt-a's check:");
     await sleep(POLLS);
     expect(w.child.exitCode).toBeNull();
     appendFileSync(env.RISA_CHECK_LOG, checkLine("wt-b", 1) + checkLine("wt-a", 0));
@@ -382,7 +387,17 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
       ],
       { RISA_LEASE_NO_TESTS: "1" },
     );
-    await until(() => run.err.includes("RISA-2939"));
+    // The record the wait reads, not the take's message: it says so before it writes it (RISA-3080).
+    const unleased = join(env[ROOT_VAR], "check", ".unleased");
+    await until(
+      () =>
+        existsSync(unleased) &&
+        readdirSync(unleased).some((p) => {
+          const name = join(unleased, p, "name");
+          return existsSync(name) && /^started=/m.test(readFileSync(name, "utf8"));
+        }),
+    );
+    expect(run.err).toContain("RISA-2939");
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
     await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
     await sleep(POLLS);
@@ -755,10 +770,29 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     const { at, extra } = setup("gate-queued");
     const order = join(at, "order");
     const held = await holdAll("check", ["one", "two"], extra);
-    const slices = [3, 4, 5].map((n) => check(`slice ${n}`, order, extra));
+    // Each slice's take beats into a state folder of its own at the end of each waiting round.
+    const slices = [3, 4, 5].map((n) => {
+      const state = join(at, `state-${n}`);
+      mkdirSync(state);
+      return Object.assign(check(`slice ${n}`, order, { ...extra, RISA_CHECK_STATE: state }), { state });
+    });
     await until(() => slices.every((p) => p.err.includes("Expected wait")));
     const land = check("landing", order, { ...extra, [PRIORITY_VAR]: "1" });
     await until(() => land.err.includes("waiting as a landing's check"));
+    // A slice's round that began before the landing queued could still claim the freed slot
+    // past it (RISA-3332): wait for two beats of each slice, so its next round began after.
+    const beat = (p) => {
+      const st = statSync(join(p.state, "lease-wait"), { bigint: true, throwIfNoEntry: false });
+      return st ? `${st.ino}:${st.mtimeNs}` : "";
+    };
+    const beats = slices.map((p) => ({ last: beat(p), seen: 0 }));
+    await until(() =>
+      slices.every((p, i) => {
+        const now = beat(p);
+        if (now !== beats[i].last) Object.assign(beats[i], { last: now, seen: beats[i].seen + 1 });
+        return beats[i].seen >= 2;
+      }),
+    );
     // One slot freed at a time: two at once let a slice's command start beside the landing's and race its line.
     held[0].child.stdin.end();
     await until(() => existsSync(order) && readFileSync(order, "utf8").length > 0);
