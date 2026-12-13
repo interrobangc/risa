@@ -341,10 +341,14 @@ function narrowedFiles(/** @type {Deps} */ deps, /** @type {string} */ head) {
   if (!r.ok || !r.out.trim()) return null;
   try {
     const files = JSON.parse(r.out)?.files;
-    return Array.isArray(files) ? files.filter((f) => typeof f === "string") : null;
-  } catch {
-    return null;
+    if (Array.isArray(files)) return files.filter((f) => typeof f === "string");
+    deps.log(`warning: ${head.slice(0, 8)}:${file} lists no files; refreshing the whole run`);
+  } catch (e) {
+    deps.log(
+      `warning: ${head.slice(0, 8)}:${file} unreadable (${e instanceof Error ? e.message : e}); refreshing the whole run`,
+    );
   }
+  return null;
 }
 
 /** The table at PATH; a missing one is empty; throws on an unreadable one. */

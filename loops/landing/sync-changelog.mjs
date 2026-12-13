@@ -394,6 +394,7 @@ function parseTable(text, empty = false) {
     if (t.tiers !== undefined && (typeof t.tiers !== "object" || t.tiers === null)) return null;
     return t;
   } catch {
+    // fallback: a side that doesn't parse leaves the conflict, which the merge reports
     return null;
   }
 }
