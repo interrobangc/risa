@@ -3,6 +3,12 @@
 // condition polling a flag file. The tick's wait rules (re-arm however often, reap a
 // leftover poll, tell an untold wait, give up after three failed tells) and `job wait`
 // through a lost runner.
+//
+// The runners and polls these tests start (job.mjs's spawnRunner and runCommand, and
+// the tick's re-arms) are detached groups outside runGroup's watchdog, so a killed
+// worker's afterEach never ends them (RISA-1870). Each node process they start loads
+// BOUND (NODE_OPTIONS): it SIGKILLs itself within ~200 ms of this worker being gone, so
+// nothing polls on after a killed test file.
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +21,8 @@ import { listMessages, sessionMailbox } from "../asks/messages.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./job.mjs", import.meta.url).pathname;
+const BOUND = `const o=${process.pid};setInterval(()=>{try{process.kill(o,0)}catch(e){if(e.code==="ESRCH")process.kill(process.pid,"SIGKILL")}},200).unref();`;
+const BOUND_IMPORT = `--import=data:text/javascript,${encodeURIComponent(BOUND)}`;
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
@@ -134,6 +142,7 @@ beforeEach(() => {
     RISA_WATCH_POLL_MS: "100",
     RISA_JOB_KILL_GRACE: "2",
     RISA_SIGNAL: "off",
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${BOUND_IMPORT}`.trim(),
   };
   for (const k of [
     "RISA_SESSION_NAME",

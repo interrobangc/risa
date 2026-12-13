@@ -493,6 +493,53 @@ describe("a clean verdict carried over dev merges", () => {
     expect(codeGo(store, "x", synced, "dev", repo).ok).toBe(false);
   });
 
+  // RISA-2353 (m2783): dev made the branch's own change, so the file left the PR's diff at the head.
+  it("carries the code skeptic's go when dev made the branch's change in the reviewed content, not another", () => {
+    const same = mergeDev({ "mine.txt": lines(1) });
+    expect(carryRefusal(repo, "dev", reviewed, same, undefined, { overlap: true })).toBeNull();
+    git("reset", "-q", "--hard", reviewed);
+    git("checkout", "-q", "dev");
+    git("reset", "-q", "--hard", "HEAD~1");
+    git("checkout", "-q", "prd/x");
+    const other = mergeDev({ "mine.txt": lines(1, 7) });
+    expect(carryRefusal(repo, "dev", reviewed, other, undefined, { overlap: true })).toBe(
+      "the PR's diff against dev changed",
+    );
+  });
+
+  // RISA-3308: a conflict resolved only in docs is a plain merge; one in a code file isn't.
+  it("carries over a merge resolving a conflict only in docs, not one resolving it in code", () => {
+    const conflictIn = (file) => {
+      const write = (files, msg) => {
+        mkdirSync(join(repo, "docs"), { recursive: true });
+        commit(files, msg);
+      };
+      // Dev's code comes too, so the head isn't the reviewed code (RISA-3065's carry).
+      git("checkout", "-q", "dev");
+      write({ [file]: "dev\n", [`dev-${file.replace("/", "-")}.txt`]: "dev\n" }, "dev work");
+      git("checkout", "-q", "prd/x");
+      write({ [file]: "branch\n" }, "branch work");
+      expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
+      return commit({ [file]: "branch\ndev\n" }, "merge dev");
+    };
+    const docs = conflictIn("docs/x.md");
+    expect(carryRefusal(repo, "dev", reviewed, docs, "\\.md$", { overlap: true })).toBeNull();
+    const code = conflictIn("x.mjs");
+    expect(carryRefusal(repo, "dev", git("rev-parse", "HEAD~1"), code, "\\.md$", { overlap: true })).toMatch(
+      /isn't a plain merge of dev/,
+    );
+  });
+
+  // RISA-2626: patch-id --verbatim, so a dev whitespace edit in a context line beside a
+  // reviewed hunk reaches the zero-context comparison, which carries it (--stable hid it).
+  it("carries a dev whitespace edit in a context line on the zero-context comparison", () => {
+    const head = mergeDev({ "mine.txt": lines().replace("line 3", "line  3") });
+    expect(carryReport(repo, "dev", reviewed, head, undefined, { overlap: true })).toMatchObject({
+      why: null,
+      context: true,
+    });
+  });
+
   it("doesn't carry over a merge with a conflict resolved", () => {
     git("checkout", "-q", "dev");
     commit({ "mine.txt": lines().replace("line 1", "line 1 by dev") }, "dev work");
