@@ -2397,6 +2397,10 @@ if [[ $path == local ]]; then
 fi
 
 # The PR path.
+# Origin's repository, asked once here: gh_repo keeps it in _gh_repo, which every $(…) and
+# script below inherits; asked first inside one, each asks again (RISA-3652). A failure
+# stays quiet: the call that needs it asks again and refuses as it did.
+gh_repo >/dev/null 2>&1 || true
 number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
 # No open PR: land opens it with landing/pr.sh (RISA-1517), which pushes the trunk and the
 # branch and prints the PR's URL; land has judged the drift already. When landing/pr.sh
@@ -2406,7 +2410,7 @@ if [[ -z $number ]]; then
   pr_args=(-m "$msg")
   [[ -z $tier ]] || pr_args+=(--tier "$tier")
   [[ -z $why ]] || pr_args+=(--why "$why")
-  if bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
+  if _gh_repo=${_gh_repo:-} bash "$land_here/pr.sh" "$branch" "${pr_args[@]}"; then
     number=$(pr_for "$branch") || { refuse_cause=gh; die "gh couldn't list $branch's PRs (gh auth status?)"; }
   else
     echo "pr.sh couldn't open the PR (above)" >&2
@@ -2419,11 +2423,13 @@ fi
 # again, up to 5 more times RISA_LAND_HEAD_SLEEP seconds apart (2; the tests' 0),
 # until the head is the tip (RISA-1530, RISA-1612).
 pr_read_head() {
-  local tries=0
+  local tries=0 fields
   while :; do
     raw=$(pr_state "$number") || { refuse_cause=gh; die "$2"; }
     v=$(node "$(dirname "$0")/codex-review.mjs" --repo="$main" --trunk="$drift_ref" --docs="$docs_re" <<< "$raw")
-    head=$(field headSha) state=$(field state) url=$(field url)
+    # The three fields in one node start, a line each.
+    fields=$(node -e 'const v = JSON.parse(require("fs").readFileSync(0, "utf8")); for (const k of process.argv.slice(1)) console.log(String(v[k] ?? ""))' headSha state url <<< "$v")
+    { read -r head; read -r state; read -r url; } <<< "$fields" || true
     [[ $head != "$tip" && -n $1 && $tries -lt 5 ]] || break
     tries=$((tries + 1))
     sleep "${RISA_LAND_HEAD_SLEEP:-2}"
@@ -2526,7 +2532,7 @@ credits_gate() {
 rereview_synced() {
   local rc=0 wait=${RISA_LAND_REVIEW_WAIT:-20} why
   echo "$line: land's sync staled a clean verdict, so it asks Codex to review ${tip:0:7} and waits (up to $wait min) in its place"
-  bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
+  _gh_repo=${_gh_repo:-} bash "$land_here/review.sh" "$branch" --again --wait "$wait" || rc=$?
   pr_read_head 1 "gh couldn't read PR #$number after Codex's review"
   [[ $head == "$tip" ]] || refuse_cause=stale-head
   [[ $head == "$tip" ]] ||
@@ -2542,7 +2548,6 @@ rereview_synced() {
   refuse_cause=codex
   die "the re-review land asked for after its sync isn't clean ($why; $line): nothing landed; \`${prd_cmd} review $what\`, then land again"
 }
-field() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8"))[process.argv[1]] ?? ""))' "$1" <<< "$v"; }
 pr_ready
 code_gate
 queue_enter
