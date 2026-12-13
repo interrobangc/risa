@@ -24,7 +24,7 @@ import { isLive, processOf, writeRecord } from "./sessions.mjs";
 import { skepticAgents } from "../asks/skeptic-agents.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ testTimeout: scaledWait(BASE.testTimeout), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -83,6 +83,7 @@ if (a[0] === "--bg") {
   }
   console.log(JSON.stringify(rows));
 } else if (a[0] === "stop") {
+  if (process.env.STUB_STOP === "fail") { console.error("no such session " + a[1]); process.exit(1); }
   fs.rmSync(rowFile, { force: true });
   console.log("stopped " + a[1]);
 }
@@ -116,11 +117,11 @@ const session = (/** @type {string[]} */ args, extra = {}) =>
     encoding: "utf8",
     env: { ...env, ...extra },
   });
-const headless = (/** @type {string[]} */ args) =>
+const headless = (/** @type {string[]} */ args, extra = {}) =>
   spawnSync("node", [join(tool, "loops/sessions/headless.mjs"), ...args], {
     cwd: project,
     encoding: "utf8",
-    env: { ...env, RISA_SESSIONS_DIR: sessions },
+    env: { ...env, RISA_SESSIONS_DIR: sessions, ...extra },
   });
 const record = () => JSON.parse(readFileSync(join(sessions, "plan-T.json"), "utf8"));
 const calls = () =>
@@ -475,6 +476,51 @@ describe("headless.mjs stop and attach-line", () => {
     expect(calls().at(-1)).toEqual({ args: ["stop", bgId], configDir: "/acct/project" });
     expect(record().ended).toBeTruthy();
     expect(isLive(record(), processOf(pidA))).toBe(false);
+  });
+
+  describe("a husk: its daemon row gone, its pid kept by a child it left (RISA-3458)", () => {
+    /** A running pid with a child of its own, and the child's pid. */
+    const husk = async () => {
+      const p = spawnGroup("bash", ["-c", "sleep 600 & echo $!; wait"], {
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      const child = await new Promise((done) => p.stdout.once("data", (d) => done(Number(String(d).trim()))));
+      return { pid: /** @type {number} */ (p.pid), child };
+    };
+    const huskRecord = (pid, started) =>
+      writeRecord(sessions, "plan-T", {
+        kind: "plan",
+        headless: "true",
+        bgId: "abcd1234",
+        configDir: "/acct/project",
+        pid,
+        started,
+      });
+    const gone = async (pid) => {
+      for (let i = 0; i < 50 && processOf(pid); i++) await new Promise((r) => setTimeout(r, 100));
+      return processOf(pid) === null;
+    };
+    const startOf = (pid) =>
+      new Date(/** @type {{ startedMs: number }} */ (processOf(pid)).startedMs).toISOString();
+
+    it("a failed stop terminates its pid and the child, and writes ended", async () => {
+      const { pid, child } = await husk();
+      huskRecord(pid, startOf(pid));
+      const r = headless(["stop", "plan-T"], { STUB_STOP: "fail" });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(await gone(pid)).toBe(true);
+      expect(await gone(child)).toBe(true);
+      expect(record().ended).toBeTruthy();
+    });
+
+    it("leaves a pid whose start differs from the record's alone", async () => {
+      const { pid, child } = await husk();
+      huskRecord(pid, new Date(Date.parse(startOf(pid)) - 3_600_000).toISOString());
+      expect(headless(["stop", "plan-T"], { STUB_STOP: "fail" }).status).toBe(0);
+      expect(processOf(pid)).not.toBeNull();
+      expect(processOf(child)).not.toBeNull();
+    });
   });
 
   it("refuses a record that isn't headless", () => {

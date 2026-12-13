@@ -1499,8 +1499,8 @@ land_unsynced() {
   unsynced_line="Landed on an unsynced tip: $trunk had $n since the last sync, $shared"
   # Dev brought lint rules: the body says the merge was linted under them.
   [[ -z $lint || -z $unsynced_tc ]] || unsynced_line+="; only the merged result's typecheck and lint ran"
+  # Printed with the other "Landed …" lines, once the merge is in (RISA-1481).
   unsynced_report="landed on an unsynced tip: \`$trunk\` had $n since the last sync, $shared; $ran"
-  echo "$unsynced_report"
 }
 # land_pickup_ok SHA → true when the trunk land_push_trunk (lib.sh) just picked up,
 # at SHA, can take the branch as an unsynced landing would (RISA-1519): the same
@@ -2413,6 +2413,7 @@ if [[ $path == local ]]; then
   hot_line
   [[ -z $tierline ]] || echo "Landed at $tierline"
   [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
+  [[ -z $unsynced_report ]] || echo "$unsynced_report"
   [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
   finish_from mark
 fi
@@ -2582,6 +2583,7 @@ gate_to_commit
 skeptic_report
 if [[ ${RISA_PR_THROWAWAY:-} == 1 ]]; then
   echo "RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push $trunk, then run:"
+  [[ -z $unsynced_report ]] || echo "$unsynced_report"
   printf ' %q' "${merge[@]:1}"; echo # the gh command, without host_cli
   exit 0
 fi
@@ -2627,5 +2629,6 @@ echo "Landed $branch in $trunk through PR #$number ($url): $msg"
 hot_line
 [[ -z $tierline ]] || echo "Landed at $tierline"
 [[ -z $synced_report ]] || echo "Landed after a sync by land: $synced_report"
+[[ -z $unsynced_report ]] || echo "$unsynced_report"
 [[ -z $rerun_report ]] || echo "Landed after one rerun for a flake: $rerun_report"
 finish_from mark

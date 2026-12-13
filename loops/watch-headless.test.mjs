@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toolCmd } from "./config/config.mjs";
 import { gitInit } from "./test-support/git-init.mjs";
-import { decide, hasAction, nextState, sessionLive, settingsFrom, watchFacts } from "./sessions/watch.ts";
+import { decide, hasAction, nextState, settingsFrom, watchFacts } from "./sessions/watch.ts";
 import { factsOf } from "./commands/workers.mjs";
+import { recordLive } from "./sessions/sessions.mjs";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -149,6 +150,29 @@ describe("headless slices", () => {
     expect(facts({ heartbeats: [orch] })[0].unknown).toBe(true);
     const stopped = facts({ heartbeats: [{ ...sub, stoppedAt: at(20) }] })[0];
     expect(stopped.stopped).toBe(true);
+  });
+});
+
+describe("a live headless slice with no heartbeat yet (RISA-2679, RISA-2093)", () => {
+  // Its base commit 3h old, the clocks last reset by a sleep 9h ago.
+  const read = (startedMin) => {
+    const f = factsOf({
+      worktrees: [{ ...tree, lastCommitAt: at(180) }],
+      heartbeats: [],
+      leases: [],
+      processes: [],
+      records: [headlessRecord({ started: at(startedMin) })],
+      now: NOW,
+    });
+    return run(workers(f), { clockFrom: NOW - 9 * 60 * M }).workers[0];
+  };
+
+  it("started 5 minutes ago: ok, neither quiet nor no-progress", () => {
+    expect(read(5)).toMatchObject({ state: "ok", action: "none" });
+  });
+
+  it("started 3h ago with no calls: quiet since the session's start", () => {
+    expect(read(180)).toMatchObject({ state: "quiet", since: at(180) });
   });
 });
 
@@ -297,7 +321,7 @@ describe("a message waiting for a handed-off headless slice (RISA-3078)", () => 
 describe("a headless session gone from the daemon, a child of it still running (RISA-3453)", () => {
   const record = { ...headlessRecord().record, bgId: "b1", started: at(90) };
   // Its pid still runs: a husk kept by the `messages --wait` it left.
-  const pidRuns = () => true;
+  const pidRuns = () => ({ state: "running", proc: { startedMs: Date.parse(record.started) } });
   const daemon = (state) => () => (state === "live" ? { state, pid: 42 } : { state });
   const child = {
     pid: 77,
@@ -306,7 +330,7 @@ describe("a headless session gone from the daemon, a child of it still running (
     ageSeconds: 600,
   };
   const read = (state) => {
-    const live = sessionLive(record, { now: NOW, daemon: daemon(state), live: pidRuns });
+    const live = recordLive(record, { now: NOW, daemon: daemon(state), probe: pidRuns });
     const f = factsOf({
       worktrees: [tree],
       heartbeats: live ? [sessionBeat(30)] : [],

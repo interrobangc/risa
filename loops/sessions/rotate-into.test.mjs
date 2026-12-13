@@ -363,7 +363,10 @@ if (a[0] === "--bg") {
         stdio: "ignore",
       });
       const pid = /** @type {number} */ (p.pid);
-      writeFileSync(join(slState, "rows.json"), JSON.stringify([{ pid, id: BG, sessionId: `${BG}-0000` }]));
+      writeFileSync(
+        join(slState, "rows.json"),
+        JSON.stringify([{ pid, id: BG, kind: "background", sessionId: `${BG}-0000` }]),
+      );
       mkdirSync(sessions, { recursive: true });
       writeFileSync(
         join(sessions, `${NAME}.json`),

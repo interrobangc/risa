@@ -83,23 +83,25 @@ Stack: no · Reads: none · Tests: unit
 `;
 
 // The stub claude: `--bg` lists a background row with STUB_PID (or fails with
-// STUB_BG_FAIL); `agents --json` lists it; `stop` removes it.
+// STUB_BG_FAIL), one per session as the daemon keeps them (a live headless record needs its
+// row, RISA-3458); `agents --json` lists them; `stop` removes its own.
 const STUB = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const S = process.env.STUB_STATE, a = process.argv.slice(2);
 fs.appendFileSync(path.join(S, "calls"), JSON.stringify({ args: a, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
-const rowFile = path.join(S, "row.json");
+const rowFile = path.join(S, "rows.json");
+const rows = () => (fs.existsSync(rowFile) ? JSON.parse(fs.readFileSync(rowFile, "utf8")) : []);
 const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
 if (a[0] === "--bg") {
   if (process.env.STUB_BG_FAIL) { console.log("Workspace not trusted. Open it once first."); process.exit(1); }
   const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "slice";
   console.log("backgrounded · " + id + " · " + name);
-  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
-    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+  fs.writeFileSync(rowFile, JSON.stringify([...rows().filter((r) => r.id !== id), { pid: Number(process.env.STUB_PID), id,
+    cwd: process.cwd(), kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }]));
 } else if (a[0] === "agents") {
-  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
+  console.log(JSON.stringify(rows()));
 } else if (a[0] === "stop") {
-  fs.rmSync(rowFile, { force: true });
+  fs.writeFileSync(rowFile, JSON.stringify(rows().filter((r) => r.id !== a[1])));
 }
 `;
 
@@ -410,6 +412,10 @@ describe("commands/new.sh slice and slice-session.ts", { timeout: scaledWait(60_
     const dead = spawnSync("true").pid;
     const rec5 = join(loops, ".sessions/slice-t-5.json");
     writeFileSync(rec5, JSON.stringify({ ...record("slice-t-5"), pid: dead }));
+    // Gone from the daemon too: a row there would read it moved, and live (RISA-3458).
+    const rows = join(/** @type {string} */ (env.STUB_STATE), "rows.json");
+    const bg5 = record("slice-t-5").bgId;
+    writeFileSync(rows, JSON.stringify(JSON.parse(readFileSync(rows, "utf8")).filter((r) => r.id !== bg5)));
     const t6 = join(loops, "t-6");
     writeFileSync(join(t6, "six.txt"), "six\n");
     git(t6, "add", "six.txt");

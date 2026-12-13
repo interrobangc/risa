@@ -303,16 +303,28 @@ function envFile(file: string) {
   return out;
 }
 
-/** Whether pid runs and its command line contains cmd (lease.sh's lease_alive). */
-function holderAlive(pid: number, cmd: string) {
+/**
+ * Whether pid runs as the lease's holder (lease.sh's lease_alive): with the start time it
+ * recorded (pstart) and its command line string (cmd), a reused pid isn't it (RISA-1558).
+ */
+function holderAlive(pid: number, cmd: string, pstart: string) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
-  if (!cmd) return true;
-  return (run("ps", ["-p", String(pid), "-o", "command="]) ?? "").includes(cmd);
+  if (!cmd && !pstart) return true;
+  const r = spawnSync("ps", ["-p", String(pid), "-o", "lstart=", "-o", "command="], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (r.status !== 0) return false;
+  // read -r a b c d e rest: five words of lstart, then the command line as it is.
+  const m = /^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$/s.exec(r.stdout.trimEnd()) ?? [];
+  if (pstart && m.slice(1, 6).join(" ") !== pstart) return false;
+  return !cmd || (m[6] ?? "").includes(cmd);
 }
 
 /** Every lease under the root, live or not. */
@@ -341,7 +353,7 @@ function readLeases(root: string) {
         worktree: e.worktree ?? "",
         check: e.check ?? "",
         pid,
-        alive: holderAlive(pid, e.cmd ?? ""),
+        alive: holderAlive(pid, e.cmd ?? "", e.pstart ?? ""),
       });
     }
   }

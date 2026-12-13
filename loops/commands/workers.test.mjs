@@ -184,6 +184,12 @@ describe("factsOf", () => {
     ]);
   });
 
+  it("a headless slice record's start is on its headless facts (RISA-2679)", () => {
+    const record = { pid: FAKE_PID, headless: "true", started: "2026-11-24T11:55:00.000Z" };
+    const f = facts({ records: [{ name: "slice-topic-3", record, live: true }] });
+    expect(f.headless).toMatchObject({ live: true, started: "2026-11-24T11:55:00.000Z" });
+  });
+
   it("a slice no heartbeat names is unknown; a stop with nothing running is stopped", () => {
     expect(facts({ heartbeats: [beat({ worktree: "elsewhere" })] }).unknown).toBe(true);
     const stopped = facts({ heartbeats: [beat({ stoppedAt: "2026-11-24T11:55:00.000Z" })] });

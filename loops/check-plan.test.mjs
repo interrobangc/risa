@@ -14,6 +14,7 @@ import {
   checkPlanFor,
   checkPlanRulesProblems,
   guardTests,
+  helperImports,
   parseArgs,
   planBudget,
   planRules,
@@ -1093,6 +1094,61 @@ describe("scriptTests: the tests reaching a script through prd.sh's shared code,
     });
     // A fixture that copies its folder whole but never names the script doesn't run it.
     expect(scriptTests(["loops/lease.sh"], tests, [], helpers).tests).toEqual([]);
+  });
+});
+
+describe("scriptTests: a fixture copying loops/'s subfolders and the record harnesses (RISA-3216, RISA-3269)", () => {
+  const FIXTURE_TEXT =
+    "// The permission mode session.sh gives claude.\n" +
+    'const HERE = new URL("..", import.meta.url).pathname;\n' +
+    'for (const f of readdirSync(HERE).filter(loopsCopyFilter)) copyFileSync(join(HERE, f), join(main, "loops", f));\n';
+
+  it("a script in a subfolder selects the tests importing a fixture that copies loops/'s subfolders and names it", () => {
+    const tests = [
+      {
+        file: "loops/recover-down.test.mjs",
+        text: 'import { recover } from "./test-support/recover-fixture.mjs";\n',
+      },
+      {
+        file: "loops/flat-down.test.mjs",
+        text: 'import { recover } from "./test-support/flat-fixture.mjs";\n',
+      },
+    ];
+    const helpers = [
+      {
+        file: "loops/test-support/recover-fixture.mjs",
+        text: FIXTURE_TEXT + 'copyLoopsFolders(join(main, "loops"));\n',
+      },
+      // The same text without copyLoopsFolders copies no subfolder.
+      { file: "loops/test-support/flat-fixture.mjs", text: FIXTURE_TEXT },
+    ];
+    expect(scriptTests(["loops/sessions/session.sh"], tests, [], helpers).tests).toEqual([
+      "loops/recover-down.test.mjs",
+    ]);
+    // A subfolder script the fixture never names isn't run by it.
+    expect(scriptTests(["loops/sessions/rotate.sh"], tests, [], helpers).tests).toEqual([]);
+  });
+
+  it("follows a record harness starting the front door, across a multi-line import; not test-loops-files.mjs", () => {
+    const record = {
+      file: "loops/commands/arms-check.test.mjs",
+      text: 'import {\n  armsRecord,\n  stubRisa,\n} from "../test-support/arms-record.ts";\n',
+    };
+    const copies = {
+      file: "loops/commands/copy.test.mjs",
+      text: 'import { copyLoops } from "../test-support/test-loops-files.mjs";\n',
+    };
+    expect(helperImports(record)).toEqual(["loops/test-support/arms-record.ts"]);
+    expect(helperImports(copies)).toEqual([]);
+    const helpers = [
+      {
+        file: "loops/test-support/arms-record.ts",
+        text: 'spawnSync(process.execPath, [join(tool, "loops/commands/cli.ts"), ...args]);\n',
+      },
+    ];
+    expect(scriptTests(["loops/commands/routes.ts"], [record, copies], [], helpers).tests).toEqual([
+      "loops/commands/arms-check.test.mjs",
+    ]);
   });
 });
 
