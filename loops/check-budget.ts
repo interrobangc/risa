@@ -1,6 +1,6 @@
 // The check budget: how long a `check` may run, and how long it may go
 // without printing, before check-run.sh stops it. Pure functions over the
-// check log's runs (check-times.mjs parses them), plus a small CLI that
+// check log's runs (check-times.ts parses them), plus a small CLI that
 // check-run.sh calls.
 //
 // The budget: over the last 20 passing runs of the same mode (slice, quick,
@@ -33,7 +33,7 @@
 // worst 261 s, so about twice that.
 import { existsSync, readFileSync } from "node:fs";
 
-import { parseLog, prdOf } from "./check-times.mjs";
+import { parseLog, prdOf, type Run } from "./check-times.ts";
 import { branchKind } from "./cost/metrics.mjs";
 import { isMain } from "./shared/is-main.mjs";
 
@@ -50,9 +50,9 @@ export const DEFAULTS = Object.freeze({
 export const STEPS = Object.freeze(["check", "static", "unit", "tooling"]);
 
 /** A set of step names as one key: those of STEPS, sorted, comma-joined; "" for none. */
-const stepKey = (names) => [...new Set(names.filter((s) => STEPS.includes(s)))].sort().join(",");
+const stepKey = (names: string[]) => [...new Set(names.filter((s) => STEPS.includes(s)))].sort().join(",");
 
-const median = (xs) => {
+const median = (xs: number[]): number | null => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
@@ -64,51 +64,79 @@ const median = (xs) => {
  * and at most maxScale times; 1 for a load that is missing or not a positive number.
  * vitest.config.mjs scales its test and hook limits by it too (test-limits.mjs).
  */
-export function loadScale(load, ref = DEFAULTS.refLoad, maxScale = DEFAULTS.maxScale) {
+export function loadScale(
+  load: number | string | null | undefined,
+  ref: number = DEFAULTS.refLoad,
+  maxScale: number = DEFAULTS.maxScale,
+): number {
   const l = Number(load);
   if (load === null || load === undefined || load === "" || !Number.isFinite(l) || l <= 0) return 1;
   return Math.min(maxScale, Math.max(1, l / ref));
 }
 
 /** test-gates' hard limit for a mode: RISA_CHECK_LIMIT when it's a number, else 1200 (2400 for full). */
-export function hardLimit(mode, env = process.env) {
+export function hardLimit(mode: string, env: Record<string, string | undefined> = process.env): number {
   const set = Number(env.RISA_CHECK_LIMIT);
   if (env.RISA_CHECK_LIMIT && Number.isFinite(set) && set > 0) return set;
   return mode === "full" ? 2400 : 1200;
 }
 
-/**
- * The budget and the silence limit for a check about to run.
- * @param {import("./check-times.mjs").Run[]} runs the check log's runs, in any order
- * @param {{ mode: string, branch: string, steps?: string[] | null, load?: number | null, ceiling: number,
- *   floor?: number, silence?: number, last?: number, minSamples?: number, refLoad?: number,
- *   maxScale?: number, files?: number | null }} query `steps`: the steps the check will run (none: any
- *   steps count); `files`: the test files it will run (none: unknown)
- * @returns {{ budget: number, silence: number, samples: number, medianSeconds: number | null,
- *   slowestSeconds: number | null, scale: number, steps: string[] | null, files: number | null,
- *   rate: number | null, from: "history" | "hard limit" }} `rate`: the samples' median seconds a test file
- */
-export function checkBudget(runs, query) {
+type Settings = {
+  last: number;
+  minSamples: number;
+  floor: number;
+  silence: number;
+  refLoad: number;
+  maxScale: number;
+};
+
+/** `steps`: the steps the check will run (none: any steps count); `files`: the test files it will run (none: unknown). */
+export type BudgetQuery = Partial<Settings> & {
+  mode: string;
+  branch: string;
+  steps?: string[] | null;
+  load?: number | null;
+  ceiling: number;
+  files?: number | null;
+};
+
+/** `rate`: the samples' median seconds a test file. */
+export type Budget = {
+  budget: number;
+  silence: number;
+  samples: number;
+  medianSeconds: number | null;
+  slowestSeconds: number | null;
+  scale: number;
+  steps: string[] | null;
+  files: number | null;
+  rate: number | null;
+  from: "history" | "hard limit";
+};
+
+/** The budget and the silence limit for a check about to run; `runs`: the check log's, in any order. */
+export function checkBudget(runs: Run[], query: BudgetQuery): Budget {
   const o = { ...DEFAULTS, ...query };
   const kind = branchKind(o.branch);
   const want = stepKey(o.steps ?? []) || null;
-  const sameSteps = (r) => want === null || stepKey((r.stepTimes ?? []).map((t) => t.step)) === want;
+  const sameSteps = (r: Run) => want === null || stepKey((r.stepTimes ?? []).map((t) => t.step)) === want;
   const samples = runs
     .filter((r) => r.exit === 0 && r.mode === o.mode && branchKind(r.branch) === kind && sameSteps(r))
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .slice(-o.last);
   const secs = samples.map((r) => r.seconds);
-  const loads = samples.map((r) => r.loadStart).filter((l) => Number.isFinite(l) && l > 0);
+  const loads = samples.flatMap((r) => (r.loadStart !== null && r.loadStart > 0 ? [r.loadStart] : []));
   const ref = median(loads) ?? o.refLoad;
   const scale = loadScale(o.load, ref, o.maxScale);
   const silence = Math.round(o.silence * scale);
   const medianSeconds = median(secs);
   const slowestSeconds = secs.length ? Math.max(...secs) : null;
   const steps = want ? want.split(",") : null;
-  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
-  const rate = median(samples.filter((r) => r.filesRun > 0).map((r) => r.seconds / r.filesRun));
+  const files = typeof o.files === "number" && Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  const rate = median(samples.filter(ranFiles).map((r) => r.seconds / r.filesRun));
   const base = { samples: secs.length, medianSeconds, slowestSeconds, scale, silence, steps, files, rate };
-  if (secs.length < o.minSamples) return { ...base, budget: o.ceiling, from: "hard limit" };
+  if (medianSeconds === null || slowestSeconds === null || secs.length < o.minSamples)
+    return { ...base, budget: o.ceiling, from: "hard limit" };
   const forFiles = files !== null && rate !== null ? 2 * rate * files : 0;
   const usual = Math.max(2 * medianSeconds, 1.2 * slowestSeconds, forFiles) * scale;
   const budget = Math.round(Math.min(o.ceiling, Math.max(Math.min(o.floor, o.ceiling), usual)));
@@ -132,31 +160,39 @@ export function checkBudget(runs, query) {
  * Else the median of those of the same topic (prdOf) when it has two, else the
  * median of all when there are three, at least the samples' median seconds a
  * test file times the files it will run. Null when too few samples say.
- * @param {import("./check-times.mjs").Run[]} runs
- * @param {{ mode: string, branch: string, worktree?: string, steps?: string[] | null, files?: number | null,
- *   last?: number }} query
- * @returns {number | null} whole seconds
+ * Whole seconds.
  */
-export function expectedSeconds(runs, query) {
+export function expectedSeconds(
+  runs: Run[],
+  query: {
+    mode: string;
+    branch: string;
+    worktree?: string;
+    steps?: string[] | null;
+    files?: number | null;
+    last?: number;
+  },
+): number | null {
   const o = { ...DEFAULTS, ...query };
   const kind = branchKind(o.branch);
   const want = stepKey(o.steps ?? []) || null;
-  const sameSteps = (r) => want === null || stepKey((r.stepTimes ?? []).map((t) => t.step)) === want;
+  const sameSteps = (r: Run) => want === null || stepKey((r.stepTimes ?? []).map((t) => t.step)) === want;
   const samples = runs
     .filter((r) => r.exit === 0 && r.mode === o.mode && branchKind(r.branch) === kind && sameSteps(r))
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .slice(-o.last);
-  const files = Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
-  const counted = samples.filter((r) => r.filesRun > 0);
+  const files = typeof o.files === "number" && Number.isFinite(o.files) && o.files >= 0 ? o.files : null;
+  const counted = samples.filter(ranFiles);
   if (files !== null && counted.length >= 3) {
     const want = Math.max(1, files);
-    const far = (r) => Math.abs(Math.log(r.filesRun / want));
+    const far = (r: Run & { filesRun: number }) => Math.abs(Math.log(r.filesRun / want));
     const near = [...counted]
       .reverse()
       .sort((a, b) => far(a) - far(b))
       .slice(0, NEAREST);
     const most = Math.max(...near.map((r) => r.filesRun));
-    return Math.max(1, Math.round(median(near.map((r) => r.seconds)) * Math.max(1, want / most)));
+    // `near` is never empty: `counted` has three or more.
+    return Math.max(1, Math.round(median(near.map((r) => r.seconds))! * Math.max(1, want / most)));
   }
   const topic = prdOf({ branch: o.branch, worktree: o.worktree ?? "" });
   const own = samples.filter((r) => prdOf(r) === topic);
@@ -174,32 +210,37 @@ export function expectedSeconds(runs, query) {
 /** How many samples nearest in test files expectedSeconds takes the median of. */
 const NEAREST = 5;
 
-const m = (s) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
+/** A run that logged how many test files it ran, one or more. */
+const ranFiles = (r: Run): r is Run & { filesRun: number } => r.filesRun !== null && r.filesRun > 0;
+
+const m = (s: number) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
 
 /** One line for the check's start: the two limits and where they came from. */
-export function describeBudget(b, { mode, branch }) {
+export function describeBudget(b: Budget, { mode, branch }: { mode: string; branch: string }): string {
   const kind = branchKind(branch);
   const load = b.scale > 1 ? `, ×${b.scale.toFixed(2)} for the load` : "";
   const ran = b.steps ? ` that ran ${b.steps.join(", ")}` : "";
   const why =
     b.from === "hard limit"
       ? `the hard limit: ${b.samples} passing ${mode} run(s) on ${kind} branches${ran}, under the 5 it needs`
-      : `from ${b.samples} passing ${mode} runs on ${kind} branches${ran}, median ${m(b.medianSeconds)}, slowest ${m(b.slowestSeconds)}${perFile(b)}${load}`;
+      : // From history: both are set.
+        `from ${b.samples} passing ${mode} runs on ${kind} branches${ran}, median ${m(b.medianSeconds!)}, slowest ${m(b.slowestSeconds!)}${perFile(b)}${load}`;
   return `Check budget ${m(b.budget)} (${why}); silence limit ${m(b.silence)}${toRun(b)}.`;
 }
 
 /** ", <s> s a test file" when the samples logged their files and the count is known. */
-const perFile = (b) => (b.files !== null && b.rate !== null ? `, ${b.rate.toFixed(1)} s a test file` : "");
+const perFile = (b: Budget) =>
+  b.files !== null && b.rate !== null ? `, ${b.rate.toFixed(1)} s a test file` : "";
 /** "; <n> test files to run" when the count is known. */
-const toRun = (b) => (b.files !== null ? `; ${b.files} test files to run` : "");
+const toRun = (b: Budget) => (b.files !== null ? `; ${b.files} test files to run` : "");
 
 /** The budget's basis in a few words, for the hang message: "budget 600 s from history; 310 files to run". */
-export function budgetBasis(b) {
+export function budgetBasis(b: Budget): string {
   return `budget ${b.budget} s from ${b.from}${b.files !== null ? `; ${b.files} files to run` : ""}`;
 }
 
 if (isMain(import.meta.url)) {
-  // node check-budget.mjs --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
+  // node check-budget.ts --mode M --branch B [--log F] [--load L] [--steps S1,S2…] [--files N]
   //   [--expect 1 --worktree W]
   //   --expect: print only the expected seconds (expectedSeconds), or an empty line.
   //   → "<budget> <silence>" on the first line, the description on the second, the
@@ -207,13 +248,14 @@ if (isMain(import.meta.url)) {
   //   --steps: the steps the check will run (check-hook.sh --steps); empty or none: any.
   //   --files: the test files it will run (check-hook.sh --files); empty or none: unknown.
   const args = process.argv.slice(2);
-  const opt = {};
+  const opt: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, "")] = args[i + 1] ?? "";
   const mode = opt.mode || "slice";
   const ceiling = hardLimit(mode);
-  const num = (v, d) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+  const num = <D extends number | null>(v: string | undefined, d: D): number | D =>
+    v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d;
   const env = process.env;
-  let runs = [];
+  let runs: Run[] = [];
   try {
     if (opt.log && existsSync(opt.log)) runs = parseLog(readFileSync(opt.log, "utf8")).runs;
   } catch {

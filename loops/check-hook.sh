@@ -129,7 +129,7 @@
 # Its own steps' times (RISA-1073): `check` (the hook, whatever times it writes
 # of its own), `static` and `unit` go into the state's `times` as the tooling
 # step's do, so the check log tells which steps a run ran and the budget
-# (check-budget.mjs) learns from runs of the same steps. --steps runs nothing:
+# (check-budget.ts) learns from runs of the same steps. --steps runs nothing:
 # it prints the steps the check would run, comma-separated (`check` or
 # `static,unit`, then `,tooling` when TOOLING isn't 0), for prd.sh to hand
 # check-run.sh (RISA_CHECK_STEPS).
@@ -607,7 +607,7 @@ no_test_run() {
 # with BASE reach, and FILE…, each once, one per line. Any other command: false.
 # A slice that merged the trunk (own_changed): those its own changes reach, the
 # `changed` list, which `vitest list` can't take as files (it has no --related):
-# --changed names a file holding it, and changed-list.mjs, as Vitest's VCS provider,
+# --changed names a file holding it, and changed-list.ts, as Vitest's VCS provider,
 # reads it (RISA-1474).
 related_tests() {
   local cmd since listed list="" code=0
@@ -616,7 +616,7 @@ related_tests() {
   if ((own_changed)); then
     list=$(mktemp "${TMPDIR:-/tmp}/risa-changed.XXXXXX") || return 1
     printf '%s\n' ${changed[@]+"${changed[@]}"} > "$list"
-    since="$(printf %q "$list") --experimental.vcsProvider $(printf %q "$(cd "$here" && pwd)/changed-list.mjs")"
+    since="$(printf %q "$list") --experimental.vcsProvider $(printf %q "$(cd "$here" && pwd)/changed-list.ts")"
   else
     since=$(git -C "$top" merge-base "$base" HEAD 2>/dev/null) || return 1
   fi
