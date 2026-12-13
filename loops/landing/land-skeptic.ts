@@ -195,7 +195,6 @@ export function codeGo(
   const took = [
     carried && refreshedTimes(repo, trunk, carried, tip) && `a ${TEST_TIMES} refresh`,
     tookMap && CONTEXT_MAP,
-    CONTEXT_PAIRS,
     tookPairs && `${CONTEXT_PAIRS} counts`,
     tookLists.length && `the trunk's CI lists (${tookLists.join(", ")})`,
   ].filter(Boolean);
