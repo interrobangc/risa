@@ -261,11 +261,11 @@ const newer = (a: Rank, b: Rank) => {
 const WAVE_ITEM = /^([-*+]|\d+\.)\s+\*\*Wave\s+\d+/i;
 /**
  * A list block with a top-level item led by "**Wave <n>" split into its items (RISA-1950),
- * else the block alone. An item runs to the next top-level marker.
+ * else null. An item runs to the next top-level marker; a list of one item is still a wave list.
  */
 function listItems(block: string) {
   const lines = block.split("\n");
-  if (!isList(block) || !lines.some((l) => WAVE_ITEM.test(l))) return [block];
+  if (!isList(block) || !lines.some((l) => WAVE_ITEM.test(l))) return null;
   const items: string[][] = [];
   for (const l of lines) {
     if (/^([-*+]|\d+\.)\s/.test(l) || !items.length) items.push([l]);
@@ -317,10 +317,10 @@ export function trimStatus(
   const blocks: string[] = [];
   const listOf: (number | undefined)[] = [];
   for (const [n, b] of splitBlocks(at.body).entries()) {
-    const items = fixes ? listItems(b) : [b];
-    for (const item of items) {
+    const items = fixes ? listItems(b) : null;
+    for (const item of items ?? [b]) {
       blocks.push(item);
-      listOf.push(items.length > 1 ? n : undefined);
+      listOf.push(items ? n : undefined);
     }
   }
   const split = (i: number) => listOf[i] !== undefined;
