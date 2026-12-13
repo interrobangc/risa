@@ -74,6 +74,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   /** Commits PLAN as TOPIC's plan on a new prd/TOPIC in the home. */
   const planBranch = (topic, plan) => {
     git(home, "checkout", "-q", "-b", `prd/${topic}`, "dev");
+    mkdirSync(join(home, "plans"), { recursive: true });
     writeFileSync(join(home, `plans/${topic}-plan.md`), plan);
     git(home, "add", "plans");
     git(home, "commit", "-q", "-m", `docs: plan ${topic}`);
@@ -90,7 +91,6 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     repo(home, "home", { self: true });
     repo(side, "side");
     repo(off, "offside");
-    mkdirSync(join(home, "plans"));
     planBranch("t", PLAN_T);
     planBranch("u", PLAN_U);
     const machine = join(root, "machine.json");
