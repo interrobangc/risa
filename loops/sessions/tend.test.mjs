@@ -95,6 +95,50 @@ describe("tend through the front door", () => {
       text,
     });
   const REPORT = "Report (fault) from demo-app: the export hangs";
+  /** Puts a ps on PATH that logs its arguments; returns a reader of the logged calls. */
+  const logPs = () => {
+    const bin = mkdtempSync(join(root, "ps-"));
+    const log = join(bin, "ps.log");
+    const real = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "ps"), 0o755);
+    env.PATH = `${bin}:${process.env.PATH}`;
+    return () => {
+      try {
+        return readFileSync(log, "utf8").split("\n").filter(Boolean);
+      } catch {
+        return [];
+      }
+    };
+  };
+  /**
+   * Starts `tend --watch` (a live record on file, so each of its reads runs one session ps)
+   * and resolves once its second read has begun: the first read, whose items the watch
+   * takes as already seen, is over, so an event written now is one the watch must wake on.
+   */
+  const startWatch = async () => {
+    const psCalls = logPs();
+    const reads = () => psCalls().filter((c) => c.includes("etime=")).length;
+    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
+      cwd: root,
+      env: { ...env, RISA_TEND_POLL: "0.2" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(child);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    const exit = new Promise((r) => child.once("exit", (code) => r(code)));
+    await vi.waitFor(
+      () => {
+        expect(child.exitCode, err).toBe(null);
+        expect(reads()).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: scaledWait(10_000), interval: 50 },
+    );
+    return { exit, out: () => out };
+  };
 
   it("tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone", () => {
     liveTender();
@@ -159,14 +203,9 @@ describe("tend through the front door", () => {
         // A start long past: dead whether or not some process has the pid now.
         JSON.stringify({ kind: "loop", pid: 90_000 + i, started: "2000-01-01T00:00:00.000Z" }),
       );
-    const bin = mkdtempSync(join(root, "ps-"));
-    const log = join(bin, "ps.log");
-    const real = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
-    writeFileSync(join(bin, "ps"), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${real}' "$@"\n`);
-    chmodSync(join(bin, "ps"), 0o755);
-    env.PATH = `${bin}:${process.env.PATH}`;
+    const psCalls = logPs();
     json();
-    const calls = readFileSync(log, "utf8").split("\n").filter(Boolean);
+    const calls = psCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("90000,90001,");
   });
@@ -254,22 +293,29 @@ describe("tend through the front door", () => {
     expect(alive(pid)).toBe(false);
   });
 
-  it("--stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)", () => {
-    // kill(pid, 0) still succeeds for a zombie: its parent (the exec'd sleep 60) never reaps it.
+  it("--stop-stuck takes a stuck dispatcher that is already a zombie for stopped (RISA-2295)", async () => {
+    // kill(pid, 0) still succeeds for a zombie: its parent (the exec'd sleep 60) never reaps
+    // it. The child exits only once its parent has exec'd sleep: one that exited first could
+    // be reaped by the bash before the exec, leaving no pid at all (RISA-2968, RISA-3709).
     const marker = join(loops, "zombie.pid");
+    const child = `until ps -o comm= -p "$0" | grep -q sleep; do sleep 0.02; done`;
     const g = runGroup(
       "bash",
       [
         "-c",
-        `bash -c 'sleep 0 & echo $! > "$1"; exec sleep 60' zombie "$1" </dev/null >/dev/null 2>&1 &
-         until [ -s "$1" ]; do :; done`,
+        `bash -c 'sh -c "$2" $$ & echo $! > "$1"; exec sleep 60' zombie "$1" "$2" </dev/null >/dev/null 2>&1 &
+         until [ -s "$1" ]; do sleep 0.02; done`,
         "outer",
         marker,
+        child,
       ],
       { encoding: "utf8", hold: true, limit: 60 },
     );
     onTestFinished(() => g.stopGroup());
     const pid = Number(readFileSync(marker, "utf8").trim());
+    const stat = () =>
+      spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+    await vi.waitFor(() => expect(stat()).toMatch(/^Z/), { timeout: scaledWait(10_000), interval: 50 });
     expect(alive(pid)).toBe(true);
     writeFileSync(join(loops, ".dispatch.lock"), `${pid}\n`);
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 20 * MIN }));
@@ -280,39 +326,20 @@ describe("tend through the front door", () => {
   });
 
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
-    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
-      cwd: root,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    children.push(child);
-    let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    const exit = new Promise((r) => child.once("exit", (code) => r(code)));
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(child.exitCode).toBe(null);
+    liveTender();
+    const watch = await startWatch();
     fileStall();
-    expect(await exit).toBe(0);
-    expect(out).toBe(`stall:prd-demo:${since}\n`);
+    expect(await watch.exit).toBe(0);
+    expect(watch.out()).toBe(`stall:prd-demo:${since}\n`);
   });
 
   it("--watch exits 0 naming the key once a report arrives", async () => {
     liveTender();
     liveCoordinator();
-    const child = spawn(process.execPath, [FRONT, "tend", "--watch"], {
-      cwd: root,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    children.push(child);
-    let out = "";
-    child.stdout.on("data", (d) => (out += d));
-    const exit = new Promise((r) => child.once("exit", (code) => r(code)));
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(child.exitCode).toBe(null);
+    const watch = await startWatch();
     const report = send(REPORT);
-    expect(await exit).toBe(0);
-    expect(out).toBe(`report:${report.id}\n`);
+    expect(await watch.exit).toBe(0);
+    expect(watch.out()).toBe(`report:${report.id}\n`);
   });
 
   it("--watch fetches the inbox store on its first read and not on a poll that isn't a fetch poll", async () => {
