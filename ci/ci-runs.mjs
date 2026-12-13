@@ -194,6 +194,7 @@ export function verdictLines(/** @type {any} */ v) {
   if (v.infra?.notRun?.length) lines.push(`  browser checks not run: ${v.infra.notRun.join(", ")}`);
   else if (v.infra?.crash) lines.push(`  crashed (${v.infra.crash}): ${v.infra.jobs.join(", ")}`);
   else if (v.infra?.jobs?.length) lines.push(`  died before any test: ${v.infra.jobs.join(", ")}`);
+  if (v.time?.off) lines.push(`  time check off: ${v.time.off}`);
   for (const t of v.time?.breaches ?? []) {
     lines.push(
       `  time: ${t.job} (${t.measure}) ${t.seconds} s, ${t.verdict}${t.verdict === "warn" && !t.armed ? ", not armed" : ""}`,

@@ -956,6 +956,8 @@ describe("the slice's own check (check-hook.sh)", () => {
       config: join(cfgDir, "risa.json"),
       files: {
         "work/plans/t-plan.md": PLAN,
+        // committed: a Check file the commit doesn't hold fails the check (RISA-3170)
+        "a.test.mjs": "",
         "tools/static.sh": 'echo "static check"\n',
         "tools/test-file.sh": 'echo "test file: $*"\n',
       },

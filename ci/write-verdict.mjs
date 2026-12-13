@@ -270,7 +270,8 @@ export function staticCrash(log) {
  * is the tests' failure alone (RISA-1541).
  * Given `tierCheck` (the durations table with tiers and the file-to-tier map), a green
  * run with a tier over its ceiling stays green, each such tier in time.breaches.
- * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null }} run
+ * `tierCheckOff`, why the tier check didn't run, is time.off ("" when it ran; RISA-2412).
+ * @param {{ commit: string, runId: string, tier: string, jobs: string[], outcome: string, staticOutcome?: string, staticLog?: string | null, testOutcome?: string, shards?: number, report?: any, rerun?: any, root?: string, narrowed?: { target: string, files: string[] } | null, forcedFlake?: string | null, quarantine?: string | null, ids?: Parameters<typeof parseQuarantine>[1], tierCheck?: { table: import("./test-times.mjs").Table, map: Record<string, string> } | null, tierCheckOff?: string }} run
  */
 export function buildVerdict({
   commit,
@@ -290,6 +291,7 @@ export function buildVerdict({
   quarantine,
   ids,
   tierCheck,
+  tierCheckOff = "",
 }) {
   const report = joinReports(reports);
   const rerun = joinReports(reruns);
@@ -336,7 +338,7 @@ export function buildVerdict({
       notRun: [],
       ...(crash ? { crash } : {}),
     },
-    time: { jobs: breaches.length ? ["test"] : [], breaches },
+    time: { jobs: breaches.length ? ["test"] : [], breaches, off: tierCheckOff },
     browser: null,
     secondZone: null,
     quarantined: quarantinedOf(report, quarantineList, root),
@@ -434,6 +436,7 @@ async function main() {
     quarantine: quarantine.text,
     ids: quarantine.ids,
     tierCheck: tierInput.check,
+    tierCheckOff: tierInput.why,
   });
   const out = env.VERDICT_OUT || "verdict.json";
   mkdirSync(dirname(out), { recursive: true });
