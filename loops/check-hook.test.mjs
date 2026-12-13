@@ -1896,7 +1896,7 @@ describe("a Check test the slice moved (RISA-3661)", () => {
     "# T plan\n\n## Slice 11: moves its test\n\nStack: no · Reads: a · Tests: unit · Check: old/a.test.mjs\n\n" +
     "## Slice 12: a test not yet written\n\nStack: no · Reads: a · Tests: unit · Check: old/never.test.mjs\n";
   let dir, base;
-  const git = (/** @type {string[]} */ ...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  const git = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", dir, ...a], { encoding: "utf8" });
   beforeAll(() => {
     dir = join(root, "moved");
     makeRepo(dir, {
