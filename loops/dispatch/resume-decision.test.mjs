@@ -1,10 +1,9 @@
 // The resume after a limit's decision (resume-decision.ts), pure: fictional sessions and a fake clock.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { END_WAIT_MS, SWAP_ERROR } from "./drain-core.mjs";
 import { ROTATING_GRACE_MS } from "./dispatch-pick.mjs";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
@@ -270,7 +269,10 @@ describe("finishStep's process table", () => {
   /** A repo whose dev holds a landed prd/a (no slice left); returns how often one tick reads ps. */
   function reads(rows) {
     const main = testTempDir("resume-ps-");
-    const git = (...a) => execFileSync("git", ["-C", main, ...a], { stdio: "pipe" });
+    const git = (...a) => {
+      const r = runGroup("git", ["-C", main, ...a], { encoding: "utf8" });
+      expect(r.status, String(r.stderr)).toBe(0);
+    };
     git("init", "-q", "-b", "dev");
     for (const [k, v] of [
       ["user.email", "test@example.com"],
