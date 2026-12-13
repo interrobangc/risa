@@ -8,6 +8,9 @@
 //
 //   risa job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>
 //                                          writes the record, starts the runner, prints the id;
+//                                          --then runs whatever the command's exit (guard
+//                                          with `[ "$RISA_JOB_EXIT" = 0 ] && <cmd>`), not
+//                                          after `stop`;
 //                                          --at (HH:MM today or tomorrow, an ISO time, +<n>m)
 //                                          writes it waiting until then; --rearm lets `tick`
 //                                          start it again, once, after its runner was lost;
@@ -17,8 +20,10 @@
 //                                          `job <id> (already running: attached)` (stderr)
 //                                          and the twin's id (RISA-1443)
 //   risa job run [--label L] [--then "<cmd>"] [--at <time>] [--rearm] [--timeout S] -- <cmd…>
-//                                          start, then wait (for run_in_background); on a
-//                                          running twin, waits on it as `wait <id>` does;
+//                                          start, then wait (for run_in_background): prints
+//                                          `job <id>` first on stdout (and stderr, as
+//                                          before), then the log; on a running twin, waits
+//                                          on it as `wait <id>` does; --then as start's;
 //                                          --timeout as `wait`'s: past S seconds the
 //                                          still-running line, exit 75, the job runs on
 //   risa job wait <id> [--timeout S]       prints the log from its start and follows it until
@@ -93,8 +98,10 @@
 // The follow-up (`--then`, kept as `then.cmd`): once the command ends and its result is
 // written, the runner runs it with `bash -c` in the job's cwd, with RISA_JOB_ID,
 // RISA_JOB_EXIT (the command's exit, as `wait` gives it) and RISA_JOB_LOG set; a line
-// `--- then: <cmd>` and its output go to the log, then its exit to `then.exit`. The
-// state is the command's alone; a stopped job runs none. Because the runner runs it, it
+// `--- then: <cmd>` and its output go to the log, then its exit to `then.exit`. It
+// runs whatever the command's exit, a failure too (guard with
+// `[ "$RISA_JOB_EXIT" = 0 ] && <cmd>`); not after `stop` (RISA-1723). The state is the
+// command's alone; a stopped job runs none. Because the runner runs it, it
 // happens even when the session that started the job has gone.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -1180,6 +1187,9 @@ export function job(argv, env = process.env, cwd = process.cwd()) {
     case "run": {
       const { rest, timeout } = runTimeout(args);
       const { id, attached } = startOrAttach(rest, env, cwd);
+      // The id first on stdout too, before the wait's log: a caller keeping only stdout
+      // (`| tail`, a task's output) can `wait` on it at once (RISA-1629, RISA-1616).
+      out(`job ${id}\n`);
       err(attached ? attachedLine(id) : `job ${id}`);
       return wait(timeout === null ? [id] : [id, "--timeout", timeout], env, cwd, out, err);
     }
