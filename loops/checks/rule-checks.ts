@@ -1,9 +1,10 @@
 // loops/checks/rule-checks.ts: the rules on Risa's own tree as checks (RISA-2332): no runtime
 // dependencies, every test file beside something it names, (RISA-3662) tests starting child
-// processes through runGroup, a ratchet against the merge base with main, and (RISA-3592) no
-// module a project runs from node_modules reaching a .ts file. Each check returns its failures.
+// processes through runGroup, a ratchet against the merge base with main, (RISA-3592) no
+// module a project runs from node_modules reaching a .ts file, and (RISA-2822) no require()d
+// module whose import graph holds a top-level await (require-async.ts). Each check returns its failures.
 //   node loops/checks/rule-checks.ts
-//     All four on the current checkout (its tracked files), one `<check>: <path>: <why>`
+//     All five on the current checkout (its tracked files), one `<check>: <path>: <why>`
 //     line per failure; with neither origin/main nor main the ratchet is skipped, said on
 //     its own line. Exit 1 on a failure, 2 when the repo can't be read.
 //   node loops/checks/rule-checks.ts --project   (`risa rules`)
@@ -19,10 +20,18 @@ import { isMain } from "../shared/is-main.mjs";
 import { reachable } from "../test-support/test-backlog-files.mjs";
 import { firstRef } from "./git-refs.ts";
 import { checkRepo } from "./line-limit.ts";
+import { requireAsync } from "./require-async.ts";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
 export type Failure = {
-  check: "runtime-deps" | "tests-beside" | "line-limit" | "silent-catch" | "raw-child" | "node-modules-ts";
+  check:
+    | "runtime-deps"
+    | "tests-beside"
+    | "line-limit"
+    | "silent-catch"
+    | "raw-child"
+    | "node-modules-ts"
+    | "require-async";
   path: string;
   why: string;
 };
@@ -507,6 +516,7 @@ const runCheck = (): number => {
     ...testsBeside(repo, files),
     ...raw.failures,
     ...nodeModulesTs(repo),
+    ...requireAsync(repo, present),
   ];
   for (const { check, path, why } of found) console.log(`${check}: ${path}: ${why}`);
   if (!found.length) console.log("rules check: no failure");

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
-import { testTempDir } from "./test-temp.mjs";
+import { runGroup, testTempDir } from "./test-temp.mjs";
 
 /** Every file under DIR, as paths from DIR, sorted. */
 const listing = (/** @type {string} */ dir) =>
@@ -108,6 +108,21 @@ describe("a loops/ subfolder in the fixture copies", () => {
     expect(copyLoops(repo, opts)).toEqual(want);
     expect(listing(join(repo, "loops"))).toEqual(want);
     expect(readFileSync(join(repo, "loops/sub/b.ts"), "utf8")).toBe("export const b = 1;\n");
+  });
+
+  it("copyLoops copies the ci/ modules a loops/ module imports to their own paths (RISA-2873)", () => {
+    const root = testTempDir("loops-files-ci-");
+    tree(root, {
+      "loops/a.mjs": 'import { b } from "../ci/b.mjs";\nconsole.log(`a ${b}`);\n',
+      "ci/b.mjs": "export const b = 7;\n",
+      "ci/unused.mjs": "export const u = 8;\n",
+    });
+    const repo = testTempDir("loops-files-ci-repo-");
+    expect(copyLoops(repo, { root, roots: ["loops/a.mjs"] })).toEqual(["a.mjs"]);
+    expect(listing(join(repo, "ci"))).toEqual(["b.mjs"]);
+    const r = runGroup(process.execPath, [join(repo, "loops/a.mjs")], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("a 7\n");
   });
 
   it("follows a dynamic import of a subfolder file", () => {
