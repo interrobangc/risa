@@ -1,8 +1,10 @@
-// loops/checks/rule-checks.ts: two of Risa's rules as checks (RISA-2332): no runtime dependencies,
-// and every test file beside something it names. Each check returns its failures.
+// loops/checks/rule-checks.ts: Risa's rules as checks (RISA-2332): no runtime dependencies,
+// every test file beside something it names, and (RISA-3662) tests starting child processes
+// through runGroup, a ratchet against the merge base with main. Each check returns its failures.
 //   node loops/checks/rule-checks.ts
-//     Both on the current checkout (its tracked files), one `<check>: <path>: <why>`
-//     line per failure. Exit 1 on a failure, 2 when the repo can't be read.
+//     All three on the current checkout (its tracked files), one `<check>: <path>: <why>`
+//     line per failure; with neither origin/main nor main the ratchet is skipped, said on
+//     its own line. Exit 1 on a failure, 2 when the repo can't be read.
 //   node loops/checks/rule-checks.ts --project   (`risa rules`)
 //     The current directory's configured project (RISA-2328): both checks (no exceptions
 //     list), the line limit (checks.lineLimit, against branches.trunk) and the swallowed-catch
@@ -13,11 +15,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { configIn, lineLimit, loadConfigOrExit } from "../config/config.mjs";
 import { isMain } from "../shared/is-main.mjs";
+import { firstRef } from "./git-refs.ts";
 import { checkRepo } from "./line-limit.ts";
 import { projectLint, type LintOptions } from "./rule-lint.ts";
 
 export type Failure = {
-  check: "runtime-deps" | "tests-beside" | "line-limit" | "silent-catch";
+  check: "runtime-deps" | "tests-beside" | "line-limit" | "silent-catch" | "raw-child";
   path: string;
   why: string;
 };
@@ -142,6 +145,112 @@ export function testsBeside(repo: string, files: readonly string[]): Failure[] {
     .map((path) => ({ check: "tests-beside", path, why: "names no other file of its own folder" }));
 }
 
+const STARTERS = ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"];
+const STARTER = STARTERS.join("|");
+const CP = String.raw`["'](?:node:)?child_process["']`;
+const MARKER = /\/\/\s*raw-child:\s*\S/;
+const escape = (name: string): string => name.replace(/\$/g, "\\$");
+
+/** The names TEXT binds child_process's starters to, and the names it binds the module to. */
+const bindings = (text: string): { calls: string[]; spaces: string[] } => {
+  const calls: string[] = [];
+  const spaces: string[] = [];
+  // `{ spawn, execFileSync as run }` (import) or `{ spawn, execFileSync: run }` (destructure).
+  const named = (list: string) => {
+    for (const part of list.split(",")) {
+      const [from, to] = part
+        .trim()
+        .split(/\s+as\s+|\s*:\s*/)
+        .map((s) => s.trim());
+      if (from && STARTERS.includes(from)) calls.push(to || from);
+    }
+  };
+  for (const [, clause] of text.matchAll(
+    new RegExp(String.raw`import\s+(?!type\b)([^;]*?)\s+from\s*${CP}`, "g"),
+  )) {
+    const braces = /\{([^}]*)\}/.exec(clause!);
+    if (braces) named(braces[1]!);
+    const star = /\*\s*as\s+([\w$]+)/.exec(clause!);
+    if (star) spaces.push(star[1]!);
+    const def = /^\s*([\w$]+)\s*(?:,|$)/.exec(clause!);
+    if (def) spaces.push(def[1]!);
+  }
+  const bound = new RegExp(
+    String.raw`(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+)?(?:require|import|process\.getBuiltinModule)\(\s*${CP}\s*\)`,
+    "g",
+  );
+  for (const [, target] of text.matchAll(bound))
+    if (target!.startsWith("{")) named(target!.slice(1, -1));
+    else spaces.push(target!);
+  return { calls, spaces };
+};
+
+/**
+ * How many calls in TEXT (a test file) start a process through child_process itself, whatever
+ * its import binds the starters to: a named or aliased import, a destructured require, dynamic
+ * import or getBuiltinModule, a namespace or default import, or a call on one of those. A line
+ * marked `// raw-child: <why>` and a comment line aren't counted.
+ */
+export function rawChildCount(text: string): number {
+  const { calls, spaces } = bindings(text);
+  const patterns = [
+    ...calls.map((name) => new RegExp(String.raw`(?<![\w$.])${escape(name)}\s*\(`, "g")),
+    ...spaces.map(
+      (name) => new RegExp(String.raw`(?<![\w$.])${escape(name)}\s*\.\s*(?:${STARTER})\s*\(`, "g"),
+    ),
+    new RegExp(
+      String.raw`(?:require|import|process\.getBuiltinModule)\(\s*${CP}\s*\)\s*\)?\s*\.\s*(?:${STARTER})\s*\(`,
+      "g",
+    ),
+  ];
+  let count = 0;
+  for (const line of text.split("\n")) {
+    if (MARKER.test(line) || /^\s*(?:\/\/|\/?\*)/.test(line)) continue;
+    for (const pattern of patterns) count += [...line.matchAll(pattern)].length;
+  }
+  return count;
+}
+
+const SUPPORT = "loops/test-support/";
+const gitOut = (repo: string, args: string[]): string =>
+  execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+
+/**
+ * A failure per test file of FILES (paths in REPO, outside the test-support folder) starting
+ * more child processes raw than it did at HEAD's merge base with origin/TRUNK, else TRUNK: a
+ * new file with any, a changed one over its base count. `skipped` with neither ref.
+ */
+export function rawChild(
+  repo: string,
+  files: readonly string[],
+  trunk = "main",
+): { failures: Failure[]; skipped: boolean } {
+  const ref = firstRef(repo, [`origin/${trunk}`, trunk]);
+  if (!ref) return { failures: [], skipped: true };
+  const base = gitOut(repo, ["merge-base", ref, "HEAD"]).trim();
+  const atBase = new Set(gitOut(repo, ["ls-tree", "-r", "-z", "--name-only", base]).split("\0"));
+  // The working tree against the base: a file the branch never touched keeps its count.
+  const changed = new Set(gitOut(repo, ["diff", "--name-only", "-z", base, "--"]).split("\0"));
+  const failures: Failure[] = [];
+  for (const path of files) {
+    if (!TEST_FILE.test(path) || path.startsWith(SUPPORT)) continue;
+    if (atBase.has(path) && !changed.has(path)) continue;
+    const count = rawChildCount(readFileSync(join(repo, path), "utf8"));
+    if (!count) continue;
+    const was = atBase.has(path) ? rawChildCount(gitOut(repo, ["show", `${base}:${path}`])) : 0;
+    if (count <= was) continue;
+    failures.push({
+      check: "raw-child",
+      path,
+      why:
+        `${count} raw child_process call(s), ${was} at the merge base with ${trunk}` +
+        `${atBase.has(path) ? "" : " (a new file)"}: start it through runGroup ` +
+        "(loops/test-support/test-temp.mjs), or mark a call kept with `// raw-child: <why>`",
+    });
+  }
+  return { failures, skipped: false };
+}
+
 /** REPO's files on disk that git tracks or could add (untracked, not ignored). */
 const projectFiles = (repo: string): string[] =>
   execFileSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
@@ -196,7 +305,7 @@ const runProject = async (): Promise<number> => {
   return failures.length ? 1 : 0;
 };
 
-/** Both checks on the current checkout, Risa's exceptions skipped. */
+/** The checks on the current checkout, Risa's exceptions skipped (tests-beside's only). */
 const runCheck = (): number => {
   const repo = process.cwd();
   const tracked = execFileSync("git", ["-C", repo, "ls-files", "-z"], {
@@ -204,12 +313,14 @@ const runCheck = (): number => {
     maxBuffer: 64 * 1024 * 1024,
   });
   // A tracked file deleted in the working tree is no test any more.
-  const files = tracked
-    .split("\0")
-    .filter((file: string) => file && !RISA_EXCEPTIONS.includes(file) && existsSync(join(repo, file)));
+  const present = tracked.split("\0").filter((file: string) => file && existsSync(join(repo, file)));
+  const files = present.filter((file: string) => !RISA_EXCEPTIONS.includes(file));
+  const raw = rawChild(repo, present);
+  if (raw.skipped) console.log("raw-child: skipped: no origin/main or main to compare HEAD with");
   const found = [
     ...runtimeDeps(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as Package),
     ...testsBeside(repo, files),
+    ...raw.failures,
   ];
   for (const { check, path, why } of found) console.log(`${check}: ${path}: ${why}`);
   if (!found.length) console.log("rules check: no failure");
