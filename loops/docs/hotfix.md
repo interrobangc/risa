@@ -13,12 +13,11 @@ One contained fix in its own worktree, outside the PRD rules and cap: `.loops/ho
 7. **Mark the item done:** `{{backlog}} done <id>`, if any (items: `{{backlog}}` only, never branch edits).
 8. **Remove it:** `{{prd}} rm hotfix-<name>`.
 
-**Two modes**, by its starter (`{{prd}} hotfix --by`, recorded; default `user` from a terminal outside a Claude session, else `agent`; an agent passes no `--by user`):
+**Two modes**, by its starter (`{{prd}} hotfix --by`, recorded; default `user` from a terminal outside Claude, else `agent`; agents never pass `--by user`):
 
 - **Ask-first** (the user's): asks before each slow or shared-state step; `--force`, `--no-review` or a test run past the named ones only on their word (`--by-user`). On their word it runs through (their word answers "PR or local?"), process, implementation and bug-fix questions to the coordinator (with `coordinator: none`, the user), design ones to the user.
 - **Run-through** (any other): with no `--item`, files an urgent item its commits cite; runs every step itself; questions past its code, design too, to its starter, never the user; `--force` (exact tip) or `--no-review` (carries over a plain sync) needs a land skeptic's go (`--skeptic <id>`); `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
 - **Either**, told to do the backlog session's or coordinator's job, talks it over first.
-
-- **Talk it through first** on a judgement call: summarise, then ask with AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`, run by a `risa-skeptic` agent) and wait.
+- **Talk it through first** on a judgement call: summarise, then AskUserQuestion or, while `{{prd}} asks --go-between` prints `live`, file it past the skeptic (`{{prd}} prompt skeptic ask`, a `risa-skeptic` agent) and wait.
 - Background agents: in its worktree only.
 - **Bye:** just 'bye' runs `{{prd}} bye`; an unlanded fix it lists stays only on the user's word.
