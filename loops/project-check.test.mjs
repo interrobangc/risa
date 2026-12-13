@@ -38,9 +38,12 @@ const TIERS = JSON.parse(readFileSync(join(SAMPLE_CONFIG, "../tools/tiers.json")
 // loops/ to the base's (the CLI runs the copy there) and gets a git dir of its own
 // (lib.sh's shared names read it); none of the checks reads a commit.
 let base = "";
+/** The base's folders a case's copy leaves out. @type {Set<string>} */
+let unshared = new Set();
 beforeAll(() => {
   base = join(tmp, "base");
   makeRepo(base, { files: sampleData() });
+  unshared = new Set([join(base, "loops"), join(base, ".git")]);
 });
 
 /**
@@ -49,10 +52,7 @@ beforeAll(() => {
  */
 const repo = (change = {}) => {
   const main = mkdtempSync(join(tmp, "repo-"));
-  cpSync(base, main, {
-    recursive: true,
-    filter: (src) => src !== join(base, "loops") && src !== join(base, ".git"),
-  });
+  cpSync(base, main, { recursive: true, filter: (src) => !unshared.has(src) });
   symlinkSync(join(base, "loops"), join(main, "loops"));
   for (const [path, text] of Object.entries(change)) {
     if (text === null) rmSync(join(main, path), { force: true });
