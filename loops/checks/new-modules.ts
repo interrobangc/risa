@@ -1,13 +1,16 @@
 // checks/new-modules.ts: the module-kind check (RISA-2459). New code under loops/ is
 // TypeScript: a non-test .mjs file a change adds there fails it. Existing .mjs files,
 // edits to them and renames of them are left alone, like the line check
-// (line-limit.ts); tests (*.test.mjs, scratch ones included) stay .mjs for now.
+// (line-limit.ts); tests (*.test.mjs, scratch ones included) stay .mjs for now. A new
+// .mjs a shell script's start reaches (rule-checks.ts shellReached) passes, its line
+// naming that start: Node runs it from node_modules, where a .ts won't run (RISA-2615).
 //   node loops/checks/new-modules.ts
 //     HEAD against its merge-base with origin/main, else main (one skip line with
 //     neither). Exit 1 on a failure, 2 when git fails.
 import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 import { firstRef } from "./git-refs.ts";
+import { shellReached } from "./rule-checks.ts";
 
 /** git ARGS in REPO, its stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>
@@ -40,7 +43,13 @@ const runCheck = (): number => {
     return 0;
   }
   const base = git(repo, ["merge-base", trunk, "HEAD"]).trim();
-  const found = newMjsModules({ repo, base, head: "HEAD" });
+  const shell = shellReached(repo);
+  const found = newMjsModules({ repo, base, head: "HEAD" }).filter((path) => {
+    const root = shell.get(path);
+    if (root)
+      console.log(`${path}: a new .mjs module, kept: ${root}, a shell start, reaches it and needs plain JS`);
+    return !root;
+  });
   for (const path of found) console.log(`${path}: a new .mjs module; new modules are .ts (tests stay .mjs)`);
   if (!found.length) console.log("modules check: no new .mjs module under loops/");
   return found.length ? 1 : 0;
