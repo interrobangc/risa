@@ -78,7 +78,7 @@ import { boundTests, importerTests, movedChanges, repoMoves } from "./importer-t
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { testLoad } from "./test-support/test-limits.mjs";
-import { PROGRESS, streamed, unhandledError, vitestTimeouts } from "./tooling-run.mjs";
+import { LEASE_SH, PROGRESS, streamed, takeLease, unhandledError, vitestTimeouts } from "./tooling-run.mjs";
 
 export {
   commandFiles,
@@ -325,55 +325,6 @@ function ciWaitBeat(state, seconds) {
   }
 }
 
-// lease.sh, spawned straight: a shell-started module reaches no .ts file (checks/lease.ts).
-const LEASE_SH = fileURLToPath(new URL("./lease.sh", import.meta.url));
-
-/**
- * Take a KIND lease again (RISA-3674), as checks/lease.ts's takeLease does: a `lease.sh hold`
- * child, watching this process, holds it until the returned release closes its stdin.
- * Rejects if lease.sh exits before it prints its lease.
- * @param {string} kind
- * @param {{ label: string, env?: NodeJS.ProcessEnv }} opts
- * @returns {Promise<() => Promise<void>>}
- */
-function holdLease(kind, { label, env = process.env }) {
-  if (env.RISA_LEASES === "off") return Promise.resolve(async () => {});
-  const child = spawn("bash", [LEASE_SH, "hold", kind, "--label", label, "--watch", String(process.pid)], {
-    env,
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const gone = new Promise((resolve) => child.once("exit", resolve));
-  let exited = false;
-  void gone.then(() => (exited = true));
-  const release = async () => {
-    if (exited) return;
-    child.stdin.end();
-    await gone;
-  };
-  return new Promise((resolve, reject) => {
-    let out = "";
-    let done = false;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-      if (!done && /^lease \d+ .+$/m.test(out)) {
-        done = true;
-        resolve(release);
-      }
-    });
-    child.once("close", (code, signal) => {
-      if (done) return;
-      done = true;
-      reject(new Error(`no ${kind} lease: lease.sh exited with ${code ?? signal}`));
-    });
-    child.once("error", (e) => {
-      if (done) return;
-      done = true;
-      reject(e);
-    });
-  });
-}
-
 /**
  * Give back the check's lease LEASE ("<kind> <N> <pid>", lease.sh run's RISA_LEASE_HELD) for
  * the CI wait (RISA-3674): `lease.sh give`, which keeps the check's record for `lease wait`.
@@ -466,7 +417,9 @@ export async function wideStep({
     if (given) {
       console.log(`tooling: ${why}: the check takes a check lease again to run the whole tooling tests`);
       try {
-        held.push(await holdLease("check", { label: `pnpm check: whole tooling tests of ${ref}`, env }));
+        held.push(
+          (await takeLease("check", { label: `pnpm check: whole tooling tests of ${ref}`, env })).release,
+        );
       } catch (e) {
         console.log(
           `tooling: no check lease again (${/** @type {Error} */ (e).message}), so they run without one`,
