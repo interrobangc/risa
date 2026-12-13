@@ -24,7 +24,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 
-import { CONTEXT_MAP, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
+import { CONTEXT_MAP, CONTEXT_PAIRS, carryReport, TEST_TIMES, withTestTimes } from "./codex-review.mjs";
 import { toolCmd } from "../config/config.mjs";
 import {
   FIX_FIRST,
@@ -148,7 +148,8 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
  * TRUNK merges and commits changing only docs, ci/test-times.json or docs/context-map.json
  * since (a map or CI list the carry took is named in the line: RISA-2711, RISA-2708), the code diff
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606, or where TRUNK
- * made the branch's own change in the reviewed content: RISA-2353), so an older go
+ * made the branch's own change in the reviewed content: RISA-2353; context-pairs.json counts
+ * carry too, named: RISA-3672), so an older go
  * never carries past a newer blockers. A go or override passes; blockers or no record
  * refuses, naming the
  * review to run and its round (codeNextRound; none past round-3 blockers). `repo` is a checkout holding the tip and
@@ -174,6 +175,7 @@ export function codeGo(
   let found: any = null;
   let carried: string | null = null;
   let tookMap = false;
+  let tookPairs = false;
   let tookLists: string[] = [];
   let shifted = false;
   for (const r of records) {
@@ -186,12 +188,15 @@ export function codeGo(
     const seen = carryReport(repo, trunk, r.tip, tip, carries, { overlap: true, lists });
     if (!seen.why) {
       [found, carried, tookMap, tookLists, shifted] = [r, r.tip, seen.map, seen.lists, seen.context];
+      tookPairs = seen.pairs;
       break;
     }
   }
   const took = [
     carried && refreshedTimes(repo, trunk, carried, tip) && `a ${TEST_TIMES} refresh`,
     tookMap && CONTEXT_MAP,
+    CONTEXT_PAIRS,
+    tookPairs && `${CONTEXT_PAIRS} counts`,
     tookLists.length && `the trunk's CI lists (${tookLists.join(", ")})`,
   ].filter(Boolean);
   const since = took.length
