@@ -187,6 +187,20 @@ describe("finishing a store topic's plan", () => {
     expect(ends.at(-1)?.cause).toBe("card");
   });
 
+  // RISA-3465: land.sh's early check runs in its own shell, so its refusal keeps its cause.
+  it("refuses a plan branch's draft with no verdict at the early check, under the cause skeptic", () => {
+    checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
+    const r = land(["draft"]);
+    expect(r.status).toBe(1);
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
+    const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "land-end");
+    expect(ends.at(-1)?.cause).toBe("skeptic");
+  });
+
   it("lands a plan branch of area docs, and refuses one carrying plan files", () => {
     verdict("go", 5 * MIN);
     const wt = checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
