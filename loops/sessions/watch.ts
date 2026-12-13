@@ -341,13 +341,18 @@ export function watchFacts({
     // A working in-session agent over an ended headless record (RISA-2778): the slice respawned
     // as a `--continue` agent in the same worktree. Named agents only: the dead session's own
     // beats and a child it left never count.
-    const agentLive = f.agents.some(
-      (a) =>
-        a.agent &&
-        (!a.stoppedAt ||
-          a.running.length > 0 ||
-          (ms(a.lastActivityAt) ?? -Infinity) > (ms(a.stoppedAt) ?? Infinity)),
+    const liveAgents = new Set(
+      f.agents
+        .filter(
+          (a) =>
+            a.agent &&
+            (!a.stoppedAt ||
+              a.running.length > 0 ||
+              (ms(a.lastActivityAt) ?? -Infinity) > (ms(a.stoppedAt) ?? Infinity)),
+        )
+        .map((a) => a.agent),
     );
+    const agentLive = liveAgents.size > 0;
     const headlessGone = Boolean(f.headless && !f.headless.live && !agentLive);
     const gone = f.headless ? headlessGone : allStopped;
     // A headless session that ended with no final hand-off of HEAD is one too, checked or not
@@ -391,12 +396,17 @@ export function watchFacts({
       lastActivityAt: f.lastActivityAt,
       lastProgressAt: f.lastProgressAt,
       // A headless slice whose session is gone runs nothing of its own: a child that outlived
-      // it (a `messages --wait`) is left over, never its command (RISA-3453).
+      // it (a `messages --wait`) is left over, never its command (RISA-3453). A working
+      // in-session agent's own calls are its (RISA-2778).
       running: [
         ...(job ? [`job ${job.id}`] : []),
-        ...(f.headless && !f.headless.live ? [] : f.running).map(
-          (r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?",
-        ),
+        ...(f.headless && !f.headless.live
+          ? f.running.filter(
+              (r: { source?: string; agent?: string | null }) =>
+                r.source === "call" && r.agent && liveAgents.has(r.agent),
+            )
+          : f.running
+        ).map((r: { command?: string; tool?: string }) => r.command ?? r.tool ?? "?"),
       ],
       wait,
       leases: f.leases.map((l) => `${l.kind}${l.waiting ? " (queued)" : ""}`),

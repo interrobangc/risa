@@ -177,6 +177,29 @@ describe("a working in-session agent over an ended headless record (RISA-2778)",
     }
   });
 
+  it("its long call reads busy, not quiet; a child left in the worktree is still not its command", () => {
+    const call = { c1: { tool: "Bash", command: "pnpm check", at: at(25) } };
+    const child = {
+      pid: 77,
+      cwd: tree.dir,
+      command: "node /x/loops/message.mjs messages --wait",
+      ageSeconds: 600,
+    };
+    for (const record of gone) {
+      const [f] = factsOf({
+        worktrees: [tree],
+        heartbeats: [sub({ lastStart: at(25), lastEnd: at(26), running: call })],
+        leases: [],
+        processes: [child],
+        records: [record],
+        now: NOW,
+      });
+      const w = run(workers([f])).workers[0];
+      expect(w).toMatchObject({ state: "ok", action: "none" });
+      expect(w.reason).toMatch(/pnpm check/);
+    }
+  });
+
   it("once its stop is recorded with nothing after it: handoff-missing with a restart, as before", () => {
     for (const record of gone)
       expect(read(record, sub({ stoppedAt: at(1) }))).toMatchObject({
