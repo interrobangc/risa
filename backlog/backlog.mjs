@@ -131,7 +131,9 @@
 //   backlog claim B-n… [--as OWNER] [--force]   owner defaults to your branch
 //   backlog release B-n…
 //   backlog done B-n… [--commit SHA] [--archived]   work merged into its PRD branch (default:
-//                                            your HEAD); --archived as for set and note
+//                                            your HEAD); an item whose commit is already on the
+//                                            trunk keeps it unless --commit is given;
+//                                            --archived as for set and note
 //   backlog hotfix-landed <branch> <tip>   after land merged a hotfix: each in-progress item its commit
 //                                            subjects name, whatever topic owns it, gets that commit (landed
 //                                            from git), owner cleared, one commit; prints "landed: <ids>|none"
@@ -2649,14 +2651,43 @@ function six(cmd, pos, opts, say) {
       doneCommit = full;
       const sha = git(here, "rev-parse", "--short", full);
       const list = ids(pos);
-      write("done", about(list, `ready at ${sha}`), (b, c) => {
-        for (const id of list) {
-          const it = target(b, c, id, opts.archived);
-          it.commit = sha;
-          it.status = "ready";
-        }
-      });
-      return say(`${list.join(", ")} ready at ${sha}`);
+      // Given or defaulted: read from the arguments, which a queued entry keeps (its `commit`
+      // is set either way).
+      const given = opts.commit !== undefined;
+      /** @type {{ id: string, sha: string }[]} */
+      const kept = write(
+        "done",
+        (/** @type {{ id: string, sha: string }[]} */ k) => {
+          const set = list.filter((id) => !k.some((x) => x.id === id));
+          return {
+            ids: list,
+            text: [
+              ...(set.length ? [`${amend.idList(set)}: ready at ${sha}`] : []),
+              ...(k.length ? [`${amend.idList(k.map((x) => x.id))}: already landed, kept`] : []),
+            ].join("; "),
+          };
+        },
+        (b, c) => {
+          const items = list.map((id) => target(b, c, id, opts.archived));
+          // An item already landed (`land` recorded its commit) keeps that commit: the default
+          // is only this worktree's HEAD (RISA-3701). Git says so, whatever status is stored.
+          const asReady = items.map((it) => ({ ...it, status: "ready" }));
+          const status = containment(false);
+          if (!given) status.prime(asReady);
+          const already = [];
+          for (const [i, it] of items.entries()) {
+            const now = given ? "ready" : status(asReady[i]);
+            if (now !== "ready") already.push({ id: it.id, sha: it.commit });
+            else it.commit = sha;
+            it.status = now;
+          }
+          return already;
+        },
+      );
+      const set = list.filter((id) => !kept.some((k) => k.id === id));
+      if (set.length) say(`${set.join(", ")} ready at ${sha}`);
+      for (const k of kept) say(`${k.id} already landed at ${k.sha}: kept (--commit <sha> replaces it)`);
+      return;
     }
   }
   throw new fmt.BacklogError(`unknown command "${cmd}"`);

@@ -377,7 +377,8 @@ describe("backlog CLI: safety, doctor and archive", () => {
     git(p2, "add", "work3.txt");
     git(p2, "commit", "-q", "-m", "work 3");
     const sha = git(p2, "rev-parse", "--short", "HEAD");
-    expect(cli(p2, "done", "B-2", "B-5", "--archived")).toBe(`B-2, B-5 ready at ${sha}`);
+    // B-5 landed earlier: only a given commit replaces its own.
+    expect(cli(p2, "done", "B-2", "B-5", "--archived", "--commit", "HEAD")).toBe(`B-2, B-5 ready at ${sha}`);
     const files = git(m2, "show", "--name-only", "--format=", "HEAD").split("\n");
     expect(files).toContain("plans/backlog.md");
     expect(files).toContain("plans/backlog-archive.md");
@@ -1278,5 +1279,33 @@ describe("backlog CLI: hotfix-landed", () => {
     expect(block("RISA-1398")).toMatch(
       new RegExp(`- status: landed\\n- prd: fixes-tooling\\n- owner:\\s*\\n- commit: ${fix}\\n`),
     );
+  });
+
+  // RISA-3701: the hotfix's own `done` after its landing put its worktree's HEAD over the commit.
+  it("done keeps the commit of an item already on the trunk; --commit replaces it", () => {
+    const landed = /- commit: (\w+)/.exec(block("RISA-1396"))[1];
+    const wt = join(r6, "wt");
+    g("worktree", "add", "-q", "-b", "hotfix/later", wt, trunk);
+    const commit = (subject) => {
+      sh("git", ["commit", "-q", "--allow-empty", "-m", subject], wt);
+      return sh("git", ["rev-parse", "--short", "HEAD"], wt);
+    };
+    const done = (...a) => sh("node", [CLI, "done", ...a], wt);
+
+    const first = commit("chore: on the branch only");
+    expect(done("RISA-1396", "RISA-1397").split("\n")).toEqual([
+      `RISA-1397 ready at ${first}`,
+      `RISA-1396 already landed at ${landed}: kept (--commit <sha> replaces it)`,
+    ]);
+    expect(block("RISA-1396")).toMatch(new RegExp(`- status: landed\\n[\\s\\S]*- commit: ${landed}\\n`));
+    expect(block("RISA-1397")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${first}\\n`));
+
+    // RISA-1397's commit is only on the branch: set again.
+    const second = commit("chore: the branch moves on");
+    expect(done("RISA-1397")).toBe(`RISA-1397 ready at ${second}`);
+    expect(block("RISA-1397")).toContain(`- commit: ${second}\n`);
+
+    expect(done("RISA-1396", "--commit", "HEAD")).toBe(`RISA-1396 ready at ${second}`);
+    expect(block("RISA-1396")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${second}\\n`));
   });
 });
