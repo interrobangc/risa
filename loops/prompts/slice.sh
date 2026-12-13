@@ -21,20 +21,27 @@ plan_text=$(cat "$here/$plans_dir/$topic-plan.md" 2>/dev/null ||
     (cd "$main" && backlog_run plans show "$topic" plan --ref "$prd_prefix$topic" 2>/dev/null); } ||
   git -C "$main" show "$prd_prefix$topic:$plans_dir/$topic-plan.md" 2>/dev/null || true)
 fields_cli=$(dirname "$0")/prompts/slice-fields.mjs
+# One node start reads the fields (RISA-3505): stdout and stderr serve the refusals,
+# fields, warnings, stack and model below.
+fields_err=$(mktemp "${TMPDIR:-/tmp}/slice-fields.XXXXXX")
+fields_status=0
+fields_out=$(node "$fields_cli" "$n" <<<"$plan_text" 2>"$fields_err") || fields_status=$?
+fields_notes=$(<"$fields_err")
+rm -f "$fields_err"
 # A fixes plan's landed slices move to its history (status-trim, RISA-2546), and a
 # landed slice is never restarted: one a plan that was read no longer has is refused
 # (an unread plan keeps the warning and the defaults).
-if [[ $topic == fixes-* && -n $plan_text ]] && node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep -q 'no "Slice'; then
+if [[ $topic == fixes-* && -n $plan_text ]] && grep -q 'no "Slice' <<<"$fields_notes"; then
   echo "slice $n is not in $plans_dir/$topic-plan.md: a landed slice is in $plans_dir/$topic-history.md (status-trim), and is never restarted" >&2
   exit 1
 fi
-node "$fields_cli" "$n" --get model <<<"$plan_text" >/dev/null 2>&1 || {
-  node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | grep '^error' >&2 || true
+if ((fields_status != 0)); then
+  grep '^error' <<<"$fields_notes" >&2 || true
   exit 1
-}
-fields=$(node "$fields_cli" "$n" <<<"$plan_text" 2>/dev/null | sed 's/^/  - /')
-warnings=$(node "$fields_cli" "$n" <<<"$plan_text" 2>&1 >/dev/null | sed 's/^warning: slice [0-9]*: //' | paste -sd ';' - | sed 's/;/; /g')
-stack=$(node "$fields_cli" "$n" --get stack <<<"$plan_text" 2>/dev/null || echo no)
+fi
+fields=$(sed 's/^/  - /' <<<"$fields_out")
+warnings=$(sed 's/^warning: slice [0-9]*: //' <<<"$fields_notes" | paste -sd ';' - | sed 's/;/; /g')
+stack=$(sed -n 's/^Stack: //p' <<<"$fields_out")
 # Where the slice works: this repo's worktree and branches; for a slice whose Repo
 # names another configured project (a side, landing/cross.ts), the side's slice worktree
 # and branches, run with this worktree's own command (plain risa there runs the
@@ -161,7 +168,7 @@ if ((rr_rc != 0)); then
   echo "slice $topic-$n: couldn't read whether its rerun is recorded (sessions/slice-redo.ts model exited $rr_rc): the prompt treats it as not rerun; check $topic's rerun log before starting" >&2
   rerun=""
 fi
-planned_model=$(node "$fields_cli" "$n" --get model <<<"$plan_text" 2>/dev/null)
+planned_model=$(sed -n 's/^Model: //p' <<<"$fields_out")
 # The Sonnet attempt's tag and base: the first parent of the oldest first-parent merge on the
 # topic branch that brought the attempt in (its second parent on the tag's own first-parent
 # line, so never an earlier slice's merge or a sync), else where the two branches meet.
