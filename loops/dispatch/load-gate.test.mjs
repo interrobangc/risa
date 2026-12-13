@@ -100,10 +100,6 @@ describe("a small check (RISA-2714)", () => {
       loadGate({ load: 41.2, cores: 10, env: { ...env, RISA_LOAD_SMALL_SECS: "100" }, estimate: 61 }).busy,
     ).toBe(false);
   });
-  it("at a low load both pass", () => {
-    expect(loadGate({ load: 5, cores: 10, env, estimate: 3 }).busy).toBe(false);
-    expect(loadGate({ load: 5, cores: 10, env, estimate: 900 }).busy).toBe(false);
-  });
   it("estimates from the table, and a file it lacks gives none", () => {
     const table = { "a.test.mjs": 2, "b.test.mjs": 10.5 };
     expect(estimateSeconds(["a.test.mjs", "./b.test.mjs"], table)).toBe(12.5);

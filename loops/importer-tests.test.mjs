@@ -334,6 +334,27 @@ describe("the CLI", () => {
     expect(r.stderr).toContain("tried src/lbi/hub.mjs");
   });
 
+  it("passes a diff with no moves through unchanged on a valid base (RISA-2617)", () => {
+    const { git, run, repo } = hubRepo(null);
+    git("checkout", "-qb", "edit");
+    writeFileSync(join(repo, "src/hub.mjs"), "export const h = 2;\n");
+    writeFileSync(join(repo, "src/a.test.mjs"), 'import { h } from "./hub.mjs";\nh;\n');
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "edit");
+    const r = run(["--moves", "main"], "src/a.test.mjs\nsrc/hub.mjs\n");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toBe("");
+    expect(r.stdout.trim().split("\n").sort()).toEqual(["src/a.test.mjs", "src/hub.mjs"]);
+  });
+
+  it("exits 2 naming the base on a ref git can't read (RISA-2617)", () => {
+    const r = hubRepo(null).run(["--moves", "no-such-ref"], "src/hub.mjs\n");
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toContain("can't read the moves");
+    expect(r.stderr).toContain("no-such-ref");
+  });
+
   it.each([
     ["missing", null],
     ["unreadable", "{"],

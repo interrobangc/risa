@@ -330,7 +330,8 @@ static_check() {
 # `named`, the guard tests kept, and `script_capped` says how many (RISA-1802).
 # The guard tests (check-plan.mjs --guard-tests, GUARD_TESTS: the whole-repo ones on any
 # diff, the others the changed files select, RISA-3592) and the pins (the tests reading or
-# copying a changed file by its path, pinTests, RISA-3241, RISA-3553) go
+# copying a live changed file by its path, or still running a gone one, pinTests,
+# RISA-3241, RISA-3553, RISA-3330) go
 # into `guards` too, which over_cap and narrow_own keep past the cap and the bound (RISA-2131).
 # A move's old path and its followers are left out first (importer-tests.mjs --moves, RISA-2572).
 own_changed=0 moved_code=0 guards=() script_cap="" script_capped=0 moves_err=/dev/null
@@ -825,6 +826,32 @@ fi
 narrow=0 by_diff=0 wide=0 own_files=() unit=()
 if raw=$(slice_field_raw) && [[ -n $raw ]] && prose_field "$raw"; then
   echo "The slice's Check field, $raw, is neither files nor a command: the slice check runs as for a slice with no Check field."
+fi
+# unheld_check_files ENTRY…: fail the check (exit 1) when a Check file isn't tracked at
+# HEAD (RISA-3170, RISA-3582): untracked, under a gitignored folder or never written,
+# it passed, as Vitest lists a file on disk and nothing proved an absent one ran. A
+# file the slice's own diff deletes is left out. Whatever runs the tests (testFile, a
+# project's own hook), each one is named in a line and in the state's `failed`.
+unheld_check_files() {
+  local f gone missing=()
+  gone=$(own_diff) || gone=""
+  for f in "$@"; do
+    [[ -n $f ]] || continue
+    if git -C "$top" ls-files --error-unmatch -- "$f" > /dev/null 2>&1 &&
+      git -C "$top" cat-file -e "HEAD:$f" 2> /dev/null; then continue; fi
+    grep -qxF -- "$f" <<< "$gone" && ! git -C "$top" cat-file -e "HEAD:$f" 2> /dev/null && continue
+    missing+=("$f")
+  done
+  ((${#missing[@]})) || return 0
+  for f in "${missing[@]}"; do
+    echo "The slice's Check field names $f, which the commit doesn't hold (untracked, ignored or never written): commit it or fix the field, then check again (RISA-3170)." >&2
+  done
+  [[ -z ${RISA_CHECK_STATE:-} ]] || printf '%s\n' "${missing[@]}" >> "$RISA_CHECK_STATE/failed"
+  exit 1
+}
+if [[ -n ${raw:-} ]]; then
+  IFS=', ' read -r -a entries <<< "$raw"
+  ! names_files "${entries[@]}" || unheld_check_files "${entries[@]}"
 fi
 if own=$(slice_check); then
   IFS=', ' read -r -a entries <<< "$own"

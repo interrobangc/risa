@@ -179,6 +179,25 @@ describe("the blocked status", () => {
     expect(cliFails(main, "set", "B-2", "waits=m")).toMatch(/waits must be/);
     expect(item("B-2").status).toBe("triaged");
   });
+
+  it("parks an item on the user's call or an unfiled request, and the refusal names that route (RISA-3199)", () => {
+    cli(main, "set", "B-2", "waits=a12", "--note", "the user's call");
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "a12" });
+    expect(item("B-2").notes).toMatch(/: the user's call$/);
+    cli(main, "set", "B-3", "waits=m40");
+    expect(item("B-3")).toMatchObject({ status: "blocked", waits: "m40" });
+    expect(cli(main, "unblock")).toMatch(/^nothing to unblock \(\d+ still blocked\)$/);
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "a12" });
+    expect(item("B-3")).toMatchObject({ status: "blocked", waits: "m40" });
+    cli(main, "set", "B-2", "waits=");
+    cli(main, "set", "B-3", "waits=");
+    expect(item("B-2").status).toBe("triaged");
+    const refusal = cliFails(main, "set", "B-2", "status=blocked");
+    expect(refusal).toMatch(/needs what it waits on/);
+    expect(refusal).toContain("a<n>");
+    expect(refusal).toContain("m<n>");
+    expect(item("B-2").status).toBe("triaged");
+  });
 });
 
 describe("set note=", () => {

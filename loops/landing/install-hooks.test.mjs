@@ -14,6 +14,8 @@ import { runInstallSteps, STEP_SUPERVISOR } from "./install-hooks.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { pidAlive } from "../dispatch/dispatch-tick.ts";
 
 /** A project config: the fixture project's, renamed NAME, with EXTRA's keys. */
 const projectConfig = (/** @type {string} */ name, /** @type {Record<string, any>} */ extra = {}) => {
@@ -150,14 +152,22 @@ describe("install's project steps (RISA-1801)", () => {
   });
 });
 
-/** Whether PID is still alive (a signal-0 probe of the pid a step wrote). */
-const alive = (/** @type {number} */ pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * Wait for PID's exit, up to a load-scaled 5 s. A zombie counts as gone: the step's
+ * orphan, killed with its group, waits for init to reap it, which a loaded runner can
+ * take seconds over (RISA-3542). Past the bound it fails with what ps shows of PID.
+ */
+const expectGone = async (/** @type {number} */ pid) => {
+  const bound = scaledWait(5000);
+  const until = Date.now() + bound;
+  while (pidAlive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  if (!pidAlive(pid)) return;
+  const ps = runGroup("ps", ["-o", "pid=,ppid=,pgid=,stat=,command=", "-p", String(pid)], {
+    encoding: "utf8",
+  });
+  throw new Error(
+    `the step's child ${pid} still runs ${bound} ms after its group's stop: ${ps.stdout.trim()}`,
+  );
 };
 
 /** SIGKILL PID if a test left it running. */
@@ -189,9 +199,7 @@ describe("runInstallSteps", () => {
     const pid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
     try {
       expect(pid).toBeGreaterThan(0);
-      // A killed orphan can stay a zombie for a moment until init reaps it.
-      for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
-      expect(alive(pid)).toBe(false);
+      await expectGone(pid);
     } finally {
       kill9(pid);
     }
@@ -222,11 +230,10 @@ describe("runInstallSteps", () => {
       const pid = Number(readFileSync(pidFile, "utf8"));
       try {
         expect(pid).toBeGreaterThan(0);
-        expect(alive(pid)).toBe(true);
+        expect(pidAlive(pid)).toBe(true);
         process.kill(/** @type {number} */ (sup.pid), signal);
         expect(await ended).toEqual({ code: null, sig: signal });
-        for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 50));
-        expect(alive(pid)).toBe(false);
+        await expectGone(pid);
       } finally {
         kill9(pid);
       }

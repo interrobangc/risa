@@ -6,7 +6,9 @@
 // not: every failed test file flaky; stopped by a limit (`breach`: budget or silence); or
 // run under load: the load gate gave up (`loadWaited` at RISA_LOAD_WAIT, 600 s) or started
 // it because the load wasn't falling (`loadGate` "trend", RISA-3676); or a time-gate
-// failure (verdict `fail`: its tests passed but it took too long).
+// failure (verdict `fail`: its tests passed but it took too long); or Prettier's alone
+// (step `format`: check-run.sh logs a static failure whose only section is format so,
+// RISA-3204).
 //
 // A failure whose every failed file only timed out (the log's last field) is judged by a
 // run alone (RISA-3217), since the load at a check's start doesn't tell a slow test from a
@@ -15,40 +17,73 @@
 // times out again, fails any other way or can't be judged (ALONE_LIMIT_MS spent, no
 // report) does. The check's exit stays a failure.
 //
+// A failure whose every failed file also fails at the slice's base (RISA-3566) isn't the
+// slice's: when the rerun line would print, those files run once each in a detached temp
+// worktree at `git merge-base HEAD <prd branch>`, the slice's node_modules linked in, within
+// the same ALONE_LIMIT_MS as the runs alone; one that passes there, or can't be judged, counts.
+// A failure with no failed files (a static one) isn't judged: it counts.
+//
+// At the second real failure the CLI also writes rerun-due-<n> (slice-redo.ts rerunDuePath,
+// the two failures' start times) so the line is more than advice (RISA-3285): before-check
+// refuses a third hand-off check, and watch.ts --handoff names the redo.
+//
 // Exports:
 //   realFailures(runs, worktree, env)  the check log's runs (check-times.mjs parseLog) that
 //       are WORKTREE's real hand-off failures (WORKTREE: its path or its name, the log's
 //       second field), those that only timed out among them. Pure.
 //   aloneRunner(worktree, opts)        a function: whether a test file passes alone, each
 //       run once, all of them within the limit
+//   baseRunner(worktree, opts)         a function: whether a test file fails at the slice's base
+//       too (false when unsure), each run once within the limit; its close() removes the temp
+//       worktree
 //   rerunHandoff(n)                     the hand-off's first two lines for the rerun
 //   stepUpHandoff(n)                    the same for a step-up (slice-step-up.ts)
 //   mainCheckout(worktree, env)         the main checkout: RISA_MAIN, else the first worktree
 //   RERUN_LINE                          the line the check runner prints at the second
 //   TIMED_OUT_LINE(files)               the line in its place: they pass alone, hand off as usual
-//   afterCheck({ worktree, branch, main, log, env, model, alone })  RERUN_LINE when the branch is
-//       a slice branch whose model (MODEL, default slice-session.ts modelOf) is sonnet, no
-//       rerun is recorded (slice-redo.ts redoModel) and the log has two or more real
-//       failures for the worktree; TIMED_OUT_LINE when there would be two but for failures
-//       that only timed out and pass alone, this check's among them; else null.
+//   judgeCheck({ worktree, branch, main, log, env, model, alone, atBase })  { line, starts }: line
+//       RERUN_LINE when the branch is a slice branch whose model (MODEL, default
+//       slice-session.ts modelOf) is sonnet, no rerun is recorded (slice-redo.ts redoModel)
+//       and the log has two or more real failures for the worktree not excused by a run
+//       alone or at the base (STARTS: those two's start times); TIMED_OUT_LINE when there
+//       would be two but for failures that only timed out and pass alone, this check's among
+//       them; else null.
+//   afterCheck(same)                    judgeCheck's line
+//   beforeCheck(worktree, env)          RERUN_LINE when the worktree's slice has a rerun-due
+//       file and no rerun recorded, else null
 //
 // CLI: node slice-failures.ts after-check <worktree> [--log <file>]   check-run.sh runs it
-//     after a failed `slice hand-off` check; prints afterCheck's line, or nothing. The log:
-//     --log, else RISA_CHECK_LOG, else <main>/.loops/.check-times.log (the main checkout:
-//     RISA_MAIN, else the worktree's repo's first worktree). Never fails: an error it can't
-//     judge past is one stderr line, `slice-failures: couldn't judge the rerun: <error>`.
+//     after a failed `slice hand-off` check; prints afterCheck's line, or nothing, and with
+//     the rerun line writes the rerun-due file. The log: --log, else RISA_CHECK_LOG, else
+//     <main>/.loops/.check-times.log (the main checkout: RISA_MAIN, else the worktree's
+//     repo's first worktree). Never fails: an error it can't judge past is one stderr line,
+//     `slice-failures: couldn't judge the rerun: <error>`.
+//   node slice-failures.ts before-check <worktree>   check-run.sh runs it before a `slice
+//     hand-off` check: exits 3 printing RERUN_LINE when beforeCheck gives it, else 0 (an
+//     error is one stderr line and 0).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
 import { branchKinds } from "../config/config.mjs";
 import { parseLog } from "../check-times.mjs";
-import { redoModel } from "./slice-redo.ts";
+import { redoModel, rerunDuePath } from "./slice-redo.ts";
 
 type Env = Record<string, string | undefined>;
 type Run = {
+  start: string;
+  failedStep: string;
   worktree: string;
   reason: string;
   exit: number;
@@ -78,6 +113,7 @@ export function realFailures<R extends Run>(runs: R[], worktree: string, env: En
       r.exit !== 0 &&
       !r.breach &&
       r.verdict !== "fail" &&
+      r.failedStep !== "format" &&
       !(r.loadWaited !== null && r.loadWaited >= limit) &&
       r.loadGate !== "trend" &&
       !(r.failedFiles.length > 0 && r.failedFiles.every((f) => r.flakyFiles.includes(f))),
@@ -106,67 +142,140 @@ export const ALONE_LIMIT_MS = 480_000;
 const LONGEST_LIMITS_LOAD = "45";
 const RUN_GROUP = fileURLToPath(new URL("../shared/run-group.mjs", import.meta.url));
 
-/** A function telling whether a test file of WORKTREE passes a Vitest run alone; false when unsure. */
-export function aloneRunner(
-  worktree: string,
-  { env = process.env, limit = ALONE_LIMIT_MS }: { env?: Env; limit?: number } = {},
-) {
-  const until = Date.now() + limit;
+type FileResult = { name: string; status: string; assertionResults?: { status: string }[] };
+
+/**
+ * FILE's result in a Vitest run of it alone in DIR (DIR's node_modules), under the longest
+ * limits, given LEFT ms, with the run's exit status: null when the run gave no report for it.
+ */
+function runFile(
+  dir: string,
+  file: string,
+  left: number,
+  env: Env,
+): (FileResult & { exit: number | null }) | null {
+  const work = mkdtempSync(join(tmpdir(), `slice-alone-rt${process.pid}-`));
+  const report = join(work, "report.json");
+  // The check's state folder is gone, and a quarantined test that timed out must run, not skip.
+  const { RISA_CHECK_STATE: _state, RISA_CHECK_COUNTS: _counts, ...rest } = env;
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [
+        ...[RUN_GROUP, String(left), String(Number.MAX_SAFE_INTEGER)],
+        ...[join(dir, "node_modules/.bin/vitest"), "run", "--no-file-parallelism", file],
+        ...["--reporter=json", `--outputFile.json=${report}`],
+      ],
+      {
+        cwd: dir,
+        env: { ...rest, RISA_TEST_LOAD: LONGEST_LIMITS_LOAD, RISA_QUARANTINE_RUN: file },
+        stdio: "ignore",
+      },
+    );
+    if (!existsSync(report)) return null;
+    const results: FileResult[] = JSON.parse(readFileSync(report, "utf8")).testResults;
+    const path = realpathSync(join(dir, file));
+    const t = results.find((t) => t.name === path);
+    return t ? { ...t, exit: r.status } : null;
+  } catch {
+    // fallback: a torn report or a file gone is no judgement; the failure counts
+    return null;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** JUDGE, run at most once a file, as a function of the file. */
+const once = (judge: (file: string) => boolean) => {
   const judged = new Map<string, boolean>();
-  const run = (file: string) => {
-    const left = until - Date.now();
-    if (left <= 0 || !existsSync(join(worktree, file))) return false;
-    const work = mkdtempSync(join(tmpdir(), `slice-alone-rt${process.pid}-`));
-    const report = join(work, "report.json");
-    // The check's state folder is gone, and a quarantined test that timed out must run, not skip.
-    const { RISA_CHECK_STATE: _state, RISA_CHECK_COUNTS: _counts, ...rest } = env;
-    try {
-      const r = spawnSync(
-        process.execPath,
-        [
-          ...[RUN_GROUP, String(left), String(Number.MAX_SAFE_INTEGER)],
-          ...[join(worktree, "node_modules/.bin/vitest"), "run", "--no-file-parallelism", file],
-          ...["--reporter=json", `--outputFile.json=${report}`],
-        ],
-        {
-          cwd: worktree,
-          env: { ...rest, RISA_TEST_LOAD: LONGEST_LIMITS_LOAD, RISA_QUARANTINE_RUN: file },
-          stdio: "ignore",
-        },
-      );
-      if (r.status !== 0 || !existsSync(report)) return false;
-      // A run that passed with none of the file's tests run proves nothing.
-      const results: { name: string; status: string; assertionResults?: { status: string }[] }[] = JSON.parse(
-        readFileSync(report, "utf8"),
-      ).testResults;
-      const path = realpathSync(join(worktree, file));
-      return results.some(
-        (t) =>
-          t.name === path && t.status === "passed" && t.assertionResults?.some((a) => a.status === "passed"),
-      );
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  };
   return (file: string) => {
     const known = judged.get(file);
     if (known !== undefined) return known;
-    const passed = run(file);
-    judged.set(file, passed);
-    return passed;
+    const v = judge(file);
+    judged.set(file, v);
+    return v;
   };
+};
+
+/** A function telling whether a test file of WORKTREE passes a Vitest run alone; false when unsure. */
+export function aloneRunner(
+  worktree: string,
+  {
+    env = process.env,
+    limit = ALONE_LIMIT_MS,
+    until = Date.now() + limit,
+  }: { env?: Env; limit?: number; until?: number } = {},
+) {
+  return once((file) => {
+    const left = until - Date.now();
+    if (left <= 0 || !existsSync(join(worktree, file))) return false;
+    const t = runFile(worktree, file, left, env);
+    // A run that passed with none of the file's tests run, or exited non-zero (an unhandled
+    // rejection), proves nothing.
+    return (
+      !!t && t.exit === 0 && t.status === "passed" && !!t.assertionResults?.some((a) => a.status === "passed")
+    );
+  });
 }
 
-/** The rerun line when this check was a Sonnet slice's second real failure, the timed-out line when only a run alone excused it, else null. */
-export async function afterCheck({
-  worktree,
-  branch,
-  main,
-  log,
-  env = process.env,
-  model,
-  alone = aloneRunner(worktree, { env }),
-}: {
+const git = (dir: string, args: string[]) =>
+  spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+/**
+ * A function telling whether a test file of WORKTREE fails at the slice's base too (the
+ * merge base of HEAD and PRD, default the prd branch of the worktree's slice): run once in
+ * a detached temp worktree there, made at the first call, the slice's node_modules linked
+ * in; false when unsure (no base, the file absent there, the limit spent, no report). Its
+ * close() removes the temp worktree.
+ */
+export function baseRunner(
+  worktree: string,
+  {
+    env = process.env,
+    limit = ALONE_LIMIT_MS,
+    until = Date.now() + limit,
+    prd,
+  }: { env?: Env; limit?: number; until?: number; prd?: string } = {},
+) {
+  let tree: string | null | undefined;
+  let holder = "";
+  const make = () => {
+    const branch = prd ?? prdOf(git(worktree, ["branch", "--show-current"]).stdout.trim());
+    const base = branch ? git(worktree, ["merge-base", "HEAD", branch]) : null;
+    if (!base || base.status !== 0) return null;
+    holder = mkdtempSync(join(tmpdir(), `slice-base-rt${process.pid}-`));
+    const dir = join(holder, "base");
+    if (git(worktree, ["worktree", "add", "--detach", dir, base.stdout.trim()]).status !== 0) return null;
+    if (existsSync(join(worktree, "node_modules")))
+      symlinkSync(join(worktree, "node_modules"), join(dir, "node_modules"), "dir");
+    return dir;
+  };
+  const judge = once((file) => {
+    if (until - Date.now() <= 0) return false;
+    if (tree === undefined) tree = make();
+    const left = until - Date.now();
+    if (!tree || left <= 0 || !existsSync(join(tree, file))) return false;
+    return runFile(tree, file, left, env)?.status === "failed";
+  });
+  const close = () => {
+    if (!holder) return;
+    if (tree) git(worktree, ["worktree", "remove", "--force", tree]);
+    rmSync(holder, { recursive: true, force: true });
+    git(worktree, ["worktree", "prune"]);
+    holder = "";
+    tree = undefined;
+  };
+  return Object.assign(judge, { close });
+}
+
+/** The prd branch of BRANCH's slice, or null when it is no slice branch. */
+const prdOf = (branch: string) => {
+  const slice = branchKinds().sliceOf(branch);
+  return slice ? branchKinds().branch("prd", slice.topic) : null;
+};
+
+type Judged = { line: string | null; starts: string[] };
+type CheckArgs = {
   worktree: string;
   branch: string;
   main: string;
@@ -174,29 +283,91 @@ export async function afterCheck({
   env?: Env;
   model?: (main: string, worktree: string, topic: string, n: string) => string;
   alone?: (file: string) => boolean;
-}): Promise<string | null> {
+  atBase?: (file: string) => boolean;
+};
+
+/**
+ * The rerun line when this check was a Sonnet slice's second real failure (with the two
+ * failures' start times), the timed-out line when only a run alone excused it, else null.
+ */
+export async function judgeCheck({
+  worktree,
+  branch,
+  main,
+  log,
+  env = process.env,
+  model,
+  alone,
+  atBase,
+}: CheckArgs): Promise<Judged> {
+  const none = { line: null, starts: [] };
   const slice = branchKinds().sliceOf(branch);
-  if (!slice) return null;
+  if (!slice) return none;
   const { topic, n } = slice;
-  if (redoModel(main, topic, n, env)) return null;
+  if (redoModel(main, topic, n, env)) return none;
   const modelFn = model ?? (await import("./slice-session.ts")).modelOf;
-  if (modelFn(main, worktree, topic, n) !== "sonnet") return null;
+  if (modelFn(main, worktree, topic, n) !== "sonnet") return none;
   const text = existsSync(log) ? readFileSync(log, "utf8") : "";
   const { runs } = parseLog(text);
   const failures = realFailures(runs, worktree, env);
-  if (failures.length < 2) return null;
-  // Only what a run alone could change is run: none once two others count.
-  let real = failures.filter((r) => !onlyTimedOut(r)).length;
-  const excused: Run[] = [];
-  for (const r of failures.filter(onlyTimedOut)) {
-    if (real >= 2) break;
-    if (r.failedFiles.every(alone)) excused.push(r);
-    else real++;
+  if (failures.length < 2) return none;
+  // The runs alone and at the base share one limit; the base's temp worktree goes at the end.
+  const until = Date.now() + ALONE_LIMIT_MS;
+  const aloneFn = alone ?? aloneRunner(worktree, { env, until });
+  const base = atBase ?? baseRunner(worktree, { env, until, prd: branchKinds().branch("prd", topic) });
+  try {
+    // Only what a run could change is run: none once two others count. A static failure
+    // (no files) isn't judged; one that only timed out is judged alone first.
+    const counted = failures.filter((r) => !r.failedFiles.length);
+    const excused: Run[] = [];
+    for (const r of [
+      ...failures.filter((r) => r.failedFiles.length && !onlyTimedOut(r)),
+      ...failures.filter(onlyTimedOut),
+    ]) {
+      if (counted.length >= 2) break;
+      if (onlyTimedOut(r) && r.failedFiles.every(aloneFn)) excused.push(r);
+      else if (!r.failedFiles.every(base)) counted.push(r);
+    }
+    if (counted.length >= 2) {
+      const starts = failures.filter((r) => counted.includes(r)).map((r) => r.start);
+      return { line: RERUN_LINE(n), starts: starts.slice(-2) };
+    }
+    // This check's own run: one that failed otherwise is the slice's to fix.
+    const last = runs.findLast((r) => r.worktree === basename(worktree));
+    return { line: last && excused.includes(last) ? TIMED_OUT_LINE(last.failedFiles) : null, starts: [] };
+  } finally {
+    (base as { close?: () => void }).close?.();
   }
-  if (real >= 2) return RERUN_LINE(n);
-  // This check's own run: one that failed otherwise is the slice's to fix.
-  const last = runs.findLast((r) => r.worktree === basename(worktree));
-  return last && excused.includes(last) ? TIMED_OUT_LINE(last.failedFiles) : null;
+}
+
+/** judgeCheck's line. */
+export const afterCheck = async (args: CheckArgs) => (await judgeCheck(args)).line;
+
+/** RERUN_LINE when WORKTREE's slice (on BRANCH) has a rerun-due file and no rerun recorded, else null. */
+export function beforeCheck({
+  main,
+  branch,
+  env = process.env,
+}: {
+  main: string;
+  branch: string;
+  env?: Env;
+}) {
+  const slice = branchKinds().sliceOf(branch);
+  if (!slice) return null;
+  const { topic, n } = slice;
+  return existsSync(rerunDuePath(main, topic, n, env)) && !redoModel(main, topic, n, env)
+    ? RERUN_LINE(n)
+    : null;
+}
+
+/** Writes slice N's rerun-due file: the failures' STARTS, one a line. */
+export function writeRerunDue(main: string, branch: string, starts: string[], env: Env = process.env) {
+  const slice = branchKinds().sliceOf(branch);
+  if (!slice) return;
+  const file = rerunDuePath(main, slice.topic, slice.n, env);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${starts.join("\n")}\n`);
 }
 
 /** The main checkout: RISA_MAIN, else WORKTREE's repo's first worktree. */
@@ -211,11 +382,29 @@ export function mainCheckout(worktree: string, env: Env = process.env) {
   return first;
 }
 
+/** WORKTREE's current branch. */
+function branchOf(worktree: string) {
+  const b = git(worktree, ["branch", "--show-current"]);
+  if (b.status !== 0) throw new Error(`the branch of ${worktree}: git exited ${b.status}`);
+  return b.stdout.trim();
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, worktree, ...rest] = process.argv.slice(2);
-  if (cmd !== "after-check" || !worktree) {
-    console.error("usage: slice-failures.ts after-check <worktree> [--log <file>]");
+  if (!["after-check", "before-check"].includes(cmd ?? "") || !worktree) {
+    console.error("usage: slice-failures.ts after-check|before-check <worktree> [--log <file>]");
     process.exitCode = 1;
+  } else if (cmd === "before-check") {
+    try {
+      const line = beforeCheck({ main: mainCheckout(worktree), branch: branchOf(worktree) });
+      if (line) {
+        console.log(line);
+        process.exitCode = 3;
+      }
+    } catch (e) {
+      // the check goes ahead; the refusal it couldn't judge says so
+      console.error(`slice-failures: couldn't judge a due rerun: ${e instanceof Error ? e.message : e}`);
+    }
   } else {
     try {
       const i = rest.indexOf("--log");
@@ -224,11 +413,12 @@ if (isMain(import.meta.url)) {
         (i >= 0 ? rest[i + 1] : undefined) ||
         process.env.RISA_CHECK_LOG ||
         join(main, ".loops", ".check-times.log");
-      const b = spawnSync("git", ["-C", worktree, "branch", "--show-current"], { encoding: "utf8" });
-      if (b.status !== 0) throw new Error(`the branch of ${worktree}: git exited ${b.status}`);
-      const branch = b.stdout.trim();
-      const line = branch ? await afterCheck({ worktree, branch, main, log }) : null;
+      const branch = branchOf(worktree);
+      const { line, starts } = branch
+        ? await judgeCheck({ worktree, branch, main, log })
+        : { line: null, starts: [] };
       if (line) console.log(line);
+      if (starts.length) writeRerunDue(main, branch, starts);
     } catch (e) {
       // the check's exit stands; the rerun it couldn't judge says so
       console.error(`slice-failures: couldn't judge the rerun: ${e instanceof Error ? e.message : e}`);

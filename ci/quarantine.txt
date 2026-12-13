@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/rotate-self.test.mjs	pnpm prd rotate --self a planner (RISA-1395) leads the fresh planner's prompt with the brief, and refuses --mid-wave before anything ends	RISA-2510

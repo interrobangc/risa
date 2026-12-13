@@ -23,6 +23,13 @@
 // budget from the two sides, every key from either side kept, and stages it; any other
 // conflict in it stays. `resolves <repo> <trunk> <branch> loops/docs-budget.mjs` exits
 // 0 when that rebuild settles a merge of TRUNK into BRANCH.
+//
+// `apply` settles ci/test-times.json too (RISA-3708): two topics refreshing the
+// durations table conflict. When that file is conflicted, apply writes each file's
+// seconds from the branch where the branch changed them since the merge base, else the
+// trunk's (a key either side added kept, one a side dropped dropped), each ceiling the
+// lower of the two sides, and stages it. `resolves … ci/test-times.json` exits 0 when
+// both sides' tables parse.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -337,11 +344,10 @@ export function applyBudgetsInMerge(dir, file = BUDGETS_FILE) {
 }
 
 /**
- * Whether applyBudgetsInMerge would settle FILE in a merge of TRUNK into BRANCH (revs
- * in REPO).
- * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
+ * FILE at BRANCH, TRUNK and their merge base in REPO, or null when there is no merge base.
+ * @param {string} repo @param {string} trunk @param {string} branch @param {string} file
  */
-export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) {
+function sidesAt(repo, trunk, branch, file) {
   let baseRev;
   try {
     baseRev = execFileSync("git", ["-C", repo, "merge-base", branch, trunk], {
@@ -353,29 +359,142 @@ export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) 
       console.error(
         `sync-changelog: git merge-base ${branch} ${trunk} failed: ${/** @type {Error} */ (e).message}`,
       );
-    return false;
+    return null;
   }
-  const sides = {
+  return {
     branch: show(repo, branch, file),
     trunk: show(repo, trunk, file),
     base: show(repo, baseRev, file),
   };
-  return rebuildBudgets(sides) !== null;
+}
+
+/**
+ * Whether applyBudgetsInMerge would settle FILE in a merge of TRUNK into BRANCH (revs
+ * in REPO).
+ * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
+ */
+export function budgetsResolveInMerge(repo, trunk, branch, file = BUDGETS_FILE) {
+  const sides = sidesAt(repo, trunk, branch, file);
+  return !!sides && rebuildBudgets(sides) !== null;
+}
+
+export const TIMES_FILE = "ci/test-times.json";
+
+/**
+ * A durations table's text parsed, or null when it isn't one (a finite ceiling and a
+ * files object). "" is an empty table only when EMPTY is set (a base without the file).
+ * @param {string} text @param {boolean} [empty]
+ * @returns {{ ceiling: number, files: Record<string, number>, tiers?: Record<string, { ceiling?: number }> } | null}
+ */
+function parseTable(text, empty = false) {
+  if (!text && empty) return { ceiling: Infinity, files: {} };
+  try {
+    const t = JSON.parse(text);
+    if (!Number.isFinite(t?.ceiling) || typeof t?.files !== "object" || t.files === null) return null;
+    if (t.tiers !== undefined && (typeof t.tiers !== "object" || t.tiers === null)) return null;
+    return t;
+  } catch {
+    // fallback: a side that doesn't parse leaves the conflict, which the merge reports
+    return null;
+  }
+}
+
+/** The lower of two optional ceilings. */
+const lower = (/** @type {number | undefined} */ a, /** @type {number | undefined} */ b) =>
+  a === undefined ? b : b === undefined ? a : Math.min(a, b);
+
+/**
+ * ci/test-times.json as a merge of BRANCH and TRUNK (from BASE) should leave it: per
+ * file, the branch's seconds when the branch changed them from the base, else the
+ * trunk's; a key either side added kept; a base key a side dropped dropped; the per-file
+ * ceiling and each tier's the lower of the two sides; written as `test-times.mjs refresh`
+ * writes it. Null when the branch's or trunk's table can't be read.
+ * @param {{ branch: string, trunk: string, base?: string }} sides
+ * @returns {string | null}
+ */
+export function rebuildTimes({ branch, trunk, base = "" }) {
+  const b = parseTable(branch);
+  const t = parseTable(trunk);
+  const o = parseTable(base, true);
+  if (!b || !t || !o) return null;
+  /** @type {Record<string, number>} */
+  const files = {};
+  for (const key of [...new Set([...Object.keys(b.files), ...Object.keys(t.files)])].sort()) {
+    const inB = key in b.files;
+    const inT = key in t.files;
+    if (key in o.files && !(inB && inT)) continue;
+    const branchChanged = inB && (!(key in o.files) || b.files[key] !== o.files[key]);
+    files[key] = /** @type {number} */ (branchChanged || !inT ? b.files[key] : t.files[key]);
+  }
+  /** @type {Record<string, any>} */
+  const next = { ...t, ...b, ceiling: Math.min(b.ceiling, t.ceiling) };
+  if (b.tiers || t.tiers) {
+    /** @type {Record<string, { ceiling?: number }>} */
+    const tiers = {};
+    const bt = b.tiers ?? {};
+    const tt = t.tiers ?? {};
+    for (const tier of [...new Set([...Object.keys(tt), ...Object.keys(bt)])].sort()) {
+      const ceiling = lower(bt[tier]?.ceiling, tt[tier]?.ceiling);
+      tiers[tier] = { ...tt[tier], ...bt[tier], ...(ceiling === undefined ? {} : { ceiling }) };
+    }
+    next.tiers = tiers;
+  }
+  next.files = files;
+  return `${JSON.stringify(next, null, 2)}\n`;
+}
+
+/**
+ * Mid-merge in DIR: when ci/test-times.json is conflicted and rebuildTimes settles it,
+ * write it and stage it. Returns whether it did.
+ * @param {string} dir @param {string} [file]
+ */
+export function applyTimesInMerge(dir, file = TIMES_FILE) {
+  const git = (/** @type {string[]} */ ...args) =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    if (!git("diff", "--name-only", "--diff-filter=U", "--", file)) return false;
+    const sides = sidesAt(dir, "MERGE_HEAD", "HEAD", file);
+    const text = sides && rebuildTimes(sides);
+    if (!text) return false;
+    writeFileSync(join(dir, file), text);
+    git("add", "--", file);
+    return true;
+  } catch (e) {
+    console.error(`sync-changelog: settling ${file} failed: ${/** @type {Error} */ (e).message}`);
+    return false;
+  }
+}
+
+/**
+ * Whether applyTimesInMerge would settle FILE in a merge of TRUNK into BRANCH (revs in REPO).
+ * @param {string} repo @param {string} trunk @param {string} branch @param {string} [file]
+ */
+export function timesResolveInMerge(repo, trunk, branch, file = TIMES_FILE) {
+  const sides = sidesAt(repo, trunk, branch, file);
+  return !!sides && rebuildTimes(sides) !== null;
 }
 
 if (isMain(import.meta.url)) {
   const [cmd, dir, trunk, branch, file] = process.argv.slice(2);
   if (cmd === "resolves" && dir && trunk && branch) {
     const ok =
-      file === BUDGETS_FILE ? budgetsResolveInMerge(dir, trunk, branch) : resolvesInMerge(dir, trunk, branch);
+      file === BUDGETS_FILE
+        ? budgetsResolveInMerge(dir, trunk, branch)
+        : file === TIMES_FILE
+          ? timesResolveInMerge(dir, trunk, branch)
+          : resolvesInMerge(dir, trunk, branch);
     process.exit(ok ? 0 : 1);
   }
   if (cmd !== "apply" || !dir) {
     console.error(
-      `usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}]`,
+      `usage: sync-changelog.mjs apply <dir> | resolves <repo> <trunk> <branch> [CHANGELOG.md|${BUDGETS_FILE}|${TIMES_FILE}]`,
     );
     process.exit(2);
   }
   if (applyInMerge(dir)) console.log("CHANGELOG.md: kept the branch's Unreleased lines under Unreleased");
   if (applyBudgetsInMerge(dir)) console.log(`${BUDGETS_FILE}: kept each doc's higher budget from both sides`);
+  if (applyTimesInMerge(dir)) console.log(`${TIMES_FILE}: kept both sides' rows and the lower ceilings`);
 }

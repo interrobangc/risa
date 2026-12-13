@@ -1006,6 +1006,14 @@ describe("a verdict from the shards' reports", () => {
     expect(verdicts[0].time.breaches[0].detail.slice(1)).toEqual([`+25 s  45 s  ${B}`, `+2 s  12 s  ${A}`]);
   });
 
+  it('records why the tier check didn\'t run as time.off, and "" when it ran', () => {
+    const base = { commit: SHA, runId: "11", tier: "unit", jobs: ["check"], outcome: "success" };
+    const off = buildVerdict({ ...base, tierCheckOff: "no file-to-tier map" });
+    expect(off.time).toEqual({ jobs: [], breaches: [], off: "no file-to-tier map" });
+    const ran = buildVerdict({ ...base, tierCheck: { table: { ceiling: 120, files: {} }, map: {} } });
+    expect(ran.time.off).toBe("");
+  });
+
   it("names the failed job test or static from the static job's outcome, else the tier's first job", () => {
     const base = { commit: SHA, runId: "11", tier: "unit", jobs: ["check"], outcome: "failure", shards: 2 };
     const tested = buildVerdict({ ...base, report: [failing, clean], staticOutcome: "success" });

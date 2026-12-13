@@ -295,7 +295,8 @@ describe("the tooling step after the slice's own check (RISA-1015)", () => {
   let own;
   beforeAll(() => {
     own = join(root, "own");
-    makeRepo(own, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN } });
+    // The Check file committed: one the commit doesn't hold fails the check (RISA-3170).
+    makeRepo(own, { files: { ...sampleData(), "work/plans/t-plan.md": PLAN, "loops/a.test.mjs": "" } });
     const cfg = JSON.parse(readFileSync(join(own, "risa.json"), "utf8"));
     Object.assign(cfg.commands, { staticCheck: "true", testFile: "echo test file:" });
     writeFileSync(join(own, "risa.json"), JSON.stringify(cfg));
@@ -516,6 +517,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       files: {
         ...sampleData(),
         "work/plans/t-plan.md": PLAN,
+        "loops/a.test.mjs": "",
         "src/x.mjs": "export const x = 1;\n",
         "src/gone.mjs": "export const gone = 1;\n",
         "loops/land.test.mjs": "// drives land.sh\n",
@@ -1704,7 +1706,9 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     "# T plan\n\n" +
     slice(3, "loops/runs.test.mjs, loops/skips.test.mjs") +
     slice(4, "loops/runs.test.mjs, loops/skips.test.mjs, loops/dump.test.mjs, other/stray.test.mjs") +
-    slice(5, "loops/broken.test.mjs");
+    slice(5, "loops/broken.test.mjs") +
+    slice(6, "loops/loose.test.mjs, build/gen.test.mjs, loops/never.test.mjs") +
+    slice(7, "loops/runs.test.mjs, loops/gone.test.mjs");
   const IT = 'import { it } from "vitest";\n';
   const testFile = "vitest run --project unit";
   let dir;
@@ -1725,12 +1729,19 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     rmSync(join(dir, "node_modules"), { recursive: true, force: true });
     symlinkSync(join(import.meta.dirname, "..", "node_modules"), join(dir, "node_modules"));
   });
-  const onSlice = (/** @type {number} */ n, /** @type {Record<string, string>} */ commands) => {
+  const git = (/** @type {string[]} */ ...args) =>
+    spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  const onSlice = (
+    /** @type {number} */ n,
+    /** @type {Record<string, string>} */ commands,
+    /** @type {() => void} */ change = () => {},
+  ) => {
     const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
     cfg.commands = { ...cfg.commands, staticCheck: "true", testFile, affectedTests: undefined, ...commands };
     writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
-    spawnSync("git", ["-C", dir, "checkout", "-q", "-B", `part/t/${n}`]);
-    const base = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+    git("checkout", "-q", "-B", `part/t/${n}`);
+    const base = git("rev-parse", "HEAD").stdout.trim();
+    change();
     return hook(["slice", base, "0"], { PATH: `${bin}:${process.env.PATH}` }, dir, dir);
   };
   const PATHS = [
@@ -1757,8 +1768,41 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
 
   it("leaves a file that fails to load to the run", () => {
     writeFileSync(join(dir, "loops/broken.test.mjs"), 'import "./nowhere.mjs";\n');
+    git("add", "loops/broken.test.mjs");
+    git("commit", "-qm", "broken");
     const r = onSlice(5, {});
     expect(r.status).toBe(1);
     expect(r.step).toBe("unit");
+  });
+
+  it("fails naming each Check file the commit doesn't hold, and runs none (RISA-3170, RISA-3582)", () => {
+    writeFileSync(join(dir, "loops/loose.test.mjs"), `${IT}it("loose", () => {});\n`);
+    mkdirSync(join(dir, "build"), { recursive: true });
+    writeFileSync(join(dir, "build/gen.test.mjs"), `${IT}it("gen", () => {});\n`);
+    writeFileSync(join(dir, ".gitignore"), "build/\n");
+    try {
+      const r = onSlice(6, {});
+      expect(r.status).toBe(1);
+      const want = ["loops/loose.test.mjs", "build/gen.test.mjs", "loops/never.test.mjs"];
+      expect(named(r.err)).toEqual(want);
+      expect(r.failed).toEqual(want);
+      expect(r.ran).toEqual([]);
+    } finally {
+      for (const f of ["loops/loose.test.mjs", "build", ".gitignore"])
+        rmSync(join(dir, f), { recursive: true, force: true });
+    }
+  });
+
+  // A runner of its own (not Vitest, which no_test_run asks about the deleted file too).
+  it("passes a Check file the slice deletes beside a committed one", () => {
+    writeFileSync(join(dir, "loops/gone.test.mjs"), `${IT}it("gone", () => {});\n`);
+    git("add", "loops/gone.test.mjs");
+    git("commit", "-qm", "gone");
+    const r = onSlice(7, { testFile: "true" }, () => {
+      git("rm", "-q", "loops/gone.test.mjs");
+      git("commit", "-qm", "drop gone");
+    });
+    expect(r.status, r.err).toBe(0);
+    expect(r.failed).toEqual([]);
   });
 });
