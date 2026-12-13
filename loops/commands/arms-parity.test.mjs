@@ -87,7 +87,7 @@ function project(/** @type {(c: any) => void} */ config = () => {}) {
     extra: ["shared/lib.sh", "backlog-config.sh"],
   });
   writeFileSync(join(repo, "loops/check-plan.mjs"), CHECKER_STUB);
-  mkdirSync(join(repo, "backlog"));
+  mkdirSync(join(repo, "backlog"), { recursive: true });
   writeFileSync(join(repo, "backlog/backlog.mjs"), BACKLOG_STUB);
   const c = structuredClone(SAMPLE);
   config(c);
