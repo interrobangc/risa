@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.mjs";
 import { namesOf } from "../prompts/flavor.mjs";
@@ -375,6 +375,34 @@ describe("which process pnpm prd end ends (B-810)", () => {
       refuse: expect.stringMatching(/more than one live claude \(pids 21, 31\)/),
     });
     expect(endTarget("prd-t", rec(21), facts([20, 21, 30, 31], false))).toEqual({ ended: true });
+  });
+
+  it("with twins, names the unrecorded duplicates beside a live record, and only then (RISA-1965)", () => {
+    // Without the flag it still refuses, and says how to end the twin.
+    expect(endTarget("prd-t", rec(21), facts())).toMatchObject({ refuse: expect.stringMatching(/--twins/) });
+    expect(endTarget("prd-t", rec(21), { ...facts(), twins: true })).toEqual({
+      pid: 21,
+      how: "record",
+      twins: [31],
+    });
+    // Two twins: both.
+    const three = facts();
+    three.table.set(60, { ppid: 10, args: "bash /r/loops/sessions/session.sh prd-t" });
+    three.table.set(61, { ppid: 60, args: "claude-stub" });
+    const cwdOf = (/** @type {number} */ p) => (p === 61 ? "/w" : facts().cwdOf(p));
+    expect(endTarget("prd-t", rec(21), { ...three, cwdOf, twins: true })).toMatchObject({
+      pid: 21,
+      twins: [31, 61],
+    });
+    // A stale record: nothing says which of the two is the session's.
+    expect(endTarget("prd-t", rec(50), { ...facts(), twins: true })).toMatchObject({
+      refuse: expect.stringMatching(/more than one live claude/),
+    });
+    // No twin: the plain record answer.
+    expect(endTarget("prd-t", rec(21), { ...facts([30, 31]), twins: true })).toEqual({
+      pid: 21,
+      how: "record",
+    });
   });
 });
 
@@ -982,6 +1010,59 @@ describe("pnpm prd end", () => {
       expect((await s.done).code).toBe(143);
       expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
       expect(record("prd-t")).toMatchObject({ pid: stubPid(), exit: 143 });
+    } finally {
+      sleeper.kill("SIGKILL");
+    }
+  });
+
+  it("--twins ends the unrecorded duplicates, and keeps the recorded session and others' (RISA-1965)", async () => {
+    // A duplicate started before the start claim (RISA-1961): a fake wrapper named session.sh.
+    const fake = join(root, "twin-bin", "session.sh");
+    mkdirSync(dirname(fake), { recursive: true });
+    writeFileSync(fake, '#!/usr/bin/env bash\n"$RISA_CLAUDE_BIN"\nexit $?\n');
+    const twinState = join(root, "twin"),
+      otherState = join(root, "other");
+    try {
+      const s = start("bash", [scripts("sessions/session.sh"), "prd-t", "--", "x"], { STUB_MODE: "wait" });
+      await until(() => existsSync(join(state, "ready")));
+      const twin = start("bash", [fake, "prd-t"], { STUB_MODE: "wait", STUB_STATE: twinState });
+      const other = start("bash", [fake, "prd-u"], { STUB_MODE: "wait", STUB_STATE: otherState });
+      await until(() => existsSync(join(twinState, "ready")) && existsSync(join(otherState, "ready")));
+      const pidIn = (/** @type {string} */ d) => Number(readFileSync(join(d, "pid"), "utf8").trim());
+      const before = record("prd-t");
+      // Plain end still refuses, and names the way out.
+      const plain = run("commands/cli.ts", ["end", "prd-t"]);
+      expect(plain.status).toBe(1);
+      expect(plain.stderr).toMatch(/--twins/);
+      const r = run("commands/cli.ts", ["end", "prd-t", "--twins"]);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toMatch(new RegExp(`Ending prd-t twin \\(pid ${pidIn(twinState)}\\)`));
+      expect((await twin.done).code).toBe(143);
+      expect(() => process.kill(stubPid(), 0)).not.toThrow();
+      expect(() => process.kill(pidIn(otherState), 0)).not.toThrow();
+      expect(record("prd-t")).toEqual(before);
+      other.child.kill("SIGKILL");
+      s.child.kill("SIGTERM");
+    } finally {
+      rmSync(dirname(fake), { recursive: true, force: true });
+      rmSync(twinState, { recursive: true, force: true });
+      rmSync(otherState, { recursive: true, force: true });
+    }
+  });
+
+  it("--twins with no name, or on a headless record, is a usage error and signals nothing (RISA-1965)", () => {
+    const bare = run("commands/cli.ts", ["end", "--twins"]);
+    expect(bare.status).not.toBe(0);
+    expect(bare.stderr).toMatch(/usage/);
+    const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+    try {
+      const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });
+      const r = run("commands/cli.ts", ["end", "prd-h", "--twins"]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/usage/);
+      expect(r.stdout).not.toMatch(/Ending/);
+      expect(() => process.kill(/** @type {number} */ (sleeper.pid), 0)).not.toThrow();
     } finally {
       sleeper.kill("SIGKILL");
     }
