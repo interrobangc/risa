@@ -451,6 +451,17 @@ ${rows}
     expect(statusOf(r.plan)).not.toContain("Wave 25");
     expect(r.history).toContain("- **Wave 25** (2026-12-02): landed.");
   });
+
+  it("moves a landed wave's lone bullet, a list an earlier trim cut to one", () => {
+    const text = status(
+      "**Waves:** by wave.\n\n- **Wave 26** (2026-12-03): landed.\n\n**Wave 27 (2026-12-04): landed.** Newest.",
+      "| 3 | 27 | B-3 | merged | aaaa1111 |",
+    );
+    const r = trimStatus(text, { topic: "fixes-y", isLanded, date: "2026-12-05" });
+    expect(statusOf(r.plan)).not.toContain("Wave 26");
+    expect(statusOf(r.plan)).toContain("Newest.");
+    expect(r.history).toContain("- **Wave 26** (2026-12-03): landed.");
+  });
 });
 
 describe("fences nest as headingsOf reads them (RISA-2945)", () => {
