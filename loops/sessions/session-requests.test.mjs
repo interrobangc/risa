@@ -870,7 +870,8 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
     expect(lockFiles(d)).toEqual([]);
   });
 
-  // RISA-3800: a stale takeover is moved aside by rename and checked by inode before it is dropped.
+  // RISA-3800: a stale takeover is moved aside by rename and checked by inode and mtime before it is
+  // dropped (Linux reuses a freed inode at once, so the replacement may get the stale one's).
   it("never drops a live takeover that replaced the stale one after it was read: links it back and waits", () => {
     const d = testTempDir("request-lock-");
     const lock = join(d, "r1.lock");
