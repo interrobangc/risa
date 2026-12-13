@@ -1,7 +1,8 @@
 // The done flag `pnpm prd rm` writes for a finished PRD, against
 // test-support/rotate-fixture.mjs's throwaway repo.
 // Tests ./rm.sh (the rm command).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -486,5 +487,55 @@ Intro.
     git(main, "worktree", "unlock", join(loops, "lck"));
     expect(run("commands/rm.sh", ["lck", "--force"]).status).toBe(0);
     expect(existsSync(record)).toBe(false);
+  });
+});
+
+// RISA-1958: git deletes the worktree folder, then fails on its admin folder (a stray write
+// into `.git/worktrees/<name>`): rm prunes the dangling entry and finishes the removal.
+describe("a worktree removal git fails on a leftover admin folder", () => {
+  const REAL_GIT = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  // A git that runs every call for real but `worktree remove`: that one removes the folder
+  // (LEAVE unset) or not (LEAVE=1), then leaves a non-empty admin folder and fails as git does.
+  const STUB_GIT = `#!/usr/bin/env bash
+if [[ " $* " == *" worktree remove "* ]]; then
+  [[ -n \${LEAVE:-} ]] || "${REAL_GIT}" "$@" || exit
+  mkdir -p "$ADMIN" && echo x > "$ADMIN/stray"
+  echo "error: failed to delete '$ADMIN': Directory not empty" >&2
+  exit 1
+fi
+exec "${REAL_GIT}" "$@"
+`;
+  const rmWith = (n, extra = {}) => {
+    const name = `w-${n}`;
+    git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, name), "prd/w");
+    mkdirSync(join(loops, ".slots", `${n}`), { recursive: true });
+    writeFileSync(join(loops, ".slots", `${n}`, "name"), `${name}\n`);
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, `slice-${name}.json`), JSON.stringify({ kind: "slice", pid: 999_999 }));
+    const bin = join(root, `git-stub-${n}`);
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), STUB_GIT);
+    chmodSync(join(bin, "git"), 0o755);
+    const admin = join(main, ".git/worktrees", name);
+    const r = run("commands/rm.sh", [name], { PATH: `${bin}:${env.PATH}`, ADMIN: admin, ...extra });
+    return { r, name, admin };
+  };
+
+  it("prunes the leftover and finishes: worktree unlisted, branch deleted, slot released", () => {
+    const { r, name, admin } = rmWith(71);
+    expect(r.status, r.stderr).toBe(0);
+    expect(git(main, "worktree", "list", "--porcelain")).not.toContain(join(loops, name));
+    expect(existsSync(admin)).toBe(false);
+    expect(git(main, "branch", "--list", "slice/w/71")).toBe("");
+    expect(existsSync(join(loops, ".slots", "71"))).toBe(false);
+  });
+
+  it("with the folder still there (a real refusal), fails with git's message, keeping branch and record", () => {
+    const { r, name } = rmWith(72, { LEAVE: "1" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("Directory not empty");
+    expect(existsSync(join(loops, name))).toBe(true);
+    expect(git(main, "branch", "--list", "slice/w/72")).not.toBe("");
+    expect(existsSync(join(sessions, `slice-${name}.json`))).toBe(true);
   });
 });
