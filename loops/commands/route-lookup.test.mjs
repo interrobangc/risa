@@ -157,11 +157,11 @@ function nvmDir(/** @type {{ root: string }} */ f, /** @type {boolean} */ has) {
 describe("bin/risa's route lookup", () => {
   it("finds nvm's Node 24 when the first node can't run the lookup, and starts the command", () => {
     const f = fixture();
-    const env = { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, true) };
-    const doc = risa(f, ["doc", "planner"], env);
+    const extra = { PATH: `${oldNode(f)}:${process.env.PATH}`, NVM_DIR: nvmDir(f, true) };
+    const doc = risa(f, ["doc", "planner"], extra);
     expect(doc.status, doc.err).toBe(0);
     expect(ran(doc.out)).toEqual(["file loops/prompts/doc.mjs", "arg planner"]);
-    const research = risa(f, ["research", "alpha"], env);
+    const research = risa(f, ["research", "alpha"], extra);
     expect(research.status, research.err).toBe(0);
     expect(ran(research.out)).toEqual(["file loops/sessions/research.ts", "arg alpha"]);
   });

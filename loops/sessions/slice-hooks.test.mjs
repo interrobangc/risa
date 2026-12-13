@@ -9,6 +9,7 @@ import { gitInit } from "../test-support/git-init.mjs";
 import { toolCmd } from "../config/config.mjs";
 import { sliceReminder } from "./slice-context.ts";
 import { handoffPath, readHandoff } from "./slice-handoff.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const CONTEXT_HOOK = new URL("./slice-context.ts", import.meta.url).pathname;
@@ -66,13 +67,14 @@ afterAll(() => {
   for (const r of roots) rmSync(r, { recursive: true, force: true });
 });
 
-const env = () => ({
-  PATH: process.env.PATH,
-  RISA_CONFIG: process.env.RISA_CONFIG,
-  RISA_SESSIONS_DIR: sessions,
-  RISA_SESSION_NAME: NAME,
-  RISA_SESSION_ID: SID,
-});
+const env = () =>
+  childEnv({
+    PATH: process.env.PATH,
+    RISA_CONFIG: process.env.RISA_CONFIG,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_SESSION_NAME: NAME,
+    RISA_SESSION_ID: SID,
+  });
 const run = (
   /** @type {string} */ script,
   /** @type {unknown} */ input,

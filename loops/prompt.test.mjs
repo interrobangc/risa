@@ -493,12 +493,12 @@ describe("slice", () => {
       join(main, "plans/W-plan.md"),
       "# Plan: W\n\n## Slice 1: No tests named\n\nStack: no · Reads: none\n\n## Slice 2: Bad model\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n",
     );
-    const env = { PATH: `${bin}:${process.env.PATH}` };
-    const { out, sections } = renderedNow(["slice", "W", "1"], env);
+    const extra = { PATH: `${bin}:${process.env.PATH}` };
+    const { out, sections } = renderedNow(["slice", "W", "1"], extra);
     expect(readFileSync(log, "utf8")).toBe("start\n");
     expect(sections).toContain("fields-warning");
     expect(out).toContain("no Tests field");
-    const bad = sectionedNow(["slice", "W", "2"], env);
+    const bad = sectionedNow(["slice", "W", "2"], extra);
     expect(bad.code).toBe(1);
     expect(bad.out).toBe("");
     expect(bad.err).toContain('error: slice 2: Model must be opus or sonnet, not "tiny"');
