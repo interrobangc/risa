@@ -13,12 +13,18 @@
 // is still the account's (RISA-1863, RISA-2220); RISA_MAIN is a folder under that test home no
 // checkout is at (MAIN_IN_HOME), so no test reaches the real main checkout through
 // sessions.mjs defaultDir (RISA-3656, RISA-3665); and a session's, a job's and git's
-// repository variables are gone (RISA-3564, RISA-3572). A test that wants another config, a
+// repository variables are gone (RISA-3564, RISA-3572); git reads a global config under the
+// test home, never the machine's, naming the fixture's identity as CI's does (RISA-2478). A test that wants another config, a
 // machine config, its own store or its own main sets its own.
 import { hermeticEnv } from "./test-env.mjs";
 import { tempDir } from "./test-temp.mjs";
 
 const home = tempDir("test-home-");
-const env = hermeticEnv(process.env, { inboxStore: tempDir("inbox-store-"), home, main: true });
+const env = hermeticEnv(process.env, {
+  inboxStore: tempDir("inbox-store-"),
+  home,
+  main: true,
+  gitIdentity: true,
+});
 for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
 Object.assign(process.env, env);
