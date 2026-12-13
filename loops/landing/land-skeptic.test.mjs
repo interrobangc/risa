@@ -61,6 +61,16 @@ describe("creditsGo: --no-review with Codex out of credits", () => {
     expect(r.line).toContain(`${id} judged ${old.slice(0, 7)}`);
     expect(r.line).toContain(tip.slice(0, 7));
   });
+
+  it("refuses a given code go on the tip when a newer code record there found blockers, naming it", () => {
+    const { repo, store, commit, code } = setup();
+    const tip = commit("b.ts", "one");
+    const go = code(tip);
+    const blockers = code(tip, "blockers");
+    const r = creditsGo(store, TOPIC, tip, "dev", repo, [go]);
+    expect(r.ok, r.line).toBe(false);
+    expect(r.line).toContain(`${blockers}, newer than ${go}, found blockers`);
+  });
 });
 
 describe("landGo: --no-review with Codex's credits", () => {
