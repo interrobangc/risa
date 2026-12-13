@@ -200,6 +200,7 @@ describe("the kill guard's failure reaches the session", () => {
         "loops/sessions/context.mjs",
         "loops/sessions/kill-guard.ts",
         "loops/sessions/agent-prompt-guard.ts",
+        "loops/sessions/stdin-guard.ts",
       ],
       extra: ["sessions/context-link.sh"],
     });

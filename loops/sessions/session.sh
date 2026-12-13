@@ -309,8 +309,11 @@ fi
 # What the start asks Node (sessions/session-start.ts), from claude's args first: whether
 # they give their own --permission-mode or --agents; a hotfix's conversation id (below); and
 # the Remote Control name (below).
+# An empty or blank claude arg is a prompt that never came (a `$(cat <gone file>)`): the
+# session would open idle, with no orders (RISA-3557). No flag's value is ever empty.
 given_mode=false given_agents=false
 for a in "$@"; do
+  [[ $a == *[![:space:]]* ]] || die "session.sh: $name was given an empty argument (its prompt?): refusing to open a session with no orders"
   case $a in
     --permission-mode | --permission-mode=*) given_mode=true ;;
     --agents | --agents=*) given_agents=true ;;
