@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
 import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
@@ -32,13 +33,12 @@ const fixture = () => {
   g("tag", "v9.9.9");
   const home = join(root, "home");
   const link = join(home, ".local", "bin", "risa");
-  const env = {
+  const env = childEnv({
     HOME: home,
     PATH: process.env.PATH,
     RISA_BIN_LINK: link,
     RISA_MACHINE_CONFIG: "",
-    RISA_HUB_URL: "",
-  };
+  });
   return { root, src, home, link, env, folder: join(home, ".risa", "releases", "v9.9.9") };
 };
 

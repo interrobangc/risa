@@ -325,24 +325,6 @@ describe("childEnv", () => {
   });
 });
 
-/**
- * Test files whose child envs, built as a variable, still skip childEnv: each names a temp HOME
- * of its own, so none reaches the account's (RISA-3799). Only shrinks: fix a file, drop its line.
- */
-const OWN_HOME_PENDING = [
-  "loops/landing/install-hooks.test.mjs",
-  "loops/landing/install-steps.test.mjs",
-  "loops/landing/land-fence.test.mjs",
-  "loops/landing/workspace-run.test.mjs",
-  "loops/sessions/context.test.mjs",
-  "loops/store/db-clear.test.mjs",
-  "loops/store/db-reader.test.mjs",
-  "loops/store/hub-answers.test.mjs",
-  "loops/store/hub-digests.test.mjs",
-  "release/ship-queue-hold.test.mjs",
-  "release/ship-queue.test.mjs",
-];
-
 describe("scratch child envs", () => {
   it("flags an env literal naming PATH built from scratch, never one on childEnv or on another env", () => {
     const file = join(testTempDir("scratch-env-"), "galley.test.mjs");
@@ -413,14 +395,9 @@ describe("scratch child envs", () => {
     const listed = runShort("git", ["ls-files", ...globs, ...support], { cwd: root, encoding: "utf8" });
     const files = [...new Set(listed.stdout.trim().split("\n"))];
     expect(files).toContain("loops/test-support/mailbox-fixture.ts");
-    const hits = files.flatMap((f) =>
-      scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => ({ f, line })),
+    const offenders = files.flatMap((f) =>
+      scratchEnvLines(readFileSync(join(root, f), "utf8")).map((line) => `${f}:${line}`),
     );
-    const offenders = hits
-      .filter(({ f }) => !OWN_HOME_PENDING.includes(f))
-      .map(({ f, line }) => `${f}:${line}`);
     expect(offenders, "build these child envs with childEnv (test-env.mjs)").toEqual([]);
-    const fixed = OWN_HOME_PENDING.filter((f) => !hits.some((hit) => hit.f === f));
-    expect(fixed, "fixed: drop from OWN_HOME_PENDING").toEqual([]);
   });
 });

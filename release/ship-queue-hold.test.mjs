@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR } from "../loops/store/hub-db.mjs";
 import { LEASE_MS } from "../loops/landing/land-queue.ts";
 import { fileCall } from "../loops/landing/land-queue-file.ts";
+import { childEnv } from "../loops/test-support/test-env.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { ship } from "./ship.ts";
@@ -94,19 +95,19 @@ const holds = () =>
     .filter((l) => l.includes("land-queue-cli.ts hold") && l.includes(`--pid ${process.pid} `));
 
 /** The env of the ship's queue and of each child: the fast clock preloaded. */
-const envOf = () => ({
-  PATH: savedPath,
-  HOME: join(root, "home"),
-  RISA_MACHINE_CONFIG: join(root, "machine.json"),
-  RISA_MACHINE_NAME: "galley-mac",
-  RISA_HUB_URL: "",
-  RISA_INBOX_STORE: join(root, "store"),
-  RISA_LAND_QUEUE_FILE: file,
-  RISA_LAND_QUEUE_POLL: "0.02",
-  RISA_LAND_QUEUE_CAP: "600",
-  NODE_OPTIONS: `--import=${pathToFileURL(join(root, "clock.mjs")).href}`,
-  SHIP_HOLD_CLOCK: `${START},${SPEED}`,
-});
+const envOf = () =>
+  childEnv({
+    PATH: savedPath,
+    HOME: join(root, "home"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_MACHINE_NAME: "galley-mac",
+    RISA_INBOX_STORE: join(root, "store"),
+    RISA_LAND_QUEUE_FILE: file,
+    RISA_LAND_QUEUE_POLL: "0.02",
+    RISA_LAND_QUEUE_CAP: "600",
+    NODE_OPTIONS: `--import=${pathToFileURL(join(root, "clock.mjs")).href}`,
+    SHIP_HOLD_CLOCK: `${START},${SPEED}`,
+  });
 
 /**
  * The queue on FILE on the fast clock, each call recorded (op, edit, args, result) after

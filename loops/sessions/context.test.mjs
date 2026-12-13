@@ -42,7 +42,7 @@ import { toolCmd } from "../config/config.mjs";
 import { handOffLine } from "../config/account.mjs";
 import { processOf } from "./sessions.mjs";
 import { label, personaFor } from "../prompts/flavor.mjs";
-import { hermeticEnv } from "../test-support/test-env.mjs";
+import { childEnv, hermeticEnv } from "../test-support/test-env.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -618,16 +618,17 @@ afterAll(() => {
 
 // Only these reach a spawned hook or CLI: no machine config, no account state, and a temp
 // HOME, so the real ~/.risa (an account swap under way) never reaches a test (RISA-2209).
-const baseEnv = () => ({
-  PATH: process.env.PATH,
-  RISA_CONFIG: process.env.RISA_CONFIG,
-  RISA_MACHINE_CONFIG: "",
-  RISA_ACCOUNT_STATE: "",
-  HOME: root,
-  RISA_SESSIONS_DIR: sessions,
-  RISA_SESSION_NAME: "prd-t",
-  RISA_SESSION_PID: String(PID),
-});
+const baseEnv = () =>
+  childEnv({
+    PATH: process.env.PATH,
+    RISA_CONFIG: process.env.RISA_CONFIG,
+    RISA_MACHINE_CONFIG: "",
+    RISA_ACCOUNT_STATE: "",
+    HOME: root,
+    RISA_SESSIONS_DIR: sessions,
+    RISA_SESSION_NAME: "prd-t",
+    RISA_SESSION_PID: String(PID),
+  });
 const hook = (input, extra = {}) =>
   spawnSync("node", [CONTEXT, "hook"], {
     input: typeof input === "string" ? input : JSON.stringify(input),
