@@ -7,7 +7,7 @@
 // send it reads is then filed as the pickup files it.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -104,7 +104,7 @@ function project() {
       session: e.session,
       inReplyTo: e.inReplyTo ?? null,
     });
-  return { main, env, worktree, cli, sent, pickedUp };
+  return { main, env, worktree, record, cli, sent, pickedUp };
 }
 
 describe("a hotfix session's message and its reply", () => {
@@ -168,6 +168,90 @@ describe("a hotfix session's message and its reply", () => {
     expect(r.stderr).toMatch(/--to <session>/);
     expect(p.sent()).toEqual([]);
     expect(listMessages(own, { done: true })).toMatchObject([{ id: m.id, doneAt: null }]);
+  });
+});
+
+// RISA-3743: the reply to slice-fixes-bug-later-83's question was filed in its folder, but a
+// wait the slice had started detached took it, printing where no one reads, and the wait the
+// slice would have woken on waited on.
+describe("a headless slice's question and its orchestrator's reply", () => {
+  const SLICE = { RISA_SESSION_NAME: "slice-demo-3" };
+  const ORCH = { RISA_SESSION_NAME: "prd-demo" };
+
+  /** The project with the slice and its orchestrator live, and the slice's question filed for the orchestrator. */
+  function asked() {
+    const p = project();
+    p.record("prd-demo", { kind: "prd", topic: "demo", dir: p.main });
+    p.record("slice-demo-3", { kind: "slice", topic: "demo", headless: "true", dir: p.worktree });
+    const q = p.cli(p.worktree, ["message", "sample", "--to", "prd-demo", "A or B?"], SLICE);
+    expect(unnoticed(q.stderr)).toBe("");
+    expect(q.status).toBe(0);
+    const [question] = p.sent();
+    expect(question).toMatchObject({ session: "prd-demo", from: { session: "slice-demo-3" } });
+    const { id } = /** @type {any} */ (p.pickedUp(question));
+    const replyArgs = ["message", "--reply", id, "A, the fictional one"];
+    return { ...p, question, replyArgs, box: sessionMailbox(p.main, "slice-demo-3", p.env) };
+  }
+
+  it("the reply lands in the slice's own folder and ends its running wait, which prints it", () => {
+    const p = asked();
+    // Once the wait has watched its folder and made its first pass: the orchestrator's reply,
+    // filed as the pickup does, then the watch's notice.
+    const preload = join(p.main, "reply-while-waiting.mjs");
+    const url = (/** @type {string} */ file) => JSON.stringify(new URL(file, import.meta.url).href);
+    writeFileSync(
+      preload,
+      `import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { createMessage, sessionMailbox } from ${url("./messages.mjs")};
+import { entries, outboxDir } from ${url("./outbox.mjs")};
+fs.watch = (dir, notice) => {
+  setTimeout(() => {
+    const { NODE_OPTIONS, ...env } = { ...process.env, ...${JSON.stringify(ORCH)} };
+    execFileSync(process.execPath, ${JSON.stringify([CLI, ...p.replyArgs, "--main", p.main])}, { env });
+    const e = entries({ dir: outboxDir(env) }).find((x) => x.inReplyTo);
+    createMessage(sessionMailbox(${JSON.stringify(p.main)}, e.session, env), { ...e, storeId: e.id });
+    notice();
+  }, 0);
+  return { on() {}, close() {} };
+};
+syncBuiltinESMExports();
+`,
+    );
+    const wait = p.cli(p.worktree, ["messages", "--wait"], {
+      ...SLICE,
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      // No pickup pass over the dead hub, and no poll that could stand in for the notice.
+      RISA_MESSAGES_WATCH: "off",
+      RISA_MESSAGES_POLL_MS: "60000",
+    });
+    expect(wait.status, String(wait.stderr)).toBe(0);
+    expect(wait.stdout).toMatch(/A, the fictional one/);
+    expect(listMessages(p.box)).toMatchObject([
+      { inReplyTo: p.question.id, shownTo: [{ session: "slice-demo-3" }] },
+    ]);
+  });
+
+  it("a wait the slice started detached leaves the reply for the one it wakes on", () => {
+    const p = asked();
+    const r = p.cli(p.main, p.replyArgs, ORCH);
+    expect(r.status, String(r.stderr)).toBe(0);
+    p.pickedUp(p.sent()[1]);
+    const env = { ...p.env, ...SLICE, RISA_MESSAGES_WATCH: "off" };
+    // Its output is this pipe, so the run returns once the detached wait has ended.
+    const detached = runGroup(
+      "bash",
+      ["-c", '("$@" &)', "detached", process.execPath, CLI, "messages", "--wait", "--main", p.main],
+      { cwd: p.worktree, encoding: "utf8", env, limit: 30 },
+    );
+    expect(detached.stdout).toBe("");
+    expect(detached.stderr).toMatch(/run_in_background/);
+    expect(listMessages(p.box)).toMatchObject([{ deliveredAt: null }]);
+
+    const wait = p.cli(p.worktree, ["messages", "--wait"], { ...SLICE, RISA_MESSAGES_WATCH: "off" });
+    expect(wait.status).toBe(0);
+    expect(wait.stdout).toMatch(/A, the fictional one/);
   });
 });
 
