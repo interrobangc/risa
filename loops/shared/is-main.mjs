@@ -4,8 +4,9 @@
 // link to the real .pnpm path, which import.meta.url names), so this compares the
 // realpaths of both instead.
 //
-// headOf is here too: the one other helper small enough for every context's `.mjs` to load (a
-// new module would be `.ts`, which the mailbox modules can't import).
+// headOf and gitMissingPath are here too: helpers small enough for every context's `.mjs` to load
+// (a new module would be `.ts`, which a project's node_modules copy and the mailbox modules can't
+// import).
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -30,3 +31,11 @@ export function isMain(url, script = process.argv[1]) {
  * @param {string} s @param {number} n
  */
 export const headOf = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/, ""));
+
+/**
+ * True when any line of git's STDERR says the rev doesn't hold the path: a normal absence for
+ * `landed`, `sync-changelog` and `cross-gate`, never an unknown rev or any other failure.
+ * @param {string} stderr
+ */
+export const gitMissingPath = (stderr) =>
+  /^fatal: path '.*' (does not exist in|exists on disk, but not in) '.*'$/m.test(stderr);

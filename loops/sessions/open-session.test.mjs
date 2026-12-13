@@ -25,6 +25,7 @@ import {
   chooseMainFor,
   inboxDirOf,
   inboxUntrusted,
+  orchestratorModelFor,
   projectFolder,
   runThrough,
 } from "./open-session.ts";
@@ -553,6 +554,18 @@ describe("choosing the command", () => {
     expect(choose(true, { model: "fable", rotating: true })).toBe(
       `${W} -- --model fable --permission-mode auto --remote-control prd-t "$(/o/loops/prompt.sh orchestrator t --resume)"`,
     );
+  });
+
+  it("a project config that won't parse leaves an open-session: line on stderr and the open goes on", () => {
+    const main = realpathSync(testTempDir("open-session-bad-config-"));
+    writeFileSync(join(main, "risa.json"), "{ not json");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(orchestratorModelFor("t", main, { model: "fable" }, { machine: null })).toBe("fable");
+      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^open-session: .*not JSON/m);
+    } finally {
+      err.mockRestore();
+    }
   });
 
   it("carries a record's run-through over to the new session", () => {

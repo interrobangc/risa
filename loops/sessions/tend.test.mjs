@@ -204,6 +204,15 @@ describe("tend through the front door", () => {
     ]);
   });
 
+  it("a tend state file that won't parse leaves a tend: line on stderr and the tick goes on", () => {
+    fileStall();
+    writeFileSync(join(loops, ".tender.json"), "{ torn");
+    const r = run(["--json"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/^tend: can't read .*\.tender\.json: /m);
+    expect(JSON.parse(r.stdout).items).toEqual([expect.objectContaining({ step: "nudge" })]);
+  });
+
   it("--mark writes the state and a second tend reflects it", () => {
     fileStall();
     const key = `stall:prd-demo:${since}`;
