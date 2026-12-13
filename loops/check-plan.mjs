@@ -1578,7 +1578,8 @@ export function planBudget(planText, { merged = mergedSlices([planText]), tracke
         slice: n,
         text: `Build changes ${files.length} files (budget: about ${BUILD_FILES}): split it`,
       });
-    if (tracked)
+    // A side repo's slice (Repo: side) names that repo's files: the home list doesn't describe them.
+    if (tracked && !f.repo)
       for (const file of f.check) {
         // A file with arguments ("a.test.mjs -t name") or a command is not a path to look up.
         if (/\s/.test(file) || NOT_A_FILE.test(file)) continue;
