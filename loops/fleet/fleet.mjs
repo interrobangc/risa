@@ -104,6 +104,7 @@ import {
   parseMachineRecord,
 } from "./fleet-machine.mjs";
 import { machineName } from "./home.mjs";
+import { codeRead, fragmentText } from "../prompts/prompt-text.ts";
 import { DIGEST_STALE_MS, formatQueue, queueNow, verdictsHere } from "./fleet-queue.mjs";
 import { isMain } from "../shared/is-main.mjs";
 import { HubDown, HubOld } from "../store/hub-db.mjs";
@@ -926,24 +927,32 @@ function prefs({ main, args, env }) {
  */
 export function promptLines(fleet, project, cmd) {
   if (!Object.keys(fleet.projects).length) return "";
-  const f = `\`${cmd} fleet`;
-  const lines = [
-    `- **The fleet** (every project's digest in the inbox store): for a question about another project or about priorities across projects, read ${f} brief\` first (it writes a new one only when something changed), then ${f}\` for the live state. Never rank on a stale digest without saying so.`,
-    `  - **Another project's ask:** relay the user's answer with ${f} answer <project> <ask id> <option>\` (\`--done\` dismisses). The answer is the user's, never yours.`,
-    `  - **The user's words about priority** go into the ledger verbatim, ${f} prefer "<their words>" [--scope <project>]\`, before anything acts on them.`,
-    `  - **Yours to decide:** order within a project, an account's lanes across its projects (its budget, ${f} budget <account> <lanes> --why "<why>" --source opus\`, and each project's share of it, ${f} rank <project> --lanes <n>\`; never a hand-set cap per project), holds, and what a ledger entry covers. Record each with ${f} rank <project>[/<topic>] … --why "<why>" --source opus\` (\`--cites <entry id>\` when one applies) and tell the user. \`--source user\` only for a decision the user stated.`,
-    `  - **The user's:** charters (propose an edit, never write one) and the never list, each a question for the user.`,
-    `  - **HARD calls go to Fable:** two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice. Write the question, its options and the evidence (the charters, ledger entries and digests you read) to a file, give \`${cmd} prompt skeptic hard --evidence <file>\` to one fresh agent (\`subagent_type: "risa-skeptic"\`, \`model: "fable"\`), and record its answer with \`${cmd} skeptic record --kind hard --verdict decide|user --why "<why>" --trigger charters|running|sent-back --question "<text>" --offer <a>… --defaults|--waits [--option <a>]\`. On \`decide\`, file it with \`${cmd} ask --decided --skeptic <id>\`, then act, with \`--source fable --hard <id>\` on a rank or budget; on \`user\`, \`${cmd} ask … --skeptic <id>\` as any question. The never list and a charter edit take \`--waits\` and are always the user's.`,
-    `  - **Work on another machine** (opening an agent, reading a file, running a command) still goes to that project's backlog session by \`${cmd} message <project> --to backlog\`, as the peers line says (each project keeps its own standing on its home machine; a message waits while one reopens): the records carry facts and decisions, never a request to act.`,
-  ];
+  /** @param {string} name @param {[string, string][]} values */
+  const part = (name, values) =>
+    fragmentText(name, codeRead("fleet"), { values: new Map(values), on: new Set() });
+  const lines = [part("rules", [["cmd", cmd]])];
   if (fleet.ranks) {
     const live = closedIn(fleet.ranks, fleet.projects).filter((r) => r.project === project && !r.closed);
     const ids = new Set(live.map((r) => r.id));
     const mine = ranksFor(fleet.ranks, project).filter((r) => ids.has(r.id));
-    if (mine.length)
-      lines.push(
-        `- **Ranks set for ${project}:** ${mine.map((r) => `${r.id} ${r.topic ?? "(project)"}: ${settingsOf(r)}, why: ${r.why} (${r.source}, by ${byText(r.by)})`).join("; ")}.`,
+    if (mine.length) {
+      const entries = mine.map((r) =>
+        part("rank", [
+          ["id", r.id],
+          ["topic", r.topic ?? "(project)"],
+          ["settings", settingsOf(r)],
+          ["why", r.why],
+          ["source", r.source],
+          ["by", byText(r.by)],
+        ]),
       );
+      lines.push(
+        part("project-ranks", [
+          ["project", project],
+          ["ranks", entries.join("; ")],
+        ]),
+      );
+    }
   }
   return lines.join("\n");
 }

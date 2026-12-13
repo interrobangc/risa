@@ -185,3 +185,27 @@ The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the pr
 
 - the data past {{max}} bytes: the prompt ends here
 {{/fragment}}
+
+The backlog prompt's fleet rules (`loops/fleet/fleet.mjs`'s `promptLines`); `cmd` is the tool's command.
+
+{{fragment rules}}
+- **The fleet** (every project's digest in the inbox store): for a question about another project or about priorities across projects, read `{{cmd}} fleet brief` first (it writes a new one only when something changed), then `{{cmd}} fleet` for the live state. Never rank on a stale digest without saying so.
+  - **Another project's ask:** relay the user's answer with `{{cmd}} fleet answer <project> <ask id> <option>` (`--done` dismisses). The answer is the user's, never yours.
+  - **The user's words about priority** go into the ledger verbatim, `{{cmd}} fleet prefer "<their words>" [--scope <project>]`, before anything acts on them.
+  - **Yours to decide:** order within a project, an account's lanes across its projects (its budget, `{{cmd}} fleet budget <account> <lanes> --why "<why>" --source opus`, and each project's share of it, `{{cmd}} fleet rank <project> --lanes <n>`; never a hand-set cap per project), holds, and what a ledger entry covers. Record each with `{{cmd}} fleet rank <project>[/<topic>] … --why "<why>" --source opus` (`--cites <entry id>` when one applies) and tell the user. `--source user` only for a decision the user stated.
+  - **The user's:** charters (propose an edit, never write one) and the never list, each a question for the user.
+  - **HARD calls go to Fable:** two charters conflict and the ledger doesn't settle it; a call would stop a running lane; a skeptic sent a call back twice. Write the question, its options and the evidence (the charters, ledger entries and digests you read) to a file, give `{{cmd}} prompt skeptic hard --evidence <file>` to one fresh agent (`subagent_type: "risa-skeptic"`, `model: "fable"`), and record its answer with `{{cmd}} skeptic record --kind hard --verdict decide|user --why "<why>" --trigger charters|running|sent-back --question "<text>" --offer <a>… --defaults|--waits [--option <a>]`. On `decide`, file it with `{{cmd}} ask --decided --skeptic <id>`, then act, with `--source fable --hard <id>` on a rank or budget; on `user`, `{{cmd}} ask … --skeptic <id>` as any question. The never list and a charter edit take `--waits` and are always the user's.
+  - **Work on another machine** (opening an agent, reading a file, running a command) still goes to that project's backlog session by `{{cmd}} message <project> --to backlog`, as the peers line says (each project keeps its own standing on its home machine; a message waits while one reopens): the records carry facts and decisions, never a request to act.
+{{/fragment}}
+
+The project's live ranks under the rules (`promptLines`): `ranks` is one `rank` entry each, joined by code.
+
+{{fragment project-ranks}}
+- **Ranks set for {{project}}:** {{ranks}}.
+{{/fragment}}
+
+One rank entry of that line (`promptLines`).
+
+{{fragment rank}}
+{{id}} {{topic}}: {{settings}}, why: {{why}} ({{source}}, by {{by}})
+{{/fragment}}

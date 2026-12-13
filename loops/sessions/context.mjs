@@ -1635,7 +1635,24 @@ export function planCarryOnLine(
   /** @type {string} */ to,
   store = false,
 ) {
-  return `Account swap: the machine's Claude account moved from ${from} to ${to}, and this planning session, opened by hand, still runs on ${from}. Carry on here: nothing ends it. To move it to ${to} instead, at a natural boundary ${planSaveStep(topic, store, "")}, then ${plannerRotate()}; the fresh planner opens on ${to}.`;
+  // Loaded only now, by URL: a literal import of a .ts fails the node_modules guard.
+  if (import.meta.url.includes("/node_modules/")) require("../commands/ts-hook.mjs");
+  /**
+   * @type {{
+   *   codeRead: (name: string) => { file: string, text: string },
+   *   fragmentText: (name: string, shared: { file: string, text: string }, filling: { values: Map<string, string>, on: Set<string> }) => string,
+   * }}
+   */
+  const { codeRead, fragmentText } = require(
+    fileURLToPath(new URL("../prompts/prompt-text.ts", import.meta.url)), // hooked above: ts-hook.mjs
+  );
+  const values = new Map([
+    ["from", from],
+    ["to", to],
+    ["save", planSaveStep(topic, store, "")],
+    ["rotate", plannerRotate()],
+  ]);
+  return fragmentText("plan-carry-on", codeRead("lines"), { values, on: new Set() });
 }
 
 /**

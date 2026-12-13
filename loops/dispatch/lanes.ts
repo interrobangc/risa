@@ -10,10 +10,11 @@ import { CONFIG_DIR_VAR, accountKey } from "../config/host.mjs";
 import { runningRelease } from "../landing/pin.mjs";
 import { readRecords, recordLive, writeRecord } from "../sessions/sessions.mjs";
 import { mergeReadings, readReadings, readUsage, staleMsOf } from "../cost/usage.mjs";
-import { backlogIds, branchKinds, loadConfig, toolCmd } from "../config/config.mjs";
+import { backlogIds, branchKinds, loadConfig } from "../config/config.mjs";
 import { HERE, OWN_ROOT, unblockDue } from "./base.ts";
 import { updateState } from "./state.ts";
-import { backlog, run } from "./run.ts";
+import { run } from "./run.ts";
+import { readBacklogOf } from "./facts.ts";
 import { accountsNow, requireHere } from "./drain.ts";
 import type { pathsOf } from "./state.ts";
 import type { FleetDigest } from "./run.ts";
@@ -66,13 +67,6 @@ const idPrefixOf = (config: Record<string, any>) => {
 };
 
 /**
- * `list --json`'s rows from `list --all --json`'s (RISA-1763): no archived, live or dropped
- * item. Pure.
- */
-export const listedOf = (all: Record<string, any>[]) =>
-  all.filter((i) => !i.archived && !["live", "dropped"].includes(i.status));
-
-/**
  * The tick's digest step: the project's store and name, and a build that gathers the
  * account, the release, the usage reading, the open items and the charter, only when
  * the step calls it. Writes the step's state (not on a dry run); returns its lines.
@@ -107,14 +101,10 @@ export function fleetStep(
   const target = fleet.targetOf(config, env);
   if (!target) return [];
   const build = () => {
-    // Archived items too (RISA-1763): the highest id may be an archived one; the list
-    // itself stays `list --json`'s (no archived, live or dropped item).
-    const listed = backlog(p.main, ["list", "--json", "--all"]);
-    if (!listed.ok)
-      throw new Error(
-        `${toolCmd.backlog} list ${listed.timedOut ? listed.err : `failed: ${listed.err || listed.out}`}`,
-      );
-    const all = JSON.parse(listed.out);
+    // The gather's one backlog read has the digest's items when it knew the step would build
+    // (RISA-3734); read here only when it didn't (the home just taken by this machine).
+    const read = g.closed ? g : readBacklogOf(p.main, { digest: true });
+    const items = read.items ?? [];
     return fleet.digestOf({
       project: target.project,
       machine,
@@ -127,8 +117,9 @@ export function fleetStep(
       facts: g.facts,
       choice,
       usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
-      items: listedOf(all),
-      all,
+      items,
+      // The closed ids too (RISA-1763): the highest id may be an archived one.
+      all: [...items, ...(read.closed ?? []).map((id) => ({ id }))],
       charter: fleet.charterOf(p.main, config),
       offer,
       prefix: idPrefixOf(config),

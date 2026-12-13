@@ -208,6 +208,8 @@ export type DispatchState = {
   inboxReported?: boolean;
   home?: HomeState;
   fleet?: DigestState;
+  // Whether the last home step held the project's home: the digest is built there alone (RISA-3734).
+  homeHeld?: boolean;
   machine?: MachineState;
   resume?: { claimed?: Record<string, Claim> };
   finish?: { reported?: string[] };

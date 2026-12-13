@@ -22,6 +22,7 @@ import { backlogMailbox, createMessage, listMessages, markShown, sessionMailbox 
 import { processOf } from "../sessions/sessions.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { idleWait } from "../test-support/idle-wait.ts";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -161,25 +162,16 @@ describe("the backlog session's wait on its own folder", () => {
       s.write("backlog", "backlog", backlog.pid);
       const log = join(s.root, ".loops", ".sessions", "backlog.log");
       writeFileSync(log, "started\n");
-      // With no folder watch, the wait sleeps its 60 s interval after its first pass: the
-      // message comes then, the signal in the same turn, so it is here before the handler runs.
+      // The message comes once the wait sleeps its 60 s interval, the signal in the same turn, so
+      // it is here before the handler runs.
       const preload = join(s.root, "file-then-term.mjs");
       writeFileSync(
         preload,
-        `import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { createMessage } from ${JSON.stringify(MESSAGES)};
-let armed = false;
-fs.watch = () => {
-  if (!armed) setTimeout(() => {
-    createMessage(${JSON.stringify(s.own)}, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "just in time" });
-    process.kill(process.pid, "SIGTERM");
-  }, 0);
-  armed = true;
-  return { on() {}, close() {} };
-};
-syncBuiltinESMExports();
-`,
+        idleWait(
+          `createMessage(${JSON.stringify(s.own)}, { from: ${JSON.stringify(from)}, to: "lighthouse", text: "just in time" });
+    process.kill(process.pid, "SIGTERM");`,
+          `import { createMessage } from ${JSON.stringify(MESSAGES)};`,
+        ),
       );
       const ended = s.run(["--wait"], [`--import=${pathToFileURL(preload).href}`]);
       expect([ended.status, ended.stdout]).toEqual([143, ""]);

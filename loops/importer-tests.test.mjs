@@ -153,6 +153,22 @@ describe("cappedImporters past the bound (RISA-2597)", () => {
   });
 });
 
+describe("cappedImporters past the cap (RISA-1576, RISA-2416)", () => {
+  const FEW = ["src/f.test.mjs", "src/g.test.mjs"];
+  it("keeps importers as many as the cap", () => {
+    expect(cappedImporters(["src/few.mjs"], HUB, 2)).toEqual({ tests: FEW, dropped: 0, skipped: [] });
+  });
+
+  it("drops a module's importers when they alone pass the cap, another module's staying", () => {
+    expect(cappedImporters(["src/few.mjs"], HUB, 1)).toEqual({ tests: [], dropped: 2, skipped: [] });
+    expect(cappedImporters(["src/few.mjs", "src/hub.mjs"], HUB, 2)).toEqual({
+      tests: FEW,
+      dropped: 6,
+      skipped: [],
+    });
+  });
+});
+
 // RISA-2628: few.mjs reaches m and both through mid.mjs; hub.mjs reaches v and both through via.mjs.
 const MODULES = [
   { file: "src/mid.mjs", text: 'import "./few.mjs";\n' },

@@ -72,7 +72,6 @@ export {
   branchMerged,
   laneAccountsTick,
   laneTick,
-  listedOf,
   placeStep,
   publishedPlan,
   startAccountOf,

@@ -14,6 +14,7 @@ import { entries, outboxDir } from "./outbox.mjs";
 import { HubDown } from "../store/hub-db.mjs";
 import { HUB_STATE, cacheDir } from "../store/live-backend.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { idleWait } from "../test-support/idle-wait.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -354,19 +355,10 @@ describe("the commands in a moved checkout", () => {
       join(main, ".loops", ".sessions", "prd-tarts.json"),
       JSON.stringify({ kind: "prd", pid: process.pid, started: new Date().toISOString() }),
     );
-    // No folder watch, so the mail wakes nothing; the wait says on fd 3 that its first pass is done.
+    // No folder watch, so the mail wakes nothing; the wait says on fd 3 that no read is due for
+    // a minute.
     const preload = join(main, "no-wake.mjs");
-    writeFileSync(
-      preload,
-      `import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-fs.watch = () => {
-  setTimeout(() => fs.writeSync(3, "waiting"), 0);
-  return { on() {}, close() {} };
-};
-syncBuiltinESMExports();
-`,
-    );
+    writeFileSync(preload, idleWait(`fs.writeSync(3, "waiting");`));
     const args = [`--import=${pathToFileURL(preload).href}`, CLI, "messages", "--wait", "--main", main];
     const child = spawnGroup(process.execPath, args, {
       env,

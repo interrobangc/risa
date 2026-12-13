@@ -30,8 +30,10 @@
 // - Any of these copies that takes prompts/prompt-text.ts takes prompts/code-read/*.md too: the
 //   words it reads when code calls codeRead, which no import names.
 // - copyLoops(repo, opts): copies them into REPO/loops/ (each folder made if missing), and the
-//   ci/ modules the same imports reach into REPO/ci/ (RISA-2873). A fixture
-//   that stubs a file (sessions/open-session.sh) writes its stub after.
+//   ci/ modules the same imports reach into REPO/ci/ (RISA-2873), and the backlog/ ones into
+//   REPO/backlog/ (RISA-3767), each of these only where REPO has no file of that path, so a
+//   backlog/ stub a fixture wrote first stays, as copyBacklog leaves a loops/ one. A fixture
+//   that stubs a loops/ file (sessions/open-session.sh) writes its stub after.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -88,8 +90,8 @@ export function loopsFiles(opts = {}) {
 }
 
 /**
- * loopsFiles' walk: the loops/ files it lists, and the ci/ files (paths from ci/, sorted)
- * the same imports reach, which copyLoops copies too (RISA-2873).
+ * loopsFiles' walk: the loops/ files it lists, and the ci/ and backlog/ files (paths from
+ * each, sorted) the same imports reach, which copyLoops copies too (RISA-2873, RISA-3767).
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} opts
  */
 function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow = true }) {
@@ -118,7 +120,11 @@ function reach({ roots = DISPATCH_ROOTS, extra = [], root = ROOT, shell: follow 
   }
   const files = [...underDir(reached, loops), ...scripts, ...shell];
   if (files.includes(FILLER)) files.push(...codeReadFiles(join(root, "loops")));
-  return { loops: [...new Set(files)].sort(), ci: underDir(reached, join(root, "ci")).sort() };
+  return {
+    loops: [...new Set(files)].sort(),
+    ci: underDir(reached, join(root, "ci")),
+    backlog: underDir(reached, join(root, "backlog")),
+  };
 }
 
 /** A literal sibling path a module resolves against its own URL: `new URL("./x.mjs", import.meta.url)`. */
@@ -197,7 +203,8 @@ function shellReach(extra, root) {
 
 /**
  * Copies loopsFiles(opts) into REPO/loops/, and the ci/ modules the same imports reach into
- * REPO/ci/ (RISA-2873: a loops/ module's new import of a ci/ module broke the fixtures).
+ * REPO/ci/ (RISA-2873: a loops/ module's new import of a ci/ module broke the fixtures), and
+ * the backlog/ ones REPO lacks into REPO/backlog/ (RISA-3767).
  * @param {string} repo
  * @param {{ roots?: string[], extra?: string[], root?: string, shell?: boolean }} [opts]
  * @returns {string[]} the paths (from loops/) copied into loops/
@@ -205,10 +212,11 @@ function shellReach(extra, root) {
 export function copyLoops(repo, opts = {}) {
   const root = opts.root ?? ROOT;
   mkdirSync(join(repo, "loops"), { recursive: true });
-  const { loops, ci } = reach(opts);
+  const { loops, ci, backlog } = reach(opts);
   for (const [dir, files] of /** @type {const} */ ([
     ["loops", loops],
     ["ci", ci],
+    ["backlog", backlog.filter((f) => !existsSync(join(repo, "backlog", f)))],
   ]))
     for (const f of files) {
       mkdirSync(dirname(join(repo, dir, f)), { recursive: true });

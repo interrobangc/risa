@@ -40,7 +40,7 @@ describe("a slice render's node starts (RISA-3619)", () => {
       extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...prompts],
     });
     mkdirSync(join(main, "plans"));
-    mkdirSync(join(main, "backlog"));
+    mkdirSync(join(main, "backlog"), { recursive: true });
     writeFileSync(join(main, "backlog/backlog.mjs"), 'console.log("[]");\n');
     writeFileSync(
       join(main, "plans/T-plan.md"),

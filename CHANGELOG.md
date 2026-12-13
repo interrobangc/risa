@@ -6,8 +6,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Auto memory can be retired:** `risa backlog memory retire` (`--undo` turns it back) turns Claude's auto memory off for the sessions Risa launches in that project, on every machine; a release alone turns nothing off. The backlog and coordinator sessions read the preferences at start, the backlog prompt says when entries remain to move, and `risa prompt backlog --guide memory` says where each goes. A project moves its entries, with the preferences in its private store first (RISA-1957)
 - **HubReader gained console_sends in v0.20.8:** the typed reader (types/hub-read.d.mts) has a new function, so a project's own fake HubReader adds console_sends(); real readers need nothing (RISA-3768)
+
+## v0.21.0
+
+### Changes a project may need to act on
+
+- **Auto memory can be retired:** `risa backlog memory retire` (`--undo` turns it back) turns Claude's auto memory off for the sessions Risa launches in that project, on every machine; a release alone turns nothing off. The backlog and coordinator sessions read the preferences at start, the backlog prompt says when entries remain to move, and `risa prompt backlog --guide memory` says where each goes. A project moves its entries, with the preferences in its private store first (RISA-1957)
 
 ### Other changes
 

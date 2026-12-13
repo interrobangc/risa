@@ -1,22 +1,17 @@
-// pnpm prd anchors (anchors.ts): a plan's file and symbol anchors against the base.
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// pnpm prd anchors (anchors.ts): reading a plan and checking its file and symbol anchors, and
+// the output lines; the command line is anchors-cli.test.mjs.
+import { describe, expect, it } from "vitest";
 import {
   anchorsOf,
   asPath,
   checkAnchors,
   codeSpans,
-  gitBase,
   mergedSlices,
   missLines,
   summaryLine,
   warningLines,
 } from "./anchors.ts";
-import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-
-const CLI = new URL("./anchors.ts", import.meta.url).pathname;
+import { plan } from "./anchors-fixture.ts";
 
 /** A base of these files and contents, nothing ignored but under .loops/. */
 function fakeBase(/** @type {Record<string, string>} */ files) {
@@ -33,9 +28,6 @@ const base = fakeBase({
   "scripts/loops/prompts/slice.sh": "fields_cli=x\n",
   "src/app/root.tsx": "export function HydrateFallback() { return null; }\n",
 });
-
-const plan = (/** @type {string} */ body, n = 1) =>
-  `# Plan\n\n## Status\n\n## Wave 1\n\n### Slice ${n}: thing\n\n${body}\n`;
 
 describe("codeSpans and asPath", () => {
   it("reads backticked spans and keeps only path-like ones", () => {
@@ -425,188 +417,5 @@ describe("the output lines", () => {
     expect(
       summaryLine({ ref: "main", checked: [1, 2], misses: 1, budget: { warnings: [1], wavesFrom: "w" } }),
     ).toBe("1 anchor(s) missing on main (2 unmerged slices; budget w): fix the plan before the first slice");
-  });
-});
-
-describe("the command line", () => {
-  /** @type {string} */
-  let repo;
-  const git = (/** @type {string[]} */ ...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
-  beforeAll(() => {
-    repo = tempDir("anchors-");
-    git("init", "-q", "-b", "dev");
-    mkdirSync(join(repo, "scripts"));
-    writeFileSync(join(repo, "scripts/a.mjs"), "export function here() {}\n");
-    // The slices' Check file: an untracked one is a budget warning (RISA-3641).
-    for (const f of ["a", "a1", "a2"]) writeFileSync(join(repo, `scripts/${f}.test.mjs`), "");
-    git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
-    mkdirSync(join(repo, "plans"));
-  });
-  afterAll(() => rmSync(repo, { recursive: true, force: true }));
-
-  const withCheck = (/** @type {string} */ body, n = 1) =>
-    `### Slice ${n}: thing\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: scripts/a.test.mjs\n\n${body}\n`;
-
-  it("prints the single summary line when every anchor resolves, nothing per anchor found", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `# Plan\n\n## Wave 1\n\n${withCheck("Edit `scripts/a.mjs` `here`, `scripts/a.mjs` and `scripts/`.")}`,
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe("");
-    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
-  });
-
-  it("prints a miss and the summary, exiting 0 whether or not an anchor is missing", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `# Plan\n\n## Wave 1\n\n${withCheck("`scripts/a.mjs` `gone` and `scripts/b.mjs`, `scripts/c.mjs`")}`,
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo, "--base", "dev"], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe("");
-    expect(r.stdout).toBe(
-      "slice 1: not on dev: `scripts/b.mjs`, `scripts/c.mjs`\n" +
-        "slice 1: not in `scripts/a.mjs` on dev: `gone`\n" +
-        "3 anchor(s) missing on dev (1 unmerged slice): fix the plan before the first slice\n",
-    );
-  });
-
-  it("prints a budget warning once, naming each slice it holds for, and where the waves came from in the summary", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `${plan("`scripts/a.mjs`")}\n### Slice 2: more\n\n\`scripts/a.mjs\`\n`,
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe("warning: slices 1, 2: no Check field (its one test file)\n");
-    expect(r.stdout).toMatch(/^anchors ok on dev \(2 unmerged slices; budget .+\)\n$/);
-  });
-
-  it("doesn't flag a slice's budget for a glob as its fifth name (RISA-1770)", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `# Plan\n\n## Wave 1\n\n${withCheck("**Build:** edit `scripts/a.mjs` and new `scripts/b.mjs`, `scripts/c.mjs`, `scripts/d.mjs` for `*.scratch.test.mjs`.")}`,
-    );
-    const r = runGroup("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).not.toMatch(/Build changes/);
-  });
-
-  it("prints an unmerged slice's unknown Model after the anchor lines and exits 1", () => {
-    const withModel = (/** @type {string} */ m) =>
-      plan(
-        `Stack: no · Reads: x.md · Tests: unit · Check: scripts/a.test.mjs · Model: ${m}\n\n\`scripts/a.mjs\` \`here\``,
-      );
-    writeFileSync(join(repo, "plans/t-plan.md"), withModel("haiku"));
-    let r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(1);
-    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
-    expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"$/m);
-    writeFileSync(join(repo, "plans/t-plan.md"), withModel("sonnet"));
-    r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
-    expect(r.stderr).not.toMatch(/error/);
-  });
-
-  it("warns about a backticked identifier found nowhere in the tree, exiting 0 (RISA-1447)", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `# Plan\n\n## Wave 1\n\n${withCheck("Call `goneHelper()` and then `here()` from the loop.")}`,
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe(
-      "warning: slice 1: `goneHelper()` is found nowhere in the tree: removed or renamed?\n",
-    );
-    expect(r.stdout).toBe("anchors ok on dev (1 unmerged slice)\n");
-  });
-
-  it("warns about no added, plain or earlier-named identifier, nor one in its own Check field (RISA-1447)", () => {
-    const body = (/** @type {string} */ text, n = 1, check = `scripts/a${n}.test.mjs`) =>
-      `### Slice ${n}: thing\n\nStack: no · Reads: x.md · Tests: unit · Blocked by: none · Check: ${check}\n\n${text}\n`;
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      [
-        "# Plan\n\n## Wave 1\n",
-        body("Add `newThing` and a new `other_thing`; keep `gone` and `plain`; call `laterGone`."),
-        body("Then `laterGone()` and `newThing.run`.", 2),
-        body("Run `gone_case` once.", 3, "scripts/a3.test.mjs -t gone_case"),
-      ].join("\n"),
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toBe(
-      "warning: slice 1: `laterGone` is found nowhere in the tree: removed or renamed?\n",
-    );
-  });
-
-  it("greps a word through the base's tree, outside the excluded directories (RISA-1447)", () => {
-    const b = gitBase(repo, "dev", { exclude: ["scripts"] });
-    expect(b.grep("here")).toBe(false);
-    expect(b.grep("goneHelper")).toBe(false);
-    const all = gitBase(repo, "dev");
-    expect(all.grep("here")).toBe(true);
-    expect(all.grep("her")).toBe(false);
-    expect(all.grep("goneHelper")).toBe(false);
-  });
-
-  it("skips a slice the base's history names merged for this topic", () => {
-    writeFileSync(
-      join(repo, "plans/t-plan.md"),
-      `${plan("`scripts/gone.mjs`")}\n### Slice 2: next\n\n\`scripts/a.mjs\`\n`,
-    );
-    git(
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.com",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "feat(t): a thing (slice 1, RISA-9)",
-    );
-    const r = spawnSync("node", [CLI, "t", "--repo", repo], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^anchors ok on dev \(1 unmerged slice[;)]/);
-  });
-
-  it("prints a gitignored path, linked in by a symlink, as not checked, and a tracked missing path still as a miss (RISA-2730)", () => {
-    const own = testTempDir("anchors-ignored-");
-    const g = (/** @type {string[]} */ ...a) => runGroup("git", ["-C", own, ...a], { encoding: "utf8" });
-    g("init", "-q", "-b", "main");
-    mkdirSync(join(own, "scripts"));
-    writeFileSync(join(own, "scripts/a.mjs"), "export function here() {}\n");
-    writeFileSync(join(own, "scripts/a.test.mjs"), "");
-    writeFileSync(join(own, ".gitignore"), "/.risa-types\n");
-    g("add", ".");
-    g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
-    // The types pin links the generated folder in; check-ignore fails on a path past a symlink.
-    const types = testTempDir("anchors-types-");
-    writeFileSync(join(types, "hub-read.mjs"), "");
-    symlinkSync(types, join(own, ".risa-types"));
-    mkdirSync(join(own, "plans"));
-    writeFileSync(
-      join(own, "plans/t-plan.md"),
-      `# Plan\n\n## Wave 1\n\n${withCheck("Read `.risa-types/hub-read.mjs`; edit `scripts/a.mjs` and `scripts/gone.mjs`.")}`,
-    );
-    const r = runGroup("node", [CLI, "t", "--repo", own, "--base", "main"], { encoding: "utf8" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe(
-      "slice 1: ignored, not checked: `.risa-types/hub-read.mjs`\n" +
-        "slice 1: not on main: `scripts/gone.mjs`\n" +
-        "1 anchor(s) missing on main (1 unmerged slice): fix the plan before the first slice\n",
-    );
-  });
-
-  it("refuses a missing plan or ref with exit 2", () => {
-    expect(spawnSync("node", [CLI, "nope", "--repo", repo]).status).toBe(2);
-    writeFileSync(join(repo, "plans/t-plan.md"), plan("x"));
-    expect(spawnSync("node", [CLI, "t", "--repo", repo, "--base", "no-such"]).status).toBe(2);
-    expect(spawnSync("node", [CLI]).status).toBe(2);
   });
 });

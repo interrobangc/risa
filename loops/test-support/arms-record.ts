@@ -34,7 +34,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
-import { runGroup, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { runGroup, runShort, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 export const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -143,7 +143,7 @@ exec ${JSON.stringify(NODE)} "$@"
 
 /** git ARGS (with -C CWD when CWD is set): its stdout, trimmed; a failure throws with its stderr. */
 function gitRun(cwd: string | null, args: string[]): string {
-  const r = runGroup("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", limit: 30 });
+  const r = runShort("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", limit: 30 });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr)}`);
   return String(r.stdout).trim();
 }

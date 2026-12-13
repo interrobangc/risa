@@ -198,7 +198,9 @@
 //                                            held, no hot files, then a count of the rest (RISA-1969);
 //                                            --json --items: { rows, items, blocked }, the open items'
 //                                            id, status and prd (an in-progress one's notes too) and
-//                                            the blocked count unblock reads (the tick's one read, RISA-3725)
+//                                            the blocked count unblock reads (the tick's one read, RISA-3725);
+//                                            with --digest too: each item's every field, and `closed`,
+//                                            the ids left out (archived, live, dropped; RISA-3734)
 //   backlog prd show <topic> [--json]   one topic's row, archived or not
 //   backlog prd add <topic> [--first|--last|--before T|--after T] [flags=… after=… hot=… notes=…]
 //                                            an archived standing topic is brought back: its row, not
@@ -439,6 +441,7 @@ function parseArgs(argv) {
         "notes",
         "undo",
         "items",
+        "digest",
       ].includes(key);
       opts[key] = flag ? true : argv[++i];
       if (!flag && opts[key] === undefined) throw new fmt.BacklogError(`${a} needs a value`);
@@ -2024,11 +2027,22 @@ function prd(pos, opts) {
         const status = containment(false);
         status.prime(b.items);
         const items = b.items
-          .map((i) => ({ id: i.id, status: status(i), prd: i.prd, notes: i.notes }))
+          .map((i) => ({
+            ...(opts.digest ? i : { id: i.id, prd: i.prd, notes: i.notes }),
+            status: status(i),
+          }))
           .filter((i) => !["live", "dropped"].includes(i.status))
           .map(({ notes, ...i }) => (i.status === "in-progress" && notes ? { ...i, notes } : i));
         const blocked = b.items.filter((i) => i.status === "blocked" && i.waits).length;
-        return console.log(JSON.stringify({ rows: out, items, blocked }));
+        // --digest (RISA-3734): the fleet digest's items in the same read, and the ids it only
+        // takes the highest of (RISA-1763): the archive's items stay out, over half the list.
+        const open = new Set(items.map((i) => i.id));
+        const closed = opts.digest
+          ? [...b.items, ...(readArchive({ lenient: true })?.items ?? [])]
+              .map((i) => i.id)
+              .filter((id) => !open.has(id))
+          : undefined;
+        return console.log(JSON.stringify({ rows: out, items, blocked, closed }));
       }
       if (opts.json) return console.log(JSON.stringify(out));
       // A held row's reason goes on its own line under it: the columns stay narrow.
