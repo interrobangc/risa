@@ -458,6 +458,10 @@ ${fields(" · Repo: side")}
 ## Slice 7: In the side, on Sonnet
 
 ${fields(" · Model: sonnet · Repo: side")}
+
+## Slice 8: At home, on Sonnet
+
+${fields(" · Model: sonnet")}
 `;
   const PLAN_U = `# Plan: U
 
@@ -640,6 +644,33 @@ ${fields(" · Repo: side")}
     expect(redoModel(home, "t", 7, {})).toBe(null);
     expect(git(side, "rev-parse", "sonnet-attempt/home-t/7")).toBe(attempt);
     expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
+    // The kept worktree's ready lines (RISA-3444): the agent is spawned on the rerun's model.
+    const wt = join(side, ".loops/home-t-7");
+    expect(r.out).toContain(
+      `Worktree home-t-7 ready (kept from its sonnet attempt, tag sonnet-attempt/home-t/7) at ${wt}`,
+    );
+    expect(r.out).toContain("spawn its agent on opus");
+    expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
+  });
+
+  it("reruns a home Sonnet slice on its kept worktree with no headless sessions: the ready lines, on opus, no second worktree (RISA-3444)", () => {
+    let r = newSh("slice", "t", "8");
+    expect(r.status, r.out).toBe(0);
+    const wt = join(home, ".loops/t-8");
+    const attempt = git(home, "rev-parse", "slice/t/8");
+    const worktrees = () => git(home, "worktree", "list", "--porcelain");
+    const before = worktrees();
+    r = newSh("slice", "t", "8", "--redo", "check-failed-twice");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(
+      `Worktree t-8 ready (kept from its sonnet attempt, tag sonnet-attempt/t/8) at ${wt} on slice/t/8`,
+    );
+    expect(r.out).toContain("spawn its agent on opus");
+    // At home: no side's Risa line.
+    expect(r.out).not.toContain("bin/risa");
+    expect(worktrees()).toBe(before);
+    expect(git(home, "rev-parse", "slice/t/8")).toBe(attempt);
+    expect(redoModel(home, "t", 8, {})).toBe("opus");
   });
 
   it("makes a slice with no Repo in the home, as before", () => {

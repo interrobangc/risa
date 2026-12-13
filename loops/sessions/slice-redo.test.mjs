@@ -144,6 +144,10 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 ## Slice 5: Fifth
 
 Stack: no · Reads: none · Tests: unit · Model: sonnet
+
+## Slice 6: Sixth, in the side
+
+Stack: no · Reads: none · Tests: unit · Model: sonnet · Repo: side
 `;
 
 // The stub claude: logs its arguments; `stop` succeeds.
@@ -398,5 +402,65 @@ describe("slice-session.ts redo", () => {
     expect(prompt.startsWith(brief.trim())).toBe(true);
     expect(prompt).toContain("PROMPT slice t 5 --continue");
     expect(existsSync(file)).toBe(false);
+  });
+
+  it("a side slice's prompt reads its rerun, attempt and brief from the side under the side's topic (RISA-3448)", async () => {
+    copyLoops(main, {
+      roots: ["loops/prompts/slice-brief.ts", "loops/landing/cross.ts", "loops/sessions/slice-redo.ts"],
+      extra: ["prompt.sh", "shared/lib.sh", "backlog-config.sh", ...PROMPTS],
+    });
+    const side = join(main, "..", "side");
+    git(main, "init", "-q", "-b", "dev", side);
+    for (const [k, v] of [
+      ["user.email", "test@example.com"],
+      ["user.name", "Test"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(side, "config", k, v);
+    const cfg = stubHookConfig(side);
+    writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, "utf8")), name: "side" }));
+    writeFileSync(join(side, ".gitignore"), ".loops/\n");
+    git(side, "add", ".");
+    git(side, "commit", "-q", "-m", "chore: init");
+    // The side's topic and its Sonnet attempt, merged, tagged and rerun there: none of it at home.
+    const scope = `${JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")).name}-t`;
+    const base = git(side, "rev-parse", "dev");
+    git(side, "branch", `prd/${scope}`, "dev");
+    git(side, "checkout", "-q", "-b", `slice/${scope}/6`, "dev");
+    writeFileSync(join(side, "six.txt"), "six\n");
+    git(side, "add", "six.txt");
+    git(side, "commit", "-q", "-m", "feat: six");
+    git(side, "checkout", "-q", `prd/${scope}`);
+    git(side, "merge", "-q", "--no-ff", "-m", "feat: adds six", `slice/${scope}/6`);
+    git(side, "checkout", "-q", "dev");
+    git(side, "tag", `sonnet-attempt/${scope}/6`, `slice/${scope}/6`);
+    const local = { RISA_WATCH_DIR: "" };
+    await recordRedo(side, scope, 6, "code-blocker", { env: local, rows: [] });
+    const brief = redoBriefPath(side, scope, 6, local);
+    writeFileSync(brief, "six is wrong\n");
+    const machine = join(main, ".loops/machine-side.json");
+    writeFileSync(
+      machine,
+      JSON.stringify({
+        repos: [
+          { path: main, work: true },
+          { path: side, work: true },
+        ],
+        flavor: "none",
+      }),
+    );
+    const sections = join(main, ".loops/sections-side");
+    const r = runGroup("bash", [join(main, "loops/prompt.sh"), "slice", "t", "6"], {
+      cwd: main,
+      env: { ...env, RISA_MACHINE_CONFIG: machine, RISA_PROMPT_SECTIONS: sections },
+      encoding: "utf8",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const chose = readFileSync(sections, "utf8").split("\n");
+    expect(chose).toEqual(expect.arrayContaining(["side", "rerun", "redo-brief"]));
+    expect(chose).not.toContain("step-up");
+    expect(r.stdout).toContain(brief);
+    expect(r.stdout).toContain(`${base}..sonnet-attempt/${scope}/6`);
+    expect(redoModel(main, "t", 6, env)).toBeNull();
   });
 });
