@@ -18,7 +18,7 @@ import {
 import { recordRedo } from "./slice-redo.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
-/** One check log line: the nineteen fields, these overriding a failed hand-off run of t-2. */
+/** One check log line: the twenty fields, these overriding a failed hand-off run of t-2. */
 const line = (o = {}) => {
   const f = {
     start: "2026-12-08T10:00:00Z",
@@ -40,6 +40,7 @@ const line = (o = {}) => {
     verdict: "",
     times: "unit:80",
     timedOut: "",
+    loadGate: "",
     ...o,
   };
   return Object.values(f).join("\t");
@@ -63,6 +64,13 @@ describe("realFailures", () => {
     const real = realFailures(parseLog(LOG).runs, "/x/.loops/t-2", { RISA_LOAD_WAIT: "120" });
     expect(real).toHaveLength(2);
     expect(real.map((r) => r.failedFiles.length)).toEqual([1, 2]);
+  });
+
+  it("leaves out a run the load gate started on its trend rule, however short its wait (RISA-3676)", () => {
+    const old = (waited) => line({ waited }).split("\t").slice(0, 19).join("\t");
+    const log = [line({ waited: 150, loadGate: "trend" }), line({ waited: 150 }), old(600)].join("\n");
+    const real = realFailures(parseLog(log).runs, "t-2", {});
+    expect(real.map((r) => [r.loadWaited, r.loadGate])).toEqual([[150, ""]]);
   });
 });
 

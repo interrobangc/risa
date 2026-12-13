@@ -682,6 +682,7 @@ describe("check-run.sh and the load gate", () => {
     expect(r.out.indexOf("isn't falling")).toBeLessThan(r.out.indexOf("ran"));
     expect(last()).toMatchObject({ reason: "steady load", exit: 0 });
     expect(last().loadWaited).toBeLessThan(30);
+    expect(last().loadGate).toBe("trend");
   });
 
   it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
