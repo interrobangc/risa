@@ -46,7 +46,7 @@
 //                                          job's session is stopped too). A wait is stamped
 //                                          `watch.stopAsked` first, and stamped and signalled
 //                                          again while a re-arm slipped in under the stop
-//   risa job agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"
+//   risa job agent [--label L] [--model M] [--role R] [--then "<cmd>"] -- "<prompt>"
 //                                          (job-agent.mjs) side work as a side session
 //                                          (side-<id>, model default opus) in a terminal tab
 //                                          with Remote Control, under a runner; prints the id:

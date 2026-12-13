@@ -555,7 +555,7 @@ function spendVerdict(
   if (opts.skeptic == null) {
     if (DISPATCHER_SESSIONS.includes(opts.session)) return null;
     fail(
-      `a question goes to a skeptic first. Nothing was filed. Write the question, options, recommendation and evidence to a file; run a fresh agent (\`subagent_type: "risa-skeptic"\`, on Opus) with the brief from ${toolCmd.prd} prompt skeptic ask --evidence <file>; record its answer with ${toolCmd.prd} skeptic record --kind ask --verdict decide|ask --why "<its line>" --question "<text>" --offer "<a>"… --defaults|--waits [--option "<chosen>"]. On ask, file this again with --skeptic <id>; on decide, file it with ${toolCmd.prd} ask --decided --skeptic <id> --chose "<a>"`,
+      `a question goes to a skeptic first. Nothing was filed. Write the question, options, recommendation and evidence to a file; run a fresh agent (\`subagent_type: "risa-skeptic"\`, on Opus) with the brief from ${toolCmd.prd} prompt skeptic ask --evidence <file> (where the machine's skeptic role isn't Claude, save that brief and run ${toolCmd.prd} skeptic run --brief <file> in place of the agent); record its answer with ${toolCmd.prd} skeptic record --kind ask --verdict decide|ask --why "<its line>" --question "<text>" --offer "<a>"… --defaults|--waits [--option "<chosen>"]. On ask, file this again with --skeptic <id>; on decide, file it with ${toolCmd.prd} ask --decided --skeptic <id> --chose "<a>"`,
     );
   }
   const dir =
