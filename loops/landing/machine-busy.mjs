@@ -1,13 +1,14 @@
 // machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
 // relinks `risa` under running work. Busy is a live check lease holder (`lease.sh
-// holders check`, in each machine repo) or a running landing (a `land.sh` process, by
-// `pgrep -f`): a landing holds a check lease only around its checks, so its process
-// counts on its own. A test fixture running `land.sh` matches too, which only puts a
-// move off. `risa install` asks it right before its relink (install.mjs), and so does
+// holders check`, in each machine repo) or a running landing (a process whose script is
+// `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
+// merely naming it as an argument, RISA-1983): a landing holds a check lease only around
+// its checks, so its process counts on its own. A test fixture running `land.sh` itself
+// still counts, which only puts a move off. `risa install` asks it right before its relink (install.mjs), and so does
 // the machine move. Both readers are injectable; a reader that fails counts as idle,
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { machineRepos } from "./link-check.mjs";
@@ -58,9 +59,41 @@ const leaseHolders = (env) => {
     .join("\n");
 };
 
+/**
+ * Whether a `pid command` line (pgrep's) runs `land.sh` as its script: the program
+ * itself is a path ending in `land.sh`, or the program is a shell (bash, sh, zsh) whose
+ * first argument past its `-` flags is. A line merely naming the file as an argument (a
+ * formatter, grep, an editor) is not a landing (RISA-1983). pgrep joins the arguments
+ * with spaces, so a script path holding one (`/a/My Projects/loops/land.sh`) reads the
+ * same as a program naming a path (`/usr/bin/vim loops/land.sh`): a spaced path counts
+ * only when it is absolute and EXISTS finds it.
+ * @param {string} line
+ * @param {(path: string) => boolean} [exists]
+ * @returns {boolean}
+ */
+export function isLandCommand(line, exists = existsSync) {
+  const cmd = line.trim().replace(/^\d+\s+/, "");
+  const runs = (/** @type {string} */ rest) => {
+    const path = /^(.*?(?:^|\/)land\.sh)(?: |$)/.exec(rest)?.[1];
+    return !!path && (!/\s/.test(path) || (path.startsWith("/") && exists(path)));
+  };
+  if (runs(cmd)) return true;
+  const shell = /^(?:\S*\/)?(?:bash|sh|zsh)(?:\s+-\S*)*\s+(.*)$/.exec(cmd);
+  return !!shell && runs(shell[1]);
+}
+
+/**
+ * pgrep's flags for `pid full-command-line` lines on PLATFORM: procps (Linux) lists
+ * only the process name with -l and the full command line with -a; BSD (macOS) lists
+ * the full line with -fl, where -a means ancestors.
+ * @param {string} platform
+ * @returns {string}
+ */
+export const pgrepFullLineFlags = (platform) => (platform === "linux" ? "-fa" : "-fl");
+
 /** The `land.sh` processes other than this one, one `pid command` line each. */
 const landProcs = () => {
-  const r = spawnSync("pgrep", ["-fl", "(^|/)land\\.sh( |$)"], {
+  const r = spawnSync("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 10_000,
@@ -69,7 +102,7 @@ const landProcs = () => {
   return (r.stdout ?? "")
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid);
+    .filter((l) => l && Number(l.split(/\s+/)[0]) !== process.pid && isLandCommand(l));
 };
 
 /**

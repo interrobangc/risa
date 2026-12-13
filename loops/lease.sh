@@ -819,7 +819,8 @@ lease_test_pause() {
 
 # lease_take_over KIND N → remove lease N if its holder is gone (under a short
 # mutex, so two waiters can't both remove it and one of them delete a fresh lease).
-# A mutex left over 30 s by a killed taker is removed and taken in the same call.
+# A mutex left over 30 s by a killed taker is removed and taken in the same call;
+# one whose age can't be read is left, never taken for stale (RISA-1841).
 lease_take_over() {
   local dir d mutex t line
   dir=$(lease_dir "$1") d=$dir/$2 mutex=$dir/.takeover
@@ -827,7 +828,7 @@ lease_take_over() {
   if ! _mkdir_excl "$mutex"; then
     lease_clock
     lease_mtime_to t "$mutex"
-    ((lease_now - t > 30)) && rmdir "$mutex" 2>/dev/null
+    ((t > 0 && lease_now - t > 30)) && rmdir "$mutex" 2>/dev/null
     _mkdir_excl "$mutex" || return 0
   fi
   # The second test: a lease released while lease_alive read it is gone, not
@@ -854,7 +855,7 @@ lease_take_over() {
     lease_other_unlock
     [[ -n $own_lock ]] || lease_group_unlock
   fi
-  rmdir "$mutex"
+  rmdir "$mutex" 2>/dev/null || true # gone already: the take-over's work is done either way (RISA-1841)
 }
 
 # lease_take_counted KIND LABEL SLOTS OLD → take a free lease while fewer than
@@ -866,7 +867,7 @@ lease_take_counted() {
   if ! _mkdir_excl "$mutex"; then
     lease_clock
     lease_mtime_to t "$mutex"
-    ((lease_now - t > 30)) && rmdir "$mutex" 2>/dev/null
+    ((t > 0 && lease_now - t > 30)) && rmdir "$mutex" 2>/dev/null
     return 1
   fi
   lease_held_to held "$1"
@@ -1346,7 +1347,7 @@ lease_mutex_take() {
   _mkdir_excl "$1" && return 0
   lease_clock
   lease_mtime_to t "$1"
-  ((lease_now - t > 30)) && rmdir "$1" 2>/dev/null
+  ((t > 0 && lease_now - t > 30)) && rmdir "$1" 2>/dev/null
   _mkdir_excl "$1"
 }
 # lease_group_unlock → drop the group mutex, if this take holds it, and any

@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { autostartScript, BUSY_EXIT, install, reinstallAutostart } from "./install.mjs";
-import { machineBusy } from "./machine-busy.mjs";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { isLandCommand, machineBusy, pgrepFullLineFlags } from "./machine-busy.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 /** A source repo tagged v9.9.9 with a passing machine check, and a temp HOME beside it. */
 const fixture = () => {
@@ -200,6 +200,66 @@ describe("machineBusy", () => {
     expect(machineBusy({ env: {}, holders: idleHolders, procs: () => ["4243 bash loops/land.sh 7"] })).toBe(
       "a landing runs: 4243 bash loops/land.sh 7",
     );
+  });
+
+  // RISA-1983: pgrep -f matched the whole command line, so a format check naming
+  // loops/land.sh read as a landing and held the relink.
+  it("counts a line only when land.sh is its script", () => {
+    for (const l of [
+      "4243 bash loops/land.sh 7",
+      "4243 /bin/bash /x/loops/land.sh slice/a/1",
+      "4243 sh -e loops/land.sh 7",
+      "4243 loops/land.sh 7",
+    ])
+      expect(isLandCommand(l), l).toBe(true);
+    for (const l of [
+      "4244 node prettier.cjs --check loops/land.sh",
+      "4244 grep -n foo loops/land.sh",
+      "4244 vim loops/land.sh",
+      "4244 bash loops/other.sh loops/land.sh",
+    ])
+      expect(isLandCommand(l), l).toBe(false);
+  });
+
+  // A landing's script path may hold a space; pgrep's line can't tell it from a
+  // program naming a path, so a spaced path counts only when it exists.
+  it("counts a land.sh script whose path holds a space", () => {
+    const script = join(realpathSync(testTempDir("install-busy-")), "My Projects", "loops", "land.sh");
+    mkdirSync(join(script, ".."), { recursive: true });
+    writeFileSync(script, "");
+    expect(isLandCommand(`4243 ${script} 7`)).toBe(true);
+    expect(isLandCommand(`4243 /bin/bash -e ${script} slice/a/1`)).toBe(true);
+    expect(isLandCommand(`4244 /usr/bin/vim ${script}`)).toBe(false);
+    expect(isLandCommand(`4244 bash /x/other.sh ${script}`)).toBe(false);
+  });
+
+  // procps pgrep -l prints only the name, so isLandCommand dropped a real landing.
+  it("asks pgrep for full command lines on Linux and macOS", () => {
+    expect(pgrepFullLineFlags("linux")).toBe("-fa");
+    expect(pgrepFullLineFlags("darwin")).toBe("-fl");
+  });
+
+  it("reads no landing from a live process that only names land.sh", () => {
+    const r = runGroup(
+      "bash",
+      [
+        "-c",
+        'node -e "setTimeout(()=>{},5000)" loops/land.sh </dev/null >/dev/null 2>&1 & echo $!; sleep 0.5',
+      ],
+      { hold: true, encoding: "utf8", limit: 30 },
+    );
+    try {
+      const pid = String(r.stdout).trim();
+      const listed = runShort("pgrep", [pgrepFullLineFlags(process.platform), "(^|/)land\\.sh( |$)"], {
+        encoding: "utf8",
+      }).stdout;
+      expect(listed.split("\n").some((l) => l.trim().split(/\s+/)[0] === pid)).toBe(true);
+      // A real landing elsewhere on this machine may still read busy; the child never does.
+      const busy = machineBusy({ env: {}, holders: idleHolders });
+      expect(busy === null || !busy.startsWith(`a landing runs: ${pid} `), String(busy)).toBe(true);
+    } finally {
+      r.stopGroup();
+    }
   });
 
   it("is null with neither", () => {
