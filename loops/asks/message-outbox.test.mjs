@@ -454,14 +454,15 @@ describe("the signed send, messages on the hub", () => {
     const consoleKey = Buffer.alloc(32, 7);
     const fields = {
       id: "console-oven-1",
-      to: "slice-oven-2",
+      to: "hotfix-oven",
+      // A name with no topic: a recordless topic name no machine claims is refused (RISA-2389).
       text: "how is the oven slice?",
       sentAt: "2026-12-06T09:00:00.000Z",
     };
     const signed = { ...fields, sig: consoleSig(consoleKey, fields) };
     consoleTo(s.main, JSON.stringify(signed), { env: s.env, log: () => {} });
     const [entry] = entries({ dir: s.outbox });
-    expect(entry).toMatchObject({ to: "bakery", session: "slice-oven-2", via: "console", console: signed });
+    expect(entry).toMatchObject({ to: "bakery", session: "hotfix-oven", via: "console", console: signed });
     expect(entry.console.sig).toBe(consoleSig(consoleKey, entry.console));
     expect(verifyEnvelope(entry, await keyOn("mac-a"))).toBe(true);
   });

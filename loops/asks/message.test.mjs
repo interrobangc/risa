@@ -533,7 +533,16 @@ describe("consoleTarget", () => {
       kind: "coordinator",
     });
     expect(consoleTarget("prd-alpha", { records, claimed: none })).toEqual({ kind: "session" });
-    expect(consoleTarget("slice-gamma-1", { records, claimed: none })).toEqual({ kind: "queue" });
+    expect(consoleTarget("hotfix-gamma", { records, claimed: none })).toEqual({ kind: "queue" });
+  });
+
+  it("refuses a recordless name whose topic no machine runs, and queues it once one does (RISA-2389)", () => {
+    const r = consoleTarget("slice-gamma-1", { records, claimed: none });
+    expect(r.kind).toBe("refused");
+    expect(r.why).toContain("gamma");
+    expect(consoleTarget("slice-gamma-1", { records, claimed: (t) => t === "gamma" })).toEqual({
+      kind: "queue",
+    });
   });
 
   it("refuses an ended record unless another machine claims its topic (from its name)", () => {
@@ -690,9 +699,45 @@ describe("message --console to a session (console-direct)", () => {
     expect(s.outbox()).toEqual([]);
   });
 
+  /** Writes CLAIMS (a claims file's text) to S's store. */
+  const claims = (/** @type {any} */ s, /** @type {string} */ text) =>
+    s.store.write(CLAIMS_FILE, () => text, "fleet: claim studio/alpha", { log: () => {} });
+  const alphaOnB = () => {
+    const at = new Date().toISOString();
+    return JSON.stringify({
+      v: 1,
+      claims: [
+        {
+          project: "studio",
+          topic: "alpha",
+          machine: "mac-b",
+          account: null,
+          at,
+          renewedAt: at,
+          state: "running",
+        },
+      ],
+    });
+  };
+
+  it("refuses a recordless name whose topic no machine runs, and says so when the claims can't be read (RISA-2389)", () => {
+    const s = studio(undefined, { prd: false });
+    const r = s.run(signed("slice-alpha-3"));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("not filed:");
+    expect(r.stderr).toContain("alpha");
+    expect(s.outbox()).toEqual([]);
+    claims(s, "{ not json");
+    const b = s.run(signed("slice-alpha-3"));
+    expect(b.status).toBe(1);
+    expect(b.stderr).toContain("the fleet claims can't be read");
+    expect(s.outbox()).toEqual([]);
+  });
+
   it("queues a name with no record here as one outbox envelope carrying session, via and console", () => {
     // No prd-alpha here: the topic runs on another machine.
     const s = studio(undefined, { prd: false });
+    claims(s, alphaOnB());
     const r = s.run(signed("slice-alpha-3"));
     expect(r.stderr).not.toContain("not filed");
     expect(r.status).toBe(0);
@@ -743,6 +788,16 @@ describe("message --console to a session (console-direct)", () => {
     expect(existsSync(join(s.main, ".loops", ".messages-to", "coordinator"))).toBe(false);
     // Ended, it still files there: the backlog session reads that mailbox with no coordinator live.
     const ended = studio();
+    writeFileSync(
+      join(ended.main, ".loops", ".sessions", "coordinator.json"),
+      JSON.stringify({
+        pid: 1,
+        kind: "coordinator",
+        started: "2026-11-28T08:00:00Z",
+        ended: "2026-11-28T09:00:00Z",
+        exit: 0,
+      }),
+    );
     const e = ended.run(signed("coordinator"));
     expect(e.status).toBe(0);
     expect(listMessages(join(ended.dir, "box"))).toHaveLength(1);
@@ -773,13 +828,14 @@ describe("message --console to a session (console-direct)", () => {
       RISA_INBOX_STORE: join(s.dir, "lone-clones"),
     };
     const r = bounded(process.execPath, [CLI, "message", "--console", "--main", lone], {
-      input: signed("prd-zeta"),
+      // A name with no topic: one with a topic no machine claims is refused (RISA-2389).
+      input: signed("hotfix-zeta"),
       encoding: "utf8",
       env,
     });
     expect(r.status).toBe(0);
     expect(entries({ dir: outboxDir(env) }).filter((e) => e.to === "lone")).toMatchObject([
-      { session: "prd-zeta", via: "console", sig: expect.any(String) },
+      { session: "hotfix-zeta", via: "console", sig: expect.any(String) },
     ]);
   });
 

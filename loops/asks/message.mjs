@@ -108,9 +108,13 @@
 // (messages.mjs sessionMailbox); an ended one is refused, naming it, unless the fleet
 // claims show another machine running its topic; `slice-<topic>-<n>` with no record while
 // `prd-<topic>` is live here is refused, naming `prd-<topic>` (a subagent slice has no
-// mailbox); any other name with no record here is queued to this project, by the store or
-// the hub's outbox as a store send is, carrying `session`, `via` and `console`, for
-// whichever machine runs the session to pick up (no store: refused).
+// mailbox); a name with no record here whose name gives a topic (`prd-x`, `plan-x`,
+// `slice-x-n`) is refused, naming the topic, unless the fleet claims show another machine
+// running it (RISA-2389); any other name with no record here (and such a claimed one) is
+// queued to this project, by the store or the hub's outbox as a store send is, carrying
+// `session`, `via` and `console`, for whichever machine runs the session to pick up (no
+// store: refused). A name with no topic (`hotfix-…`, `tender`, `inbox`) is queued unasked:
+// the home's drop notice tells the console when no machine picks it up.
 //
 // The caller's mailbox (readerOf; direct-messaging): `messages`, `--wait` and `--done` read
 // the mailbox the caller's session names (callerSession: RISA_SESSION_NAME, else RISA_SESSION,
@@ -1110,7 +1114,7 @@ const topicOf = (/** @type {string} */ name, /** @type {{ topic?: string } | nul
 /**
  * Where a console message to the session TO goes. Pure over this machine's records
  * (RECORDS: each by name, with whether it is live) and CLAIMED (whether another machine
- * runs a topic, asked only for an ended record's).
+ * runs a topic, asked only for an ended record's or a recordless name's).
  * @param {string} to
  * @param {{ records: Map<string, { record: { topic?: string }, live: boolean }>,
  *   claimed: (topic: string) => boolean }} facts
@@ -1131,6 +1135,12 @@ export function consoleTarget(to, { records, claimed }) {
     return {
       kind: "refused",
       why: `${to} has no record while prd-${slice[1]} runs here: it is prd-${slice[1]}'s subagent and can't be addressed; send it to prd-${slice[1]}`,
+    };
+  const topic = topicOf(to, null);
+  if (topic && !claimed(topic))
+    return {
+      kind: "refused",
+      why: `${to} has no record on this machine, and no other machine runs ${topic}`,
     };
   return { kind: "queue" };
 }
@@ -1165,8 +1175,9 @@ export function consoleTo(main, raw, { env = process.env, ...hubOpts } = {}) {
     target = consoleTarget(signed.to, { records, claimed });
   } catch (e) {
     if (!(e instanceof ClaimsError)) throw e;
+    const why = records.has(signed.to) ? "has ended on this machine" : "has no record on this machine";
     throw new MessageError(
-      `not filed: ${signed.to} has ended on this machine, and the fleet claims can't be read to look for it on another: ${e.message}`,
+      `not filed: ${signed.to} ${why}, and the fleet claims can't be read to look for it on another: ${e.message}`,
     );
   }
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);

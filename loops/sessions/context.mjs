@@ -1257,8 +1257,9 @@ function ownSessionMessages(
   /** @type {{ session: string, started: string } | null} */ who,
   /** @type {HubLimit} */ limit,
 ) {
-  // The project's mailbox has its own readers (above).
-  if (name === "backlog") return null;
+  // The project's mailbox and the backlog's folder have their own readers (above): a record
+  // named coordinator or backlog of another kind reads neither as its own (RISA-2388).
+  if (name === "backlog" || name === "coordinator") return null;
   // The sessions folder is <main>/.loops/.sessions.
   const main = dirname(dirname(sessions));
   try {
