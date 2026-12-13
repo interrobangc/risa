@@ -1644,7 +1644,7 @@ export function planCarryOnLine(
    * }}
    */
   const { codeRead, fragmentText } = require(
-    fileURLToPath(new URL("../prompts/prompt-text.ts", import.meta.url)),
+    fileURLToPath(new URL("../prompts/prompt-text.ts", import.meta.url)), // hooked above: ts-hook.mjs
   );
   const values = new Map([
     ["from", from],
