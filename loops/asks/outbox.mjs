@@ -121,6 +121,9 @@ export function entries({ dir = outboxDir() } = {}) {
 /** The marker beside the machine key: what the hub was last seen to hold. @param {string} path */
 const publishedMarker = (path) => `${path}.published`;
 
+/** The errors of a folder this run may not write: the published marker is skipped on them. */
+const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
+
 /**
  * How long a publish vouches for the hub still holding the key, in ms: a hub rebuilt at the
  * same URL, or a `risa db keys --replace`, is seen by the first signed send past it (well under
@@ -193,8 +196,15 @@ export function publishKey(key, machine, { hub, log = defaultLog, dir, now, env 
     new MessageError(`not sent: the hub refused this machine's key: ${e instanceof Error ? e.message : e}`, {
       cause: e,
     });
+  // The marker is a cache: a run that can't write beside the key (a Codex job's sandbox writes
+  // only the outbox, RISA-3759) skips it, and a later send publishes again.
   const mark = (/** @type {{ down: boolean }} */ r) => {
-    if (!r.down) writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
+    if (r.down) return;
+    try {
+      writeFileSync(marker, `${JSON.stringify({ ...want, at: now })}\n`, { mode: 0o600 });
+    } catch (e) {
+      if (!UNWRITABLE.has(/** @type {NodeJS.ErrnoException} */ (e).code ?? "")) throw e;
+    }
   };
   let r;
   try {

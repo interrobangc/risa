@@ -33,14 +33,21 @@
 //   risa service --help                  this usage
 //
 // In a worktree (its checkout root is not the main checkout) it acts on this
-// worktree's copies (the services-3 PRD, _The command_), only of a service with a
-// `worktreePorts` range (else it refuses, naming the key):
+// worktree's copies (the services-3 PRD, _The command_), of a service with a
+// `worktreePorts` range:
 //
 //   risa service restart <name>          the copy's port (config/service-ports.ts portFor,
 //                                        reaping gone worktrees' copies through
 //                                        config/service.ts remove), its record
-//                                        (config/service-config.ts copyOf), its unit restarted
-//   risa service stop <name>             unloads the copy; no --user needed
+//                                        (config/service-config.ts copyOf), its unit restarted;
+//                                        with no range, the main checkout's service,
+//                                        restarted as in the main checkout (a hotfix lands,
+//                                        then restarts it on the landed code; RISA-3770),
+//                                        unless it sets restartOnLand: then it refuses, as
+//                                        the landing restarts it (RISA-2741)
+//   risa service stop <name>             unloads the copy; no --user needed; with no range
+//                                        it refuses (there is no copy), naming the main
+//                                        checkout
 //   risa service status [<name>] [--json]
 //                                        this worktree's copies, each with its serve
 //                                        warning (funnel to its port); exit 1 when one
@@ -49,10 +56,10 @@
 // --json records carry `worktree`: the copy's worktree path, or null for a main service,
 // and a main service's `restartOnLand` (serve_stack names it; RISA-2741).
 // Exit 2: a usage error, a config that doesn't load, an unknown name (the refusal lists
-// the known ones), a stop refused under CLAUDECODE, or a service with no range in a
-// worktree (naming restartOnLand when the service sets it: the landing restarts it; else
-// the next step: `risa service restart <name>` in the main checkout, or set restartOnLand,
-// RISA-3739). Exit 1: a failed restart (a need failed, the host refused, no free port)
+// the known ones), a stop refused under CLAUDECODE, a stop of a service with no range in
+// a worktree (naming `risa service stop <name> --user` in the main checkout), or a
+// restart of a restartOnLand service with no range in a worktree (the landing restarts
+// it; RISA-2741). Exit 1: a failed restart (a need failed, the host refused, no free port)
 // or a failing status.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -73,8 +80,10 @@ export const USAGE = `usage: risa service restart <name>
 A service is one the project config declares (services.<name>) and this machine opts
 into (~/.risa/services.json, or RISA_SERVICES_CONFIG). In a worktree each command acts
 on this worktree's copy of the service, on its own port from the service's
-worktreePorts range, and stop needs no --user; in the main checkout status also lists
-every worktree copy.`;
+worktreePorts range, and stop needs no --user; a service with no range has no copy:
+restart restarts the main checkout's service (unless it sets restartOnLand: the landing
+restarts it) and stop refuses. In the main checkout status also lists every worktree
+copy.`;
 
 /** A refusal or failure: its message and exit code. */
 export class ServiceCliError extends Error {
@@ -168,7 +177,26 @@ function driftOf(svc: any, host: ReturnType<typeof serviceHost>) {
 
 /** The state part of a status line: serviceLine without its name and port. */
 const stateText = (svc: any, state: any, now: number) =>
-  serviceLine(svc, state, now).split("  ").slice(2).join("  ");
+  serviceLine(svc, state, now)
+    .split("  ")
+    .slice(svc.port ? 2 : 1)
+    .join("  ");
+
+/**
+ * Restart the main checkout's service SVC on its current code; PROBLEMS go to err.
+ */
+function restartMain(
+  svc: ReturnType<typeof servicesHere>["services"][number],
+  problems: string[],
+  env: NodeJS.ProcessEnv,
+) {
+  try {
+    const { file } = restart(svc, { env });
+    return { out: [`restarted ${svc.name} (${file})`], err: problems, code: 0 };
+  } catch (e) {
+    throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
+  }
+}
 
 /**
  * Run `risa service` with ARGV. Resolves { out, err, code }; rejects with a
@@ -197,15 +225,7 @@ export async function runService(
     throw new ServiceCliError(
       `risa service: only the user stops a service: run \`! risa service stop ${args.name} --user\``,
     );
-  if (args.verb === "restart") {
-    const svc = pick(services, args.name as string);
-    try {
-      const { file } = restart(svc, { env });
-      return { out: [`restarted ${svc.name} (${file})`], err: problems, code: 0 };
-    } catch (e) {
-      throw new ServiceCliError(`risa service: ${e instanceof Error ? e.message : e}`, 1);
-    }
-  }
+  if (args.verb === "restart") return restartMain(pick(services, args.name as string), problems, env);
   if (args.verb === "stop") {
     const svc = pick(services, args.name as string);
     stop(svc, { env });
@@ -309,19 +329,22 @@ async function inWorktree(
     const svc = pick(services, name);
     // A service the landing restarts (restartOnLand, service-landed.ts) needs no hand
     // restart: the refusal says so, so an orchestrator lands and waits (RISA-2741).
-    // One it doesn't gets the next step: a restart in the main checkout, or
-    // restartOnLand set (RISA-3739).
+    // A stop of one it doesn't names the main checkout: there is no copy to stop.
     if (!svc.worktreePorts)
       throw new ServiceCliError(
         `risa service: ${name} has no worktreePorts range on this machine (~/.risa/services.json, or RISA_SERVICES_CONFIG), so it has no copy in a worktree` +
           (svc.restartOnLand
             ? `; it sets restartOnLand, so a landing restarts it itself: land, then wait for the notice "restarted ${name} on <sha7>" (nothing to restart by hand)`
-            : `; a landing does not restart it: the user restarts it with \`risa service restart ${name}\` in ${main}, or sets "restartOnLand": true for it in the services file so landings do (an orchestrator says so in its ready report)`),
+            : `; the user stops the main checkout's service with \`risa service stop ${name} --user\` in ${main}`),
       );
     return svc;
   };
   const mine = copies(main).filter((c) => c.worktree === worktree);
   if (args.verb === "restart") {
+    // No range and no restartOnLand: no copy, and no landing restarts it, so restart the
+    // main checkout's service, which runs the landed code (a hotfix's step; RISA-3770).
+    const plain = pick(services, args.name as string);
+    if (!plain.worktreePorts && !plain.restartOnLand) return restartMain(plain, problems, env);
     const svc = ranged(args.name as string);
     try {
       const port = await portFor(main, svc, worktree, {

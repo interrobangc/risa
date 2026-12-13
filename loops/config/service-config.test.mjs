@@ -147,7 +147,7 @@ describe("servicesFor", () => {
       { web: { health: "true" } },
       /services\.web\.command: missing/,
     ],
-    ["a missing port", { web: {} }, DECLARED, /services\.web\.port: missing/],
+    ["a non-whole port", { web: { port: 5175.5 } }, DECLARED, /services\.web\.port: must be .*1024 to 65535/],
     ["port 80", { web: { port: 80 } }, DECLARED, /services\.web\.port: must be .*1024 to 65535/],
     ["a non-boolean atLogin", { web: { port: 5175, atLogin: "yes" } }, DECLARED, /services\.web\.atLogin:/],
     [
@@ -341,6 +341,52 @@ describe("servicesFor's worktreePorts", () => {
     ]);
     expect(other.services).toEqual([]);
   });
+});
+
+describe("servicesFor's portless services (RISA-3421)", () => {
+  const config = configWith({
+    work: { command: "node worker.js", env: ["QUEUE={name}"] },
+    read: { command: "node reader.js" },
+    web: { command: "pnpm dev" },
+  });
+
+  it("loads entries with no port as port 0, never shared, and gives them no PORT", () => {
+    const got = servicesFor({
+      config,
+      file: fileWith({ work: {}, read: { worktreePorts: [5300, 5309] }, web: { port: 5175 } }),
+      main: MAIN,
+    });
+    expect(got.problems).toEqual([]);
+    expect(got.services.map((s) => [s.name, s.port])).toEqual([
+      ["read", 0],
+      ["web", 5175],
+      ["work", 0],
+    ]);
+    const [read, web, work] = got.services;
+    expect(read.worktreePorts).toEqual([5300, 5309]);
+    expect(serviceEnv(work)).not.toHaveProperty("PORT");
+    expect(serviceEnv(work)).toMatchObject({ RISA_SERVICE: "work", QUEUE: "work" });
+    expect(serviceEnv(web).PORT).toBe("5175");
+    expect(serviceEnv(copyOf(read, { worktree: "/tmp/fictional/wt-one", port: 5300 })).PORT).toBe("5300");
+  });
+
+  it.each(["{port}", "{origin}"])(
+    "reports a portless service's env line reading %s, and leaves it out",
+    (p) => {
+      const got = servicesFor({
+        config: configWith({
+          work: { command: "node worker.js", env: [`URL=${p}/x`] },
+          web: { command: "pnpm dev" },
+        }),
+        file: fileWith({ work: { origins: ["https://work.example.test"] }, web: { port: 5175 } }),
+        main: MAIN,
+      });
+      expect(got.services.map((s) => s.name)).toEqual(["web"]);
+      expect(got.problems).toHaveLength(1);
+      expect(got.problems[0]).toContain(`services.work.env: URL=${p}/x`);
+      expect(got.problems[0]).toContain("services.work.port");
+    },
+  );
 });
 
 describe("worktreeName", () => {

@@ -139,7 +139,8 @@ const clock = (ms: number) => {
 /**
  * The status line of SVC in STATE: `<name>  :<port>  up 3h12m  healthy  current`, or
  * `down`, `backing off until HH:MM`, `waiting on <cmd>`, `unhealthy`, `behind <short
- * sha>` in their places, then the first of the machine's origins when there is one.
+ * sha>` in their places, then the first of the machine's origins when there is one. A
+ * portless service (port 0) has no `:<port>`.
  * @param svc
  * @param state
  * @param now epoch ms
@@ -149,7 +150,7 @@ export function serviceLine(
   state: ReturnType<typeof stateOf>,
   now = Date.now(),
 ) {
-  const parts = [svc.name, `:${svc.port}`];
+  const parts = svc.port ? [svc.name, `:${svc.port}`] : [svc.name];
   if (state.backoffUntil) parts.push(`backing off until ${clock(state.backoffUntil)}`);
   else if (state.waitingOn) parts.push(`waiting on ${state.waitingOn}`);
   else if (!state.up) parts.push("down");
