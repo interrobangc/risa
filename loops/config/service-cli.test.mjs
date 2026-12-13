@@ -198,18 +198,24 @@ describe("risa service in a worktree", () => {
     expect(again.out).toContain("on port 5300");
   });
 
-  it("restart of a service with no range and no restartOnLand refuses with exit 2, naming the restart in the main checkout (RISA-3739)", async () => {
+  it("restart of a service with no range and no restartOnLand restarts the main checkout's service (RISA-3770)", async () => {
     optIn({ web: { port: 5175 } });
     const wt = worktreeAdd("wt-one");
     const r = await run(wt, ["restart", "web"]);
-    expect(r.code).toBe(2);
-    expect(r.err).toContain("web has no worktreePorts range");
-    expect(r.err).toContain("risa service restart web");
-    expect(r.err).toContain(main);
-    expect(r.err).toContain("restartOnLand");
-    expect(r.err).not.toContain("<sha7>");
-    expect(logged()).toEqual([]);
+    expect(r.code, r.err).toBe(0);
+    const plist = join(root, "services", `${label}.plist`);
+    expect(logged()).toContain(`launchctl bootstrap gui/${process.getuid?.() ?? 0} ${plist}`);
+    expect(existsSync(join(root, "services", `${label}.wt-one.plist`))).toBe(false);
     expect(existsSync(join(main, ".loops", ".services", "ports.json"))).toBe(false);
+  });
+
+  it("stop of a service with no range refuses with exit 2, naming the main checkout", async () => {
+    optIn({ web: { port: 5175 } });
+    const wt = worktreeAdd("wt-one");
+    const r = await run(wt, ["stop", "web"], { CLAUDECODE: "1" });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(main);
+    expect(logged()).toEqual([]);
   });
 
   it("restart of a restartOnLand service with no range refuses, naming that the landing restarts it (RISA-2741)", async () => {
@@ -342,6 +348,20 @@ describe("risa service status with a stale unit", () => {
     expect(fresh.code, fresh.out).toBe(0);
     expect(fresh.out).not.toContain("unit stale");
     expect(JSON.parse((await run(main, ["status", "--json"])).out)[0].drift).toBeNull();
+  });
+});
+
+describe("risa service with a portless service (RISA-3421)", () => {
+  it("restarts it and shows it in status with no port", () => {
+    optIn({ web: {} });
+    const r = cli(["restart", "web"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("restarted web");
+    const text = readFileSync(join(root, "services", `${label}.plist`), "utf8");
+    expect(text).not.toContain("<key>PORT</key>");
+    const s = cli(["status", "web"]);
+    expect(s.out.trim()).toMatch(/^web {2}up\b/);
+    expect(s.out).not.toContain(":0");
   });
 });
 
