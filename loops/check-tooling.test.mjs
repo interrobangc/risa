@@ -935,7 +935,7 @@ fs.writeFileSync(out, JSON.stringify({ testResults: [] }));
   afterAll(() => removeTemp(dir));
 
   /** toolingRun on BRANCH's diff against main, CI answering EXIT. */
-  const run = async (branch, exit = "0") => {
+  const run = async (branch, exit = "0", opts = {}) => {
     git("checkout", "-q", branch);
     writeFileSync(calls, "");
     writeFileSync(risaCalls, "");
@@ -955,6 +955,7 @@ fs.writeFileSync(out, JSON.stringify({ testResults: [] }));
         ciRef: branch,
         vitest,
         env,
+        ...opts,
       });
       const lines = (f) => readFileSync(f, "utf8").split("\n").slice(0, -1);
       return {
@@ -972,7 +973,7 @@ fs.writeFileSync(out, JSON.stringify({ testResults: [] }));
     const r = await run("slice/t/1");
     expect(r.code).toBe(0);
     expect(r.runs).toEqual(["loops/a.test.mjs"]);
-    expect(r.ci).toEqual(["ci run unit --ref slice/t/1 --wait"]);
+    expect(r.ci).toEqual(["ci run unit --ref slice/t/1 --wait 30"]);
     expect((await run("slice/t/1", "2")).code).toBe(2);
   });
 
@@ -988,5 +989,18 @@ fs.writeFileSync(out, JSON.stringify({ testResults: [] }));
     expect(r.code).toBe(0);
     expect(r.runs).toEqual(["loops/a.test.mjs", ""]);
     expect(r.said.some((l) => l.includes("exited 5"))).toBe(true);
+  });
+
+  it("beats the check's lease-wait file while CI runs, so the wait is neither silence nor budget", async () => {
+    const state = join(dir, "state");
+    mkdirSync(state, { recursive: true });
+    await run("slice/t/1", "0", { state });
+    expect(readFileSync(join(state, "lease-wait"), "utf8")).toMatch(new RegExp(`^${process.pid} ci \\d+\n$`));
+  });
+
+  it("keeps the whole tooling tests here when the check runs the browser harness", async () => {
+    const r = await run("slice/t/1", "0", { harness: true });
+    expect(r.ci).toEqual([]);
+    expect(r.runs).toEqual([""]);
   });
 });

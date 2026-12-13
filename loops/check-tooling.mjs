@@ -46,7 +46,15 @@
 // project-data check (project-check.mjs): its failure fails the step with its
 // lines (step `tooling`), and no test runs.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -289,12 +297,39 @@ const CI_VERDICTS = { 0: "green", 1: "brake", 2: "file", 3: "flake", 6: "time" }
 const CI_PASSES = [0, 3, 6];
 
 /**
+ * The minutes the CI wait blocks (`--wait`): under twice the slice check's hard limit
+ * (check-run.sh), the most of a lease wait it leaves out of the budget.
+ */
+const CI_WAIT_MIN = 30;
+/** The milliseconds between two beats of the CI wait (ciWaitBeat). */
+const CI_BEAT_MS = 15_000;
+/**
+ * One beat of the CI wait in a check (STATE, check-run.sh's state directory), as lease.sh's
+ * lease_wait_beat writes a queued take's: "<pid> ci <seconds waited>" to its lease-wait file,
+ * so the wait is neither silence nor budget (RISA-1209, RISA-3066). No state, none.
+ * @param {string} state
+ * @param {number} seconds
+ */
+function ciWaitBeat(state, seconds) {
+  if (!state || !existsSync(state)) return;
+  const f = join(state, "lease-wait");
+  try {
+    writeFileSync(`${f}.${process.pid}`, `${process.pid} ci ${seconds}\n`);
+    renameSync(`${f}.${process.pid}`, f);
+  } catch {
+    // fallback: an unwritable state: the wait counts as the check's own time
+  }
+}
+
+/**
  * A slice check whose tooling selection is the whole tooling tests (RISA-3664: 581 files,
  * 36 minutes at load ~31): `own` (the diff's own tests and the guard tests) run here by
  * `local`, then CI's unit tier runs the rest on the branch's tip (`risa ci run unit --ref
  * REF --wait`, its lines streamed), and its verdict is the step's: a failure goes into the
  * state's `failed` as the command's text. A local failure asks no CI run. RISA_CHECK_CI=0,
- * no branch, no origin remote, or CI giving no verdict: one line why, and null.
+ * no branch, no origin remote, or CI giving no verdict: one line why, and null. The wait
+ * beats the check's lease-wait file (ciWaitBeat), so check-run.sh's silence limit and budget
+ * leave it out, and is bounded by CI_WAIT_MIN.
  * @param {{ ref: string, own: string[], local: (files: string[]) => Promise<number>, root: string, state?: string, env?: NodeJS.ProcessEnv }} opts
  * @returns {Promise<number | null>} the step's exit code, or null: the whole tooling tests run here
  */
@@ -320,14 +355,21 @@ export async function wideStep({ ref, own, local, root, state = "", env = proces
     console.log(
       `tooling: the selection is the whole tooling tests and the diff has no test of its own: the step asks CI's ${WIDE_TIER} tier for them`,
     );
-  const args = ["ci", "run", WIDE_TIER, "--ref", ref, "--wait"];
+  const args = ["ci", "run", WIDE_TIER, "--ref", ref, "--wait", String(CI_WAIT_MIN)];
   console.log(`tooling: risa ${args.join(" ")}`);
+  const started = Date.now();
+  const beat = () => ciWaitBeat(state, Math.round((Date.now() - started) / 1000));
+  beat();
+  const beating = setInterval(beat, CI_BEAT_MS);
   const exit = await new Promise((done) => {
     const child = spawn("risa", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (b) => process.stdout.write(b));
     child.stderr.on("data", (b) => process.stdout.write(b));
     child.on("error", (e) => done(e.message));
     child.on("close", (code, signal) => done(code ?? signal));
+  }).finally(() => {
+    clearInterval(beating);
+    beat();
   });
   const kind = typeof exit === "number" ? CI_VERDICTS[exit] : undefined;
   if (typeof exit !== "number" || !kind)
@@ -697,8 +739,9 @@ export async function toolingStep({
  * The step the CLI runs after the project-data check: with `base` and no `files`, only the
  * tooling tests the diff reaches (repoDiffTests, `list` its files); then a selection that
  * is the whole tooling tests (that diff unread or unplaced, or `wide`, `own` its own tests)
- * goes to CI with `ciRef` (wideStep, RISA-3664); else toolingStep, as the header says.
- * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
+ * goes to CI with `ciRef` (wideStep, RISA-3664), but with `harness` (the browser harness,
+ * which CI's unit tier needn't cover); else toolingStep, as the header says.
+ * @param {{ root: string, projects: string[], files?: string[], ran?: boolean, hookRan?: string[], base?: string, list?: string, wide?: boolean, own?: string[], ciRef?: string, harness?: boolean, state?: string, rerunMax?: number, vitest?: string, env?: NodeJS.ProcessEnv }} opts
  * @returns {Promise<number>} the step's exit code
  */
 export async function toolingRun({
@@ -712,6 +755,7 @@ export async function toolingRun({
   wide = false,
   own = [],
   ciRef,
+  harness = false,
   state = "",
   rerunMax = 20,
   vitest,
@@ -741,7 +785,13 @@ export async function toolingRun({
       console.log(cappedLine(picked.left, picked.unread));
     }
   }
-  if (ciRef !== undefined && (wide || (diff && picked?.mode !== "narrow"))) {
+  const whole = wide || (diff && picked?.mode !== "narrow");
+  // CI's unit tier needn't run the browser harness: a check asking for it runs here.
+  if (whole && ciRef !== undefined && harness)
+    console.log(
+      "tooling: the check runs the browser harness, which CI's unit tier needn't cover, so the whole tooling tests run here",
+    );
+  else if (whole && ciRef !== undefined) {
     const code = await wideStep({
       ref: ciRef,
       own: wide ? own : diffOwnTests(root, base ?? "", list),
@@ -804,6 +854,7 @@ if (isMain(import.meta.url)) {
       wide: args.includes("--wide"),
       own: args.flatMap((a, i) => (a === "--own" && args[i + 1] ? [args[i + 1]] : [])),
       ciRef: opt("--ci-ref"),
+      harness: args.includes("--harness"),
       state,
       rerunMax: Number.isInteger(max) && max >= 0 ? max : 20,
     });
