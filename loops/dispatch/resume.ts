@@ -467,24 +467,25 @@ export function finishStep(
     topics.filter((t) => !plain[t]),
     trunk,
   );
+  const landedOnes = topics.filter((t) => plain[t] || code[t]);
+  // Only gatherFinish reads the table, so ps runs only when a landed topic needs it (RISA-3677).
   let table: Map<number, { ppid: number; args: string }> | undefined;
-  try {
-    table = g.processes();
-  } catch (e) {
-    // gatherFinish reads it itself
-    out(`resume: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  const candidates = topics
-    .filter((t) => plain[t] || code[t])
-    .map((topic) => {
-      const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, table });
-      return {
-        topic,
-        tip: facts.tip,
-        name: facts.worktree?.name ?? topic,
-        decision: finishDecision(facts),
-      };
-    });
+  if (landedOnes.length)
+    try {
+      table = g.processes();
+    } catch (e) {
+      // gatherFinish reads it itself
+      out(`resume: the process list couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  const candidates = landedOnes.map((topic) => {
+    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, table });
+    return {
+      topic,
+      tip: facts.tip,
+      name: facts.worktree?.name ?? topic,
+      decision: finishDecision(facts),
+    };
+  });
   // A key whose topic is no longer a candidate is spent: the topic finished or moved on.
   const live = new Set(candidates.map((c) => c.topic));
   const kept = reported.filter((k) => live.has(k.split("\t")[0]));
