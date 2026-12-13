@@ -5,7 +5,8 @@
 //   - findCard(dir, topic, { id }): the topic's card, the newest by `askedAt` of the asks
 //     marked `card` on that topic, archived ones included; with ID, that ask (any question,
 //     archived or not). Null when there is none.
-//   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails.
+//   - prdRows(repo): the registry's rows (`prd list --json`, run in REPO); throws when that fails,
+//     naming why (failReason: the stderr's error line, never a node crash's `node:internal` one).
 //   - hotTopics(rows, own), runningTopics(repo, own): the running topics' hot files, from those
 //     rows: check-plan's rule on a draft naming one, and the code review's slice rules
 //     (asks/skeptic.ts). Here, not in check-plan.mjs, so asks/skeptic.ts reaches them with no ci/
@@ -94,31 +95,55 @@ export function prdRows(repo) {
     maxBuffer: 64 * 1024 * 1024,
   });
   if (r.status !== 0)
-    throw new Error(
-      `${toolCmd.backlog} prd list --json: ${(r.stderr || r.error?.message || "failed").trim()}`,
-    );
+    throw new Error(`${toolCmd.backlog} prd list --json: ${failReason(r.stderr || r.error?.message || "")}`);
   return JSON.parse(r.stdout);
 }
 
-/** @typedef {{ topic: string, state: string, hot: string[], after?: string[] }} PrdRow a registry row, the fields hotTopics reads */
+/**
+ * Why a failed command failed, from its stderr: the first `Error:` or `<Name>Error:` line
+ * with the rest of its message, up to the stack's first `at` line (a failed git command's
+ * `fatal: …`), joined by `: ` (a node crash's own first line, `node:internal/…`, names no
+ * reason, RISA-2853); else the first non-blank line not starting `node:`. Pure.
+ * @param {string} stderr @returns {string}
+ */
+export function failReason(stderr) {
+  const lines = stderr
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const at = lines.findIndex((l) => /^[A-Za-z]*Error(?: \[[^\]]*\])?:/.test(l));
+  if (at < 0) return lines.find((l) => !l.startsWith("node:")) ?? "failed";
+  const end = lines.findIndex((l, i) => i > at && /^at /.test(l));
+  return lines.slice(at, end < 0 ? undefined : end).join(": ");
+}
+
+/** @typedef {{ topic: string, state: string, hot: string[], after?: string[], flags?: string[] }} PrdRow a registry row, the fields hotTopics reads */
 /** @typedef {{ ok: true, running: PrdRow[] } | { ok: false, error: string }} RunningHot */
 
 /**
  * The rows whose hot files a topic `own` can clash with: running, with hot files, other
  * than `own` and the topics `own`'s row lists in `after` (it starts only once they are
- * done; no own row: none skipped). Pure.
+ * done; no own row: none skipped), but never a `standing` one, which is never done
+ * (RISA-1737). Pure.
  * @param {PrdRow[]} rows @param {string} own @returns {PrdRow[]}
  */
 export function hotTopics(rows, own) {
   const after = new Set(rows.find((x) => x.topic === own)?.after ?? []);
   return rows.filter(
-    (x) => x.state === "running" && x.topic !== own && !after.has(x.topic) && liveHot(x.hot).length,
+    (x) =>
+      x.state === "running" &&
+      x.topic !== own &&
+      (!after.has(x.topic) || isStanding(x)) &&
+      liveHot(x.hot).length,
   );
 }
 
+/** Whether a registry row is flagged `standing` (a topic that never closes). @param {{ flags?: string[] }} row */
+export const isStanding = (row) => row.flags?.includes("standing") === true;
+
 /**
  * The running topics `own` can clash with and their hot files (hotTopics), as prdRows
- * reads them in REPO, or why they can't be read (its error's first line).
+ * reads them in REPO, or why they can't be read (its error's first line, failReason's).
  * @param {string} repo @param {string} own @returns {RunningHot}
  */
 export function runningTopics(repo, own) {

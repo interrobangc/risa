@@ -98,7 +98,7 @@ import {
 import { isMain } from "./shared/is-main.mjs";
 import { ROUTE_FILES, USAGE_TS, namesCommand, repoOptionChanges, repoUsageChange } from "./prd-commands.mjs";
 import { importerTests } from "./importer-tests.mjs";
-import { runningTopics } from "./asks/card-gate.mjs";
+import { isStanding, runningTopics } from "./asks/card-gate.mjs";
 import { hotPrefixes, loadMapOrNull } from "./context-map.mjs";
 
 /** The project config's paths at the repo's root, in either form the reader takes. */
@@ -1417,14 +1417,15 @@ function openSlices(planText, merged) {
  * open slice with no `Blocked by` field, and one whose Build names a file under a
  * running topic's hot files as work (workFiles: not in a sentence keeping out of it) (`running`: `backlog prd list --json` rows, read by
  * runningTopics: not the plan's own topic, nor one its row is After, which is done
- * before the plan starts; the line names that After fix, RISA-1376). Each open slice
+ * before the plan starts; the line names that After fix, RISA-1376, but for a `standing`
+ * topic, which never closes, the wave rule instead, RISA-1737). Each open slice
  * also names its model, and an Opus one proves it: an `Opus because: <test number>:
  * <evidence>` line under its fields line (opusMark, RISA-2894). Only `--plan` runs
  * these, so plans that landed before a rule keep running. Pure.
  * @param {string} planText
  * A `context:<name>` claim counts as the context's folder and modules (`map`, hotPrefixes,
  * RISA-1908); with no map it flags nothing.
- * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[] }[], map?: import("./context-map.mjs").ContextMap | null }} [opts]
+ * @param {{ merged?: Set<number>, running?: { topic: string, hot: string[], flags?: string[] }[], map?: import("./context-map.mjs").ContextMap | null }} [opts]
  * @returns {{ slice: number, text: string }[]}
  */
 export function planRules(planText, { merged = mergedSlices([planText]), running = [], map = null } = {}) {
@@ -1441,7 +1442,9 @@ export function planRules(planText, { merged = mergedSlices([planText]), running
         if (hot)
           out.push({
             slice: n,
-            text: `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave, or, when this topic starts only after ${r.topic}, give its row after=${r.topic} and check again`,
+            text: isStanding(r)
+              ? `names ${file}, under ${r.topic}'s hot files (${hot}), a standing topic that never closes: run this slice in a wave no ${r.topic} slice edits that file, and say so under Decisions`
+              : `names ${file}, under ${r.topic}'s hot files (${hot}): wait for a later wave, or, when this topic starts only after ${r.topic}, give its row after=${r.topic} and check again`,
           });
       }
   }
@@ -1538,9 +1541,18 @@ export function fieldsErrorLine(/** @type {{ slice: number, text: string }} */ e
   return `error: slice ${e.slice}: ${e.text}`;
 }
 
-/** The context map of the repo holding FILE, or null with none (or a broken one: a note says so). */
-function planMap(/** @type {string} */ file) {
+/**
+ * The checkout a plan FILE is read against: its own git top level, else (a draft under
+ * $TMPDIR, in no checkout) the caller's, process.cwd() (RISA-2853, RISA-3292).
+ */
+function planRepo(/** @type {string} */ file) {
   const top = spawnSync("git", ["-C", dirname(file), "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return top.status === 0 ? top.stdout.trim() : process.cwd();
+}
+
+/** The context map of the repo at REPO (planRepo), or null with none (or a broken one: a note says so). */
+function planMap(/** @type {string} */ repo) {
+  const top = spawnSync("git", ["-C", repo, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0) return null;
   try {
     return loadMapOrNull(top.stdout.trim());
@@ -1550,9 +1562,9 @@ function planMap(/** @type {string} */ file) {
   }
 }
 
-/** The tracked paths of the repo holding FILE (planBudget's tree), or an error. */
-function planTracked(/** @type {string} */ file) {
-  const top = spawnSync("git", ["-C", dirname(file), "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+/** The tracked paths of the repo at REPO (planRepo; planBudget's tree), or an error. */
+function planTracked(/** @type {string} */ repo) {
+  const top = spawnSync("git", ["-C", repo, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0) return { ok: false, error: top.stderr.trim() || "not in a git checkout" };
   const ls = spawnSync("git", ["-C", top.stdout.trim(), "ls-files", "-z"], {
     encoding: "utf8",
@@ -1565,8 +1577,10 @@ function planTracked(/** @type {string} */ file) {
 /**
  * `--plan <file>`: a line on stderr per budget warning, rule broken (planRules)
  * and fields error, then how the waves were read; exit 1 on any. The running
- * topics are read in the plan's own checkout; when they can't be, a note says so
- * and the other rules still run; so with the repo's tracked files (the budget's
+ * topics are read in the plan's own checkout, or the caller's for a plan in none
+ * (planRepo); when they can't be, a note says so, the other rules still run, and
+ * the unread check counts as one to fix (`hot files unchecked` when it is the only
+ * one, never `plan ok`, RISA-2853); so with the repo's tracked files (the budget's
  * tree): unread, the budget counts every named file.
  */
 function planCli(/** @type {string} */ file) {
@@ -1586,7 +1600,8 @@ function planCli(/** @type {string} */ file) {
       // no history yet
     }
   const merged = mergedSlices([text, historyText]);
-  const tree = planTracked(file);
+  const repo = planRepo(file);
+  const tree = planTracked(repo);
   if (!tree.ok)
     console.error(`note: the budget counted every named file, the repo's files unread (${tree.error})`);
   const { warnings, errors, wavesFrom } = planBudget(text, {
@@ -1594,16 +1609,17 @@ function planCli(/** @type {string} */ file) {
     tracked: tree.ok ? tree.tracked : undefined,
   });
   const own = basename(file).replace(/-plan\.md$/, "");
-  const hot = runningTopics(dirname(file), own);
+  const hot = runningTopics(repo, own);
   if (!hot.ok) console.error(`note: the running topics' hot files weren't checked (${hot.error})`);
   const flagged = [
     ...warnings,
-    ...planRules(text, { merged, running: hot.ok ? hot.running : [], map: planMap(file) }),
+    ...planRules(text, { merged, running: hot.ok ? hot.running : [], map: planMap(repo) }),
   ].sort((a, b) => a.slice - b.slice);
   for (const w of flagged) console.error(`slice ${w.slice}: ${w.text}`);
   for (const e of errors) console.error(fieldsErrorLine(e));
-  const count = flagged.length + errors.length;
-  console.log(count ? `${count} to fix; ${wavesFrom}` : `plan ok; ${wavesFrom}`);
+  const count = flagged.length + errors.length + (hot.ok ? 0 : 1);
+  const verdict = count === 1 && !hot.ok ? "hot files unchecked" : count ? `${count} to fix` : "plan ok";
+  console.log(`${verdict}; ${wavesFrom}`);
   if (count) process.exit(1);
 }
 
