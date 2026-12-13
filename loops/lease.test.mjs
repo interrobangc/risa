@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
+import { CHECK_VARS } from "./test-support/test-env.mjs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LEASE_SH, takeLease } from "./checks/lease.ts";
 
@@ -823,6 +824,26 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     }
     expect(readFileSync(order, "utf8").split("\n")[0]).toBe("landing");
     await Promise.all(held.map((h) => h.exit));
+  });
+});
+
+describe("an outer check's state (RISA-3610)", SLOW, () => {
+  it("never reaches a test: a queued take beats only into the state folder its case sets", async () => {
+    // The global setup drops CHECK_VARS, so the fixture env spread from process.env holds none.
+    for (const name of CHECK_VARS) {
+      expect(process.env).not.toHaveProperty(name);
+      expect(env).not.toHaveProperty(name);
+    }
+    const state = join(root, "beat-state");
+    mkdirSync(state);
+    const h = await hold("beatk", "holding it");
+    const waiter = start(["hold", "beatk", "--label", "queued"], { RISA_CHECK_STATE: state });
+    await until(() => existsSync(join(state, "lease-wait")));
+    expect(readFileSync(join(state, "lease-wait"), "utf8")).toMatch(/^\d+ beatk \d+$/m);
+    h.child.stdin.end();
+    await until(() => holdLine(waiter));
+    waiter.child.stdin.end();
+    await Promise.all([h.exit, waiter.exit]);
   });
 });
 

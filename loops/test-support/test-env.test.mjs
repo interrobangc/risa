@@ -15,6 +15,7 @@ import {
   NO_CLAUDE_STATE,
   NO_TAILSCALE,
   childEnv,
+  dropCallerRepoVars,
   hermeticEnv,
   scratchEnvLines,
 } from "./test-env.mjs";
@@ -270,6 +271,22 @@ describe("hermeticEnv", () => {
     expect(env.PATH).toBe("/usr/bin:/bin");
     expect(env.HOME).toBe("/home/sam");
     expect(input).toEqual(SESSION);
+  });
+});
+
+describe("dropCallerRepoVars", () => {
+  it("deletes a running check's, a git repo's and a job's variables in place, so no test file inherits them whatever env it builds (RISA-3610)", () => {
+    const env = {
+      RISA_CHECK_STATE: "/tmp/risa-check-state.x",
+      RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
+      RISA_LEASE_HELD: "check 1 4242",
+      RISA_LEASE_QUEUED: "1",
+      GIT_DIR: "/work/other-repo/.git",
+      RISA_JOB_ID: "j-1",
+      PATH: "/usr/bin:/bin",
+    };
+    dropCallerRepoVars(env);
+    expect(env).toEqual({ PATH: "/usr/bin:/bin" });
   });
 });
 
