@@ -451,7 +451,10 @@ export function tagClaude(input, env, record, pid) {
       try {
         text = readFileSync(log, "utf8");
       } catch (e) {
-        console.error(`heartbeat: reading the run log for ${name}'s claude id failed: ${String(e)}`);
+        const err = /** @type {any} */ (e);
+        // No log there (the write failed): nothing was stored, and a later call tries again.
+        if (err?.code !== "ENOENT" && err?.code !== "ENOTDIR")
+          console.error(`heartbeat: reading the run log for ${name}'s claude id failed: ${err?.message}`);
         return false;
       }
       if (!holds(text, makeEvent("session-claude", fields), ["id"])) return false;
