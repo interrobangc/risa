@@ -1,6 +1,6 @@
 // The kill guard (kill-guard.ts, RISA-2850): which Bash commands kill by pattern.
 import { describe, expect, it } from "vitest";
-import { killRefusal } from "./kill-guard.ts";
+import { killRefusal, parse } from "./kill-guard.ts";
 
 describe("killRefusal", () => {
   it("refuses pkill and killall as a command, and kill fed by pgrep or ps", () => {
@@ -58,5 +58,18 @@ describe("killRefusal", () => {
   it("passes plain pgrep, kill by pid and a command that only names pkill", () => {
     const passed = ["pgrep -f x", "kill 123", "echo pkill", "git log | grep killall", "pgrep x; kill 123"];
     expect(passed.filter((c) => killRefusal(c) !== null)).toEqual([]);
+  });
+
+  it("records the offsets of unquoted redirect operators in each word only (RISA-3772)", () => {
+    const cuts = (command) => parse(command)[0][0].cuts;
+    expect({
+      plain: cuts("cat>out</dev/null 2>&1 x&>y"),
+      quoted: cuts(`cat>"a<b" >'c>d' e\\<f`),
+      inner: cuts("x$(a<b)>c <(d>e)<f"),
+    }).toEqual({
+      plain: [[3, 7], [1], [1, 2]],
+      quoted: [[3], [0], []],
+      inner: [[2], [1]],
+    });
   });
 });
