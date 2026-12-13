@@ -13,8 +13,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "./asks-queue.mjs";
 import { ON_HUB } from "./asks-store.mjs";
 import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer } from "./asks.mjs";
@@ -54,6 +54,11 @@ beforeAll(() => {
   const osascript = join(stubs, "osascript");
   writeFileSync(osascript, `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/osascript.args"\n`);
   chmodSync(osascript, 0o755);
+  // Never the machine's Claude daemon: a headless record's probe reads no rows unless a case
+  // stubs its own (RISA-3059).
+  const claude = join(stubs, "claude");
+  writeFileSync(claude, "#!/bin/sh\nprintf '[]'\n");
+  chmodSync(claude, 0o755);
 });
 beforeEach(() => {
   dir = mkdtempSync(join(root, "asks-"));
@@ -76,6 +81,7 @@ beforeEach(() => {
     "RISA_ASK_REPORT_DAYS",
     "RISA_ASK_ARCHIVE_DAYS",
     "RISA_CLOCK_FILE",
+    "RISA_CLAUDE_BIN",
   ])
     delete env[k];
   // Hermetic: an empty records folder of its own, so no live backlog session is a go-between.
@@ -391,8 +397,13 @@ describe("ask --card a second time (RISA-2229)", () => {
     // in one statement as a loops/ copy.
     const upTo10 = readdirSync(MIGRATIONS_DIR).filter((f) => Number(f.slice(0, 3)) <= 10);
     for (const f of upTo10) copyFileSync(join(MIGRATIONS_DIR, f), join(files, f));
-    const folder = join(mkdtempSync(join(root, "old-hub-")), "hub");
-    const db = await connect(`pglite:${folder}`);
+    // On the test Postgres (freshHub, empty), migrated only to 10: a pglite: folder cost the
+    // child ~3 s a hub call under load and timed the case out (RISA-2299, RISA-3014).
+    const { url, drop } = await freshHub(join(mkdtempSync(join(root, "old-hub-")), "hub"), undefined, {
+      migrate: false,
+    });
+    onTestFinished(drop);
+    const db = await connect(url);
     try {
       await migrate(db, { dir: files });
     } finally {
@@ -417,7 +428,7 @@ describe("ask --card a second time (RISA-2229)", () => {
       RISA_ASKS_DIR: asks,
       HOME: home,
       RISA_MACHINE_CONFIG: join(home, "machine.json"),
-      RISA_HUB_URL: `pglite:${folder}`,
+      RISA_HUB_URL: url,
       RISA_MACHINE_NAME: "galley",
     });
     expect(r.status).toBe(1);
@@ -804,6 +815,9 @@ describe("the go-between (asks-relay)", () => {
     mkdirSync(sessionsDir, { recursive: true });
     env.RISA_ASKS_DIR = dir;
     env.RISA_SESSIONS_DIR = sessionsDir;
+    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.mjs
+    // defaultDir) is RISA_MAIN's, never the real main checkout's from `git worktree list` (RISA-3059).
+    env.RISA_MAIN = dirname(loopsDir);
   });
   const record = (name, fields) =>
     writeFileSync(join(sessionsDir, `${name}.json`), JSON.stringify({ topic: name, ...fields }));
