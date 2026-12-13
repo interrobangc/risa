@@ -10,6 +10,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A slice waits on a long check in the background:** the loop doc's _Loop rules_ and the slice prompt have a check still running after its first foreground step waited on once with a background `job wait` (RISA-3675)
 - **The docs name the store's preferences command:** where the preferences live in the private store, the docs name `risa backlog prefs` (`show`, `pull`, `save`) (RISA-1909)
 
 ## v0.20.10
