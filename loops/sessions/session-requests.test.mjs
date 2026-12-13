@@ -933,6 +933,36 @@ describe("a cancel racing the dispatcher's stamp (RISA-3790)", () => {
     expect(existsSync(lock)).toBe(true);
   });
 
+  // RISA-3801: an aside a taker killed between its rename and its check left is swept by the
+  // next takeover, only once its pid is dead.
+  const deadPid = () => {
+    const r = runGroup("true");
+    expect(r.status).toBe(0);
+    return r.pid;
+  };
+
+  it("sweeps a killed taker's aside under the takeover lock, leaving no lock files", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    makeStale(lock);
+    makeStale(`${lock}.takeover.stale.${deadPid()}.ab12cd34`);
+    expect(takeOverStaleLock(lock)).toBe(true);
+    expect(lockFiles(d)).toEqual([]);
+  });
+
+  it("keeps a live process's aside and a look-alike name, and survives a rival sweeping first", () => {
+    const d = testTempDir("request-lock-");
+    const lock = join(d, "r1.lock");
+    const live = `r1.lock.takeover.stale.${process.pid}.ab12cd34`;
+    const dead = `${lock}.takeover.stale.${deadPid()}.ab12cd34`;
+    makeStale(lock);
+    makeStale(join(d, live));
+    makeStale(join(d, "r1.lock.takeover.keep"));
+    makeStale(dead);
+    expect(takeOverStaleLock(lock, { afterSweepList: () => rmSync(dead) })).toBe(true);
+    expect(lockFiles(d).sort()).toEqual(["r1.lock.takeover.keep", live]);
+  });
+
   it("never runs two holders together across processes on one stale lock", () => {
     const d = testTempDir("request-lock-");
     const lock = join(d, "r1.lock");
