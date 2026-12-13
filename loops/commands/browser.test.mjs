@@ -104,6 +104,7 @@ const RULES = `db/*      @suite
 web/a*    specflaky specpass
 docs/*    -
 gone/*    specgone
+late/*    specpass
 `;
 
 let root, repo, env;
@@ -651,5 +652,87 @@ describe("the run log", SLOW, () => {
       expect(e.mode).toBe("one");
       expect(e.seconds).toBeGreaterThanOrEqual(0);
     }
+  });
+});
+
+// RISA-2000: a run's start (the server, the --changed diff, the load gate) took no
+// lease, so `lease wait browser` begun then found no run and printed an older result.
+describe("a run not yet holding its lease", SLOW, () => {
+  const unleased = () => {
+    const d = join(env.RISA_BROWSER_LEASES, ".unleased");
+    return existsSync(d) ? readdirSync(d).filter((p) => existsSync(join(d, p, "name"))) : [];
+  };
+  const event = (worktree, check, result) =>
+    JSON.stringify({ time: "2026-11-28T10:00:00Z", kind: "browser", check, result, worktree }) + "\n";
+  // waitFor(worktree, extra) → `lease.sh wait browser` on the repo's copy, its output and exit.
+  const waitFor = (worktree, extra) => {
+    const child = spawn(
+      "bash",
+      [join(repo, "loops/lease.sh"), "wait", "browser", "--worktree", worktree, "--timeout", "60"],
+      {
+        cwd: repo,
+        env: { ...env, ...extra },
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    groups.add(child.pid);
+    const w = { child, out: "" };
+    child.stdout.setEncoding("utf8").on("data", (d) => (w.out += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (w.out += d));
+    w.exit = new Promise((r) => child.once("close", (code, signal) => r(code ?? signal)));
+    return w;
+  };
+
+  it("is waited for from its start, and the wait prints its result, not an older one", async () => {
+    const load = join(root, "late-load");
+    writeFileSync(load, "99 99 99\n");
+    const extra = {
+      RISA_RUN_LOG: join(root, "late-run-log.jsonl"),
+      RISA_LOAD_GATE: "",
+      RISA_LOAD_FILE: load,
+      RISA_LOAD_BUSY: "1",
+      RISA_LOAD_WAIT: "60",
+      RISA_LOAD_POLL: "1",
+    };
+    mkdirSync(join(repo, "late"), { recursive: true });
+    writeFileSync(join(repo, "late/x.ts"), "changed\n");
+    // An older run's result, recorded before this one starts (the sample's checkout is main).
+    writeFileSync(extra.RISA_RUN_LOG, event("main", "old", "fail"));
+    try {
+      const r = start(["--changed", "--base", "HEAD"], extra);
+      // Held at the load gate, before its take: its record is there, its lease isn't.
+      expect(await until(() => unleased().length === 1, 30_000)).toBe(true);
+      expect(leasesLeft()).toEqual([]);
+      const name = readFileSync(join(env.RISA_BROWSER_LEASES, ".unleased", unleased()[0], "name"), "utf8");
+      const wt = /^worktree=(.*)$/m.exec(name)[1];
+      expect(wt).toBe("main");
+      const w = waitFor(wt, extra);
+      expect(await until(() => w.out.includes(`for ${wt}'s browser:`))).toBe(true);
+      await new Promise((res) => setTimeout(res, 1500));
+      expect(w.child.exitCode).toBeNull();
+      writeFileSync(load, "0 0 0\n");
+      const { status } = await r.done;
+      expect(status).toBe(0);
+      expect(await w.exit, w.out).toBe(0);
+      expect(w.out).toContain("  specpass: pass\n");
+      expect(w.out).not.toContain('"check":"old"');
+      expect(unleased()).toEqual([]);
+    } finally {
+      rmSync(join(repo, "late"), { recursive: true, force: true });
+    }
+  });
+
+  it("leaves no record when it dies before its take, so a wait gives the last result at once", async () => {
+    const extra = { RISA_RUN_LOG: join(root, "dead-run-log.jsonl") };
+    writeFileSync(extra.RISA_RUN_LOG, event("main", "old", "pass"));
+    const { status, out } = await run(["--changed", "--base", "no-such-ref"], extra);
+    expect(status, out).not.toBe(0);
+    expect(out).toMatch(/no ref no-such-ref/);
+    expect(unleased()).toEqual([]);
+    const w = waitFor("main", extra);
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toMatch(/^main holds no browser lease\.$/m);
+    expect(w.out).toContain("  old: pass\n");
   });
 });
