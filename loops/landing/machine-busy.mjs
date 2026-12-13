@@ -24,6 +24,7 @@ const topSlot = (/** @type {string} */ root) => {
         .map(Number),
     );
   } catch {
+    // fallback: no check slot folder yet
     return 0;
   }
 };
@@ -85,7 +86,8 @@ export function machineBusy({ env = process.env, holders = leaseHolders, procs =
   let text;
   try {
     text = holders(env) ?? "";
-  } catch {
+  } catch (e) {
+    console.error(`machine-busy: couldn't read the check lease holders: ${/** @type {Error} */ (e).message}`);
     text = "";
   }
   const held = text
@@ -97,7 +99,8 @@ export function machineBusy({ env = process.env, holders = leaseHolders, procs =
   let landings;
   try {
     landings = procs(env) ?? [];
-  } catch {
+  } catch (e) {
+    console.error(`machine-busy: couldn't list the landing processes: ${/** @type {Error} */ (e).message}`);
     landings = [];
   }
   return landings.length ? `a landing runs: ${landings[0]}` : null;
