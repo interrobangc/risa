@@ -8,6 +8,7 @@ import { dbMain } from "./db-cli.ts";
 import { HBA_LINE, setup, setupSteps } from "./db-setup.ts";
 import { PG_TOOLS, findPgTools, pgEnv, urlParts } from "./pg-tools.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const TOOLS = "/opt/homebrew/opt/postgresql@17/bin";
 const IP = "100.101.102.103";
@@ -268,9 +269,9 @@ describe("pg-tools", () => {
     for (const t of PG_TOOLS) writeFileSync(join(full, t), "");
     for (const t of PG_TOOLS) writeFileSync(join(other, t), "");
     writeFileSync(join(part, "psql"), "");
-    expect(findPgTools({ env: { PATH: `${part}:${full}` }, folders: [other] })).toBe(full);
-    expect(findPgTools({ env: { PATH: part }, folders: [other] })).toBe(other);
-    expect(findPgTools({ env: { PATH: part }, folders: [] })).toBe(null);
+    expect(findPgTools({ env: childEnv({ PATH: `${part}:${full}` }), folders: [other] })).toBe(full);
+    expect(findPgTools({ env: childEnv({ PATH: part }), folders: [other] })).toBe(other);
+    expect(findPgTools({ env: childEnv({ PATH: part }), folders: [] })).toBe(null);
     expect(findPgTools({ env: {}, folders: [] })).toBe(null);
   });
 

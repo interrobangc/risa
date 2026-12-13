@@ -19,6 +19,7 @@ import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { linkedVersion, relinkTo } from "./link-check.mjs";
 import { BUSY_RETRY_MS, BUSY_WAIT_MS, upgrade } from "./upgrade.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const BRANCH = "hotfix/risa-pin-1.2.3";
 
@@ -95,7 +96,12 @@ const attempt = async (m, opts = {}) => {
   const code = await upgrade({
     cwd: m.main,
     version: "1.2.3",
-    env: { PATH: process.env.PATH, HOME: m.root, RISA_BIN_LINK: m.link, RISA_RELEASES_DIR: m.releases },
+    env: childEnv({
+      PATH: process.env.PATH,
+      HOME: m.root,
+      RISA_BIN_LINK: m.link,
+      RISA_RELEASES_DIR: m.releases,
+    }),
     out: () => {},
     err: () => {},
     peers: () => [{ name: "pantry" }],

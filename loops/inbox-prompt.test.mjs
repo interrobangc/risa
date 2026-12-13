@@ -15,6 +15,7 @@ import { storeFor } from "../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { renderSections } from "./prompts/prompt-render.ts";
 import { makeRepo, SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { childEnv } from "./test-support/test-env.mjs";
 
 const PROMPT = new URL("./prompt.sh", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8" }).trim();
@@ -172,12 +173,12 @@ describe("the inbox prompt without an inbox store", () => {
       const r = spawnSync("bash", [join(main, "loops/prompt.sh"), "backlog", "--guide"], {
         cwd: main,
         encoding: "utf8",
-        env: {
+        env: childEnv({
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           RISA_MACHINE_CONFIG: "",
           RISA_CAPTAIN: "Nechayev",
-        },
+        }),
       });
       expect(r.status).toBe(0);
       const line = r.stdout.split("\n").find((l) => l.includes("Triage every item of status `inbox`"));

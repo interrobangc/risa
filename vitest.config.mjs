@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TimedSequencer } from "./ci/test-shards.mjs";
 import { claimWorkers } from "./loops/dispatch/load-gate.mjs";
+import { listByRunning } from "./loops/test-support/list-collect.ts";
 import { checkoutEntries, namedRunFiles } from "./loops/test-support/quarantine-run.ts";
 import { testLimits, testLoad, testWorkers } from "./loops/test-support/test-limits.mjs";
 
@@ -97,6 +98,8 @@ const scratch =
     : [];
 
 export default defineConfig({
+  // `vitest list` runs each file's suites to collect them (loops/test-support/list-collect.ts).
+  plugins: [listByRunning()],
   test: {
     globalSetup,
     ...reporting,

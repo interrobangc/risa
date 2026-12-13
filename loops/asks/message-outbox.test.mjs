@@ -32,6 +32,7 @@ import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "./messages.mjs";
 import { KEEP_MS, drain, entries, outboxDir, put } from "./outbox.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
 // Nothing listens on port 1.
@@ -549,7 +550,7 @@ describe("without node_modules", () => {
       console.log(JSON.stringify(entries({ dir: "box" }).map((e) => e.id)));`;
     const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
       cwd: bare,
-      env: { PATH: process.env.PATH ?? "", HOME: bare },
+      env: childEnv({ PATH: process.env.PATH ?? "", HOME: bare }),
       encoding: "utf8",
     });
     expect(r.stderr).toBe("");

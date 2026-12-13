@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { renderPrompts, renderSections } from "./prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 /** The `- **Reports**` line of a rendered backlog prompt. */
 const reportsLine = (/** @type {string} */ out) =>
@@ -161,7 +162,7 @@ describe("the backlog prompt's memory notice", () => {
     writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), ...extra }));
     const [r] = renderSections(config, {
       cases: [["backlog"]],
-      env: { RISA_CONFIG: config, PATH: `${bin}:${process.env.PATH}` },
+      env: childEnv({ RISA_CONFIG: config, PATH: `${bin}:${process.env.PATH}` }),
     });
     return { sections: r?.sections, calls: readFileSync(log, "utf8") };
   };

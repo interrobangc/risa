@@ -14,6 +14,7 @@ import {
   worktreeOfCwd,
   worktreesIn,
 } from "./heartbeat.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.mjs", import.meta.url).pathname;
 const LOOPS = "/fixture/main/.loops";
@@ -506,13 +507,13 @@ describe("the hook as a command", () => {
     runGroup("node", [CONTEXT, "hook"], {
       input: typeof input === "string" ? input : JSON.stringify(input),
       encoding: "utf8",
-      env: {
+      env: childEnv({
         PATH: process.env.PATH,
         RISA_SESSIONS_DIR: sessions,
         RISA_SESSION_NAME: "prd-topic",
         RISA_SESSION_PID: String(PID),
         ...extra,
-      },
+      }),
     });
   const beat = (name) => JSON.parse(readFileSync(join(beats, `${name}.json`), "utf8"));
 

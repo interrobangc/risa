@@ -1,6 +1,7 @@
 // Replies and the sender's view (direct-messaging slice 8): message.mjs reply and sentList,
 // and the CLI's exit codes. A temp bare repo stands in for the inbox store; the hub is a
-// fake call (op, args) recording what reaches it. The projects (sample, other) and machines
+// fake call (op, args) recording what reaches it, but for one case on a real hub (freshHub)
+// the CLI sends to and the pickup files from. The projects (sample, other) and machines
 // (alpha, beta) are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,12 +9,16 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { storeFor } from "../../backlog/inbox-store.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { HubDown } from "../store/hub-db.mjs";
+import { HubDown, connect } from "../store/hub-db.mjs";
+import { OPS } from "../store/hub-ops.mjs";
 import { HOMES_FILE } from "../fleet/home.mjs";
 import { MARKER_FILE, markerText } from "../store/live-backend.mjs";
-import { reply, send, sentList } from "./message.mjs";
+import { reply, sentList } from "./message.mjs";
+import { pickup } from "./message-pickup.mjs";
 import { backlogMailbox, createMessage, listMessages, ownMailbox, sessionMailbox } from "./messages.mjs";
 import { entries, outboxDir, put } from "./outbox.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./message.mjs", import.meta.url));
@@ -85,7 +90,7 @@ function project(hub = true) {
       encoding: "utf8",
       env: { ...env, ...extra },
     });
-  return { main, env, box, outbox, calls, answers, opts, cli };
+  return { dir, main, env, box, outbox, calls, answers, opts, cli };
 }
 
 const synced = (/** @type {{ op: string, args: any }[]} */ calls) =>
@@ -106,6 +111,18 @@ const consoleMessage = (/** @type {string} */ box) =>
     text: "pause the fictional wave",
     via: "console",
     console: { id: "c-7", to: "coordinator", sentAt: "2026-12-06T10:00:00Z", sig: "0".repeat(64) },
+  });
+
+/** Files the envelope E in DIR as the pickup does. */
+const pickedUp = (/** @type {string} */ dir, /** @type {any} */ e) =>
+  createMessage(dir, {
+    from: e.from,
+    to: e.to,
+    text: e.text,
+    sentAt: e.sentAt,
+    storeId: e.id,
+    session: e.session,
+    inReplyTo: e.inReplyTo ?? null,
   });
 
 const doneAt = (/** @type {string} */ box, /** @type {string} */ id) =>
@@ -200,19 +217,39 @@ describe("a named session's send and its reply", () => {
     const own = sessionMailbox(p.main, "tender", env);
     const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
     const earlier = createMessage(own, { ...mail, text: "an earlier one" });
-    // The backlog's answer to the tender, as the pickup files it in the tender's own folder: m2.
-    const answer = createMessage(own, {
-      from: { project: "sample", machine: "alpha", session: "backlog" },
-      to: "sample",
-      text: "seen",
-      session: "tender",
+    // The tender's report through the CLI: the fixture's hub URL is dead, so it queues in the outbox.
+    const report = p.cli(["sample", "a fictional report", "--to", "backlog"], {
+      RISA_SESSION_NAME: "tender",
     });
+    expect(report.status).toBe(0);
+    const [e] = entries({ dir: outboxDir(env) });
+    expect(e).toMatchObject({ to: "sample", session: "backlog", from: { session: "tender" } });
+    // As the pickup files it in the backlog session's folder; the backlog session answers it.
+    const asked = pickedUp(backlogMailbox(p.main), e);
+    reply({
+      ...p.opts,
+      env: { ...p.env, RISA_SESSION_NAME: "backlog" },
+      id: asked.id,
+      text: "seen",
+      session: "backlog",
+    });
+    const [back] = synced(p.calls);
+    expect(back).toMatchObject({
+      to: "sample",
+      session: "tender",
+      inReplyTo: e.id,
+      from: { session: "backlog" },
+    });
+    // As the pickup files the answer in the tender's own folder: m2.
+    const answer = pickedUp(own, back);
     expect(answer.id).toBe("m2");
     // The project mailbox's m1 (the tender reads it too, PROJECT_READERS) clashes with earlier.
     const theirs = createMessage(project_, { ...mail, text: "the project's" });
 
     reply({ ...p.opts, env, id: "m2", text: "thanks", session: "tender" });
-    expect(synced(p.calls)).toMatchObject([{ to: "sample", session: "backlog", inReplyTo: "m2" }]);
+    expect(synced(p.calls).filter((x) => x.text === "thanks")).toMatchObject([
+      { to: "sample", session: "backlog", inReplyTo: back.id },
+    ]);
     expect(doneAt(own, "m2")).toEqual(expect.any(String));
     expect(doneAt(project_, theirs.id)).toBeNull();
     // m1 is in both folders: refused, neither done.
@@ -221,36 +258,54 @@ describe("a named session's send and its reply", () => {
     expect(doneAt(own, earlier.id)).toBeNull();
   });
 
-  it("carries the session as from.session, so the backlog's reply comes back to its sender", () => {
-    const p = project();
-    send({
-      ...p.opts,
-      project: "sample",
-      text: "take the fictional fix",
-      to: "backlog",
-      session: "prd-sample",
-    });
-    const [sent] = synced(p.calls);
-    expect(sent).toMatchObject({ to: "sample", session: "backlog", from: { session: "prd-sample" } });
-    // As the pickup files it in the backlog session's own folder.
-    const m = createMessage(backlogMailbox(p.main), {
-      from: sent.from,
-      to: "sample",
-      text: sent.text,
-      session: "backlog",
-    });
-    reply({
-      ...p.opts,
-      env: { ...p.env, RISA_SESSION_NAME: "backlog" },
-      id: m.id,
-      text: "taken",
-      session: "backlog",
-    });
-    expect(synced(p.calls).filter((e) => e.inReplyTo === m.id)).toMatchObject([
-      { to: "sample", session: "prd-sample", inReplyTo: m.id, text: "taken", from: { session: "backlog" } },
-    ]);
-    expect(doneAt(backlogMailbox(p.main), m.id)).toEqual(expect.any(String));
-  });
+  it(
+    "over the hub, carries the sender's session as from.session, so the backlog's reply lands in its folder",
+    async () => {
+      // The hub's database is made on the server while the project's store is written.
+      const hubDir = testTempDir("message-reply-hub-");
+      const made = freshHub(join(hubDir, "hub"));
+      const p = project();
+      const fresh = await made;
+      const onHub = { RISA_HUB_URL: fresh.url };
+      // The pickup on its own connection, closed before the next CLI run (a PGlite hub is one process's).
+      const take = async () => {
+        const db = await connect(fresh.url);
+        try {
+          await pickup({
+            main: p.main,
+            project: "sample",
+            env: { ...p.env, ...onHub },
+            hub: (op, args) => /** @type {any} */ (OPS)[op](db, args),
+            stateDir: join(p.dir, "state"),
+            out: () => {},
+            live: new Set(["prd-sample"]),
+          });
+        } finally {
+          await db.end();
+        }
+      };
+      try {
+        const sent = p.cli(["sample", "take the fictional fix", "--to", "backlog"], onHub);
+        expect(sent.stdout).toMatch(/over the hub/);
+        expect(sent.status).toBe(0);
+        await take();
+        const [m] = listMessages(backlogMailbox(p.main));
+        expect(m).toMatchObject({ text: "take the fictional fix", from: { session: "prd-sample" } });
+
+        const r = p.cli(["--reply", m.id, "taken"], { ...onHub, RISA_SESSION_NAME: "backlog" });
+        expect(r.stdout).toMatch(/over the hub/);
+        expect(r.status).toBe(0);
+        expect(doneAt(backlogMailbox(p.main), m.id)).toEqual(expect.any(String));
+        await take();
+        expect(listMessages(p.box)).toMatchObject([
+          { session: "prd-sample", inReplyTo: m.storeId, text: "taken", from: { session: "backlog" } },
+        ]);
+      } finally {
+        await fresh.drop();
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("refuses an id in both of the backlog session's folders, marking neither done", () => {
     const p = project(false);
