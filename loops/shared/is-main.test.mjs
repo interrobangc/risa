@@ -2,12 +2,12 @@
 // symlink (as pnpm links a project's node_modules to the real .pnpm path) is
 // still the main module, and an entry point run that way does its work.
 import { spawnSync } from "node:child_process";
-import { symlinkSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { headOf, isMain } from "./is-main.mjs";
+import { gitMissingPath, headOf, isMain } from "./is-main.mjs";
 
 const HELPER = fileURLToPath(new URL("./is-main.mjs", import.meta.url));
 const HELPER_URL = new URL("./is-main.mjs", import.meta.url).href;
@@ -60,5 +60,21 @@ describe("headOf", () => {
     const text = "tarts \u{1f967} are done";
     expect(headOf(text, 7)).toBe("tarts ");
     expect(headOf(text, 8)).toBe("tarts \u{1f967}");
+  });
+});
+
+describe("gitMissingPath", () => {
+  it("matches git's missing-path errors, not an unknown rev", () => {
+    const repo = testTempDir("git-missing-path-");
+    const git = (...args) => runGroup("git", ["-C", repo, ...args], { encoding: "utf8" });
+    git("init", "-q");
+    git("-c", "user.name=Ada", "-c", "user.email=ada@example.test", "commit", "--allow-empty", "-qm", "one");
+    writeFileSync(join(repo, "untracked.txt"), "x\n");
+
+    expect(gitMissingPath(git("show", "HEAD:absent.txt").stderr)).toBe(true);
+    expect(gitMissingPath(git("show", "HEAD:untracked.txt").stderr)).toBe(true);
+    const unknown = git("show", "nope:absent.txt").stderr;
+    expect(unknown).toContain("fatal:");
+    expect(gitMissingPath(unknown)).toBe(false);
   });
 });
