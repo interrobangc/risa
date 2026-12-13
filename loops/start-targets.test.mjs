@@ -158,6 +158,8 @@ describe("prd.sh's plan and hotfix opens", () => {
       ...process.env,
       RISA_CONFIG: config,
       RISA_SESSIONS_DIR: join(root, "sessions"),
+      // The temp repo's own main, never test-setup's (RISA-3665).
+      RISA_MAIN: main,
       RISA_MACHINE_CONFIG: "",
       RISA_OPEN_HERE: "",
       BACKLOG_BY: "",
