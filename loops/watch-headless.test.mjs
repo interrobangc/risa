@@ -152,6 +152,45 @@ describe("headless slices", () => {
   });
 });
 
+describe("a working in-session agent over an ended headless record (RISA-2778)", () => {
+  // The slice respawned `--continue` as the orchestrator's subagent in the same worktree.
+  const sub = (extra = {}) => ({
+    session: "prd-T",
+    pid: 7,
+    agent: "a1",
+    worktree: "T-2",
+    firstAt: at(10),
+    lastStart: at(2),
+    lastEnd: at(2),
+    stoppedAt: null,
+    running: {},
+    ...extra,
+  });
+  const gone = [headlessRecord({ ended: at(30) }), { ...headlessRecord(), live: false }];
+  const read = (record, beat) => run(workers(facts({ heartbeats: [beat], records: [record] }))).workers[0];
+
+  it("reads neither handoff-missing nor stopped while it works, no restart line", () => {
+    for (const record of gone) {
+      const w = read(record, sub());
+      expect(w).toMatchObject({ state: "ok", action: "none" });
+      expect(w.reason).not.toMatch(/--restart|--continue/);
+    }
+  });
+
+  it("once its stop is recorded with nothing after it: handoff-missing with a restart, as before", () => {
+    for (const record of gone)
+      expect(read(record, sub({ stoppedAt: at(1) }))).toMatchObject({
+        state: "handoff-missing",
+        action: "restart",
+      });
+    // Its record live: as before.
+    const live = workers(
+      facts({ heartbeats: [sessionBeat(1), sub({ stoppedAt: at(1) })], records: [headlessRecord()] }),
+    );
+    expect(run(live).workers[0]).toMatchObject({ state: "ok", action: "none" });
+  });
+});
+
 describe("a message waiting for a handed-off headless slice (RISA-3078)", () => {
   // Handed off 30 minutes ago, its hand-off raised, idle since.
   const idle = (record = headlessRecord(), unread = { 2: at(15) }) =>
