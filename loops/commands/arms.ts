@@ -8,7 +8,7 @@
 // children) are in arms-base.ts.
 //
 // loops/commands/arms-starts.test.mjs holds what each starts (the program, its arguments, folder and
-// variables) to the bash arm's rules; loops/commands/arms-logic.test.mjs holds what start, status-watch,
+// variables) to the bash arm's rules; loops/commands/arms-logic*.test.mjs hold what start, status-watch,
 // tier and test-db start and run, as data.
 //
 // Run as a file, `node loops/arms.ts status-watch-loop <seconds> <command>` is status-watch's
