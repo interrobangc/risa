@@ -3,10 +3,10 @@
 // then the same with the dispatcher running (stopped, reopened in a background tab,
 // waited for). The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 // Tests ./recover.sh and ./down.sh through the front door (./cli.ts)
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   RECOVER,
   recover,
@@ -254,26 +254,29 @@ describe("down and recover with the dispatcher", () => {
   // Its own limit is twice the base, scaled for the load read here.
   const REOPEN_LIMIT = scaledWait(2 * BASE.testTimeout);
   /**
-   * A stand-in dispatcher: a process that only sleeps, its pid in the lock. Started
-   * through a shell that exits at once, so it isn't this test's child (a child that
-   * died would linger as a zombie, still answering kill 0, while spawnSync blocks).
-   * A background subshell waits on it, so it is reaped the moment it dies: an orphan
-   * waited on its adoptive parent's reap, and a slow one outlasted `--stop`'s wait
-   * (RISA-2539). Like a killed dispatcher, it leaves its lock behind.
+   * A stand-in dispatcher: a process that only sleeps, its pid in the lock, in a
+   * process group of its own that the test ends. Its parent is a subshell exec'd into
+   * sleep, which never reaps it: once TERM ends it, it stays a zombie, which down's
+   * every check reads as gone. A parent that reaped it could do so between pidAlive's
+   * kill 0 and its ps, which then found no process and read it as alive: down said it
+   * couldn't stop a dispatcher that had stopped (RISA-2600). `reap` ends the parent,
+   * so the zombie is reaped; a dispatcher TERM didn't end lives on past it. Like a
+   * killed dispatcher, it leaves its lock behind.
    */
   const fakeDispatcher = () => {
-    const pid = Number(
-      execFileSync(
-        "bash",
-        [
-          "-c",
-          `( "${process.execPath}" -e "setInterval(() => {}, 1000)" </dev/null >/dev/null 2>&1 & echo $!; exec >/dev/null 2>&1 </dev/null; wait ) &`,
-        ],
-        { encoding: "utf8" },
-      ).trim(),
+    const g = runGroup(
+      "bash",
+      [
+        "-c",
+        `( "${process.execPath}" -e "setInterval(() => {}, 1000)" </dev/null >/dev/null 2>&1 & echo $! $BASHPID; exec sleep 600 </dev/null >/dev/null 2>&1 ) &`,
+      ],
+      { encoding: "utf8", hold: true, limit: 60 },
     );
+    onTestFinished(() => g.stopGroup());
+    const [pid, parent] = String(g.stdout).trim().split(" ").map(Number);
+    if (g.status !== 0 || !pid || !parent) throw new Error(`no fake dispatcher: ${g.stderr}`);
     writeFileSync(lock(), `${pid}\n`);
-    return pid;
+    return { pid, reap: () => process.kill(parent, "SIGKILL") };
   };
   /**
    * The stale lock the reopen starts from: a dispatcher pid that is gone (a shell
@@ -296,8 +299,8 @@ describe("down and recover with the dispatcher", () => {
     }
   };
 
-  it("down records that the dispatcher ran, and stops it", () => {
-    const pid = fakeDispatcher();
+  it("down records that the dispatcher ran, and stops it", async () => {
+    const { pid, reap } = fakeDispatcher();
     const r = spawnSync(process.execPath, [join(main, "loops/commands/cli.ts"), "down"], {
       cwd: main,
       encoding: "utf8",
@@ -308,7 +311,9 @@ describe("down and recover with the dispatcher", () => {
     expect(r.stdout).toContain(`stopped the dispatcher (pid ${pid})`);
     expect(r.stdout).not.toMatch(/nothing was running/);
     expect(JSON.parse(readFileSync(record(), "utf8")).dispatcher).toBe(true);
-    expect(gone(pid)).toBe(true);
+    // Ended by down's TERM: reaped once its parent goes (one TERM missed would outlive it).
+    reap();
+    await vi.waitFor(() => expect(gone(pid)).toBe(true), { timeout: scaledWait(5_000), interval: 50 });
   });
 
   it(
@@ -345,13 +350,12 @@ describe("down and recover with the dispatcher", () => {
   });
 
   it("recover leaves a running dispatcher alone", () => {
-    const pid = fakeDispatcher();
+    const { pid } = fakeDispatcher();
     try {
       expect(okRecover(["--no-agent"])).not.toMatch(/dispatcher/);
       expect(tabs()).toEqual([]);
       expect(readFileSync(lock(), "utf8").trim()).toBe(String(pid));
     } finally {
-      process.kill(pid);
       rmSync(lock(), { force: true });
     }
   });
