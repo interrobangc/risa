@@ -1162,12 +1162,12 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     "src/w4.test.mjs",
     "src/wide.test.mjs",
   ];
-  // Guard tests (check-plan.mjs GUARD_TESTS) that slice 3's new loops/ module selects:
-  // three of them, past the bound of 2 (RISA-2131).
+  // Guard tests (check-plan.mjs GUARD_TESTS) that slice 4's prompt words select by their
+  // reads: three of them, past the bound of 2 (RISA-2131).
   const GUARDS = [
-    "loops/checks/rule-checks.test.mjs",
-    "loops/silent-catches.test.mjs",
-    "loops/ts-modules.test.mjs",
+    "loops/prompt.test.mjs",
+    "loops/prompts/duplicate-rules.test.mjs",
+    "loops/prompts/prompt-text.test.mjs",
   ];
   let dir, base;
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -1228,9 +1228,9 @@ describe("a slice check's importer bound, per file, through the hook (RISA-2640)
     for (const t of MOD_TESTS) writeFileSync(join(dir, t), 'import { mod } from "./lib/mod.mjs";\n');
     git("commit", "-qam", "a widely imported move");
     git("checkout", "-q", "-B", "part/t/4", "part/t/1");
-    writeFileSync(join(dir, "loops/fixture-guarded.ts"), "export const guarded = 1;\n");
+    writeFileSync(join(dir, "loops/prompts/fixture-guarded.md"), "A prompt's words.\n");
     git("add", "-A");
-    git("commit", "-qm", "a module the guards read");
+    git("commit", "-qm", "prompt words the guards read");
   });
   const on = (branch, args, extra = {}) => {
     git("checkout", "-q", branch);
